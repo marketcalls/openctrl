@@ -123,7 +123,7 @@ def errors(found):
         if name == "en":
             continue
         cells = [name, len(about["rows"]), len({row["sentence"] for row in about["rows"]})]
-        for model in ("multi", "multi_quiet", "small", "small_quiet", "exact"):
+        for model in ("multi", "multi_quiet", "small", "small_quiet", "exact", "coarse"):
             if model in about["rows"][0]:
                 words, chance, letters = rate(about["rows"], model)
                 cells.append(f"{words:.1f} ± {chance:.1f} / {letters:.1f}")
@@ -131,7 +131,7 @@ def errors(found):
                 cells.append("")
         same = sum(row["multi"][1].split() == row["inside_whole"][0].split() for row in about["rows"])
         rows.append([*cells, f"{same} of {len(about['rows'])}", f"{about['took']['multi'] / about['seconds']:.2f}", about["processor"]])
-    head = ["Language", "Recordings", "Sentences", "One for all: words / letters", "with quiet", "Small", "with quiet", "Not made smaller"]
+    head = ["Language", "Recordings", "Sentences", "One for all: words / letters", "with quiet", "Small", "with quiet", "Weights as they were", "One scale per matrix"]
     table([*head, "Same text without the engine", "Seconds per second", "Processor"], rows)
 
 

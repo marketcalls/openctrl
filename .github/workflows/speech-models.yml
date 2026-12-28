@@ -7,10 +7,10 @@ on:
     inputs:
       languages:
         description: Languages to measure, with spaces between them
-        default: ta
+        default: ta hi te bn mr ml kn gu pa or as ne sd ur en
       count:
         description: Recordings per language
-        default: "10"
+        default: "200"
   push:
     branches: ["try-indian-*"]
     paths:
@@ -29,8 +29,8 @@ defaults:
     shell: bash # stops at the first error, also inside a pipe
 
 env:
-  LANGUAGES: ${{ inputs.languages || 'ta' }}
-  COUNT: ${{ inputs.count || '10' }}
+  LANGUAGES: ${{ inputs.languages || 'ta hi te bn mr ml kn gu pa or as ne sd ur en' }}
+  COUNT: ${{ inputs.count || '200' }}
   SMALL: ta hi te bn mr ml kn gu pa or # a small model of their own is tried only for these
 
 jobs:
@@ -71,9 +71,9 @@ jobs:
         run: scripts/speech-models/load.sh model "$MODEL" "$RUNNER_TEMP/source"
       - name: Convert
         run: |
-          exact=(); [[ $MODEL != multi ]] || exact=(--exact) # one model is enough to see what the smaller weights cost
+          others=(); [[ $MODEL != multi ]] || others=(--others) # one model is enough to see what the smaller weights cost
           /usr/bin/time -v "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/convert.py \
-            "$RUNNER_TEMP"/source/*.nemo "$MODEL" "$RUNNER_TEMP/models/$MODEL" "${exact[@]}"
+            "$RUNNER_TEMP"/source/*.nemo "$MODEL" "$RUNNER_TEMP/models/$MODEL" "${others[@]}"
           ls -l "$RUNNER_TEMP"/models/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -85,8 +85,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.model == 'multi'
         with:
-          name: exact-${{ matrix.model }}
-          path: ${{ runner.temp }}/models/exact
+          name: others
+          path: |
+            ${{ runner.temp }}/models/exact
+            ${{ runner.temp }}/models/coarse
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -117,10 +119,10 @@ jobs:
           pattern: "{model-multi,model-${{ matrix.language }}}"
           path: ${{ runner.temp }}/models
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.language == 'ta'
+        if: contains('ta hi', matrix.language)
         with:
-          name: exact-multi
-          path: ${{ runner.temp }}/models/exact
+          name: others
+          path: ${{ runner.temp }}/others
       - name: Recordings
         run: scripts/speech-models/load.sh recordings "$LANGUAGE" "$RUNNER_TEMP/recordings"
       - name: Measure
@@ -128,7 +130,7 @@ jobs:
           models=$RUNNER_TEMP/models
           more=()
           [ ! -d "$models/model-$LANGUAGE" ] || more+=(--small "$models/model-$LANGUAGE")
-          [ ! -d "$models/exact" ] || more+=(--exact "$models/exact")
+          [ ! -d "$RUNNER_TEMP/others" ] || more+=(--also "$RUNNER_TEMP"/others/*)
           "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/measure.py \
             "$LANGUAGE" "$RUNNER_TEMP/recordings" "$COUNT" "$RUNNER_TEMP/heard" --multi "$models/model-multi" "${more[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

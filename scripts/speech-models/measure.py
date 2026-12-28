@@ -1,6 +1,6 @@
 """Lets a model recognize test recordings of one language and writes down what it heard. report.py makes the tables.
 
-    python -I measure.py <language> <recordings> <count> <out> --multi <model folder> [--small <folder>] [--exact <folder>]
+    python -I measure.py <language> <recordings> <count> <out> --multi <model folder> [--small <folder>] [--also <folder> ...]
 
 The words come from the engine that openctrl uses. How well each language fits comes from the same model file, started
 directly, because the engine gives only words.
@@ -70,7 +70,7 @@ def features(sound):
     fbank.accept_waveform(RATE, sound.tolist())
     fbank.input_finished()
     steps = numpy.array([fbank.get_frame(at) for at in range(fbank.num_frames_ready)], "float32")
-    return (steps - steps.mean(0)) / (steps.std(0, ddof=1) + 1e-5)
+    return (steps - steps.mean(0)) / (steps.std(0) + 1e-5)
 
 
 class Inside:
@@ -144,7 +144,7 @@ def main():
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("--multi", type=pathlib.Path, required=True)
     parser.add_argument("--small", type=pathlib.Path)
-    parser.add_argument("--exact", type=pathlib.Path)
+    parser.add_argument("--also", type=pathlib.Path, nargs="*", default=[], help="other forms of the model for all")
     given = parser.parse_args()
     given.out.mkdir(parents=True)
     language = given.language
@@ -189,13 +189,13 @@ def main():
         lengths = numpy.array([len(table) for table in tables])
         numpy.savez_compressed(given.out / f"fits-{part}.npz", lengths=lengths, table=numpy.concatenate(tables))
 
-    models = {"multi": given.multi, "small": given.small, "exact": given.exact}
+    models = {"multi": given.multi, "small": given.small, **{folder.name: folder for folder in given.also}}
     for name, folder in models.items():
         if folder is None or language == "en":
             continue
         engine = Engine(folder, [language])
         note(name, engine.hear)
-        if name != "exact":
+        if folder not in given.also:
             note(f"{name}_quiet", engine.hear, [numpy.concatenate([QUIET[0], sound, QUIET[1]]) for sound in sounds])
         del engine
     engine = Engine(given.multi)
