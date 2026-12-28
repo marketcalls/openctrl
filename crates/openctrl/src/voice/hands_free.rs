@@ -160,12 +160,17 @@ fn attend<B: Body>(
             }
         }
         if let Now::Sentence(sentence) = &mut now {
-            if is_too_long {
+            if is_too_long && !sentence.has_words() {
+                // It is only loud here, and the next sentence begins anew.
+                sentences.end();
+                now = Now::Nothing;
+            } else if is_too_long {
                 let words = std::mem::take(&mut sentence.now.words);
                 show(kept(words, "Two minutes are the most for one time."));
                 return None;
+            } else {
+                sentence.show(show);
             }
-            sentence.show(show);
         }
         open.plays = matches!(now, Now::Plays);
         let has_words = matches!(&now, Now::Sentence(sentence) if sentence.shown.is_some());
@@ -302,7 +307,8 @@ impl Sentence {
         if self.has_words() {
             show(rescued(self.now.words.clone(), why));
         }
-        let passes = matches!(why, Lost::Offline | Lost::NoAnswer) && in_a_row < MOST_LOST;
+        let may_pass = matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed);
+        let passes = may_pass && in_a_row < MOST_LOST;
         (!passes).then(|| reason(lost(why)).unwrap_or_default())
     }
 
@@ -551,7 +557,8 @@ mod tests {
     /// "Please say that again" has to be true.
     #[test]
     fn after_a_sentence_that_got_lost_on_the_way_it_goes_on_listening() {
-        for why in [Lost::Offline, Lost::NoAnswer] {
+        // A connection that breaks in the middle and a helper that ends are both a crash, and the next sentence begins anew.
+        for why in [Lost::Offline, Lost::NoAnswer, Lost::Crashed] {
             let lost = voice(5)
                 .chain([so_far("see you"), Next::Hears(Heard::Lost(why))])
                 .chain(room(13));
@@ -561,6 +568,25 @@ mod tests {
             assert_eq!(commands(&shown), ["see you at five"]);
             assert_eq!(count(&did, "microphone on"), 1);
         }
+    }
+
+    /// Trying it again would lose the next sentence as well.
+    #[test]
+    fn what_no_second_try_can_change_ends_it_at_once() {
+        for why in [Lost::CannotLoad, Lost::KeyRefused, Lost::NoCredit] {
+            let sound = voice(5).chain([Next::Hears(Heard::Lost(why))]);
+            let (shown, _) = run(world(sound));
+            assert!(
+                matches!(shown.last(), Some(Moment::Closed { why }) if !why.is_empty()),
+                "{shown:?}"
+            );
+        }
+        let crash = || {
+            let sound = voice(5).chain([Next::Hears(Heard::Lost(Lost::Crashed))]);
+            sound.chain(room(13))
+        };
+        let (shown, _) = run(world(crash().chain(crash()).chain(crash())));
+        assert!(matches!(shown.last(), Some(Moment::Closed { why }) if !why.is_empty()));
     }
 
     /// A door that slams while the service cannot be reached must not pause a task.
@@ -643,7 +669,7 @@ mod tests {
 
     #[test]
     fn what_was_said_before_something_broke_waits_for_the_person() {
-        let broken = [Next::Unplugged, Next::Hears(Heard::Lost(Lost::Crashed))];
+        let broken = [Next::Unplugged, Next::Hears(Heard::Lost(Lost::KeyRefused))];
         for last in broken {
             let next = voice(5).chain([so_far("see you")]).chain([last]);
             let (shown, did) = run(world(next));
@@ -668,5 +694,22 @@ mod tests {
             "{shown:?}"
         );
         assert!(next.borrow().len() > 900);
+    }
+
+    /// Nobody said a word, so there is nothing to wait for and no reason to turn it off.
+    #[test]
+    fn a_loud_room_does_not_end_it() {
+        let mut loud = world(voice(1400).chain(room(13)).chain([STOP]));
+        loud.final_words = "";
+        let (shown, _) = run(loud);
+        assert!(
+            !shown.iter().any(|it| matches!(it, Moment::Kept { .. })),
+            "{shown:?}"
+        );
+        assert_eq!(shown.last(), Some(&closed("")));
+        assert!(
+            shown.iter().filter(|it| **it == Moment::Quiet).count() > 0,
+            "unless nobody is there any more"
+        );
     }
 }
