@@ -3,6 +3,7 @@
 use openctrl_core::Part;
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
+use openctrl_core::spoken::written;
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment};
@@ -155,6 +156,10 @@ fn attend<B: Body>(
             Ok(Heard::Ready) => {}
             Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
         }
+    };
+    let words = match aim {
+        Aim::Bar => written(&words),
+        Aim::Field => words,
     };
     let why = match end {
         Stop::Microphone(trouble) if words.is_empty() => return Err(no_sound(&trouble)),
@@ -507,6 +512,18 @@ mod tests {
         let (shown, did) = World::new([Next::Sound, RELEASED]).run(Aim::Bar);
         assert_eq!(shown.last(), Some(&over("see you at five")));
         assert!(!did.iter().any(|it| it == "field" || it.contains("write")));
+    }
+
+    #[test]
+    fn an_address_in_a_command_is_written_as_one_but_not_in_a_text() {
+        for (aim, expected) in [
+            (Aim::Bar, "open example.com"),
+            (Aim::Field, "open example dot com"),
+        ] {
+            let mut world = World::new([Next::Sound, RELEASED]);
+            world.final_words = "open example dot com";
+            assert_eq!(world.run(aim).0.last(), Some(&over(expected)));
+        }
     }
 
     #[test]

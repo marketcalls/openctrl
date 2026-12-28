@@ -180,7 +180,7 @@ impl SettingsWindow {
             ),
             row(
                 "Speak into any text field",
-                "This only types what you say. Hold the key, speak and let go.",
+                "Hold the key. This only types what you say.",
                 theme,
                 self.speech.key.clone(),
             ),

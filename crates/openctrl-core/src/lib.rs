@@ -14,6 +14,7 @@ pub mod safety;
 mod scene;
 pub mod screen;
 pub mod settings;
+pub mod spoken;
 pub mod steps;
 pub mod takeover;
 pub mod task;

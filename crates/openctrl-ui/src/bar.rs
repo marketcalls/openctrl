@@ -201,7 +201,10 @@ impl Bar {
         }
         if is_all && self.preferences.read(cx).settings().speech.start_at_once {
             // Like Return, so after the suggestions for these words are there.
-            cx.defer_in(window, Self::submit_typed);
+            cx.defer_in(window, move |this, window, cx| match this.scene {
+                None => this.submit_typed(window, cx),
+                Some(_) => this.answer(&words, window, cx),
+            });
         }
         cx.notify();
     }
@@ -816,6 +819,7 @@ pub mod tests {
         pub answered: RefCell<Vec<String>>,
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
+        pub works: std::cell::Cell<bool>,
     }
 
     impl Engine for FakeEngine {
@@ -840,6 +844,10 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn is_working(&self) -> bool {
+            self.works.get()
         }
 
         fn answer(&self, text: &str) {
@@ -931,8 +939,16 @@ pub mod tests {
     }
 
     #[gpui::test]
-    fn spoken_words_stand_in_the_line_and_only_return_starts_them(cx: &mut TestAppContext) {
+    fn spoken_words_stand_in_the_line_and_wait_for_return_if_the_person_wants_that(
+        cx: &mut TestAppContext,
+    ) {
         let desk = Desk::new(cx);
+        let wait = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+            bar.preferences.update(cx, |preferences, cx| {
+                preferences.change(|settings| settings.speech.start_at_once = false, cx);
+            });
+        };
+        desk.window.update(cx, wait).unwrap();
         let hear = |moment, cx: &mut TestAppContext| {
             let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
                 bar.hear(moment, window, cx);
@@ -976,9 +992,9 @@ pub mod tests {
         assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
     }
 
-    /// Only if the person wants that, and only what they said to the end.
+    /// Only what they said to the end.
     #[gpui::test]
-    fn spoken_words_can_start_without_return(cx: &mut TestAppContext) {
+    fn spoken_words_start_when_the_keys_go_up(cx: &mut TestAppContext) {
         let over = |words: &str| Moment::Over {
             words: words.into(),
         };
@@ -997,15 +1013,39 @@ pub mod tests {
         ] {
             let desk = Desk::new(cx);
             let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
-                bar.preferences.update(cx, |preferences, cx| {
-                    preferences.change(|settings| settings.speech.start_at_once = true, cx);
-                });
                 bar.hear(Moment::Starting, window, cx);
                 bar.hear(moment, window, cx);
             };
             desk.window.update(cx, hear).unwrap();
             cx.run_until_parked();
             assert_eq!(*desk.engine.submitted.borrow(), started);
+        }
+    }
+
+    /// A new command would end the task that asks.
+    #[gpui::test]
+    fn spoken_words_answer_a_question_and_never_replace_it(cx: &mut TestAppContext) {
+        for (write, answered) in [(true, vec!["in the afternoon"]), (false, vec![])] {
+            let desk = Desk::new(cx);
+            desk.write("plan it", cx);
+            desk.keys("enter", cx);
+            let asked = Scene::Question {
+                progress: Progress::default(),
+                title: "When?".into(),
+                about: String::new(),
+                choices: vec![],
+                write,
+            };
+            desk.show(asked.clone(), cx);
+            let words = "in the afternoon".into();
+            let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+                bar.hear(Moment::Starting, window, cx);
+                bar.hear(Moment::Over { words }, window, cx);
+            };
+            desk.window.update(cx, hear).unwrap();
+            cx.run_until_parked();
+            assert_eq!(*desk.engine.submitted.borrow(), ["plan it"]);
+            assert_eq!(*desk.engine.answered.borrow(), answered);
         }
     }
 

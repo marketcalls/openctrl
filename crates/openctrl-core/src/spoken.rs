@@ -1,0 +1,214 @@
+//! Spoken commands as a person would have typed them. English only.
+
+use crate::address::Address;
+
+/// They are never part of a name, so it begins after them.
+const BEFORE: [&str; 20] = [
+    "and", "then", "please", "to", "on", "at", "in", "from", "of", "for", "with", "about", "into",
+    "a", "an", "website", "site", "page", "address", "tab",
+];
+/// They may belong to a name, but not where a command begins.
+const VERBS: [&str; 18] = [
+    "open", "go", "visit", "show", "search", "browse", "launch", "start", "load", "close", "try",
+    "check", "type", "write", "enter", "rename", "click", "press",
+];
+/// What a command goes on with after an address.
+const AFTER: [&str; 9] = [
+    "and", "then", "slash", "in", "on", "with", "using", "for", "to",
+];
+/// Endings that are words as well, as in "the red dot in the corner".
+const WORDS: [&str; 14] = [
+    "in", "is", "it", "at", "be", "so", "to", "us", "no", "as", "am", "me", "my", "do",
+];
+/// In one part of an address. More of them are a sentence.
+const MOST: usize = 4;
+
+/// The words, with "example dot com" as "example.com". Everything else stays as it is.
+pub fn written(spoken: &str) -> String {
+    let words: Vec<_> = spoken.split_whitespace().collect();
+    let mut all: Vec<String> = Vec::new();
+    let (mut rest, mut look) = (0, 0);
+    while let Some(dot) = (look..words.len()).find(|at| is(words[*at], "dot")) {
+        look = dot + 1;
+        if let Some(found) = address(&words[rest..], dot - rest) {
+            all.extend(
+                words[rest..rest + found.begin]
+                    .iter()
+                    .map(|word| (*word).into()),
+            );
+            all.push(found.text);
+            rest += found.end;
+            look = rest;
+        }
+    }
+    if all.is_empty() {
+        return spoken.into();
+    }
+    all.extend(words[rest..].iter().map(|word| (*word).into()));
+    all.join(" ")
+}
+
+struct Found {
+    text: String,
+    /// Its first word, and the one after its last.
+    begin: usize,
+    end: usize,
+}
+
+fn address(words: &[&str], dot: usize) -> Option<Found> {
+    let begin = begin(&words[..dot])?;
+    let mut text = words[begin..dot].concat().to_lowercase();
+    let mut dot = dot;
+    // As in "news dot example dot org".
+    while let Some(next) = next_dot(words, dot) {
+        text = format!("{text}.{}", words[dot + 1..next].concat().to_lowercase());
+        dot = next;
+    }
+    let (ending, mark) = without_mark(words.get(dot + 1)?);
+    let ending = ending.to_lowercase();
+    let mut end = dot + 2;
+    let next = words.get(end).map(|word| word.to_lowercase());
+    let goes_on = next.is_none_or(|next| AFTER.contains(&next.as_str()));
+    if WORDS.contains(&ending.as_str()) && mark.is_empty() && !goes_on {
+        return None;
+    }
+    text = format!("{text}.{ending}");
+    let mut mark = mark;
+    while mark.is_empty() && words.get(end).is_some_and(|word| is(word, "slash")) {
+        end += 1;
+        if let Some(part) = words.get(end) {
+            let part = without_mark(part);
+            (text, mark) = (format!("{text}/{}", part.0), part.1);
+            end += 1;
+        }
+    }
+    Address::read(&text)?.ok()?;
+    text += mark;
+    Some(Found { text, begin, end })
+}
+
+/// Where the name before the first dot begins.
+fn begin(words: &[&str]) -> Option<usize> {
+    let is_part = |at: usize| {
+        let word = words[at].to_lowercase();
+        let begins = at == 0 || {
+            let before = words[at - 1].to_lowercase();
+            let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
+            to || !is_name(&before) || ["and", "then", "please"].contains(&before.as_str())
+        };
+        is_name(&word)
+            && !BEFORE.contains(&word.as_str())
+            && !(begins && VERBS.contains(&word.as_str()))
+    };
+    let parts = (0..words.len()).rev().take_while(|at| is_part(*at));
+    let count = parts.count();
+    (1..=MOST).contains(&count).then(|| words.len() - count)
+}
+
+/// Another one that belongs to the same address.
+fn next_dot(words: &[&str], dot: usize) -> Option<usize> {
+    let next = (dot + 2..words.len()).find(|at| is(words[*at], "dot"))?;
+    let between = &words[dot + 1..next];
+    let is_part = |word: &&str| is_name(word) && !BEFORE.contains(&word.to_lowercase().as_str());
+    (between.len() <= MOST && between.iter().all(is_part)).then_some(next)
+}
+
+fn is(word: &str, other: &str) -> bool {
+    word.eq_ignore_ascii_case(other)
+}
+
+fn is_name(word: &str) -> bool {
+    word.chars().all(|c| c.is_alphanumeric() || c == '-')
+}
+
+/// The word, and the sign that ends the sentence.
+fn without_mark(word: &str) -> (&str, &str) {
+    word.split_at(word.trim_end_matches(['.', ',', ';', '!', '?']).len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Meaning, understand};
+
+    #[test]
+    fn a_spoken_address_becomes_a_written_one() {
+        for (spoken, expected) in [
+            // As the model for English wrote them.
+            ("Open open field dot in", "Open openfield.in"),
+            (
+                "Open the calculator and open open field dot in",
+                "Open the calculator and open openfield.in",
+            ),
+            ("Go to example dot com", "Go to example.com"),
+            ("Visit news dot example dot org", "Visit news.example.org"),
+            (
+                "Open Wikipedia dot org slash wiki",
+                "Open wikipedia.org/wiki",
+            ),
+            // With signs, and more than one.
+            ("Please open Example dot com.", "Please open example.com."),
+            (
+                "Open the calculator. Open open field dot in, then wait.",
+                "Open the calculator. Open openfield.in, then wait.",
+            ),
+            (
+                "Open example dot com and example dot org",
+                "Open example.com and example.org",
+            ),
+            (
+                "Open docs dot open field dot in slash",
+                "Open docs.openfield.in",
+            ),
+            // The article belongs to many names, a verb does so only in the middle.
+            ("Open the daily example dot com", "Open thedailyexample.com"),
+            (
+                "Go to open field dot in in a new tab",
+                "Go to openfield.in in a new tab",
+            ),
+            (
+                "I want to open example dot com",
+                "I want to open example.com",
+            ),
+            (
+                "Search for a hotel on 99 examples dot com",
+                "Search for a hotel on 99examples.com",
+            ),
+            (
+                "Write to sam at example dot com",
+                "Write to sam at example.com",
+            ),
+        ] {
+            assert_eq!(written(spoken), expected);
+        }
+    }
+
+    #[test]
+    fn a_dot_that_is_no_address_stays_a_dot() {
+        for spoken in [
+            "",
+            "dot",
+            "Open the calculator",
+            "Click the red dot in the corner",
+            "Click the dot",
+            "Connect every dot in this picture",
+            "Rename it to notes dot txt",
+            "Open main dot rs",
+            "Type dot com",
+            "Zoom in on the dot at the top",
+            "Write  two   spaces",
+        ] {
+            assert_eq!(written(spoken), spoken);
+        }
+    }
+
+    #[test]
+    fn a_spoken_address_opens_without_the_ai() {
+        for spoken in ["Open open field dot in", "Go to open field dot in."] {
+            let Meaning::Visit(address) = understand(&written(spoken), &[]) else {
+                panic!("{spoken}")
+            };
+            assert_eq!(address.host(), "openfield.in");
+        }
+    }
+}
