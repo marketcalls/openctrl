@@ -21,6 +21,9 @@ use windows::core::implement;
 
 type News = (Instant, Source);
 
+/// Changes that nobody has asked for yet are kept, but not without end.
+const MOST_KEPT: usize = 10_000;
+
 thread_local! {
     /// Windows gives the function below nothing to know its watch by, but always calls it on the thread that asked.
     static LISTENER: RefCell<Option<Sender<News>>> = const { RefCell::new(None) };
@@ -32,6 +35,8 @@ pub struct Watch {
     window: HWND,
     hooks: Vec<HWINEVENTHOOK>,
     news: Receiver<News>,
+    /// Heard by somebody who only wanted to know that something changes.
+    kept: RefCell<Vec<News>>,
     /// Only while the app lets itself be asked for it.
     inside: Option<(IUIAutomation, Element, Handlers)>,
 }
@@ -100,8 +105,14 @@ impl Watch {
                 .filter(|it| !it.is_invalid())
                 .collect(),
             news,
+            kept: RefCell::default(),
             inside,
         }
+    }
+
+    /// Something has just changed, although nobody was listening.
+    pub fn note(&self) {
+        self.kept.borrow_mut().push((Instant::now(), Source::MAX));
     }
 
     pub fn is_for(&self, pid: u32, window: HWND) -> bool {
@@ -110,6 +121,27 @@ impl Watch {
 
     /// The changes until now, and at most one after waiting so long.
     pub fn listen(&self, wait: Duration) -> Vec<News> {
+        let mut news = self.kept.take();
+        let wait = if news.is_empty() {
+            wait
+        } else {
+            Duration::ZERO
+        };
+        news.extend(self.hear(wait));
+        news
+    }
+
+    /// Waits for the next change, and at most this long. Whoever listens later still gets to know of it.
+    pub fn hears(&self, wait: Duration) -> bool {
+        let news = self.hear(wait);
+        let hears = !news.is_empty();
+        let mut kept = self.kept.borrow_mut();
+        let room = MOST_KEPT.saturating_sub(kept.len());
+        kept.extend(news.into_iter().take(room));
+        hears
+    }
+
+    fn hear(&self, wait: Duration) -> Vec<News> {
         let end = Instant::now() + wait;
         loop {
             let left = end.saturating_duration_since(Instant::now());

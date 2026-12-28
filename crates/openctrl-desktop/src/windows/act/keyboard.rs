@@ -11,7 +11,7 @@ use super::super::post::{
 use super::super::system;
 use super::super::tree::takes_text;
 use super::super::uia::{Failed, flag};
-use super::super::watch::listen;
+use super::super::watch::{Watch, listen};
 use super::field::{Selected, content, is_at_end, is_whole, select};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, wait_until};
 use openctrl_core::action::Keys;
@@ -70,7 +70,7 @@ impl Field for Keyboard<'_> {
         self.next.set(NextKey::now());
         if let Some(watch) = &self.desk.watch {
             // What changed until now says nothing about the letters that come next.
-            watch.listen(Duration::ZERO);
+            watch.hears(Duration::ZERO);
         }
         self.desk.has_keys(self.found, self.anywhere)
     }
@@ -108,7 +108,7 @@ impl Field for Keyboard<'_> {
 
     fn wait(&self, limit: Duration) -> bool {
         match &self.desk.watch {
-            Some(watch) => !watch.listen(limit).is_empty(),
+            Some(watch) => watch.hears(limit),
             None => {
                 listen(limit);
                 false
@@ -204,36 +204,48 @@ impl Desk {
         anywhere: bool,
         signal: &'a Signal,
     ) -> Result<Keyboard<'a>, Trouble> {
-        let next = NextKey::now();
-        // Only if it is all of the field, and not a window with many fields that it draws itself.
-        let field = found.element()?.handle().filter(|it| *it == next.focus);
         Ok(Keyboard {
             desk: self,
             found,
             anywhere,
             signal,
             window: found.window()?,
-            itself: field.filter(|it| takes_letters(*it)),
-            next: Cell::new(next),
+            itself: None,
+            next: Cell::default(),
         })
     }
 
     /// `before` is what was in the field, if it says so, and `replaced` what is selected of it.
     fn send_text(
-        &self,
+        &mut self,
         found: &Found,
         pieces: &[Piece],
         before: Option<&str>,
         replaced: &str,
         signal: &Signal,
     ) -> Result<(), Trouble> {
-        let keyboard = self.keyboard(found, false, signal)?;
-        let sign = match (keyboard.itself, before) {
+        // Only if this window is all of the field, and not one with many fields that it draws itself.
+        let focus = NextKey::now().focus;
+        let itself = found.element()?.handle().filter(|it| *it == focus);
+        let itself = itself.filter(|it| takes_letters(*it));
+        let sign = match (itself, before) {
             (Some(_), _) => Sign::Certain,
             (None, Some(before)) if is_whole(before) => Sign::Content,
             _ => Sign::Change,
         };
-        type_into(&keyboard, pieces, sign, replaced.chars().count(), signal)
+        // A classic field needs three times as long for each letter while somebody listens to the app.
+        let listens = itself.is_some() && self.watch.take().is_some();
+        let keyboard = Keyboard {
+            itself,
+            ..self.keyboard(found, false, signal)?
+        };
+        let done = type_into(&keyboard, pieces, sign, replaced.chars().count(), signal);
+        if listens {
+            let watch = Watch::new(&self.uia, found.target.app.pid, found.window()?);
+            watch.note();
+            self.watch = Some(watch);
+        }
+        done
     }
 
     pub fn set_text(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {

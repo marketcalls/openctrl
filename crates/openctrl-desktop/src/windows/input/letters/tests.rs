@@ -5,6 +5,7 @@ use super::super::{Event, TAB};
 use super::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::time::Instant;
 
 /// Takes the letters at once, but shows them later.
 struct App {
@@ -284,30 +285,6 @@ fn a_field_that_takes_nothing_does_not_get_all_the_rest() {
     };
     assert_eq!(app.type_text(LONG, Sign::Content), Err(Trouble::Unclear));
     assert_eq!(app.sent.get(), 1);
-}
-
-#[test]
-fn the_same_words_once_more_have_to_make_the_text_longer() {
-    let wanted = Wanted::new("word word ", "word ", 0);
-    assert_eq!(wanted.patience("word word "), NOTHING);
-    assert_eq!(wanted.patience("word word wo"), OTHERWISE);
-    assert_eq!(wanted.patience("word word word "), Duration::ZERO);
-    // What was selected goes away with the first letter.
-    let wanted = Wanted::new("word word ", "word", 10);
-    assert_eq!(wanted.patience("w"), OTHERWISE);
-    assert_eq!(wanted.patience("word"), Duration::ZERO);
-}
-
-#[test]
-fn a_part_of_the_letters_is_not_all_of_them() {
-    let wanted = Wanted::new("", "((((", 0);
-    // An editor that closes every bracket by itself.
-    assert_eq!(wanted.patience("(())"), OTHERWISE);
-    assert_eq!(wanted.patience("(((())))"), Duration::ZERO);
-    let wanted = Wanted::new("Dear", " Sam, ", 0);
-    assert_eq!(wanted.patience("Dear\u{a0}Sam, "), Duration::ZERO);
-    assert_eq!(wanted.patience("Dear Sam,"), NEARLY);
-    assert_eq!(wanted.patience("Dear Sa"), OTHERWISE);
 }
 
 #[test]

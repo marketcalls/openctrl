@@ -427,7 +427,8 @@ impl Desk {
             return Err(Trouble::Failed("openctrl does not read passwords.".into()));
         }
         if takes_text(control.role) {
-            return Ok(kind::cut(&element.content(LONGEST_TEXT + 1)?, LONGEST_TEXT));
+            let text = field::content(element)?.ok_or(Failed::Unknown)?;
+            return Ok(kind::cut(&text, LONGEST_TEXT));
         }
         let limits = Limits {
             until: Instant::now() + LOOK,

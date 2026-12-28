@@ -11,14 +11,24 @@ use windows::core::Result as Answer;
 
 /// No text is read further than this.
 const MOST: usize = LONGEST_TEXT * 2;
+/// Windows tells no more than this as the value of a classic field, without saying that there is more. Measured.
+const CUT: usize = 4096;
 
 /// What is in a field. Nothing if it does not say, and an error if it was too busy to.
 pub fn content(field: &Element) -> Result<Option<String>, Failed> {
     match field.content(MOST) {
-        Ok(text) => Ok(Some(text)),
+        Ok(text) if text.encode_utf16().count() < CUT => Ok(Some(text)),
+        Ok(text) => Ok(Some(whole(field).unwrap_or(text))),
         Err(failed @ (Failed::NoAnswer | Failed::Gone)) => Err(failed),
         Err(_) => Ok(None),
     }
+}
+
+fn whole(field: &Element) -> Option<String> {
+    let text: IUIAutomationTextPattern = field.pattern(UIA_TextPatternId).ok()?;
+    // SAFETY: only asks.
+    let text = unsafe { text.DocumentRange().ok()?.GetText(MOST as i32) };
+    Some(text.ok()?.to_string())
 }
 
 /// Whether this can be all of the text. If not, nobody sees what is typed at its end.

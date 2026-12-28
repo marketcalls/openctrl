@@ -342,24 +342,3 @@ fn a_text_that_would_be_lost_stays_or_is_not_called_done() {
     let all = Action::SetValue(drawn, "Dear Sam, hello".into());
     assert_eq!(bench.run(&look, all), Ok(None));
 }
-
-#[test]
-#[ignore = "needs a screen"]
-fn what_listening_costs() {
-    use super::super::uia::Uia;
-    use super::super::watch::Watch;
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-    let bench = Bench::with("silent");
-    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
-    let uia = Uia::new().unwrap();
-    for _ in 0..5 {
-        let start = Instant::now();
-        let watch = Watch::new(&uia, bench.app.id(), bench.handle);
-        let begun = start.elapsed();
-        drop(watch);
-        println!(
-            "to begin {begun:?}, and to end {:?}",
-            start.elapsed() - begun
-        );
-    }
-}

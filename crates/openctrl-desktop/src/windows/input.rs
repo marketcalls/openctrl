@@ -4,6 +4,7 @@
 //! an input is short enough that nobody can get in between.
 
 pub mod letters;
+mod shown;
 
 use super::keys::{ESCAPE, Piece, RETURN, TAB, is_extended};
 use openctrl_core::action::Keys;
