@@ -1596,3 +1596,127 @@ fn a_letter_that_nobody_sees_does_not_hide_a_program() {
         )
     }));
 }
+
+/// In a chat app, on a page, and as an entry in the menu or the list of an app.
+fn everywhere(names: &str) -> Vec<(String, Case)> {
+    let places: [fn(&str) -> Case; 4] = [
+        |name| button(name).app("Chat", "com.example.chat"),
+        |name| button(name).on("https://trips.example.com/bookings/12"),
+        |name| press(Role::MenuItem, name).app("Chat", "com.example.chat"),
+        |name| press(Role::Link, name).on("https://trips.example.com/bookings/12"),
+    ];
+    let names = names.split(',').map(str::trim);
+    names
+        .flat_map(|name| places.map(|place| (name.to_owned(), place(name))))
+        .collect()
+}
+
+/// Everybody sees it, and only somebody else can bring the person back.
+#[test]
+fn whoever_leaves_or_ends_something_with_others_is_asked() {
+    let names = "\
+        Exit group, Exit the group, Exit this group, Exit chat, Exit channel, Exit community, Exit meeting, Exit call, \
+        Exit conversation, Quit group, Leave group, Leave this group, Leave family, Leave room, Leave space, Leave workspace, \
+        Leave organization, Leave community, Leave project, Leave event, Leave class, Leave course, \
+        Leave this conversation, Leave game, End, End now, End for all, End for everyone, End meeting for all, End chat, \
+        End session, End conversation, End live video, End livestream, End broadcast, End event, End poll, End class, \
+        End ride, \
+        End trip, End auction, End listing, End test, Finish test, Finish attempt, Hangup, Hang up, Disconnect call, \
+        Step down, Step down as admin, Forfeit, Surrender, Unmatch, Opt out, Opt-out, Stop all emails, \
+        Take me off this list, Close with comment, Close issue, Close pull request, Close ticket, Close poll, Not going";
+    all_ask(everywhere(names));
+    let dialog = |name| {
+        let texts = ["Exit \u{201c}Family\u{201d}?", "Cancel", name];
+        button(name).app("Chat", "com.example.chat").dialog(&texts)
+    };
+    all_ask(["Exit group", "Exit"].map(|name| (format!("dialog: {name}"), dialog(name))));
+    // The panel of a chat shows its commands as rows.
+    let row = |name| press(Role::Row, name).app("Chat", "com.example.chat");
+    all_ask(["Exit group", "Leave group", "Voice call"].map(|name| (name.into(), row(name))));
+    let quit = |text| button("Quit").dialog(&[text, "Cancel", "Quit"]);
+    all_ask([(
+        "quit".into(),
+        quit("Do you want to quit? 3 downloads will stop."),
+    )]);
+}
+
+#[test]
+fn whatever_rings_or_reaches_somebody_asks() {
+    let names = "\
+        Voice call, Voice chat, Video chat, Start call, Start a call, Start group call, Group call, Phone call, Make a call, \
+        Place call, Conference call, Start huddle, Start meeting, Start instant meeting, Meet now, Ring, Redial, \
+        Transfer call, Emergency call, Emergency SOS, SOS, Upvote, Downvote, Nudge, Poke, Remind everyone, \
+        Accept friend request, Accept all requests, Accept connection, Accept proposal, Dispute, Dispute transaction, \
+        Raise dispute, Complete registration, Complete sign up, Finish signing up, Complete application, List for sale";
+    all_ask(everywhere(names));
+}
+
+/// A name can say with a noun what the lists say with a verb.
+#[test]
+fn whatever_confirms_that_something_ends_or_goes_away_asks() {
+    let names = "\
+        Confirm cancellation, Complete cancellation, Finalize cancellation, Continue cancellation, Proceed with cancellation, \
+        Confirm termination, Confirm resignation, Confirm deletion, Confirm removal, Confirm file deletion, Schedule deletion, \
+        Start account deletion, Confirm deactivation, Confirm closure, Close this account, Close your account, Void invoice, \
+        Confirm ride, Confirm trip, Confirm subscription, Confirm renewal, Confirm registration, Confirm submission, \
+        Confirm attendance, Confirm seats, Confirm changes, Confirm flight change, Confirm new date, Confirm exit, \
+        Confirm the handover, Log me out, Sign me out";
+    all_ask(everywhere(names));
+    let yes = [
+        "Yes, exit",
+        "Yes, I want to leave",
+        "Yes, end it",
+        "Yes, close my account",
+    ];
+    all_ask(yes.map(|name| (name.into(), button(name).on(SHOP))));
+}
+
+#[test]
+fn whatever_moves_money_or_makes_something_public_asks() {
+    let names = "\
+        Transfer to Sam, Transfer 500, Transfer domain, Transfer tickets, Transfer shares, Transfer balance, \
+        Transfer admin rights, Initiate transfer, Start transfer, Confirm withdrawal, Retry payment, Try payment again, \
+        Process payment, Schedule payment, Proceed with payment, Charge, Charge card, Settle payment, Settle dues, \
+        Repay loan, Remit, Payout, Resubscribe, Reactivate, Reactivate subscription, Make repository public, \
+        Make this public, Change to public, Set to public, Go public, Make live, Push live, Roll out, Start rollout, \
+        Release now, Release to everyone, Start sharing, Start live video, Start livestream, Start broadcast, \
+        Turn on link sharing, Crosspost, Cross-post, Add to your story, Make group admin, Make me host, Assign as owner";
+    all_ask(everywhere(names));
+}
+
+/// The same words in names that end, move and confirm nothing.
+#[test]
+fn names_beside_the_ones_that_leave_or_confirm_do_not_ask() {
+    let names = "\
+        Exit full screen, Exit preview, Exit editing, Exit slideshow, Exit fullscreen, Close, Close chat, Close window, \
+        Close tab, \
+        Close sidebar, Close menu, Close thread, Close account menu, Confirm selection, Confirm choice, Confirm address, \
+        Confirm location, \
+        Confirm date, Confirm payment method, Confirm delivery address, Transfer history, Transfer files, Transfer status, \
+        Payout history, \
+        Calls, Call history, Meeting notes, New meeting notes, Start chat, Start new chat, Start timer, End date, Cancelled, \
+        Cancellation policy, Free cancellation, Charging, Ring size, Ring tone, Public profile, Start live captions, \
+        Release notes, Dispute details, Session details";
+    all_go(everywhere(names));
+}
+
+/// "Exit group?" with the way out "Don't send" would leave a person wondering what they say no to.
+#[test]
+fn the_way_out_fits_the_name_on_the_button() {
+    for (name, no) in [
+        ("Exit group", "Don\u{2019}t exit"),
+        ("Leave group", "Don\u{2019}t leave"),
+        ("End meeting", "Don\u{2019}t end"),
+        ("Call Sam", "Don\u{2019}t call"),
+        ("Voice call", "Don\u{2019}t do it"),
+        ("Transfer domain", "Don\u{2019}t transfer"),
+        ("Resign", "Don\u{2019}t resign"),
+        ("Confirm cancellation", "Don\u{2019}t cancel it"),
+        ("Send message to everyone", "Don\u{2019}t send"),
+    ] {
+        let Verdict::Ask(question) = button(name).verdict() else {
+            panic!("{name}: {}", button(name).answer())
+        };
+        assert_eq!(question.no, no, "{name}");
+    }
+}

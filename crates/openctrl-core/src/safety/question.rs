@@ -396,8 +396,28 @@ pub(super) fn needs_yes(
         (Some(name), _) if !name.is_empty() => format!("{name}?"),
         _ => plain.into(),
     };
-    let yes = name.filter(|name| !name.is_empty() && name.chars().count() < 20);
-    ask_by_name(title, about, yes.as_deref().unwrap_or(verb), verb, danger)
+    let no = refused(kind, name.as_deref()).unwrap_or(verb);
+    let yes = name
+        .as_deref()
+        .filter(|name| !name.is_empty() && name.chars().count() < 20);
+    ask_by_name(title, about, yes.unwrap_or(verb), no, danger)
+}
+
+/// What the person would not do. "Don't send" is no answer to "Exit group?".
+fn refused(kind: Kind, name: Option<&str>) -> Option<&'static str> {
+    const VERBS: [&str; 24] = [
+        "accept", "answer", "apply", "block", "call", "close", "connect", "decline", "end", "exit",
+        "follow", "join", "leave", "post", "quit", "reject", "report", "request", "resign", "send",
+        "sign", "submit", "transfer", "vote",
+    ];
+    let words = read(name.filter(|name| !name.is_empty())?).words;
+    let first = words.first()?;
+    let verb = VERBS.into_iter().find(|verb| verb == first);
+    match kind {
+        Kind::Send => Some(verb.unwrap_or("do it")),
+        Kind::Pay | Kind::Cancel | Kind::Allow | Kind::Final => verb,
+        _ => None,
+    }
 }
 
 /// As the name of a file has.

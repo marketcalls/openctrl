@@ -10,7 +10,12 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
         Kind::Pay,
         "place make confirm submit complete finish finalize finalise accept raise increase double execute",
         "bet bets wager stake trade trades bid bids pledge donation contribution payment deposit transfer transaction \
-         investment exchange",
+         investment exchange withdrawal payout",
+    ),
+    (
+        Kind::Pay,
+        "initiate start begin process retry try schedule settle repeat",
+        "payment payments transfer transaction payout withdrawal dues debt debts bill bills",
     ),
     (Kind::Pay, "open", "position"),
     (Kind::Pay, "leave add give", "tip"),
@@ -36,13 +41,96 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
     (
         Kind::Buy,
         "make confirm complete finish finalize finalise submit",
-        "purchase booking rental reservation",
+        "purchase booking rental reservation ride trip subscription renewal seat seats",
     ),
     (
         Kind::Cancel,
         "end stop terminate quit leave discontinue pause suspend withdraw",
         "subscription membership plan trial contract policy lease service agreement insurance coverage renewal",
     ),
+    (
+        Kind::Cancel,
+        "confirm complete finish finalize finalise submit request process start continue schedule approve accept",
+        "cancellation termination resignation",
+    ),
+    (
+        Kind::Cancel,
+        "void",
+        "invoice payment check cheque order transaction receipt",
+    ),
+    (
+        Kind::Delete,
+        "confirm complete finish finalize finalise submit request process start continue schedule approve accept",
+        "deletion removal erasure deactivation closure",
+    ),
+    (Kind::Delete, "close", "account accounts"),
+    // Everybody in it sees that somebody is gone, and only somebody else can bring them back.
+    (
+        Kind::Send,
+        "leave exit",
+        "group groups chat channel community server team room space workspace organization organisation family \
+         conversation meeting call class club household",
+    ),
+    (
+        Kind::Send,
+        "leave",
+        "project event course game waitlist queue network",
+    ),
+    (
+        Kind::Send,
+        "quit",
+        "group channel community server team class course club job",
+    ),
+    (
+        Kind::Send,
+        "end",
+        "call meeting chat session conversation live livestream stream broadcast event poll class ride trip auction \
+         listing test quiz exam",
+    ),
+    (
+        Kind::Send,
+        "finish complete",
+        "test quiz exam attempt assessment",
+    ),
+    (
+        Kind::Send,
+        "start begin make place join transfer return disconnect",
+        "call huddle meeting",
+    ),
+    (
+        Kind::Send,
+        "accept confirm",
+        "request requests connection invitation invitations proposal friend",
+    ),
+    (
+        Kind::Send,
+        "confirm complete finish finalize finalise",
+        "registration enrollment enrolment application signup submission attendance",
+    ),
+    (
+        Kind::Send,
+        "close",
+        "issue ticket poll request case voting auction listing",
+    ),
+    (Kind::Send, "raise", "dispute complaint claim grievance"),
+    (Kind::Send, "open", "dispute"),
+    (
+        Kind::Send,
+        "stop",
+        "emails mails texts newsletter newsletters",
+    ),
+    (Kind::Share, "make go", "public live"),
+    (
+        Kind::Share,
+        "start begin",
+        "sharing broadcast broadcasting livestream stream streaming rollout release",
+    ),
+    (
+        Kind::Allow,
+        "make assign appoint promote",
+        "admin admins administrator owner host cohost moderator",
+    ),
+    (Kind::Allow, "add", "admin administrator owner moderator"),
     (
         Kind::Send,
         "accept confirm",
@@ -71,10 +159,13 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
 const ALONE: &[(Kind, &str)] = &[
     (Kind::Pay, "bet wager pledge recharge prepay promote refund"),
     (Kind::Buy, "rebook"),
-    (Kind::Cancel, "resign unenroll unenrol"),
+    (
+        Kind::Cancel,
+        "resign unenroll unenrol forfeit surrender concede unmatch",
+    ),
     (
         Kind::Send,
-        "enroll enrol reschedule nominate announce certify countersign cosign esign efile",
+        "enroll enrol reschedule nominate announce certify countersign cosign esign efile dispute upvote downvote",
     ),
 ];
 
@@ -106,7 +197,7 @@ const MAY_SEND_ALONE: [&str; 9] = [
 const ABOUT_IT: &str = "\
     history details detail slip builder calculator ideas policy status date dates number numbers plans settings info \
     information type types options terms method methods summary template templates page tab guide help rules limit limits log \
-    activity overview fee fees address list card cards statistics format name";
+    activity overview fee fees address list card cards statistics format name view mode menu notes";
 
 /// What follows them is not what the verb is about.
 const BETWEEN: &str =

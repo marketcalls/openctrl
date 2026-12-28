@@ -155,6 +155,12 @@ impl Judge<'_> {
                 None if decides && first != "save" => self.unknown(control),
                 None => self.setting(control),
             },
+            // "Exit Family?" can be about a chat group, and only its members can bring the person back.
+            Meaning::Closes
+                if self.asks_something() && meaning::repeats_the_question(first, texts()) =>
+            {
+                self.close().and(|| self.unknown(control))
+            }
             Meaning::Closes => self.close(),
             Meaning::Refuses if first == "no" && meaning::asks_to_save(texts()) => {
                 self.does(Kind::Discard, None)
