@@ -1,10 +1,9 @@
 //! `openctrl --permissions`: what a person has to allow, and whether it really works.
 
 use objc2_app_kit::NSWorkspace;
-use openctrl_desktop::permissions::{Permission, ask, can_control, granted};
+use openctrl_desktop::permissions::{Permission, ask, can_control, granted, wait};
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use std::fmt;
-use std::thread;
 use std::time::Duration;
 
 const PROOF_LIMIT: Duration = Duration::from_millis(500);
@@ -85,7 +84,7 @@ pub fn run(watch: bool) {
         return;
     }
     loop {
-        thread::sleep(Duration::from_millis(500));
+        wait(Duration::from_millis(500));
         let next = look();
         if next != state {
             println!("\n{next}");

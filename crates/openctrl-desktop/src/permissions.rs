@@ -4,12 +4,16 @@ use objc2_application_services::{
     AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement,
     kAXTrustedCheckOptionPrompt,
 };
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFBoolean, CFDictionary, CFRetained, CFRunLoop, CFString, CFType, kCFRunLoopDefaultMode,
+};
 use objc2_core_graphics::{
     CGPreflightListenEventAccess, CGPreflightScreenCaptureAccess, CGRequestListenEventAccess,
     CGRequestScreenCaptureAccess,
 };
 use std::ptr::{self, NonNull};
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
@@ -64,6 +68,27 @@ pub fn ask(permission: Permission) {
     }
 }
 
+/// Waits, and meanwhile lets the system say that a permission has changed.
+///
+/// A program that only sleeps never hears of it, and [`granted`] goes on giving its first answer.
+pub fn wait(time: Duration) {
+    let end = Instant::now() + time;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        // SAFETY: a constant of the system.
+        let mode = unsafe { kCFRunLoopDefaultMode };
+        let before = Instant::now();
+        CFRunLoop::run_in_mode(mode, left.as_secs_f64(), false);
+        if before.elapsed() < Duration::from_millis(1) {
+            // Nothing to listen to yet, so it came back at once.
+            thread::sleep(left.min(Duration::from_millis(50)));
+        }
+    }
+}
+
 /// Whether openctrl can really read this app, found out by reading one value.
 pub fn can_control(pid: i32) -> bool {
     // SAFETY: any number is allowed here. One without a process only makes the read below fail.
@@ -95,6 +120,13 @@ mod tests {
             // The answer depends on the computer. It must not open a dialog or fail.
             let _ = granted(permission);
         }
+    }
+
+    #[test]
+    fn waiting_takes_the_whole_time_also_when_the_system_has_nothing_to_tell() {
+        let start = Instant::now();
+        wait(Duration::from_millis(100));
+        assert!(start.elapsed() >= Duration::from_millis(100));
     }
 
     #[test]
