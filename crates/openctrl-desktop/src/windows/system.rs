@@ -3,7 +3,7 @@
 use super::names::{self, Traits, is_app_window, program_id, program_name};
 use super::points::{Area, Scale};
 use super::uia::from_rect;
-use openctrl_core::screen::Running;
+use openctrl_core::screen::{Running, visible};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process;
@@ -407,7 +407,7 @@ impl Programs {
 
 /// What the makers of a program wrote into it as its name.
 pub fn said_by(path: &str) -> String {
-    let described = description(path).map(|it| it.trim().to_string());
+    let described = description(path).map(|it| visible(&it));
     let described = described.filter(|it| !it.is_empty());
     described.unwrap_or_else(|| program_name(path))
 }
@@ -515,7 +515,7 @@ pub fn chosen_browser() -> Running {
         false => for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it)),
     };
     let id = from_store.map(|it| it.to_lowercase());
-    let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME);
+    let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME).map(|name| visible(&name));
     Running {
         name: name
             .or_else(|| program.as_deref().map(said_by))

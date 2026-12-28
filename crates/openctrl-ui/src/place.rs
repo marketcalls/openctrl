@@ -3,6 +3,7 @@
 
 use crate::scene_view::ECHO;
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+use openctrl_core::screen::Place;
 
 /// Of the bar and of every card.
 pub const WIDTH: Pixels = px(420.0);
@@ -14,6 +15,8 @@ pub const SMALLEST: Size<Pixels> = size(px(433.0), px(63.0));
 pub struct Display {
     /// The part that no menu bar, dock or task bar covers.
     pub area: Bounds<Pixels>,
+    /// The top left corner of all of it.
+    pub corner: Point<Pixels>,
     /// Units of the system per point. Always 1 on macOS.
     pub scale: f32,
 }
@@ -54,6 +57,133 @@ pub fn at_bottom(
     let left = area.origin.x + (area.size.width - size.width) / 2.0;
     let top = area.bottom() - size.height - FROM_BOTTOM * display.scale;
     Bounds::new(inside(area, point(left, top), size), size)
+}
+
+/// Between a note and what it is about.
+const GAP: Pixels = px(24.0);
+/// The frame leaves what is in it free.
+const AROUND: Pixels = px(3.0);
+const LINE: Pixels = px(2.0);
+/// From the top of a note to the middle of its title.
+const TITLE: Pixels = px(21.0);
+
+/// Where a note stands, next to what it is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    display: Display,
+    /// In units of the system.
+    about: Bounds<Pixels>,
+    side: Side,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+    Below,
+    Above,
+}
+
+/// The window with the frame and the line. What is in it counts in points from its top left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    pub window: Bounds<Pixels>,
+    pub frame: Bounds<Pixels>,
+    pub line: Bounds<Pixels>,
+}
+
+impl Spot {
+    /// Nothing if no side has room for a note of that size, or if nobody can see what it is about.
+    pub fn next_to(displays: &[Display], about: Place, note: Size<Pixels>) -> Option<Spot> {
+        let (display, about) = displays.iter().find_map(|display| {
+            let about = on(display, about);
+            let is_there = display.area.contains(&about.center());
+            is_there.then(|| (*display, about.intersect(&display.area)))
+        })?;
+        let area = display.area;
+        let needs = |side: Pixels| (side + GAP) * display.scale;
+        let sides = [
+            (Side::Left, about.left() - area.left(), needs(note.width)),
+            (Side::Right, area.right() - about.right(), needs(note.width)),
+        ];
+        // The side with more room, because the note covers less there.
+        let beside = sides
+            .into_iter()
+            .filter(|(_, room, needed)| room >= needed)
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        let side = match beside {
+            Some((side, ..)) => side,
+            None if area.bottom() - about.bottom() >= needs(note.height) => Side::Below,
+            None if about.top() - area.top() >= needs(note.height) => Side::Above,
+            None => return None,
+        };
+        Some(Spot {
+            display,
+            about,
+            side,
+        })
+    }
+
+    /// Of a note with this size in points.
+    pub fn note(&self, size: Size<Pixels>) -> Bounds<Pixels> {
+        let (about, scale) = (self.about, self.display.scale);
+        let (size, gap) = (in_units(size, scale), GAP * scale);
+        let corner = match self.side {
+            Side::Left => point(
+                about.left() - gap - size.width,
+                self.height() - TITLE * scale,
+            ),
+            Side::Right => point(about.right() + gap, self.height() - TITLE * scale),
+            Side::Below => point(about.left(), about.bottom() + gap),
+            Side::Above => point(about.left(), about.top() - gap - size.height),
+        };
+        Bounds::new(inside(self.display.area, corner, size), size)
+    }
+
+    /// Where the line meets what the note is about, if they stand side by side.
+    fn height(&self) -> Pixels {
+        self.about.top() + (self.about.size.height / 2.0).min(TITLE * self.display.scale)
+    }
+
+    pub fn mark(&self, note: Bounds<Pixels>) -> Mark {
+        let scale = self.display.scale;
+        let frame = self.about.dilate(AROUND * scale);
+        let thick = LINE * scale;
+        let across = |from: Pixels, to: Pixels| {
+            let corner = point(from, self.height() - thick / 2.0);
+            Bounds::new(corner, size(to - from, thick))
+        };
+        let down = |from: Pixels, to: Pixels| {
+            let left = frame.left() + (frame.size.width / 2.0).min(GAP * scale);
+            Bounds::new(point(left, from), size(thick, to - from))
+        };
+        let line = match self.side {
+            Side::Left => across(note.right(), frame.left()),
+            Side::Right => across(frame.right(), note.left()),
+            Side::Below => down(frame.bottom(), note.top()),
+            Side::Above => down(note.bottom(), frame.top()),
+        };
+        let window = frame.union(&line);
+        let in_window = |it: Bounds<Pixels>| {
+            let corner = (it.origin - window.origin).map(|side| side / scale);
+            Bounds::new(corner, it.size.map(|side| side / scale))
+        };
+        Mark {
+            window,
+            frame: in_window(frame),
+            line: in_window(line),
+        }
+    }
+}
+
+/// From points, as the core counts them, to units of the system.
+fn on(display: &Display, place: Place) -> Bounds<Pixels> {
+    let from_corner = point(px(place.x), px(place.y)) - display.corner;
+    let corner = display.corner + from_corner.map(|side| side * display.scale);
+    Bounds::new(
+        corner,
+        in_units(size(px(place.width), px(place.height)), display.scale),
+    )
 }
 
 /// The window with `corner` as its top left, moved only as far as needed to show all of it.
@@ -101,6 +231,7 @@ mod tests {
     fn area(x: f32, y: f32, width: f32, height: f32) -> Display {
         Display {
             area: Bounds::new(point(px(x), px(y)), size(px(width), px(height))),
+            corner: point(px(x), px(y)),
             scale: 1.0,
         }
     }
@@ -157,6 +288,85 @@ mod tests {
         let large = at_bottom(&displays, at(1600.0, 0.0), wide(60.0));
         assert_eq!(large.size, size(px(720.0), px(120.0)));
         assert_eq!(large.origin, at(2500.0 - 360.0, 900.0 - 120.0 - 144.0));
+    }
+
+    const NOTE: Size<Pixels> = size(px(280.0), px(120.0));
+
+    fn place(x: f32, y: f32, width: f32, height: f32) -> Place {
+        Place {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_note_never_covers_what_it_is_about() {
+        let displays = displays();
+        for (x, y, width, height) in [
+            (900.0, 400.0, 80.0, 30.0),
+            (100.0, 400.0, 80.0, 30.0),
+            (1400.0, 880.0, 90.0, 40.0),
+            (5.0, 40.0, 20.0, 20.0),
+            // As wide as the display.
+            (0.0, 100.0, 1500.0, 40.0),
+            (0.0, 860.0, 1500.0, 40.0),
+            // On the second one.
+            (1600.0, -200.0, 1700.0, 60.0),
+            (3400.0, 700.0, 60.0, 60.0),
+        ] {
+            let about = place(x, y, width, height);
+            let spot = Spot::next_to(&displays, about, NOTE).expect("room for it");
+            let note = spot.note(NOTE);
+            let around = Bounds::new(at(x, y), size(px(width), px(height)));
+            assert!(!note.intersects(&around), "{about:?} under {note:?}");
+            let shown = |d: &Display| d.area.intersect(&note) == note;
+            assert!(displays.iter().any(shown), "{note:?} is cut off");
+            let mark = spot.mark(note);
+            let line = Bounds::new(mark.window.origin + mark.line.origin, mark.line.size);
+            assert!(
+                line.dilate(px(1.0)).intersects(&note),
+                "{line:?} misses {note:?}"
+            );
+            assert!(mark.line.dilate(px(1.0)).intersects(&mark.frame));
+            assert!(mark.line.size.width >= LINE && mark.line.size.height >= LINE);
+        }
+    }
+
+    #[test]
+    fn without_room_or_out_of_sight_there_is_no_note() {
+        let displays = displays();
+        for about in [
+            place(0.0, 30.0, 1500.0, 900.0),
+            place(100.0, 5000.0, 80.0, 30.0),
+            place(-900.0, 400.0, 80.0, 30.0),
+        ] {
+            assert_eq!(Spot::next_to(&displays, about, NOTE), None, "{about:?}");
+        }
+        assert_eq!(Spot::next_to(&[], place(1.0, 40.0, 5.0, 5.0), NOTE), None);
+    }
+
+    /// Windows counts pixels, and a task bar can be at the left.
+    #[test]
+    fn on_a_large_scale_everything_grows_from_the_corner_of_the_display() {
+        let display = Display {
+            area: Bounds::new(at(1100.0, 0.0), size(px(1800.0), px(2000.0))),
+            corner: at(1000.0, 0.0),
+            scale: 2.0,
+        };
+        let about = place(1500.0, 300.0, 50.0, 40.0);
+        let spot = Spot::next_to(&[display], about, NOTE).unwrap();
+        let note = spot.note(NOTE);
+        assert_eq!(note.size, size(px(560.0), px(240.0)));
+        assert_eq!(note.right(), px(2000.0 - 48.0));
+        let mark = spot.mark(note);
+        assert_eq!(mark.frame.size, size(px(56.0), px(46.0)));
+        assert_eq!(
+            mark.window.bottom_right(),
+            at(2000.0 + 100.0 + 6.0, 600.0 + 80.0 + 6.0)
+        );
+        assert_eq!(mark.line.size, size(px(21.0), LINE));
     }
 
     #[test]

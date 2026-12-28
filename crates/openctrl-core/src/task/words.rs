@@ -1,8 +1,7 @@
 //! What a step does, in plain words for the person, and why it did not work, for the AI.
 
-use super::page::one_line;
 use crate::action::{Action, Dial, Direction};
-use crate::screen::{Control, Target, Trouble};
+use crate::screen::{Control, Target, Trouble, visible};
 
 /// Such as "Pressing Reply". The names come from the control that would really be reached, not from the AI.
 pub(super) fn doing(action: &Action, target: &Target) -> String {
@@ -98,7 +97,7 @@ pub(super) fn title(words: &str) -> String {
 }
 
 fn short(text: &str, limit: usize) -> String {
-    let text = one_line(text);
+    let text = visible(text);
     if text.chars().nth(limit).is_none() {
         return text;
     }

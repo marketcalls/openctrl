@@ -128,6 +128,8 @@ impl<'w, 'a> Replay<'w, 'a> {
         Report {
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
+            about: None,
+            read_in: self.run.memory.told.read_in,
             turns: 0,
             usage: Usage::default(),
             rest: None,

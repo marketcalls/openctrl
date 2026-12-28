@@ -2,7 +2,7 @@
 
 use super::names::{is_from_store, program_id, started_by};
 use super::system::{self, Programs};
-use openctrl_core::screen::Running;
+use openctrl_core::screen::{Running, visible};
 use openctrl_core::{Address, App};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -41,7 +41,7 @@ fn list() -> windows::core::Result<Vec<App>> {
             let Some(item) = item[0].take().filter(|_| next.is_ok() && count == 1) else {
                 return Ok(apps);
             };
-            let name = text(&item, SIGDN_NORMALDISPLAY);
+            let name = text(&item, SIGDN_NORMALDISPLAY).map(|name| visible(&name));
             let id = text(&item, SIGDN_PARENTRELATIVEPARSING);
             if let (Some(name), Some(id)) = (name, id)
                 && is_app(&name, &id)

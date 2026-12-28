@@ -4,7 +4,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
 use objc2_foundation::{NSBundle, NSError, NSFileManager, NSString, NSURL};
-use openctrl_core::screen::Running;
+use openctrl_core::screen::{Running, visible};
 use openctrl_core::{Address, App};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -43,7 +43,7 @@ pub fn of_process(process: u32) -> Option<Running> {
             process.try_into().ok()?,
         )?;
         Some(Running {
-            name: app.localizedName()?.to_string(),
+            name: visible(&app.localizedName()?.to_string()),
             id: app.bundleIdentifier()?.to_string(),
             pid: process,
         })
@@ -120,7 +120,7 @@ fn app(path: PathBuf) -> App {
     let name = NSFileManager::defaultManager().displayNameAtPath(&shown);
     let name = name.to_string();
     App {
-        name: name.strip_suffix(".app").unwrap_or(&name).to_string(),
+        name: visible(name.strip_suffix(".app").unwrap_or(&name)),
         path,
     }
 }
@@ -172,6 +172,22 @@ fn once(then: impl FnOnce(Outcome) + Send + 'static) -> Finished {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Some makers put a sign for the direction of writing before the name. Then nobody could ask for the app by its name.
+    #[test]
+    fn a_name_holds_nothing_that_nobody_sees() {
+        let name = format!("openctrl-names-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let path = folder.join("\u{200e}Letters.app");
+        fs::create_dir_all(&path).unwrap();
+        let named = app(path.clone());
+        let _ = fs::remove_dir_all(&folder);
+        assert_eq!(named.name, "Letters");
+        assert_eq!(
+            named.path, path,
+            "the file is still called what it is called"
+        );
+    }
 
     #[test]
     fn the_app_around_a_program_is_found_through_its_parents() {

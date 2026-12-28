@@ -15,9 +15,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 |---|---|
 | Typed commands, history with up and down arrows, example prompts | 1 |
 | Add to or correct a task while it runs. By voice this is built; by typing not yet | 1 |
-| Answers about what is on screen | 1 |
+| Answers about what is on screen, next to what they are about | 1 |
 | Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed | 1 |
-| Remembers the conversation; start afresh at any time; history can be turned off | 1 |
+| Remembers the conversation; start afresh at any time; history can be turned off. Built: the next command knows the last three of the last five minutes | 1 |
 | Understands "this" and "here": what is under the pointer, the selected text or the selected files | 1 |
 | Personal memory: say "remember that ..." to add; open, clear or turn off | 5 |
 | Personality, and what to call the user | 5 |
@@ -116,7 +116,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
 | Say or type what to change in a message before it goes out | 1 |
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |
-| Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them | 1 |
+| Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them, in Settings or when a command opens one | 1 |
 | Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
 | Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch | 1 |

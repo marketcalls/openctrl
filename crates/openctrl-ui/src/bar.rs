@@ -478,6 +478,15 @@ impl Bar {
     }
 
     /// Call it when the window is gone. Nothing that was typed stays.
+    /// The answer stands somewhere else, so there is room for the next words.
+    pub fn answered_elsewhere(&mut self, cx: &mut Context<Self>) {
+        self.scene = None;
+        self.steps_open = false;
+        self.submitted.clear();
+        self.ask_for(self.invites(), cx);
+        cx.notify();
+    }
+
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.scene = None;
         self.starting = false;
@@ -633,7 +642,7 @@ impl Bar {
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
                 let words = match &self.scene {
-                    Some(Scene::Answer { title, text }) => format!("{title}\n{text}"),
+                    Some(Scene::Answer { title, text, .. }) => format!("{title}\n{text}"),
                     Some(Scene::Done { text, .. }) => text.clone(),
                     _ => return,
                 };
@@ -2008,6 +2017,7 @@ pub mod tests {
             Scene::Answer {
                 title: "The page".into(),
                 text: "One more line.\n".repeat(200),
+                about: None,
             },
         ] {
             desk.show(scene, cx);

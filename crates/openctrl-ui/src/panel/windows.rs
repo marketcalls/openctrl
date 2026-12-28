@@ -2,18 +2,20 @@ use crate::place::Display;
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb, size};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     HWND_TOPMOST, IsWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_POPUP,
+    SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -78,6 +80,16 @@ impl Panel {
             if GetForegroundWindow() == self.0 && IsWindow(Some(before)).as_bool() {
                 let _ = SetForegroundWindow(before);
             }
+        }
+    }
+
+    /// The app below gets every click, as if this window were not there.
+    pub fn let_clicks_through(&self) {
+        let through = (WS_EX_TRANSPARENT | WS_EX_LAYERED).0 as isize;
+        // SAFETY: only changes styles of our own window.
+        unsafe {
+            let style = GetWindowLongPtrW(self.0, GWL_EXSTYLE);
+            SetWindowLongPtrW(self.0, GWL_EXSTYLE, style | through);
         }
     }
 
@@ -149,6 +161,7 @@ fn display(monitor: HMONITOR) -> Option<(bool, Display)> {
             at(area.left, area.top),
             size(px(width as f32), px(height as f32)),
         ),
+        corner: at(info.rcMonitor.left, info.rcMonitor.top),
         scale: dpi as f32 / 96.0,
     };
     Some((info.dwFlags & MONITORINFOF_PRIMARY != 0, display))
@@ -159,6 +172,29 @@ pub fn pointer() -> Point<Pixels> {
     // SAFETY: writes into `pointer` only.
     let _ = unsafe { GetCursorPos(&mut pointer) };
     at(pointer.x, pointer.y)
+}
+
+/// Another number as soon as the person has clicked, scrolled or typed, in any app. Ask several times a second: Windows only
+/// tells when the last input was. If the pointer has not moved since the last question, it was something else than a movement.
+pub fn touches() -> u32 {
+    static TOUCHES: AtomicU32 = AtomicU32::new(0);
+    static LAST: Mutex<(u32, POINT)> = Mutex::new((0, POINT { x: 0, y: 0 }));
+    let mut input = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let mut pointer = POINT::default();
+    // SAFETY: both write only into the values above, whose size is given.
+    unsafe {
+        let _ = GetLastInputInfo(&mut input);
+        let _ = GetCursorPos(&mut pointer);
+    }
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = std::mem::replace(&mut *last, (input.dwTime, pointer));
+    if before.0 != input.dwTime && before.1 == pointer {
+        TOUCHES.fetch_add(1, Ordering::Relaxed);
+    }
+    TOUCHES.load(Ordering::Relaxed)
 }
 
 /// The accent colour, only if the person chose one.

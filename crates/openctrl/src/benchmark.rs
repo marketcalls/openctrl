@@ -388,6 +388,9 @@ impl<T: Tools> Tools for Measured<T> {
         }
     }
 
+    /// The benchmark says yes by itself, and that is no yes of the person.
+    fn allow(&self, _: &str) {}
+
     fn ended(&self, how: &Outcome, from_memory: bool) {
         self.observer.now().ended = Some(End {
             outcome: outcome(how),

@@ -28,7 +28,8 @@ const CHANGING: [&str; 5] = [
      cheapest cheaper biggest bigger largest larger smallest smaller longest longer shortest shorter highest higher lowest \
      lower nearest closest fastest more less",
     // What was said or done before
-    "again also too instead continue resume repeat retry undo redo back still",
+    "again also too instead continue resume repeat retry undo redo back still answer answers result results sum total \
+     difference",
     // What it depends on, and questions inside an order
     "if unless until when whenever while once after before whether depending maybe perhaps what which who whom whose where \
      why how find look",
@@ -201,6 +202,8 @@ mod tests {
             "Do the same for Kim",
             "Open notes.txt again",
             "Also send hi to Kim",
+            "Add 11 to the answer",
+            "Subtract 5 from the result",
             "Send hi to Sam or Kim",
         ] {
             assert!(!Request::new(words).is_fixed(), "{words}");

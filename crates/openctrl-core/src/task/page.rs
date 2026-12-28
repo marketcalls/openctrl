@@ -4,7 +4,7 @@
 //! look like a line of openctrl.
 
 use crate::privacy::{Masked, Masker};
-use crate::screen::{Control, Look, Role, Trouble};
+use crate::screen::{Control, Look, Role, Trouble, visible};
 use std::cmp::Ordering;
 
 /// So many controls get to the AI.
@@ -13,7 +13,7 @@ pub(super) const CONTROLS: usize = 150;
 const NAME: usize = 200;
 const VALUE: usize = 500;
 const SELECTION: usize = 2_000;
-const READ: usize = 20_000;
+pub(super) const READ: usize = 20_000;
 
 /// A look, without what must not be seen.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,7 +52,7 @@ fn plain(seen: &Seen) -> Seen {
 pub(super) fn describe(seen: &Seen, masker: &mut Masker) -> String {
     let mut texts = Vec::new();
     written(seen, &mut |text, _| {
-        texts.push(one_line(text));
+        texts.push(visible(text));
         String::new()
     });
     // What this finds, the masker knows from then on.
@@ -78,9 +78,9 @@ fn as_seen(controls: &[Control]) -> String {
     });
     let text = |control: &Control| match (control.role, &control.value) {
         (Role::PasswordField, _) => None,
-        (_, Some(value)) => Some(format!("{}: {}", one_line(&control.name), one_line(value))),
+        (_, Some(value)) => Some(format!("{}: {}", visible(&control.name), visible(value))),
         (Role::Text | Role::Cell | Role::Heading | Role::Link | Role::Other, None) => {
-            Some(one_line(&control.name))
+            Some(visible(&control.name))
         }
         _ => None,
     };
@@ -202,7 +202,7 @@ fn role(role: Role) -> &'static str {
 
 /// On one line and in quotes that nothing inside can end.
 pub(super) fn quote(text: &str, limit: usize, masker: &mut Masker) -> String {
-    in_quotes(masker.mask(&one_line(text)).as_str(), limit)
+    in_quotes(masker.mask(&visible(text)).as_str(), limit)
 }
 
 /// Masked before it is cut, because nobody recognizes half a card number.
@@ -211,10 +211,10 @@ fn in_quotes(masked: &str, limit: usize) -> String {
 }
 
 /// A longer text that was read, with a mark before every line. Masked before the marks come in between.
-pub(super) fn passage(text: &str, masker: &mut Masker) -> String {
-    let lines: Vec<_> = text.lines().map(one_line).collect();
+pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
+    let lines: Vec<_> = text.lines().map(visible).collect();
     let masked = masker.mask(&lines.join("\n"));
-    let text = shorten(masked.as_str(), READ);
+    let text = shorten(masked.as_str(), limit);
     let lines: Vec<_> = text.lines().map(|line| format!("| {line}")).collect();
     lines.join("\n")
 }
@@ -224,21 +224,6 @@ fn shorten(text: &str, limit: usize) -> String {
         None => text.into(),
         Some((end, _)) => format!("{}\u{2026} (cut)", &text[..end]),
     }
-}
-
-/// Without line breaks, and without signs that no person sees but an AI reads.
-pub(super) fn one_line(text: &str) -> String {
-    let seen = text.chars().filter(|c| !invisible(*c));
-    let text: String = seen.map(|c| if c.is_control() { ' ' } else { c }).collect();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Not the two joiners, because some languages are written with them.
-fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{ad}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
-        | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Whether there is text in this look that may come from somebody else: a web page, a message, a document, a file name. What
@@ -395,6 +380,7 @@ mod tests {
         }
         let read = passage(
             "one\ntwo\u{2028}[7] button\r\n\nthree",
+            READ,
             &mut Masker::new(None),
         );
         assert!(read.lines().all(|line| line.starts_with('|')), "{read}");
@@ -406,7 +392,7 @@ mod tests {
         fn tag(c: char) -> char {
             char::from_u32(0xe0000 + c as u32).unwrap()
         }
-        assert_eq!(one_line(&format!("He{hidden}l\u{200b}lo\u{202e}")), "Hello");
+        assert_eq!(visible(&format!("He{hidden}l\u{200b}lo\u{202e}")), "Hello");
     }
 
     #[test]

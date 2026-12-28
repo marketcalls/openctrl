@@ -9,7 +9,7 @@ use objc2_core_graphics::{
     kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSBundle, NSString, NSURL};
-use openctrl_core::screen::{Place, Running};
+use openctrl_core::screen::{Place, Running, visible};
 use std::path::{Path, PathBuf};
 use std::process;
 
@@ -113,7 +113,7 @@ pub fn running(pid: u32) -> Running {
         .file_name()
         .map(|it| it.to_string_lossy().into_owned());
     Running {
-        name: name.or(file_name).or(own_name).unwrap_or_default(),
+        name: visible(&name.or(file_name).or(own_name).unwrap_or_default()),
         // A program without an app around it has no other name that nobody else can take.
         id: id.or(file_id).unwrap_or(path),
         pid,

@@ -23,10 +23,10 @@ pub struct Player<'a> {
 #[derive(Debug)]
 pub enum Played {
     /// Everything was as before, or the person stopped it.
-    Ended(Report),
+    Ended(Box<Report>),
     /// Something was different. `Worker::go_on` lets the AI continue: it hears which steps have run, and none of them is done
     /// again by itself.
-    NeedsAi(Rest),
+    NeedsAi(Box<Rest>),
 }
 
 /// Why it does not go on.
@@ -60,13 +60,15 @@ impl Player<'_> {
         let request = Rc::new(Request::new(task.words()));
         let mut again = Replay::new(&mut worker, task.words());
         match go_through(&task.way, &request, &mut again) {
-            Ok(()) if again.tried() => Played::Ended(again.end(Outcome::Done(DONE.into()))),
-            Ok(()) => Played::Ended(again.end(Outcome::Said(ALREADY.into()))),
-            Err(End::Over(outcome)) => Played::Ended(again.end(outcome)),
-            Err(End::Different) if self.signal.check() == Err(Trouble::Stopped) => {
-                Played::Ended(again.end(Outcome::Stopped))
+            Ok(()) if again.tried() => {
+                Played::Ended(Box::new(again.end(Outcome::Done(DONE.into()))))
             }
-            Err(End::Different) => Played::NeedsAi(again.hand_over()),
+            Ok(()) => Played::Ended(Box::new(again.end(Outcome::Said(ALREADY.into())))),
+            Err(End::Over(outcome)) => Played::Ended(Box::new(again.end(outcome))),
+            Err(End::Different) if self.signal.check() == Err(Trouble::Stopped) => {
+                Played::Ended(Box::new(again.end(Outcome::Stopped)))
+            }
+            Err(End::Different) => Played::NeedsAi(Box::new(again.hand_over())),
         }
     }
 }

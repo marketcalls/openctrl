@@ -327,7 +327,7 @@ impl World {
         self.panes.push(pane);
     }
 
-    fn controls(&self) -> Vec<Control> {
+    pub fn controls(&self) -> Vec<Control> {
         let things = self.front().things.iter().enumerate();
         let place = |line| Place {
             y: line as f32 * 20.0,

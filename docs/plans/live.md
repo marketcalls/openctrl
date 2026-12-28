@@ -18,7 +18,9 @@ after 0.1.
 | Stays out of the way when it is done | Yes. Answers and results leave by themselves, without a button to press | done |
 | Only a small sign on the screen while it works | Nearly. The bar can be smaller | 3 |
 | Shows where it is about to press, with a pointer of its own | No | 3 |
-| Writes and draws on the screen to explain something | No | 3 |
+| Puts its answer next to what it is about, with a frame around that | Yes, if the AI names the control | 3 |
+| Goes on from what was said before: "18 - 23", then "add 11 to that" | Yes, for five minutes and three commands | done |
+| Draws on the screen to explain something | No | 3 |
 | Sees the screen all the time | It reads the controls after every step, and gets no video | see below |
 
 ## What stays different, on purpose
@@ -51,5 +53,9 @@ Each part is useful without the next one, and goes to the owner to try.
    - Measured on 2026-12-29 with 14 recordings of computer voices and the real recognition, on a Mac: all 14 were cut in the right
      place, and each command started about 1.2 s after its last word. Still open: real people, and the processor in silence.
 3. **On the screen.** A small sign instead of the bar, a pointer of its own, notes and arrows. The owner sees pictures first.
+   - Built: notes. The AI names the control that shows the answer or that the person looks for. openctrl looks that control up again
+     and puts a frame around it and the answer beside it. Clicks go through the frame. It leaves at the next click, scroll or key,
+     and the note a moment later. An answer over 200 characters, or without room beside the control, stays in the bar.
+   - Open: the sign, the pointer, arrows, and a try on a real screen with a real AI.
 4. **Numbers.** The benchmark with a real AI: time to the first action, time for the whole task, correct tasks, cost. Until then
    nobody says that openctrl is as fast.

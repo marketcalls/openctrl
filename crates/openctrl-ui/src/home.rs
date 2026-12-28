@@ -12,6 +12,9 @@ pub trait Home {
     /// As they were kept, and what is wrong with them in words for the person, if anything is.
     fn settings(&self) -> (Settings, Option<String>);
 
+    /// As they are kept now, because a yes during a task can change them, too. Nothing if they cannot be read.
+    fn newest(&self) -> Option<Settings>;
+
     /// Keeps them for the next start too. Otherwise says why not, in words for the person.
     fn keep(&self, settings: &Settings) -> Result<(), String>;
 
@@ -237,9 +240,19 @@ impl Preferences {
         self.problem.as_deref()
     }
 
+    /// Takes in what a yes during a task changed.
+    pub fn catch_up(&mut self, cx: &mut Context<Self>) {
+        let newest = self.home.newest();
+        if let Some(newest) = newest.filter(|newest| *newest != self.settings) {
+            self.settings = newest;
+            cx.emit(Changed);
+            cx.notify();
+        }
+    }
+
     /// Nothing changes if it cannot be kept. Otherwise a person would rely on something that is gone after the next start.
     pub fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
-        let mut settings = self.settings.clone();
+        let mut settings = self.home.newest().unwrap_or(self.settings.clone());
         change(&mut settings);
         self.problem = match self.home.keep(&settings) {
             Ok(()) => {
@@ -318,6 +331,8 @@ pub mod tests {
         pub first: Settings,
         /// Every time something was kept.
         pub kept: RefCell<Vec<Settings>>,
+        /// What a task has changed since then.
+        pub changed: RefCell<Option<Settings>>,
         /// The disk is full, for example.
         pub refuses: Cell<bool>,
         pub login: Cell<bool>,
@@ -379,6 +394,10 @@ pub mod tests {
     impl Home for FakeHome {
         fn settings(&self) -> (Settings, Option<String>) {
             (self.first.clone(), None)
+        }
+
+        fn newest(&self) -> Option<Settings> {
+            self.changed.borrow_mut().take()
         }
 
         fn keep(&self, settings: &Settings) -> Result<(), String> {
@@ -558,6 +577,28 @@ pub mod tests {
 
     pub fn preferences(home: Rc<FakeHome>, cx: &mut gpui::App) -> Entity<Preferences> {
         cx.new(|_| Preferences::new(home, Box::new(FakeShortcuts::default())))
+    }
+
+    /// Otherwise the next click in the settings would take it back.
+    #[gpui::test]
+    fn what_a_task_was_allowed_is_not_lost(cx: &mut TestAppContext) {
+        let home = Rc::new(FakeHome::default());
+        let preferences = cx.update(|cx| preferences(home.clone(), cx));
+        let allowed = |one: &str| Settings {
+            messengers: vec![one.into()],
+            ..Settings::default()
+        };
+        *home.changed.borrow_mut() = Some(allowed("com.example.letters"));
+        preferences.update(cx, |preferences, cx| {
+            preferences.change(|settings| settings.learn = false, cx);
+            assert_eq!(preferences.settings().messengers, ["com.example.letters"]);
+            assert!(!preferences.settings().learn);
+        });
+        *home.changed.borrow_mut() = Some(allowed("com.example.chat"));
+        preferences.update(cx, |preferences, cx| {
+            preferences.catch_up(cx);
+            assert_eq!(preferences.settings().messengers, ["com.example.chat"]);
+        });
     }
 
     #[gpui::test]

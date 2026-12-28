@@ -2,6 +2,7 @@
 
 use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
+use crate::screen::ControlId;
 use crate::screen::Signal;
 use std::ops::ControlFlow;
 
@@ -36,6 +37,8 @@ pub enum Step {
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.
     Say(String),
+    /// An answer, and the control that shows it or that the person was looking for.
+    Point(ControlId, String),
     /// Everything is done, in a few words.
     Done(String),
 }

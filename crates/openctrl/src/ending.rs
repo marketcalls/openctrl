@@ -1,7 +1,7 @@
 //! How a task ended, in words for the person, with the one button that helps.
 
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::screen::Trouble;
+use openctrl_core::screen::{Place, Trouble};
 use openctrl_core::task::Outcome;
 use openctrl_core::{Fix, Part, Progress, Scene, Way};
 
@@ -9,7 +9,8 @@ use openctrl_core::{Fix, Part, Progress, Scene, Way};
 const LONGEST_TITLE: usize = 60;
 
 /// `more` is what one more go may cost, such as "$1.00".
-pub fn scene(outcome: Outcome, progress: Progress, more: &str) -> Scene {
+/// `about` is what on the screen an answer is about.
+pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &str) -> Scene {
     let done = |text: &str| Scene::Done {
         progress,
         text: text.into(),
@@ -20,7 +21,7 @@ pub fn scene(outcome: Outcome, progress: Progress, more: &str) -> Scene {
             "" => done("Done"),
             text => done(text),
         },
-        Outcome::Said(text) => answer(text.trim()),
+        Outcome::Said(text) => answer(text.trim(), about),
         Outcome::Stopped
         | Outcome::Stuck(Trouble::Stopped)
         | Outcome::AiFailed(AiTrouble::Stopped) => done("Stopped"),
@@ -42,11 +43,12 @@ pub fn scene(outcome: Outcome, progress: Progress, more: &str) -> Scene {
     }
 }
 
-fn answer(text: &str) -> Scene {
+fn answer(text: &str, about: Option<Place>) -> Scene {
     let (title, rest) = title(text).unwrap_or(("", text));
     Scene::Answer {
         title: title.into(),
         text: rest.into(),
+        about,
     }
 }
 
@@ -152,7 +154,7 @@ mod tests {
     use super::*;
 
     fn end(outcome: Outcome) -> Scene {
-        scene(outcome, Progress::default(), "$1.00")
+        scene(outcome, None, Progress::default(), "$1.00")
     }
 
     #[test]
@@ -176,12 +178,13 @@ mod tests {
             let expected = Scene::Answer {
                 title: title.into(),
                 text: text.into(),
+                about: None,
             };
             assert_eq!(found, expected);
         }
         // A title of five lines would be no title.
         let long = "word ".repeat(40) + "end. And more.";
-        let Scene::Answer { title, text } = end(Outcome::Said(long.clone())) else {
+        let Scene::Answer { title, text, .. } = end(Outcome::Said(long.clone())) else {
             panic!("an answer")
         };
         assert_eq!((title.as_str(), text), ("", long));

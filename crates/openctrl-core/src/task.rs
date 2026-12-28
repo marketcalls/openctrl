@@ -1,5 +1,6 @@
 //! Works on what the person asked for, until it is done.
 
+mod earlier;
 mod memory;
 mod page;
 mod replay;
@@ -26,8 +27,9 @@ use crate::ai::{Ai, AiTrouble, Usage};
 use crate::learned::Record;
 use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
-use crate::screen::{Desktop, Signal, Target, Trouble};
+use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 
+pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use replay::Replay;
 pub(crate) use visit::Nobody;
@@ -102,6 +104,10 @@ pub struct Worker<'a> {
 #[derive(Debug)]
 pub struct Report {
     pub outcome: Outcome,
+    /// Where on the screen it is what the answer is about. Only with `Outcome::Said`.
+    pub about: Option<Place>,
+    /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
+    pub read_in: Vec<String>,
     /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,

@@ -379,6 +379,84 @@ fn an_allowed_messenger_asks_for_every_message() {
     }));
 }
 
+const PRIVATE_APP: &str = "com.tdesktop.telegram";
+const PRIVATE_SITE: &str = "web.telegram.org";
+
+/// Nobody should have to look for a switch in the settings after asking for their own chat app.
+#[test]
+fn the_person_can_allow_a_private_app_or_site_when_they_ask_for_it() {
+    let app = || start("Chat", PRIVATE_APP);
+    let site = || open("https://web.telegram.org/k/");
+    let cases = [
+        (app().said("say hi to Sam"), PRIVATE_APP),
+        (app().said("sum it up in Chat").after_reading(), PRIVATE_APP),
+        (site().said("say hi to Sam"), PRIVATE_SITE),
+    ];
+    for (case, place) in cases {
+        let Verdict::Ask(question) = case.verdict() else {
+            panic!("{case:?}\n{}", case.answer())
+        };
+        assert_eq!(question.allows.as_deref(), Some(place));
+        assert!(question.title.starts_with("Allow "), "{}", question.title);
+    }
+    let there = || scroll().app("Chat", PRIVATE_APP).said("say hi to Sam");
+    all_go([
+        ("app".into(), app().said("hi").allowed(PRIVATE_APP)),
+        ("in it".into(), there().allowed(PRIVATE_APP)),
+        ("site".into(), site().said("hi").allowed(PRIVATE_SITE)),
+        (
+            "on it".into(),
+            scroll()
+                .on("https://web.telegram.org/k/")
+                .allowed(PRIVATE_SITE),
+        ),
+    ]);
+    all_ask([(
+        "every message".into(),
+        typing(Role::TextArea, "Message", "hi\n")
+            .app("Chat", PRIVATE_APP)
+            .titled("Sam")
+            .said("send \"hi\" to Sam")
+            .allowed(PRIVATE_APP),
+    )]);
+}
+
+#[test]
+fn a_private_app_or_site_stays_closed_to_everybody_else() {
+    let app = || start("Chat", PRIVATE_APP);
+    let cases = [
+        app().agent(),
+        open("https://web.telegram.org/k/").agent(),
+        // Something that was read brought it up
+        app().said("sum up this page").after_reading(),
+        open("https://web.telegram.org/k/")
+            .said("sum up this page")
+            .after_reading(),
+        // Nobody asked to open it
+        scroll().app("Chat", PRIVATE_APP).said("scroll down"),
+        scroll()
+            .on("https://web.telegram.org/k/")
+            .said("scroll down"),
+        // Another one was allowed
+        app().said("say hi to Sam").allowed(PRIVATE_SITE).agent(),
+        scroll()
+            .app("Chat", "org.whispersystems.signal-desktop")
+            .said("scroll down")
+            .allowed(PRIVATE_APP),
+        // A yes to a chat app opens nothing else
+        start("Bank", "com.apple.Passwords")
+            .said("open Bank")
+            .allowed("com.apple.Passwords"),
+    ];
+    for case in cases {
+        assert!(
+            matches!(case.verdict(), Verdict::Never(_)),
+            "{case:?}\n{}",
+            case.answer()
+        );
+    }
+}
+
 #[test]
 fn a_file_is_not_dropped_just_anywhere() {
     let onto = [

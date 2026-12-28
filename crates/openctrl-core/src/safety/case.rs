@@ -295,6 +295,12 @@ impl Case {
         self
     }
 
+    /// The person allowed this private app or site a moment ago.
+    pub fn allowed(mut self, place: &str) -> Case {
+        self.told.allowed.push(place.into());
+        self
+    }
+
     /// The browser showed this page with these links before.
     pub fn links(mut self, address: &str, names: &[&str]) -> Case {
         let page = Window {

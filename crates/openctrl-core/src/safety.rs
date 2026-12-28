@@ -70,6 +70,8 @@ pub struct Told {
     pub read_in: Vec<String>,
     /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
     pub agreed_sites: Vec<String>,
+    /// Private apps by id, and private sites by host, that the person allowed during this task.
+    pub allowed: Vec<String>,
     /// Where the person was when the request came: the front window at that moment, by host or app id.
     pub began_in: Option<String>,
     /// The place and the name of what the person just agreed to delete. Some apps then ask the same once more. It holds until the
@@ -139,6 +141,8 @@ pub struct Question {
     pub danger: bool,
     /// The name of the one thing that a yes deletes.
     pub(crate) deletes: Option<String>,
+    /// The private app or site that a yes allows, not only for this task. It belongs into `Rules::allowed_messengers`.
+    pub allows: Option<String>,
     pending: Approved,
 }
 
@@ -191,6 +195,7 @@ impl Rules {
                 no: asked.no,
                 danger: asked.danger,
                 deletes: asked.deletes,
+                allows: asked.allows,
                 pending: approved(),
             }),
             Decision::Never(why) => Verdict::Never(why),
@@ -209,6 +214,7 @@ pub(crate) mod fake {
 
     pub fn ask(action: &Action, target: &Target, title: &str) -> Verdict {
         Verdict::Ask(Question {
+            allows: None,
             title: title.into(),
             about: String::new(),
             yes: "Yes".into(),

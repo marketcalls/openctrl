@@ -59,6 +59,12 @@ impl Panel {
         self.0.orderFrontRegardless();
     }
 
+    /// The app below gets every click, as if this window were not there.
+    pub fn let_clicks_through(&self) {
+        self.0.setIgnoresMouseEvents(true);
+        self.0.setHasShadow(false);
+    }
+
     pub fn hide(&self) {
         self.0.orderOut(None);
     }
@@ -100,11 +106,14 @@ pub fn displays() -> Vec<Display> {
         let area = screen.visibleFrame();
         // The system counts from the bottom left of the first display.
         let top = first - area.origin.y - area.size.height;
+        let all = screen.frame();
+        let all_top = first - all.origin.y - all.size.height;
         Display {
             area: Bounds::new(
                 point(px(area.origin.x as f32), px(top as f32)),
                 size(px(area.size.width as f32), px(area.size.height as f32)),
             ),
+            corner: point(px(all.origin.x as f32), px(all_top as f32)),
             scale: 1.0,
         }
     });
@@ -115,6 +124,21 @@ pub fn pointer() -> Point<Pixels> {
     let pointer = NSEvent::mouseLocation();
     let first = first_display_height().unwrap_or_default();
     point(px(pointer.x as f32), px((first - pointer.y) as f32))
+}
+
+/// Another number as soon as the person has clicked, scrolled or typed, in any app.
+pub fn touches() -> u32 {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceCounterForEventType(source: i32, kind: u32) -> u32;
+    }
+    /// What comes from the devices.
+    const DEVICES: i32 = 1;
+    /// Left and right button, a key, the wheel.
+    const KINDS: [u32; 4] = [1, 3, 10, 22];
+    // SAFETY: only reads a counter of the system.
+    let count = |kind| unsafe { CGEventSourceCounterForEventType(DEVICES, kind) };
+    KINDS.into_iter().map(count).fold(0, u32::wrapping_add)
 }
 
 /// The accent colour, only if the person chose one.

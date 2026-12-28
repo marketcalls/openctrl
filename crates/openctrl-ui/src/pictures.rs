@@ -10,6 +10,8 @@ use crate::bubble::Bubble;
 use crate::events::Events;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
 use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel};
+use crate::note::{Card, Frame, Words};
+use crate::place::{Display, Mark, Spot};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
@@ -19,10 +21,11 @@ use crate::updates::News;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
 use crate::voice::{Listening, Moment, Open};
 use gpui::{
-    AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
-    Render, Rgba, Styled, Window, div, px, rgb, size,
+    AnyWindowHandle, AppContext, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
+    ParentElement, Pixels, Render, Rgba, Styled, Window, div, px, rgb, size,
 };
 use gpui_platform_apple::AppleTextSystem;
+use openctrl_core::screen::Place;
 use openctrl_core::settings::{AiChoice, Appearance, Settings, SpeechBy};
 use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
 use std::cell::RefCell;
@@ -102,6 +105,7 @@ fn scenes() -> Vec<(Scene, bool)> {
             Scene::Answer {
                 title: "Yes, until 4:30 pm".into(),
                 text: "The call ends at 3:30, and the next thing on Thursday is the dentist.".into(),
+                about: None,
             },
             false,
         ),
@@ -110,6 +114,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                 title: String::new(),
                 text: "இந்தப் பக்கத்தில் மூன்று கட்டுரைகள் உள்ளன. முதலாவது நேற்று எழுதப்பட்டது, மற்ற இரண்டும் போன வாரம்."
                     .into(),
+                about: None,
             },
             false,
         ),
@@ -182,6 +187,105 @@ fn draw(name: &str, accent: Option<Rgba>) {
     let window = cx.open_window(size(px(1040.0), px(1500.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), name);
+}
+
+/// Notes next to what they are about, each on a page of an app.
+struct Beside(Vec<(bool, Vec<Placed>)>);
+
+type Placed = (Entity<Card>, Bounds<Pixels>, Entity<Frame>, Mark);
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let at = |place: Bounds<Pixels>| {
+            let (corner, size) = (place.origin, place.size);
+            div()
+                .absolute()
+                .left(corner.x)
+                .top(corner.y)
+                .w(size.width)
+                .h(size.height)
+        };
+        div()
+            .size_full()
+            .flex()
+            .children(self.0.iter().map(|(dark, notes)| {
+                let ground = if *dark { 0x2a2d2f } else { 0xffffff };
+                let page = div().relative().w(px(700.0)).h_full().bg(rgb(ground));
+                page.children(notes.iter().flat_map(|(card, place, frame, mark)| {
+                    [
+                        at(mark.window).child(frame.clone()),
+                        at(*place).child(card.clone()),
+                    ]
+                }))
+            }))
+    }
+}
+
+#[test]
+#[ignore = "draws pictures to look at"]
+fn notes() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let all = [
+        (
+            "Yes, free until 4:30",
+            "Before it: nothing since noon\nAfter it: the dentist at 4:30\nFriday is your day off",
+            (450.0, 60.0, 157.0, 96.0),
+        ),
+        (
+            "Here you change the paper size",
+            "",
+            (30.0, 260.0, 120.0, 28.0),
+        ),
+        (
+            "",
+            "மூன்றாவது பொத்தானை அழுத்தினால் பக்கம் சேமிக்கப்படும்.",
+            (420.0, 380.0, 60.0, 30.0),
+        ),
+        ("The total is 28", "", (20.0, 500.0, 660.0, 40.0)),
+    ];
+    let board = |_: &mut Window, cx: &mut gpui::App| {
+        let corner = gpui::Point::default();
+        let display = Display {
+            area: Bounds::new(corner, size(px(700.0), px(640.0))),
+            corner,
+            scale: 1.0,
+        };
+        let sides = [false, true].map(|dark| {
+            let theme = Theme::new(dark, None);
+            let notes = all.iter().map(|(title, text, (x, y, width, height))| {
+                let words = Words {
+                    title: (*title).into(),
+                    text: (*text).into(),
+                };
+                let lines = text.lines().count() as f32;
+                let tall = if lines > 0.0 && !title.is_empty() {
+                    53.0 + 23.0 * lines
+                } else {
+                    58.0
+                };
+                let about = Place {
+                    x: *x,
+                    y: *y,
+                    width: *width,
+                    height: *height,
+                };
+                let note = size(px(280.0), px(tall));
+                let spot = Spot::next_to(&[display], about, note).unwrap();
+                let place = spot.note(note);
+                let mark = spot.mark(place);
+                let card = cx.new(|_| Card::new(words, Theme::new(dark, None)));
+                let color = theme.pointer;
+                (card, place, cx.new(|_| Frame { color, mark }), mark)
+            });
+            (dark, notes.collect())
+        });
+        cx.new(|_| Beside(sides.into()))
+    };
+    let window = cx.open_window(size(px(1400.0), px(640.0)), board).unwrap();
+    cx.run_until_parked();
+    save(&mut cx, window.into(), "notes.png");
 }
 
 /// The line to type into: empty, with words, and with suggestions.

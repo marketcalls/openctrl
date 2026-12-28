@@ -1,6 +1,6 @@
 //! Where an action would land: which app, which website, which page of the settings, and whether commands are run there.
 
-use super::decision::{Decision, ask, never};
+use super::decision::{Decision, allows, ask, never};
 use super::judge::{Judge, says};
 use super::names::{self, shown};
 use super::place_of;
@@ -26,7 +26,7 @@ impl Judge<'_> {
         let window = self.target.window.as_ref().map(|window| &window.app);
         let mut decision = Decision::Go;
         for app in [Some(&self.target.app), window].into_iter().flatten() {
-            decision = decision.and(|| self.app_with(&app.id));
+            decision = decision.and(|| self.app_with(&app.id, &app.name));
         }
         decision.and(|| self.run_window()).and(|| self.known_app())
     }
@@ -42,7 +42,7 @@ impl Judge<'_> {
         }
     }
 
-    fn app_with(&self, id: &str) -> Decision {
+    fn app_with(&self, id: &str, name: &str) -> Decision {
         // Also openctrl.dev and whatever else begins with it.
         if id.trim().to_lowercase().starts_with(OWN) {
             return never("openctrl does not touch its own windows.");
@@ -61,12 +61,6 @@ impl Judge<'_> {
         {
             return never("You hid this app from openctrl.");
         }
-        let allowed = |id| {
-            self.rules
-                .allowed_messengers
-                .iter()
-                .any(|entry| places::is_app(id, entry))
-        };
         match places::app(id) {
             Some(Place::Commands | Place::Remote) if self.only_looks() => Decision::Go,
             place @ Some(Place::Commands | Place::Remote) => match self.action {
@@ -78,9 +72,26 @@ impl Judge<'_> {
                 ),
                 _ => refused(place),
             },
-            Some(Place::Messengers) if allowed(id) => Decision::Go,
+            Some(Place::Messengers) if self.allowed().any(|it| places::is_app(id, it)) => {
+                Decision::Go
+            }
+            Some(Place::Messengers) if self.may_ask_for(name) => ask_to_allow(name, id),
             place => refused(place),
         }
+    }
+
+    /// In the settings, or a moment ago.
+    fn allowed(&self) -> impl Iterator<Item = &String> {
+        let settings = self.rules.allowed_messengers.iter();
+        settings.chain(&self.told.allowed)
+    }
+
+    /// Whether the person gets to decide now about a private app or site. Only when a task of theirs is about to open it. A text
+    /// that was read on the way must not bring it up, and a coding agent has nobody to ask here.
+    fn may_ask_for(&self, name: &str) -> bool {
+        let opens = matches!(self.action, Action::OpenApp(_) | Action::OpenUrl(_));
+        let planted = self.told.read_foreign_text && !self.told.has_words(name);
+        opens && self.told.words.is_some() && !planted
     }
 
     /// An app that the system knows no id of may be anything.
@@ -182,10 +193,18 @@ impl Judge<'_> {
         {
             return never("You hid this website from openctrl.");
         }
-        let mut allowed = self.rules.allowed_messengers.iter();
         match places::site(host) {
-            Some(Place::Messengers) if allowed.any(|entry| places::is_site(host, entry)) => {
+            Some(Place::Messengers) if self.allowed().any(|it| places::is_site(host, it)) => {
                 Decision::Go
+            }
+            Some(Place::Messengers) if self.may_ask_for(host) => {
+                // As the settings list it, so that it can be taken back there.
+                let mut sites = places::messenger_sites().into_iter();
+                let listed = sites.find(|site| places::is_site(host, site));
+                listed.map_or_else(
+                    || refused(Some(Place::Messengers)),
+                    |it| ask_to_allow(it, it),
+                )
             }
             place => refused(place),
         }
@@ -461,6 +480,18 @@ impl Judge<'_> {
 }
 
 /// Why nothing happens there.
+fn ask_to_allow(name: &str, place: &str) -> Decision {
+    let question = ask(
+        format!("Allow {}?", shown(name, 40)),
+        "openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can \
+         take this back in Settings."
+            .into(),
+        "Allow",
+        false,
+    );
+    allows(question, place)
+}
+
 fn refused(place: Option<Place>) -> Decision {
     let why = match place {
         Some(Place::Passwords) => "openctrl never works in password managers.",

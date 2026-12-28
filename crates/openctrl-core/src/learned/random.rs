@@ -290,6 +290,7 @@ fn a_saved_task_never_does_anything_that_the_ai_did_not_do() {
                 count(end.split('(').next().unwrap_or_default());
             }
             Played::NeedsAi(rest) => {
+                let rest = *rest;
                 count(if stage.inputs().is_empty() {
                     "Untouched"
                 } else {

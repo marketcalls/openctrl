@@ -394,7 +394,7 @@ impl RenderOnce for SceneView {
                 progress.finished(),
                 self.question(title, about, choices, field),
             ),
-            Scene::Answer { title, text } => (0, self.answer(title, text)),
+            Scene::Answer { title, text, .. } => (0, self.answer(title, text)),
             Scene::Done {
                 progress,
                 text,

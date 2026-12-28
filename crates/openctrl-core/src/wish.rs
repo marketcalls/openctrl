@@ -20,6 +20,14 @@ impl Wish {
         }
     }
 
+    /// With what the person said later about the same thing.
+    pub fn add(&mut self, more: &Wish) {
+        if self.english.is_some() || more.english.is_some() {
+            self.english = Some(format!("{}\n{}", self.in_english(), more.in_english()));
+        }
+        self.words = format!("{}\n{}", self.words, more.words);
+    }
+
     pub fn in_english(&self) -> &str {
         self.english.as_deref().unwrap_or(&self.words)
     }
@@ -73,6 +81,17 @@ mod tests {
         let wish = Wish::spoken("example dot com திற", Some("Open example dot com."));
         assert_eq!(wish.words, "example.com திற");
         assert_eq!(wish.in_english(), "Open example.com.");
+    }
+
+    #[test]
+    fn later_words_come_after_the_first_ones_in_both_languages() {
+        let mut wish = Wish::spoken("இசை போடு", Some("Play music"));
+        wish.add(&"but quietly".into());
+        assert_eq!(wish.words, "இசை போடு\nbut quietly");
+        assert_eq!(wish.in_english(), "Play music\nbut quietly");
+        let mut wish = Wish::from("play music");
+        wish.add(&"but quietly".into());
+        assert_eq!(wish.english, None);
     }
 
     #[test]

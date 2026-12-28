@@ -99,6 +99,10 @@ impl Tools for RealTools {
             self.learned.learn(report);
         }
     }
+
+    fn allow(&self, place: &str) {
+        home::allow(&self.folder, place);
+    }
 }
 
 /// How long the test event for the stop keys may take.

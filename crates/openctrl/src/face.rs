@@ -28,7 +28,11 @@ pub struct Face {
     patience: Duration,
     /// Tells who pressed last, if only a person may say yes.
     who: Option<Box<dyn Fn() -> Press + Send>>,
+    /// Keeps a yes to a private app or site.
+    keep: Option<Keep>,
 }
+
+type Keep = Box<dyn Fn(&str) + Send>;
 
 /// The side of the bar.
 #[derive(Clone)]
@@ -73,6 +77,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         progress: Progress::default(),
         patience,
         who: None,
+        keep: None,
     };
     (face, buttons)
 }
@@ -162,6 +167,11 @@ impl Face {
     /// For someone who could press the buttons of openctrl as well, because they run on the same computer.
     pub fn only_from_a_person(mut self, who: impl Fn() -> Press + Send + 'static) -> Face {
         self.who = Some(Box::new(who));
+        self
+    }
+
+    pub fn keeps_a_yes(mut self, keep: impl Fn(&str) + Send + 'static) -> Face {
+        self.keep = Some(Box::new(keep));
         self
     }
 
@@ -270,7 +280,11 @@ impl Person for Face {
             ],
             write: false,
         };
-        matches!(self.ask(asked, signal), Some(Answer::Choice(0)))
+        let yes = matches!(self.ask(asked, signal), Some(Answer::Choice(0)));
+        if yes && let (Some(place), Some(keep)) = (&question.allows, &self.keep) {
+            keep(place);
+        }
+        yes
     }
 
     fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String> {
@@ -333,6 +347,38 @@ mod tests {
         match Rules::default().judge(&press, &target, &Told::default()) {
             Verdict::Ask(question) => question,
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_yes_to_a_private_app_is_kept_and_a_no_is_not() {
+        let app = Running {
+            name: "Letters".into(),
+            id: "com.tdesktop.telegram".into(),
+            pid: 1,
+        };
+        let target = Target {
+            app,
+            ..Target::default()
+        };
+        let told = Told {
+            words: Some("open Letters".into()),
+            ..Told::default()
+        };
+        let open = action::Action::OpenApp("Letters".into());
+        for (answer, kept) in [(0, &["com.tdesktop.telegram"][..]), (1, &[])] {
+            let Verdict::Ask(question) = Rules::default().judge(&open, &target, &told) else {
+                panic!("no question")
+            };
+            let mut desk = Desk::new(PATIENCE);
+            desk.then(move |buttons, _| buttons.press(Action::Choose(answer)));
+            let signal = desk.signal.clone();
+            let said = Arc::<Mutex<Vec<String>>>::default();
+            let list = said.clone();
+            let keep = move |place: &str| list.lock().unwrap().push(place.into());
+            let mut face = desk.face.keeps_a_yes(keep);
+            assert_eq!(face.allows(&question, &signal), answer == 0);
+            assert_eq!(*said.lock().unwrap(), kept);
         }
     }
 

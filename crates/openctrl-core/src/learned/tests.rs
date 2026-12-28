@@ -650,7 +650,7 @@ fn play(task: &Task, panes: Vec<Pane>) -> (Stage, Played) {
 #[track_caller]
 fn ended(played: Played) -> Report {
     match played {
-        Played::Ended(report) => report,
+        Played::Ended(report) => *report,
         Played::NeedsAi(_) => panic!("the AI had to take over"),
     }
 }
@@ -659,7 +659,7 @@ fn ended(played: Played) -> Report {
 fn rest(played: Played) -> Rest {
     match played {
         Played::Ended(report) => panic!("{report:?}"),
-        Played::NeedsAi(rest) => rest,
+        Played::NeedsAi(rest) => *rest,
     }
 }
 

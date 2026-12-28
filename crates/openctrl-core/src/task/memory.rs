@@ -1,5 +1,6 @@
 //! What a task remembers from its first turn to its last one.
 
+use super::Earlier;
 use super::page::Seen;
 use super::words::title;
 use crate::action::Action;
@@ -16,6 +17,7 @@ use std::mem::{Discriminant, discriminant};
 /// A task that has ended but can go on: what was said, and which steps ran already.
 pub struct Rest {
     pub(super) told: Told,
+    pub(super) earlier: Vec<Earlier>,
     pub(super) masker: Masker,
     /// Everything so far, as the AI gets it. Nothing in it ever changes, so the provider can reuse it.
     pub(super) talk: Vec<Turn>,
@@ -89,6 +91,15 @@ impl Rest {
         &self.progress
     }
 
+    /// With what the person asked for before that. What was read then counts as read now, because the AI hears of it.
+    pub fn after(mut self, earlier: Vec<Earlier>) -> Rest {
+        for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
+            self.told.has_read(Some(place.clone()));
+        }
+        self.earlier = earlier;
+        self
+    }
+
     pub fn new(told: Told) -> Rest {
         Rest {
             record: Record::new(told.words.as_deref()),
@@ -98,6 +109,7 @@ impl Rest {
                 steps: Vec::new(),
             },
             told,
+            earlier: Vec::new(),
             talk: Vec::new(),
             notes: Vec::new(),
             said: Vec::new(),

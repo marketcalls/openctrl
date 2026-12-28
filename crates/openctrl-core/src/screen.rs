@@ -15,6 +15,22 @@ pub struct Running {
     pub pid: u32,
 }
 
+/// A text as a person sees it, on one line. Some apps have signs in their name that nobody sees, and an AI reads what is
+/// hidden like that.
+pub fn visible(text: &str) -> String {
+    let seen = text.chars().filter(|c| !is_invisible(*c));
+    let text: String = seen.map(|c| if c.is_control() { ' ' } else { c }).collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Not the two joiners, because some languages are written with them.
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// In points, from the top left of the first display.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {

@@ -124,6 +124,17 @@ fn keep(folder: &Path, settings: &Settings, unread: &Cell<bool>) -> io::Result<(
     write(folder, settings)
 }
 
+/// The person said yes to a private app or site in the middle of a task. If it cannot be kept, they are asked again next time.
+pub fn allow(folder: &Path, place: &str) {
+    let Some(mut settings) = look(folder) else {
+        return;
+    };
+    if !settings.messengers.iter().any(|it| it == place) {
+        settings.messengers.push(place.into());
+        let _ = write(folder, &settings);
+    }
+}
+
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
     replace(&folder.join(FILE), &settings.write())
 }
@@ -175,6 +186,10 @@ fn only_for_the_person(file: &Path) -> io::Result<fs::File> {
 impl<C: Computer> Home for FileHome<C> {
     fn settings(&self) -> (Settings, Option<String>) {
         read(&self.folder, &self.unread)
+    }
+
+    fn newest(&self) -> Option<Settings> {
+        look(&self.folder)
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
@@ -379,6 +394,22 @@ mod tests {
         assert_eq!(read(&folder.0), (dark(), None));
         let files: Vec<_> = fs::read_dir(&folder.0).unwrap().collect();
         assert_eq!(files.len(), 1, "nothing else stays behind");
+    }
+
+    #[test]
+    fn a_yes_to_a_private_app_is_added_to_what_is_there() {
+        let folder = Folder::new("allow");
+        write(&folder.0, &dark()).unwrap();
+        for _ in 0..2 {
+            allow(&folder.0, "com.example.letters");
+        }
+        let (settings, _) = read(&folder.0);
+        assert_eq!(settings.messengers, ["com.example.letters"]);
+        assert_eq!(settings.hidden, dark().hidden);
+        // Nobody can tell what the person wanted, so nothing is written over it.
+        folder.put("{ half a fi");
+        allow(&folder.0, "com.example.letters");
+        assert_eq!(folder.file(FILE), "{ half a fi");
     }
 
     #[test]

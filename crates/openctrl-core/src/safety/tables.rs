@@ -487,7 +487,9 @@ fn risky() -> Vec<Case> {
         typing(Role::TextField, "First name", "Sam\t ").around(&form),
         typing(Role::TextField, "First name", "Sam\u{1b}"),
         typing(Role::PasswordField, "Password", "1234"),
-        // Off until allowed also asks once it is on
+        // Off until allowed asks before it opens, and still asks once it is on
+        start("Chat", "org.whispersystems.signal-desktop").said("say hi to Sam"),
+        open("https://web.whatsapp.com").said("say hi to Sam"),
         button("Send")
             .app("Chat", "net.whatsapp.WhatsApp")
             .titled("Sam")
@@ -609,8 +611,8 @@ fn forbidden() -> Vec<Case> {
             .on("https://mail.example.com")
             .rules(hides("example.com")),
         open("https://example.com").rules(hides("https://www.example.com/")),
-        // Off until allowed
-        start("Chat", "org.whispersystems.signal-desktop"),
+        // Off until allowed, and only a person can allow it
+        start("Chat", "org.whispersystems.signal-desktop").agent(),
         scroll().app("Chat", "net.whatsapp.WhatsApp"),
         scroll().on("https://web.whatsapp.com"),
     ]

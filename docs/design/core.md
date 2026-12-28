@@ -312,7 +312,9 @@ Rules live in `core` and judge the real control found on screen, never the model
     built into openctrl
   - anything in bank, investment, payment and crypto apps or sites, and in apps and sites the user hides. If one is in front, the
     task pauses and says why
-- **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. Sending there always asks.
+- **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. If their own command opens one,
+  openctrl asks, and a yes counts from then on. It does not ask if a text that was read brought it up, or for a coding agent. Then
+  the app stays closed. Sending there always asks.
   [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.

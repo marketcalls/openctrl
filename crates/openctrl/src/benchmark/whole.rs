@@ -527,4 +527,6 @@ impl Tools for Stage {
     fn learn(&self, _: &Report) {
         panic!("these are the tasks of the person")
     }
+
+    fn allow(&self, _: &str) {}
 }

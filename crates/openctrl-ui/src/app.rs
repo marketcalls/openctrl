@@ -245,6 +245,7 @@ impl Windows {
     /// Brings the window to the front, and makes a new one only if there is none.
     fn settings(&mut self, view: Option<View>, cx: &mut Context<Self>) {
         cx.activate(true);
+        self.preferences.update(cx, Preferences::catch_up);
         let front = |shown: &mut SettingsWindow, window: &mut Window, cx: &mut Context<_>| {
             window.activate_window();
             if let Some(view) = view {

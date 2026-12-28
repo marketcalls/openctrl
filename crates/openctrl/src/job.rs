@@ -7,7 +7,7 @@ use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
-use openctrl_core::task::{Budget, Hands, Outcome, Report, Rest, Worker};
+use openctrl_core::task::{Budget, Earlier, End, Hands, Outcome, Report, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -39,8 +39,30 @@ pub trait Tools: Send + Sync + 'static {
     fn learned(&self, words: &str) -> Option<Task>;
     /// For the next time, if it can be done again without the AI.
     fn learn(&self, report: &Report);
+    /// The person said yes to a private app or site, by id or by host. That counts from now on.
+    fn allow(&self, place: &str);
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
+}
+
+/// What is left when a job has ended.
+pub struct Ended {
+    /// The last one.
+    pub scene: Scene,
+    /// If it can go on.
+    pub job: Option<Job>,
+    /// For the next request, which may go on from here.
+    pub end: End,
+}
+
+impl From<Problem> for Ended {
+    fn from(problem: Problem) -> Ended {
+        Ended {
+            scene: problem.into(),
+            job: None,
+            end: End::NotDone,
+        }
+    }
 }
 
 /// Can go on after some endings.
@@ -75,6 +97,12 @@ impl Job {
         }
     }
 
+    /// With what the person asked for in the last minutes.
+    pub fn after(mut self, earlier: Vec<Earlier>) -> Job {
+        self.rest = self.rest.after(earlier);
+        self
+    }
+
     /// Whether it can still take in words. A command that needs no AI is over before anyone has said them.
     pub fn hears(&self) -> bool {
         self.local.is_none()
@@ -85,17 +113,16 @@ impl Job {
         self.rest.progress().clone()
     }
 
-    /// Blocks until the task ends. Gives back the last scene, and the job if it can go on. Calls `begins` once nothing is missing
-    /// any more.
+    /// Blocks until the task ends. Calls `begins` once nothing is missing any more.
     pub fn run(
         self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(),
-    ) -> (Scene, Option<Job>) {
+    ) -> Ended {
         self.try_to_run(tools, face, signal, begins)
-            .unwrap_or_else(|problem| (problem.into(), None))
+            .unwrap_or_else(Ended::from)
     }
 
     fn try_to_run(
@@ -104,10 +131,9 @@ impl Job {
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(),
-    ) -> Result<(Scene, Option<Job>), Problem> {
+    ) -> Result<Ended, Problem> {
         if let Some((local, told)) = &self.local {
-            let scene = self.at_once(local, told, tools, face, signal, begins)?;
-            return Ok((scene, None));
+            return self.at_once(local, told, tools, face, signal, begins);
         }
         let known = self.fresh.and_then(|words| tools.learned(&words));
         let ai = || tools.ai()?.ok_or_else(no_ai);
@@ -131,10 +157,14 @@ impl Job {
                 Played::Ended(report) => {
                     tools.learn(&report);
                     tools.ended(&report.outcome, true);
-                    let scene = ending::scene(report.outcome, face.progress().clone(), "");
-                    return Ok((scene, None));
+                    let progress = face.progress().clone();
+                    return Ok(Ended {
+                        end: End::from(&*report),
+                        scene: ending::scene(report.outcome, report.about, progress, ""),
+                        job: None,
+                    });
                 }
-                Played::NeedsAi(so_far) => rest = so_far,
+                Played::NeedsAi(so_far) => rest = *so_far,
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
@@ -152,6 +182,7 @@ impl Job {
             },
         };
         let report = worker.go_on(rest);
+        let end = End::from(&report);
         meter.count(); // the service may have told more by now
         tools.learn(&report);
         tools.ended(&report.outcome, false);
@@ -166,8 +197,9 @@ impl Job {
             },
         });
         let more = format!("${:.2}", first.per_command);
-        let scene = ending::scene(report.outcome, face.progress().clone(), &more);
-        Ok((scene, job))
+        let progress = face.progress().clone();
+        let scene = ending::scene(report.outcome, report.about, progress, &more);
+        Ok(Ended { scene, job, end })
     }
 
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
@@ -180,7 +212,7 @@ impl Job {
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(),
-    ) -> Result<Scene, Problem> {
+    ) -> Result<Ended, Problem> {
         let mut desktop = tools.desktop()?;
         begins();
         let rules = tools.rules();
@@ -192,7 +224,14 @@ impl Job {
         };
         let outcome = local.carry_out(told, &mut hands);
         tools.ended(&outcome, false);
-        Ok(ending::scene(outcome, self.progress(), ""))
+        Ok(Ended {
+            end: match &outcome {
+                Outcome::Done(text) => End::Done(text.clone().into()),
+                _ => End::NotDone,
+            },
+            scene: ending::scene(outcome, None, self.progress(), ""),
+            job: None,
+        })
     }
 }
 
@@ -269,6 +308,7 @@ pub mod tests {
     use super::*;
     use crate::face::{PATIENCE, face};
     use openctrl_core::action::Action;
+    use openctrl_core::ai::Turn;
     use openctrl_core::learned::Memory;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
@@ -296,6 +336,10 @@ pub mod tests {
         /// What the day had cost each time the AI was asked.
         pub day: Mutex<Vec<f64>>,
         pub no_ai: Mutex<bool>,
+        /// The first turn and the first look of each request to the AI.
+        pub told: Mutex<Vec<String>>,
+        /// The private apps that the person said yes to.
+        pub allowed: Mutex<Vec<String>>,
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
         /// Otherwise it is a person.
@@ -390,15 +434,24 @@ pub mod tests {
             let mut memory = self.0.memory.lock().unwrap();
             memory.learn(report, SystemTime::now());
         }
+
+        fn allow(&self, place: &str) {
+            self.0.allowed.lock().unwrap().push(place.into());
+        }
     }
 
     impl Ai for FakeTools {
         fn ask(
             &self,
-            _: &Request,
+            request: &Request,
             signal: &Signal,
             each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         ) -> Result<Reply, AiTrouble> {
+            let first = request.turns.iter().take(2).map(|turn| match turn {
+                Turn::Person(text) | Turn::Ai(text) | Turn::Screen(text) => text.as_str(),
+            });
+            let first: Vec<_> = first.collect();
+            self.0.told.lock().unwrap().push(first.join("\n\n"));
             *self.0.asked.lock().unwrap() += 1;
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
@@ -509,9 +562,9 @@ pub mod tests {
         let (show, scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
-        let end = job.run(tools, &mut face, &signal, &|| {});
+        let ended = job.run(tools, &mut face, &signal, &|| {});
         drop(scenes);
-        end
+        (ended.scene, ended.job)
     }
 
     #[test]

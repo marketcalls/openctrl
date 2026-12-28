@@ -1,5 +1,6 @@
 //! From turn to turn: look, ask the AI, let its steps run while they arrive, and decide whether that was the end.
 
+use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::rules::RULES;
@@ -11,7 +12,7 @@ use crate::learned::Expected;
 use crate::privacy::Masked;
 use crate::safety::{Verdict, place_of};
 use crate::scene::Scene;
-use crate::screen::{Control, Look, Running, Settled, Target, Trouble, Window};
+use crate::screen::{Control, ControlId, Look, Place, Running, Settled, Target, Trouble, Window};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,7 @@ pub(super) struct Run<'w, 'a> {
     /// What the AI was shown. Its numbers count until the next turn.
     pub(super) shown: Seen,
     pub(super) reply: Heard,
+    about: Option<Place>,
     pub(super) began: Instant,
     /// What the next step has to reach, if a saved task does it.
     pub(super) expected: Option<Expected>,
@@ -51,6 +53,8 @@ pub(super) struct Heard {
     /// Something was done in this reply.
     pub(super) ran: bool,
     said: Vec<String>,
+    /// What the last answer is about.
+    about: Option<Place>,
     /// From the person, to questions of the AI.
     pub(super) answers: Vec<Turn>,
     /// Nothing came after the last answer of the AI.
@@ -78,8 +82,11 @@ impl<'w, 'a> Run<'w, 'a> {
             && let Some(words) = &memory.told.words
         {
             let words = with_english(words, memory.told.english.as_deref());
+            let words = earlier::with(&memory.earlier, words);
             let words = memory.masker.mask(&words);
             memory.talk.push(Turn::Person(words));
+            let shown = earlier::from_the_screen(&memory.earlier, &mut memory.masker);
+            memory.notes.extend(shown);
         }
         // The person wants it to go on.
         memory.idle = 0;
@@ -92,6 +99,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory,
             shown: Seen::default(),
             reply: Heard::default(),
+            about: None,
             began: Instant::now(),
             expected: None,
             waited: false,
@@ -139,6 +147,8 @@ impl<'w, 'a> Run<'w, 'a> {
             Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
         );
         Report {
+            read_in: self.memory.told.read_in.clone(),
+            about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             outcome,
             turns: self.memory.turns,
             usage: self.memory.usage,
@@ -317,14 +327,31 @@ impl<'w, 'a> Run<'w, 'a> {
             Step::Look => self.note(NO_PICTURE.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
-                self.memory.record.spoil();
-                self.reply.said.push(self.readable(&text));
-                self.reply.ends_with_answer = true;
+                self.reply.about = None;
+                self.say(&text);
+                return Ok(CONTINUE);
+            }
+            Step::Point(control, text) => {
+                self.reply.about = self.place_now(control);
+                self.say(&text);
                 return Ok(CONTINUE);
             }
             Step::Done(text) => self.reply.done = Some(self.readable(&text)),
         }
         Ok(BREAK)
+    }
+
+    fn say(&mut self, text: &str) {
+        self.memory.record.spoil();
+        self.reply.said.push(self.readable(text));
+        self.reply.ends_with_answer = true;
+    }
+
+    /// The person may have scrolled while the AI was thinking. Nothing if it is gone: a note next to something else misleads.
+    fn place_now(&mut self, control: ControlId) -> Option<Place> {
+        let look = &self.shown.look;
+        let found = self.worker.desktop.find(&Action::ReadText(control), look);
+        found.ok()?.control.map(|control| control.place)
     }
 
     /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
@@ -398,6 +425,7 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.hear_added() {
             return Ok(());
         }
+        self.about = heard.about;
         self.finish(heard.done)
     }
 

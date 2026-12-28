@@ -10,6 +10,7 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::Signal;
+use openctrl_core::task::{Earlier, End};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     meant, suggest, understand,
@@ -68,7 +69,15 @@ struct Task {
     number: u64,
     show: Option<Show>,
     now: Now,
+    /// What the person asked for, until it is over.
+    wish: Option<Wish>,
+    /// What they asked for before that, and when it was over.
+    before: Vec<(Instant, Earlier)>,
 }
+
+/// After a longer time, nobody means what was said before. More commands would only make each one slower and dearer.
+const STILL_MEANT: Duration = Duration::from_secs(5 * 60);
+const MOST_BEFORE: usize = 3;
 
 #[derive(Default)]
 enum Now {
@@ -219,6 +228,8 @@ impl<S: System> Engine for LocalEngine<S> {
             if let Now::Working(buttons) = std::mem::take(&mut task.now) {
                 buttons.press(Action::Stop);
             }
+            task.over(End::NotDone);
+            task.wish = Some(wish.clone());
             task.number
         };
         let (system, task, wish) = (self.system.clone(), self.task.clone(), wish.clone());
@@ -250,15 +261,20 @@ impl<S: System> Engine for LocalEngine<S> {
                         drop(task);
                         open_app(&self.system, &self.task, number, &app);
                     }
-                    None => task.show(nothing_done("Nothing was opened".into())),
+                    None => {
+                        task.over(End::NotDone);
+                        task.show(nothing_done("Nothing was opened".into()));
+                    }
                 }
             }
             (Now::Opening(opening), Action::Stop) => {
                 let name = opening.name;
+                task.over(End::NotDone);
                 task.show(nothing_done(format!("Stopped. {name} may still open")));
             }
             (Now::Unfinished(job), Action::Fix) => {
                 let number = task.number;
+                task.wish = task.before.pop().map(|(_, earlier)| earlier.wish);
                 drop(task);
                 self.worker.work(&self.task, number, *job);
             }
@@ -291,10 +307,12 @@ impl<S: System> Engine for LocalEngine<S> {
             self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
             return true;
         }
-        match &lock(&self.task).now {
-            Now::Working(buttons) => buttons.add(wish),
-            _ => false,
+        let mut task = lock(&self.task);
+        let added = matches!(&task.now, Now::Working(buttons) if buttons.add(wish));
+        if added && let Some(all) = &mut task.wish {
+            all.add(wish);
         }
+        added
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
@@ -321,7 +339,8 @@ impl Worker {
             let (face, mut buttons) = face(show, &signal, PATIENCE);
             buttons.hears = job.hears();
             task.now = Now::Working(buttons);
-            face
+            let tools = self.tools.clone();
+            face.keeps_a_yes(move |place| tools.allow(place))
         };
         let (worker, task) = (self.clone(), task.clone());
         std::thread::spawn(move || {
@@ -342,15 +361,17 @@ impl Worker {
                 }
             };
             let run = || job.run(&*worker.tools, &mut face, &signal, &begins);
-            let (scene, job) = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
+            let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
                 let text = "This is a fault in openctrl. What was done before that stays done.";
-                (problem("Something went wrong", text, None).into(), None)
+                problem("Something went wrong", text, None).into()
             });
             drop(turn);
             let mut task = lock(&task);
             if task.number == number {
-                task.now = job.map_or(Now::Finished, |job| Now::Unfinished(Box::new(job)));
-                task.show(scene);
+                let job = ended.job.map(|job| Now::Unfinished(Box::new(job)));
+                task.now = job.unwrap_or(Now::Finished);
+                task.over(ended.end);
+                task.show(ended.scene);
             }
         });
     }
@@ -361,6 +382,20 @@ impl Task {
         if let Some(show) = &self.show {
             show.scene(scene);
         }
+    }
+
+    fn over(&mut self, end: End) {
+        let Some(wish) = self.wish.take() else { return };
+        self.before.push((Instant::now(), Earlier { wish, end }));
+        let old = self.before.len().saturating_sub(MOST_BEFORE);
+        self.before.drain(..old);
+    }
+
+    /// What the next command may go on from.
+    fn just_before(&self, now: Instant) -> Vec<Earlier> {
+        let before = self.before.iter();
+        let before = before.filter(|(since, _)| now.duration_since(*since) < STILL_MEANT);
+        before.map(|(_, earlier)| earlier.clone()).collect()
     }
 }
 
@@ -395,10 +430,14 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
-        Meaning::Unknown => return worker.work(task, number, Job::new(wish.clone())),
+        Meaning::Unknown => {
+            let before = lock(task).just_before(Instant::now());
+            return worker.work(task, number, Job::new(wish.clone()).after(before));
+        }
     };
-    let task = lock(task);
+    let mut task = lock(task);
     if task.number == number {
+        task.over(End::NotDone);
         task.show(scene);
     }
 }
@@ -467,10 +506,15 @@ fn open(task: &Arc<Mutex<Task>>, number: u64, name: &str, open: impl FnOnce(Then
         let Now::Opening(opening) = std::mem::take(&mut task.now) else {
             return; // the person pressed Stop
         };
+        let opened = format!("Opened {}", opening.name);
+        task.over(match &outcome {
+            Ok(()) => End::Done(opened.clone().into()),
+            Err(_) => End::NotDone,
+        });
         task.show(match outcome {
             Ok(()) => Scene::Done {
                 progress: opening.progress(State::Done(opening.since.elapsed())),
-                text: format!("Opened {}", opening.name),
+                text: opened,
                 undo: None,
             },
             Err(reason) => Scene::Problem {
@@ -864,6 +908,121 @@ pub mod tests {
         desk.engine.wait();
         assert!(!desk.engine.add(&"and put this window on the left".into()));
         desk.next();
+    }
+
+    impl Desk {
+        fn then(&mut self, text: &str) {
+            let (show, scenes) = Show::new();
+            self.engine.submit(&text.into(), show);
+            self.scenes = scenes;
+        }
+
+        /// Waits for the end of the command.
+        fn answer(&mut self) -> String {
+            match self.next() {
+                Scene::Answer { title, .. } => title,
+                Scene::Done { text, .. } => text,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    fn told(tools: &FakeTools, request: usize) -> String {
+        tools.0.told.lock().unwrap()[request].clone()
+    }
+
+    /// People stop between two sentences, and then the second one is a command of its own.
+    #[test]
+    fn a_command_goes_on_from_the_ones_before() {
+        let says = |text: &str| vec![AiStep::Say(text.into())];
+        let tools = FakeTools::saying([says("It is -5"), says("It is 6"), says("It is 28")]);
+        let mut desk = Desk::with(tools.clone(), "18 - 23");
+        assert_eq!(desk.answer(), "It is -5");
+        desk.then("add 11 to the answer");
+        assert_eq!(desk.answer(), "It is 6");
+        desk.then("and 22 to that");
+        assert_eq!(desk.answer(), "It is 28");
+
+        let first = told(&tools, 0);
+        assert!(first.starts_with("18 - 23\n\nThe screen now"), "{first}");
+        let second = told(&tools, 1);
+        assert!(
+            second.contains("- \"18 - 23\": you answered it\n"),
+            "{second}"
+        );
+        assert!(
+            second.contains("What I want now: add 11 to the answer\n"),
+            "{second}"
+        );
+        // There was a text on the screen that the answer may come from.
+        assert!(second.contains("\"18 - 23\"\n| It is -5\n"), "{second}");
+        let third = told(&tools, 2);
+        let places = ["| It is -5", "\"add 11 to the answer\"\n| It is 6"];
+        let places = places.map(|part| third.find(part).expect(part));
+        assert!(places.is_sorted(), "{third}");
+    }
+
+    #[test]
+    fn a_command_knows_what_was_opened_stopped_and_added_before() {
+        let tools = FakeTools::saying([new_note(), new_note(), new_note()]);
+        let mut desk = Desk::with(tools.clone(), "open calculator");
+        desk.finish(Ok(()));
+        desk.then("open studio");
+        desk.engine.press(Action::Choose(2));
+        let thinking = tools.0.thinking.lock().unwrap();
+        desk.then("make a new note");
+        while *tools.0.asked.lock().unwrap() == 0 {
+            std::thread::yield_now();
+        }
+        assert!(desk.engine.add(&"called plan".into()));
+        drop(thinking);
+        desk.answer();
+        desk.then("one more");
+        desk.answer();
+        let told = tools.0.told.lock().unwrap().last().unwrap().clone();
+        for part in [
+            "\"open calculator\": done, \"Opened Calculator\"",
+            "\"open studio\": not finished",
+            "\"make a new note called plan\": done",
+            "| A new note is open",
+        ] {
+            assert!(told.contains(part), "{part}\n{told}");
+        }
+    }
+
+    #[test]
+    fn what_was_said_long_ago_or_before_three_others_is_over() {
+        let mut task = Task::default();
+        for words in ["one", "two", "three", "four"] {
+            task.wish = Some(words.into());
+            task.over(End::Done("".into()));
+        }
+        let words = |before: Vec<Earlier>| -> Vec<_> {
+            before
+                .into_iter()
+                .map(|earlier| earlier.wish.words)
+                .collect()
+        };
+        let now = Instant::now();
+        assert_eq!(words(task.just_before(now)), ["two", "three", "four"]);
+        assert!(task.just_before(now + STILL_MEANT).is_empty());
+    }
+
+    /// Going on after a problem is still the same command.
+    #[test]
+    fn a_command_that_went_on_counts_once() {
+        let tools = FakeTools::saying([vec![press()], new_note(), new_note()]);
+        *tools.0.price.lock().unwrap() = 1.0;
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
+        *tools.0.price.lock().unwrap() = 0.0;
+        desk.engine.press(Action::Fix);
+        desk.answer();
+        desk.then("one more");
+        desk.answer();
+        let told = tools.0.told.lock().unwrap().last().unwrap().clone();
+        assert_eq!(told.matches("- \"make a new note\"").count(), 1, "{told}");
+        assert!(!told.contains("not finished"), "{told}");
     }
 
     #[test]

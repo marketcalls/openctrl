@@ -1,9 +1,10 @@
 //! What a task can show, and what the person can answer. How it looks is up to the UI.
 
+use crate::screen::Place;
 use std::time::Duration;
 
 /// One picture of a running or finished task. Before the first and after the last one, the person types.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Scene {
     Working(Progress),
     /// The person took the mouse, so openctrl waits.
@@ -20,6 +21,8 @@ pub enum Scene {
     Answer {
         title: String,
         text: String,
+        /// What on the screen it is about, if it is one thing there.
+        about: Option<Place>,
     },
     Done {
         progress: Progress,

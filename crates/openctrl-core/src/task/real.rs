@@ -53,6 +53,57 @@ fn done_with(text: &str) -> Outcome {
     Outcome::Done(text.into())
 }
 
+// Private apps
+
+fn letters() -> Pane {
+    let mut pane = pane(
+        4,
+        "Letters",
+        "Sam",
+        vec![
+            button("Quiet", Effect::Nothing),
+            button("Show pictures", Effect::Nothing),
+        ],
+    );
+    pane.window.app.id = "com.tdesktop.telegram".into();
+    pane
+}
+
+fn asks_for_letters(words: &str, yes: &[bool]) -> Stage {
+    let replies = [
+        says([opens("Letters")]),
+        says([press("Quiet"), press("Show pictures"), done("Done.")]),
+        nothing(),
+    ];
+    let mut stage = real(vec![pane(2, "Notes", "Note", vec![])], replies);
+    stage.world.borrow_mut().apps.push(letters());
+    stage.person.yes = yes.iter().copied().collect();
+    stage.play(words);
+    stage
+}
+
+/// One yes is enough for the whole task: for opening it, for seeing it and for working in it.
+#[test]
+fn a_private_app_opens_after_one_yes() {
+    let stage = asks_for_letters("make Letters quiet", &[true]);
+    assert_eq!(stage.person.questions, ["Allow Letters?"]);
+    assert!(stage.told_ai(1).contains("Quiet"));
+    let inputs = stage.inputs();
+    for name in ["Quiet", "Show pictures"] {
+        assert!(
+            inputs.iter().any(|it| it.contains(name)),
+            "{name}: {inputs:?}"
+        );
+    }
+}
+
+#[test]
+fn without_a_yes_a_private_app_stays_closed_and_unseen() {
+    let stage = asks_for_letters("make Letters quiet", &[false]);
+    assert_eq!(stage.person.questions, ["Allow Letters?"]);
+    assert!(!stage.told_ai(1).contains("Quiet"));
+}
+
 // What is private
 
 /// What the AI gets to see of them.

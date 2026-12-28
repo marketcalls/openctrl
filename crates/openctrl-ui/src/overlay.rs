@@ -4,6 +4,7 @@ use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::Preferences;
+use crate::note::{Notes, Words};
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
@@ -75,6 +76,8 @@ pub struct Overlay {
     /// Where the window was put last. If it is somewhere else now, the person dragged it.
     placed: Point<Pixels>,
     moved: Moved,
+    /// An answer about something on the screen stands next to that, and not in the bar.
+    notes: Entity<Notes>,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
@@ -118,7 +121,9 @@ impl Overlay {
             Ok(()) => State::Hidden,
             Err(_) => State::Watching, // or nobody would ever learn why nothing opens
         };
+        let for_notes = preferences.clone();
         let overlay = Overlay {
+            notes: cx.new(|_| Notes::new(for_notes)),
             events: Events::new(options.events),
             engine,
             preferences,
@@ -267,8 +272,12 @@ impl Overlay {
 
     fn bar_says(&mut self, event: &BarEvent, cx: &mut Context<Self>) {
         match event {
-            BarEvent::Dismissed => self.leave(cx),
+            BarEvent::Dismissed => {
+                self.notes.update(cx, |notes, cx| notes.leave(cx));
+                self.leave(cx);
+            }
             BarEvent::Update(now) => cx.emit(Update(*now)),
+            BarEvent::SceneChanged if self.puts_note(cx) => {}
             BarEvent::SceneChanged => {
                 let needs_answer = self.scene(cx, |scene| {
                     matches!(scene, Scene::Question { .. } | Scene::Problem { .. })
@@ -300,6 +309,45 @@ impl Overlay {
         }
     }
 
+    /// Whether the answer now stands next to what it is about. Then the bar only stays to listen.
+    fn puts_note(&mut self, cx: &mut Context<Self>) -> bool {
+        // Whatever is new, the last answer is not about it.
+        self.notes.update(cx, |notes, cx| notes.leave(cx));
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        let answer = window.read(cx).ok().and_then(|bar| match bar.scene() {
+            Some(Scene::Answer { title, text, about }) => {
+                let words = Words {
+                    title: title.clone(),
+                    text: text.clone(),
+                };
+                Some((words, (*about)?))
+            }
+            _ => None,
+        });
+        let Some((words, about)) = answer else {
+            return false;
+        };
+        let keep = self.preferences.read(cx).settings().keep_visible;
+        let stays = self.stays(cx).filter(|_| !keep);
+        let show = |notes: &mut Notes, cx: &mut Context<Notes>| notes.show(words, about, stays, cx);
+        if !self.notes.update(cx, show) {
+            return false;
+        }
+        let listens = window.update(cx, |bar, _, cx| {
+            bar.answered_elsewhere(cx);
+            bar.is_open() || bar.is_listening()
+        });
+        if listens.unwrap_or(false) || keep {
+            self.want(State::Watching, cx);
+            self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
+        } else {
+            self.want(State::Hidden, cx);
+        }
+        true
+    }
+
     /// Takes the keyboard, also if the bar believes that it has it.
     fn type_again(&mut self, cx: &mut Context<Self>) {
         if let Slot::Open { now, .. } = &mut self.slot
@@ -317,7 +365,7 @@ impl Overlay {
         };
         let length = match window.read(cx).ok()?.scene()? {
             Scene::Done { text, .. } => text.chars().count(),
-            Scene::Answer { title, text } => title.chars().count() + text.chars().count(),
+            Scene::Answer { title, text, .. } => title.chars().count() + text.chars().count(),
             _ => return None,
         };
         let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;
@@ -621,7 +669,8 @@ mod tests {
         }
 
         fn window(&self, cx: &TestAppContext) -> WindowHandle<Bar> {
-            assert_eq!(cx.windows().len(), 1);
+            let bars = cx.windows().into_iter();
+            assert_eq!(bars.filter_map(|w| w.downcast::<Bar>()).count(), 1);
             self.overlay.read_with(cx, |overlay, _| match overlay.slot {
                 Slot::Open { window, .. } => window,
                 _ => panic!("the window is not there"),
@@ -840,6 +889,7 @@ mod tests {
         let scene = Scene::Answer {
             title: "It is on".into(),
             text: "word ".repeat(words),
+            about: None,
         };
         desk.show(scene, cx);
         let state = desk.state(cx);
@@ -851,6 +901,81 @@ mod tests {
         cx.executor().advance_clock(rest);
         cx.run_until_parked();
         assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    /// Which of both windows of a note are there.
+    fn note(desk: &Desk, cx: &TestAppContext) -> (bool, bool) {
+        let notes = desk
+            .overlay
+            .read_with(cx, |overlay, _| overlay.notes.clone());
+        notes.read_with(cx, |notes, _| notes.shown())
+    }
+
+    fn answer_about_something(desk: &Desk, cx: &mut TestAppContext) {
+        desk.overlay.update(cx, |overlay, cx| {
+            let system = crate::note::tests::system();
+            overlay.notes.update(cx, |notes, _| notes.system = system);
+        });
+        let scene = Scene::Answer {
+            title: "Here".into(),
+            text: String::new(),
+            about: Some(crate::note::tests::ABOUT),
+        };
+        desk.show(scene, cx);
+    }
+
+    #[gpui::test]
+    fn an_answer_about_something_on_the_screen_stands_next_to_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        answer_about_something(&desk, cx);
+        assert_eq!(note(&desk, cx), (true, true));
+        assert_eq!(desk.state(cx), State::Hidden, "it would only say it twice");
+        cx.executor().advance_clock(Duration::from_secs(8));
+        cx.run_until_parked();
+        assert_eq!(note(&desk, cx), (false, false));
+    }
+
+    #[gpui::test]
+    fn next_to_a_note_the_bar_goes_on_listening(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        hear(&desk, says("where"), cx);
+        hear(&desk, Moment::Over("where is it".to_string().into()), cx);
+        assert!(hear(&desk, open(), cx));
+        answer_about_something(&desk, cx);
+        assert_eq!(note(&desk, cx), (true, true));
+        assert_eq!(desk.state(cx), State::Watching);
+        let bar = desk.window(cx);
+        let is_empty = bar.read_with(cx, |bar, _| bar.scene().is_none());
+        assert!(is_empty.unwrap());
+        // The next task begins, and the note is about the one before.
+        hear(&desk, says("open it"), cx);
+        hear(&desk, Moment::Over("open it".to_string().into()), cx);
+        desk.show(working(), cx);
+        assert_eq!(note(&desk, cx), (false, false));
+        assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    #[gpui::test]
+    fn without_room_for_a_note_the_bar_says_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay
+                .notes
+                .update(cx, |notes, _| notes.system.displays = Vec::new);
+        });
+        let about = Some(crate::note::tests::ABOUT);
+        let scene = Scene::Answer {
+            title: "Here".into(),
+            text: String::new(),
+            about,
+        };
+        desk.show(scene, cx);
+        assert_eq!(note(&desk, cx), (false, false));
+        assert_eq!(desk.state(cx), State::Watching);
     }
 
     #[gpui::test]

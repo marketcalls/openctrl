@@ -9,7 +9,7 @@ use crate::action::Action;
 use crate::address::Address;
 use crate::safety::{Question, Told, Verdict, only_shows, place_of};
 use crate::scene::{State, Step};
-use crate::screen::{Control, Settled, Target, Trouble};
+use crate::screen::{Control, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -184,6 +184,7 @@ impl Run<'_, '_> {
                     sites.push(site);
                 }
             }
+            let allows = agreed.as_ref().and_then(|(yes, _)| yes.allows.clone());
             if let Action::OpenUrl(address) = action {
                 self.memory.told.opens(address, agreed.is_some());
             }
@@ -195,6 +196,9 @@ impl Run<'_, '_> {
                 });
                 self.memory.told.agreed_to_delete = deletes;
             }
+            // That yes counts from now on, so a saved task needs none of its own.
+            let asked = agreed.is_some() && allows.is_none();
+            self.memory.told.allowed.extend(allows);
             let harmless = !commits_late(action) || only_shows(action, approved.target());
             let memory = &mut self.memory;
             let here = place_of(&approved.target().app, approved.target().window.as_ref());
@@ -207,7 +211,7 @@ impl Run<'_, '_> {
             let look = &memory.newest.look;
             memory
                 .record
-                .begin(action, approved.target(), look, agreed.is_some(), foreign);
+                .begin(action, approved.target(), look, asked, foreign);
             self.reply.ran = true;
             return match self.worker.desktop.act(approved, self.worker.signal) {
                 Ok(text) => Ok(Fate::Ran(text)),
@@ -265,6 +269,7 @@ impl Run<'_, '_> {
             let told = &self.memory.told;
             nobody_said.words = Some(String::new());
             nobody_said.agreed_sites = told.agreed_sites.clone();
+            nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
         }
         match (self.worker.judge)(action, target, &nobody_said) {
@@ -289,7 +294,7 @@ impl Run<'_, '_> {
         };
         if let Some(text) = text {
             self.remember_reading(&text);
-            let text = page::passage(&text, &mut self.memory.masker);
+            let text = page::passage(&text, page::READ, &mut self.memory.masker);
             self.tell_step(known, &format!("done. This is the text:\n{text}"));
         }
         if matches!(action, Action::ReadText(_)) {
@@ -355,7 +360,7 @@ impl Run<'_, '_> {
         match answer {
             Some(answer) => {
                 self.memory.learned = true;
-                let answer = page::one_line(&answer);
+                let answer = visible(&answer);
                 self.tell_step(known, &format!("{UNCLEAR} The person says: {answer}"));
             }
             None => {

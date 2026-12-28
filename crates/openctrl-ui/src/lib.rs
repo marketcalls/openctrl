@@ -12,6 +12,7 @@ mod events;
 mod home;
 mod icon;
 mod menu_bar;
+mod note;
 mod overlay;
 mod panel;
 mod parts;

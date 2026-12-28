@@ -94,8 +94,9 @@ static OFFERS: [Offer; 23] = [
     ),
     (
         "say",
-        "Answers a question of the person. Never for what you did or are about to do.",
-        &["text"],
+        "Answers a question of the person. Never for what you did or are about to do. With the control that shows it, the \
+         answer stands next to that.",
+        &["text", "control?"],
     ),
     (
         "done",
@@ -246,7 +247,11 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         }
         "say" => {
             let text = parts.words("text")?;
-            return parts.nothing_else(Step::Say(text));
+            let step = match parts.has("control") {
+                true => Step::Point(parts.control("control")?, text),
+                false => Step::Say(text),
+            };
+            return parts.nothing_else(step);
         }
         "done" => {
             let text = parts.words("text")?;
@@ -545,9 +550,13 @@ mod tests {
             let step: Value = serde_json::from_str(json).unwrap();
             assert_eq!(offer["properties"]["do"]["enum"][0], step["do"]);
             assert_eq!(offer["additionalProperties"], false);
-            let known: Vec<&String> = offer["properties"].as_object().unwrap().keys().collect();
             let mut used: Vec<&String> = step.as_object().unwrap().keys().collect();
             used.rotate_left(1);
+            // An example may leave out what is not needed.
+            let needed = offer["required"].as_array().unwrap();
+            let is_there = |part: &&String| used.contains(part) || needed.contains(&json!(part));
+            let known = offer["properties"].as_object().unwrap().keys();
+            let known: Vec<&String> = known.filter(is_there).collect();
             assert_eq!(known, used, "the number comes last: {json}");
         }
     }
@@ -587,6 +596,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_answer_can_name_what_it_is_about() {
+        let reply = r#"{"n":1,"do":"say","text":"Here.","control":7}"#;
+        let step = Step::Point(ControlId(7), "Here.".into());
+        assert_eq!(read(1, reply), Some(step));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::action::Action;
 use crate::learned::{Played, Player, Task};
 use crate::safety::Told;
 use crate::scene::Scene;
-use crate::screen::Target;
+use crate::screen::{Place, Target};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -131,6 +131,11 @@ impl Stage {
 
     pub fn inputs(&self) -> Vec<String> {
         self.world.borrow().inputs.clone()
+    }
+
+    pub fn place(&self, name: &str) -> Place {
+        let controls = self.world.borrow().controls();
+        controls.into_iter().find(|c| c.name == name).unwrap().place
     }
 
     pub fn value(&self, name: &str) -> String {
