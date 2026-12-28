@@ -139,6 +139,13 @@ impl Mac {
         let end = Instant::now() + limit;
         loop {
             signal.check()?;
+            self.session.is_open()?;
+            // The rules have judged only the old place, so nothing of the new one is read.
+            if let Ok(front) = self.front_pid()
+                && front != found.target.app.pid
+            {
+                return Err(Trouble::LostFocus(running(front).name));
+            }
             let is_there = front_window(&found.app).and_then(|front| {
                 let judged = found.window.as_ref();
                 let other = front.as_ref().filter(|it| Some(*it) != judged);

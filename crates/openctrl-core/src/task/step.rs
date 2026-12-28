@@ -26,7 +26,7 @@ enum Fate {
     /// It did not work or was not allowed. For the person, and for the AI.
     Not(Trouble, String),
     Refused,
-    /// The person took the mouse while it ran.
+    /// The person took the mouse or locked the computer while it ran.
     Interrupted,
     /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
     Corrected,
@@ -162,6 +162,10 @@ impl Run<'_, '_> {
             let target = match self.worker.desktop.find(action, &self.shown.look) {
                 Ok(target) => target,
                 Err(Trouble::Paused) => continue,
+                Err(Trouble::Locked) => {
+                    self.wait_while_locked();
+                    continue;
+                }
                 Err(trouble) => return failed(trouble),
             };
             let expected = self.expected.as_ref();
@@ -266,7 +270,7 @@ impl Run<'_, '_> {
             }
             return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
-                Err(Trouble::Paused) => Ok(Fate::Interrupted),
+                Err(Trouble::Paused | Trouble::Locked) => Ok(Fate::Interrupted),
                 Err(Trouble::Unclear) => Ok(Fate::Unclear),
                 // The app may still do it when it comes back.
                 Err(Trouble::NoAnswer) if risky || !harmless => Ok(Fate::Unclear),
@@ -506,7 +510,8 @@ const RAN_BEFORE: &str = "not done again, because it already ran before this rep
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
-const INTERRUPTED: &str = "the person took the mouse while it ran, so it may have run in part. Look at what is there now.";
+const INTERRUPTED: &str = "the person took the mouse or locked the computer while it ran, so it may have run in part. Look at \
+    what is there now.";
 const UNCLEAR: &str = "nobody can tell whether it worked.";
 const ALL_OF_IT: &str = "Yes, all of it";
 const A_PART: &str = "No, only a part";

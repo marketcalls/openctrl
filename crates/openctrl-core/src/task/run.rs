@@ -74,6 +74,8 @@ const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
 /// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How often to ask again whether the computer is locked.
+const STILL_LOCKED: Duration = Duration::from_secs(1);
 
 /// The pauses between the tries of one request.
 #[derive(Default)]
@@ -377,6 +379,12 @@ impl<'w, 'a> Run<'w, 'a> {
         self.show();
     }
 
+    /// A moment at a time, because nothing tells when the person is back.
+    pub(super) fn wait_while_locked(&mut self) {
+        self.wait(words::LOCKED.into(), STILL_LOCKED);
+        self.waited = true;
+    }
+
     fn may_ask(&mut self) -> Result<(), Outcome> {
         self.count();
         let budget = self.worker.budget;
@@ -651,6 +659,7 @@ impl<'w, 'a> Run<'w, 'a> {
             match self.worker.desktop.look(false) {
                 Ok(look) => return Ok(self.without_private(look)),
                 Err(Trouble::Paused) => {}
+                Err(Trouble::Locked) => self.wait_while_locked(),
                 Err(Trouble::Stopped) => return Err(Outcome::Stopped),
                 Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
                 Err(Trouble::OutOfReach(why)) => {

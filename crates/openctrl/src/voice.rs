@@ -10,6 +10,7 @@ use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment};
+use std::any::Any;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -33,6 +34,10 @@ pub trait Body {
     fn in_a_call(&mut self) -> bool;
     /// Whether openctrl does something right now that a word could stop.
     fn works(&mut self) -> bool;
+    /// Whoever speaks into the room then may be anybody. Asked all the time.
+    fn is_locked(&mut self) -> bool;
+    /// Keeps the display on until this is dropped, because speech is no input for the system.
+    fn stay_awake(&mut self) -> Box<dyn Any>;
 }
 
 /// One that is on.
@@ -306,6 +311,8 @@ pub mod tests {
         Plays(bool),
         /// Another program begins or stops to record.
         Call(bool),
+        /// The person locks the computer.
+        Locked,
     }
 
     /// What was done, in order. Shared by all pretend parts.
@@ -323,6 +330,9 @@ pub mod tests {
         plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
         pub works: bool,
+        pub locked: Rc<RefCell<bool>>,
+        /// What the display was told, after how many steps were left to come.
+        pub display: Rc<RefCell<Vec<(&'static str, usize)>>>,
         ending: Ending,
         pub final_words: &'static str,
         pub final_english: Option<&'static str>,
@@ -344,6 +354,8 @@ pub mod tests {
                 plays: Rc::default(),
                 call: Rc::default(),
                 works: false,
+                locked: Rc::default(),
+                display: Rc::default(),
                 ending: Ending::Typed,
                 final_words: "see you at five",
                 final_english: None,
@@ -381,8 +393,22 @@ pub mod tests {
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
+        locked: Rc<RefCell<bool>>,
         piece: usize,
         heard: bool,
+    }
+
+    /// Lets the display go dark again when nobody holds it any more.
+    struct Awake {
+        display: Rc<RefCell<Vec<(&'static str, usize)>>>,
+        next: Rc<RefCell<VecDeque<Next>>>,
+    }
+
+    impl Drop for Awake {
+        fn drop(&mut self) {
+            let left = self.next.borrow().len();
+            self.display.borrow_mut().push(("may sleep", left));
+        }
     }
 
     struct Words {
@@ -430,6 +456,7 @@ pub mod tests {
                 bank: self.bank.clone(),
                 plays: self.plays.clone(),
                 call: self.call.clone(),
+                locked: self.locked.clone(),
                 piece: self.piece,
                 heard: false,
             }))
@@ -455,6 +482,18 @@ pub mod tests {
 
         fn works(&mut self) -> bool {
             self.works
+        }
+
+        fn is_locked(&mut self) -> bool {
+            *self.locked.borrow()
+        }
+
+        fn stay_awake(&mut self) -> Box<dyn Any> {
+            let next = self.next.clone();
+            let left = next.borrow().len();
+            self.display.borrow_mut().push(("stays awake", left));
+            let display = self.display.clone();
+            Box::new(Awake { display, next })
         }
     }
 
@@ -494,6 +533,7 @@ pub mod tests {
                 Next::Bank => *self.bank.borrow_mut() = true,
                 Next::Plays(plays) => *self.plays.borrow_mut() = plays,
                 Next::Call(call) => *self.call.borrow_mut() = call,
+                Next::Locked => *self.locked.borrow_mut() = true,
             }
             None
         }

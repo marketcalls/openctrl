@@ -34,6 +34,7 @@ mod without_screen;
 
 use crate::permissions::{Permission, granted};
 use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
+use crate::session::Session;
 use act::give_way;
 use ax::{ANSWER, Element, Failed, Value, sure};
 use find::{Aim, Found};
@@ -84,6 +85,7 @@ pub struct Mac {
     /// The apps that show their menus in English, with the moment in which they started.
     english: Vec<(u32, Option<u64>)>,
     typed: History<Element>,
+    session: Session,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
@@ -124,6 +126,7 @@ impl Mac {
             apps: Vec::new(),
             english: Vec::new(),
             typed: History::default(),
+            session: Session::default(),
             only: None,
         }
     }
@@ -217,6 +220,7 @@ impl Mac {
 
 impl Desktop for Mac {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.session.is_open()?;
         let front = self.front()?;
         let shown = front.window.as_ref();
         self.wake.app(front.app.pid, shown.map(|it| &it.0));
@@ -263,6 +267,7 @@ impl Desktop for Mac {
     }
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
+        self.session.is_open()?;
         let aim = self.aim(action, look)?;
         let found = self.search(action, aim)?;
         let target = found.target.clone();
@@ -272,6 +277,7 @@ impl Desktop for Mac {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
+        self.session.is_open()?;
         let judged = self.found.take().ok_or(Trouble::Gone)?;
         // An approval for something that was found earlier, or for another action, says nothing about this.
         if judged.action != *approved.action() || judged.target != *approved.target() {

@@ -265,6 +265,7 @@ fn why_not(trouble: &Trouble) -> String {
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::Stopped => "You stopped it.".into(),
         Trouble::Paused => "You took the mouse.".into(),
+        Trouble::Locked => "The computer is locked.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
         Trouble::Unclear => "openctrl cannot tell whether the words arrived.".into(),

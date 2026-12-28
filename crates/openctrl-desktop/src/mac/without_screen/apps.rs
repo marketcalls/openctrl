@@ -1,6 +1,8 @@
 //! Which app is meant, and what comes of opening and closing one.
 
 use super::*;
+use openctrl_core::Address;
+use openctrl_core::action::{Dial, Direction};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
@@ -20,6 +22,51 @@ fn installed(name: &str, path: impl Into<PathBuf>) -> App {
         name: name.into(),
         path: path.into(),
     }
+}
+
+/// Whoever speaks into the room then may be anybody.
+#[test]
+fn nothing_is_read_or_done_while_the_computer_is_locked() {
+    let (mut desk, _) = Desk::new("AXButton One");
+    desk.mac.only = None;
+    fake::other_app(OTHER, "Notes");
+    let look = desk.look();
+    let close = Action::CloseApp("Notes".into());
+    let target = desk.mac.find(&close, &look).unwrap();
+    fake::is_locked(true);
+    let signal = Signal::default();
+    let locked = Err(Trouble::Locked);
+    assert_eq!(desk.mac.act(approve(&close, &target), &signal), locked);
+    assert_eq!(
+        desk.mac.look(false).map(|it| it.number),
+        Err(Trouble::Locked)
+    );
+    let open = Address::read("example.com").unwrap().unwrap();
+    let louder = Action::Adjust(Dial::Louder);
+    let scroll = Action::Scroll {
+        control: None,
+        direction: Direction::Down,
+        pages: 1.0,
+    };
+    for action in [close.clone(), Action::OpenUrl(open), louder, scroll] {
+        let found = desk.mac.find(&action, &look).map(|it| it.app.name);
+        assert_eq!(found, Err(Trouble::Locked), "{action:?}");
+    }
+    assert_eq!(desk.sent(), [""; 0]);
+    fake::is_locked(false);
+    assert_eq!(desk.look().front.pid, fake::APP);
+    assert!(desk.mac.find(&close, &look).is_ok());
+}
+
+#[test]
+fn the_display_stays_on_from_the_first_look_of_a_task_until_its_end() {
+    let (mut desk, _) = Desk::new("AXButton One");
+    assert!(!desk.mac.session.stays_awake());
+    desk.look();
+    assert!(desk.mac.session.stays_awake());
+    fake::is_locked(true);
+    assert!(desk.mac.look(false).is_err());
+    assert!(!desk.mac.session.stays_awake(), "a dark lock screen");
 }
 
 #[test]

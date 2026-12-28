@@ -84,7 +84,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
 | Optional cloud transcription for all speech, with the user's own key, for 22 Indian languages and English, which it notices by itself; commands in any of them are understood through their English; never while a password field is active (built) | 1 |
 | The same only for unclear speech | 4 |
-| Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
+| Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops. Built for the Mac and Windows: listening ends when the computer is locked, a task waits until it is unlocked, and the display stays on meanwhile | 4 |
 | Sound cues | 4 |
 | "Show numbers" on everything clickable, and press by number (built); drag by number | 1, 4 |
 | Clicks by name, keys, common shortcuts and typed words by voice, without AI (built) | 1 |

@@ -75,6 +75,7 @@ pub use desktop::Windows;
 #[cfg(target_os = "windows")]
 mod desktop {
     use super::worker::{Silence, Worker};
+    use crate::session::Session;
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{Desktop, Look, Picture, Settled, Signal, Target, Trouble, Word};
@@ -87,6 +88,7 @@ mod desktop {
     /// Reads the apps on this computer and works in them. Everything happens on a thread of its own.
     pub struct Windows {
         worker: Worker,
+        session: Session,
     }
 
     impl Windows {
@@ -95,6 +97,7 @@ mod desktop {
         pub fn new(_notes: &Path) -> Windows {
             Windows {
                 worker: Worker::start(None),
+                session: Session::default(),
             }
         }
 
@@ -103,12 +106,14 @@ mod desktop {
         pub fn only(process: u32) -> Windows {
             Windows {
                 worker: Worker::start(Some(process)),
+                session: Session::default(),
             }
         }
     }
 
     impl Desktop for Windows {
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+            self.session.is_open()?;
             self.worker
                 .ask(Some(LIMIT), None, move |desk| desk.look(picture))?
         }
@@ -119,12 +124,14 @@ mod desktop {
         }
 
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
+            self.session.is_open()?;
             let (action, look) = (action.clone(), look.clone());
             self.worker
                 .ask(Some(LIMIT), None, move |desk| desk.find(&action, &look))?
         }
 
         fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+            self.session.is_open()?;
             let theirs = signal.clone();
             let done = self
                 .worker

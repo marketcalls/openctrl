@@ -22,6 +22,7 @@ const BREATH: Duration = Duration::from_secs(2);
 const MOST_LOST: u32 = 3;
 /// Samples without a word, until it asks whether anybody is still there.
 const QUIET: usize = 60 * SAMPLES_A_SECOND;
+const LOCKED: &str = "The computer is locked.";
 
 /// From opening the bar until it is closed. `changes` tells when nobody wants to be heard any more. Whoever presses the keys may
 /// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over.
@@ -44,6 +45,9 @@ fn attend<B: Body>(
     changes: &Receiver<Change>,
     show: &mut dyn FnMut(Moment),
 ) -> Option<String> {
+    if body.is_locked() {
+        return Some(LOCKED.into());
+    }
     if let Some(problem) = body.problem() {
         return reason(problem);
     }
@@ -51,6 +55,7 @@ fn attend<B: Body>(
         Ok(microphone) => microphone,
         Err(trouble) => return reason(no_sound(&trouble)),
     };
+    let _awake = body.stay_awake();
     let mut sentences = Sentences::default();
     let mut now = Now::Nothing;
     let mut open = Open::default();
@@ -61,6 +66,10 @@ fn attend<B: Body>(
     loop {
         if is_over(changes) {
             return None;
+        }
+        if body.is_locked() {
+            now.drop_words(show);
+            return Some(LOCKED.into());
         }
         let samples = match microphone.next(STEP) {
             Some(Event::Sound { samples, level }) => {
@@ -890,6 +899,41 @@ mod tests {
         assert_eq!(shown.last(), Some(&closed("")));
         assert_eq!(count(&did, "finish"), 0);
         assert_eq!(did.last().unwrap(), "microphone off");
+    }
+
+    /// Whoever speaks into the room then may be anybody.
+    #[test]
+    fn behind_the_lock_screen_nobody_is_heard() {
+        let next = voice(5).chain([so_far("close notes"), Next::Locked]);
+        let (shown, did) = run(world(next.chain(room(20)).chain([STOP])));
+        // Without words, so that a task that has paused for them goes on.
+        assert_eq!(commands(&shown), [""]);
+        assert_eq!(shown.last(), Some(&closed("The computer is locked.")));
+        assert_eq!(did.last().unwrap(), "microphone off");
+
+        let world = world([Next::Room, STOP]);
+        *world.locked.borrow_mut() = true;
+        let (shown, did) = run(world);
+        assert_eq!(shown, [closed("The computer is locked.")]);
+        assert_eq!(did, [""; 0]);
+    }
+
+    /// The system takes speech for nobody being there, and would lock the computer in the middle of the work.
+    #[test]
+    fn the_display_stays_on_exactly_as_long_as_it_listens() {
+        let listens = world(room(20).chain([STOP]));
+        let locked = world(room(20).chain([Next::Locked, STOP]));
+        for (world, left) in [(listens, 0), (locked, 1)] {
+            let (display, all) = (world.display.clone(), world.next.borrow().len());
+            run(world);
+            let told = [("stays awake", all), ("may sleep", left)];
+            assert_eq!(*display.borrow(), told);
+        }
+        let mut without_microphone = world([]);
+        without_microphone.no_microphone = Some(Trouble::Gone);
+        let display = without_microphone.display.clone();
+        run(without_microphone);
+        assert_eq!(*display.borrow(), []);
     }
 
     /// Bluetooth takes a moment to turn on and off, and the first words of the person would be lost.

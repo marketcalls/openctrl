@@ -23,6 +23,7 @@ mod screenshot;
 /// Also on the other systems in tests, because it only computes.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod seen;
+pub mod session;
 #[cfg(target_os = "macos")]
 pub mod stop;
 /// In tests also on the other systems, because half of it only computes.

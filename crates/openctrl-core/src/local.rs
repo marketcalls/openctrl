@@ -716,6 +716,10 @@ mod tests {
         assert_eq!(outcome, Outcome::Stuck(Trouble::Unclear));
         assert_eq!(desk.did.len(), 1);
 
+        desk.troubles = vec![Trouble::Locked];
+        let outcome = carry_out("next song", &mut desk, &mut person, &go);
+        assert_eq!(outcome, Outcome::Stuck(Trouble::Locked));
+
         desk.troubles = vec![Trouble::Stopped];
         let outcome = carry_out("next song", &mut desk, &mut person, &go);
         assert_eq!(outcome, Outcome::Stopped);

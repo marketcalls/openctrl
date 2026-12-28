@@ -695,6 +695,56 @@ fn after_a_pause_the_task_goes_on_and_nothing_happens_twice() {
     }
 }
 
+/// Otherwise somebody without the password could work in it by voice.
+#[test]
+fn a_task_waits_while_the_computer_is_locked_and_then_goes_on() {
+    for moment in [Moment::Look, Moment::Find, Moment::Act, Moment::Think] {
+        for times in 0..6 {
+            let mut stage = long_task();
+            let inputs = Rc::new(RefCell::new(None));
+            let (then, before) = (inputs.clone(), inputs.clone());
+            stage.after(times, moment, move |w| {
+                w.locked = true;
+                *then.borrow_mut() = Some(w.inputs.len());
+            });
+            stage.after(3, Moment::Wait, move |w| {
+                w.locked = false;
+                assert_eq!(*before.borrow(), Some(w.inputs.len()), "behind the lock");
+            });
+            stage.ai.otherwise = Some(Box::new(|look| {
+                let title = look.controls.iter().find(|c| c.name == "Title");
+                match title.map(|t| t.value.as_deref()) {
+                    None => says([press("Next")]),
+                    Some(Some("")) => says([fill("Title", "plan"), done("Ready.")]),
+                    Some(_) => says([done("Ready.")]),
+                }
+            }));
+            let report = stage.play("light");
+            assert_eq!(report.outcome, done_with("Ready."), "{moment:?} {times}");
+            assert_eq!(stage.value("Title"), "plan");
+            // Unless it was locked after everything was done.
+            if inputs.borrow().is_some() && !stage.world.borrow().locked {
+                assert_eq!(stage.person.waits.len(), 4, "{moment:?} {times}");
+            }
+            let mut inputs = stage.inputs();
+            let all = inputs.len();
+            inputs.sort();
+            inputs.dedup();
+            assert_eq!(inputs.len(), all, "{moment:?} {times}: {inputs:?}");
+        }
+    }
+}
+
+#[test]
+fn stop_works_while_the_computer_is_locked() {
+    let mut stage = long_task();
+    stage.world.borrow_mut().locked = true;
+    stage.after(3, Moment::Wait, |w| w.signal.stop());
+    assert_eq!(stage.play("light").outcome, Outcome::Stopped);
+    assert_eq!((stage.requests(), stage.inputs().len()), (0, 0));
+    contains(&stage.scenes().join("\n"), "The computer is locked");
+}
+
 #[test]
 fn after_a_pause_the_control_is_found_again() {
     let replies = [

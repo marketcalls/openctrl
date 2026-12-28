@@ -17,9 +17,11 @@ use openctrl_core::settings::{Settings, SpeechBy};
 use openctrl_desktop::hold::{CHOICES, HoldWatch};
 use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
 use openctrl_desktop::permissions;
+use openctrl_desktop::session::{self, StayAwake};
 use openctrl_desktop::stop::StopWatch;
 use openctrl_speech::{Heard, Installed, Language, Speech};
 use openctrl_ui::{Aim, Ears, Moment};
+use std::any::Any;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,6 +38,8 @@ const TAP: Duration = Duration::from_millis(300);
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 /// The system can take the keys away at any time without a word.
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
+/// How often to ask whether the computer is locked.
+const STILL_LOCKED: Duration = Duration::from_millis(250);
 
 pub struct RealEars {
     router: Router,
@@ -248,6 +252,7 @@ impl Listener {
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
             works: &self.router.works,
+            locked: (None, false),
         };
         let show = &self.show;
         let mut show = |moment| {
@@ -274,6 +279,8 @@ struct ThisComputer<'a> {
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
     works: &'a AtomicBool,
+    /// Whether it was, and when that was asked.
+    locked: (Option<Instant>, bool),
 }
 
 impl ThisComputer<'_> {
@@ -367,6 +374,19 @@ impl Body for ThisComputer<'_> {
 
     fn works(&mut self) -> bool {
         self.works.load(Ordering::Relaxed)
+    }
+
+    /// Asked for every bit of sound, and the system takes a moment for each answer.
+    fn is_locked(&mut self) -> bool {
+        let (asked, locked) = &mut self.locked;
+        if asked.is_none_or(|asked| asked.elapsed() > STILL_LOCKED) {
+            (*asked, *locked) = (Some(Instant::now()), session::is_locked());
+        }
+        *locked
+    }
+
+    fn stay_awake(&mut self) -> Box<dyn Any> {
+        Box::new(StayAwake::new())
     }
 }
 

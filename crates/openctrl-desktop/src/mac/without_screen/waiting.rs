@@ -78,3 +78,47 @@ fn a_page_that_nobody_can_name_stays_hidden_while_openctrl_waits() {
     let verdict = Rules::default().judge(&done(), &target, &told);
     assert!(matches!(verdict, Verdict::Never(_)));
 }
+
+/// The rules judge the new place before anything of it is read.
+#[test]
+fn waiting_ends_when_another_app_comes_to_the_front() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working\nAXLink Your order");
+    desk.mac.only = None;
+    let app = desk.app.app.clone();
+    let look = desk.look();
+    let wait = Action::WaitFor("Welcome".into(), Duration::from_secs(3));
+    let target = desk.mac.find(&wait, &look).unwrap();
+    fake::when_asked(&app.clone(), "AXFocusedWindow", move || {
+        let other = fake::APP + 1_000_000;
+        let reader = fake::other_app(other, "Page Reader");
+        let page = fake::window_behind(other, "Shop");
+        fake::draw(&page, "AXStaticText =Welcome");
+        fake::set(&reader, "AXFocusedWindow", Value::One(page));
+        fake::set(&reader, "AXFrontmost", Value::Flag(true));
+        fake::set(&app, "AXFrontmost", Value::Flag(false));
+        let whole = Element::whole_system();
+        fake::set(&whole, "AXFocusedApplication", Value::One(reader));
+    });
+    let start = Instant::now();
+    let waited = desk.mac.act(approve(&wait, &target), &Signal::default());
+    assert_eq!(waited, Err(Trouble::LostFocus("Page Reader".into())));
+    assert!(start.elapsed() < Duration::from_secs(1), "waited anyway");
+    // From the new place it goes on.
+    let look = desk.look();
+    assert_eq!(look.front.name, "Page Reader");
+    assert_eq!(desk.run(&look, wait), Ok(None));
+}
+
+#[test]
+fn waiting_ends_when_the_computer_is_locked() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working");
+    let app = desk.app.app.clone();
+    let look = desk.look();
+    let wait = Action::WaitFor("Done".into(), Duration::from_secs(3));
+    let target = desk.mac.find(&wait, &look).unwrap();
+    fake::when_asked(&app, "AXFocusedWindow", || fake::is_locked(true));
+    let start = Instant::now();
+    let waited = desk.mac.act(approve(&wait, &target), &Signal::default());
+    assert_eq!(waited, Err(Trouble::Locked));
+    assert!(start.elapsed() < Duration::from_secs(1), "waited anyway");
+}

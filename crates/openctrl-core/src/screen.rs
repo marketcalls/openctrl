@@ -213,6 +213,8 @@ pub enum Trouble {
     Stopped,
     /// The person took the mouse.
     Paused,
+    /// Nobody is there who may say or see anything. Nothing was done.
+    Locked,
     /// The app did not answer in time.
     NoAnswer,
     /// The system does not let openctrl do this. Which permission is missing.

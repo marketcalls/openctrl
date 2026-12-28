@@ -250,6 +250,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
         // Without its name, because it may be private.
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
+        Trouble::Locked => LOCKED.into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
         Trouble::OutOfReach(why) => format!("This window is out of reach for openctrl. {why}"),
         Trouble::Unclear => "Nobody knows whether it worked.".into(),
@@ -258,6 +259,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
     }
 }
 
+pub(super) const LOCKED: &str = "The computer is locked.";
 const GONE: &str =
     "The control is not there any more, or it changed, or the newest list has no such number.";
 

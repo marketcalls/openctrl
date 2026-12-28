@@ -154,6 +154,7 @@ pub struct World {
     /// What the desktop reports after the next inputs, although they arrived.
     pub reports: Vec<Trouble>,
     pub unreadable: Option<Trouble>,
+    pub locked: bool,
     pub asks_before_closing: bool,
     pub never_quiet: bool,
     pub settled_for: Duration,
@@ -200,6 +201,7 @@ impl World {
             inputs: Vec::new(),
             reports: Vec::new(),
             unreadable: None,
+            locked: false,
             asks_before_closing: false,
             never_quiet: false,
             settled_for: Duration::ZERO,
@@ -253,6 +255,14 @@ impl World {
             chaos(moment, self);
             self.chaos = Some(chaos);
         }
+    }
+
+    fn is_open(&self) -> Result<(), Trouble> {
+        self.signal.check()?;
+        if self.locked {
+            return Err(Trouble::Locked);
+        }
+        Ok(())
     }
 
     pub fn wrong(&mut self, what: impl Into<String>) {
@@ -449,7 +459,7 @@ impl World {
         let yes = self.allowed.clone();
         self.needs_a_yes(approved);
         self.now(Moment::Act);
-        self.signal.check()?;
+        self.is_open()?;
         let (action, target) = (approved.action(), approved.target());
         match action {
             Action::OpenApp(name) => {
@@ -685,7 +695,7 @@ impl Desktop for FakeDesktop {
     fn look(&mut self, _picture: bool) -> Result<Look, Trouble> {
         let mut world = self.0.borrow_mut();
         world.now(Moment::Look);
-        world.signal.check()?;
+        world.is_open()?;
         match &world.unreadable {
             Some(trouble) => Err(trouble.clone()),
             None => Ok(world.look()),
@@ -695,7 +705,7 @@ impl Desktop for FakeDesktop {
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
         let mut world = self.0.borrow_mut();
         world.now(Moment::Find);
-        world.signal.check()?;
+        world.is_open()?;
         world.old = false;
         world.target(action, look)
     }

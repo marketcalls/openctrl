@@ -6,6 +6,7 @@ use super::input::Event;
 use super::page::overlap;
 use super::read::place;
 use super::system::Listed;
+use crate::session;
 use openctrl_core::screen::{Place, Running};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -93,6 +94,7 @@ impl Fake {
     /// In front, with one empty window that has the focus.
     pub fn new() -> Fake {
         SCREEN.set(Some(Screen::default()));
+        is_locked(false);
         let whole = Element::whole_system();
         let app = Element::app(APP);
         for element in [&whole, &app] {
@@ -160,7 +162,13 @@ impl Fake {
 impl Drop for Fake {
     fn drop(&mut self) {
         SCREEN.set(None);
+        session::pretend::LOCKED.set(None);
     }
+}
+
+/// From now on the screen is locked or not.
+pub fn is_locked(locked: bool) {
+    session::pretend::LOCKED.set(Some(locked));
 }
 
 pub fn text(text: &str) -> Value {
