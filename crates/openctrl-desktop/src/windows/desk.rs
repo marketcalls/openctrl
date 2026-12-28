@@ -42,7 +42,7 @@ const LONGEST_SELECTION: usize = 4000;
 /// An AI plans many steps from one look, and after each of them comes another look.
 const LOOKS_KEPT: usize = 64;
 /// Browsers, and apps that are made of web pages, get their page ready for others only from the first question on.
-const WAKING: Duration = Duration::from_millis(1500);
+pub const WAKING: Duration = Duration::from_millis(1500);
 /// While one window closes and the next one comes, there is none in front.
 const CHANGE: Duration = Duration::from_millis(300);
 
