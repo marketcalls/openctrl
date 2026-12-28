@@ -126,26 +126,40 @@ only_for_a_try() {
     echo "speech would run in a release"
     return 1
   fi
-  for name in ready test build sign check publish; do
+  for name in ready test screen build sign check publish; do
     if job "$1" "$name" | grep '^    needs:' | grep -q speech; then
       echo "$name waits for speech"
       return 1
     fi
   done
 }
-# A try may leave the tests out, a release never.
+# A try may leave the tests out, a release never. Those that press keys on a Windows screen are a workflow of their own.
 # shellcheck disable=SC2016 # ${{ }} belongs to GitHub, not to this script
 tests_first() {
-  job "$1" test | grep -qxF "    if: github.event_name == 'push'" || { echo "a release could go without tests"; return 1; }
-  job "$1" build | grep -qxF "    needs: [ready, test]" || { echo "packages would not wait for the tests"; return 1; }
+  local pair file
+  for pair in test:ci screen:windows-desktop; do
+    file=${pair#*:}.yml
+    job "$1" "${pair%:*}" > "$work/job"
+    grep -qxF "    uses: ./.github/workflows/$file" "$work/job" || { echo "a release would never start $file"; return 1; }
+    grep -qxF "    if: github.event_name == 'push'" "$work/job" || { echo "a release could go without $file"; return 1; }
+  done
+  job "$1" build | grep -qxF "    needs: [ready, test, screen]" || { echo "packages would not wait for the tests"; return 1; }
   job "$1" build | grep -qxF '    if: ${{ !failure() && !cancelled() }}' || { echo "packages would ignore the tests"; return 1; }
 }
 workflow=.github/workflows/release.yml
 passes "a release is tested before it is built" tests_first "$workflow"
 sed "s/!failure() \&\& !cancelled() }}/always() }}/" "$workflow" > "$work/open.yml"
 stops "a workflow in which packages ignore the tests" "would ignore the tests" tests_first "$work/open.yml"
-sed 's/^    needs: \[ready, test\]$/    needs: ready/' "$workflow" > "$work/open.yml"
-stops "a workflow in which packages do not wait for the tests" "would not wait" tests_first "$work/open.yml"
+for fewer in "ready" "[ready, test]" "[ready, screen]"; do
+  sed "s/^    needs: \[ready, test, screen\]\$/    needs: $fewer/" "$workflow" > "$work/open.yml"
+  stops "a workflow in which packages wait only for $fewer" "would not wait" tests_first "$work/open.yml"
+done
+for pair in test:ci screen:windows-desktop; do
+  awk -v job="${pair%:*}" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !inside' "$workflow" > "$work/open.yml"
+  stops "a workflow without the job ${pair%:*}" "never start ${pair#*:}.yml" tests_first "$work/open.yml"
+  awk -v job="${pair%:*}" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
+  stops "a workflow in which the job ${pair%:*} has no condition" "could go without ${pair#*:}.yml" tests_first "$work/open.yml"
+done
 passes "a release does not wait for what only a try does" only_for_a_try "$workflow"
 awk '/^  [a-z]+:$/ { inside = ($1 == "speech:") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
 stops "a workflow in which a release would try speech, too" "speech would run in a release" only_for_a_try "$work/open.yml"
