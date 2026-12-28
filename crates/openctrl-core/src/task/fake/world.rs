@@ -363,7 +363,8 @@ impl World {
                 target.app = pane.window.app.clone();
                 target.window = None;
             }
-            Action::FocusWindow(id) => {
+            Action::Adjust(_) => return Ok(Target::default()),
+            Action::FocusWindow(id) | Action::Arrange(id, _) => {
                 let pane = self.panes.iter().find(|p| p.window.id == *id);
                 let window = pane.ok_or(Trouble::Gone)?.window.clone();
                 target.app = window.app.clone();
@@ -418,6 +419,7 @@ impl World {
                 self.arrived("Focus", "a window");
                 self.show(pane.ok_or(Trouble::Gone)?);
             }
+            Action::Adjust(_) => self.arrived("Adjust", "the computer"),
             Action::WaitFor(words, _) => {
                 let there = |c: &Control| c.name.contains(words.as_str());
                 if !self.controls().iter().any(there) {

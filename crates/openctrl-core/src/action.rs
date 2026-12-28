@@ -38,8 +38,37 @@ pub enum Action {
         x: f32,
         y: f32,
     },
+    Arrange(WindowId, Position),
+    /// Turns something of the computer itself. Changes nothing in any window.
+    Adjust(Dial),
     /// Waits for a control or a text with these words.
     WaitFor(String, Duration),
+}
+
+/// Where a window goes on the display that it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Position {
+    Left,
+    Right,
+    /// All of the display, but no full screen of its own.
+    Full,
+    Minimized,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dial {
+    Louder,
+    Quieter,
+    SoundOff,
+    SoundOn,
+    Brighter,
+    Darker,
+    /// Plays what was paused, and the other way round.
+    PlayOrPause,
+    NextTrack,
+    PreviousTrack,
+    DarkMode,
+    LightMode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

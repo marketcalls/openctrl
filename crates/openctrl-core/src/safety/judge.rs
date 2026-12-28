@@ -3,7 +3,7 @@
 use super::decision::{Decision, ask, never};
 use super::names::{self, shown};
 use super::{Rules, Told};
-use crate::action::Action;
+use crate::action::{Action, Dial};
 use crate::address::Address;
 use crate::screen::{Control, Role, Target};
 
@@ -28,8 +28,10 @@ impl Judge<'_> {
             Action::OpenApp(_)
             | Action::FocusWindow(_)
             | Action::Hover(_)
+            | Action::Arrange(..)
             | Action::Scroll { .. }
             | Action::WaitFor(..) => Decision::Go,
+            Action::Adjust(dial) => self.adjust(*dial),
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) | Action::ClickAt { .. } => self.press(control),
@@ -50,6 +52,20 @@ impl Judge<'_> {
             Action::Type(_, text) => self.type_into(control, Some(text)),
             Action::Key(_, keys) => self.key(control, keys),
         }
+    }
+
+    /// The sound and the like can be heard and turned back at once. Dark mode is a setting.
+    fn adjust(&self, dial: Dial) -> Decision {
+        let (mode, word) = match dial {
+            Dial::DarkMode => ("dark mode", "dark"),
+            Dial::LightMode => ("light mode", "light"),
+            _ => return Decision::Go,
+        };
+        if !self.told.read_foreign_text || self.told.names(word) {
+            return Decision::Go;
+        }
+        let about = "It changes how all your apps look.";
+        ask(format!("Turn on {mode}?"), about.into(), "Turn on", false)
     }
 
     pub fn open(&self, address: &Address) -> Decision {

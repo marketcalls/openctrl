@@ -1,7 +1,7 @@
 use super::fake::*;
 use super::stage::stage;
 use super::*;
-use crate::action::Keys;
+use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
 use crate::safety::Rules;
@@ -754,6 +754,15 @@ fn done_is_not_believed_if_nothing_happened() {
     assert_eq!(stage.requests(), 2);
     contains(&stage.told_ai(1), "changed nothing on the screen");
     assert_eq!(stage.value("Light"), "on");
+}
+
+/// Nobody can see on the screen that it became louder.
+#[test]
+fn what_no_window_shows_still_counts_as_done() {
+    let louder = step(Step::Do(Action::Adjust(Dial::Louder)));
+    let mut stage = stage(page(), [says([louder, done("It is louder.")])]);
+    assert_eq!(stage.play("louder").outcome, done_with("It is louder."));
+    assert_eq!(stage.requests(), 1);
 }
 
 #[test]

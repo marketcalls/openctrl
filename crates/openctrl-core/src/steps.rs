@@ -3,7 +3,7 @@
 mod keys;
 
 use crate::Address;
-use crate::action::{Action, Direction};
+use crate::action::{Action, Dial, Direction, Position};
 use crate::ai::Step;
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
@@ -22,7 +22,7 @@ const MOST_SECONDS: f64 = 60.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 21] = [
+static OFFERS: [Offer; 23] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -70,6 +70,16 @@ static OFFERS: [Offer; 21] = [
         "click_at",
         "Clicks a point. Only if no control fits.",
         &["x", "y"],
+    ),
+    (
+        "arrange",
+        "Moves a window to a half of the display, over all of it, or out of the way.",
+        &["window", "position"],
+    ),
+    (
+        "adjust",
+        "Turns the sound, the brightness, what is playing, or dark mode.",
+        &["what"],
     ),
     (
         "wait_for",
@@ -143,6 +153,8 @@ fn kind(part: &str) -> Value {
         "pages" => json!({"type": "number", "description": "In visible pages, such as 0.5."}),
         "seconds" => json!({"type": "number", "description": "At most 60."}),
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
+        "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
+        "what" => json!({"type": "string", "enum": DIALS.map(|(word, _)| word)}),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
     }
@@ -209,6 +221,11 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             x: parts.point("x")?,
             y: parts.point("y")?,
         },
+        "arrange" => Action::Arrange(
+            WindowId(parts.whole("window")?),
+            one_of(&POSITIONS, &parts.words("position")?)?,
+        ),
+        "adjust" => Action::Adjust(one_of(&DIALS, &parts.words("what")?)?),
         "wait_for" => Action::WaitFor(
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
@@ -234,6 +251,33 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         _ => return None,
     };
     parts.nothing_else(Step::Do(action))
+}
+
+const POSITIONS: [(&str, Position); 4] = [
+    ("left", Position::Left),
+    ("right", Position::Right),
+    ("full", Position::Full),
+    ("minimized", Position::Minimized),
+];
+
+const DIALS: [(&str, Dial); 11] = [
+    ("louder", Dial::Louder),
+    ("quieter", Dial::Quieter),
+    ("sound off", Dial::SoundOff),
+    ("sound on", Dial::SoundOn),
+    ("brighter", Dial::Brighter),
+    ("darker", Dial::Darker),
+    ("play or pause", Dial::PlayOrPause),
+    ("next track", Dial::NextTrack),
+    ("previous track", Dial::PreviousTrack),
+    ("dark mode", Dial::DarkMode),
+    ("light mode", Dial::LightMode),
+];
+
+fn one_of<T: Copy>(all: &[(&str, T)], word: &str) -> Option<T> {
+    all.iter()
+        .find(|(known, _)| *known == word)
+        .map(|(_, it)| *it)
 }
 
 fn direction(word: &str) -> Option<Direction> {
@@ -426,6 +470,14 @@ mod tests {
                 Step::Do(Action::ClickAt { x: 10.5, y: 20.0 }),
             ),
             (
+                r#"{"n":1,"do":"arrange","window":3,"position":"left"}"#,
+                Step::Do(Action::Arrange(WindowId(3), Position::Left)),
+            ),
+            (
+                r#"{"n":1,"do":"adjust","what":"louder"}"#,
+                Step::Do(Action::Adjust(Dial::Louder)),
+            ),
+            (
                 r#"{"n":1,"do":"wait_for","text":"Sent","seconds":2.5}"#,
                 Step::Do(Action::WaitFor("Sent".into(), Duration::from_millis(2500))),
             ),
@@ -493,6 +545,21 @@ mod tests {
             used.rotate_left(1);
             assert_eq!(known, used, "the number comes last: {json}");
         }
+    }
+
+    #[test]
+    fn every_place_and_every_dial_that_is_offered_can_be_chosen() {
+        for (word, position) in POSITIONS {
+            let step = json!({"do": "arrange", "window": 3, "position": word});
+            let expected = Action::Arrange(WindowId(3), position);
+            assert_eq!(read_action(&step), Some(expected));
+        }
+        for (word, dial) in DIALS {
+            let step = json!({"do": "adjust", "what": word});
+            assert_eq!(read_action(&step), Some(Action::Adjust(dial)));
+        }
+        let unknown = json!({"do": "adjust", "what": "the bank account"});
+        assert_eq!(read_action(&unknown), None);
     }
 
     #[test]

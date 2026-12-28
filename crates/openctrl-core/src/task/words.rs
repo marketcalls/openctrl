@@ -1,7 +1,7 @@
 //! What a step does, in plain words for the person, and why it did not work, for the AI.
 
 use super::page::one_line;
-use crate::action::{Action, Direction};
+use crate::action::{Action, Dial, Direction};
 use crate::screen::{Control, Target, Trouble};
 
 /// Such as "Pressing Reply". The names come from the control that would really be reached, not from the AI.
@@ -12,6 +12,8 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::CloseApp(name) => format!("Closing {}", app(target, name)),
         Action::OpenUrl(address) => format!("Opening {}", address.host()),
         Action::FocusWindow(_) => format!("Going to {}", window(target)),
+        Action::Arrange(..) => format!("Moving {}", window(target)),
+        Action::Adjust(dial) => adjusting(*dial).into(),
         Action::Press(_) => format!("Pressing {control}"),
         Action::DoubleClick(_) => format!("Double-clicking {control}"),
         Action::RightClick(_) => format!("Right-clicking {control}"),
@@ -62,6 +64,22 @@ fn window(target: &Target) -> String {
     let title = target.window.as_ref().map(|w| short(&w.title, NAME));
     let title = title.filter(|title| !title.is_empty());
     title.unwrap_or_else(|| app(target, "the app"))
+}
+
+fn adjusting(dial: Dial) -> &'static str {
+    match dial {
+        Dial::Louder => "Turning the sound up",
+        Dial::Quieter => "Turning the sound down",
+        Dial::SoundOff => "Turning the sound off",
+        Dial::SoundOn => "Turning the sound on",
+        Dial::Brighter => "Making the display brighter",
+        Dial::Darker => "Making the display darker",
+        Dial::PlayOrPause => "Playing or pausing",
+        Dial::NextTrack => "Going to the next track",
+        Dial::PreviousTrack => "Going to the previous track",
+        Dial::DarkMode => "Turning on dark mode",
+        Dial::LightMode => "Turning on light mode",
+    }
 }
 
 fn way(direction: Direction) -> &'static str {

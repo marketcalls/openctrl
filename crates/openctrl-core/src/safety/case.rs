@@ -1,7 +1,7 @@
 //! One situation for the tests, written down in a line.
 
 use super::{Rules, Told, Verdict};
-use crate::action::{Action, Direction, Keys};
+use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::screen::{Control, ControlId, Role, Running, Target, Unreadable, Window, WindowId};
 use std::time::Duration;
@@ -111,6 +111,13 @@ pub fn scroll() -> Case {
         direction: Direction::Down,
         pages: 0.5,
     })
+}
+
+/// The computer itself, so there is no app and no window.
+pub fn adjust(dial: Dial) -> Case {
+    let mut case = case(Action::Adjust(dial));
+    case.target = Target::default();
+    case
 }
 
 pub fn wait() -> Case {

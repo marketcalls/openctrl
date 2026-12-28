@@ -157,6 +157,8 @@ impl Key {
             | Action::WaitFor(text, _) => text.clone(),
             Action::OpenUrl(address) => address.as_str().into(),
             Action::FocusWindow(id) => format!("{id:?}"),
+            Action::Arrange(id, position) => format!("{id:?} {position:?}"),
+            Action::Adjust(dial) => format!("{dial:?}"),
             Action::Menu(names) => names.join("\n"),
             Action::Key(_, keys) => format!("{keys:?}"),
             Action::Scroll {
@@ -171,6 +173,8 @@ impl Key {
                 | Action::CloseApp(_)
                 | Action::OpenUrl(_)
                 | Action::FocusWindow(_)
+                | Action::Arrange(..)
+                | Action::Adjust(_)
                 | Action::WaitFor(..)
         );
         let window = look.window.as_ref().filter(|_| !anywhere);
@@ -208,6 +212,8 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::CloseApp(_)
         | Action::OpenUrl(_)
         | Action::FocusWindow(_)
+        | Action::Arrange(..)
+        | Action::Adjust(_)
         | Action::Menu(_)
         | Action::ClickAt { .. }
         | Action::WaitFor(..) => (None, None),

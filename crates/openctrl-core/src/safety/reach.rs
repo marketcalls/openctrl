@@ -65,7 +65,10 @@ impl Judge<'_> {
     /// An app that the system knows no id of may be anything.
     fn known_app(&self) -> Decision {
         let app = &self.target.app;
-        let reaches_none = matches!(self.action, Action::OpenUrl(_) | Action::WaitFor(..));
+        let reaches_none = matches!(
+            self.action,
+            Action::OpenUrl(_) | Action::WaitFor(..) | Action::Adjust(_)
+        );
         let same = match self.action {
             Action::OpenApp(name) | Action::CloseApp(name) => related(name, &app.name),
             _ => true,
@@ -174,6 +177,8 @@ impl Judge<'_> {
             self.action,
             Action::OpenApp(_)
                 | Action::FocusWindow(_)
+                | Action::Arrange(..)
+                | Action::Adjust(_)
                 | Action::Hover(_)
                 | Action::Scroll { .. }
                 | Action::ReadText(_)

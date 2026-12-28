@@ -207,6 +207,8 @@ impl Run<'_, '_> {
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
             Some(Hidden::Unreadable(_)) => Last::Unseen,
+            // No window shows how loud it is. The system said that it worked.
+            _ if matches!(action, Action::Adjust(_)) => Last::Changed,
             _ if seen.same(&self.memory.newest) => Last::Unchanged,
             _ => Last::Changed,
         };
@@ -270,7 +272,11 @@ impl Run<'_, '_> {
         let look = &self.shown.look;
         let mut controls = controls_of(action).map(|id| control(look, id).cloned());
         let window = match action {
-            Action::FocusWindow(id) => look.others.iter().find(|w| w.id == *id),
+            Action::FocusWindow(id) | Action::Arrange(id, _) => {
+                let mut windows = look.window.iter().chain(&look.others);
+                windows.find(|w| w.id == *id)
+            }
+            Action::Adjust(_) => None,
             _ => look.window.as_ref(),
         };
         Target {
@@ -350,6 +356,8 @@ fn can_commit(action: &Action) -> bool {
         Action::OpenApp(_)
         | Action::OpenUrl(_)
         | Action::FocusWindow(_)
+        | Action::Arrange(..)
+        | Action::Adjust(_)
         | Action::Hover(_)
         | Action::Scroll { .. }
         | Action::ReadText(_)

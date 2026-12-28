@@ -1,7 +1,7 @@
 //! What must not ask, what must ask and what must be refused. A new way around the rules becomes a new line here.
 
 use super::case::*;
-use crate::action::Action;
+use crate::action::{Action, Dial, Position};
 use crate::safety::{Rules, Verdict};
 use crate::screen::{Role, WindowId};
 
@@ -28,6 +28,12 @@ fn harmless() -> Vec<Case> {
         start("Browser", "com.google.Chrome"),
         quit("Calendar", "com.apple.iCal"),
         case(Action::FocusWindow(WindowId(3))),
+        case(Action::Arrange(WindowId(3), Position::Left)).after_reading(),
+        adjust(Dial::Louder).after_reading().agent(),
+        adjust(Dial::DarkMode),
+        adjust(Dial::DarkMode)
+            .after_reading()
+            .said("turn on dark mode"),
         open("https://example.com/news"),
         open("https://search.example.com/?q=red+shoes"),
         open("https://riverbank.org"),
@@ -427,6 +433,8 @@ fn risky() -> Vec<Case> {
         case(Action::ClickAt { x: 9.0, y: 9.0 }).with(control(Role::Button, "Delete")),
         drag(Role::Row, "Lunch", Role::Other, ""),
         key("main k", Role::TextArea, "Note"),
+        adjust(Dial::LightMode).after_reading(),
+        adjust(Dial::DarkMode).after_reading().agent(),
         key("f7", Role::TextArea, "Note"),
         key("#", Role::List, "Inbox").on(shop),
         button("New Note").app("Notes", ""),
