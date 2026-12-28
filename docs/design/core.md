@@ -141,7 +141,12 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
   give up after 60 and try again.
 - openctrl cannot limit what an agent does with its own tools, such as its shell, and Settings says so.
 
-**B. From openctrl.** The user's own API key for OpenRouter, Anthropic or OpenAI, with a searchable model list with prices.
+**B. From openctrl.** The user's own API key, for any model at any provider: a list of known providers, plus an address field for
+any other service or local model server that speaks the common OpenAI format. The model list is searchable, with prices where the
+provider publishes them. OpenRouter, Anthropic and OpenAI are tested before every release. For the rest, Settings says that they
+should work but were not tested, and a short check shows whether the chosen model can see pictures and use tools. An address
+outside this computer must use https. [Call, from the owner's question about any model and any provider]
+
 Signing in with a subscription is offered only where the AI company provides an official way for open-source apps to do it.
 openctrl never reads, copies or passes on another app's sign-in, and never starts an agent on a subscription unless that
 company allows it. [Call: the terms of the AI companies differ, and breaking them could cost users their account]
@@ -157,6 +162,17 @@ OpenAI's sample code for that sign-in may not be used commercially, so openctrl 
 
 The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
 those hosts. If none is available, openctrl says so instead of quietly using another.
+
+**The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
+to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and
+the setting for hosts that keep no data. It replaces three hand-written connections. [Call, suggested by the owner]
+
+- Only the provider part is used. The task loop, the tools and the safety rules stay in `core`, and plugins that reuse another
+  app's sign-in are never included.
+- It changes a lot: all seven main versions from July to November 2026 had breaking changes, up to 47 in one. So it is pinned to
+  an exact version and stays behind openctrl's own interface in `openctrl-drivers`. No other crate may use its types.
+- What it adds to app size, memory and time to the first action is measured in step 5. If it breaks a limit, the three tested
+  providers get their own small connection instead, and nothing else changes.
 
 **Many steps per call.** In a first test, a coding agent needed about one second for each separate call. So the tool server
 offers few tools, and the main one takes a list of steps:
@@ -414,8 +430,8 @@ It runs in a separate user account, so that personal files and mail are out of r
 2. **Benchmark runner**, before there is anything to defend.
 3. **Mac desktop:** read controls, act, settle, stop. Used only on a test app.
 4. **Safety and privacy rules**, before any AI controls anything.
-5. **Tool server for coding agents, and the task loop** with one API provider. Then the **screenshot experiment:** the same tasks
-   with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without only if it does at least as
+5. **Tool server for coding agents, and the task loop** with one API provider through `rig-core`. Then the **screenshot
+   experiment:** the same tasks with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without only if it does at least as
    well. Then local commands, the other providers and plan sign-in.
 6. **Learned tasks.**
 7. **UI** in the chosen look, settings, first start, and **updates**: tested from one version to the next, with a damaged file, a

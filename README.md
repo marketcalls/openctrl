@@ -20,7 +20,7 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 
 - **Your coding agent.** Connect it once, then ask it to work any app on your screen. openctrl gives it eyes and hands, with
   safety rules it cannot get around through openctrl.
-- **Your own API key** from the provider you choose, and ask in openctrl itself.
+- **Any model from any provider** with your own API key, or a model that runs on your own computer, and ask in openctrl itself.
 
 openctrl costs nothing and reports nothing about you or how you use it. We only see how often each file was downloaded, because
 the download page counts that.
