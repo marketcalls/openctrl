@@ -13,7 +13,7 @@ use objc2_core_graphics::{CGDataProvider, CGImage};
 use objc2_foundation::{NSArray, NSDictionary, NSError};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCRunningApplication, SCScreenshotManager, SCShareableContent,
-    SCStreamConfiguration,
+    SCStreamConfiguration, SCWindow,
 };
 use openctrl_core::screen::{Picture, Place};
 use std::process;
@@ -150,6 +150,54 @@ pub fn whole_screen() -> Option<Vec<Vec<u8>>> {
         pictures[number] = png;
     }
     (count > 0).then_some(pictures)
+}
+
+/// This window alone as a PNG in full size, without its shadow and whatever covers it.
+pub fn of_window(number: u32) -> Option<Vec<u8>> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let (send, receive) = channel();
+    let found = RcBlock::new(move |content: *mut SCShareableContent, _: *mut NSError| {
+        // SAFETY: the system passes nothing or an object that lives during this call.
+        let windows = unsafe { content.as_ref().map(|it| it.windows()) };
+        // SAFETY: only reads a number.
+        let is_it = |it: &Retained<SCWindow>| unsafe { it.windowID() } == number;
+        if let Some(window) = windows.and_then(|it| it.iter().find(is_it)) {
+            take_window(&window, send.clone());
+        }
+    });
+    // SAFETY: the block owns everything it uses, and a sender may be used on any thread.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            true, true, &found,
+        );
+    }
+    drop(found);
+    receive.recv_timeout(PATIENCE).ok()
+}
+
+fn take_window(window: &SCWindow, send: Sender<Vec<u8>>) {
+    let done = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
+        // SAFETY: the system passes nothing or an image that lives during this call.
+        if let Some(png) = unsafe { image.as_ref() }.and_then(png) {
+            let _ = send.send(png); // whoever asked may have given up
+        }
+    });
+    // SAFETY: all objects are valid, and the block owns everything it uses.
+    unsafe {
+        let filter =
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window);
+        let (size, scale) = (window.frame().size, f64::from(filter.pointPixelScale()));
+        let wishes = SCStreamConfiguration::new();
+        wishes.setWidth((size.width * scale).round() as usize);
+        wishes.setHeight((size.height * scale).round() as usize);
+        wishes.setShowsCursor(false);
+        wishes.setIgnoreShadowsSingleWindow(true);
+        SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+            &filter,
+            &wishes,
+            Some(&done),
+        );
+    }
 }
 
 enum Display {

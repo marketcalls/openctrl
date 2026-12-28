@@ -1,7 +1,7 @@
 //! Puts the fake world, AI and person together and lets the task loop work.
 
 use super::fake::*;
-use super::{Budget, Hands, Report, Worker};
+use super::{Budget, Computer, Hands, Report, Worker};
 use crate::action::Action;
 use crate::learned::{Played, Player, Task};
 use crate::safety::Told;
@@ -15,6 +15,7 @@ pub struct Stage {
     pub ai: FakeAi,
     pub person: FakePerson,
     pub budget: Budget,
+    pub computer: Computer,
     /// To find a random world again.
     pub seed: u64,
 }
@@ -44,6 +45,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         ai,
         person,
         budget: Budget::default(),
+        computer: Computer::default(),
         seed: 0,
     }
 }
@@ -71,6 +73,7 @@ impl Stage {
             judge: &verdict,
             signal: &signal,
             budget: self.budget,
+            computer: self.computer.clone(),
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report

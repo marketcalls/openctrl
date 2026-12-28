@@ -7,13 +7,26 @@ use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
-use openctrl_core::task::{Budget, Earlier, End, Hands, Outcome, Report, Rest, Worker};
+use openctrl_core::task::{
+    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+};
 use openctrl_core::{Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::Arc;
+
+fn computer() -> Computer {
+    let system = match std::env::consts::OS {
+        "macos" => Some(System::Mac),
+        "windows" => Some(System::Windows),
+        "linux" => Some(System::Linux),
+        _ => None,
+    };
+    let today = jiff::Zoned::now().strftime("%A, %-d %B %Y").to_string();
+    Computer { system, today }
+}
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
@@ -180,6 +193,7 @@ impl Job {
                 per_command: first.per_command + self.more,
                 spent_today: first.spent_today - self.counted,
             },
+            computer: computer(),
         };
         let report = worker.go_on(rest);
         let end = End::from(&report);

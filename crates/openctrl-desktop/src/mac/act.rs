@@ -53,6 +53,7 @@ impl Mac {
             Action::FocusWindow(_) => self.focus_window(found, signal),
             Action::Arrange(_, position) => arrange(found, *position, signal),
             Action::Adjust(dial) => dials::turn(*dial, signal),
+            Action::Photograph(_) => dials::photograph(found.target.app.pid, signal).map(Some),
             Action::Menu(_) => {
                 found.has_same_focus()?;
                 found.ready(signal)?;

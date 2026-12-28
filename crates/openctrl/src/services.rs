@@ -74,7 +74,7 @@ pub fn connect(to: &ServiceAt, new: Option<String>, keys: &dyn Keys, offers: Off
                 format!("{name} no longer accepts your key.")
             }
             AiTrouble::NoInternet => "There is no internet connection.".into(),
-            AiTrouble::BrokenReply | AiTrouble::Stopped => {
+            AiTrouble::BrokenReply | AiTrouble::UselessReply(_) | AiTrouble::Stopped => {
                 format!("The answer of {name} broke off. Please try again.")
             }
             AiTrouble::Limit(words) | AiTrouble::Other(words) => words,

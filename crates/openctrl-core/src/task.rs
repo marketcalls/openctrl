@@ -1,5 +1,6 @@
 //! Works on what the person asked for, until it is done.
 
+mod computer;
 mod earlier;
 mod memory;
 mod page;
@@ -29,6 +30,7 @@ use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 
+pub use computer::{Computer, System};
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use replay::Replay;
@@ -99,6 +101,7 @@ pub struct Worker<'a> {
     pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
     pub budget: Budget,
+    pub computer: Computer,
 }
 
 #[derive(Debug)]

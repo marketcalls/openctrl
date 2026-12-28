@@ -712,6 +712,29 @@ fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
 
 #[test]
 #[ignore = "needs a screen"]
+fn a_picture_of_one_app_shows_its_window_and_nothing_around_it() {
+    let mut desk = Desk::new(&[]);
+    let window = desk.look().window.unwrap();
+    let listed = system::windows();
+    let mut own = listed
+        .iter()
+        .filter(|it| it.pid == desk.app.id() && it.layer == 0);
+    let png = picture::of_window(own.next().unwrap().number).expect("a picture");
+    let pixels = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as f32;
+    // Of the picture, as its first part tells it.
+    let (width, height) = (pixels(16), pixels(20));
+    let scale = width / window.place.width;
+    assert!(scale >= 1.0, "{scale}");
+    assert!((height - window.place.height * scale).abs() < 2.0);
+    if let Some(folder) = std::env::var_os("SCREENSHOT_TO") {
+        std::fs::write(std::path::Path::new(&folder).join("window.png"), &png).unwrap();
+    }
+    // No window with this number, no picture. Never one of something else.
+    assert_eq!(picture::of_window(u32::MAX), None);
+}
+
+#[test]
+#[ignore = "needs a screen"]
 fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
     let mut desk = Desk::new(&[]);
     assert_eq!(desk.press(Role::Button, "Later"), Ok(None));

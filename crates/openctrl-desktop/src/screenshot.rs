@@ -5,6 +5,9 @@ use std::fs::File;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
+pub const NO_WINDOW: &str =
+    "This app has no open window that I could take a picture of. Open it first.";
+
 /// More with the same second in their name are a mistake.
 const MOST: usize = 100;
 

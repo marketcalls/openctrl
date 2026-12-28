@@ -1,0 +1,161 @@
+//! What the AI is told about the computer: which system it is, how a person gets around in it, and what day it is.
+
+use super::rules::RULES;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Mac,
+    Windows,
+    Linux,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Computer {
+    /// Nothing if nobody knows.
+    pub system: Option<System>,
+    /// Such as "Tuesday, 29 December 2026". An AI does not know it by itself.
+    pub today: String,
+}
+
+impl Computer {
+    /// The same for all tasks on this computer, so that the provider can reuse it.
+    pub(super) fn rules(&self) -> &'static str {
+        static WITH: LazyLock<[String; 3]> =
+            LazyLock::new(|| [MAC, WINDOWS, LINUX].map(|about| format!("{RULES}\n\n{about}")));
+        match self.system {
+            Some(System::Mac) => &WITH[0],
+            Some(System::Windows) => &WITH[1],
+            Some(System::Linux) => &WITH[2],
+            None => RULES,
+        }
+    }
+}
+
+const MAC: &str = "\
+This computer is a Mac
+- The menu bar belongs to the app in front and has nearly everything that the app can do. The menu step reaches it at once, such \
+as File, Export, also if the list does not show it. The names are in the language of the app.
+- Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
+- Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
+path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
+makes a folder, `main+i` tells the size, and `main+backspace` puts into the Trash.
+- In nearly every app: `main+n` new, `main+o` open, `main+s` save, `main+w` close the tab or window, `main+z` undo, \
+`main+shift+z` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, `main+p` print.
+- In browsers: `main+t` new tab, `main+l` address field, `main+r` load again, `main+[` back, `main+shift+t` the closed tab again.
+- In a text: `main+left` and `main+right` go to the start and the end of the line, `main+up` and `main+down` to those of the text, \
+`alt+left` one word back. With shift they select.
+- In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is saved, `main+shift+g` chooses the \
+folder by its path.
+- Closing the last window does not end an app. To open the app again brings a window back.
+- These apps come with every Mac: Finder, Safari, Mail, Calendar, Contacts, Reminders, Notes, Photos, Preview for pictures and \
+PDF files, TextEdit, Calculator, Clock, Maps, Music, App Store and Activity Monitor.";
+
+const WINDOWS: &str = "\
+This computer runs Windows
+- Few apps have a menu bar. Look for tabs at the top such as File, Home and Insert, for a button with three lines or dots, or \
+for a gear. `shift+f10` opens the menu of what is selected.
+- The settings of Windows are in the app Settings, with its pages in the list on the left. Those of an app are often behind a gear \
+or in File, Options.
+- Files are in the app File Explorer. `alt+d` goes to the address field, which takes a path or the name of a folder such as \
+Downloads. `return` opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renames, `main+shift+n` makes a \
+folder, `alt+return` tells the size, and `delete` puts into the Recycle Bin.
+- In nearly every app: `main+n` new, `main+o` open, `main+s` save, `f12` save under another name, `main+w` close the tab, `alt+f4` \
+close the window, `main+z` undo, `main+y` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, \
+`main+p` print.
+- In browsers: `main+t` new tab, `main+l` address field, `f5` load again, `alt+left` back, `main+shift+t` the closed tab again.
+- In a text: `home` and `end` go to the start and the end of the line, `main+home` and `main+end` to those of the text, `main+left` \
+one word back. With shift they select.
+- In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is opened or saved, the field for its \
+name also takes a whole path.
+- Closing the last window ends most apps, so save first.
+- These apps come with Windows: File Explorer, Settings, Edge, Notepad, Paint, Photos, Calculator, Calendar, Clock, Snipping Tool, \
+Media Player, Microsoft Store and Task Manager.";
+
+const LINUX: &str = "\
+This computer runs Linux
+- Desktops differ, and so do the names of the apps that come with them. Go by what the list shows.
+- Few apps have a menu bar. Look for a button with three lines or dots, or for a gear. `shift+f10` opens the menu of what is \
+selected.
+- In the app for files: `main+l` goes to the address field, which takes a path, `alt+up` goes one folder up, `alt+left` back, `f2` \
+renames, `main+shift+n` makes a folder, `main+h` shows hidden files, and `delete` puts into the trash.
+- In nearly every app: `main+n` new, `main+o` open, `main+s` save, `main+w` close the tab, `alt+f4` close the window, `main+z` undo, \
+`main+shift+z` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, `main+p` print.
+- In browsers: `main+t` new tab, `main+l` address field, `f5` load again, `alt+left` back.
+- In a dialog, `return` presses the highlighted button and `escape` cancels.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::action::Action;
+    use crate::safety::{Rules, Told, Verdict};
+    use crate::screen::{Control, ControlId, Role, Running, Target, Window};
+    use crate::steps::read_action;
+    use serde_json::json;
+
+    const ALL: [(System, &str, &str); 3] = [
+        (System::Mac, MAC, "com.apple.finder"),
+        (System::Windows, WINDOWS, "explorer.exe"),
+        (System::Linux, LINUX, "org.gnome.Nautilus"),
+    ];
+
+    /// An AI that is told of a way that is closed here only loses time with it.
+    #[test]
+    fn every_shortcut_in_it_can_be_pressed() {
+        for (system, text, id) in ALL {
+            let keys: Vec<_> = text.split('`').skip(1).step_by(2).collect();
+            assert!(keys.len() > 15, "{system:?}");
+            for keys in keys {
+                let step = json!({"do": "key", "control": 1, "keys": keys});
+                let action = read_action(&step).unwrap_or_else(|| panic!("{system:?}: {keys}"));
+                assert!(matches!(action, Action::Key(..)));
+                let app = Running {
+                    name: "Files".into(),
+                    id: id.into(),
+                    pid: 1,
+                };
+                let target = Target {
+                    window: Some(Window {
+                        title: "Documents".into(),
+                        app: app.clone(),
+                        ..Window::default()
+                    }),
+                    control: Some(Control {
+                        id: ControlId(1),
+                        role: Role::List,
+                        name: "Files".into(),
+                        ..Control::default()
+                    }),
+                    app,
+                    language: Some("en".into()),
+                    ..Target::default()
+                };
+                let told = Told {
+                    words: Some("tidy up my files".into()),
+                    ..Told::default()
+                };
+                let verdict = Rules::default().judge(&action, &target, &told);
+                assert!(
+                    !matches!(verdict, Verdict::Never(_)),
+                    "{system:?}: {keys}: {verdict:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_system_has_its_own_text_after_the_same_rules() {
+        for (system, text, _) in ALL {
+            let computer = Computer {
+                system: Some(system),
+                ..Computer::default()
+            };
+            let rules = computer.rules();
+            assert!(rules.starts_with(RULES) && rules.ends_with(text));
+            for (other, its, _) in ALL {
+                assert_eq!(rules.contains(its), other == system);
+            }
+        }
+        assert_eq!(Computer::default().rules(), RULES);
+    }
+}

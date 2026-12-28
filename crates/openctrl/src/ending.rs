@@ -109,6 +109,11 @@ pub fn ai_failed(trouble: AiTrouble) -> Problem {
             "What is done so far stays done. I can go on from here.",
             again,
         ),
+        AiTrouble::UselessReply(_) => problem(
+            "The AI gave no answer that I can use",
+            "What is done so far stays done. I can go on from here.",
+            again,
+        ),
         AiTrouble::Other(words) => problem("Your AI service has a problem", &words, again),
         AiTrouble::Stopped => problem("Stopped", "", None),
     }
@@ -223,6 +228,11 @@ mod tests {
             (
                 Outcome::AiFailed(AiTrouble::BrokenReply),
                 "broke off",
+                go_on,
+            ),
+            (
+                Outcome::AiFailed(AiTrouble::UselessReply("Step 2 is not known.".into())),
+                "no answer that I can use",
                 go_on,
             ),
             (

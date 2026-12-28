@@ -88,6 +88,27 @@ fn the_ai_sees_the_words_the_rules_and_the_controls() {
     contains(&request, super::rules::RULES);
 }
 
+/// "Tomorrow" means nothing to somebody who does not know the day, and a shortcut nothing without the system.
+#[test]
+fn the_ai_knows_the_computer_and_the_day() {
+    let replies = [
+        says([press("Light")]),
+        says([press("Next")]),
+        says([done("Done.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.computer = Computer {
+        system: Some(System::Windows),
+        today: "Tuesday, 29 December 2026".into(),
+    };
+    stage.play("light and next");
+    let first = stage.told_ai(0);
+    contains(&first, "This computer runs Windows");
+    contains(&first, "SCREEN Today is Tuesday, 29 December 2026.");
+    let later = stage.told_ai(1) + &stage.told_ai(2);
+    assert!(!later.contains("Today is"), "{later}");
+}
+
 #[test]
 fn a_request_begins_like_the_last_one_so_that_the_provider_knows_it() {
     let replies = [
@@ -676,6 +697,57 @@ fn a_reply_that_broke_off_before_its_first_step_is_asked_for_again_unchanged() {
         "once is enough"
     );
     assert_eq!(broken.turns, 2);
+}
+
+/// AI models end a turn without a word when they take their work for done. Asked the same again, they stay silent.
+#[test]
+fn an_ai_whose_reply_was_of_no_use_hears_why() {
+    let replies = [
+        says([press("Light")]),
+        makes_no_sense([], "Your reply was empty."),
+        says([done("On.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    assert_eq!(stage.play("light").outcome, done_with("On."));
+    contains(&stage.told_ai(2), "Your reply was empty.");
+    assert_eq!(stage.inputs(), ["Press Light in First"]);
+}
+
+#[test]
+fn steps_before_the_one_that_makes_no_sense_do_not_run_twice() {
+    let replies = [
+        makes_no_sense([press("Light")], "Step 2 is not known."),
+        says([press("Light"), done("On.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    assert_eq!(stage.play("light").outcome, done_with("On."));
+    let told = stage.told_ai(1);
+    contains(&told, "\"Pressing Light\": done");
+    contains(&told, "Step 2 is not known.");
+    assert_eq!(stage.inputs(), ["Press Light in First"]);
+}
+
+#[test]
+fn an_ai_that_never_makes_sense_is_not_asked_forever() {
+    let silent = || makes_no_sense([], "Your reply was empty.");
+    let mut stage = stage(page(), [silent(), silent(), silent(), silent()]);
+    let report = stage.play("light");
+    let trouble = AiTrouble::UselessReply("Your reply was empty.".into());
+    assert_eq!(report.outcome, Outcome::AiFailed(trouble));
+    assert_eq!(report.turns, 3);
+    assert!(report.rest.is_some());
+
+    // In a row, and not in the whole task.
+    let replies = [
+        silent(),
+        silent(),
+        says([press("Light")]),
+        silent(),
+        silent(),
+        says([done("On.")]),
+    ];
+    let mut stage = self::stage(page(), replies);
+    assert_eq!(stage.play("light").outcome, done_with("On."));
 }
 
 #[test]

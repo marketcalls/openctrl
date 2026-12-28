@@ -390,6 +390,7 @@ fn the_person_can_allow_a_private_app_or_site_when_they_ask_for_it() {
     let cases = [
         (app().said("say hi to Sam"), PRIVATE_APP),
         (app().said("sum it up in Chat").after_reading(), PRIVATE_APP),
+        (app().said("sum it up in chat").after_reading(), PRIVATE_APP),
         (site().said("say hi to Sam"), PRIVATE_SITE),
     ];
     for (case, place) in cases {

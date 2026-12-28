@@ -205,6 +205,58 @@ const TAKE: &[&str] = &[
     "لو",
 ];
 
+/// "Of", as in "Mail का screenshot लो". Some of them are written as a word of their own.
+const OF: &[&str] = &[
+    "का",
+    "की",
+    "के",
+    "ka",
+    "ki",
+    "ke",
+    "चा",
+    "cha",
+    "oda",
+    "odaiya",
+    "ஓட",
+    "உடைய",
+    "yokka",
+    "యొక్క",
+    "ನ",
+    "nte",
+    "ന്റെ",
+    "er",
+    "এর",
+    "nu",
+    "નું",
+    "નો",
+    "da",
+    "ਦਾ",
+    "کا",
+];
+
+/// "Only", as in "Mail மட்டும் screenshot எடு".
+const ONLY: &[&str] = &[
+    "only",
+    "just",
+    "सिर्फ",
+    "sirf",
+    "केवल",
+    "फक्त",
+    "மட்டும்",
+    "mattum",
+    "మాత్రమే",
+    "matrame",
+    "ಮಾತ್ರ",
+    "matra",
+    "മാത്രം",
+    "mathram",
+    "শুধু",
+    "shudhu",
+    "ફક્ત",
+    "ਸਿਰਫ਼",
+    "صرف",
+];
+
 /// The speaker will go on: "and", "then", "or", and "having done", as in "Chrome open பண்ணி".
 pub const GOES_ON: &[&str] = &[
     "aur",
@@ -263,6 +315,15 @@ pub fn in_english(text: &str) -> Option<String> {
         && verbs.iter().all(|word| is(TAKE, word) || is(DO, word))
     {
         return Some("take a screenshot".into());
+    }
+    if let Some(at) = words.iter().position(|word| is(SCREENSHOT, word))
+        && let (name, [_, verbs @ ..]) = words.split_at(at)
+        && !verbs.is_empty()
+        && verbs.iter().all(|word| is(TAKE, word) || is(DO, word))
+    {
+        let name = name.iter().filter(|word| !is(ONLY, word) && !is(OF, word));
+        let name: Vec<_> = name.copied().collect();
+        return (!name.is_empty()).then(|| format!("take a screenshot of {}", name.join(" ")));
     }
     let done = words.iter().rposition(|word| !is(DO, word))? + 1;
     let does = done < words.len();

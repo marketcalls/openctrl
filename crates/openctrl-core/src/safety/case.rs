@@ -167,6 +167,12 @@ pub fn quit(name: &str, id: &str) -> Case {
     case(Action::CloseApp(name.into())).app(name, id)
 }
 
+pub fn photograph(name: &str, id: &str) -> Case {
+    let mut case = case(Action::Photograph(name.into())).app(name, id);
+    case.target.window = None;
+    case
+}
+
 impl Case {
     pub fn with(mut self, control: Control) -> Case {
         self.target.control = Some(control);

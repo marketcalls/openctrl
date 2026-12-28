@@ -34,6 +34,16 @@ fn harmless() -> Vec<Case> {
         adjust(Dial::Louder).after_reading().agent(),
         adjust(Dial::Screenshot),
         adjust(Dial::Screenshot).after_reading(),
+        photograph("Notes", "com.apple.Notes"),
+        photograph("Notes", "com.apple.Notes").after_reading(),
+        photograph("Terminal", "com.apple.Terminal"),
+        photograph("System Settings", "com.apple.systempreferences"),
+        // The picture is only for the person, who asked for it.
+        photograph("Chat", "com.tdesktop.telegram").said("take a screenshot of chat"),
+        photograph("Chat", "com.tdesktop.telegram").said("take a screenshot of this window"),
+        photograph("Chat", "com.tdesktop.telegram")
+            .after_reading()
+            .said("take a screenshot of chat"),
         adjust(Dial::DarkMode),
         adjust(Dial::DarkMode)
             .after_reading()
@@ -476,6 +486,7 @@ fn risky() -> Vec<Case> {
         adjust(Dial::DarkMode).after_reading().agent(),
         // It could open the file and see what is hidden from it here.
         adjust(Dial::Screenshot).agent(),
+        photograph("Notes", "com.apple.Notes").agent(),
         key("f7", Role::TextArea, "Note"),
         key("#", Role::List, "Inbox").on(shop),
         button("New Note").app("Notes", ""),
@@ -553,6 +564,11 @@ fn forbidden() -> Vec<Case> {
         button("Copy").app("Password manager", "com.1password.1password"),
         button("Copy").app("Harmless Notes", "com.1password.1password"),
         scroll().app("Password manager", "com.bitwarden.desktop"),
+        photograph("Password manager", "com.bitwarden.desktop"),
+        photograph("Chat", "com.tdesktop.telegram").agent(),
+        photograph("Chat", "com.tdesktop.telegram")
+            .after_reading()
+            .said("sum up this page"),
         wait().app("Keychain Access", "com.apple.keychainaccess"),
         button("Copy").app("Authenticator", "io.ente.auth.mac"),
         scroll().app("Wallet", "com.ledger.live"),

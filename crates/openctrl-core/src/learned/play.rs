@@ -7,7 +7,7 @@ use super::step::{Step, Way};
 use crate::action::Action;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Desktop, Look, Signal, Target, Trouble};
-use crate::task::{Budget, Nobody, Outcome, Person, Replay, Report, Rest, Worker};
+use crate::task::{Budget, Computer, Nobody, Outcome, Person, Replay, Report, Rest, Worker};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -56,6 +56,7 @@ impl Player<'_> {
             judge: self.judge,
             signal: self.signal,
             budget: Budget::default(),
+            computer: Computer::default(),
         };
         let request = Rc::new(Request::new(task.words()));
         let mut again = Replay::new(&mut worker, task.words());

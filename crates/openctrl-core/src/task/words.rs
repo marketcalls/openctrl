@@ -13,6 +13,7 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::FocusWindow(_) => format!("Going to {}", window(target)),
         Action::Arrange(..) => format!("Moving {}", window(target)),
         Action::Adjust(dial) => adjusting(*dial).into(),
+        Action::Photograph(name) => format!("Taking a screenshot of {}", app(target, name)),
         Action::Press(_) => format!("Pressing {control}"),
         Action::DoubleClick(_) => format!("Double-clicking {control}"),
         Action::RightClick(_) => format!("Right-clicking {control}"),

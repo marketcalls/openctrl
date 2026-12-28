@@ -186,7 +186,8 @@ fn a_step_that_the_length_limit_cut_off_is_never_handed_over() {
         let server = Server::new([Answer::stream(&steps(speaks, cut, End::TooLong))]);
         let (steps, end) = ask(&connection(speaks, &server));
         assert_eq!(steps, expected()[..1], "{speaks:?}");
-        assert_eq!(end, Err(AiTrouble::BrokenReply), "{speaks:?}");
+        let why = useless(end.map(|reply| reply.text));
+        assert!(why.contains("too long"), "{speaks:?}: {why}");
     }
 }
 
@@ -199,11 +200,9 @@ fn the_same_request_is_not_sent_again_if_the_reply_was_too_long() {
         ] {
             let server = Server::new([Answer::stream(&answer)]);
             let (steps, end) = ask(&connection(speaks, &server));
-            assert_eq!(
-                (steps, end),
-                (vec![], Err(AiTrouble::BrokenReply)),
-                "{speaks:?}"
-            );
+            assert_eq!(steps, [], "{speaks:?}");
+            let why = useless(end.map(|reply| reply.text));
+            assert!(why.contains("too long"), "{speaks:?}: {why}");
             assert_eq!(server.seen().len(), 1, "{speaks:?}");
         }
     }
@@ -286,8 +285,15 @@ fn words_that_ended_for_an_unknown_reason_are_not_taken_for_whole() {
     }
 }
 
+fn useless(end: Result<String, AiTrouble>) -> String {
+    match end {
+        Err(AiTrouble::UselessReply(why)) => why,
+        end => panic!("{end:?}"),
+    }
+}
+
 #[test]
-fn a_reply_without_anything_in_it_is_broken() {
+fn an_empty_reply_is_not_asked_for_again_in_the_same_words() {
     for speaks in ALL {
         for answer in [
             words(speaks, &[], End::Finished),
@@ -297,12 +303,39 @@ fn a_reply_without_anything_in_it_is_broken() {
             steps(speaks, &[], End::Finished),
         ] {
             let server = Server::new([Answer::stream(&answer)]);
-            let end = (vec![], Err(AiTrouble::BrokenReply));
-            assert_eq!(
-                ask(&connection(speaks, &server)),
-                end,
-                "{speaks:?}: {answer:?}"
-            );
+            let (steps, end) = ask(&connection(speaks, &server));
+            assert_eq!(steps, []);
+            let why = useless(end.map(|reply| reply.text));
+            assert!(why.contains("empty"), "{why}");
+            assert_eq!(server.seen().len(), 1, "{speaks:?}: {answer:?}");
+        }
+    }
+}
+
+#[test]
+fn the_ai_hears_which_step_nobody_understands() {
+    for speaks in ALL {
+        for (reply, words) in [
+            (
+                r#"{"steps":[{"do":"look","n":1},{"do":"fly","to":"Rome","n":2}]}"#,
+                ["Step 2", "\"fly\"", "\"to\":\"Rome\""],
+            ),
+            (
+                r#"{"steps":[{"do":"look","n":1},{"do":"press","n":2}]}"#,
+                ["Step 2", "\"control\"", "\"press\""],
+            ),
+            (
+                r#"{"steps":"[{\"do\":\"look\",\"n\":1}]"}"#,
+                ["\"steps\"", "list", "text"],
+            ),
+        ] {
+            let server = Server::new([Answer::stream(&steps(speaks, &[reply], End::Finished))]);
+            let (_, end) = ask(&connection(speaks, &server));
+            let why = useless(end.map(|reply| reply.text));
+            for word in words {
+                assert!(why.contains(word), "{speaks:?}: {word} in {why}");
+            }
+            assert_eq!(server.seen().len(), 1, "{speaks:?}");
         }
     }
 }
@@ -425,12 +458,9 @@ fn what_a_reply_cost_is_counted() {
 #[test]
 fn a_second_try_costs_too() {
     for speaks in ALL {
-        let broken = steps(
-            speaks,
-            &["{\"steps\":[{\"do\":\"fly\",\"n\":1}]}"],
-            End::Finished,
-        );
         let fine = steps(speaks, &PIECES, End::Finished);
+        let other_tool = |event: &String| event.replace("do_steps", "run_command");
+        let broken: Vec<_> = fine.iter().map(other_tool).collect();
         let server = Server::new([Answer::stream(&broken), Answer::stream(&fine)]);
         let connection = connection(speaks, &server);
         let (steps, end) = ask(&connection);

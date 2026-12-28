@@ -43,7 +43,7 @@ pointer moves by itself while openctrl draws.
 - [x] Tests with a fake desktop: a drawing arrives with all its lines; nothing is drawn over a button, outside of the area or after
       Stop; the button is let go; a signature asks.
 - [x] On a real Mac, the test app gets the same lines that were asked for, and the pointer stays where it is.
-- [ ] The same on a real Windows screen.
+- [x] The same on a real Windows screen.
 - [x] On a real Mac, openctrl draws a house with ten corners and a round sun on a drawing site in a browser. The lines came from a
       test and not from an AI. It took 3.5 seconds.
 - [ ] A real AI draws a house on a drawing site and in a drawing app of the system, on both systems.

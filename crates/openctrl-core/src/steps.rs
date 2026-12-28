@@ -22,9 +22,12 @@ const MOST_PAGES: f64 = 100.0;
 const MOST_SECONDS: f64 = 60.0;
 const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
+const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and nothing else, such as M 10 10 H 90 V 60 Z, with at \
+    most 500 lines.";
+
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 24] = [
+static OFFERS: [Offer; 25] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -85,8 +88,15 @@ static OFFERS: [Offer; 24] = [
     ),
     (
         "adjust",
-        "Turns the sound, the brightness, what is playing, or dark mode.",
+        "Turns the sound, the brightness, what is playing, or dark mode, or saves a picture of the whole screen as a file for \
+         the person.",
         &["what"],
+    ),
+    (
+        "screenshot_app",
+        "Saves a picture of the front window of one app as a file for the person, without anything else on the screen. You \
+         do not see it.",
+        &["app"],
     ),
     (
         "wait_for",
@@ -182,6 +192,49 @@ pub fn read(number: u64, json: &str) -> Option<Step> {
     meaning(parts)
 }
 
+/// For the AI, about a step that `read` does not understand.
+pub fn what_is_wrong(number: u64, json: &str) -> String {
+    const MOST: usize = 400;
+    let mut shown: String = json.chars().take(MOST).collect();
+    if shown.len() < json.len() {
+        shown.push('…');
+    }
+    let why = why(number, json);
+    format!(
+        "Step {number} of your reply could not be understood, so it did not run, and neither did anything after it. {why} \
+         This is the step: {shown}"
+    )
+}
+
+fn why(number: u64, json: &str) -> String {
+    let Ok(Parts(parts)) = serde_json::from_str(json) else {
+        return "It is not valid JSON, or it names a part twice.".into();
+    };
+    let name = parts.get("do").and_then(Value::as_str).unwrap_or_default();
+    let Some((_, _, known)) = OFFERS.iter().find(|(step, ..)| *step == name) else {
+        return format!("There is no step \"{}\".", crate::screen::visible(name));
+    };
+    if parts.get("n").and_then(Value::as_u64) != Some(number) {
+        return format!("Its \"n\" has to be {number}.");
+    }
+    let is_missing = |part: &&&str| !part.ends_with('?') && !parts.contains_key(**part);
+    if let Some(part) = known.iter().find(is_missing) {
+        return format!("\"{name}\" needs \"{part}\".");
+    }
+    let is_known = |part: &str| known.iter().any(|it| it.trim_end_matches('?') == part);
+    let mut others = parts.keys().filter(|part| *part != "do" && *part != "n");
+    if let Some(part) = others.find(|part| !is_known(part)) {
+        return format!("\"{name}\" has no \"{}\".", crate::screen::visible(part));
+    }
+    let hint = match name {
+        "open_url" => "\"address\" has to be a whole web address, such as https://example.com.",
+        "key" => ABOUT_KEYS,
+        "draw" => LINES_AGAIN,
+        _ => "One of its values is empty, not allowed, or not of the right kind.",
+    };
+    hint.into()
+}
+
 /// One step from a list that arrived as a whole. Nothing unless it works an app and every part of it is understood.
 pub fn read_action(json: &Value) -> Option<Action> {
     let Value::Object(mut parts) = json.clone() else {
@@ -243,6 +296,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             one_of(&POSITIONS, &parts.words("position")?)?,
         ),
         "adjust" => Action::Adjust(one_of(&DIALS, &parts.words("what")?)?),
+        "screenshot_app" => Action::Photograph(parts.words("app")?),
         "wait_for" => Action::WaitFor(
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
@@ -293,7 +347,7 @@ const DIALS: [(&str, Dial); 12] = [
     ("previous track", Dial::PreviousTrack),
     ("dark mode", Dial::DarkMode),
     ("light mode", Dial::LightMode),
-    ("save a screenshot", Dial::Screenshot),
+    ("save a screenshot of the whole screen", Dial::Screenshot),
 ];
 
 fn one_of<T: Copy>(all: &[(&str, T)], word: &str) -> Option<T> {
@@ -504,6 +558,10 @@ mod tests {
                 Step::Do(Action::Adjust(Dial::Louder)),
             ),
             (
+                r#"{"n":1,"do":"screenshot_app","app":"Mail"}"#,
+                Step::Do(Action::Photograph("Mail".into())),
+            ),
+            (
                 r#"{"n":1,"do":"wait_for","text":"Sent","seconds":2.5}"#,
                 Step::Do(Action::WaitFor("Sent".into(), Duration::from_millis(2500))),
             ),
@@ -691,6 +749,55 @@ mod tests {
         ] {
             assert_eq!(read(1, wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn the_ai_hears_what_is_wrong_with_a_step() {
+        for (step, why) in [
+            (r#"{"n":2,"do":"fly","to":"Rome"}"#, r#"no step "fly""#),
+            (r#"{"n":2,"control":7}"#, r#"no step """#),
+            (r#"{"n":3,"do":"look"}"#, r#""n" has to be 2"#),
+            (r#"{"do":"look"}"#, r#""n" has to be 2"#),
+            (r#"{"n":2,"do":"press"}"#, r#""press" needs "control""#),
+            (
+                r#"{"n":2,"do":"press","control":null}"#,
+                r#""press" needs "control""#,
+            ),
+            (
+                r#"{"n":2,"do":"press","control":7,"unless":"it says Delete"}"#,
+                r#""press" has no "unless""#,
+            ),
+            (r#"{"n":2,"do":"press","control":"7"}"#, "right kind"),
+            (
+                r#"{"n":2,"do":"open_url","address":"the news"}"#,
+                "whole web address",
+            ),
+            (
+                r#"{"n":2,"do":"key","control":7,"keys":"command+q"}"#,
+                "`main` is Command",
+            ),
+            (
+                r#"{"n":2,"do":"draw","control":7,"lines":"a house"}"#,
+                "SVG",
+            ),
+            (r#"{"n":2,"do":"press","control":7,"control":8}"#, "twice"),
+            (r#"{"n":2,"do":"say","text":"He said "no""}"#, "valid JSON"),
+        ] {
+            assert_eq!(read(2, step), None, "{step}");
+            let told = what_is_wrong(2, step);
+            assert!(told.contains("Step 2"), "{told}");
+            assert!(told.contains(why), "{why} is missing: {told}");
+            assert!(told.ends_with(step), "{told}");
+        }
+        let long = format!(r#"{{"n":1,"do":"fly","to":"{}"}}"#, "é".repeat(5000));
+        assert!(what_is_wrong(1, &long).chars().count() < 700);
+    }
+
+    /// Otherwise it is told to leave out what it may not leave out.
+    #[test]
+    fn a_part_that_can_be_left_out_is_not_called_missing() {
+        let step = r#"{"n":1,"do":"scroll","direction":"sideways","pages":1}"#;
+        assert!(what_is_wrong(1, step).contains("right kind"));
     }
 
     #[test]

@@ -4,9 +4,20 @@ use crate::address::Address;
 use crate::indian;
 
 /// They are never part of a name, so it begins after them.
-const BEFORE: [&str; 20] = [
+const BEFORE: [&str; 23] = [
     "and", "then", "please", "to", "on", "at", "in", "from", "of", "for", "with", "about", "into",
-    "a", "an", "website", "site", "page", "address", "tab",
+    "a", "an", "website", "site", "page", "address", "tab", "url", "called", "named",
+];
+/// Where a page opens, as in "in the browser example dot com". Alone they may begin a name.
+const BROWSERS: [&str; 6] = ["browser", "window", "chrome", "firefox", "safari", "edge"];
+const IN: [&str; 5] = ["in", "on", "with", "using", "into"];
+/// What can stand between the two.
+const WHICH: [&str; 9] = [
+    "the", "a", "an", "my", "this", "new", "another", "web", "google",
+];
+/// "In" in Indian languages, which stands after the word. In Latin letters, as some models write it.
+const IN_AFTERWARDS: [&str; 10] = [
+    "la", "le", "lo", "il", "alli", "me", "mein", "par", "pe", "ma",
 ];
 /// They may belong to a name, but not where a command begins.
 const VERBS: [&str; 18] = [
@@ -120,7 +131,17 @@ fn address(words: &[&str], dot: usize) -> Option<Found> {
     let ending = ending.to_lowercase();
     let mut end = dot + 2;
     let next = words.get(end).map(|word| word.to_lowercase());
-    let goes_on = next.is_none_or(|next| AFTER.contains(&next.as_str()));
+    // "Example dot in open pannu", with the verb at the end.
+    let is_done = |at: usize| {
+        let word = words
+            .get(at)
+            .map(|word| without_mark(word).0.to_lowercase());
+        word.is_some_and(|word| indian::DO.contains(&word.as_str()))
+    };
+    let goes_on = next.is_none_or(|next| {
+        let next = without_mark(&next).0;
+        AFTER.contains(&next) || indian::OPEN.contains(&next) || next == "open" && is_done(end + 1)
+    });
     if WORDS.contains(&ending.as_str()) && mark.is_empty() && !goes_on {
         return None;
     }
@@ -139,22 +160,52 @@ fn address(words: &[&str], dot: usize) -> Option<Found> {
     Some(Found { text, begin, end })
 }
 
+/// How many words only say where the page opens. A name has to be left after them.
+fn place(words: &[&str]) -> usize {
+    let is_one = |of: &[&str], at: usize| of.contains(&words[at].to_lowercase().as_str());
+    let ends = |at: &usize| {
+        if !is_one(&BROWSERS, *at) {
+            return None;
+        }
+        let before = (0..*at).rev().find(|at| !is_one(&WHICH, *at));
+        if before.is_some_and(|before| is_one(&IN, before)) {
+            return Some(at + 1);
+        }
+        let after = at + 1;
+        (after < words.len() && is_one(&IN_AFTERWARDS, after)).then_some(after + 1)
+    };
+    let mut places = (0..words.len()).rev().filter_map(|at| ends(&at));
+    places.find(|end| *end < words.len()).unwrap_or_default()
+}
+
 /// Where the name before the first dot begins.
 fn begin(words: &[&str]) -> Option<usize> {
+    let place = place(words);
+    let (before, words) = words.split_at(place);
+    // In "open in the browser open field dot in", the second one belongs to the name. In Indian languages the verb comes last.
+    let is_verb = |word: &str| VERBS.contains(&word.to_lowercase().as_str());
+    let is_afterwards = |word: &&str| IN_AFTERWARDS.contains(&word.to_lowercase().as_str());
+    let has_verb =
+        before.iter().any(|word| is_verb(word)) || before.last().is_some_and(is_afterwards);
+    // Nobody mixes the letters of two languages in one name.
+    let letters = words.last()?.is_ascii();
     let is_part = |at: usize| {
         let word = words[at].to_lowercase();
-        let begins = at == 0 || {
-            let before = words[at - 1].to_lowercase();
-            let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
-            to || !is_name(&before) || ["and", "then", "please"].contains(&before.as_str())
-        };
+        let begins = (at == 0 && !has_verb)
+            || at > 0 && {
+                let before = words[at - 1].to_lowercase();
+                let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
+                to || !is_name(&before) || ["and", "then", "please"].contains(&before.as_str())
+            };
         is_name(&word)
+            && word.is_ascii() == letters
             && !BEFORE.contains(&word.as_str())
-            && !(begins && VERBS.contains(&word.as_str()))
+            && !(begins && is_verb(&word))
     };
     let parts = (0..words.len()).rev().take_while(|at| is_part(*at));
     let count = parts.count();
-    (1..=MOST).contains(&count).then(|| words.len() - count)
+    let begin = place + words.len() - count;
+    (1..=MOST).contains(&count).then_some(begin)
 }
 
 /// Another one that belongs to the same address.
@@ -365,6 +416,54 @@ mod tests {
     }
 
     #[test]
+    fn where_to_open_it_is_no_part_of_the_name() {
+        for (spoken, expected) in [
+            (
+                "Open in the browser sketch dot open field dot in",
+                "Open in the browser sketch.openfield.in",
+            ),
+            (
+                "open in browser sketch dot example dot in",
+                "open in browser sketch.example.in",
+            ),
+            (
+                "Open in a new window the daily example dot com",
+                "Open in a new window thedailyexample.com",
+            ),
+            (
+                "In my web browser open sketch dot example dot in",
+                "In my web browser open sketch.example.in",
+            ),
+            (
+                "Using Chrome go to open field dot in",
+                "Using Chrome go to openfield.in",
+            ),
+            (
+                "Open in Chrome open field dot in",
+                "Open in Chrome openfield.in",
+            ),
+            (
+                "Open a site called open field dot in",
+                "Open a site called openfield.in",
+            ),
+            (
+                "Chrome la open field dot in open pannu",
+                "Chrome la openfield.in open pannu",
+            ),
+            (
+                "Chrome में open field dot com खोलो",
+                "Chrome में openfield.com खोलो",
+            ),
+            // Names can begin with the same words.
+            ("Open browser field dot com", "Open browserfield.com"),
+            ("Open the window field dot com", "Open thewindowfield.com"),
+            ("Read it on the edge dot com", "Read it on theedge.com"),
+        ] {
+            assert_eq!(written(spoken), expected);
+        }
+    }
+
+    #[test]
     fn a_dot_that_is_no_address_stays_a_dot() {
         for spoken in [
             "",
@@ -385,7 +484,12 @@ mod tests {
 
     #[test]
     fn a_spoken_address_opens_without_the_ai() {
-        for spoken in ["Open open field dot in", "Go to open field dot in."] {
+        for spoken in [
+            "Open open field dot in",
+            "Go to open field dot in.",
+            "Open in the browser open field dot in",
+            "Open open field dot in in the browser.",
+        ] {
             let Meaning::Visit(address) = understand(&written(spoken), &[]) else {
                 panic!("{spoken}")
             };

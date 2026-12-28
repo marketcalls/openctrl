@@ -17,6 +17,8 @@ pub enum Local {
     /// Most of a page, in the window in front.
     Scroll(Direction),
     Close(App),
+    /// Of one window, and nothing else on the screen. Without an app, of the one in front.
+    Photograph(Option<App>),
 }
 
 /// Why there is nothing to do, in words for the person.
@@ -39,6 +41,11 @@ impl Local {
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
+            Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone())],
+            Local::Photograph(None) => {
+                look.window.as_ref().ok_or(Missing::Window)?;
+                vec![Action::Photograph(look.front.name.clone())]
+            }
             Local::Arrange(position) => {
                 let window = windows.next().ok_or(Missing::Window)?;
                 vec![Action::Arrange(window, *position)]
@@ -64,7 +71,10 @@ impl Local {
 
     /// Whether it depends on what is on the screen.
     pub fn needs_look(&self) -> bool {
-        !matches!(self, Local::Adjust(_) | Local::Close(_))
+        !matches!(
+            self,
+            Local::Adjust(_) | Local::Close(_) | Local::Photograph(Some(_))
+        )
     }
 
     /// Does it, by the same rules as everything else. Blocks, so never on the UI thread.
@@ -114,6 +124,7 @@ impl Local {
                 Dial::LightMode => "Light mode is on",
                 Dial::Screenshot => "The screenshot is saved",
             },
+            Local::Photograph(_) => "The screenshot is saved",
             Local::Arrange(Position::Left) => "The window is on the left",
             Local::Arrange(Position::Right) => "The window is on the right",
             Local::Arrange(Position::Full) => "The window fills the screen",
@@ -167,9 +178,12 @@ fn stuck(trouble: Trouble) -> Outcome {
     }
 }
 
-pub fn read(text: &str) -> Option<Local> {
-    let text = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
-    // They change nothing about what is meant.
+fn plain(text: &str) -> String {
+    text.trim().trim_end_matches(['.', '!', '?']).to_lowercase()
+}
+
+/// Without those that change nothing about what is meant.
+fn words(text: &str) -> Vec<&str> {
     let mut words: Vec<_> = text
         .split_whitespace()
         .filter(|word| !matches!(*word, "please" | "the" | "my"))
@@ -177,9 +191,71 @@ pub fn read(text: &str) -> Option<Local> {
     if let ["could" | "can" | "would", "you", ..] = words[..] {
         words.drain(..2);
     }
+    words
+}
+
+pub fn read(text: &str) -> Option<Local> {
+    let text = plain(text);
+    let words = words(&text);
+    let front = || photographed(&words).is_some_and(|it| it == Pictured::Front);
     adjust(&words)
         .map(Local::Adjust)
         .or_else(|| arrange(&words))
+        .or_else(|| front().then_some(Local::Photograph(None)))
+}
+
+/// The name of the app that a screenshot is wanted of. Whether there is such an app is for the caller to find out.
+pub fn read_pictured(text: &str) -> Option<String> {
+    let text = plain(text);
+    match photographed(&words(&text))? {
+        Pictured::App(name) => Some(name),
+        Pictured::Front => None,
+    }
+}
+
+#[derive(PartialEq)]
+enum Pictured {
+    Front,
+    App(String),
+}
+
+/// A screenshot of one app or window, such as "take only a screenshot of the mail app".
+fn photographed(words: &[&str]) -> Option<Pictured> {
+    let is_filler = |word: &&str| matches!(*word, "only" | "just" | "now");
+    let words: Vec<_> = words
+        .iter()
+        .copied()
+        .filter(|word| !is_filler(word))
+        .collect();
+    let (verb, thing) = match &words[..] {
+        [
+            verb @ ("take" | "make" | "save" | "grab" | "capture"),
+            thing @ ..,
+        ] => (Some(*verb), thing),
+        thing => (None, thing),
+    };
+    let thing = match thing {
+        ["a" | "an" | "one", thing @ ..] => thing,
+        thing => thing,
+    };
+    let name = match thing {
+        ["screenshot", "of" | "from", name @ ..]
+        | ["screen", "shot", "of" | "from", name @ ..]
+        | [name @ .., "screenshot"] => name,
+        ["screenshot", name @ ..] if verb.is_none() => name,
+        ["picture", "of", name @ .., "window"] if verb.is_some() => name,
+        [name @ .., "window"] if verb == Some("capture") => name,
+        _ => return None,
+    };
+    // Said without any of these, it could be anything.
+    let is_window = |word: &&str| matches!(*word, "window" | "app");
+    let is_named = thing.iter().any(is_window);
+    let end = name.iter().rposition(|word| !is_window(word));
+    match &name[..end.map_or(0, |end| end + 1)] {
+        [] | ["this" | "current" | "active" | "front"] if is_named => Some(Pictured::Front),
+        [] => None,
+        name => Some(Pictured::App(name.join(" "))),
+    }
 }
 
 fn adjust(words: &[&str]) -> Option<Dial> {
@@ -210,7 +286,7 @@ fn adjust(words: &[&str]) -> Option<Dial> {
     Some(dial)
 }
 
-/// All of the screen. Of one window or one part is for the AI.
+/// All of the screen. Of one part is for the AI.
 fn screenshot(words: &[&str]) -> bool {
     let words = words.strip_suffix(&["now"]).unwrap_or(words);
     let (takes, thing) = match words {
@@ -396,7 +472,7 @@ mod tests {
     use super::*;
     use crate::safety::{Approved, Question, fake};
     use crate::scene::Scene;
-    use crate::screen::{Desktop, Settled, Signal, Target, Window, WindowId};
+    use crate::screen::{Desktop, Running, Settled, Signal, Target, Window, WindowId};
     use crate::task::Person;
     use std::time::Duration;
 
@@ -417,6 +493,10 @@ mod tests {
             self.looked += 1;
             let mut windows = (1..=self.windows as u64).map(|id| window(id, false));
             Ok(Look {
+                front: Running {
+                    name: "Notes".into(),
+                    ..Running::default()
+                },
                 window: windows.next(),
                 others: windows.collect(),
                 ..Look::default()
@@ -506,6 +586,25 @@ mod tests {
         desk.windows = 2;
         carry_out("side by side", &mut desk, &mut person, &go);
         assert_eq!((desk.did.len(), desk.looked), (3, 1));
+    }
+
+    #[test]
+    fn a_picture_of_the_window_in_front_is_of_its_app() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        desk.windows = 1;
+        desk.place = Some("Desktop".into());
+        let text = "take a screenshot of this window";
+        let outcome = carry_out(text, &mut desk, &mut person, &go);
+        assert_eq!(
+            outcome,
+            Outcome::Done("The screenshot is in Desktop".into())
+        );
+        assert_eq!(desk.did, [Action::Photograph("Notes".into())]);
+
+        desk.windows = 0;
+        let outcome = carry_out(text, &mut desk, &mut person, &go);
+        assert!(matches!(outcome, Outcome::Said(_)), "{outcome:?}");
+        assert_eq!(desk.did.len(), 1, "never the whole screen instead");
     }
 
     #[test]
@@ -680,7 +779,6 @@ mod tests {
             "go dark on social media",
             "take a picture",
             "take the screen",
-            "take a screenshot of this window",
             "take a screenshot and send it to Sam",
             "open the last screenshot",
             "do not take a screenshot",

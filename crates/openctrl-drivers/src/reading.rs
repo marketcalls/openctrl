@@ -77,7 +77,10 @@ impl Reading {
             StreamEvent::Arguments { part, json } if self.call == Some(part) => {
                 let steps = self.list.add(&json);
                 return match self.list.is_broken() {
-                    true => News::StepsAndFailure(steps, Failure::broken()),
+                    true => {
+                        let why = self.list.what_is_wrong();
+                        News::StepsAndFailure(steps, Failure::useless(why))
+                    }
                     false => News::Steps(steps),
                 };
             }
@@ -121,6 +124,11 @@ impl Reading {
                 return News::Whole(None, self.list.text().into());
             }
             (Some(FinishReason::Length), _) => Failure::too_long(),
+            (Some(FinishReason::Stop | FinishReason::ToolCalls), _)
+                if self.list.is_empty() && self.said.trim().is_empty() =>
+            {
+                Failure::empty()
+            }
             (Some(FinishReason::Other(_)), _) | (_, Some(_)) => Failure::broken(),
             (_, None) if self.said.trim().is_empty() => Failure::broken(),
             (_, None) => {

@@ -35,6 +35,14 @@ pub fn breaks_off<const N: usize>(steps: [Cue; N]) -> Says {
     }
 }
 
+/// Complete, but of no use after the steps.
+pub fn makes_no_sense<const N: usize>(steps: [Cue; N], why: &str) -> Says {
+    Says {
+        end: Err(AiTrouble::UselessReply(why.into())),
+        ..says(steps)
+    }
+}
+
 pub fn step(step: Step) -> Cue {
     Box::new(move |_| step.clone())
 }

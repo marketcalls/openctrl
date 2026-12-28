@@ -94,6 +94,7 @@ impl Deed {
                 milliseconds: u64::try_from(limit.as_millis()).ok()?,
             },
             Action::ReadText(_)
+            | Action::Photograph(_)
             | Action::Draw(..)
             | Action::ClickAt { .. }
             | Action::Arrange(..) => return None,

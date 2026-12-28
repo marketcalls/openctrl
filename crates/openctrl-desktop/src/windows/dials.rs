@@ -67,10 +67,26 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
 
 /// Of all displays, into the folder where Windows itself puts them.
 fn take_picture() -> Result<String, Trouble> {
-    let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
-    let png = picture::whole_screen().ok_or_else(|| {
+    save(picture::whole_screen().ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of the screen.".into())
-    })?;
+    })?)
+}
+
+/// The same for the front window of this app alone, also where another one covers it.
+pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
+    signal.check()?;
+    // The list begins with the one in front.
+    let mut windows = system::app_windows().into_iter();
+    let window = windows
+        .find(|it| system::app_of(*it) == pid && !system::is_minimized(*it))
+        .ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
+    save(picture::of_window(window).ok_or_else(|| {
+        Trouble::Failed("Windows did not give me a picture of this window.".into())
+    })?)
+}
+
+fn save(png: Vec<u8>) -> Result<String, Trouble> {
+    let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
     // SAFETY: takes nothing and returns numbers.
     let now = unsafe { GetLocalTime() };

@@ -75,6 +75,7 @@ impl Judge<'_> {
             Some(Place::Messengers) if self.allowed().any(|it| places::is_app(id, it)) => {
                 Decision::Go
             }
+            Some(Place::Messengers) if self.may_photograph(name) => Decision::Go,
             Some(Place::Messengers) if self.may_ask_for(name) => ask_to_allow(name, id),
             place => refused(place),
         }
@@ -90,8 +91,20 @@ impl Judge<'_> {
     /// that was read on the way must not bring it up, and a coding agent has nobody to ask here.
     fn may_ask_for(&self, name: &str) -> bool {
         let opens = matches!(self.action, Action::OpenApp(_) | Action::OpenUrl(_));
-        let planted = self.told.read_foreign_text && !self.told.has_words(name);
-        opens && self.told.words.is_some() && !planted
+        opens && self.told.words.is_some() && !self.is_planted(name)
+    }
+
+    /// Whether something else than the person may have brought this app or site up. "chat" is "Chat", because nobody says a
+    /// capital letter aloud.
+    fn is_planted(&self, name: &str) -> bool {
+        let is_named = self.told.has_words(name) || self.told.names(name);
+        self.told.read_foreign_text && !is_named
+    }
+
+    /// The person gets a file, and no AI sees it. A text that was read on the way must not bring it up.
+    fn may_photograph(&self, name: &str) -> bool {
+        let takes = matches!(self.action, Action::Photograph(_));
+        takes && self.told.words.is_some() && !self.is_planted(name)
     }
 
     /// An app that the system knows no id of may be anything.
@@ -102,14 +115,16 @@ impl Judge<'_> {
             Action::OpenUrl(_) | Action::WaitFor(..) | Action::Adjust(_)
         );
         let same = match self.action {
-            Action::OpenApp(name) | Action::CloseApp(name) => related(name, &app.name),
+            Action::OpenApp(name) | Action::CloseApp(name) | Action::Photograph(name) => {
+                related(name, &app.name)
+            }
             _ => true,
         };
         if reaches_none || (same && !app.id.trim().is_empty()) {
             return Decision::Go;
         }
         let name = match self.action {
-            Action::OpenApp(name) | Action::CloseApp(name) => name,
+            Action::OpenApp(name) | Action::CloseApp(name) | Action::Photograph(name) => name,
             _ => &app.name,
         };
         ask(
@@ -275,6 +290,7 @@ impl Judge<'_> {
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
                 | Action::Adjust(_)
+                | Action::Photograph(_)
                 | Action::Hover(_)
                 | Action::Scroll { .. }
                 | Action::ReadText(_)
@@ -340,7 +356,10 @@ impl Judge<'_> {
             _ => false,
         };
         let leaves = navigates && goes_to.last().is_some_and(leads_out);
-        let app = matches!(self.action, Action::OpenApp(_) | Action::CloseApp(_));
+        let app = matches!(
+            self.action,
+            Action::OpenApp(_) | Action::CloseApp(_) | Action::Photograph(_)
+        );
         if leaves || open || app {
             Decision::Go
         } else {

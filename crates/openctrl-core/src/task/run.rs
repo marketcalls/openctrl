@@ -3,7 +3,6 @@
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
-use super::rules::RULES;
 use super::{Outcome, Report, Worker};
 use crate::Wish;
 use crate::action::Action;
@@ -21,6 +20,8 @@ const TURNS: u32 = 30;
 
 /// So many turns in a row may change nothing.
 const IDLE: u32 = 3;
+/// So many replies in a row may be of no use.
+const USELESS: u32 = 3;
 
 /// After every step, at most 4 seconds. In parts, so that Stop is noticed in between.
 pub(super) const SETTLE: Duration = Duration::from_millis(500);
@@ -90,6 +91,7 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         // The person wants it to go on.
         memory.idle = 0;
+        memory.useless = 0;
         let (paid_before, used_before) = (memory.usage, worker.ai.used());
         Run {
             paid_before,
@@ -249,8 +251,14 @@ impl<'w, 'a> Run<'w, 'a> {
                 .has_read(place_of(&look.front, look.window.as_ref()));
         }
         let mut text = String::new();
+        // Again if a task goes on the next day.
+        let today = &self.worker.computer.today;
+        if memory.today != *today {
+            text = format!("Today is {today}.\n\n");
+            memory.today.clone_from(today);
+        }
         if !memory.notes.is_empty() {
-            text = format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
+            text += &format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
             memory.notes.clear();
         }
         text += &page::describe(seen, &mut memory.masker);
@@ -259,7 +267,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn ask(&mut self) -> Result<(), Outcome> {
         let request = Request {
-            rules: Some(Masked::fixed(RULES)),
+            rules: Some(Masked::fixed(self.worker.computer.rules())),
             turns: self.memory.talk.clone(),
             // Goes in here as soon as pictures can be masked, with the look that it belongs to.
             picture: None,
@@ -288,6 +296,15 @@ impl<'w, 'a> Run<'w, 'a> {
             match trouble {
                 AiTrouble::KeyMissing | AiTrouble::KeyRefused | AiTrouble::Limit(_) => {
                     return Err(Outcome::AiFailed(trouble));
+                }
+                AiTrouble::UselessReply(why) => {
+                    self.memory.useless += 1;
+                    if self.memory.useless >= USELESS {
+                        return Err(Outcome::AiFailed(AiTrouble::UselessReply(why)));
+                    }
+                    self.note(why);
+                    self.memory.learned = true;
+                    return Ok(());
                 }
                 // From here on, the same request would do things twice.
                 _ if self.reply.ran => return Ok(()),
@@ -403,6 +420,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut heard = std::mem::take(&mut self.reply);
         let memory = &mut self.memory;
         memory.broken.clear();
+        memory.useless = 0;
         if !reply.text.is_empty() {
             memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
         }

@@ -247,7 +247,10 @@ the user speaks, the task waits. "Stop" alone stops it without the model. A codi
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
 front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.
 
-**Nothing happens twice.** A broken reply is asked for again unchanged only if none of its actions has run. Otherwise the next
+**A reply that is of no use** is not asked for again in the same words, because the same would come back. The AI hears what was
+wrong with it: empty, too long, or which step nobody understands. After three in a row, the task stops and says so.
+
+**Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run. Otherwise the next
 request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
 by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl says so and asks.
 
@@ -363,7 +366,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   task with anything masked in it is never saved.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
-- A screenshot that the person asks for is a file on this computer. It shows the whole screen, and no AI gets it. A coding agent
+- A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
+  they named, also of a private chat app, and no AI gets it. A coding agent
   needs a yes for each one, because it could open the file.
 - openctrl's own windows are left out of its screenshots. Hiding them from other people's screen sharing works on Windows.
   macOS offers no dependable way, and Settings says so.

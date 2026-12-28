@@ -194,7 +194,9 @@ impl<S: System> Engine for LocalEngine<S> {
             Meaning::Visit(address) => {
                 return vec![meant(format!("Open {}", address.host()), "Website")];
             }
-            Meaning::Do(Local::Close(_)) => return vec![meant(sentence(text), "App")],
+            Meaning::Do(Local::Close(_) | Local::Photograph(Some(_))) => {
+                return vec![meant(sentence(text), "App")];
+            }
             Meaning::Do(_) => Some(meant(sentence(text), COMPUTER)),
             _ => None,
         };
@@ -944,7 +946,7 @@ pub mod tests {
         assert_eq!(desk.answer(), "It is 28");
 
         let first = told(&tools, 0);
-        assert!(first.starts_with("18 - 23\n\nThe screen now"), "{first}");
+        assert!(first.starts_with("18 - 23\n\nToday is "), "{first}");
         let second = told(&tools, 1);
         assert!(
             second.contains("- \"18 - 23\": you answered it\n"),

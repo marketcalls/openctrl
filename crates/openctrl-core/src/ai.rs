@@ -69,6 +69,9 @@ pub enum AiTrouble {
     Limit(String),
     /// The reply broke off or made no sense. The steps before that were handed over and may have run.
     BrokenReply,
+    /// The reply is complete, but empty, too long or not understood. Says for the AI what is wrong with it, because the same
+    /// request would only bring the same again. The steps before that were handed over and may have run.
+    UselessReply(String),
     Stopped,
     Other(String),
 }

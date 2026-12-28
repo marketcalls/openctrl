@@ -15,7 +15,12 @@ pub(crate) struct List {
     at: At,
     /// Where each step that was handed over ends.
     ends: Vec<usize>,
+    /// For the AI.
+    wrong: Option<String>,
 }
+
+const NOT_A_LIST: &str = "Your reply was not built as the tool describes it, so nothing from there on ran. \"steps\" has to be a \
+    list of steps, not a text, and nothing else belongs beside it.";
 
 #[derive(Clone, Copy, Default)]
 enum At {
@@ -71,6 +76,16 @@ impl List {
 
     pub(crate) fn is_broken(&self) -> bool {
         matches!(self.at, At::Broken)
+    }
+
+    /// What to tell the AI about it.
+    pub(crate) fn what_is_wrong(&self) -> String {
+        self.wrong.clone().unwrap_or_else(|| NOT_A_LIST.into())
+    }
+
+    /// Complete, but without a single step.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ends.is_empty() && (self.text.is_empty() || matches!(self.at, At::End))
     }
 
     /// As it arrived.
@@ -130,12 +145,16 @@ impl List {
             return (At::Inside(now), None);
         }
         let number = self.ends.len() as u64 + 1;
-        match steps::read(number, &self.text[now.from..=place]) {
+        let step = &self.text[now.from..=place];
+        match steps::read(number, step) {
             Some(step) => {
                 self.ends.push(place + 1);
                 (At::AfterStep, Some(step))
             }
-            None => (At::Broken, None),
+            None => {
+                self.wrong = Some(steps::what_is_wrong(number, step));
+                (At::Broken, None)
+            }
         }
     }
 }

@@ -95,6 +95,20 @@ fn shot(window: HWND, menus: &[HWND], scale: Scale, area: Option<Area>) -> Optio
     })
 }
 
+/// This window alone as a PNG in full size, also where something else covers it.
+pub fn of_window(window: HWND) -> Option<Vec<u8>> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    // Only a number, which another thread may use as well.
+    let window = window.0 as usize;
+    let (send, receive) = channel();
+    thread::spawn(move || {
+        count_in_pixels();
+        let drawn = print(handle(window)).filter(|(pixels, _)| !pixels.is_blank());
+        let _ = send.send(drawn.and_then(|(pixels, _)| pixels.to_png()));
+    });
+    receive.recv_timeout(PATIENCE).ok().flatten()
+}
+
 /// All displays as one PNG in full size, without openctrl's own windows. Windows from before 2020 leaves
 /// a black area in their place.
 pub fn whole_screen() -> Option<Vec<u8>> {

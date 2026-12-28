@@ -44,6 +44,8 @@ pub enum Action {
     Arrange(WindowId, Position),
     /// Turns something of the computer itself. Changes nothing in any window.
     Adjust(Dial),
+    /// Saves a picture of the front window of this app as a file, for the person. No AI gets it.
+    Photograph(String),
     /// Waits for a control or a text with these words.
     WaitFor(String, Duration),
 }

@@ -31,8 +31,8 @@ use windows::Win32::System::SystemServices::SS_BLACKRECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-    WS_VISIBLE,
+    SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -456,6 +456,35 @@ fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
     assert_eq!(
         still_hidden, 0,
         "a picture that the person takes themselves would miss it"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_picture_of_one_app_shows_its_window_and_nothing_around_it() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let pid = look.front.pid;
+    let window = system::app_windows()
+        .into_iter()
+        .find(|it| system::app_of(*it) == pid)
+        .unwrap();
+    let area = system::seen(window).unwrap();
+    let png = picture::of_window(window).expect("no picture");
+    let taken = Pixels::from_png(&png).unwrap();
+    let size = |it: i32| usize::try_from(it).unwrap();
+    assert_eq!(
+        (taken.width, taken.height),
+        (size(area.width()), size(area.height()))
+    );
+    // Away from the screen there is nothing to show, and never something else instead.
+    // SAFETY: only changes how the window of the test app is shown.
+    let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
+    let name = look.front.name.clone();
+    let taken = bench.run(&look, Action::Photograph(name));
+    assert_eq!(
+        taken,
+        Err(Trouble::Failed(crate::screenshot::NO_WINDOW.into()))
     );
 }
 

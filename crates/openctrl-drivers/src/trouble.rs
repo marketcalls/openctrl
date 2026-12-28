@@ -13,6 +13,10 @@ const LONGEST_WAIT: Duration = Duration::from_secs(3);
 const A_MOMENT: Duration = Duration::from_millis(500);
 const MOST_LETTERS: usize = 300;
 
+const TOO_LONG: &str = "Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.";
+const EMPTY: &str = "Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the \
+    next steps.";
+
 #[derive(Debug)]
 pub(crate) struct Failure {
     pub(crate) trouble: AiTrouble,
@@ -31,7 +35,7 @@ impl Failure {
         }
     }
 
-    /// The reply broke off or made no sense.
+    /// The reply broke off on its way here.
     pub(crate) fn broken() -> Failure {
         Failure {
             trouble: AiTrouble::BrokenReply,
@@ -40,9 +44,18 @@ impl Failure {
         }
     }
 
-    /// The same request would become too long again.
+    /// The AI hears what was wrong, because the same request would only bring the same again.
+    pub(crate) fn useless(why: String) -> Failure {
+        Failure::last(AiTrouble::UselessReply(why))
+    }
+
     pub(crate) fn too_long() -> Failure {
-        Failure::last(AiTrouble::BrokenReply)
+        Failure::useless(TOO_LONG.into())
+    }
+
+    /// AI models end a turn without a word when they take their work for done.
+    pub(crate) fn empty() -> Failure {
+        Failure::useless(EMPTY.into())
     }
 
     pub(crate) fn declined() -> Failure {

@@ -32,6 +32,7 @@ impl Judge<'_> {
             | Action::Scroll { .. }
             | Action::WaitFor(..) => Decision::Go,
             Action::Adjust(dial) => self.adjust(*dial),
+            Action::Photograph(name) => self.photograph(name),
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) | Action::ClickAt { .. } => self.press(control),
@@ -53,6 +54,18 @@ impl Judge<'_> {
             Action::Type(_, text) => self.fill_in().and(|| self.type_into(control, Some(text))),
             Action::Key(_, keys) => self.key(control, keys),
         }
+    }
+
+    fn photograph(&self, name: &str) -> Decision {
+        if self.told.words.is_some() {
+            return Decision::Go;
+        }
+        ask(
+            format!("Save a picture of \u{201c}{}\u{201d}?", shown(name, 40)),
+            "The program that asks for it could look at the file.".into(),
+            "Save",
+            false,
+        )
     }
 
     /// The sound and the like can be heard and turned back at once. Dark mode is a setting.

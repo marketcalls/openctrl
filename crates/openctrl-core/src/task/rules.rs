@@ -16,6 +16,8 @@ are shorter. Click on a point only if there is no control and you have a picture
 - To draw, first choose the tool and the color, as a person would. Then send all lines of that color in one draw step, in an area \
 that can be drawn in. Make it large, in the middle, and with enough lines that a person knows what it is. After one line some tools \
 give way to the one that selects, so take the tool for drawing by hand where there is one.
+- If you do not know where something is in an app, look in its menus, its settings and its search field before you say that it \
+cannot be done.
 - If a step failed, find out why from the new list and choose another way. The same step failing twice ends the task.
 
 Who decides

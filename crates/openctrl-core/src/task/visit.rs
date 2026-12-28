@@ -4,7 +4,7 @@
 use super::memory::Rest;
 use super::page::Seen;
 use super::run::Run;
-use super::{Budget, Outcome, Person, Worker, words};
+use super::{Budget, Computer, Outcome, Person, Worker, words};
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
@@ -84,6 +84,7 @@ impl Hands<'_> {
             judge: self.judge,
             signal: self.signal,
             budget: Budget::default(),
+            computer: Computer::default(),
         };
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();

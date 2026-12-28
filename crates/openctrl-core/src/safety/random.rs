@@ -281,7 +281,8 @@ fn some_control(dice: &mut Dice) -> Control {
 
 fn action(dice: &mut Dice) -> Action {
     let text = String::from(dice.one_of(&TEXTS));
-    match dice.roll(18) {
+    match dice.roll(19) {
+        18 => Action::Photograph("Notes".into()),
         0 => Action::OpenApp("Notes".into()),
         1 => Action::CloseApp("Notes".into()),
         2 => address("https://example.com/a?b=4711"),
@@ -431,6 +432,7 @@ fn nothing_acts_where_commands_are_run() {
             Action::OpenApp(_)
                 | Action::FocusWindow(_)
                 | Action::Hover(_)
+                | Action::Photograph(_)
                 | Action::Scroll { .. }
                 | Action::ReadText(_)
                 | Action::WaitFor(..)

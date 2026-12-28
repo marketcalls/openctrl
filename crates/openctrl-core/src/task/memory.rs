@@ -42,6 +42,8 @@ pub struct Rest {
     pub(super) doubted: bool,
     /// Turns in a row that changed nothing.
     pub(super) idle: u32,
+    /// Replies in a row that were of no use.
+    pub(super) useless: u32,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
     /// Texts that were read before, as hashes.
@@ -50,6 +52,8 @@ pub struct Rest {
     pub(super) before: Option<Seen>,
     /// The screen after the last step that ran, or at the beginning of the turn.
     pub(super) newest: Seen,
+    /// As the AI knows it.
+    pub(super) today: String,
     /// What was done, so that it can be done again without the AI.
     pub(super) record: Record,
 }
@@ -126,10 +130,12 @@ impl Rest {
             last: Last::Nothing,
             doubted: false,
             idle: 0,
+            useless: 0,
             learned: false,
             read: HashSet::new(),
             before: None,
             newest: Seen::default(),
+            today: String::new(),
         }
     }
 
@@ -181,6 +187,7 @@ impl Key {
         let with = match action {
             Action::OpenApp(text)
             | Action::CloseApp(text)
+            | Action::Photograph(text)
             | Action::SetValue(_, text)
             | Action::Type(_, text)
             | Action::WaitFor(text, _) => text.clone(),
@@ -201,6 +208,7 @@ impl Key {
             action,
             Action::OpenApp(_)
                 | Action::CloseApp(_)
+                | Action::Photograph(_)
                 | Action::OpenUrl(_)
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
@@ -241,6 +249,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         Action::Scroll { control, .. } => (*control, None),
         Action::OpenApp(_)
         | Action::CloseApp(_)
+        | Action::Photograph(_)
         | Action::OpenUrl(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)

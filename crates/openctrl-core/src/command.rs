@@ -41,6 +41,12 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     if let Some(local) = local::read(text) {
         return Meaning::Do(local);
     }
+    if let Some(name) = local::read_pictured(text) {
+        return match &called(&name, apps)[..] {
+            [only] => Meaning::Do(Local::Photograph(Some(only.clone()))),
+            _ => Meaning::Unknown,
+        };
+    }
     if let (true, wanted) = split(text, &CLOSING) {
         return match &called(&plain(&wanted), apps)[..] {
             [only] => Meaning::Do(Local::Close(only.clone())),
@@ -55,7 +61,7 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     if let Some(app) = exactly(&name, apps) {
         return Meaning::Open(app.clone());
     }
-    if let [address] = wanted[..]
+    if let [address] = without_browser(&wanted)[..]
         && let Some(address) = Address::read(address)
     {
         return address.map_or_else(Meaning::Refused, Meaning::Visit);
@@ -166,6 +172,23 @@ fn split<'a>(text: &'a str, verbs: &[&[&str]]) -> (bool, Vec<&'a str>) {
     (verb.is_some(), words)
 }
 
+/// Without "in the browser" and "in a new tab", because that is where every page opens.
+fn without_browser<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
+    let is = |word: &str, of: &[&str]| of.iter().any(|it| word.eq_ignore_ascii_case(it));
+    let is_there = |words: &[&str]| {
+        let [first, between @ .., last] = words else {
+            return false;
+        };
+        let which = |word: &&str| is(word, &["the", "my", "a", "new", "web"]);
+        is(first, &["in", "on"]) && between.iter().all(which) && is(last, &["browser", "tab"])
+    };
+    match words {
+        [_, there @ ..] if is_there(there) => &words[..1],
+        [there @ .., _] if is_there(there) => &words[there.len()..],
+        words => words,
+    }
+}
+
 fn plain(words: &[&str]) -> String {
     words.join(" ").to_lowercase()
 }
@@ -198,6 +221,8 @@ mod tests {
             Meaning::Open(app) => format!("open {}", app.name),
             Meaning::Visit(address) => format!("visit {}", address.as_str()),
             Meaning::Do(Local::Close(app)) => format!("close {}", app.name),
+            Meaning::Do(Local::Photograph(Some(app))) => format!("photograph {}", app.name),
+            Meaning::Do(Local::Photograph(None)) => "photograph what is in front".into(),
             Meaning::Do(local) => local.done(),
             Meaning::Several(apps) => {
                 let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
@@ -309,6 +334,56 @@ mod tests {
         }
     }
 
+    /// The whole screen can show what is nobody's business.
+    #[test]
+    fn a_screenshot_of_one_app_is_not_one_of_the_whole_screen() {
+        for text in [
+            "take a screenshot of mail",
+            "Take only a screenshot of Mail.",
+            "take only screenshot of mail",
+            "Please take a screenshot of the Mail app",
+            "can you take a screenshot of the mail window only",
+            "take a screenshot of just mail",
+            "screenshot of mail",
+            "take a mail screenshot",
+            "Mail screenshot",
+            "capture the mail window",
+            "screenshot mail",
+            "Mail screenshot எடு",
+            "mail screenshot lo",
+            "Mail का screenshot लो",
+            "mail oda screenshot edu",
+            "only mail screenshot edu",
+            "Mail mattum screenshot edu",
+            "Mail மட்டும் screenshot எடுங்க",
+            "sirf mail ka screenshot lo",
+        ] {
+            assert_eq!(understood(text), "photograph Mail", "{text}");
+        }
+        for text in [
+            "take a screenshot of this window",
+            "take a screenshot of this app",
+            "take a screenshot of the window",
+            "capture this window",
+        ] {
+            assert_eq!(understood(text), "photograph what is in front", "{text}");
+        }
+        for text in [
+            // Nobody knows which one.
+            "take a screenshot of studio",
+            "take a screenshot of the invoice",
+            "take a screenshot of mail and send it to Sam",
+            "take a screenshot of mail and calendar",
+            "take a screenshot of mail in dark mode",
+            "take a picture of mail",
+            "delete the mail screenshot",
+            "Mail screenshot delete करो",
+            "Mail screenshot मत लो",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+    }
+
     #[test]
     fn takes_a_screenshot_in_indian_languages() {
         for text in [
@@ -393,6 +468,20 @@ mod tests {
     #[test]
     fn opens_a_website() {
         assert_eq!(understood("open example.com"), "visit https://example.com/");
+        for text in [
+            "open in the browser example.com",
+            "Open example.com in my web browser.",
+            "go to example.com in a new tab",
+        ] {
+            assert_eq!(understood(text), "visit https://example.com/", "{text}");
+        }
+        for text in [
+            "open example.com in a new window",
+            "open example.com in the browser and scroll down",
+            "open in the browser",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
         assert_eq!(
             understood("go to Example.com/News."),
             "visit https://example.com/News"

@@ -86,7 +86,7 @@ impl Mac {
         };
         match action {
             Action::OpenApp(name) => self.installed(name).map(Aim::App),
-            Action::CloseApp(name) => Ok(Aim::Running(name.clone())),
+            Action::CloseApp(name) | Action::Photograph(name) => Ok(Aim::Running(name.clone())),
             Action::OpenUrl(_) => Ok(Aim::Page),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Adjust(_) => Ok(Aim::Computer),

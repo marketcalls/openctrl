@@ -2,6 +2,7 @@
 
 use super::input::marker;
 use super::picture;
+use super::system::{self, Listed};
 use crate::permissions::{Permission, granted};
 use crate::screenshot;
 use libc::{RTLD_LAZY, c_void, dlopen, dlsym};
@@ -76,6 +77,33 @@ fn take_picture() -> Result<String, Trouble> {
     }
     let pictures = picture::whole_screen()
         .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of the screen.".into()))?;
+    save(&pictures)
+}
+
+/// The same for the front window of this app alone, also where another one covers it.
+pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
+    if !granted(Permission::RecordScreen) {
+        return Err(Trouble::NotPermitted("Screen Recording".into()));
+    }
+    signal.check()?;
+    let window = front_window(&system::windows(), pid);
+    let window = window.ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
+    let picture = picture::of_window(window)
+        .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of this window.".into()))?;
+    save(&[picture])
+}
+
+/// The list begins with the one in front. Bars and other things that are no window of their own are small or in another layer.
+fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
+    const SMALLEST: f32 = 60.0;
+    let is_one = |it: &&Listed| {
+        let place = it.place;
+        it.pid == pid && it.layer == 0 && place.width >= SMALLEST && place.height >= SMALLEST
+    };
+    listed.iter().find(is_one).map(|it| it.number)
+}
+
+fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
     let settings = NSUserDefaults::initWithSuiteName(
         NSUserDefaults::alloc(),
         Some(ns_string!("com.apple.screencapture")),
@@ -89,7 +117,7 @@ fn take_picture() -> Result<String, Trouble> {
     let folder = chosen
         .filter(|it| it.is_dir())
         .unwrap_or_else(|| home.join("Desktop"));
-    screenshot::save(&folder, &now(), &pictures)
+    screenshot::save(&folder, &now(), pictures)
 }
 
 /// By the clock of this Mac.
@@ -245,6 +273,7 @@ fn function(name: &std::ffi::CStr) -> Option<NonNull<c_void>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::screen::Place;
 
     #[test]
     fn what_has_two_states_is_set_and_not_switched() {
@@ -274,6 +303,29 @@ mod tests {
         let back = set(before);
         assert_eq!((results, changed), ([Ok(()), Ok(())], Some(!before)));
         assert_eq!((back, get()), (Ok(()), Some(before)));
+    }
+
+    #[test]
+    fn the_front_window_of_an_app_is_its_first_real_one() {
+        let window = |number, pid, layer, side| Listed {
+            number,
+            pid,
+            layer,
+            place: Place {
+                width: side,
+                height: side,
+                ..Place::default()
+            },
+        };
+        let listed = [
+            window(1, 7, 25, 300.0),
+            window(2, 8, 0, 300.0),
+            window(3, 7, 0, 20.0),
+            window(4, 7, 0, 300.0),
+            window(5, 7, 0, 300.0),
+        ];
+        assert_eq!(front_window(&listed, 7), Some(4));
+        assert_eq!(front_window(&listed, 9), None);
     }
 
     #[test]
