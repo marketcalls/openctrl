@@ -106,7 +106,8 @@ One Cargo workspace. [Call]
 | Crate | Job | Knows about |
 |---|---|---|
 | `openctrl-core` | Task loop, action types, local commands, safety rules, learned tasks, timing | Nothing about the OS, network or UI |
-| `openctrl-drivers` | The AI side: API providers, plan sign-in, and the tool server for coding agents | `core` types |
+| `openctrl-drivers` | The AI side: API providers and plan sign-in | `core` types |
+| `openctrl-agent` | The helper that a coding agent starts. Passes calls on and decides nothing | `core` types, and the line to the app |
 | `openctrl-desktop` | Reads controls, acts, captures and watches for changes: the versions of the `Desktop` trait for each system. The trait itself is in `core`, so that the task loop can run against a fake one | `core` types |
 | `openctrl-ui` | Command surface, reply card, question card, settings, menu bar icon | `core` events |
 | `openctrl` | The app: connects the parts | All |
@@ -139,6 +140,7 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
 
 - The agent starts a small helper program, which reaches the app through a socket that only this user can open. There is no
   network port, so no website or other computer can reach it. The first connection of each agent is confirmed in openctrl.
+- When the agent takes a call back or ends, openctrl stops before the next step.
 - The agent runs under its own sign-in, which openctrl never sees.
 - A question that needs a yes appears in openctrl's own window. No answer within 45 seconds counts as no, because an agent may
   give up after 60 and try again.

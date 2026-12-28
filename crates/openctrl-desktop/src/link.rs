@@ -2,6 +2,7 @@
 //! person can use it. There is no network port, so no website and no other computer can reach it.
 
 use std::io::{self, ErrorKind, Read, Write};
+use std::time::Duration;
 
 #[cfg(unix)]
 mod unix;
@@ -16,13 +17,29 @@ use windows as system;
 /// A picture of a large screen fits. More would only be a mistake or an attack, and would fill the memory.
 const LONGEST: u32 = 64 * 1024 * 1024;
 
+/// Where the app and its helpers meet.
+#[derive(Clone, Debug)]
+pub struct Place(system::Place);
+
+impl Place {
+    /// The one place of this person.
+    pub fn usual() -> io::Result<Place> {
+        system::Place::usual().map(Place)
+    }
+
+    /// Somewhere else, so that a test never meets the openctrl that this person uses.
+    pub fn for_test(name: &str) -> io::Result<Place> {
+        system::Place::for_test(&format!("{}-{name}", std::process::id())).map(Place)
+    }
+}
+
 /// Where the app waits for helpers.
 pub struct Listener(system::Listener);
 
 impl Listener {
-    /// `name` keeps test runs apart. If another openctrl listens there already, that is an error.
-    pub fn open(name: &str) -> io::Result<Listener> {
-        system::Listener::open(name).map(Listener)
+    /// If another openctrl listens there already, that is an error.
+    pub fn open(place: &Place) -> io::Result<Listener> {
+        system::Listener::open(&place.0).map(Listener)
     }
 
     /// Waits until a program calls.
@@ -38,8 +55,8 @@ pub struct Line {
 
 impl Line {
     /// Calls the app. Fails at once if it does not run.
-    pub fn call(name: &str) -> io::Result<Line> {
-        system::call(name).map(Line::new)
+    pub fn call(place: &Place) -> io::Result<Line> {
+        system::call(&place.0).map(Line::new)
     }
 
     fn new(stream: system::Stream) -> Line {
@@ -89,6 +106,11 @@ impl Line {
         Ok(Some(text))
     }
 
+    /// Waits until a text begins to arrive or the other side leaves, and says whether that happened within the limit.
+    pub fn is_ready(&mut self, limit: Duration) -> io::Result<bool> {
+        self.stream.is_ready(limit)
+    }
+
     /// Whether the other side has left. Never waits, so a task can ask it while it runs.
     pub fn is_gone(&self) -> bool {
         self.stream.is_gone()
@@ -99,17 +121,16 @@ impl Line {
 mod tests {
     use super::*;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
-    /// Every test gets its own place.
-    fn name(test: &str) -> String {
-        format!("test-{}-{test}", std::process::id())
+    fn place(test: &str) -> Place {
+        Place::for_test(test).unwrap()
     }
 
     fn pair(test: &str) -> (Listener, Line, Line) {
-        let name = name(test);
-        let listener = Listener::open(&name).unwrap();
-        let caller = thread::spawn(move || Line::call(&name).unwrap());
+        let place = place(test);
+        let listener = Listener::open(&place).unwrap();
+        let caller = thread::spawn(move || Line::call(&place).unwrap());
         let app = listener.accept().unwrap();
         (listener, app, caller.join().unwrap())
     }
@@ -161,6 +182,27 @@ mod tests {
     }
 
     #[test]
+    fn waiting_for_an_answer_has_a_limit() {
+        let (_listener, mut app, mut helper) = pair("limit");
+        let since = Instant::now();
+        assert!(!helper.is_ready(Duration::from_millis(60)).unwrap());
+        assert!(since.elapsed() >= Duration::from_millis(60));
+
+        let answer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            app.send("answer").unwrap();
+            app
+        });
+        assert!(helper.is_ready(Duration::from_secs(30)).unwrap());
+        assert!(since.elapsed() < Duration::from_secs(20));
+        assert_eq!(helper.receive().unwrap().as_deref(), Some("answer"));
+
+        drop(answer.join().unwrap());
+        assert!(helper.is_ready(Duration::from_secs(30)).unwrap());
+        assert_eq!(helper.receive().unwrap(), None);
+    }
+
+    #[test]
     fn a_text_without_an_end_is_refused_before_it_fills_the_memory() {
         let (_listener, mut app, helper) = pair("endless");
         let sender = thread::spawn(move || {
@@ -192,26 +234,26 @@ mod tests {
 
     #[test]
     fn nobody_answers_if_the_app_does_not_run() {
-        assert!(Line::call(&name("nobody")).is_err());
+        assert!(Line::call(&place("nobody")).is_err());
     }
 
     #[test]
     fn only_one_app_listens_and_after_it_the_next_can() {
-        let name = name("one");
-        let first = Listener::open(&name).unwrap();
-        assert!(Listener::open(&name).is_err());
+        let place = place("one");
+        let first = Listener::open(&place).unwrap();
+        assert!(Listener::open(&place).is_err());
         drop(first);
-        drop(Listener::open(&name).unwrap());
+        drop(Listener::open(&place).unwrap());
     }
 
     #[test]
     fn several_helpers_at_once_do_not_mix() {
-        let name = name("several");
-        let listener = Listener::open(&name).unwrap();
+        let place = place("several");
+        let listener = Listener::open(&place).unwrap();
         let mut helpers: Vec<Line> = Vec::new();
         let mut lines = Vec::new();
         for number in 0..3 {
-            let for_call = name.clone();
+            let for_call = place.clone();
             let caller = thread::spawn(move || Line::call(&for_call).unwrap());
             lines.push(listener.accept().unwrap());
             let mut helper = caller.join().unwrap();

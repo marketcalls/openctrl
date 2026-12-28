@@ -4,7 +4,8 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use std::{fs, mem};
 
 pub struct Listener {
@@ -14,35 +15,37 @@ pub struct Listener {
 
 pub struct Stream(UnixStream);
 
-/// Tests stay out of the person's own folder.
-#[cfg(test)]
-fn folder() -> io::Result<PathBuf> {
-    Ok(std::env::temp_dir().join("openctrl-link"))
+/// The file of the socket. Its path has to be short, because the system allows only about 100 letters.
+#[derive(Clone, Debug)]
+pub struct Place(PathBuf);
+
+impl Place {
+    pub fn usual() -> io::Result<Place> {
+        let home = std::env::home_dir().ok_or(io::ErrorKind::NotFound)?;
+        Ok(Place(if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/openctrl/agents.sock")
+        } else {
+            home.join(".local/share/openctrl/agents.sock")
+        }))
+    }
+
+    pub fn for_test(name: &str) -> io::Result<Place> {
+        let folder = std::env::temp_dir().join("openctrl-link");
+        Ok(Place(folder.join(format!("{name}.sock"))))
+    }
 }
 
-#[cfg(not(test))]
-fn folder() -> io::Result<PathBuf> {
-    let home = std::env::home_dir().ok_or(io::ErrorKind::NotFound)?;
-    Ok(if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/openctrl")
-    } else {
-        home.join(".local/share/openctrl")
-    })
-}
-
-/// Short, because the system allows only about 100 letters for the whole path.
-fn place(name: &str) -> io::Result<PathBuf> {
-    let folder = folder()?;
-    // Nobody else may even look into the folder, so nobody else can reach the socket.
+/// Nobody else may even look into the folder, so nobody else can reach the socket.
+fn make_private(folder: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700).create(&folder)?;
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
-    Ok(folder.join(format!("{name}.sock")))
+    builder.recursive(true).mode(0o700).create(folder)?;
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
 }
 
 impl Listener {
-    pub fn open(name: &str) -> io::Result<Listener> {
-        let place = place(name)?;
+    pub fn open(place: &Place) -> io::Result<Listener> {
+        let place = place.0.clone();
+        make_private(place.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         let socket = match UnixListener::bind(&place) {
             Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
                 if UnixStream::connect(&place).is_ok() {
@@ -75,8 +78,8 @@ impl Drop for Listener {
     }
 }
 
-pub fn call(name: &str) -> io::Result<Stream> {
-    let stream = UnixStream::connect(place(name)?)?;
+pub fn call(place: &Place) -> io::Result<Stream> {
+    let stream = UnixStream::connect(&place.0)?;
     if user(&stream)? != own_user() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -131,6 +134,32 @@ impl Stream {
         u32::try_from(peer.pid).ok()
     }
 
+    pub fn is_ready(&self, limit: Duration) -> io::Result<bool> {
+        let since = Instant::now();
+        loop {
+            // Rounded up, or the last part of a millisecond would be spent asking again and again.
+            let left = limit
+                .saturating_sub(since.elapsed())
+                .as_nanos()
+                .div_ceil(1_000_000);
+            let mut ask = libc::pollfd {
+                fd: self.0.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: one entry, which lives until the call returns.
+            match unsafe { libc::poll(&raw mut ask, 1, left.try_into().unwrap_or(i32::MAX)) } {
+                0 if since.elapsed() >= limit => return Ok(false),
+                0 => {}
+                1.. => return Ok(true),
+                _ => match io::Error::last_os_error() {
+                    error if error.kind() == io::ErrorKind::Interrupted => {}
+                    error => return Err(error),
+                },
+            }
+        }
+    }
+
     pub fn is_gone(&self) -> bool {
         let mut byte = 0u8;
         let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
@@ -166,8 +195,7 @@ mod tests {
 
     #[test]
     fn only_the_person_can_open_it() {
-        let name = format!("test-{}-mode", std::process::id());
-        let listener = Listener::open(&name).unwrap();
+        let listener = Listener::open(&Place::for_test("mode").unwrap()).unwrap();
         let mode =
             |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&listener.place), 0o600);
@@ -176,14 +204,14 @@ mod tests {
 
     #[test]
     fn a_socket_that_a_crash_left_behind_is_no_obstacle() {
-        let name = format!("test-{}-crash", std::process::id());
-        let left = Listener::open(&name).unwrap();
+        let same = Place::for_test("crash").unwrap();
+        let left = Listener::open(&same).unwrap();
         let place = left.place.clone();
         // A second name for the file keeps it when its app ends.
         fs::hard_link(&place, place.with_extension("kept")).unwrap();
         drop(left);
         fs::rename(place.with_extension("kept"), &place).unwrap();
-        drop(Listener::open(&name).unwrap());
+        drop(Listener::open(&same).unwrap());
         assert!(!place.exists());
     }
 }

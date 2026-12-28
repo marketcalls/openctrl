@@ -4,6 +4,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE,
     HLOCAL, LocalFree,
@@ -32,6 +34,7 @@ use windows::core::{HSTRING, PWSTR};
 const BUFFER: u32 = 64 * 1024;
 /// How long a caller waits while the app answers another one.
 const BUSY_LIMIT: u32 = 2_000;
+const LOOK_AGAIN: Duration = Duration::from_millis(5);
 
 pub struct Listener {
     name: HSTRING,
@@ -45,16 +48,29 @@ pub struct Stream {
     is_app: bool,
 }
 
-/// Every person has their own name for it, because all people on a computer share these names.
-fn place(person: &str, name: &str) -> HSTRING {
-    HSTRING::from(format!(r"\\.\pipe\openctrl-{person}-{name}"))
+/// The name of the pipe. Every person has their own, because all people on a computer share these names.
+#[derive(Clone, Debug)]
+pub struct Place(String);
+
+impl Place {
+    pub fn usual() -> io::Result<Place> {
+        Ok(Place("agents".into()))
+    }
+
+    pub fn for_test(name: &str) -> io::Result<Place> {
+        Ok(Place(format!("test-{name}")))
+    }
+
+    fn pipe(&self, person: &str) -> HSTRING {
+        HSTRING::from(format!(r"\\.\pipe\openctrl-{person}-{}", self.0))
+    }
 }
 
 impl Listener {
-    pub fn open(name: &str) -> io::Result<Listener> {
+    pub fn open(place: &Place) -> io::Result<Listener> {
         // SAFETY: takes nothing and cannot fail.
         let person = person(unsafe { GetCurrentProcessId() })?;
-        let name = place(&person, name);
+        let name = place.pipe(&person);
         let next = Mutex::new(new_end(&name, &person, FILE_FLAG_FIRST_PIPE_INSTANCE)?);
         Ok(Listener { name, person, next })
     }
@@ -117,10 +133,10 @@ fn new_end(
     }
 }
 
-pub fn call(name: &str) -> io::Result<Stream> {
+pub fn call(place: &Place) -> io::Result<Stream> {
     // SAFETY: takes nothing and cannot fail.
     let me = person(unsafe { GetCurrentProcessId() })?;
-    let name = place(&me, name);
+    let name = place.pipe(&me);
     let open = || {
         // SAFETY: the name lives until the call returns. The other side may ask who calls, but not act in their name.
         unsafe {
@@ -207,6 +223,25 @@ impl Stream {
         };
         asked.ok()?;
         Some(id)
+    }
+
+    /// The system has no way to wait for this without taking the text out, so this looks again and again.
+    pub fn is_ready(&self, limit: Duration) -> io::Result<bool> {
+        let since = Instant::now();
+        loop {
+            let mut waiting = 0;
+            // SAFETY: the pipe is open, and the number lives until the call returns.
+            let seen =
+                unsafe { PeekNamedPipe(self.handle(), None, 0, None, Some(&mut waiting), None) };
+            if seen.is_err() || waiting > 0 {
+                return Ok(true);
+            }
+            let left = limit.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            thread::sleep(left.min(LOOK_AGAIN));
+        }
     }
 
     pub fn is_gone(&self) -> bool {

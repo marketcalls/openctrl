@@ -2,6 +2,7 @@
 
 pub mod action;
 mod address;
+pub mod agent;
 pub mod ai;
 mod command;
 pub mod privacy;
