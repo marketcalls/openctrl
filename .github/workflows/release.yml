@@ -64,7 +64,11 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     needs: [ready, test, screen]
-    if: ${{ !failure() && !cancelled() }} # also when the jobs before were left out
+    # A try leaves the tests out, a release needs every one of them. Asking only whether one failed is not enough: when GitHub
+    # has no free computer, it ends as "cancelled".
+    if: >-
+      !cancelled() && needs.ready.result == 'success' && (github.event_name == 'workflow_dispatch' ||
+      (needs.test.result == 'success' && needs.screen.result == 'success'))
     strategy:
       fail-fast: false # what is wrong on one system says nothing about the other
       matrix:

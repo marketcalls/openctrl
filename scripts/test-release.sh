@@ -144,12 +144,19 @@ tests_first() {
     grep -qxF "    if: github.event_name == 'push'" "$work/job" || { echo "a release could go without $file"; return 1; }
   done
   job "$1" build | grep -qxF "    needs: [ready, test, screen]" || { echo "packages would not wait for the tests"; return 1; }
-  job "$1" build | grep -qxF '    if: ${{ !failure() && !cancelled() }}' || { echo "packages would ignore the tests"; return 1; }
+  # "Not failed" is not enough: a job that never got a computer from GitHub counts as cancelled, and what needs it could go on.
+  job "$1" build | tr -s ' \n' ' ' | grep -qF " if: >- !cancelled() && needs.ready.result == 'success' && (github.event_name ==\
+ 'workflow_dispatch' || (needs.test.result == 'success' && needs.screen.result == 'success')) strategy:" \
+    || { echo "packages would ignore the tests"; return 1; }
 }
 workflow=.github/workflows/release.yml
 passes "a release is tested before it is built" tests_first "$workflow"
-sed "s/!failure() \&\& !cancelled() }}/always() }}/" "$workflow" > "$work/open.yml"
+sed "s/^      !cancelled() \&\& /      always() \&\& /" "$workflow" > "$work/open.yml"
 stops "a workflow in which packages ignore the tests" "would ignore the tests" tests_first "$work/open.yml"
+for good in needs.ready.result needs.test.result needs.screen.result; do
+  sed "s/$good == 'success'/$good != 'failure'/" "$workflow" > "$work/open.yml"
+  stops "a workflow in which packages go on without $good" "would ignore the tests" tests_first "$work/open.yml"
+done
 for fewer in "ready" "[ready, test]" "[ready, screen]"; do
   sed "s/^    needs: \[ready, test, screen\]\$/    needs: $fewer/" "$workflow" > "$work/open.yml"
   stops "a workflow in which packages wait only for $fewer" "would not wait" tests_first "$work/open.yml"

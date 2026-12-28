@@ -148,23 +148,33 @@ begin
   end;
 end;
 
-{ The key store of Windows names ours "openctrl", a space, and whose key it is. }
+{ The key store of Windows gives the address of a list with the addresses of its entries. An address has 4 bytes, because the
+  program that removes openctrl is one with 32 bits. So these are the libraries for such programs, out of the folder of Windows
+  and no other. }
+function CredEnumerate(Names: String; Flags: Cardinal; var Count, List: Cardinal): BOOL;
+  external 'CredEnumerateW@{syswow64}\advapi32.dll stdcall uninstallonly';
+function CredDelete(Name, Kind, Flags: Cardinal): BOOL;
+  external 'CredDeleteW@{syswow64}\advapi32.dll stdcall uninstallonly';
+procedure CredFree(List: Cardinal);
+  external 'CredFree@{syswow64}\advapi32.dll stdcall uninstallonly';
+procedure ReadAddress(var Value: Cardinal; Address, Size: Cardinal);
+  external 'RtlMoveMemory@{syswow64}\kernel32.dll stdcall uninstallonly';
+
+{ Ours are called "openctrl", a space, and whose key it is. }
 procedure ForgetKeys();
 var
-  Code, Line, Start: Integer;
-  Said: TExecOutput;
-  Name, Store: String;
+  Count, List, Entry, Name: Cardinal;
+  Index: Integer;
 begin
-  Store := ExpandConstant('{sys}\cmdkey.exe');
-  if not ExecAndCaptureOutput(Store, '/list', '', SW_HIDE, ewWaitUntilTerminated, Code, Said) then
+  if not CredEnumerate('openctrl *', 0, Count, List) then
     Exit;
-  for Line := 0 to GetArrayLength(Said.StdOut) - 1 do begin
-    Start := Pos('target=openctrl ', Said.StdOut[Line]);
-    if Start > 0 then begin
-      Name := Trim(Copy(Said.StdOut[Line], Start + Length('target='), MaxInt));
-      Exec(Store, '/delete:"' + Name + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    end;
+  for Index := 0 to Count - 1 do begin
+    ReadAddress(Entry, List + 4 * Index, 4);
+    { Before its name are two numbers. The second one is its kind, and 1 stands for a key of an app. }
+    ReadAddress(Name, Entry + 8, 4);
+    CredDelete(Name, 1, 0);
   end;
+  CredFree(List);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

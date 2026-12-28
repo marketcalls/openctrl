@@ -10,6 +10,39 @@ public static class Icons {
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
 }
+// Keeps a key in the same way as openctrl.
+public static class Keys {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Entry {
+    public uint Flags, Kind;
+    public string Name, Comment;
+    public long Written;
+    public int Size;
+    public IntPtr Key;
+    public uint Persist, Count;
+    public IntPtr More;
+    public string Alias, User;
+  }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredWriteW(ref Entry entry, uint flags);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+  static extern bool CredReadW(string name, uint kind, uint flags, out IntPtr entry);
+  [DllImport("advapi32.dll")]
+  static extern void CredFree(IntPtr entry);
+  public static void Keep(string name) {
+    byte[] key = System.Text.Encoding.UTF8.GetBytes("made-up");
+    Entry entry = new Entry { Kind = 1, Name = name, User = "API key", Persist = 2, Size = key.Length };
+    entry.Key = Marshal.AllocHGlobal(key.Length);
+    Marshal.Copy(key, 0, entry.Key, key.Length);
+    if (!CredWriteW(ref entry, 0)) throw new System.ComponentModel.Win32Exception();
+  }
+  public static bool Has(string name) {
+    IntPtr entry;
+    if (!CredReadW(name, 1, 0, out entry)) return false;
+    CredFree(entry);
+    return true;
+  }
+}
 '@
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\openctrl'
 $program = Join-Path $folder 'openctrl.exe'
@@ -69,8 +102,6 @@ function Start-Both {
   Must (-not $agent.HasExited) 'the helper runs'
 }
 
-function HasKey { [bool](cmdkey /list | Select-String -SimpleMatch 'target=openctrl try') }
-
 try {
   Install
   foreach ($name in 'openctrl.exe', 'openctrl-agent.exe', 'LICENSE.txt', 'THIRD-PARTY.txt') {
@@ -92,19 +123,23 @@ try {
   # What a person has after a while.
   New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
   if (-not (Test-Path $settings)) { Set-Content $settings '{}' }
-  cmdkey '/generic:openctrl try' '/user:API key' '/pass:made-up' | Out-Null
-  Must (HasKey) 'there is a key in the key store'
+  $keys = 'openctrl openrouter', 'openctrl https://example.org/v1'
+  $keyOfAnother = 'openctrlother app'
+  foreach ($name in $keys + $keyOfAnother) {
+    [Keys]::Keep($name)
+    Must ([Keys]::Has($name)) "the key store has the key $name"
+  }
   Set-ItemProperty $atLogin openctrl "`"$program`""
   New-Item -ItemType Directory -Force $models | Out-Null
   Set-Content (Join-Path $models 'a model') 'x'
   Set-Content (Join-Path $folder 'LICENSE.txt') 'of an old version'
-  New-Item -ItemType Directory (Join-Path $folder '.update\old') | Out-Null
+  foreach ($name in '.update\old', '.update-2\old') { New-Item -ItemType Directory (Join-Path $folder $name) | Out-Null }
 
   Start-Both
   Install
   WaitFor { $app.HasExited -and $agent.HasExited } 'the setup closed what was running'
   Must ((Get-Content (Join-Path $folder 'LICENSE.txt') -Raw) -match 'Apache License') 'the old files are replaced'
-  Must (-not (Test-Path (Join-Path $folder '.update'))) 'the rest of an old update is gone'
+  Must (-not (Test-Path (Join-Path $folder '.update*'))) 'the rest of old updates is gone'
   Must ($null -ne (Get-ItemProperty $atLogin).openctrl) 'it still starts with Windows'
   Must (Test-Path (Join-Path $models 'a model')) 'the speech models are still there'
 
@@ -112,12 +147,14 @@ try {
   Set-Content (Join-Path $folder 'added-by-an-update.dll') 'x'
   Remove
   Must ($app.HasExited -and $agent.HasExited) 'nothing of it runs any more'
-  Must ((Test-Path $settings) -and (HasKey)) 'the settings and the key stay'
+  Must (Test-Path $settings) 'the settings stay'
+  foreach ($name in $keys) { Must ([Keys]::Has($name)) "the key $name stays" }
 
   Install
   Remove '/REMOVESETTINGS'
   WaitFor { -not (Test-Path (Split-Path $settings)) } 'the settings are gone when the person wants that'
-  WaitFor { -not (HasKey) } 'the key is gone, too'
+  foreach ($name in $keys) { WaitFor { -not [Keys]::Has($name) } "the key $name is gone, too" }
+  Must ([Keys]::Has($keyOfAnother)) 'the key of another app is still there'
 } catch {
   Get-Content setup.log -Tail 60 -ErrorAction SilentlyContinue
   throw
