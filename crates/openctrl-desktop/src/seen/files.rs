@@ -77,10 +77,10 @@ pub const WINDOWS: &str = "exe com scr pif cpl msc gadget jar xll bat cmd ps1 ps
 pub const MAC: &str = "app action workflow prefpane saver jar command tool terminal scpt scptd applescript sh py pyw rb pl \
     pkg mpkg webloc inetloc fileloc ftploc afploc shortcut mobileconfig kext";
 
-/// What people open every day. Everything that can bring macros along is left out.
-const DOCUMENTS: &str = "txt log md csv tsv rtf pdf epub docx xlsx pptx odt ods odp pages numbers key json xml yaml yml ini \
-    htm html eml msg ics vcf jpg jpeg png gif bmp tif tiff webp heic heif svg ico psd mp3 wav m4a aac flac ogg wma mp4 m4v \
-    mov avi mkv webm wmv zip 7z rar tar gz";
+/// What people open every day. Those that are made to hold macros are left out.
+const DOCUMENTS: &str = "txt log md csv tsv rtf pdf epub doc docx xls xlsx ppt pptx odt ods odp pages numbers key json xml \
+    yaml yml ini htm html eml msg ics vcf jpg jpeg png gif bmp tif tiff webp heic heif svg ico psd mp3 wav m4a aac flac ogg \
+    wma mp4 m4v mov avi mkv webm wmv zip 7z rar tar gz";
 
 #[cfg(test)]
 mod tests {
@@ -103,18 +103,16 @@ mod tests {
         ] {
             assert_eq!(file(name), Some(true), "{name}");
         }
-        for name in ["letter.txt", "Offer.PDF", "setup.exe.zip", "photo 1.2.jpg"] {
+        for name in [
+            "letter.txt",
+            "old.doc",
+            "Offer.PDF",
+            "setup.exe.zip",
+            "photo 1.2.jpg",
+        ] {
             assert_eq!(file(name), Some(false), "{name}");
         }
-        for name in [
-            "setup",
-            "sheet.xlsm",
-            "old.doc",
-            "disk.iso",
-            "a.b c",
-            "",
-            ".",
-        ] {
+        for name in ["setup", "sheet.xlsm", "disk.iso", "a.b c", "", "."] {
             assert_eq!(file(name), None, "{name}");
         }
     }
