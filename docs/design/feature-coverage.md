@@ -73,13 +73,14 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned on (built) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
-| Stop, confirm and cancel by voice in seven languages; other languages for commands | 4 |
+| Stop by voice in English and eleven Indian languages (built); confirm and cancel by voice, and more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
 | Choice of microphone and language for it | 1 |
 | Voice scrolling, also steady until the user speaks | 4 |
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
-| Optional cloud transcription, for all speech or only unclear speech; never while a password field is active | 4 |
+| Optional cloud transcription for all speech, with the user's own key, for 22 Indian languages and English, which it notices by itself; never while a password field is active (built) | 1 |
+| The same only for unclear speech | 4 |
 | Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
 | Sound cues | 4 |
 | "Show numbers" on everything clickable; press or drag by number | 4 |

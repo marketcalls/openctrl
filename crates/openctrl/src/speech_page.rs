@@ -2,12 +2,14 @@
 
 use crate::ears::Orders;
 use crate::models::{Models, language};
+use crate::services::Store;
+use crate::speech_service;
 use openctrl_core::settings::Speech;
 use openctrl_desktop::hold::CHOICES;
 use openctrl_desktop::microphone::{self, Microphone, Permission};
 use openctrl_desktop::{apps, language as system, permissions};
 use openctrl_speech::{LANGUAGES, Language, Model};
-use openctrl_ui::{Choice, SpeechModel, SpeechNow};
+use openctrl_ui::{Choice, SpeechModel, SpeechNow, SpeechService};
 
 #[derive(Clone)]
 pub struct SpeechPage {
@@ -29,14 +31,31 @@ impl SpeechPage {
             Some(language) => self.models.state(language),
         };
         let system = system::of_system();
-        about(
+        let now = about(
             model,
             language,
             system.as_deref(),
             microphone::list().unwrap_or_default(),
             microphone::permission(),
             permissions::granted(permissions::Permission::WatchInput),
-        )
+        );
+        SpeechNow {
+            service: speech_service::about(set, &Store),
+            ..now
+        }
+    }
+
+    /// Asks the service, so not on the main thread.
+    pub fn connect(&self, key: &str) -> Result<(), String> {
+        speech_service::connect(key, &Store, openctrl_cloud_speech::check)?;
+        self.ears.look();
+        Ok(())
+    }
+
+    pub fn forget_key(&self) -> Result<(), String> {
+        speech_service::forget(&Store)?;
+        self.ears.look();
+        Ok(())
     }
 
     /// Something was set.
@@ -100,6 +119,7 @@ fn about(
         microphones: microphones.collect(),
         languages: languages.collect(),
         system_language: system.map(|language| language.name.into()),
+        service: SpeechService::default(),
     }
 }
 

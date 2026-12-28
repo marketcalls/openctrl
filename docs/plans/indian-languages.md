@@ -1,6 +1,6 @@
 # Speaking in Indian languages
 
-Date: 2026-12-29. Status: part 1 starts now. The owner asked for Hindi and all other Indian languages, and whether a cloud
+Date: 2026-12-29. Status: part 4 is built, part 1 is running. The owner asked for Hindi and all other Indian languages, and whether a cloud
 service should do the regional ones.
 
 **Goal:** a person speaks to openctrl in their own language, also mixed with English words, as many people in India do.
@@ -47,5 +47,7 @@ so this says nothing yet about real people in a real room.
 4. **The cloud service as a choice.** The key goes into the system's key store. No sound leaves while the field is one that openctrl
    may not type into. Before the first use the settings say what the service keeps, and how to object.
    - Needs from the owner: an account and a key of their own, entered by them.
+   - Built, with "stop" in eleven languages from part 3. Those words need a look by people who speak them. How it works stands in
+     [speech.md](../design/speech.md).
 
 **Not in this plan:** the windows of openctrl in other languages, and spoken replies.

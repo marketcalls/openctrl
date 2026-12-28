@@ -265,6 +265,15 @@ impl<C: Computer> Home for FileHome<C> {
         self.speech.delete();
     }
 
+    fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+        let page = self.speech.clone();
+        Box::new(move || page.connect(&key))
+    }
+
+    fn forget_speech_key(&self) -> Result<(), String> {
+        self.speech.forget_key()
+    }
+
     fn ask_for_microphone(&self) {
         speech_page::ask_for_microphone();
     }

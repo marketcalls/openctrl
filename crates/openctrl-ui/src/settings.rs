@@ -6,7 +6,9 @@ mod speech;
 mod updates;
 
 use crate::ai_form::{AiForm, UNKNOWN_COSTS};
-use crate::controls::{Pick, Picked, field, notice, permission_rows, row, rows, small, switch};
+use crate::controls::{
+    Pick, Picked, field, notice, permission_rows, row, rows, small, switch, with,
+};
 use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
@@ -206,7 +208,7 @@ impl SettingsWindow {
             appearance,
             ai,
             limit,
-            speech: speech::SpeechPage::new(&theme, cx),
+            speech: speech::SpeechPage::new(&theme, window, cx),
             copied: None,
             add,
             apps: None,
@@ -823,7 +825,7 @@ pub mod tests {
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::hold::HoldKey;
-    use openctrl_core::settings::{Keys, Settings};
+    use openctrl_core::settings::{Keys, Settings, SpeechBy};
     use std::rc::Rc;
 
     struct Desk {
@@ -1374,10 +1376,11 @@ pub mod tests {
         const SWITCH: &str = "Listen while the bar is open";
         let desk = speech(SpeechModel::Ready, cx);
         assert!(!desk.settings(cx).speech.hands_free);
-        assert!(desk.shows("only while you hold the key", cx));
+        // A click on the microphone in the bar listens also without the switch.
+        let when = "only while you hold the key or the bar shows that it listens";
+        assert!(desk.shows(when, cx));
         desk.click(SWITCH, cx);
         assert!(desk.settings(cx).speech.hands_free);
-        assert!(!desk.shows("only while you hold the key", cx));
         desk.click(SWITCH, cx);
         assert!(!desk.settings(cx).speech.hands_free);
     }
@@ -1449,6 +1452,61 @@ pub mod tests {
         desk.home.speech.borrow_mut().keys_allowed = true;
         look_again(cx);
         assert!(!desk.shows("Allow noticing the key", cx) && desk.shows(READY, cx));
+    }
+
+    fn with_service(cx: &mut TestAppContext) -> Desk {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click("What understands speech", cx);
+        desk.click("Sarvam, for Indian languages", cx);
+        desk
+    }
+
+    /// A voice cannot be masked before it leaves the computer.
+    #[gpui::test]
+    fn whoever_chooses_a_service_reads_where_the_voice_goes(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::ThisComputer);
+        assert!(!desk.shows("goes to the service", cx));
+        let desk = with_service(cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::Sarvam);
+        assert!(desk.shows("goes to the service", cx));
+        assert!(!desk.shows("Delete what was loaded", cx), "it is not used");
+        desk.click("What understands speech", cx);
+        desk.click("This computer", cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::ThisComputer);
+        assert!(!desk.shows("goes to the service", cx));
+    }
+
+    #[gpui::test]
+    fn the_key_for_speech_counts_only_if_the_service_takes_it(cx: &mut TestAppContext) {
+        let desk = with_service(cx);
+        let no = "Sarvam does not take this key.".to_string();
+        *desk.home.refuses_speech_key.borrow_mut() = Some(no);
+        desk.click("speech key", cx);
+        desk.write("wrong", cx);
+        desk.click("Connect to Sarvam", cx);
+        assert!(desk.shows("wrong speech key", cx));
+        assert!(!desk.shows("Remove the speech key", cx));
+        *desk.home.refuses_speech_key.borrow_mut() = None;
+        desk.write("right", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.home.speech_keys.borrow(), ["wrong", "right"]);
+        assert!(!desk.shows("wrong speech key", cx) && !desk.shows("speech key", cx));
+        desk.click("Remove the speech key", cx);
+        assert!(desk.shows("speech key", cx));
+    }
+
+    #[gpui::test]
+    fn the_service_has_languages_of_its_own_and_notices_them(cx: &mut TestAppContext) {
+        let desk = with_service(cx);
+        desk.click("Language", cx);
+        desk.click("Tamil", cx);
+        let speech = desk.settings(cx).speech;
+        assert_eq!(speech.service_language.as_deref(), Some("ta-IN"));
+        assert_eq!(speech.language, None, "for the model on this computer");
+        desk.click("Language", cx);
+        desk.click("Whatever you speak", cx);
+        assert_eq!(desk.settings(cx).speech.service_language, None);
     }
 
     /// Many people use their messages in the browser.

@@ -243,8 +243,11 @@ fn lost(why: Lost) -> Moment {
         }
         Lost::Crashed => "Recognizing your words stopped by itself. Please try again.",
         Lost::NoAnswer => "This computer is too busy at the moment. Please try again.",
+        Lost::KeyRefused => "Sarvam does not take your key any more. Please enter a new one.",
+        Lost::NoCredit => "Your credit at Sarvam is used up. You can buy more on its website.",
+        Lost::Offline => "I can’t reach Sarvam. Please check your internet connection.",
     };
-    let fix = (why == Lost::CannotLoad).then_some("Open the settings");
+    let fix = matches!(why, Lost::CannotLoad | Lost::KeyRefused).then_some("Open the settings");
     problem("I could not understand you", text, fix)
 }
 

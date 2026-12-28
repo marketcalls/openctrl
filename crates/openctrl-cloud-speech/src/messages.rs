@@ -1,0 +1,114 @@
+//! What the service understands and what it says.
+
+use crate::Service;
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
+use openctrl_speech::{Lost, SAMPLES_A_SECOND};
+use serde_json::{Value, json};
+
+/// Those that the service knows, as it calls them and as people do.
+pub const LANGUAGES: [(&str, &str); 23] = [
+    ("en-IN", "English"),
+    ("hi-IN", "Hindi"),
+    ("as-IN", "Assamese"),
+    ("bn-IN", "Bengali"),
+    ("brx-IN", "Bodo"),
+    ("doi-IN", "Dogri"),
+    ("gu-IN", "Gujarati"),
+    ("kn-IN", "Kannada"),
+    ("ks-IN", "Kashmiri"),
+    ("kok-IN", "Konkani"),
+    ("mai-IN", "Maithili"),
+    ("ml-IN", "Malayalam"),
+    ("mni-IN", "Manipuri"),
+    ("mr-IN", "Marathi"),
+    ("ne-IN", "Nepali"),
+    ("or-IN", "Odia"),
+    ("pa-IN", "Punjabi"),
+    ("sa-IN", "Sanskrit"),
+    ("sat-IN", "Santali"),
+    ("sd-IN", "Sindhi"),
+    ("ta-IN", "Tamil"),
+    ("te-IN", "Telugu"),
+    ("ur-IN", "Urdu"),
+];
+
+/// The settings of one recording stand in its address. Nothing about the person does.
+pub fn address(service: &Service) -> String {
+    let known = |language: &&str| LANGUAGES.iter().any(|(code, _)| code == language);
+    let language = service.language.as_deref().filter(known).unwrap_or("auto");
+    // "codemix" writes English words as English, such as the name of an app within a Tamil sentence. We tell where a sentence
+    // ends, because the person sees it here first.
+    format!(
+        "{}?model=saaras:v4&language_code={language}&mode=codemix&stream_type=fast&endpointing=manual&encoding=linear16\
+         &sample_rate={SAMPLES_A_SECOND}",
+        service.address
+    )
+}
+
+pub fn begin() -> String {
+    json!({"event": "speech_start"}).to_string()
+}
+
+pub fn sound(samples: &[i16]) -> String {
+    let bytes: Vec<u8> = samples.iter().flat_map(|one| one.to_le_bytes()).collect();
+    json!({"event": "audio_input", "audio": BASE64_STANDARD.encode(bytes)}).to_string()
+}
+
+pub fn end() -> [String; 2] {
+    ["speech_end", "end"].map(|event| json!({ "event": event }).to_string())
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    /// It listens.
+    Ready,
+    SoFar(String),
+    Final(String),
+    /// Everything has been said.
+    Over,
+    Lost(Lost),
+    /// Nothing that matters here.
+    Other,
+}
+
+pub fn read(text: &str) -> Answer {
+    let Ok(message) = serde_json::from_str::<Value>(text) else {
+        return Answer::Other;
+    };
+    let words = || one_line(message["text"].as_str().unwrap_or_default());
+    match message["event"].as_str().unwrap_or_default() {
+        "session.begin" => Answer::Ready,
+        "transcript.partial" => Answer::SoFar(words()),
+        "transcript.final" => Answer::Final(words()),
+        "session.end" => Answer::Over,
+        // The others are only warnings.
+        "error" if message["is_fatal"].as_bool() != Some(false) => Answer::Lost(why(&message)),
+        _ => Answer::Other,
+    }
+}
+
+fn why(error: &Value) -> Lost {
+    let code = error["code"].as_str().unwrap_or_default();
+    match error["status_code"].as_u64() {
+        Some(status @ (401..=403)) => refused(status as u16),
+        _ if code.contains("quota") || code.contains("credit") => Lost::NoCredit,
+        _ if code.contains("auth") || code.contains("api_key") => Lost::KeyRefused,
+        _ => Lost::Crashed,
+    }
+}
+
+/// By the status of its answer.
+pub fn refused(status: u16) -> Lost {
+    match status {
+        401 | 403 => Lost::KeyRefused,
+        402 => Lost::NoCredit,
+        _ => Lost::Offline,
+    }
+}
+
+/// A line break would send a message in some apps, and other control characters could do anything.
+fn one_line(text: &str) -> String {
+    let text = text.replace(|one: char| one.is_control(), " ");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}

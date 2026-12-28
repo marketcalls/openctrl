@@ -34,10 +34,22 @@ pub struct Settings {
     pub unknown: Map<String, Value>,
 }
 
+/// What turns speech into text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechBy {
+    /// Nothing leaves it.
+    #[default]
+    ThisComputer,
+    /// A service for Indian languages, with the person's own key. It gets the voice.
+    Sarvam,
+}
+
 /// How a person speaks to openctrl.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Speech {
+    pub by: SpeechBy,
     /// Held to speak into the field with the caret. Nothing means the first of those that the system offers.
     pub key: Option<HoldKey>,
     /// Only the bar listens, no field.
@@ -50,17 +62,21 @@ pub struct Speech {
     pub microphone: Option<String>,
     /// As a code such as "hi-IN". Nothing means the language of the system.
     pub language: Option<String>,
+    /// The same for the service. Nothing means that it notices the language by itself.
+    pub service_language: Option<String>,
 }
 
 impl Default for Speech {
     fn default() -> Speech {
         Speech {
+            by: SpeechBy::ThisComputer,
             key: None,
             only_bar: false,
             start_at_once: true,
             hands_free: false,
             microphone: None,
             language: None,
+            service_language: None,
         }
     }
 }

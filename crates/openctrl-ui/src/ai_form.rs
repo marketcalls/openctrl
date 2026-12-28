@@ -1,6 +1,6 @@
 //! Connects openctrl with an AI: the service, the key and the model. Settings and first start both show it.
 
-use crate::controls::{Pick, Picked, field, row, rows, small};
+use crate::controls::{Pick, Picked, field, row, rows, small, with};
 use crate::home::{
     Changed, Connected, Connecting, Model, NotConnected, Preferences, Service, ServiceAt,
 };
@@ -428,12 +428,6 @@ impl AiForm {
             .child(rows(found.collect(), theme));
         with(row("Model", text, theme, div()), Some(below))
     }
-}
-
-/// A row with something below it that needs its whole width.
-fn with(row: Div, below: Option<Div>) -> Div {
-    let below = below.map(|below| div().pb(px(13.0)).child(below));
-    div().flex().flex_col().child(row).children(below)
 }
 
 fn place(ai: &AiChoice) -> ServiceAt {

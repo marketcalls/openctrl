@@ -34,6 +34,8 @@ mod services;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_page;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod speech_service;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;

@@ -19,7 +19,7 @@ use std::{env, fmt, io, thread};
 pub enum Heard {
     /// The model is loaded. What was said before is not lost.
     Ready,
-    /// All words so far. Only more of them follow.
+    /// All words so far. A model here only adds more, and a service may also change them.
     SoFar(String),
     /// The whole text in one line, and the last message. Empty if nobody spoke.
     Final(String),
@@ -35,6 +35,12 @@ pub enum Lost {
     Crashed,
     /// It was too slow, so it was ended.
     NoAnswer,
+    /// Only with a service, as the next two: it does not take the key.
+    KeyRefused,
+    /// The person has to pay the service first.
+    NoCredit,
+    /// The service cannot be reached.
+    Offline,
 }
 
 /// Never shows what was said, so it cannot get into a log this way.

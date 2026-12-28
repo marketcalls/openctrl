@@ -56,6 +56,9 @@ pub trait Home {
     fn stop_loading_speech(&self);
     /// Everything that was loaded for any language.
     fn delete_speech(&self);
+    /// Asks the service for speech whether it takes this key, and keeps it only then. If not, it says why. Not for the main thread.
+    fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
+    fn forget_speech_key(&self) -> Result<(), String>;
     /// Leads the person to where they can allow it.
     fn ask_for_microphone(&self);
     /// The same for noticing that a key is held.
@@ -77,6 +80,14 @@ pub struct SpeechNow {
     pub languages: Vec<Choice>,
     /// The name of the language of the system, if openctrl understands it.
     pub system_language: Option<String>,
+    pub service: SpeechService,
+}
+
+/// What the page shows if a service turns the speech into text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpeechService {
+    pub has_key: bool,
+    pub languages: Vec<Choice>,
 }
 
 /// What turns speech into text, for the chosen language.
@@ -325,6 +336,9 @@ pub mod tests {
         pub speech: RefCell<SpeechNow>,
         /// What was asked for on the page about speech.
         pub about_speech: RefCell<Vec<&'static str>>,
+        /// What the service for speech says about a key.
+        pub refuses_speech_key: RefCell<Option<String>>,
+        pub speech_keys: RefCell<Vec<String>>,
         /// No service tells what it costs.
         pub hides_costs: Cell<bool>,
     }
@@ -354,6 +368,10 @@ pub mod tests {
                     .into(),
                 languages: languages.map(choice).into(),
                 system_language: Some("English".into()),
+                service: SpeechService {
+                    has_key: false,
+                    languages: [("hi-IN", "Hindi"), ("ta-IN", "Tamil")].map(choice).into(),
+                },
             }
         }
     }
@@ -494,6 +512,18 @@ pub mod tests {
 
         fn delete_speech(&self) {
             self.about_speech.borrow_mut().push("delete");
+        }
+
+        fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+            self.speech_keys.borrow_mut().push(key);
+            let refuses = self.refuses_speech_key.borrow().clone();
+            self.speech.borrow_mut().service.has_key = refuses.is_none();
+            Box::new(move || refuses.map_or(Ok(()), Err))
+        }
+
+        fn forget_speech_key(&self) -> Result<(), String> {
+            self.speech.borrow_mut().service.has_key = false;
+            Ok(())
         }
 
         fn ask_for_microphone(&self) {

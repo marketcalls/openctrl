@@ -75,7 +75,8 @@ Apple M4, 16 GB, macOS 26.6, release builds, 4 threads, from sound files. "Mista
 - **What the licenses ask,** as read here, not as legal advice: a copy of the license next to each model, all notices, and for
   the English one a file `Notice` with "Licensed by NVIDIA Corporation under the NVIDIA Open Model License". Both end for
   someone who sues over the model. The English one also ends if a safety limit in it is switched off. The app stays Apache 2.0.
-- **No Tamil, Telugu, Bengali, Marathi or other Indian language besides Hindi.** Settings says so instead of offering them.
+- **No Tamil, Telugu, Bengali, Marathi or other Indian language besides Hindi.** For them there is a service, see
+  "Indian languages" below.
 
 ## Design
 
@@ -113,7 +114,7 @@ All of this is a [Call].
 - **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and sending or
   deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
-  with their words. "Stop" alone ends it, in English only. Half a sentence is never passed on: openctrl waits and asks to hear
+  with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl waits and asks to hear
   it again. An answer to a safety question is never taken from speech.
 - **Hands-free, with a click on the microphone.** The bar listens until the next click, and a pause starts each command. A switch
   in the settings saves the click. In silence
@@ -121,8 +122,24 @@ All of this is a [Call].
   While the computer plays sound, nothing that is heard counts, see [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
-- **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved or sent. Logs hold
-  length, time and errors, not words. Dictated words go to no AI. A spoken command is masked like a typed one.
+- **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved, and
+  sent only to a service that the person chose. Logs hold length, time and errors, not words. Dictated words go to no AI. A
+  spoken command is masked like a typed one.
+
+## Indian languages
+
+A person can choose Sarvam instead of the model on this computer, under Settings, Speech. It needs their own key.
+
+- **Any of 22 Indian languages and English, also mixed.** Nobody has to say which one. It can be set, if it guesses wrong.
+- **The voice leaves the computer,** and nothing in it can be masked. Settings says that before the key is entered, also that the
+  service by default keeps recordings for 30 days and trains with them, and where to turn that off.
+- **Only what openctrl listens to is sent.** Without a key being held, that begins when someone speaks, not when the bar opens.
+  Silence, and sound while the computer plays something, start no connection. Password fields and hidden apps are left out as before.
+- **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
+- **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
+- **The first words look odd.** They come in Latin letters, and the right ones come at the end. Only those are used.
+- **Tried** on 2026-12-29 with computer voices: the text was there 0.11 to 0.13 s after the last sound, in 6 recordings. The word for
+  "stop" was understood in Hindi, Tamil, Telugu, Kannada and Bengali, 11 of 11. **No real person has been measured yet.**
 
 ## What could go wrong for a person
 

@@ -3,14 +3,17 @@
 
 use crate::home;
 use crate::models::{Models, language};
+use crate::services::Store;
+use crate::speech_service;
 use crate::tools;
 use crate::voice::{Body, Microphone, Recognizer, listen, listen_on, no_sound, problem};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_cloud_speech::Service;
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Signal};
-use openctrl_core::settings::Settings;
+use openctrl_core::settings::{Settings, SpeechBy};
 use openctrl_desktop::hold::{CHOICES, HoldWatch};
 use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
 use openctrl_desktop::permissions;
@@ -165,8 +168,14 @@ impl Listener {
 
     fn watch_keys(&mut self) {
         let settings = home::look(&self.folder);
-        let has_model = cfg!(feature = "engine") && self.models.any();
-        let keys = settings.map_or(vec![], |settings| wanted(&settings, has_model));
+        let understands = settings.as_ref().is_some_and(|settings| {
+            let set = &settings.speech;
+            match set.by {
+                SpeechBy::ThisComputer => cfg!(feature = "engine") && self.models.any(),
+                SpeechBy::Sarvam => speech_service::chosen(set, &Store).is_some(),
+            }
+        });
+        let keys = settings.map_or(vec![], |settings| wanted(&settings, understands));
         let watches = self.watch.as_ref().is_some_and(HoldWatch::is_watching);
         if watches && self.keys == keys {
             return;
@@ -201,6 +210,7 @@ impl Listener {
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
         let mut body = ThisComputer {
+            service: set.and_then(|set| speech_service::chosen(set, &Store)),
             installed: language.and_then(|language| self.models.ready_for(language)),
             language,
             settings,
@@ -222,6 +232,8 @@ impl Listener {
 /// What listening needs, for one time of holding a key.
 struct ThisComputer<'a> {
     settings: Option<Settings>,
+    /// Only if the person chose it and gave openctrl a key. Then nothing here recognizes the words.
+    service: Option<Service>,
     language: Option<&'static Language>,
     installed: Option<Installed>,
     speech: Option<&'a Speech>,
@@ -232,6 +244,11 @@ struct ThisComputer<'a> {
 }
 
 impl ThisComputer<'_> {
+    fn by_service(&self) -> bool {
+        let settings = self.settings.as_ref();
+        settings.is_some_and(|settings| settings.speech.by == SpeechBy::Sarvam)
+    }
+
     fn dictation<T>(&mut self, work: impl FnOnce(&mut Dictation) -> T) -> T {
         let (notes, settings) = (&self.notes, &self.settings);
         let (desktop, rules) = self.hands.get_or_insert_with(|| {
@@ -250,14 +267,20 @@ impl Body for ThisComputer<'_> {
 
     fn problem(&mut self) -> Option<Moment> {
         let microphone = microphone::permission();
+        let by_service = self.by_service();
         let problem = missing(&Now {
             reads_settings: self.settings.is_some(),
-            has_engine: cfg!(feature = "engine") && self.speech.is_some(),
-            knows_language: self.language.is_some(),
-            has_model: self.installed.is_some(),
+            has_key: !by_service || self.service.is_some(),
+            has_engine: by_service || cfg!(feature = "engine") && self.speech.is_some(),
+            knows_language: by_service || self.language.is_some(),
+            has_model: by_service || self.installed.is_some(),
             microphone,
         });
-        if problem.is_some() && self.installed.is_some() && microphone == Permission::NotAsked {
+        let understands = match by_service {
+            true => self.service.is_some(),
+            false => self.installed.is_some(),
+        };
+        if problem.is_some() && understands && microphone == Permission::NotAsked {
             microphone::ask(|_| {});
         }
         problem
@@ -292,6 +315,9 @@ impl Body for ThisComputer<'_> {
     }
 
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
+        if self.by_service() {
+            return Some(Box::new(self.service.as_ref()?.listen(tell)));
+        }
         let recording = self
             .speech?
             .listen(self.installed.as_ref()?, self.language?, tell);
@@ -324,6 +350,16 @@ impl Recognizer for openctrl_speech::Recording {
 
     fn finish(&self) {
         openctrl_speech::Recording::finish(self);
+    }
+}
+
+impl Recognizer for openctrl_cloud_speech::Recording {
+    fn hear(&self, sound: &[f32]) {
+        openctrl_cloud_speech::Recording::hear(self, sound);
+    }
+
+    fn finish(&self) {
+        openctrl_cloud_speech::Recording::finish(self);
     }
 }
 
@@ -416,8 +452,8 @@ impl Router {
 
 /// Which keys to watch. None as long as nobody could understand the words, so that a person who never speaks to openctrl is not
 /// watched for it.
-fn wanted(settings: &Settings, has_model: bool) -> Vec<HoldKey> {
-    if !has_model {
+fn wanted(settings: &Settings, understands: bool) -> Vec<HoldKey> {
+    if !understands {
         return vec![];
     }
     let speech = &settings.speech;
@@ -439,6 +475,11 @@ fn missing(now: &Now) -> Option<Moment> {
             "I can’t read your settings",
             "They say where I must not type. Please start openctrl again.",
             None,
+        ),
+        Now { has_key: false, .. } => (
+            CANNOT,
+            "You chose Sarvam, and I have no key for it yet. Please enter it.",
+            fix,
         ),
         Now {
             has_engine: false, ..
@@ -480,6 +521,8 @@ fn missing(now: &Now) -> Option<Moment> {
 
 struct Now {
     reads_settings: bool,
+    /// The one of the service, if the person chose it.
+    has_key: bool,
     has_engine: bool,
     knows_language: bool,
     has_model: bool,
@@ -601,6 +644,7 @@ mod tests {
     fn ready() -> Now {
         Now {
             reads_settings: true,
+            has_key: true,
             has_engine: true,
             knows_language: true,
             has_model: true,
@@ -622,6 +666,7 @@ mod tests {
             now
         };
         assert_eq!(part(now(|it| it.reads_settings = false)), None);
+        assert_eq!(part(now(|it| it.has_key = false)), settings);
         assert_eq!(part(now(|it| it.has_engine = false)), None);
         assert_eq!(part(now(|it| it.knows_language = false)), settings);
         assert_eq!(part(now(|it| it.has_model = false)), settings);

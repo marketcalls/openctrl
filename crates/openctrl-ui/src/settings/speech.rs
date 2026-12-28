@@ -3,27 +3,54 @@
 use super::*;
 use crate::home::{Choice, SpeechModel, SpeechNow};
 use openctrl_core::hold::HoldKey;
-use openctrl_core::settings::Speech;
+use openctrl_core::settings::{Speech, SpeechBy};
 
 pub struct SpeechPage {
     /// Nothing until the system has answered.
     now: Option<SpeechNow>,
+    by: Entity<Pick>,
+    /// The key for the service.
+    secret: Entity<TextInput>,
+    asks_service: bool,
+    /// Why the service cannot be used with that key.
+    wrong: Option<SharedString>,
     key: Entity<Pick>,
     pub microphone: Entity<Pick>,
     language: Entity<Pick>,
     _asking: Task<()>,
-    _picked: [Subscription; 3],
+    _connecting: Task<()>,
+    _subscriptions: [Subscription; 5],
 }
+
+const BY: [(&str, SpeechBy); 2] = [
+    ("This computer", SpeechBy::ThisComputer),
+    ("Sarvam, for Indian languages", SpeechBy::Sarvam),
+];
 
 /// What a menu offers, and what each entry sets.
 type Options<T> = Vec<(SharedString, T)>;
 
 impl SpeechPage {
-    pub fn new(theme: &Theme, cx: &mut Context<SettingsWindow>) -> SpeechPage {
+    pub fn new(theme: &Theme, window: &mut Window, cx: &mut Context<SettingsWindow>) -> SpeechPage {
+        let names = BY.map(|(name, _)| name.into()).into();
+        let by = Pick::new("What understands speech", names, None, theme, cx);
+        let secret = cx.new(|cx| TextInput::new("API key", theme, cx).in_window().secret());
         let key = Pick::new("Speak into any text field", vec![], None, theme, cx);
         let microphone = Pick::new("Microphone", vec![], None, theme, cx);
         let language = Pick::new("Language", vec![], None, theme, cx);
-        let picked = [
+        let subscriptions = [
+            cx.subscribe(&by, |this, _, picked: &Picked, cx| {
+                if let Some((_, by)) = BY.get(picked.0) {
+                    this.change(cx, |settings| settings.speech.by = *by);
+                    this.show_speech(cx);
+                    this.look_at_speech(cx);
+                }
+            }),
+            cx.subscribe_in(&secret, window, |this, _, event, window, cx| {
+                if let TextEvent::Submitted(key) = event {
+                    this.connect_speech(key.clone(), window, cx);
+                }
+            }),
             cx.subscribe(&key, |this, _, picked: &Picked, cx| {
                 let set = this.speech.now.as_ref().map(keys);
                 if let Some(key) = set.and_then(|set| entry(set, picked)) {
@@ -41,26 +68,37 @@ impl SpeechPage {
                 }
             }),
             cx.subscribe(&language, |this, _, picked: &Picked, cx| {
-                let set = this.speech.now.as_ref().map(languages);
+                let by = this.preferences.read(cx).settings().speech.by;
+                let set = this.speech.now.as_ref().map(|now| languages(now, by));
                 if let Some(id) = set.and_then(|set| entry(set, picked)) {
-                    this.change(cx, |settings| settings.speech.language = id);
+                    this.change(cx, |settings| match by {
+                        SpeechBy::ThisComputer => settings.speech.language = id,
+                        SpeechBy::Sarvam => settings.speech.service_language = id,
+                    });
                 }
             }),
         ];
         SpeechPage {
             now: None,
+            by,
+            secret,
+            asks_service: false,
+            wrong: None,
             key,
             microphone,
             language,
             _asking: Task::ready(()),
-            _picked: picked,
+            _connecting: Task::ready(()),
+            _subscriptions: subscriptions,
         }
     }
 
     pub fn set_theme(&self, theme: &Theme, cx: &mut Context<SettingsWindow>) {
-        for pick in [&self.key, &self.microphone, &self.language] {
+        for pick in [&self.by, &self.key, &self.microphone, &self.language] {
             pick.update(cx, |pick, cx| pick.set_theme(theme, cx));
         }
+        self.secret
+            .update(cx, |secret, cx| secret.set_theme(theme, cx));
     }
 }
 
@@ -93,7 +131,14 @@ fn microphones(now: &SpeechNow, set: &Speech) -> Options<Option<String>> {
         .collect()
 }
 
-fn languages(now: &SpeechNow) -> Options<Option<String>> {
+fn languages(now: &SpeechNow, by: SpeechBy) -> Options<Option<String>> {
+    if by == SpeechBy::Sarvam {
+        let any = ("Whatever you speak".into(), None);
+        return [any]
+            .into_iter()
+            .chain(choices(&now.service.languages))
+            .collect();
+    }
     let system = now.system_language.as_ref();
     let system = system.map(|name| (format!("Like the system: {name}").into(), None));
     system.into_iter().chain(choices(&now.languages)).collect()
@@ -143,7 +188,47 @@ impl SettingsWindow {
         offer(&self.speech.key, keys(now), &key, cx);
         let all = microphones(now, &set);
         offer(&self.speech.microphone, all, &set.microphone, cx);
-        offer(&self.speech.language, languages(now), &set.language, cx);
+        let language = match set.by {
+            SpeechBy::ThisComputer => &set.language,
+            SpeechBy::Sarvam => &set.service_language,
+        };
+        offer(&self.speech.language, languages(now, set.by), language, cx);
+        offer(
+            &self.speech.by,
+            BY.map(|(name, by)| (name.into(), by)).into(),
+            &set.by,
+            cx,
+        );
+    }
+
+    /// The key is kept only if the service takes it.
+    fn connect_speech(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if key.trim().is_empty() || self.speech.asks_service {
+            return;
+        }
+        let ask = self.preferences.read(cx).home().connect_speech(key);
+        self.speech.asks_service = true;
+        self.speech.wrong = None;
+        self.speech._connecting = cx.spawn_in(window, async move |this, cx| {
+            let answer = cx.background_spawn(async move { ask() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.speech.asks_service = false;
+                if let Err(why) = answer {
+                    this.speech.wrong = Some(why.into());
+                    window.focus(&this.speech.secret.read(cx).focus().clone(), cx);
+                }
+                this.look_at_speech(cx);
+                cx.notify();
+            });
+        });
+        cx.notify();
+    }
+
+    fn forget_speech_key(&mut self, cx: &mut Context<Self>) {
+        let forgotten = self.preferences.read(cx).home().forget_speech_key();
+        self.speech.wrong = forgotten.err().map(Into::into);
+        self.look_at_speech(cx);
+        cx.notify();
     }
 
     pub(super) fn speech(&self, cx: &mut Context<Self>) -> Div {
@@ -151,7 +236,25 @@ impl SettingsWindow {
         let Some(now) = &self.speech.now else {
             return div(); // for a moment
         };
-        let mut first = vec![self.speech_model(now, cx)];
+        let by = self.preferences.read(cx).settings().speech.by;
+        let about = match by {
+            SpeechBy::ThisComputer => {
+                "It is private, costs nothing and works without the internet."
+            }
+            SpeechBy::Sarvam => {
+                "For Indian languages and English, also mixed. It charges you for each minute."
+            }
+        };
+        let mut first = vec![row(
+            "What understands speech",
+            about,
+            theme,
+            self.speech.by.clone(),
+        )];
+        first.push(match by {
+            SpeechBy::ThisComputer => self.speech_model(now, cx),
+            SpeechBy::Sarvam => self.speech_key(now, cx),
+        });
         if !now.microphone_allowed {
             let allow = self.button("Allow", "Allow the microphone", cx, |this, _, cx| {
                 this.preferences.read(cx).home().ask_for_microphone();
@@ -178,7 +281,12 @@ impl SettingsWindow {
         let change_hands_free = cx.listener(move |this, _, _, cx| {
             this.change(cx, |settings| settings.speech.hands_free = !hands_free);
         });
-        let is_ready = matches!(now.model, SpeechModel::Ready | SpeechModel::NotDeleted(_));
+        let is_ready = match by {
+            SpeechBy::ThisComputer => {
+                matches!(now.model, SpeechModel::Ready | SpeechModel::NotDeleted(_))
+            }
+            SpeechBy::Sarvam => now.service.has_key,
+        };
         let listens = is_ready.then(|| {
             const NAME: &str = "Listen while the bar is open";
             row(
@@ -212,29 +320,79 @@ impl SettingsWindow {
             row("Microphone", "", theme, self.speech.microphone.clone()),
             row("Language", "", theme, self.speech.language.clone()),
         ]);
-        let when = match hands_free {
-            true => "while you hold the key, or while the bar shows that it listens",
-            false => "only while you hold the key",
-        };
+        const WHEN: &str = "only while you hold the key or the bar shows that it listens";
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);
-        let loads = !matches!(now.model, SpeechModel::Never | SpeechModel::NoLanguage);
+        let loads = by == SpeechBy::ThisComputer
+            && !matches!(now.model, SpeechModel::Never | SpeechModel::NoLanguage);
         let license = loads.then(|| small(now.license.clone(), theme));
         div()
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(
-                notice(
+            .child(match by {
+                SpeechBy::ThisComputer => notice(
                     lock.into_any_element(),
                     "What you say never leaves this computer",
-                    format!("openctrl turns it into text right here, and listens {when}."),
+                    format!("openctrl turns it into text right here, and listens {WHEN}."),
                     theme,
                 )
-                .debug_selector(|| when.into()),
-            )
+                .debug_selector(|| WHEN.into()),
+                SpeechBy::Sarvam => notice(
+                    Icon::Warning
+                        .draw(icon::SIZE, theme.text)
+                        .into_any_element(),
+                    "What you say goes to Sarvam",
+                    format!(
+                        "openctrl sends your voice there {WHEN}. It cannot hide anything in a voice, as it does in text. By \
+                         default Sarvam keeps it for 30 days and trains its AI with it. You can turn that off in your account \
+                         there."
+                    ),
+                    theme,
+                )
+                .debug_selector(|| "goes to the service".into()),
+            })
             // To be seen before anything is loaded.
             .child(rows(first, theme).children(license))
             .child(rows(list, theme))
+    }
+
+    fn speech_key(&self, now: &SpeechNow, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let wrong = self.speech.wrong.clone().map(|wrong| {
+            small(wrong, theme)
+                .debug_selector(|| "wrong speech key".into())
+                .text_color(theme.danger)
+        });
+        if now.service.has_key && !self.speech.asks_service {
+            let store = if cfg!(target_os = "macos") {
+                "It is kept in the key store of your Mac, and nowhere else."
+            } else {
+                "It is kept in the key store of Windows, and nowhere else."
+            };
+            let remove = self.button("Remove", "Remove the speech key", cx, |this, _, cx| {
+                this.forget_speech_key(cx);
+            });
+            return with(row("API key", store, theme, remove), wrong);
+        }
+        let text = match self.speech.asks_service {
+            true => "Asking Sarvam.",
+            false => "You get one on the website of Sarvam.",
+        };
+        let connect = self.button("Connect", "Connect to Sarvam", cx, |this, window, cx| {
+            let key = this.speech.secret.update(cx, |secret, cx| {
+                let key = secret.text().to_string();
+                secret.clear(cx);
+                key
+            });
+            this.connect_speech(key, window, cx);
+        });
+        let below = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(field(self.speech.secret.clone(), theme).debug_selector(|| "speech key".into()))
+            .children(wrong);
+        with(row("API key", text, theme, connect.main()), Some(below))
     }
 
     fn speech_model(&self, now: &SpeechNow, cx: &mut Context<Self>) -> Div {
@@ -285,7 +443,7 @@ impl SettingsWindow {
         };
         let shown = text.clone();
         row(
-            "Understand speech",
+            "On this computer",
             text,
             &self.theme,
             div().children(button),

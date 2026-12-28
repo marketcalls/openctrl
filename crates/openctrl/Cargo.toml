@@ -18,6 +18,7 @@ benchmark = []
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 futures = "0.3"
 jiff = "0.2"
+openctrl-cloud-speech = { path = "../openctrl-cloud-speech" }
 openctrl-core = { path = "../openctrl-core" }
 openctrl-desktop = { path = "../openctrl-desktop" }
 openctrl-drivers = { path = "../openctrl-drivers" }
