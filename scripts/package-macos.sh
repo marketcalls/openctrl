@@ -26,8 +26,8 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun stapler staple "$app"
 fi
 
-# Plain files and folders only, because the update refuses everything else.
-COPYFILE_DISABLE=1 tar --format ustar --no-xattrs -czf "$update" -C "$work" openctrl.app
+# Plain files and folders only, because the update refuses everything else. And nothing about the computer that built it.
+COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --uid 0 --gid 0 --uname "" --gname "" -czf "$update" -C "$work" openctrl.app
 
 mkdir "$work/window"
 cp -R "$app" "$work/window/"

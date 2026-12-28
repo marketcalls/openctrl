@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Puts the built programs into an app and signs it. dev-app.sh and package-macos.sh use it.
-# Usage: bundle-macos.sh openctrl.app identifier name version certificate
+# Usage: bundle-macos.sh openctrl.app identifier name version certificate [folder with the programs]
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 app=${1:?where} identifier=${2:?identifier} name=${3:?name} version=${4:?version} certificate=${5:?certificate}
+programs=${6:-target/release}
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/openctrl target/release/openctrl-agent "$app/Contents/MacOS/"
+cp "$programs/openctrl" "$programs/openctrl-agent" "$app/Contents/MacOS/"
 cp assets/logo/openctrl.icns LICENSE "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" << TEXT
 <?xml version="1.0" encoding="UTF-8"?>
