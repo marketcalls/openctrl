@@ -536,7 +536,7 @@ mod tests {
                 _ => String::new(),
             })
             .unwrap();
-        assert_eq!(title, "Option + Space is taken");
+        assert_eq!(title, format!("{} is taken", crate::shortcut::NAME));
 
         desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
         cx.run_until_parked();

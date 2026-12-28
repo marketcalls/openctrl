@@ -13,6 +13,9 @@ use gpui::{
 };
 use std::ops::Range;
 
+/// Windows and Linux share their keys, macOS has its own.
+const MAC: bool = cfg!(target_os = "macos");
+
 const CARET: Pixels = px(2.0);
 /// More than that scrolls.
 const MOST_LINES: f32 = 6.0;
@@ -91,9 +94,16 @@ impl TextInput {
     /// Keys arrive here only after an input method had its chance and handed them back.
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = event.keystroke.modifiers;
-        let by = if keys.platform {
+        // The key for commands, and the one that moves by words. Control with Alt types letters on many keyboards for Windows.
+        let (main, by_word) = if MAC {
+            (keys.platform, keys.alt)
+        } else {
+            let control = keys.control && !keys.alt;
+            (control, control)
+        };
+        let by = if MAC && main {
             By::Everything
-        } else if keys.alt {
+        } else if by_word {
             By::Word
         } else {
             By::Character
@@ -102,10 +112,12 @@ impl TextInput {
         match event.keystroke.key.as_str() {
             "left" => self.go(Way::Back, by, keys.shift),
             "right" => self.go(Way::Forward, by, keys.shift),
-            "up" if keys.platform => self.edit.go(Way::Back, By::Everything, keys.shift),
-            "down" if keys.platform => self.edit.go(Way::Forward, By::Everything, keys.shift),
+            "up" if MAC && main => self.edit.go(Way::Back, By::Everything, keys.shift),
+            "down" if MAC && main => self.edit.go(Way::Forward, By::Everything, keys.shift),
             "up" => self.go_to_row(Way::Back, keys.shift),
             "down" => self.go_to_row(Way::Forward, keys.shift),
+            "home" if main => self.edit.go(Way::Back, By::Everything, keys.shift),
+            "end" if main => self.edit.go(Way::Forward, By::Everything, keys.shift),
             "home" => self.go(Way::Back, By::Everything, keys.shift),
             "end" => self.go(Way::Forward, By::Everything, keys.shift),
             "backspace" => self.delete(Way::Back, by, cx),
@@ -117,30 +129,30 @@ impl TextInput {
                 self.changed(cx);
             }
             "enter" => self.submit(cx),
-            "a" if keys.platform => self.edit.select(0..self.text().len()),
-            "c" if keys.platform => {
+            "a" if main => self.edit.select(0..self.text().len()),
+            "c" if main => {
                 self.copy(cx);
             }
-            "x" if keys.platform => {
+            "x" if main => {
                 if self.copy(cx) {
                     self.delete(Way::Back, By::Character, cx);
                 }
             }
-            "v" if keys.platform => {
+            "v" if main => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     self.edit.insert(None, &text);
                     self.changed(cx);
                 }
             }
-            "z" if keys.platform => {
-                if keys.shift {
+            "z" | "y" if main => {
+                if keys.shift || event.keystroke.key == "y" {
                     self.edit.redo();
                 } else {
                     self.edit.undo();
                 }
                 self.changed(cx);
             }
-            "space" if keys.platform && keys.control => window.show_character_palette(),
+            "space" if MAC && main && keys.control => window.show_character_palette(),
             _ => return,
         }
         cx.stop_propagation();
@@ -642,7 +654,16 @@ mod tests {
         }
 
         fn keys(&self, keys: &str, cx: &mut TestAppContext) {
-            cx.simulate_keystrokes(self.any(), keys);
+            // The tests name the keys of macOS.
+            let keys = if MAC {
+                keys.to_string()
+            } else {
+                keys.replace("cmd-left", "home")
+                    .replace("cmd-right", "end")
+                    .replace("alt-", "ctrl-")
+                    .replace("cmd-", "ctrl-")
+            };
+            cx.simulate_keystrokes(self.any(), &keys);
         }
     }
 

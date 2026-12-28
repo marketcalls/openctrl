@@ -4,9 +4,9 @@ use crate::engine::{System, Then};
 use openctrl_core::{Address, App};
 use openctrl_desktop::apps;
 
-pub struct Mac;
+pub struct ThisComputer;
 
-impl System for Mac {
+impl System for ThisComputer {
     fn installed(&self) -> Vec<App> {
         apps::installed()
     }

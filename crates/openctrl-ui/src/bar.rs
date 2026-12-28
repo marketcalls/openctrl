@@ -7,7 +7,7 @@ use crate::panel;
 use crate::parts::{pressable, surface};
 use crate::place::SMALLEST;
 use crate::scene_view::{Pressed, SceneView, with_finished_steps};
-use crate::shortcut::ShortcutError;
+use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use futures::StreamExt;
@@ -20,6 +20,12 @@ use openctrl_core::{Action, Scene, Weight};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
+
+const ICON_PLACE: &str = if cfg!(target_os = "macos") {
+    "from the menu bar"
+} else {
+    "with its icon next to the clock"
+};
 
 /// An answer this soon was meant for something else: the key or click was already on its way.
 const TOO_SOON: Duration = Duration::from_secs(1);
@@ -91,9 +97,10 @@ impl Bar {
         let scene = shortcut
             .err()
             .map(|ShortcutError::Refused(_)| Scene::Problem {
-                title: "Option + Space is taken".into(),
-                text: "Another app uses this shortcut. You can open openctrl from the menu bar."
-                    .into(),
+                title: format!("{} is taken", shortcut::NAME),
+                text: format!(
+                    "Another app uses this shortcut. You can open openctrl {ICON_PLACE}."
+                ),
                 fix: None,
             });
         Bar {
@@ -518,6 +525,7 @@ pub mod tests {
     use openctrl_core::{Choice, Progress, State, Step};
     use std::cell::RefCell;
 
+    #[cfg(target_os = "macos")] // only the pictures need it
     impl Bar {
         pub fn write(&mut self, text: &str, cx: &mut Context<Self>) {
             self.input.update(cx, |input, cx| input.set_text(text, cx));

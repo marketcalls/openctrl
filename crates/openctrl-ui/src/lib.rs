@@ -1,5 +1,5 @@
-//! What a person sees of openctrl. So far on macOS only.
-#![cfg(target_os = "macos")]
+//! What a person sees of openctrl. So far on macOS and Windows.
+#![cfg(any(target_os = "macos", target_os = "windows"))]
 
 mod bar;
 mod edit;
@@ -10,7 +10,7 @@ mod menu_bar;
 mod overlay;
 mod panel;
 mod parts;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod pictures;
 mod place;
 mod scene_view;

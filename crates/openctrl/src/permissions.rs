@@ -49,7 +49,7 @@ fn reason(permission: Permission) -> &'static str {
 
 fn stop_text(stop: Option<StopProof>) -> &'static str {
     match stop {
-        Some(StopProof::Works) => "works.",
+        Some(StopProof::Works) => "openctrl can see the stop keys.",
         Some(StopProof::NoEvents) => "does not work. macOS passes no keys on.",
         Some(StopProof::SecureInput) => "waits, because a password is being typed somewhere.",
         None => "macOS does not allow it.",
@@ -121,7 +121,11 @@ The app in front: cannot be controlled."
             stop_text(Some(StopProof::SecureInput)),
             "waits, because a password is being typed somewhere."
         );
-        assert_eq!(stop_text(Some(StopProof::Works)), "works.");
+        // Not "works": nothing runs yet that Esc could stop.
+        assert_eq!(
+            stop_text(Some(StopProof::Works)),
+            "openctrl can see the stop keys."
+        );
         assert_eq!(stop_text(None), "macOS does not allow it.");
     }
 }

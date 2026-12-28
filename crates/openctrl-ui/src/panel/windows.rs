@@ -1,0 +1,176 @@
+use crate::place::Display;
+use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb, size};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use windows::UI::ViewManagement::{UIColorType, UISettings};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST,
+    IsWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
+};
+use windows::core::BOOL;
+
+/// All of these make the system call back into GPUI at once. So never call them inside an update.
+pub struct Panel(HWND);
+
+/// The window that had the keyboard before the bar took it. Windows does not give it back by itself.
+static BEFORE: AtomicIsize = AtomicIsize::new(0);
+
+impl Panel {
+    /// Nothing in tests, where windows are not real.
+    pub fn of(window: &Window) -> Option<Panel> {
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return None;
+        };
+        Some(Panel(HWND(handle.hwnd.get() as *mut c_void)))
+    }
+
+    /// Call it once.
+    pub fn prepare(&self) {
+        // Pressing Stop leaves the keyboard where it is.
+        // SAFETY: only changes a style of our own window.
+        unsafe {
+            let style = GetWindowLongPtrW(self.0, GWL_EXSTYLE);
+            SetWindowLongPtrW(self.0, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+        }
+    }
+
+    /// Shows the window in front of the others.
+    pub fn show(&self, at: Bounds<Pixels>, keyboard: bool) {
+        self.place(at);
+        // SAFETY: our own window.
+        let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
+        if keyboard {
+            self.take_keyboard();
+        }
+    }
+
+    pub fn take_keyboard(&self) {
+        // SAFETY: these calls take any window, also one that is gone.
+        unsafe {
+            let front = GetForegroundWindow();
+            if front != self.0 {
+                BEFORE.store(front.0 as isize, Ordering::Relaxed);
+            }
+            // Allowed, because the person just pressed our shortcut or clicked on us.
+            let _ = SetForegroundWindow(self.0);
+        }
+    }
+
+    /// The window stays where it is, and typing goes to the app in front again.
+    pub fn give_keyboard_back(&self) {
+        let before = HWND(BEFORE.swap(0, Ordering::Relaxed) as *mut c_void);
+        // SAFETY: as above. If the person went elsewhere by themselves, they stay there.
+        unsafe {
+            if GetForegroundWindow() == self.0 && IsWindow(Some(before)).as_bool() {
+                let _ = SetForegroundWindow(before);
+            }
+        }
+    }
+
+    pub fn hide(&self) {
+        self.give_keyboard_back();
+        // SAFETY: our own window.
+        let _ = unsafe { ShowWindow(self.0, SW_HIDE) };
+    }
+
+    pub fn place(&self, at: Bounds<Pixels>) {
+        let round = |side: Pixels| f32::from(side).round() as i32;
+        // SAFETY: our own window. If it fails, the window stays where it was.
+        let _ = unsafe {
+            SetWindowPos(
+                self.0,
+                Some(HWND_TOPMOST),
+                round(at.left()),
+                round(at.top()),
+                round(at.size.width),
+                round(at.size.height),
+                SWP_NOACTIVATE,
+            )
+        };
+    }
+
+    /// The top left corner.
+    pub fn corner(&self) -> Option<Point<Pixels>> {
+        let mut frame = RECT::default();
+        // SAFETY: writes into `frame` only.
+        unsafe { GetWindowRect(self.0, &mut frame) }.ok()?;
+        Some(at(frame.left, frame.top))
+    }
+
+    /// Windows draws no shadow around a window that can be seen through.
+    pub fn renew_shadow(&self) {}
+}
+
+/// The first display first.
+pub fn displays() -> Vec<Display> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the list below, and the system calls this only until `EnumDisplayMonitors` returns.
+        let found = unsafe { &mut *(found.0 as *mut Vec<(bool, Display)>) };
+        found.extend(display(monitor));
+        true.into()
+    }
+    let mut found: Vec<(bool, Display)> = Vec::new();
+    let list = LPARAM(&raw mut found as isize);
+    // SAFETY: `found` lives longer than this call.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), list) };
+    found.sort_by_key(|(first, _)| !first);
+    found.into_iter().map(|(_, display)| display).collect()
+}
+
+fn display(monitor: HMONITOR) -> Option<(bool, Display)> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let (mut dpi, mut same) = (96, 96);
+    // SAFETY: both write only into the values above, whose size is given.
+    unsafe {
+        GetMonitorInfoW(monitor, &mut info).ok().ok()?;
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+    }
+    let area = info.rcWork;
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    let display = Display {
+        area: Bounds::new(
+            at(area.left, area.top),
+            size(px(width as f32), px(height as f32)),
+        ),
+        scale: dpi as f32 / 96.0,
+    };
+    Some((info.dwFlags & MONITORINFOF_PRIMARY != 0, display))
+}
+
+pub fn pointer() -> Point<Pixels> {
+    let mut pointer = POINT::default();
+    // SAFETY: writes into `pointer` only.
+    let _ = unsafe { GetCursorPos(&mut pointer) };
+    at(pointer.x, pointer.y)
+}
+
+/// The accent colour, only if the person chose one.
+pub fn chosen_accent() -> Option<Rgba> {
+    let settings = UISettings::new().ok()?;
+    let color = settings.GetColorValue(UIColorType::Accent).ok()?;
+    let part = |part: u8| f32::from(part) / 255.0;
+    let color = Rgba {
+        r: part(color.R),
+        g: part(color.G),
+        b: part(color.B),
+        a: 1.0,
+    };
+    // The blue that every new computer has.
+    let untouched = [rgb(0x0078d4), rgb(0x0078d7)];
+    (!untouched.contains(&color)).then_some(color)
+}
+
+fn at(x: i32, y: i32) -> Point<Pixels> {
+    point(px(x as f32), px(y as f32))
+}

@@ -1,6 +1,5 @@
 //! What tests can see from outside.
 
-use mach2::mach_time::mach_absolute_time;
 use std::io::Write;
 
 /// Reports one JSON line per event, or nothing at all.
@@ -26,13 +25,28 @@ impl Events {
         if !self.enabled {
             return;
         }
-        // SAFETY: only reads a clock.
-        let ticks = unsafe { mach_absolute_time() };
+        let ticks = ticks();
         let mut out = std::io::stdout().lock();
         // Nobody listening is no reason to stop.
         let _ = writeln!(out, "{}", line(event, ticks, chars));
         let _ = out.flush();
     }
+}
+
+/// The clock that every program on this computer shares.
+#[cfg(target_os = "macos")]
+fn ticks() -> u64 {
+    // SAFETY: only reads a clock.
+    unsafe { mach2::mach_time::mach_absolute_time() }
+}
+
+/// The clock that every program on this computer shares.
+#[cfg(target_os = "windows")]
+fn ticks() -> u64 {
+    let mut ticks = 0;
+    // SAFETY: writes into `ticks` only. It has not failed on any supported Windows.
+    let _ = unsafe { windows::Win32::System::Performance::QueryPerformanceCounter(&mut ticks) };
+    ticks as u64
 }
 
 fn line(event: &str, ticks: u64, chars: Option<usize>) -> String {

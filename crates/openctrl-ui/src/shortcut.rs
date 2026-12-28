@@ -1,4 +1,4 @@
-//! Option + Space, from any app.
+//! The shortcut that opens the bar from any app.
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
@@ -10,6 +10,12 @@ pub enum ShortcutError {
     /// With the reason that the system gave, for the log.
     Refused(String),
 }
+
+pub const NAME: &str = if cfg!(target_os = "macos") {
+    "Option + Space"
+} else {
+    "Alt + Space"
+};
 
 /// The shortcut works as long as this value lives.
 pub struct Shortcut {

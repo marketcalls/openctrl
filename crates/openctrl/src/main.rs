@@ -1,22 +1,27 @@
 //! The app: connects the bar with what carries out a command.
+// Without this, Windows opens a black console window next to the bar.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod engine;
 #[cfg(target_os = "macos")]
 mod permissions;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
     use start::Start;
     match Start::read(std::env::args().skip(1)) {
         Ok(Start::App(options)) => {
-            openctrl_ui::run(options, engine::LocalEngine::new(system::Mac));
+            openctrl_ui::run(options, engine::LocalEngine::new(system::ThisComputer));
         }
+        #[cfg(target_os = "macos")]
         Ok(Start::Permissions { watch }) => permissions::run(watch),
+        #[cfg(target_os = "windows")]
+        Ok(Start::Permissions { .. }) => println!("Windows needs no permission for this."),
         Err(problem) => {
             eprintln!("{problem}\n{}", start::HELP);
             return std::process::ExitCode::FAILURE;
@@ -25,7 +30,7 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn main() {
-    eprintln!("openctrl runs only on macOS so far.");
+    eprintln!("openctrl runs only on macOS and Windows so far.");
 }

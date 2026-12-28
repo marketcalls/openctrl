@@ -6,7 +6,8 @@ Tell your computer what you want done, and openctrl does it in the apps you alre
 
 An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
 
-> **Status: the design is done, building comes next.** There is nothing to install yet. Feedback is welcome.
+> **Status: early.** There is nothing to install yet. On a Mac, the bar opens with Option + Space, finds your apps while you
+> type, and opens apps and websites. It cannot press or type for you yet. The first release, 0.1.0, comes for macOS and Windows.
 
 ## What it is going to do
 
@@ -14,7 +15,7 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 - **Answer questions** about what is on your screen
 - **Do simple things instantly,** without AI and without cost
 - **Remember tasks that worked,** so repeating them needs no AI either
-- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service
+- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service. Speech to text comes first
 - **Ask first** before it pays, deletes, or sends something it wrote
 - **Stop at once** when you press Esc twice, and pause when you move the mouse
 
@@ -42,10 +43,10 @@ A task done for the first time depends mostly on the speed of the AI model you c
 
 ## Plan
 
-1. Core on macOS, with typed commands, coding agents and API keys
-2. Core on Windows
+1. Core on macOS, with typed commands, coding agents, API keys and speech to text
+2. The same on Windows, and with it release 0.1.0
 3. Core on Linux
-4. Voice
+4. The rest of voice: wake word, spoken replies, editing by voice
 5. Full desktop features: drawing on screen, watching for changes, skills, files, calendar
 6. More connections: browser extension, local models
 7. Installers and automatic updates

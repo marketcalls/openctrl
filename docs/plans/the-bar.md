@@ -55,7 +55,8 @@ commands from step 5. Nothing here clicks or types into another app, so the rule
 
 - [x] Text that wraps, with caret, selection, copy, paste and undo. Shift + Return makes a new line.
 - [x] Suggestions while typing, with arrow keys and mouse.
-- [ ] The window is as large as what it shows, and clicks next to it reach the app below.
+- [x] The window is as large as what it shows. Open: a strip of 13 px above and left of the bar, where the lines of finished steps
+      are, takes clicks although it is empty most of the time.
 - [x] It gives the keyboard back before the first action. Done goes away after six seconds, unless the pointer is on it.
 
 ### Task 4: It really opens things
