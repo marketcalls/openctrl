@@ -1,5 +1,6 @@
 //! The one place where openctrl talks to the internet. It has its own thread, so nobody else ever waits for it.
 
+use crate::bill::Bill;
 use openctrl_core::ai::AiTrouble;
 use rig_core::http_client::{
     self, Bytes, HttpClientExt, LazyBody, MultipartForm, Response, StreamingResponse,
@@ -39,10 +40,11 @@ impl Network {
         if local { &self.here } else { &self.internet }
     }
 
-    pub(crate) fn line(&self, local: bool) -> Line {
+    pub(crate) fn line(&self, local: bool, bill: Bill) -> Line {
         Line {
             client: self.client(local).clone().into(),
             trouble: Arc::default(),
+            bill,
         }
     }
 }
@@ -78,6 +80,7 @@ impl LineTrouble {
 pub(crate) struct Line {
     client: ReqwestClient,
     trouble: Arc<Mutex<Option<LineTrouble>>>,
+    bill: Bill,
 }
 
 impl Line {
@@ -89,7 +92,17 @@ impl Line {
         if let Some(trouble) = error.source().and_then(LineTrouble::of) {
             *self.trouble.lock().unwrap_or_else(PoisonError::into_inner) = Some(trouble);
         }
+        if error.non_success_status().is_some() || never_left(error) {
+            self.bill.nothing();
+        }
     }
+}
+
+/// Only if this is certain. A service that heard everything may work on it although no answer ever comes.
+fn never_left(error: &http_client::Error) -> bool {
+    let mut causes = successors(error.source(), |&error| error.source());
+    let cause = causes.find_map(|cause| cause.downcast_ref::<reqwest::Error>());
+    cause.is_some_and(|cause| cause.is_connect() || cause.is_builder())
 }
 
 impl HttpClientExt for Line {
@@ -111,6 +124,7 @@ impl HttpClientExt for Line {
         &self,
         request: http_client::Request<Bytes>,
     ) -> http_client::Result<StreamingResponse> {
+        self.bill.sent(request.body().len());
         let answer = self.client.send_streaming(request).await;
         if let Err(error) = &answer {
             self.note(error);

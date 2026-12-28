@@ -122,7 +122,7 @@ const OPENAI: &[Model] = &[
     Model {
         id: "gpt-6.2-sol",
         name: "GPT-6.2 Sol",
-        prices: prices(2.0, 0.1, 2.5, 10.0, NOT_LONGER),
+        prices: prices(2.0, 0.1, 2.5, 10.0, Some((272_000, 2.0, 1.5))),
     },
     Model {
         id: "gpt-6.3-astra",
@@ -260,6 +260,12 @@ impl Provider {
             .map(|known| known.prices)
     }
 
+    /// Whether it takes back what the AI thought. DeepSeek refuses requests without it. Of the others that share its format,
+    /// some would refuse a field that they do not know, and none asks for it as strictly.
+    pub(crate) fn wants_thinking(&self) -> bool {
+        self.speaks != Speaks::Common || self.address.host_str() == Some("api.deepseek.com")
+    }
+
     pub(crate) fn is_local(&self) -> bool {
         is_here(&self.address)
     }
@@ -389,5 +395,31 @@ mod tests {
             prices.of(&usage, 20_001),
             5.0 * (0.02 + 0.006 + 0.025_001_25) + 2.0 * 0.005,
         );
+    }
+
+    /// Its page says: above 272,000 sent tokens everything sent costs twice as much and everything received half more.
+    #[test]
+    fn a_very_long_request_to_any_model_of_openai_costs_more() {
+        let long = Usage {
+            sent_tokens: 300_000,
+            known_tokens: 200_000,
+            received_tokens: 1_000,
+            dollars: None,
+        };
+        for model in OPENAI {
+            let Prices {
+                sent,
+                known,
+                received,
+                ..
+            } = model.prices;
+            let expected = 2.0 * (0.1 * sent + 0.2 * known) + 1.5 * 0.001 * received;
+            let real = model.prices.of(&long, 0);
+            assert!(
+                (real - expected).abs() < 1e-9,
+                "{}: {real} is not {expected}",
+                model.id
+            );
+        }
     }
 }

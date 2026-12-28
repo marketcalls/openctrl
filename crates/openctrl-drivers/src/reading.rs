@@ -4,7 +4,7 @@ use crate::list::List;
 use crate::talk::TOOL;
 use crate::trouble::Failure;
 use openctrl_core::ai::Step;
-use rig_core::completion::{CompletionResponse, FinishReason, Usage};
+use rig_core::completion::{CompletionResponse, FinishReason};
 use rig_core::message::{AssistantContent, ToolFunction};
 use rig_core::streaming::{Item, Part, PartKind, Relayed, StreamEvent};
 use serde_json::{Map, Value, json};
@@ -17,7 +17,6 @@ pub(crate) struct Reading {
     call: Option<Part>,
     /// Words outside of a tool call.
     said: String,
-    pub(crate) usage: Usage,
     /// The first piece is here.
     pub(crate) began: bool,
 }
@@ -37,16 +36,12 @@ pub(crate) enum News {
 impl Reading {
     pub(crate) fn take(&mut self, piece: Relayed) -> News {
         match piece {
-            Relayed::Usage(usage) => self.usage = usage,
             Relayed::Item(Item::Event(event)) => {
                 self.began = true;
                 return self.event(event);
             }
-            Relayed::Done(response) => {
-                self.usage = response.usage;
-                return self.end(&response);
-            }
-            Relayed::Origin(_) | Relayed::Item(Item::Unknown(_)) => {}
+            Relayed::Done(response) => return self.end(&response),
+            Relayed::Origin(_) | Relayed::Usage(_) | Relayed::Item(Item::Unknown(_)) => {}
         }
         News::Nothing
     }

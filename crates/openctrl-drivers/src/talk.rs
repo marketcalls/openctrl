@@ -74,6 +74,17 @@ pub(crate) fn with_picture(
     Some(settings(ready, speaks))
 }
 
+/// The words of every reply that is in it.
+pub(crate) fn replies(request: &Request) -> Vec<&str> {
+    let turns = request.turns.iter();
+    turns
+        .filter_map(|turn| match turn {
+            Turn::Ai(words) => Some(words.as_str()),
+            Turn::Person(_) | Turn::Screen(_) => None,
+        })
+        .collect()
+}
+
 /// Only what each service is known to take. An unknown setting would make some of them refuse the request.
 fn settings(request: CompletionRequest, speaks: Speaks) -> CompletionRequest {
     let request = request.on_unsupported(OnUnsupported::Ignore);
@@ -112,13 +123,18 @@ struct Talk {
     open: Vec<UserContent>,
     /// Steps of the AI that need a result, because services refuse a talk without.
     waiting: Option<ToolCall>,
+    /// What the person said while the steps still need theirs. The result has to come first.
+    held: Vec<UserContent>,
     calls: usize,
 }
 
 impl Talk {
     fn person(&mut self, words: &str) {
-        self.no_result();
-        self.open.push(UserContent::text(words));
+        let words = UserContent::text(words);
+        match self.waiting {
+            Some(_) => self.held.push(words),
+            None => self.open.push(words),
+        }
     }
 
     fn screen(&mut self, words: &str) {
@@ -128,6 +144,7 @@ impl Talk {
             }
             None => UserContent::text(format!("{SCREEN}{words}")),
         });
+        self.open.append(&mut self.held);
     }
 
     fn ai(&mut self, words: &str) {
@@ -145,6 +162,7 @@ impl Talk {
     }
 
     /// Steps go back the way they came. The number is always the same for the same place, so that the service knows it again.
+    /// Some models of Mistral take only names of nine letters and digits.
     fn steps(&mut self, words: &str) -> Option<ToolCall> {
         let mut list = List::default();
         list.add(words);
@@ -154,7 +172,7 @@ impl Talk {
         self.calls += 1;
         let name = ToolName::new(TOOL).ok()?;
         Some(ToolCall::from_wire(
-            format!("call_{}", self.calls),
+            format!("step{:05}", self.calls),
             ToolFunction::parse(name, words),
         ))
     }
@@ -164,6 +182,7 @@ impl Talk {
             let result = call.result(vec![ToolResultContent::text(NO_ANSWER)]);
             self.open.push(UserContent::ToolResult(result));
         }
+        self.open.append(&mut self.held);
     }
 
     fn close(&mut self) {

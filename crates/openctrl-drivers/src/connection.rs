@@ -1,11 +1,14 @@
 //! One way to an AI: a service, a key and a model.
 
+use crate::bill::{self, Bill};
 use crate::network::{Line, Network};
-use crate::provider::{Provider, Speaks};
+use crate::provider::{Prices, Provider, Speaks};
 use crate::reading::{News, Reading};
 use crate::talk;
+use crate::thinking::{Original, Originals};
 use crate::trouble::{self, Failure};
-use futures_util::StreamExt;
+use futures_util::future::{Either, select};
+use futures_util::{Stream, StreamExt};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::screen::{Signal, Trouble};
 use rig_core::catalog::Catalog;
@@ -18,15 +21,22 @@ use rig_core::streaming::Relayed;
 use rig_core::{DynModel, ErrorReport};
 use std::fmt;
 use std::ops::ControlFlow;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::pin::pin;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::task::AbortHandle;
+use tokio::sync::oneshot;
+use tokio::time::timeout;
 
 /// How often the stop signal is looked at while nothing arrives.
 const LOOK: Duration = Duration::from_millis(20);
 /// A model on this computer may first have to be loaded from the disk.
 const SILENCE: Duration = Duration::from_secs(60);
 const SILENCE_HERE: Duration = Duration::from_secs(300);
+/// How long a reply that nobody needs any more is read on, and how long the service may say nothing in that time. Usually
+/// only the end is missing, which takes some thousandths of a second. More words would only cost more.
+const READ_ON: Duration = Duration::from_secs(2);
+const READ_ON_SILENCE: Duration = Duration::from_millis(500);
 
 const COMMON: Dialect = Dialect::gateway("openai-compatible", "", "");
 
@@ -37,6 +47,11 @@ pub struct Connection {
     model: String,
     /// How long the service may say nothing at all before openctrl gives up.
     silence: Duration,
+    wants_thinking: bool,
+    /// Of every request so far, also of those that failed.
+    bills: Mutex<Vec<Bill>>,
+    /// The replies in the talk that is going on, with what the AI thought.
+    originals: Mutex<Originals>,
 }
 
 impl Connection {
@@ -47,9 +62,12 @@ impl Connection {
                 true => SILENCE_HERE,
                 false => SILENCE,
             },
+            wants_thinking: provider.wants_thinking(),
             provider,
             key: key.trim().into(),
             model: model.trim().into(),
+            bills: Mutex::default(),
+            originals: Mutex::default(),
         }
     }
 
@@ -64,8 +82,28 @@ impl Connection {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn that_wants_thinking(mut self) -> Connection {
+        self.wants_thinking = true;
+        self
+    }
+
     fn check_key(&self) -> Result<(), AiTrouble> {
         self.provider.check_key(&self.key)
+    }
+
+    fn prices(&self) -> Option<Prices> {
+        self.provider.prices(&self.model)
+    }
+
+    fn originals(&self) -> MutexGuard<'_, Originals> {
+        self.originals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn bills(&self) -> MutexGuard<'_, Vec<Bill>> {
+        self.bills.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn model(&self, line: Line) -> DynModel<Completion> {
@@ -111,10 +149,14 @@ impl Connection {
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         so_far: &mut SoFar,
     ) -> Result<String, Failure> {
+        go_on(signal)?;
         let network = Network::get().map_err(Failure::last)?;
-        let line = network.line(self.provider.is_local());
+        let aside = so_far.aside.clone();
+        aside.bill.about(&request);
+        self.bills().push(aside.bill.clone());
+        let line = network.line(self.provider.is_local(), aside.bill.clone());
         let model = self.model(line.clone());
-        let (pieces, _running) = send(network, model, request);
+        let (pieces, _listener) = send(network, model, request, aside, signal.clone());
         let reading = &mut so_far.reading;
         loop {
             go_on(signal)?;
@@ -165,38 +207,83 @@ impl Connection {
 pub(crate) struct SoFar {
     reading: Reading,
     handed: usize,
+    aside: Aside,
 }
 
-/// Ends the request as soon as nobody listens any more.
-pub(crate) struct Running(AbortHandle);
+/// What a reply brings besides its steps. The network fills it in, also after nobody listens any more.
+#[derive(Clone, Default)]
+struct Aside {
+    bill: Bill,
+    original: Original,
+}
 
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.0.abort();
+impl Aside {
+    fn take(&self, piece: &Relayed) {
+        self.bill.take(piece);
+        self.original.take(piece);
     }
 }
 
-pub(crate) fn send(
+type Piece = Result<Relayed, ErrorReport>;
+
+/// Without the second part, nobody listens any more.
+fn send(
     network: &Network,
     model: DynModel<Completion>,
     request: CompletionRequest,
-) -> (Receiver<Result<Relayed, ErrorReport>>, Running) {
+    aside: Aside,
+    signal: Signal,
+) -> (Receiver<Piece>, oneshot::Receiver<()>) {
     let (pieces, receiver) = channel();
-    let task = network.runtime.spawn(async move {
-        let mut reply = match model.stream(request) {
-            Ok(reply) => reply.into_relay(),
+    let (listener, listening) = oneshot::channel();
+    network.runtime.spawn(async move {
+        match model.stream(request) {
+            Ok(reply) => pass_on(reply.into_relay(), pieces, listener, aside, signal).await,
             Err(error) => {
                 let _ = pieces.send(Err(error.report()));
-                return;
-            }
-        };
-        while let Some(piece) = reply.next().await {
-            if pieces.send(piece).is_err() {
-                return;
             }
         }
     });
-    (receiver, Running(task.abort_handle()))
+    (receiver, listening)
+}
+
+/// Reads a reply for as long as somebody listens.
+async fn pass_on(
+    mut reply: impl Stream<Item = Piece> + Unpin,
+    pieces: Sender<Piece>,
+    mut listener: oneshot::Sender<()>,
+    aside: Aside,
+    signal: Signal,
+) {
+    let mut nobody = pin!(listener.closed());
+    loop {
+        match select(&mut nobody, reply.next()).await {
+            Either::Left(_) => return read_on(reply, aside, signal).await,
+            Either::Right((None, _)) => return,
+            Either::Right((Some(piece), _)) => {
+                if let Ok(piece) = &piece {
+                    aside.take(piece);
+                }
+                let _ = pieces.send(piece);
+            }
+        }
+    }
+}
+
+/// Most services tell only at the very end what was used, so this reads the end of a reply that nobody needs any more.
+async fn read_on(mut reply: impl Stream<Item = Piece> + Unpin, aside: Aside, signal: Signal) {
+    let begin = Instant::now();
+    let mut heard = begin;
+    while begin.elapsed() < READ_ON && heard.elapsed() < READ_ON_SILENCE && go_on(&signal).is_ok() {
+        match timeout(LOOK, reply.next()).await {
+            Ok(Some(Ok(piece))) => {
+                heard = Instant::now();
+                aside.take(&piece);
+            }
+            Ok(_) => return,
+            Err(_) => {}
+        }
+    }
 }
 
 /// A pause does not end the reply. Whoever gets the steps waits with them.
@@ -245,17 +332,34 @@ impl Ai for Connection {
         signal: &Signal,
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Reply, AiTrouble> {
-        let request = talk::request(request, self.provider.speaks)
-            .ok_or(AiTrouble::Other("Nothing was asked.".into()))?;
+        let speaks = self.provider.speaks;
+        let plain =
+            talk::request(request, speaks).ok_or(AiTrouble::Other("Nothing was asked.".into()))?;
         self.check_key()?;
-        let mut usage = Usage::default();
+        let mut ready = plain.clone();
+        let mut with_thinking = self.wants_thinking
+            && self
+                .originals()
+                .put_back(&mut ready, &talk::replies(request), speaks);
+        // A second try is paid for too.
+        let mut bills = vec![];
         let mut first_try = true;
         loop {
             let mut so_far = SoFar::default();
-            let end = self.once(request.clone(), signal, each, &mut so_far);
-            self.add(&so_far.reading.usage, &mut usage);
+            let end = self.once(ready.clone(), signal, each, &mut so_far);
+            bills.push(so_far.aside.bill);
             match end {
-                Ok(text) => return Ok(Reply { text, usage }),
+                Ok(text) => {
+                    self.originals()
+                        .add(plain.chat_history, &text, so_far.aside.original);
+                    let usage = bill::sum(&bills, self.prices());
+                    return Ok(Reply { text, usage });
+                }
+                Err(failure) if failure.refused && with_thinking && so_far.handed == 0 => {
+                    self.originals().forget();
+                    ready = plain.clone();
+                    with_thinking = false;
+                }
                 Err(Failure {
                     again: Some(time), ..
                 }) if first_try && so_far.handed == 0 => {
@@ -266,32 +370,9 @@ impl Ai for Connection {
             }
         }
     }
-}
 
-impl Connection {
-    /// A second try is paid for too.
-    fn add(&self, one: &rig_core::completion::Usage, all: &mut Usage) {
-        let mut usage = Usage {
-            sent_tokens: one.input_tokens.unwrap_or_default(),
-            known_tokens: one.cached_input_tokens.unwrap_or_default(),
-            received_tokens: one.output_tokens.unwrap_or_default(),
-            dollars: None,
-        };
-        let kept = one.cache_creation_input_tokens.unwrap_or_default();
-        usage.dollars = match self.provider.prices(&self.model) {
-            Some(prices) if one.is_reported() => Some(prices.of(&usage, kept)),
-            // Half a price would look like a whole one.
-            _ => one
-                .cost
-                .filter(|cost| cost.is_complete())
-                .map(|cost| cost.total),
-        };
-        all.sent_tokens += usage.sent_tokens;
-        all.known_tokens += usage.known_tokens;
-        all.received_tokens += usage.received_tokens;
-        if let Some(dollars) = usage.dollars {
-            *all.dollars.get_or_insert_default() += dollars;
-        }
+    fn used(&self) -> Usage {
+        bill::sum(&self.bills(), self.prices())
     }
 }
 

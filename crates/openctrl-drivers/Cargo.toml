@@ -18,4 +18,6 @@ serde = { version = "1.0.230", default-features = false }
 # The AI writes a step in the order in which its parts are described, so that order has to stay.
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tokio = { version = "1.55.1", default-features = false, features = ["net", "rt", "sync", "time"] }
+# Nothing here uses it. This only silences the provider library, see `src/lib.rs`.
+tracing = { version = "0.1.45", default-features = false, features = ["max_level_off"] }
 url = "2.5.9"

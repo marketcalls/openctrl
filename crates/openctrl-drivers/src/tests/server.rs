@@ -45,7 +45,7 @@ impl Seen {
 struct Shared {
     answers: Mutex<VecDeque<Answer>>,
     seen: Mutex<Vec<Seen>>,
-    /// When the other side went away while the server held the line.
+    /// When a line was first of no more use.
     left: Mutex<Option<Instant>>,
     news: Condvar,
 }
@@ -172,6 +172,8 @@ impl Shared {
                 false => line.write_all(b"HTTP/1.1 404 Said\r\ncontent-length: 0\r\n\r\n"),
             };
             if played.is_err() {
+                self.left.lock().unwrap().get_or_insert(Instant::now());
+                self.news.notify_all();
                 return;
             }
         }
@@ -209,8 +211,6 @@ impl Shared {
                 Play::Wait(time) => std::thread::sleep(*time),
                 Play::Hold => {
                     let _ = reader.read(&mut [0]);
-                    *self.left.lock().unwrap() = Some(Instant::now());
-                    self.news.notify_all();
                     return Err(std::io::ErrorKind::ConnectionAborted.into());
                 }
                 Play::BreakOff => {

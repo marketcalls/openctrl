@@ -89,6 +89,64 @@ fn the_ai_finds_its_own_steps_and_what_came_of_them() {
     }
 }
 
+/// Everything after the steps of the AI, in the order in which the service reads it.
+fn after_the_steps(speaks: Speaks, body: &Value) -> Vec<String> {
+    let text = |part: &Value| match &part["text"] {
+        Value::String(text) => text.clone(),
+        _ => part["content"][0]["text"].as_str().unwrap().to_owned(),
+    };
+    let texts = |content: &Value| match content {
+        Value::String(words) => vec![words.clone()],
+        content => content.as_array().unwrap().iter().map(text).collect(),
+    };
+    match speaks {
+        Speaks::Anthropic => texts(&body["messages"][2]["content"]),
+        Speaks::OpenAi => {
+            let input = body["input"].as_array().unwrap();
+            let steps = input
+                .iter()
+                .position(|item| item["type"] == "function_call");
+            let after = &input[steps.unwrap() + 1..];
+            let output = |item: &Value| match &item["output"] {
+                Value::Null => texts(&item["content"]),
+                output => texts(output),
+            };
+            after.iter().flat_map(output).collect()
+        }
+        _ => {
+            let messages = body["messages"].as_array().unwrap();
+            messages[3..]
+                .iter()
+                .flat_map(|message| texts(&message["content"]))
+                .collect()
+        }
+    }
+}
+
+#[test]
+fn what_the_person_says_in_between_does_not_hide_what_came_of_the_steps() {
+    let answer = Turn::Person(Masked::fixed("The person says: the blue one"));
+    let added = Turn::Person(Masked::fixed("And close it."));
+    let screen = Turn::Screen(Masked::fixed("Done: 1. [9] button Replace"));
+    let last = Turn::Person(Masked::fixed("Quickly."));
+    let mut talk = second_round();
+    talk.turns.truncate(3);
+    let mut without = talk.clone();
+    talk.turns
+        .extend([answer.clone(), added.clone(), screen, last]);
+    without.turns.extend([answer, added]);
+    let said = ["The person says: the blue one", "And close it."];
+    for speaks in ALL {
+        let after = after_the_steps(speaks, &sent(speaks, &talk, None));
+        let expected = ["Done: 1. [9] button Replace", said[0], said[1], "Quickly."];
+        assert_eq!(after, expected, "{speaks:?}");
+        // Only if there really is nothing.
+        let after = after_the_steps(speaks, &sent(speaks, &without, None));
+        let expected = ["What came of it was not recorded.", said[0], said[1]];
+        assert_eq!(after, expected, "{speaks:?}");
+    }
+}
+
 #[test]
 fn what_is_on_the_screen_is_never_mixed_up_with_what_the_person_said() {
     for speaks in ALL {
@@ -200,6 +258,18 @@ fn an_unknown_service_gets_only_what_all_of_them_know() {
         names,
         ["messages", "model", "stream", "stream_options", "tools"]
     );
+}
+
+/// Some models of Mistral refuse any other: `protocol/instruct/validator.py` in its `mistral-common`, read on 2026-12-28.
+#[test]
+fn the_steps_have_a_name_that_every_service_takes() {
+    let chat = sent(Speaks::Common, &second_round(), None);
+    let id = chat["messages"][2]["tool_calls"][0]["id"].as_str().unwrap();
+    assert!(
+        id.chars().all(|letter| letter.is_ascii_alphanumeric()),
+        "{id}"
+    );
+    assert_eq!(id.len(), 9, "{id}");
 }
 
 #[test]

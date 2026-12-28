@@ -1,8 +1,10 @@
 //! How each service writes a reply, event by event, as its official documentation shows it on 2026-12-28:
 //! - Anthropic: `build-with-claude/streaming` and `api/errors` at platform.claude.com/docs
 //! - OpenAI: `guides/function-calling` and the reference of the Responses streaming events at developers.openai.com/api
-//! - OpenRouter: `api_reference/streaming` and `api_reference/errors-and-debugging` at openrouter.ai/docs
-//! - The common format: the reference of the Chat Completions streaming events at developers.openai.com/api
+//! - OpenRouter: `api_reference/streaming` and `api_reference/errors-and-debugging` at openrouter.ai/docs, and what
+//!   the AI thought in `guides/best-practices/reasoning-tokens`
+//! - The common format: the reference of the Chat Completions streaming events at developers.openai.com/api, and what the AI
+//!   thought in `guides/thinking_mode` at api-docs.deepseek.com
 
 use crate::provider::Speaks;
 use serde_json::{Value, json};
@@ -13,6 +15,9 @@ pub const ALL: [Speaks; 4] = [
     Speaks::OpenRouter,
     Speaks::Common,
 ];
+
+/// What the AI thought, signed or encrypted. Nobody can read it, and nobody may change it.
+pub const THOUGHT: &str = "EqQBCgIYAhIM1gbcDa9GJwZA2b3h";
 
 /// Why the reply ends.
 #[derive(Clone, Copy, PartialEq)]
@@ -37,6 +42,49 @@ pub fn words(speaks: Speaks, pieces: &[&str], end: End) -> Vec<String> {
         Speaks::OpenAi => openai(Part::Words(pieces), end),
         _ => chat(speaks, Part::Words(pieces), end),
     }
+}
+
+/// How it gives up in the middle of a reply.
+pub fn failed(speaks: Speaks) -> String {
+    let event = match speaks {
+        Speaks::Anthropic => {
+            json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
+        }
+        Speaks::OpenAi => json!({"type": "response.failed", "sequence_number": 4, "response": {
+            "id": "resp_123", "object": "response", "created_at": 1740855869, "status": "failed",
+            "error": {"code": "server_error", "message": "Overloaded"}, "incomplete_details": null,
+            "model": "gpt-6-luna", "output": [], "usage": null}}),
+        _ => {
+            let chunk = json!({"id": "cmpl-abc123", "object": "chat.completion.chunk", "created": 1234567890,
+                "model": "maker/model", "error": {"code": 502, "message": "Overloaded"},
+                "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}]});
+            return format!("data: {chunk}\n\n");
+        }
+    };
+    named(&event)
+}
+
+/// The same reply from a service that never says what was used, or always says zero.
+pub fn untold(events: Vec<String>, zero: bool) -> Vec<String> {
+    let change = |event: String| {
+        let Some((head, data)) = event.split_once("data: ") else {
+            return event;
+        };
+        let Ok(mut data) = serde_json::from_str::<Value>(data) else {
+            return event;
+        };
+        for place in ["/usage", "/message/usage", "/response/usage"] {
+            if let Some(usage) = data.pointer_mut(place) {
+                *usage = match zero {
+                    true => json!({"input_tokens": 0, "output_tokens": 0, "prompt_tokens": 0,
+                        "completion_tokens": 0, "total_tokens": 0}),
+                    false => Value::Null,
+                };
+            }
+        }
+        format!("{head}data: {data}\n\n")
+    };
+    events.into_iter().map(change).collect()
 }
 
 enum Part<'a> {
@@ -80,7 +128,7 @@ fn anthropic(part: Part, end: End) -> Vec<String> {
             "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
         json!({"type": "ping"}),
         json!({"type": "content_block_delta", "index": 0,
-            "delta": {"type": "signature_delta", "signature": "EqQBCgIYAhIM1gbcDa9GJwZA2b3h"}}),
+            "delta": {"type": "signature_delta", "signature": THOUGHT}}),
         json!({"type": "content_block_stop", "index": 0}),
         json!({"type": "content_block_start", "index": 1, "content_block": block}),
     ];
@@ -108,7 +156,8 @@ fn openai(part: Part, end: End) -> Vec<String> {
             "text": {"format": {"type": "text"}}, "tool_choice": "auto", "tools": [], "top_p": 1,
             "truncation": "disabled", "usage": usage, "user": null, "metadata": {}})
     };
-    let reasoning = json!({"id": "rs_1", "type": "reasoning", "summary": []});
+    let reasoning =
+        json!({"id": "rs_1", "type": "reasoning", "summary": [], "encrypted_content": THOUGHT});
     let mut events = vec![
         json!({"type": "response.created", "response": response("in_progress", json!([]), Value::Null)}),
         json!({"type": "response.in_progress", "response": response("in_progress", json!([]), Value::Null)}),
@@ -177,6 +226,12 @@ fn openai(part: Part, end: End) -> Vec<String> {
     events.iter().map(named).collect()
 }
 
+/// As OpenRouter passes on what the AI thought.
+pub fn thought() -> Value {
+    json!([{"type": "reasoning.text", "text": "Save it.", "signature": THOUGHT, "format": "anthropic-claude-v1",
+        "index": 0}])
+}
+
 fn chat(speaks: Speaks, part: Part, end: End) -> Vec<String> {
     let chunk = |delta: Value, reason: Value| {
         json!({"id": "gen-abc123", "object": "chat.completion.chunk", "created": 1694268190, "model": "maker/model",
@@ -187,6 +242,13 @@ fn chat(speaks: Speaks, part: Part, end: End) -> Vec<String> {
         json!({"role": "assistant", "content": ""}),
         Value::Null,
     )];
+    chunks.push(chunk(
+        match router {
+            true => json!({"reasoning": "Save it.", "reasoning_details": thought()}),
+            false => json!({"reasoning_content": "Save it."}),
+        },
+        Value::Null,
+    ));
     let reason = match part {
         Part::Call(pieces) => {
             chunks.push(chunk(

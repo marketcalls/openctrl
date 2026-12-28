@@ -82,4 +82,10 @@ pub trait Ai {
         signal: &Signal,
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Reply, AiTrouble>;
+
+    /// Everything that was used since this was made, also by replies that broke off, failed or were ended early. What the
+    /// provider has not told yet is an estimate. So it can still change a little after `ask` is back.
+    fn used(&self) -> Usage {
+        Usage::default()
+    }
 }

@@ -432,15 +432,20 @@ fn a_second_try_costs_too() {
         );
         let fine = steps(speaks, &PIECES, End::Finished);
         let server = Server::new([Answer::stream(&broken), Answer::stream(&fine)]);
-        let (steps, end) = ask(&connection(speaks, &server));
+        let connection = connection(speaks, &server);
+        let (steps, end) = ask(&connection);
         assert_eq!(steps, expected(), "{speaks:?}");
+        // The rest of the first reply is still read, so at first this can be an estimate.
         let usage = end.unwrap().usage;
-        // Only Anthropic says what was sent before the reply ends, and a broken reply is not read to its end.
-        let sent = if speaks == Speaks::Anthropic {
-            2600
-        } else {
-            1300
+        assert!(usage.sent_tokens > 1300, "{speaks:?}: {usage:?}");
+        let all = || {
+            let used = connection.used();
+            (used.sent_tokens, used.known_tokens, used.received_tokens)
         };
-        assert_eq!(usage.sent_tokens, sent, "{speaks:?}");
+        assert!(
+            wait_until(|| all() == (2600, 2000, 178)),
+            "{speaks:?}: {:?}",
+            all()
+        );
     }
 }

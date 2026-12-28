@@ -1,12 +1,15 @@
 //! Everything against a small server on this computer. No test asks a real service.
 
 mod failures;
+mod logs;
 mod offers;
 mod replies;
 mod requests;
 mod server;
 mod speed;
 mod stopping;
+mod thinking;
+mod usage;
 mod warming;
 mod wire;
 
@@ -17,6 +20,7 @@ use openctrl_core::privacy::Masked;
 use openctrl_core::screen::Signal;
 use server::Server;
 use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
 use url::Url;
 
 /// Never looks like a real key, and is easy to find where it does not belong.
@@ -55,4 +59,16 @@ fn ask(connection: &Connection) -> (Vec<Step>, Result<Reply, AiTrouble>) {
         ControlFlow::Continue(())
     });
     (steps, end)
+}
+
+/// For what comes in the background.
+fn wait_until(fine: impl Fn() -> bool) -> bool {
+    let begin = Instant::now();
+    while !fine() {
+        if begin.elapsed() > Duration::from_secs(5) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
 }

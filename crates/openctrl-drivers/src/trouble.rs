@@ -18,6 +18,8 @@ pub(crate) struct Failure {
     pub(crate) trouble: AiTrouble,
     /// After which time the same request may be sent once more. Nothing if that would not help.
     pub(crate) again: Option<Duration>,
+    /// The service answered, and something in the request itself is not to its liking.
+    pub(crate) refused: bool,
 }
 
 impl Failure {
@@ -25,6 +27,7 @@ impl Failure {
         Failure {
             trouble,
             again: None,
+            refused: false,
         }
     }
 
@@ -33,6 +36,7 @@ impl Failure {
         Failure {
             trouble: AiTrouble::BrokenReply,
             again: Some(Duration::ZERO),
+            refused: false,
         }
     }
 
@@ -110,6 +114,7 @@ pub(crate) fn no_answer(trouble: LineTrouble, provider: &Provider) -> Failure {
     Failure {
         trouble: words,
         again: (trouble == LineTrouble::Nobody).then_some(Duration::ZERO),
+        refused: false,
     }
 }
 
@@ -206,6 +211,7 @@ fn answer(said: &Said, provider: &Provider) -> Failure {
                 words => words.into(),
             }),
             again: said.wait_or(None),
+            refused: false,
         };
     }
     if provider.speaks == Speaks::OpenRouter && said.is_about_hosts() {
@@ -230,10 +236,14 @@ fn answer(said: &Said, provider: &Provider) -> Failure {
         408 | 409 | 500.. | 0 => Failure {
             trouble: AiTrouble::Other(format!("{name} has a problem right now.{quoted}")),
             again: said.wait_or(Some(A_MOMENT)),
+            refused: false,
         },
-        _ => Failure::told(format!(
-            "{name} says that something is wrong with this request.{quoted}"
-        )),
+        _ => Failure {
+            refused: matches!(said.status, 400 | 422),
+            ..Failure::told(format!(
+                "{name} says that something is wrong with this request.{quoted}"
+            ))
+        },
     }
 }
 

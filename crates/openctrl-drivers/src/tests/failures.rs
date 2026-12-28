@@ -1,7 +1,7 @@
 //! What a person reads when something goes wrong, and when openctrl tries again by itself.
 
 use super::server::{Answer, Play};
-use super::wire::{ALL, End, steps, words};
+use super::wire::{ALL, End, failed, steps, words};
 use super::*;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
@@ -166,26 +166,9 @@ fn a_service_with_a_problem_of_its_own_is_asked_once_more() {
 #[test]
 fn a_problem_in_the_middle_of_a_reply_counts_the_same() {
     let broken = |speaks| {
-        let events = match speaks {
-            Speaks::Anthropic => vec![
-                wire_event("error", r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#),
-            ],
-            Speaks::OpenAi => vec![wire_event(
-                "response.failed",
-                r#"{"type":"response.failed","sequence_number":4,"response":{"id":"resp_123","object":"response",
-                "created_at":1740855869,"status":"failed","error":{"code":"server_error","message":"Overloaded"},
-                "incomplete_details":null,"model":"gpt-6-luna","output":[],"usage":null}}"#,
-            )],
-            _ => vec![
-                "data: {\"id\":\"cmpl-abc123\",\"object\":\"chat.completion.chunk\",\"created\":1234567890,\
-                \"model\":\"maker/model\",\"error\":{\"code\":502,\"message\":\"Overloaded\"},\"choices\":[{\"index\":0,\
-                \"delta\":{\"content\":\"\"},\"finish_reason\":\"error\"}]}\n\n"
-                    .to_string(),
-            ],
-        };
         let mut start = steps(speaks, &["{\"steps\":["], End::Finished);
         start.truncate(3);
-        start.extend(events);
+        start.push(failed(speaks));
         Answer::stream(&start)
     };
     for speaks in ALL {
@@ -199,10 +182,6 @@ fn a_problem_in_the_middle_of_a_reply_counts_the_same() {
         let server = Server::new([broken(speaks), fine]);
         assert!(ask(&connection(speaks, &server)).1.is_ok(), "{speaks:?}");
     }
-}
-
-fn wire_event(name: &str, data: &str) -> String {
-    format!("event: {name}\ndata: {}\n\n", data.replace('\n', ""))
 }
 
 #[test]
