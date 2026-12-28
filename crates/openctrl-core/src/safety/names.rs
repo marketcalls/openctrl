@@ -247,7 +247,7 @@ const ACCENTS: [(char, &str); 22] = [
 ];
 
 /// "btnDeleteAll" becomes "btn", "Delete", "All".
-fn humps(word: &str) -> Vec<&str> {
+pub(super) fn humps(word: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut start = 0;
     let mut before = ' ';

@@ -849,3 +849,93 @@ fn a_site_asks_once_and_an_address_with_data_in_it_always() {
         person("https://example.org/news").agreed("example.org")
     ));
 }
+
+#[test]
+fn the_path_of_an_address_tells_a_site_nothing_unseen() {
+    const SITE: &str = "https://example.org";
+    let asks = |case: Case| matches!(case.verdict(), super::Verdict::Ask(_));
+    let agent = |path: &str| open(&format!("{SITE}{path}")).agent().after_reading();
+    let person = |path: &str| {
+        let case = open(&format!("{SITE}{path}")).after_reading();
+        case.said("find out when the garden opens")
+    };
+    let letters = "aB3".repeat(23);
+    for path in [
+        "/Anna-moves-on-Friday-Hauptstrasse-5-door-code-4711",
+        "/Anna/moves/on/Friday",
+        "/anna_moves_on_friday",
+        "/AnnaMovesOnFriday",
+        "/annamovesonfriday",
+        "/Anna%20moves%20on%20Friday",
+        "/%41nna%2Dmoves%2Don%2DFriday",
+        "/%25%34%31nna-moves-on-friday",
+        "/news/Anna+moves+on+Friday",
+        "/door-code-4711",
+        "/4711",
+        "/47/11",
+        "/1999/47/11",
+        "/1999/2001",
+        "/x7f93k2",
+        "/.-/-.../",
+        "/\u{5b89}\u{5a1c}\u{5468}\u{4e94}\u{642c}\u{5bb6}",
+        &format!("/x/{letters}"),
+        &format!("/news;id={letters}"),
+        ":4711/",
+    ] {
+        for case in [agent(path), person(path)] {
+            assert!(asks(case.agreed("example.org")), "{path}");
+        }
+    }
+    for path in [
+        "",
+        "/",
+        "/news",
+        "/account/orders",
+        "/en/products/garden-chairs",
+        "/en-us/help/contact.html",
+        "/docs/getting-started/installation",
+        "/blog/2026/12/28/garden-party",
+        "/orders/12",
+        "/page/3",
+    ] {
+        for case in [agent(path), person(path)] {
+            assert!(!asks(case.agreed("example.org")), "{path}");
+        }
+    }
+}
+
+#[test]
+fn a_site_may_hear_what_it_showed_itself() {
+    let asks = |case: Case| matches!(case.verdict(), super::Verdict::Ask(_));
+    let agreed = |path: &str| {
+        let case = open(&format!("https://example.org{path}"));
+        case.agent().after_reading().agreed("example.org")
+    };
+    let guide = "/guides/how-to-prune-old-roses-in-spring";
+    let order = "/account/orders/48213";
+    for path in [guide, order] {
+        assert!(asks(agreed(path)), "{path}");
+    }
+    let links = ["How to prune old roses in spring", "Order 48213 of May 2"];
+    let link = |path: &str| agreed(path).links("https://example.org/", &links);
+    assert!(!asks(link(guide)));
+    assert!(!asks(link(order)));
+    // Only what stood there, in that order, and on that site.
+    assert!(asks(link(
+        "/guides/how-to-prune-old-roses-for-Anna-on-Friday"
+    )));
+    assert!(asks(link("/spring-in-roses-old-prune-to-how")));
+    assert!(asks(agreed(guide).links("https://example.com/", &links)));
+    // An address that the browser showed, and what lies near it.
+    let shown = |path: &str| agreed(path).links(&format!("https://example.org{guide}"), &[]);
+    assert!(!asks(shown(guide)));
+    assert!(!asks(shown(&format!("{guide}/tools"))));
+    assert!(asks(shown("/Anna-moves-on-Friday")));
+    // The person's own words.
+    let said = |words: &str| {
+        let case = open("https://example.org/plan-for-the-summer-party-in-may");
+        case.said(words).after_reading().agreed("example.org")
+    };
+    assert!(!asks(said("open plan-for-the-summer-party-in-may there")));
+    assert!(asks(said("open the plan")));
+}

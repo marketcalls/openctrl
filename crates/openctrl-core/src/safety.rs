@@ -20,14 +20,17 @@ mod said;
 #[cfg(test)]
 mod tables;
 mod typing;
+mod visited;
 #[cfg(test)]
 mod ways_around;
 
 use crate::action::Action;
+use crate::address::Address;
 use crate::screen::{Running, Target, Window};
 use decision::Decision;
 use judge::Judge;
 pub use places::{is_messenger, messenger_sites};
+pub use visited::Visited;
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
 ///
@@ -70,6 +73,8 @@ pub struct Told {
     pub agreed_to_delete: Option<(String, String)>,
     /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
     pub fills_in_secret: bool,
+    /// What the sites know already, so that an address tells them nothing new.
+    pub visited: Visited,
 }
 
 impl Told {
@@ -77,6 +82,13 @@ impl Told {
     pub(crate) fn read_elsewhere(&self, place: &str) -> bool {
         let here = !self.read_in.is_empty() && self.read_in.iter().all(|read| read == place);
         self.read_foreign_text && !here
+    }
+
+    /// Directly before an address is opened. `agreed` if the person saw it and said yes.
+    pub(crate) fn opens(&mut self, address: &Address, agreed: bool) {
+        let mut visited = std::mem::take(&mut self.visited);
+        visited.opens(address, agreed, |part| self.has_words(part));
+        self.visited = visited;
     }
 
     /// Without a place, it may have been anywhere.
@@ -244,6 +256,7 @@ mod tests {
             include_str!("safety/reach.rs"),
             include_str!("safety/said.rs"),
             include_str!("safety/typing.rs"),
+            include_str!("safety/visited.rs"),
         ] {
             assert!(!source.contains("Approved"));
         }

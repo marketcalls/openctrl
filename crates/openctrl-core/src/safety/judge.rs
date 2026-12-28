@@ -81,7 +81,11 @@ impl Judge<'_> {
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed_sites.iter().any(|site| site == host);
-        if agreed && !carries_data(url) && !self.told.fills_in_secret {
+        let tells = || {
+            let named = |part: &str| self.told.has_words(part);
+            carries_data(url) || self.told.visited.tells(address, named)
+        };
+        if agreed && !self.told.fills_in_secret && !tells() {
             return site;
         }
         if self.told.fills_in_secret && !named {
