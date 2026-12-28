@@ -128,7 +128,8 @@ impl Watch {
     /// make a window, and until it is in front every key still seems to go to the old one.
     pub fn comes_up(&self) -> bool {
         listen(Duration::ZERO);
-        COMES_UP.take()
+        COMES_UP.take();
+        false
     }
 
     /// The changes until now, and at most one after waiting so long.
