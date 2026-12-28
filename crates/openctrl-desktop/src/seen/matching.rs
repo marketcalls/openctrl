@@ -255,6 +255,23 @@ pub fn is_called_the_same(a: &Control, b: &Control) -> bool {
     a.role == b.role && a.name == b.name && a.row == b.row
 }
 
+/// Where the focus was when a command in a menu was judged, because that is what the command applies to.
+#[derive(Clone)]
+pub struct Focus<E> {
+    pub element: E,
+    /// Nothing if it is not among what can be seen of the window.
+    pub control: Option<Control>,
+}
+
+pub fn is_same_focus<E: PartialEq>(judged: Option<&Focus<E>>, now: Option<&Focus<E>>) -> bool {
+    match (judged, now) {
+        (Some(a), Some(b)) => {
+            is_unchanged(&a.control, &b.control) && (a.control.is_some() || a.element == b.element)
+        }
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 /// What was found for an action, with more about the texts around it than the target tells.
 #[derive(Clone, Copy)]
 pub struct Seen<'a> {
@@ -305,7 +322,7 @@ fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration
         && judged.language == now.language
 }
 
-pub fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
+fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
     match (judged, now) {
         (Some(a), Some(b)) => {
             is_called_the_same(a, b)
@@ -801,5 +818,24 @@ mod tests {
             chat("10:46", "\n    row\n      text Hello?"),
         );
         assert!(counts_after(30, (&before.0, &before.1), (&now.0, &now.1)));
+    }
+
+    #[test]
+    fn a_menu_command_is_for_what_had_the_focus_when_it_was_judged() {
+        let nodes = tree("list\n  row\n    text A\n  row\n    text B");
+        let at = |element: usize, index: Option<usize>| Focus {
+            element,
+            control: index.map(|it| control(&nodes, it, ControlId(0))),
+        };
+        let is_same = |a: &Focus<usize>, b: &Focus<usize>| is_same_focus(Some(a), Some(b));
+        // An app that draws its list again has new elements for the same rows.
+        assert!(is_same(&at(1, Some(1)), &at(9, Some(1))));
+        assert!(!is_same(&at(1, Some(1)), &at(1, Some(3))));
+        // Of something that nobody can see, only the app itself knows whether it is still the same.
+        assert!(is_same(&at(1, None), &at(1, None)));
+        assert!(!is_same(&at(1, None), &at(2, None)));
+        assert!(!is_same(&at(1, None), &at(1, Some(1))));
+        assert!(!is_same_focus(Some(&at(1, None)), None));
+        assert!(is_same_focus::<usize>(None, None));
     }
 }

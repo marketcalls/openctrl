@@ -214,7 +214,7 @@ fn a_look_shows_what_is_in_the_window_and_never_a_password() {
         "{controls} controls: {:?} in the middle, {:?} at most",
         times[7], times[14]
     );
-    assert!(times[7] < Duration::from_millis(500));
+    assert!(times[7] < Duration::from_millis(250));
 }
 
 #[test]
@@ -248,6 +248,67 @@ fn an_action_is_judged_by_what_it_would_reach() {
         Vec::<String>::new(),
         "finding alone does nothing"
     );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_target_tells_all_fields_and_what_is_selected() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let name = id(&look, Role::TextField, "Name");
+    let sam = Action::SetValue(name, "Sam".into());
+    assert_eq!(bench.run(&look, sam), Ok(None));
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let start = Instant::now();
+    let target = bench.windows.find(&send, &look).unwrap();
+    println!("found in {:?}", start.elapsed());
+    // Everything answers here. If this fails, some answer of a healthy app is taken for one that did not come.
+    assert!(target.complete, "{target:?}");
+    let content = |name: &str| {
+        let field = target.fields.iter().find(|it| it.name == name);
+        let field = field.unwrap_or_else(|| panic!("no {name} in {:?}", target.fields));
+        field.content.as_str()
+    };
+    assert_eq!(
+        ["Name", "Message", "Secret word", "PIN"].map(content),
+        ["Sam", "", "", ""]
+    );
+    let all = target.around.join("\n");
+    assert!(all.contains("Sam") && all.contains("PIN"), "{all}");
+    assert!(!all.contains("4711") && !all.contains("sesame"), "{all}");
+    // Also what is scrolled out of view.
+    assert!(all.contains("Line 40"), "{all}");
+
+    let line = id(&look, Role::Row, "Line 2");
+    assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
+    let bin = Action::Key(line, keys("delete", true));
+    let target = bench.windows.find(&bin, &look).unwrap();
+    assert_eq!(target.selected, ["Line 2"]);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_number_that_changes_ends_an_approval_and_a_clock_does_not() {
+    let mut bench = Bench::with("ticking");
+    let look = bench.look();
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let target = bench.windows.find(&send, &look).unwrap();
+    // The person thinks about it.
+    thread::sleep(Duration::from_secs(4));
+    let approved = approve(&send, &target);
+    assert_eq!(bench.windows.act(approved, &Signal::default()), Ok(None));
+    bench.expect("pressed Send");
+
+    let target = bench.windows.find(&send, &look).unwrap();
+    let mut other = Windows::only(bench.app.id());
+    let now = other.look(false).unwrap();
+    let write = Action::SetValue(id(&now, Role::TextField, "Name"), "5".into());
+    let first = other.find(&write, &now).unwrap();
+    let written = other.act(approve(&write, &first), &Signal::default());
+    assert_eq!(written, Ok(None));
+    let approved = approve(&send, &target);
+    let result = bench.windows.act(approved, &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
 }
 
 #[test]

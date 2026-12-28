@@ -38,10 +38,26 @@ pub fn started_by(target: &str, arguments: &str) -> String {
     }
 }
 
-/// Whether this is the id of an app from the store.
+/// Whether this looks like the id of an app from the store: the name of its package, 13 letters that stand for who signed it, and
+/// the app in it. Any program can give itself such an id, so this alone proves nothing.
 pub fn is_from_store(id: &str) -> bool {
-    id.split_once('!')
-        .is_some_and(|(family, app)| family.contains('_') && !app.is_empty() && !id.contains('\\'))
+    let Some((family, app)) = id.split_once('!') else {
+        return false;
+    };
+    let signed = family.rsplit_once('_').map_or("", |it| it.1);
+    let is_signed = signed.len() == 13 && signed.chars().all(|it| it.is_ascii_alphanumeric());
+    is_signed && !app.is_empty() && !id.contains('\\')
+}
+
+/// Whether a program lies in the folder of its package. One that an app from the store started counts for Windows as that app too,
+/// although it can be anything.
+pub fn is_in_package(program: &str, folder: &str, package: &str) -> bool {
+    let (program, folder) = (program.to_lowercase(), folder.to_lowercase());
+    let folder = format!("{}\\", folder.trim_end_matches('\\'));
+    // The folder can be on another drive than Windows says.
+    let mut parts = program.split('\\');
+    folder.len() > 1 && program.starts_with(&folder)
+        || !package.is_empty() && parts.any(|it| it.eq_ignore_ascii_case(package))
 }
 
 /// What Windows knows about a window besides its place.
@@ -175,6 +191,20 @@ mod tests {
         assert!(!is_from_store("notes.exe"));
         assert!(!is_from_store("{6D809377}\\Wow!_\\notes.exe"));
         assert!(!is_from_store("Wow!"));
+        // Something that a program made up for itself.
+        assert!(!is_from_store("Example_Mail!App") && !is_from_store("_!App"));
+    }
+
+    #[test]
+    fn a_program_that_an_app_from_the_store_started_is_not_that_app() {
+        let folder = "C:\\Program Files\\WindowsApps\\Mail_1.0_x64__8wekyb3d8bbwe";
+        let is_in = |program: &str| is_in_package(program, folder, "Mail_1.0_x64__8wekyb3d8bbwe");
+        assert!(is_in(&format!("{folder}\\bin\\mail.exe")));
+        let other_drive = "D:\\WindowsApps\\mail_1.0_x64__8WEKYB3D8BBWE\\mail.exe";
+        assert!(is_in(other_drive));
+        assert!(!is_in("C:\\Windows\\regedit.exe"));
+        assert!(!is_in(&format!("{folder}2\\mail.exe")));
+        assert!(!is_in_package("C:\\mail.exe", "", ""));
     }
 
     fn window(class: &str) -> Traits {

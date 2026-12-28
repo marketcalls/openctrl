@@ -32,7 +32,7 @@ mod without_screen;
 use crate::permissions::{Permission, granted};
 use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
 use ax::{ANSWER, Element, Failed, Value, sure};
-use find::{Focus, Found};
+use find::Found;
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
@@ -255,9 +255,8 @@ impl Desktop for Mac {
         }
         // The person may have taken a while to say yes.
         let now = self.search(approved.action(), judged.aim.clone())?;
-        let where_to = |focus: &Option<Focus>| focus.as_ref().and_then(|it| it.control.clone());
         if !matching::still_counts(judged.seen(), now.seen())
-            || !matching::is_unchanged(&where_to(&judged.focus), &where_to(&now.focus))
+            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
         {
             return Err(Trouble::Gone);
         }

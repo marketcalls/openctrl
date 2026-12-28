@@ -18,6 +18,42 @@ pub fn is_ready(nodes: &[Node], browser: bool) -> bool {
         .any(|it| tells(it.role) && !is_window_button(&it.name))
 }
 
+/// Whether the value of a document can be the address of a page. The text of a letter can be anything, but not that.
+pub fn looks_like_an_address(value: &str) -> bool {
+    let Some((scheme, rest)) = value.split_once(':') else {
+        return false;
+    };
+    let known = |it: char| it.is_ascii_alphanumeric() || matches!(it, '+' | '-' | '.');
+    scheme.len() > 1
+        && scheme.starts_with(|it: char| it.is_ascii_alphabetic())
+        && scheme.chars().all(known)
+        && !rest.is_empty()
+        && !rest.contains(char::is_whitespace)
+}
+
+/// One of the headings that lead to a page of the settings, and which one of how many it says it is.
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub name: String,
+    pub position: i32,
+    pub of: i32,
+}
+
+/// Such as `Settings > System > Display`. Only `Settings` if one of the headings is missing, as in a narrow window, because then
+/// nobody knows which page it is.
+pub fn way_down(window: &str, steps: &[Step]) -> String {
+    let count = i32::try_from(steps.len()).unwrap_or(0);
+    let mut positions = (1..).zip(steps);
+    let is_whole = positions.all(|(position, it)| it.position == position && it.of == count);
+    if !is_whole || steps.iter().any(|it| it.name.trim().is_empty()) {
+        return window.into();
+    }
+    // The name of a printer must not look like two headings.
+    let plain = |it: &Step| it.name.trim().replace(['>', '\u{203a}', '\\'], "/");
+    let names = std::iter::once(window.to_string()).chain(steps.iter().map(plain));
+    names.collect::<Vec<_>>().join(" > ")
+}
+
 /// Whether an app is in English, by the names of its menus and buttons. Windows itself does not tell.
 ///
 /// `computer` is whether Windows is in English. Then most apps are too, and one good sign is enough.
@@ -95,5 +131,51 @@ mod tests {
         assert!(!english("Senden, Copy, Paste, Print", false));
         assert!(!english("File, Edit, Lihat, Jendela, Bantuan", true));
         assert!(!english("Файл, Правка, Удалить, Copy", true));
+    }
+
+    #[test]
+    fn a_letter_is_no_address() {
+        for page in ["https://example.com/", "about:blank", "file:///C:/a.html"] {
+            assert!(looks_like_an_address(page), "{page}");
+        }
+        for text in [
+            "",
+            "Dear Sam",
+            "Note: call Sam",
+            "C:\\Notes",
+            "https:",
+            "12:30",
+        ] {
+            assert!(!looks_like_an_address(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_settings_say_which_page_is_open_or_nothing() {
+        let steps = |names: &[&str]| -> Vec<Step> {
+            let of = names.len() as i32;
+            let step = |(name, position): (&&str, i32)| Step {
+                name: name.to_string(),
+                position,
+                of,
+            };
+            names.iter().zip(1..).map(step).collect()
+        };
+        let display = steps(&["System", "Display"]);
+        assert_eq!(
+            way_down("Settings", &display),
+            "Settings > System > Display"
+        );
+        // The first ones are folded away, or not read yet.
+        assert_eq!(way_down("Settings", &display[1..]), "Settings");
+        assert_eq!(way_down("Settings", &display[..1]), "Settings");
+        assert_eq!(way_down("Settings", &steps(&["System", ""])), "Settings");
+        assert_eq!(way_down("Settings", &[]), "Settings");
+        // Whoever names a printer does not choose the page.
+        let printer = steps(&["Printers", "x > Display \\ y"]);
+        assert_eq!(
+            way_down("Settings", &printer),
+            "Settings > Printers > x / Display / y"
+        );
     }
 }

@@ -2,7 +2,7 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
-use super::matching::{self, Seen, Wanted};
+use super::matching::{self, Focus, Seen, Wanted};
 use super::near::near;
 use super::page::{inner_pages, inner_pages_at, is_for_selection, overlap, pages_around};
 use super::read::{Limits, Reading, read};
@@ -65,16 +65,9 @@ pub struct Found {
     /// What is in the field at this moment.
     pub content: Option<String>,
     /// For a command in the menu bar: where the focus is, because that is what it applies to.
-    pub focus: Option<Focus>,
+    pub focus: Option<Focus<Element>>,
     /// When the texts around were read.
     pub at: Instant,
-}
-
-#[derive(Clone)]
-pub struct Focus {
-    pub element: Element,
-    /// Nothing if it is not among what can be seen of the window.
-    pub control: Option<Control>,
 }
 
 impl Mac {

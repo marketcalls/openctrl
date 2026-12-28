@@ -66,10 +66,11 @@ const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
 /// The same as a running app has as its id, so that an app that the person hides in the settings is recognized. See `names`.
 pub fn id(app: &Path) -> Option<String> {
     let entry = app.to_str().filter(|it| !it.is_empty())?;
-    if is_from_store(entry) {
+    // An entry that starts a file is no app from the store, whatever id it gives itself.
+    let started = with_com(|| started_program(entry));
+    if started.is_none() && is_from_store(entry) {
         return Some(entry.to_lowercase());
     }
-    let started = with_com(|| started_program(entry));
     // Without a program behind it, such as a page of the settings, the entry itself is all there is.
     Some(started.unwrap_or_else(|| match entry.contains('\\') {
         true => program_id(entry),
@@ -100,9 +101,9 @@ const SHELL: &str = "explorer.exe";
 pub fn of_process(process: u32) -> Option<Running> {
     let (parents, terminals) = (parents(), terminals());
     let mut programs = Programs::default();
-    let with_window: Vec<u32> = system::app_windows()
+    let with_window: Vec<(u32, HWND)> = system::app_windows()
         .into_iter()
-        .map(system::app_of)
+        .map(|it| (system::app_of(it), it))
         .collect();
     let mut chain: Vec<Running> = Vec::new();
     let mut next = Some(process).filter(|it| *it != 0);
@@ -112,8 +113,8 @@ pub fn of_process(process: u32) -> Option<Running> {
         if app.id == SHELL || began.is_none() {
             break;
         }
-        if with_window.contains(&pid) {
-            return Some(app);
+        if let Some((_, window)) = with_window.iter().find(|it| it.0 == pid) {
+            return Some(programs.of(*window));
         }
         if let Some((_, terminal)) = terminals.iter().find(|it| it.0 == pid) {
             return Some(programs.running(*terminal));

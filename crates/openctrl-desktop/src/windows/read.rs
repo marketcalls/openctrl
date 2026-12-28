@@ -1,31 +1,19 @@
 //! Reads what a window holds, within a limit of time and number, because an app that hangs must not hang openctrl.
 
+use super::habits::looks_like_an_address;
 use super::kind::{self, Part, Told, is, kind};
-use super::page::looks_like_an_address;
 use super::points::{Area, Scale};
-use super::system;
-use super::tree::{Node, in_reading_order, is_usable, name_by_content, takes_text};
+pub use super::reading::{Limits, read_steadily};
+use super::tree::{Node, is_usable, takes_text};
 use super::uia::{Element, Failed, Uia, decimal, text};
+use super::{reading, system};
+use crate::seen::words;
 use openctrl_core::screen::Role;
 use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
 use windows::Win32::UI::Accessibility::*;
 
-/// What was read, in reading order.
-pub struct Reading {
-    pub nodes: Vec<Node>,
-    /// The same positions as in `nodes`.
-    pub elements: Vec<Element>,
-    /// Everything that was asked for has been read.
-    pub complete: bool,
-}
-
-pub struct Limits {
-    pub until: Instant,
-    pub most: usize,
-    /// Also what is scrolled out of view.
-    pub all: bool,
-}
+pub type Reading = reading::Reading<Element>;
 
 /// What a reading begins with.
 pub struct Roots<'a> {
@@ -42,6 +30,8 @@ pub struct Roots<'a> {
 const MOST_WAITS: usize = 2;
 /// Of a list that is too long to be asked for as a whole.
 const MOST_STEPS: usize = 200;
+/// Rows of a list that are scrolled out of view. A longer list would take too much time in every step.
+const MOST_HIDDEN: usize = 200;
 /// More than the longest value that is shown, so that it still says that it was cut.
 const LONGEST: usize = 2100;
 
@@ -61,6 +51,8 @@ const CBS_DROPDOWNLIST: u32 = 0x3;
 struct Next {
     element: Element,
     parent: Option<usize>,
+    /// Which one it is among all that are directly in the same thing.
+    order: usize,
     /// The kind of the parent, in the words of UI Automation.
     inside: i32,
     /// The part of the screen in which a person can see it.
@@ -78,76 +70,172 @@ const EVERYWHERE: Area = Area {
 
 /// Fails only if the first one does not answer.
 pub fn read(uia: &Uia, roots: &Roots, limits: &Limits) -> Result<Reading, Failed> {
-    let mut nodes: Vec<Node> = Vec::new();
-    let mut elements: Vec<Element> = Vec::new();
-    let (mut waits, mut complete) = (0, true);
-    let mut known: HashSet<Vec<i32>> = HashSet::new();
     let all = std::iter::once((roots.first, false)).chain(roots.menus.iter().map(|it| (it, true)));
-    let mut queue: VecDeque<Next> = all
-        .map(|(element, menu)| Next {
-            element: element.clone(),
-            parent: None,
-            inside: 0,
-            view: EVERYWHERE,
-            menu,
-        })
-        .collect();
-    while let Some(next) = queue.pop_front() {
-        if nodes.len() >= limits.most || Instant::now() >= limits.until || waits >= MOST_WAITS {
-            complete = false;
-            break;
+    let queue = all.map(|(element, menu)| Next {
+        element: element.clone(),
+        parent: None,
+        order: 0,
+        inside: 0,
+        view: EVERYWHERE,
+        menu,
+    });
+    let mut reader = Reader {
+        uia,
+        roots,
+        limits,
+        nodes: Vec::new(),
+        elements: Vec::new(),
+        known: HashSet::new(),
+        hidden: VecDeque::new(),
+        waits: 0,
+        complete: true,
+        changed: false,
+        cut: false,
+    };
+    reader.read(queue.collect())?;
+    let (count, complete) = (reader.nodes.len(), reader.complete);
+    let hidden = std::mem::take(&mut reader.hidden);
+    if complete && !hidden.is_empty() {
+        let few_enough = hidden.len() <= MOST_HIDDEN;
+        let is_read = few_enough && reader.read(hidden).is_ok();
+        if !is_read || !reader.complete || !reader.hidden.is_empty() {
+            // All or none, because another part of them each time would look like a window that changes.
+            reader.nodes.truncate(count);
+            reader.elements.truncate(count);
+            (reader.complete, reader.cut, reader.waits) = (false, false, 0);
         }
-        // An open list can be both inside its field and a window of its own.
-        if !next.element.id().is_empty() && !known.insert(next.element.id().to_vec()) {
-            continue;
-        }
-        let Some(understood) = understand(&next, roots, limits.all) else {
-            continue;
-        };
-        let children = match understood.has_children {
-            false => Ok(Vec::new()),
-            true => next
-                .element
-                .children()
-                .map_or_else(|| uia.inside(&next.element), Ok),
-        };
-        let children = match children {
-            Ok(children) => children,
-            Err(failed) if nodes.is_empty() => return Err(failed),
-            Err(Failed::NoAnswer) => {
-                (waits, complete) = (waits + 1, false);
-                step_by_step(uia, &next.element, limits.until)
+    }
+    Ok(reader.finish())
+}
+
+struct Reader<'a> {
+    uia: &'a Uia,
+    roots: &'a Roots<'a>,
+    limits: &'a Limits,
+    nodes: Vec<Node>,
+    elements: Vec<Element>,
+    known: HashSet<Vec<i32>>,
+    /// Rows for later, if there is time left.
+    hidden: VecDeque<Next>,
+    waits: usize,
+    complete: bool,
+    changed: bool,
+    cut: bool,
+}
+
+impl Reader<'_> {
+    fn read(&mut self, mut queue: VecDeque<Next>) -> Result<(), Failed> {
+        let limits = self.limits;
+        while let Some(next) = queue.pop_front() {
+            if self.nodes.len() >= limits.most
+                || Instant::now() >= limits.until
+                || self.waits >= MOST_WAITS
+            {
+                (self.complete, self.cut) = (false, true);
+                break;
             }
-            // It went away in the meantime.
-            Err(_) => continue,
+            // An open list can be both inside its field and a window of its own.
+            let id = next.element.id();
+            if !id.is_empty() && !self.known.insert(id.to_vec()) {
+                continue;
+            }
+            let Some(understood) = understand(&next, self.roots, limits.all) else {
+                continue;
+            };
+            let children = match understood.has_children {
+                false => Vec::new(),
+                true => match self.inside(&next.element) {
+                    Ok(children) => children,
+                    Err(failed) if self.nodes.is_empty() => return Err(failed),
+                    // A menu that was closed in the meantime.
+                    Err(Failed::Gone) if next.parent.is_none() => continue,
+                    Err(failed) => {
+                        self.miss(failed);
+                        match failed {
+                            Failed::NoAnswer => step_by_step(self.uia, &next.element, limits.until),
+                            // What it says about itself is known, but not what is in it.
+                            _ => Vec::new(),
+                        }
+                    }
+                },
+            };
+            if let Some(failed) = understood.gap {
+                self.miss(failed);
+            }
+            let is_list = matches!(
+                understood.kind,
+                is::LIST | is::TREE | is::TABLE | is::DATA_GRID
+            );
+            if limits.all && is_list && has_unmade(&children) {
+                self.complete = false;
+            }
+            let parent = Some(self.nodes.len());
+            for (order, element) in children.into_iter().enumerate() {
+                let is_hidden =
+                    is_list && limits.all && element.flag(UIA_IsOffscreenPropertyId) == Some(true);
+                let queue = if is_hidden {
+                    &mut self.hidden
+                } else {
+                    &mut queue
+                };
+                queue.push_back(Next {
+                    element,
+                    parent,
+                    order,
+                    inside: understood.kind,
+                    view: understood.view,
+                    menu: false,
+                });
+            }
+            self.nodes.push(Node {
+                parent: next.parent,
+                order: next.order,
+                focused: self.roots.focus == Some(&next.element),
+                ..understood.node
+            });
+            self.elements.push(next.element);
+        }
+        Ok(())
+    }
+
+    fn inside(&self, element: &Element) -> Result<Vec<Element>, Failed> {
+        element
+            .children()
+            .map_or_else(|| self.uia.inside(element), Ok)
+    }
+
+    /// Something did not say what it is or what it holds.
+    fn miss(&mut self, failed: Failed) {
+        self.waits += usize::from(failed == Failed::NoAnswer);
+        self.changed |= failed == Failed::Gone;
+        self.complete = false;
+    }
+
+    fn finish(self) -> Reading {
+        let mut read = Reading {
+            complete: self.complete,
+            changed: self.changed,
+            cut: self.cut || !self.complete && self.waits > 0,
+            ..Reading::new(self.nodes, self.elements)
         };
-        let parent = Some(nodes.len());
-        queue.extend(children.into_iter().map(|element| Next {
-            element,
-            parent,
-            inside: understood.kind,
-            view: understood.view,
-            menu: false,
-        }));
-        nodes.push(Node {
-            parent: next.parent,
-            focused: roots.focus == Some(&next.element),
-            ..understood.node
-        });
-        elements.push(next.element);
+        let is_known = read.nodes.iter().any(|it| it.focused);
+        if let Some(focus) = self.roots.focus.filter(|_| !is_known) {
+            focus_around(self.uia, &mut read.nodes, &read.elements, focus);
+        }
+        read
     }
-    let (mut nodes, from) = in_reading_order(nodes);
-    name_by_content(&mut nodes);
-    let mut elements: Vec<_> = elements.into_iter().map(Some).collect();
-    let elements: Vec<_> = from.iter().filter_map(|&it| elements[it].take()).collect();
-    if let Some(focus) = roots.focus.filter(|_| nodes.iter().all(|it| !it.focused)) {
-        focus_around(uia, &mut nodes, &elements, focus);
+}
+
+/// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person sees.
+/// Such a list has fewer rows than its rows say, or does not tell how many there are.
+fn has_unmade(rows: &[Element]) -> bool {
+    let count = |it: &Element| it.number(UIA_SizeOfSetPropertyId).filter(|it| *it > 0);
+    let unmade =
+        |it: &Element| it.flag(UIA_IsVirtualizedItemPatternAvailablePropertyId) == Some(true);
+    match rows.iter().filter_map(count).max() {
+        Some(all) => rows.iter().filter_map(count).count() < all.cast_unsigned() as usize,
+        None => rows.iter().any(unmade),
     }
-    Ok(Reading {
-        nodes,
-        elements,
-        complete,
-    })
 }
 
 fn step_by_step(uia: &Uia, list: &Element, until: Instant) -> Vec<Element> {
@@ -180,13 +268,20 @@ struct Understood {
     kind: i32,
     has_children: bool,
     view: Area,
+    /// Why something of it may be missing.
+    gap: Option<Failed>,
 }
 
 /// What the app says about it. Nothing if nobody can see it.
 fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
     let element = &next.element;
     let area = element.area();
-    let (told, hint) = tell(element, roots.scale, roots.browser);
+    let Telling {
+        told,
+        hint,
+        address,
+        mut gap,
+    } = tell(element, roots.scale, roots.browser);
     if kind::is_empty_shell(&told) {
         return None;
     }
@@ -212,8 +307,14 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         () => next.view,
     };
     let (mut name, mut hint, mut value) = (told.name.clone(), hint, None);
-    if role != Role::PasswordField {
-        value = value_of(element, role, &told);
+    if role != Role::PasswordField && gap.is_none() {
+        let answer = value_of(element, role, &told);
+        gap = match (&answer, takes_text(role)) {
+            // A field that cannot say what is in it is not an empty one.
+            (Err(failed), true) => Some(*failed),
+            (answer, _) => failure(answer.as_ref().err()),
+        };
+        value = answer.unwrap_or_default();
     }
     if role == Role::Text
         && let Some(text) = value
@@ -239,6 +340,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         role,
         Role::TextField | Role::PasswordField | Role::Text | Role::Image
     );
+    let is_secret = takes_text(role) && (words::is_secret(&told.name) || words::is_secret(&hint));
     Some(Understood {
         node: Node {
             role,
@@ -246,24 +348,38 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
             name,
             value,
             hint,
-            address: (part == Part::Page).then(|| address(element)).flatten(),
+            address: address.filter(|_| part == Part::Page),
             disabled: element.flag(UIA_IsEnabledPropertyId) == Some(false),
             place: roots.scale.place(area),
             ..Node::default()
         },
         kind: told.kind,
         // On a page the inside of a field is the same text once more, also for a password.
-        has_children: !(has_none || closed_list || told.kind == is::SLIDER),
+        has_children: !(has_none || is_secret || closed_list || told.kind == is::SLIDER),
         view,
+        gap,
     })
 }
 
 /// Whether nothing that is in it may be read.
 pub fn is_secret(element: &Element, scale: Scale) -> bool {
-    kind::is_password(&tell(element, scale, false).0)
+    let Telling { told, hint, .. } = tell(element, scale, false);
+    kind::is_password(&told) || words::is_secret(&told.name) || words::is_secret(&hint)
 }
 
-fn tell(element: &Element, scale: Scale, browser: bool) -> (Told, String) {
+struct Telling {
+    told: Told,
+    hint: String,
+    /// If it is a page.
+    address: Option<String>,
+    gap: Option<Failed>,
+}
+
+fn failure(failed: Option<&Failed>) -> Option<Failed> {
+    failed.copied().filter(|it| !it.is_nothing())
+}
+
+fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
     let class = element.text(UIA_ClassNamePropertyId);
     let properties = element.text(UIA_AriaPropertiesPropertyId);
     let state = element
@@ -316,54 +432,71 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> (Told, String) {
         // Nothing says it. A field with one line is never that high.
         None => element.area().height() as f32 / scale.factor >= 60.0,
     };
-    told.page = told.kind == is::DOCUMENT
-        && !told.password
-        && (browser || !told.aria.is_empty() || address(element).is_some());
+    let may_be_page = told.kind == is::DOCUMENT && !told.password;
+    let address = may_be_page.then(|| address(element));
+    let gap = failure(address.as_ref().and_then(|it| it.as_ref().err()));
+    let address = address.and_then(Result::ok).flatten();
+    told.page = may_be_page && (browser || !told.aria.is_empty() || address.is_some());
     // The text that stands in an empty field tells what it is for as well as its name.
     let by_hint = Told {
         name: hint.clone(),
         ..told.clone()
     };
     told.password |= kind::is_password(&by_hint);
-    (told, hint)
+    Telling {
+        told,
+        hint,
+        address,
+        gap,
+    }
 }
 
 /// Of a page, which has it as its value.
-fn address(document: &Element) -> Option<String> {
-    let value = document.now(UIA_ValueValuePropertyId).ok()?;
-    text(&value).filter(|it| looks_like_an_address(it))
+fn address(document: &Element) -> Result<Option<String>, Failed> {
+    let value = document.now(UIA_ValueValuePropertyId)?;
+    Ok(text(&value).filter(|it| looks_like_an_address(it)))
 }
 
 /// What is in it or how it is set, in words. Never ask this of a password field.
-fn value_of(element: &Element, role: Role, told: &Told) -> Option<String> {
-    let set = |on: bool| Some(if on { "on" } else { "off" }.to_string());
+fn value_of(element: &Element, role: Role, told: &Told) -> Result<Option<String>, Failed> {
+    let set = |on: bool| if on { "on" } else { "off" }.to_string();
     if takes_text(role) {
-        return element.content(LONGEST).ok();
+        return element.content(LONGEST).map(Some);
     }
     if told.toggles {
-        return match element.number(UIA_ToggleToggleStatePropertyId)? {
-            0 => set(false),
-            1 => set(true),
-            _ => Some("mixed".into()),
-        };
+        return Ok(element
+            .number(UIA_ToggleToggleStatePropertyId)
+            .map(|it| match it {
+                0 | 1 => set(it == 1),
+                _ => "mixed".into(),
+            }));
     }
     match role {
-        Role::RadioButton | Role::Tab => set(element.flag(UIA_SelectionItemIsSelectedPropertyId)?),
+        Role::RadioButton | Role::Tab => {
+            Ok(element.flag(UIA_SelectionItemIsSelectedPropertyId).map(set))
+        }
         Role::Slider => {
-            let number = element
-                .decimal(UIA_RangeValueValuePropertyId)
-                .or_else(|| decimal(&element.now(UIA_RangeValueValuePropertyId).ok()?));
-            number.map(in_words).or_else(|| plain_value(element, told))
+            let known = element.decimal(UIA_RangeValueValuePropertyId);
+            let number = match known {
+                Some(number) => Some(number),
+                None => match element.now(UIA_RangeValueValuePropertyId) {
+                    Err(failed) if !failed.is_nothing() => return Err(failed),
+                    answer => answer.ok().as_ref().and_then(decimal),
+                },
+            };
+            number.map_or_else(|| plain_value(element, told), |it| Ok(Some(in_words(it))))
         }
         Role::PopUpButton => plain_value(element, told),
         Role::Text if told.kind != is::TEXT => plain_value(element, told),
-        _ => None,
+        _ => Ok(None),
     }
 }
 
-fn plain_value(element: &Element, told: &Told) -> Option<String> {
-    told.writable?;
-    text(&element.now(UIA_ValueValuePropertyId).ok()?)
+fn plain_value(element: &Element, told: &Told) -> Result<Option<String>, Failed> {
+    match told.writable {
+        Some(_) => Ok(text(&element.now(UIA_ValueValuePropertyId)?)),
+        None => Ok(None),
+    }
 }
 
 pub fn in_words(number: f64) -> String {

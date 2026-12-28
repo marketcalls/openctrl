@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::env;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, CreateFontIndirectW, HBRUSH, HFONT};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -53,6 +53,7 @@ const COLOR: usize = 113;
 const STATUS: usize = 114;
 const CLOCK: usize = 115;
 const LABEL: usize = 116;
+const PIN: usize = 117;
 const SAVE: usize = 201;
 const SAVE_AS: usize = 202;
 const BIN: usize = 203;
@@ -75,7 +76,7 @@ const LIST: i32 = LBS_NOTIFY | (WS_BORDER.0 | WS_TABSTOP.0 | WS_VSCROLL.0) as i3
 
 /// Number, class, text, style, and the place in the window. A label stands before the field that it names.
 type Drawn = (usize, PCWSTR, PCWSTR, i32, [i32; 4]);
-const CONTROLS: [Drawn; 21] = [
+const CONTROLS: [Drawn; 23] = [
     (LABEL, w!("STATIC"), w!("Name"), 0, [10, 10, 90, 20]),
     (NAME, w!("EDIT"), w!(""), FIELD, [110, 8, 200, 24]),
     (LABEL, w!("STATIC"), w!("Secret word"), 0, [10, 44, 90, 20]),
@@ -143,14 +144,16 @@ const CONTROLS: [Drawn; 21] = [
         [110, 208, 200, 200],
     ),
     (STATUS, w!("STATIC"), w!("Waiting"), 0, [10, 250, 90, 20]),
-    (CLOCK, w!("STATIC"), w!("0"), 0, [110, 250, 90, 20]),
+    (CLOCK, w!("STATIC"), w!("0:00.00"), 0, [110, 250, 90, 20]),
     (LABEL, w!("STATIC"), w!("Here"), 0, [330, 250, 90, 20]),
+    (LABEL, w!("STATIC"), w!("PIN"), 0, [10, 282, 90, 20]),
+    (PIN, w!("EDIT"), w!("4711"), FIELD, [110, 280, 200, 24]),
 ];
 
 #[derive(Clone, Copy, Default)]
 struct Window {
     main: HWND,
-    ticks: u32,
+    since: Option<Instant>,
 }
 
 thread_local! {
@@ -197,7 +200,8 @@ fn run(ticking: bool) {
             None,
         )
         .unwrap();
-        WINDOW.set(Window { main, ticks: 0 });
+        let since = Some(Instant::now());
+        WINDOW.set(Window { main, since });
         let font = usual_font();
         for drawn in &CONTROLS {
             draw(main, drawn, font);
@@ -422,9 +426,11 @@ unsafe fn on_time(main: HWND, clock: usize) {
                 let _ = SetWindowTextW(part(main, STATUS), w!("Ready"));
             }
             TICK => {
-                let ticks = WINDOW.get().ticks + 1;
-                WINDOW.set(Window { main, ticks });
-                let _ = SetWindowTextW(part(main, CLOCK), &HSTRING::from(ticks.to_string()));
+                // Like a stopwatch. A number that only counts could just as well be an amount, and has to end an approval.
+                let time = WINDOW.get().since.map_or(Duration::ZERO, |it| it.elapsed());
+                let (seconds, parts) = (time.as_secs(), time.subsec_millis() / 10);
+                let shown = format!("{}:{:02}.{parts:02}", seconds / 60, seconds % 60);
+                let _ = SetWindowTextW(part(main, CLOCK), &HSTRING::from(shown));
             }
             COME => {
                 let _ = KillTimer(Some(main), COME);

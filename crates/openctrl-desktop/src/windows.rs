@@ -15,7 +15,7 @@ mod pixels;
 mod points;
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
-use crate::seen::{around, matching, near, page, quiet, reading, selected, tree, typed};
+use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
 
 #[cfg(target_os = "windows")]
 mod act;
@@ -25,14 +25,16 @@ pub mod apps;
 mod desk;
 #[cfg(target_os = "windows")]
 mod dials;
-#[cfg(all(test, target_os = "windows"))]
-mod explore;
 #[cfg(target_os = "windows")]
 mod find;
+#[cfg(target_os = "windows")]
+mod known;
 #[cfg(target_os = "windows")]
 mod menu;
 #[cfg(all(test, target_os = "windows"))]
 mod on_screen;
+#[cfg(all(test, target_os = "windows"))]
+mod on_windows;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
@@ -41,6 +43,8 @@ mod picture;
 mod post;
 #[cfg(target_os = "windows")]
 mod read;
+#[cfg(target_os = "windows")]
+mod selected;
 #[cfg(target_os = "windows")]
 pub mod stop;
 #[cfg(target_os = "windows")]
@@ -59,10 +63,10 @@ mod window;
 mod worker;
 
 #[cfg(target_os = "windows")]
-pub use on_windows::Windows;
+pub use desktop::Windows;
 
 #[cfg(target_os = "windows")]
-mod on_windows {
+mod desktop {
     use super::worker::{Silence, Worker};
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
