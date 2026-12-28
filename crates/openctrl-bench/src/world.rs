@@ -13,11 +13,18 @@ use std::time::{Duration, Instant};
 
 /// The apps and windows of a computer. Tests bring their own.
 pub trait System {
-    /// Opens the app and brings it to the front, without the windows it had last time. Returns before it is there.
+    /// Opens the app and brings it to the front, without the windows it had last time. From now on it belongs to the benchmark.
+    /// Refuses if a person has it open. Returns before its window is there.
     fn open(&mut self, app: App, what: Option<&str>) -> Result<()>;
 
-    /// Ends the app without saving, and returns when it is gone. The file manager stays.
+    /// Ends the app without saving, if it belongs to the benchmark, and returns when it is gone. The file manager stays.
     fn quit(&mut self, app: App) -> Result<()>;
+
+    /// openctrl has been working since this moment, so the apps that were opened since then belong to the benchmark too.
+    fn claim(&mut self, since: Instant);
+
+    /// An app that runs but does not belong to the benchmark. A person may be working in it, so nothing may touch it.
+    fn stranger(&self) -> Option<App>;
 
     /// What a person sees now, but for the windows of this process.
     fn look(&self, leave_out: Option<u32>) -> Screen;
@@ -71,6 +78,8 @@ pub struct World<S> {
     run: u64,
     /// Before a task starts, nothing has moved for this long.
     calm: Duration,
+    /// Since when openctrl works on the task.
+    working: Option<Instant>,
 }
 
 /// For an app or a page to appear.
@@ -88,6 +97,7 @@ impl<S: System> World<S> {
             system,
             run: 0,
             calm,
+            working: None,
         })
     }
 
@@ -112,14 +122,30 @@ impl<S: System> World<S> {
         }
     }
 
-    /// Closes the apps of the tasks and deletes the files.
+    /// To be called as soon as openctrl knows what to do. What it opens is closed afterwards.
+    pub fn work_begins(&mut self, at: Instant) {
+        self.working = Some(at);
+    }
+
+    /// One of the apps that neither the benchmark nor openctrl opened.
+    pub fn stranger(&mut self) -> Option<App> {
+        if let Some(since) = self.working {
+            self.system.claim(since);
+        }
+        self.system.stranger()
+    }
+
+    /// Closes the apps that were opened for a task and deletes the files. Any other one stays open, and that is an error.
     pub fn clean_up(&mut self) -> std::result::Result<(), Trouble> {
+        let stranger = self.stranger();
+        self.working = None;
         for app in App::ALL {
             let gone = self.system.quit(app);
             gone.map_err(|_| format!("{} could not be closed", app.title()))?;
         }
         let cleared = self.folder.clear();
-        cleared.map_err(|_| "the test files could not be deleted".into())
+        cleared.map_err(|_| "the test files could not be deleted")?;
+        stranger.map_or(Ok(()), |app| Err(someone_opened(app)))
     }
 
     pub fn see(&self, leave_out: Option<u32>) -> Seen {
@@ -192,6 +218,10 @@ impl<S: System> World<S> {
             Err("the screen did not come to rest".into())
         }
     }
+}
+
+pub fn someone_opened(app: App) -> Trouble {
+    format!("someone opened {}", app.title())
 }
 
 /// Whether this page was the last one that a person could see.

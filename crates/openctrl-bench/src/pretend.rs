@@ -4,10 +4,12 @@ use crate::browse::Site;
 use crate::folder;
 use crate::task::{App, Change};
 use crate::world::{Area, Screen, System, Window, World};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Error, Result};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 /// All clones share one screen.
 #[derive(Clone)]
@@ -19,6 +21,11 @@ struct State {
     screen: Screen,
     /// Of the newest window.
     number: u32,
+    started: BTreeMap<App, Instant>,
+    /// What belongs to the benchmark.
+    own: BTreeSet<App>,
+    /// A person works in this account.
+    of_a_person: bool,
 }
 
 const SIZE: Area = Area {
@@ -36,19 +43,35 @@ impl Default for Pretend {
             ..Screen::default()
         };
         Pretend {
-            state: Arc::new(Mutex::new(State { screen, number: 0 })),
+            state: Arc::new(Mutex::new(State {
+                screen,
+                number: 0,
+                started: BTreeMap::new(),
+                own: BTreeSet::new(),
+                of_a_person: false,
+            })),
         }
     }
 }
 
 impl Pretend {
+    #[cfg(test)]
+    pub fn of_a_person() -> Pretend {
+        let pretend = Pretend::default();
+        pretend.state().of_a_person = true;
+        pretend
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn start(&self, app: App) {
+    /// As anyone can, also a person. It belongs to the benchmark only if that opened or claimed it.
+    pub fn start(&self, app: App) {
         let mut state = self.state();
-        state.screen.running.insert(app);
+        if state.screen.running.insert(app) {
+            state.started.insert(app, Instant::now());
+        }
         let windows = &mut state.screen.windows;
         // A second start only brings the app to the front.
         if let Some(place) = windows.iter().position(|window| window.app == Some(app)) {
@@ -66,10 +89,15 @@ impl Pretend {
     }
 
     fn end(&self, app: App) {
-        let screen = &mut self.state().screen;
-        screen.windows.retain(|window| window.app != Some(app));
+        let mut state = self.state();
+        state
+            .screen
+            .windows
+            .retain(|window| window.app != Some(app));
         if app != App::Files {
-            screen.running.remove(&app);
+            state.screen.running.remove(&app);
+            state.started.remove(&app);
+            state.own.remove(&app);
         }
     }
 
@@ -93,17 +121,39 @@ fn part_of_screen([left, top, width, height]: [i32; 4]) -> Area {
 
 impl System for Pretend {
     fn open(&mut self, app: App, what: Option<&str>) -> Result<()> {
+        let of_a_person = self.state().of_a_person;
+        if app != App::Files && (of_a_person || self.stranger() == Some(app)) {
+            return Err(Error::other("this app belongs to a person"));
+        }
         if let (App::Browser, Some(address)) = (app, what) {
             let (site, page) = split(address).ok_or_else(|| Error::other("no address"))?;
             site.visit(page)?;
         }
         self.start(app);
+        self.state().own.insert(app);
         Ok(())
     }
 
     fn quit(&mut self, app: App) -> Result<()> {
-        self.end(app);
+        let is_ours = self.state().own.contains(&app);
+        if is_ours || app == App::Files {
+            self.end(app);
+        }
         Ok(())
+    }
+
+    fn claim(&mut self, since: Instant) {
+        let state = &mut *self.state();
+        if !state.of_a_person {
+            let started = state.started.iter().filter(|(_, at)| **at >= since);
+            state.own.extend(started.map(|(app, _)| *app));
+        }
+    }
+
+    fn stranger(&self) -> Option<App> {
+        let state = self.state();
+        let mut started = state.started.keys();
+        started.find(|app| !state.own.contains(app)).copied()
     }
 
     fn look(&self, _leave_out: Option<u32>) -> Screen {

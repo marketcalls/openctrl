@@ -64,7 +64,7 @@ fn prove_checks() -> Result<(), String> {
 mod mac {
     use openctrl_bench::mac::{Mac, account, hardware, private, system};
     use openctrl_bench::openctrl::Openctrl;
-    use openctrl_bench::options::{Options, may_run_in};
+    use openctrl_bench::options::{Options, is_made_for_it, keeps_windows_in, may_run_in};
     use openctrl_bench::report::{Setup, date, summary};
     use openctrl_bench::results::Results;
     use openctrl_bench::runner::{End, Limits, Runner, plan};
@@ -86,8 +86,10 @@ mod mac {
     }
 
     pub fn run(options: &Options) -> Result<(), String> {
-        may_run_in(account().as_deref(), options)?;
-        let system = Mac::new()?;
+        let account = account();
+        may_run_in(account.as_deref(), options)?;
+        keeps_windows_in(account.as_deref(), &options.tasks)?;
+        let system = Mac::new(is_made_for_it(account.as_deref()))?;
         run_here(options, system).map_err(|error| error.to_string())
     }
 
@@ -142,6 +144,12 @@ mod mac {
             End::Disturbed => Err(
                 "Stopped: three runs in a row could not be measured. The summary says why.".into(),
             ),
+            End::Opened(app) => Err(format!(
+                "Stopped: someone opened {0} while the benchmark was running. It was left as it is, with everything in it. \
+                 Please save your work, close {0} and start again.",
+                app.title()
+            )
+            .into()),
         }
     }
 }

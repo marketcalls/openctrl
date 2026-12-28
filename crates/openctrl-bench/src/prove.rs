@@ -6,7 +6,7 @@ use crate::task::{Change, Holds, Item, Task};
 use crate::world::World;
 use std::io::Result;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 pub struct Proof {
@@ -63,6 +63,7 @@ fn outcome(
 ) -> Result<std::result::Result<(), String>> {
     world.prepare(task).map_err(std::io::Error::other)?;
     let hands = Hands::new(world);
+    world.work_begins(Instant::now());
     for change in changes {
         hands.change(*change)?;
     }

@@ -27,6 +27,8 @@ pub mod mac;
 #[cfg(target_os = "macos")]
 pub mod openctrl;
 #[cfg(target_os = "macos")]
+mod processes;
+#[cfg(target_os = "macos")]
 pub mod step1;
 #[cfg(target_os = "macos")]
 mod usage;

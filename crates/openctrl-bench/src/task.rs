@@ -1,6 +1,7 @@
 //! What a task is. All of it is data, so that anyone can read it and its check can be proven.
 
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 #[derive(Debug)]
 pub struct Task {
@@ -20,6 +21,19 @@ pub struct Task {
     pub right: &'static [Change],
     /// What typically goes wrong. The check must refuse every one.
     pub wrong: &'static [Wrong],
+}
+
+impl Task {
+    /// What is open at the start, and what openctrl opens on the way.
+    pub fn apps(&self) -> BTreeSet<App> {
+        let open = self.open.iter().map(|open| open.app());
+        let later = self.right.iter().filter_map(|change| match *change {
+            Change::Start(app) | Change::Quit(app) | Change::Place(app, _) => Some(app),
+            Change::Visit(_) | Change::Tell(..) | Change::Send(..) => Some(App::Browser),
+            Change::Write(..) | Change::Move(..) | Change::Delete(_) => None,
+        });
+        open.chain(later).collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

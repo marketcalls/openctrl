@@ -25,7 +25,8 @@ renamed, the form was sent twice, one field is empty. You can see that yourself,
 
 ## Run it
 
-The benchmark takes over the keyboard and closes apps without saving. So it gets its own account on the Mac, away from your files.
+The benchmark takes over the keyboard, starts apps without their last windows, and closes them without saving. So it gets its
+own account on the Mac, away from your files. Do not use that account for anything else.
 
 1. In the system settings, under Users & Groups, add a user with the account name `openctrl-bench`, and sign in as that user.
 2. Open the browser, the text editor, the picture viewer and the calculator once, click away their welcome windows, and close
@@ -41,8 +42,16 @@ The benchmark takes over the keyboard and closes apps without saving. So it gets
 A **benchmark build** is openctrl with one difference: a program may answer its questions. It is never released, because in normal
 use only a person may do that. It does not exist yet.
 
-For a first try, `--task rename-file --runs 1 --without-rest` runs a single task. The runner does not start in any other account
-unless you add `--use-my-own-account`. Even then it does not start while one of the apps above is open.
+For a first try, `--task rename-file --runs 1 --without-rest` runs a single task.
+
+### What it does with your apps
+
+- It does not start while the browser, the text editor, the picture viewer or the calculator is open. If one of them opens later,
+  and not for a task, it stops. That app stays as it is.
+- It closes only apps that it opened itself, and those that opened while openctrl was working on a task.
+- In any other account it starts only with `--use-my-own-account`. Then it runs only `rename-file`, `make-folders` and
+  `move-files`, which need no other app than the file manager, and it closes no app at all. All other tasks need apps that start
+  without their last windows. macOS then forgets those windows for good, and nobody can see from outside whether there are any.
 
 ## Results
 

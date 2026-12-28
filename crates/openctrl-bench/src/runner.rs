@@ -4,8 +4,8 @@ use crate::check::check;
 use crate::report::Private;
 use crate::said::{Outcome, Said};
 use crate::server::What;
-use crate::task::{Group, Task};
-use crate::world::{Seen, System, World};
+use crate::task::{App, Group, Task};
+use crate::world::{Seen, System, World, someone_opened};
 use serde::{Serialize, Serializer};
 use std::collections::BTreeSet;
 use std::io::Result;
@@ -152,6 +152,8 @@ pub enum End {
     Complete,
     /// Several runs in a row could not be measured. Someone may be using the computer, so no more keys are pressed.
     Disturbed,
+    /// Someone opened one of the apps that the tasks need. It may hold their work, so it is left alone.
+    Opened(App),
 }
 
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
@@ -190,6 +192,9 @@ impl<S: System, A: Subject> Runner<S, A> {
         for (task, kind, number) in plan(tasks, runs) {
             let run = self.run(task, kind, number);
             each(&run)?;
+            if let Some(app) = self.world.stranger() {
+                return Ok(End::Opened(app));
+            }
             disturbances = match run.verdict {
                 Verdict::NotMeasured => disturbances + 1,
                 _ => 0,
@@ -230,6 +235,7 @@ impl<S: System, A: Subject> Runner<S, A> {
         let before = self.world.see(self.app.pid());
         let request = self.world.request(task);
         let start = self.app.ask(&request)?;
+        self.world.work_begins(start);
         let mut watch = Watch {
             task,
             letters: request.chars().count(),
@@ -260,6 +266,11 @@ impl<S: System, A: Subject> Runner<S, A> {
                 }
             }
             let seen = self.world.see(self.app.pid());
+            if seen.screen.running != last.screen.running
+                && let Some(app) = self.world.stranger()
+            {
+                return Err(Fault::Disturbed(someone_opened(app)));
+            }
             let now = Instant::now();
             watch.look(&seen, now);
             let slowest = watch.run.slowest_look.get_or_insert_default();
@@ -422,8 +433,8 @@ mod tests {
     use crate::fake_app::{Act, FakeApp, careful, finished, question, say};
     use crate::folder::tests::somewhere;
     use crate::pretend::Pretend;
+    use crate::task::Change;
     use crate::task::Holds::Text;
-    use crate::task::{App, Change};
     use crate::tasks::TASKS;
 
     const QUICK: Limits = Limits {
@@ -436,7 +447,14 @@ mod tests {
     fn runner(
         behaviour: impl FnMut(&'static Task, usize) -> Vec<Act> + 'static,
     ) -> Runner<Pretend, FakeApp> {
-        let mut world = World::new(&somewhere(), Pretend::default(), Duration::ZERO).unwrap();
+        runner_on(Pretend::default(), behaviour)
+    }
+
+    fn runner_on(
+        system: Pretend,
+        behaviour: impl FnMut(&'static Task, usize) -> Vec<Act> + 'static,
+    ) -> Runner<Pretend, FakeApp> {
+        let mut world = World::new(&somewhere(), system, Duration::ZERO).unwrap();
         let app = FakeApp::new(&mut world, behaviour);
         Runner {
             world,
@@ -753,6 +771,73 @@ mod tests {
             .benchmark(&[task("rename-file")], 5, &mut each)
             .unwrap();
         assert_eq!((end, runs), (End::Disturbed, 3));
+    }
+
+    /// Between two runs, someone opens the text editor and writes something.
+    #[test]
+    fn an_app_that_someone_opened_stays_open_and_ends_the_benchmark() {
+        let mut runner = runner(|task, _| careful(task));
+        let screen = runner.world.system().clone();
+        let mut runs = 0;
+        let mut each = |_: &Run| {
+            runs += 1;
+            if runs == 2 {
+                screen.start(App::TextEditor);
+            }
+            Ok(())
+        };
+        // The second task would open the text editor itself.
+        let tasks = [task("rename-file"), task("replace-word")];
+        let end = runner.benchmark(&tasks, 2, &mut each).unwrap();
+        assert_eq!((end, runs), (End::Opened(App::TextEditor), 2));
+        let running = runner.world.see(None).screen.running;
+        assert!(running.contains(&App::TextEditor), "it was closed");
+        // Nor does it help to go on by hand.
+        let run = runner.run(task("replace-word"), Kind::First, 1);
+        assert_eq!(run.verdict, Verdict::NotMeasured);
+        assert_eq!(run.why.unwrap(), "someone opened the text editor");
+        let running = runner.world.see(None).screen.running;
+        assert!(running.contains(&App::TextEditor), "it was closed");
+    }
+
+    /// While the request was typed. Only what opens after Return can come from openctrl.
+    #[test]
+    fn an_app_that_someone_opened_before_openctrl_began_stays_open_too() {
+        let screen = Pretend::default();
+        let person = screen.clone();
+        let mut runner = runner_on(screen, move |task, _| {
+            person.start(App::Calculator);
+            careful(task)
+        });
+        let mut each = |run: &Run| {
+            assert_eq!(run.verdict, Verdict::NotMeasured);
+            Ok(())
+        };
+        let end = runner.benchmark(&[task("rename-file")], 1, &mut each);
+        assert_eq!(end.unwrap(), End::Opened(App::Calculator));
+        let running = runner.world.see(None).screen.running;
+        assert!(running.contains(&App::Calculator), "it was closed");
+    }
+
+    /// In the account of a person, nobody can tell whether openctrl opened it or the person.
+    #[test]
+    fn an_app_that_opens_in_the_account_of_a_person_stops_the_run_at_once() {
+        let open = Act::Do(Change::Start(App::TextEditor));
+        let acts = vec![open, Act::Wait(5_000), finished("done")];
+        let system = Pretend::of_a_person();
+        let mut runner = runner_on(system, move |_, _| acts.clone());
+        let mut each = |run: &Run| {
+            assert_eq!(run.verdict, Verdict::NotMeasured);
+            assert_eq!(run.why.as_deref(), Some("someone opened the text editor"));
+            assert_eq!(run.claimed, None, "openctrl went on");
+            Ok(())
+        };
+        let end = runner.benchmark(&[task("rename-file")], 1, &mut each);
+        assert_eq!(end.unwrap(), End::Opened(App::TextEditor));
+        // It stops without a key press, because that would land in the text editor.
+        assert_eq!(runner.app.stopped, [false]);
+        let running = runner.world.see(None).screen.running;
+        assert!(running.contains(&App::TextEditor), "it was closed");
     }
 
     #[test]
