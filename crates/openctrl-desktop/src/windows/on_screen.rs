@@ -11,7 +11,7 @@ use super::picture;
 use super::pixels::Pixels;
 use super::post::pointer;
 use super::stop::tests::move_as_a_person;
-use super::test_window::{EVENT, TITLE, program};
+use super::test_window::{EVENT, TITLE, page, program};
 use super::{Windows, apps, permissions, system, text};
 use openctrl_core::action::{Action, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
@@ -792,6 +792,34 @@ fn a_question_is_judged_with_all_its_words() {
         "the button with the focus wins"
     );
     assert_eq!(bench.run(&look, Action::Press(anything)), Ok(None));
+    bench.expect("answered Cancel");
+}
+
+/// Such as the one to choose a file. It has no address of its own, and without one the rules let nothing happen in it.
+#[test]
+#[ignore = "needs a screen"]
+fn a_question_of_a_browser_has_the_address_of_the_page_behind_it() {
+    let mut bench = Bench::with("page");
+    bench.windows = Windows::only_browser(bench.app.id());
+    let page = Some(Ok(page::ADDRESS.to_string()));
+    let look = bench.look();
+    assert_eq!(look.window.as_ref().unwrap().address, page);
+    let ask = Action::Press(id(&look, Role::Button, "Ask"));
+    assert_eq!(bench.run(&look, ask), Ok(None));
+    bench.expect("pressed Ask");
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    let window = look.window.as_ref().unwrap();
+    assert!(window.dialog, "{window:?}");
+    assert_eq!(window.address, page);
+    // The same wherever the rules get it from.
+    let cancel = Action::Press(id(&look, Role::Button, "Cancel"));
+    let wait = Action::WaitFor("undone".into(), Duration::ZERO);
+    for action in [&cancel, &wait, &Action::FocusWindow(window.id)] {
+        let target = bench.windows.find(action, &look).unwrap();
+        assert_eq!(target.window.unwrap().address, page, "{action:?}");
+    }
+    assert_eq!(bench.run(&look, cancel), Ok(None));
     bench.expect("answered Cancel");
 }
 

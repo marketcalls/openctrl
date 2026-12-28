@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 mod drawn;
+pub mod page;
 mod question;
 mod sheet;
 
@@ -195,6 +196,8 @@ struct Special {
     caret: bool,
     /// Below everything else is a large empty area that tells what the mouse does there.
     sheet: bool,
+    /// It shows a web page, like a browser.
+    page: bool,
     /// Its fields select all of their text when they get the focus.
     eager: bool,
     /// Its fields lose their old text when somebody types.
@@ -234,6 +237,7 @@ impl Special {
             late: has("late"),
             caret: has("caret"),
             sheet: has("sheet"),
+            page: has("page"),
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
@@ -341,6 +345,11 @@ fn run(special: Special) {
             sheet::register();
             let place = [10, 330, 600, 280];
             draw(main, &(0, sheet::CLASS, w!(""), 0, place), font);
+        }
+        if special.page {
+            page::register();
+            let place = [330, 276, 300, 28];
+            draw(main, &(0, page::CLASS, w!(""), 0, place), font);
         }
         for number in 1..=40 {
             add(main, LINES, LB_ADDSTRING, &format!("Line {number}"));

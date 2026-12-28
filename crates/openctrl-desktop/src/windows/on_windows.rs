@@ -538,6 +538,11 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
     assert!(!all.contains("123") && !all.contains("sesame"), "{all}");
     let send = windows.find(&Action::Press(named("Send")), &look).unwrap();
     assert_eq!(send.inner_pages, []);
+    // What is dropped on the inner page reaches it too.
+    let (from, to) = (named("Send"), named("Pay now"));
+    let drag = windows.find(&Action::Drag { from, to }, &look).unwrap();
+    assert!(is_at(&drag.window.as_ref().unwrap().address, "outer.html"));
+    assert!(is_at(&drag.inner_pages.first().cloned(), "inner.html"));
     let ids: Vec<WindowId> = look.others.iter().map(|it| it.id).collect();
     assert_eq!(ids, []);
 }
