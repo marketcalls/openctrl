@@ -8,6 +8,7 @@ use openctrl_core::screen::{Desktop, Signal};
 use openctrl_core::task::{Budget, Outcome, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
 use std::any::Any;
+use std::sync::Arc;
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
@@ -15,7 +16,7 @@ pub trait Tools: Send + Sync + 'static {
     /// that Stop works, no task starts.
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
     /// Nothing if the person has not chosen one.
-    fn ai(&self) -> Result<Option<Box<dyn Ai>>, Problem>;
+    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem>;
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     fn rules(&self) -> Rules;
@@ -118,7 +119,7 @@ pub mod tests {
     use openctrl_ui::Show;
     use std::collections::VecDeque;
     use std::ops::ControlFlow;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     use std::time::Duration;
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
@@ -161,9 +162,9 @@ pub mod tests {
             Ok(Box::new(self.0.watching.clone()))
         }
 
-        fn ai(&self) -> Result<Option<Box<dyn Ai>>, Problem> {
+        fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
             let there = !*self.0.no_ai.lock().unwrap();
-            Ok(there.then(|| Box::new(self.clone()) as Box<dyn Ai>))
+            Ok(there.then(|| Arc::new(self.clone()) as Arc<dyn Ai>))
         }
 
         fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {

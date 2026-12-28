@@ -1,14 +1,80 @@
 //! What a task needs, from this computer and from the person's settings.
 
-use crate::ending::{Problem, problem};
+use crate::ending::{Problem, ai_failed, problem};
+use crate::home;
 use crate::job::Tools;
-use openctrl_core::ai::Ai;
+use crate::purse::Purse;
+use openctrl_core::ai::{Ai, AiTrouble};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Signal};
+use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::task::Budget;
+use openctrl_core::{Part, Way};
+use openctrl_desktop::keys;
+use openctrl_drivers::{Connection, Provider};
 use std::any::Any;
+use std::path::PathBuf;
+use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
-pub struct RealTools;
+pub struct RealTools {
+    folder: PathBuf,
+    purse: Purse,
+}
+
+impl RealTools {
+    pub fn new(folder: PathBuf) -> RealTools {
+        let purse = Purse::new(&folder);
+        RealTools { folder, purse }
+    }
+
+    /// Read again every time, so that a change counts from the next task on.
+    fn settings(&self) -> Option<Settings> {
+        home::look(&self.folder)
+    }
+}
+
+impl Tools for RealTools {
+    #[cfg(target_os = "macos")]
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+        use openctrl_desktop::stop::{StopProof, StopWatch};
+        let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None))?;
+        match watch.prove(PROOF) {
+            StopProof::Works => Ok(Box::new(watch)),
+            proof => Err(no_stop(Some(proof))),
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+        Err(not_yet())
+    }
+
+    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        let connection = settings.ai.map(|choice| connection(&choice, keys::read));
+        Ok(connection
+            .transpose()?
+            .map(|ai| Arc::new(ai) as Arc<dyn Ai>))
+    }
+
+    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+        Err(not_yet())
+    }
+
+    fn rules(&self) -> Rules {
+        rules(self.settings().unwrap_or_default())
+    }
+
+    fn budget(&self) -> Budget {
+        budget(&self.settings().unwrap_or_default(), self.purse.today())
+    }
+
+    fn spent(&self, dollars: f64) {
+        self.purse.add(dollars);
+    }
+}
 
 fn not_yet() -> Problem {
     problem(
@@ -18,26 +84,159 @@ fn not_yet() -> Problem {
     )
 }
 
-impl Tools for RealTools {
-    fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
-        Err(not_yet())
+/// How long the test event for the stop keys may take.
+#[cfg(target_os = "macos")]
+const PROOF: Duration = Duration::from_millis(500);
+
+/// Without the stop keys, nobody could end a task that goes wrong while its window is in the way.
+#[cfg(target_os = "macos")]
+fn no_stop(proof: Option<openctrl_desktop::stop::StopProof>) -> Problem {
+    use openctrl_desktop::stop::StopProof;
+    let settings = Some(("Open the settings", Way::Settings(Part::Permissions)));
+    match proof {
+        Some(StopProof::SecureInput) => problem(
+            "A password is being typed somewhere",
+            "Until that is over, your Mac keeps all keys to itself, so pressing Esc twice could not stop me. Close the password \
+             field and ask me again.",
+            None,
+        ),
+        _ => problem(
+            "I could not notice when you press Esc",
+            "Pressing it twice has to stop me at any moment, so I do not start without that. Allow openctrl to notice the \
+             keyboard, or start it again if that is on already.",
+            settings,
+        ),
+    }
+}
+
+fn unreadable() -> Problem {
+    problem(
+        "I can’t read your settings",
+        "They say which apps and sites I must stay out of. Please start openctrl again.",
+        None,
+    )
+}
+
+fn rules(settings: Settings) -> Rules {
+    Rules {
+        hidden: settings.hidden,
+        allowed_messengers: settings.messengers,
+        agent_runs_in: None,
+    }
+}
+
+fn budget(settings: &Settings, spent_today: f64) -> Budget {
+    Budget {
+        per_day: settings
+            .daily_limit
+            .map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
+        spent_today,
+        ..Budget::default()
+    }
+}
+
+/// `key` looks in the key store under a name.
+fn connection(
+    choice: &AiChoice,
+    key: impl Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Connection, Problem> {
+    let settings = |text: &str| {
+        let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
+        problem("I can’t reach your AI", text, fix)
+    };
+    let provider = match &choice.address {
+        Some(address) => Provider::at(address).map_err(|bad| settings(&bad.to_string()))?,
+        None => Provider::known(&choice.provider).ok_or_else(|| {
+            settings("This version of openctrl does not know the service that you chose.")
+        })?,
+    };
+    let key = key(&provider.whose_key()).map_err(|why| settings(&why))?;
+    if key.is_none() && provider.needs_key() {
+        return Err(ai_failed(AiTrouble::KeyMissing));
+    }
+    Ok(Connection::new(
+        provider,
+        &key.unwrap_or_default(),
+        &choice.model,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn choice(provider: &str, address: Option<&str>) -> AiChoice {
+        AiChoice {
+            provider: provider.into(),
+            address: address.map(Into::into),
+            model: "small".into(),
+        }
     }
 
-    fn ai(&self) -> Result<Option<Box<dyn Ai>>, Problem> {
-        Err(not_yet())
+    /// Whether there is a connection, and under which names it looked for a key.
+    fn try_with(choice: &AiChoice, key: Option<&str>) -> (Option<String>, Vec<String>) {
+        let asked = RefCell::new(Vec::new());
+        let found = connection(choice, |whose| {
+            asked.borrow_mut().push(whose.to_string());
+            Ok(key.map(Into::into))
+        });
+        let problem = found.err().map(|problem| format!("{problem:?}"));
+        (problem, asked.into_inner())
     }
 
-    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        Err(not_yet())
+    /// The key of one service must never reach another one, whatever that one is called.
+    #[test]
+    fn a_key_belongs_to_the_address_that_it_was_entered_for() {
+        let known = try_with(&choice("OpenRouter", None), Some("made-up"));
+        assert_eq!(known, (None, vec!["https://openrouter.ai".into()]));
+        let other = choice("OpenRouter", Some("https://ai.example/v1"));
+        let other = try_with(&other, Some("made-up"));
+        assert_eq!(other, (None, vec!["https://ai.example".into()]));
+        let here = choice("", Some("http://localhost:8080/v1"));
+        let here = try_with(&here, None);
+        assert_eq!(here, (None, vec!["http://localhost:8080".into()]));
     }
 
-    fn rules(&self) -> Rules {
-        Rules::default()
+    #[test]
+    fn what_is_missing_is_said_before_the_task_starts() {
+        let missing = |choice, words: &str| {
+            let (problem, _) = try_with(&choice, None);
+            let problem = problem.expect("a problem");
+            assert!(problem.contains(words), "{problem}");
+            assert!(problem.contains("Settings(Ai)"), "{problem}");
+        };
+        missing(choice("OpenRouter", None), "key for your AI is missing");
+        missing(choice("Nobody", None), "does not know");
+        missing(choice("", Some("http://ai.example/v1")), "https://");
     }
 
-    fn budget(&self) -> Budget {
-        Budget::default()
+    #[test]
+    fn a_closed_key_store_is_no_missing_key() {
+        let closed = connection(&choice("OpenRouter", None), |_| Err("It is locked.".into()));
+        let problem = format!("{:?}", closed.err().unwrap());
+        assert!(problem.contains("It is locked."), "{problem}");
     }
 
-    fn spent(&self, _: f64) {}
+    #[test]
+    fn rules_and_limits_are_the_ones_from_the_settings() {
+        let settings = Settings {
+            hidden: vec!["com.example.diary".into()],
+            messengers: vec!["com.example.chat".into()],
+            daily_limit: Some(250),
+            ..Settings::default()
+        };
+        let limits = budget(&settings, 0.75);
+        assert_eq!((limits.per_day, limits.spent_today), (2.5, 0.75));
+        let rules = rules(settings);
+        assert_eq!(rules.hidden, ["com.example.diary"]);
+        assert_eq!(rules.allowed_messengers, ["com.example.chat"]);
+        let unlimited = Settings {
+            daily_limit: None,
+            ..Settings::default()
+        };
+        let unlimited = budget(&unlimited, 100.0);
+        assert!(unlimited.per_day > 1e9);
+        assert_eq!(unlimited.per_command, Budget::default().per_command);
+    }
 }

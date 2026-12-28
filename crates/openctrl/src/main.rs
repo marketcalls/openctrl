@@ -15,6 +15,8 @@ mod job;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod purse;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
@@ -53,7 +55,8 @@ fn main() -> std::process::ExitCode {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() + 'static) {
     let folder = system::settings_folder();
-    let engine = engine::LocalEngine::new(system::ThisComputer, tools::RealTools);
+    let engine =
+        engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
     let home = home::FileHome::new(folder, system::ThisComputer);
     openctrl_ui::run(options, engine, home, updater, ready);

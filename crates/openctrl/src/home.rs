@@ -51,13 +51,26 @@ fn read(folder: &Path) -> (Settings, Option<String>) {
     // First the copy, then the repaired file. Whatever goes wrong in between, nothing is lost.
     let _ = fs::copy(&file, folder.join(DAMAGED));
     let _ = write(folder, &settings);
-    let protects = |name: &String| ["everything", "hidden"].contains(&name.as_str());
     let mut problem =
         "Some of your settings were damaged and have their first value again.".to_string();
-    if lost.iter().any(protects) {
+    if lost.iter().any(|name| protects(name)) {
         problem += " Please check under Safety which apps and sites openctrl stays out of.";
     }
     (settings, Some(problem))
+}
+
+/// Only looks, for a task that is about to start. Nothing if it cannot tell what openctrl must stay out of.
+pub fn look(folder: &Path) -> Option<Settings> {
+    let text = match fs::read(folder.join(FILE)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(Settings::default()),
+        read => read.ok()?,
+    };
+    let (settings, lost) = Settings::read(&String::from_utf8_lossy(&text));
+    (!lost.iter().any(|name| protects(name))).then_some(settings)
+}
+
+fn protects(name: &str) -> bool {
+    ["everything", "hidden"].contains(&name)
 }
 
 /// Writes a new file and puts it in place of the old one, so that there is always a complete one.
@@ -161,6 +174,28 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(self.0.parent().unwrap());
         }
+    }
+
+    #[test]
+    fn no_task_starts_without_knowing_what_is_hidden() {
+        let folder = Folder::new("look");
+        assert_eq!(
+            look(&folder.0),
+            Some(Settings::default()),
+            "nothing set yet"
+        );
+        folder.put(&dark().write());
+        assert_eq!(look(&folder.0), Some(dark()));
+        folder.put(r#"{"hidden": ["example.org"], "appearance": 7}"#);
+        assert_eq!(look(&folder.0).unwrap().hidden, ["example.org"]);
+        for text in ["{", r#"{"hidden": 7}"#] {
+            folder.put(text);
+            assert_eq!(look(&folder.0), None);
+            assert_eq!(folder.file(FILE), text, "it only looks");
+        }
+        fs::remove_file(folder.0.join(FILE)).unwrap();
+        fs::create_dir(folder.0.join(FILE)).unwrap(); // there, but it cannot be read
+        assert_eq!(look(&folder.0), None);
     }
 
     fn dark() -> Settings {

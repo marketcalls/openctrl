@@ -79,7 +79,7 @@ fn stuck(trouble: Trouble) -> Problem {
     problem("I got stuck", &text, None)
 }
 
-fn ai_failed(trouble: AiTrouble) -> Problem {
+pub fn ai_failed(trouble: AiTrouble) -> Problem {
     let again = Some(("Try again", Way::GoOn));
     let settings = Some(("Open the settings", Way::Settings(Part::Ai)));
     match trouble {

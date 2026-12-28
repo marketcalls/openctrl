@@ -4002,12 +4002,15 @@ name = "openctrl"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "jiff 0.2.46",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "openctrl-core",
  "openctrl-desktop",
+ "openctrl-drivers",
  "openctrl-ui",
  "openctrl-update",
+ "serde_json",
 ]
 
 [[package]]
@@ -4065,6 +4068,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-service-management",
  "openctrl-core",
+ "security-framework",
  "windows 0.62.2",
 ]
 

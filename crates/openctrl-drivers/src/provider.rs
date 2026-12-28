@@ -227,6 +227,18 @@ impl Provider {
         })
     }
 
+    /// The name of its key in the key store. A key belongs to a place, not to a name that somebody can choose.
+    pub fn whose_key(&self) -> String {
+        self.address.origin().ascii_serialization()
+    }
+
+    /// Whether it certainly does nothing without one. Of an address that the person entered, nobody knows that.
+    pub fn needs_key(&self) -> bool {
+        KNOWN
+            .iter()
+            .any(|known| known.needs_key && known.provider() == *self)
+    }
+
     /// Nothing if the model is not in the list, because then nobody read its price.
     pub(crate) fn prices(&self, model: &str) -> Option<Prices> {
         let services = KNOWN.iter().filter(|known| known.speaks == self.speaks);
