@@ -6,9 +6,10 @@
 
 use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
+use crate::bubble::Bubble;
 use crate::events::Events;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
-use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask};
+use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
@@ -16,6 +17,7 @@ use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
+use crate::voice::{Listening, Moment};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
     Render, Rgba, Styled, Window, div, px, rgb, size,
@@ -221,6 +223,111 @@ fn typing() {
     save(&mut cx, window.into(), "typing.png");
 }
 
+/// What a person sees while they speak: in the bar, and in the bubble for a field.
+#[test]
+#[ignore = "draws pictures to look at"]
+fn listening() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let now = |words: &str| Listening {
+        level: 0.7,
+        words: words.into(),
+        ..Listening::default()
+    };
+    let long = "Tell Priya that Thursday at 3 works for me, that half an hour is fine, and that I bring last year’s numbers \
+                along with the plan for the next one";
+    let moments = [
+        Moment::Starting,
+        Moment::Listening(now("")),
+        Moment::Listening(now("Reply to Priya that Thursday")),
+        Moment::Listening(Listening {
+            soon_over: true,
+            ..now(long)
+        }),
+        Moment::Listening(Listening {
+            muted: true,
+            ..Listening::default()
+        }),
+        Moment::Finishing {
+            words: "Reply to Priya that Thursday".into(),
+        },
+        Moment::Kept {
+            words: "See you at five".into(),
+            why: "Something else came to the front.".into(),
+        },
+        Moment::Problem {
+            title: "I can’t hear you".into(),
+            text: "openctrl may not use the microphone yet.".into(),
+            fix: Some(("Open the settings".into(), Part::Speech)),
+        },
+    ];
+    for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
+        let moments = moments.clone();
+        let board = move |window: &mut Window, cx: &mut gpui::App| {
+            let home = FakeHome {
+                first: Settings {
+                    appearance,
+                    ..Settings::default()
+                },
+                ..FakeHome::default()
+            };
+            let home = preferences(Rc::new(home), cx);
+            let bars = moments.iter().map(|moment| {
+                cx.new(|cx| {
+                    let engine = Rc::new(FakeEngine::default());
+                    let mut bar =
+                        Bar::new(engine, home.clone(), Ok(()), Events::new(false), window, cx);
+                    bar.hear(moment.clone(), window, cx);
+                    bar
+                })
+            });
+            let bars = bars.collect();
+            let bubbles = moments.iter().map(|moment| {
+                cx.new(|cx| {
+                    let theme = home.read(cx).theme(window);
+                    let mut bubble = Bubble::new(home.clone(), theme);
+                    bubble.set(Some(moment.clone()), window, cx);
+                    bubble
+                })
+            });
+            let bubbles = bubbles.collect();
+            cx.new(|_| Speaking { bars, bubbles })
+        };
+        let window = cx.open_window(size(px(1000.0), px(1500.0)), board).unwrap();
+        cx.run_until_parked();
+        save(&mut cx, window.into(), &format!("listening-{look}.png"));
+    }
+}
+
+struct Speaking {
+    bars: Vec<Entity<Bar>>,
+    bubbles: Vec<Entity<Bubble>>,
+}
+
+impl Render for Speaking {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let place = || div().h(px(176.0)).w_full();
+        let bars = self.bars.iter().cloned();
+        let bubbles = self.bubbles.iter().cloned();
+        let column = || div().flex().flex_col().p(px(30.0));
+        div()
+            .size_full()
+            .flex()
+            .bg(rgb(0x8a8790))
+            .child(
+                column()
+                    .w(px(560.0))
+                    .children(bars.map(|bar| place().child(bar))),
+            )
+            .child(
+                column()
+                    .w(px(420.0))
+                    .children(bubbles.map(|bubble| place().child(bubble))),
+            )
+    }
+}
+
 fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
     let picture = cx.capture_screenshot(window).unwrap();
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
@@ -324,6 +431,8 @@ fn settings_pages() {
         ("ai", View::Page(Page::Ai)),
         ("ai-key", View::Page(Page::Ai)),
         ("ai-search", View::Page(Page::Ai)),
+        ("speech", View::Page(Page::Speech)),
+        ("speech-ready", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
@@ -384,6 +493,11 @@ fn settings_pages() {
                 },
             );
             drop(answers);
+            if name == "speech-ready" {
+                let mut speech = home.speech.borrow_mut();
+                speech.model = SpeechModel::Ready;
+                speech.microphone_allowed = false;
+            }
             home.login.set(true);
             home.granted.set([true, false, false]);
             let shown = |window: &mut Window, cx: &mut gpui::App| {

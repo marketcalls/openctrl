@@ -4,6 +4,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::Keys;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,19 @@ pub fn short_name(keys: Keys) -> &'static str {
         Keys::ShiftAltSpace if MAC => "⌥⇧ Space",
         Keys::MainShiftSpace if MAC => "⇧⌘ Space",
         keys => name(keys),
+    }
+}
+
+/// A key that is held to speak.
+pub fn hold_name(key: HoldKey) -> &'static str {
+    match key {
+        HoldKey::RightCommand if MAC => "Right Command",
+        HoldKey::RightAlt if MAC => "Right Option",
+        HoldKey::RightControl if MAC => "Right Control",
+        HoldKey::RightCommand => "Right Windows key",
+        HoldKey::RightAlt => "Right Alt",
+        HoldKey::RightControl => "Right Ctrl",
+        HoldKey::Shortcut(keys) => name(keys),
     }
 }
 

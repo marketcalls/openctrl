@@ -65,6 +65,14 @@ impl Computer for ThisComputer {
     }
 }
 
+/// For what is loaded to understand speech. Windows copies the folder of the settings to other computers of the person, and this
+/// is too large for that.
+pub fn speech_folder() -> PathBuf {
+    let own = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows));
+    let folder = own.map_or_else(settings_folder, |own| PathBuf::from(own).join("openctrl"));
+    folder.join("speech")
+}
+
 /// Where the system wants an app to keep what belongs to the person.
 pub fn settings_folder() -> PathBuf {
     let folder = if cfg!(target_os = "macos") {

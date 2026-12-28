@@ -2,6 +2,7 @@
 
 mod ai;
 mod saved;
+mod speech;
 mod updates;
 
 use crate::ai_form::AiForm;
@@ -42,6 +43,7 @@ const APPEARANCES: [(Appearance, &str); 3] = [
 pub enum Page {
     General,
     Ai,
+    Speech,
     Saved,
     Safety,
     Privacy,
@@ -49,9 +51,10 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 6] = [
+    const ALL: [Page; 7] = [
         Page::General,
         Page::Ai,
+        Page::Speech,
         Page::Saved,
         Page::Safety,
         Page::Privacy,
@@ -62,6 +65,7 @@ impl Page {
         match self {
             Page::General => "General",
             Page::Ai => "Your AI",
+            Page::Speech => "Speech",
             Page::Saved => "Saved tasks",
             Page::Safety => "Safety",
             Page::Privacy => "Privacy",
@@ -73,6 +77,7 @@ impl Page {
         match self {
             Page::General => Icon::Settings,
             Page::Ai => Icon::Key,
+            Page::Speech => Icon::Microphone,
             Page::Saved => Icon::Again,
             Page::Safety => Icon::Shield,
             Page::Privacy => Icon::Lock,
@@ -120,6 +125,7 @@ pub struct SettingsWindow {
     appearance: Entity<Pick>,
     ai: Entity<AiForm>,
     limit: Entity<Pick>,
+    speech: speech::SpeechPage,
     /// The agent whose line was copied last.
     copied: Option<usize>,
     /// An app or a site to add to a list.
@@ -199,6 +205,7 @@ impl SettingsWindow {
             appearance,
             ai,
             limit,
+            speech: speech::SpeechPage::new(&theme, cx),
             copied: None,
             add,
             apps: None,
@@ -232,6 +239,9 @@ impl SettingsWindow {
         if view == View::Page(Page::Ai) {
             self.copied = None;
             self.ai.update(cx, |ai, cx| ai.show(window, cx));
+        }
+        if view == View::Page(Page::Speech) {
+            self.look_at_speech(cx);
         }
         cx.notify();
     }
@@ -269,10 +279,15 @@ impl SettingsWindow {
         self.limit
             .update(cx, |limit, cx| limit.set_theme(&theme, cx));
         self.show_limit(cx);
+        self.speech.set_theme(&theme, cx);
+        self.show_speech(cx);
+        if self.view == View::Page(Page::Speech) {
+            self.look_at_speech(cx); // another language may need something else
+        }
         cx.notify();
     }
 
-    /// Finds the apps, and from then on looks at the permissions.
+    /// Finds the apps, and from then on looks at what can change outside of this window.
     fn look(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let find = this.update(cx, |this, cx| this.preferences.read(cx).home().apps());
@@ -285,18 +300,20 @@ impl SettingsWindow {
             loop {
                 cx.background_executor().timer(LOOK_AGAIN).await;
                 let looked = this.update(cx, |this, cx| {
-                    if this.view != View::Permissions {
-                        return;
-                    }
-                    let now = this.preferences.read(cx).home().permissions();
-                    if now != this.permissions {
-                        this.permissions = now;
+                    let home = this.preferences.read(cx).home().clone();
+                    if this.view == View::Permissions && home.permissions() != this.permissions {
+                        this.permissions = home.permissions();
                         cx.notify();
                     }
+                    (this.view == View::Page(Page::Speech)).then(|| home.speech())
                 });
-                if looked.is_err() {
-                    return; // the window is gone
-                }
+                let find = match looked {
+                    Ok(None) => continue,
+                    Ok(Some(find)) => find,
+                    Err(_) => return, // the window is gone
+                };
+                let now = cx.background_spawn(async move { find() }).await;
+                let _ = this.update(cx, |this, cx| this.know_speech(now, cx));
             }
         })
     }
@@ -717,6 +734,7 @@ impl Render for SettingsWindow {
         let content = match self.view {
             View::Page(Page::General) => self.general(cx),
             View::Page(Page::Ai) => self.your_ai(cx),
+            View::Page(Page::Speech) => self.speech(cx),
             View::Page(Page::Saved) => self.saved(cx),
             View::Page(Page::Safety) => self.safety(cx),
             View::Page(Page::Privacy) => self.privacy(cx),
@@ -785,9 +803,11 @@ pub fn window_options() -> WindowOptions {
 pub mod tests {
     use super::ai::limits;
     use super::*;
+    use crate::home::SpeechModel;
     use crate::home::tests::{FakeHome, FakeShortcuts};
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+    use openctrl_core::hold::HoldKey;
     use openctrl_core::settings::{Keys, Settings};
     use std::rc::Rc;
 
@@ -1184,5 +1204,126 @@ pub mod tests {
             address: None,
             model: "small".into(),
         }
+    }
+
+    fn speech(model: SpeechModel, cx: &mut TestAppContext) -> Desk {
+        let desk = Desk::new(cx);
+        desk.home.speech.borrow_mut().model = model;
+        desk.click("Speech", cx);
+        desk
+    }
+
+    fn look_again(cx: &mut TestAppContext) {
+        cx.executor().advance_clock(LOOK_AGAIN);
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn what_understands_speech_is_loaded_and_deleted_again(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Missing { size: 1, here: 0 }, cx);
+        desk.click("Download", cx);
+        assert!(
+            desk.shows("Stop loading", cx),
+            "at once, not a second later"
+        );
+        desk.click("Stop loading", cx);
+        assert!(desk.shows("Go on", cx));
+        desk.click("Go on", cx);
+        desk.home.speech.borrow_mut().model = SpeechModel::Ready;
+        assert!(!desk.shows("Delete what was loaded", cx));
+        look_again(cx);
+        desk.click("Delete what was loaded", cx);
+        let did = desk.home.about_speech.borrow().clone();
+        assert_eq!(did, ["load", "stop", "load", "delete"]);
+        let in_use = SpeechModel::NotDeleted("The files are in use.".into());
+        desk.home.speech.borrow_mut().model = in_use;
+        look_again(cx);
+        desk.click("Delete what was loaded", cx);
+        assert_eq!(desk.home.about_speech.borrow().last(), Some(&"delete"));
+    }
+
+    #[gpui::test]
+    fn a_download_that_failed_can_be_tried_again(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Failed("Are you online?".into()), cx);
+        desk.click("Try again", cx);
+        assert_eq!(*desk.home.about_speech.borrow(), ["load"]);
+    }
+
+    #[gpui::test]
+    fn nothing_can_be_loaded_where_it_would_be_of_no_use(cx: &mut TestAppContext) {
+        for model in [SpeechModel::Never, SpeechModel::NoLanguage] {
+            let desk = speech(model, cx);
+            for button in ["Download", "Go on", "Try again", "Delete what was loaded"] {
+                assert!(!desk.shows(button, cx), "{button}");
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_key_for_a_field_can_be_another_one_or_none(cx: &mut TestAppContext) {
+        const PICK: &str = "Speak into any text field";
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click(PICK, cx);
+        desk.click(shortcut::hold_name(HoldKey::RightAlt), cx);
+        assert_eq!(desk.settings(cx).speech.key, Some(HoldKey::RightAlt));
+        assert!(!desk.settings(cx).speech.only_bar);
+        desk.click(PICK, cx);
+        desk.click("Off", cx);
+        assert!(desk.settings(cx).speech.only_bar);
+        desk.click(PICK, cx);
+        desk.click(shortcut::hold_name(HoldKey::RightCommand), cx);
+        let speech = desk.settings(cx).speech;
+        assert_eq!(
+            (speech.key, speech.only_bar),
+            (Some(HoldKey::RightCommand), false)
+        );
+    }
+
+    #[gpui::test]
+    fn microphone_and_language_can_be_those_of_the_system_again(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click("Microphone", cx);
+        desk.click("Headset", cx);
+        assert_eq!(
+            desk.settings(cx).speech.microphone.as_deref(),
+            Some("cable")
+        );
+        desk.click("Microphone", cx);
+        desk.click("Like the system", cx);
+        assert_eq!(desk.settings(cx).speech.microphone, None);
+        desk.click("Language", cx);
+        desk.click("Hindi", cx);
+        assert_eq!(desk.settings(cx).speech.language.as_deref(), Some("hi-IN"));
+        desk.click("Language", cx);
+        desk.click("Like the system: English", cx);
+        assert_eq!(desk.settings(cx).speech.language, None);
+    }
+
+    #[gpui::test]
+    fn a_microphone_that_is_not_connected_stays_chosen(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click("Microphone", cx);
+        desk.click("Headset", cx);
+        desk.home.speech.borrow_mut().microphones.pop();
+        look_again(cx);
+        let chosen = |window: &SettingsWindow, cx: &gpui::App| {
+            window.speech.microphone.read(cx).chosen_name()
+        };
+        let chosen = desk.window.read_with(cx, chosen).unwrap();
+        assert_eq!(chosen.as_deref(), Some("The one you chose (not connected)"));
+        assert_eq!(
+            desk.settings(cx).speech.microphone.as_deref(),
+            Some("cable")
+        );
+    }
+
+    #[gpui::test]
+    fn the_microphone_is_asked_for_only_if_it_is_not_allowed(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.shows("Allow the microphone", cx));
+        desk.home.speech.borrow_mut().microphone_allowed = false;
+        look_again(cx);
+        desk.click("Allow the microphone", cx);
+        assert_eq!(*desk.home.about_speech.borrow(), ["microphone"]);
     }
 }

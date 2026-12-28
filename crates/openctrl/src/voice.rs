@@ -1,0 +1,710 @@
+//! Listens while the person holds a key, and brings the words where they belong.
+
+use openctrl_core::Part;
+use openctrl_core::dictation::{Ending, Refused};
+use openctrl_core::hold::{Cancel, Change, End, LONGEST};
+use openctrl_desktop::microphone::{Event, Trouble};
+use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
+use openctrl_ui::{Aim, Listening, Moment};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+/// What listening needs from this computer. Tests bring their own.
+pub trait Body {
+    type Field;
+
+    /// Why nobody can listen now, such as without a model or a permission.
+    fn problem(&mut self) -> Option<Moment>;
+    /// Where the words will go.
+    fn field(&mut self) -> Result<Self::Field, Refused>;
+    /// Why nobody may listen any more.
+    fn forbidden(&mut self) -> Option<String>;
+    fn write(&mut self, field: Self::Field, words: &str) -> Ending;
+    fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble>;
+    /// The words come to `tell`, on another thread.
+    fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
+}
+
+/// One that is on.
+pub trait Microphone {
+    fn next(&mut self, limit: Duration) -> Option<Event>;
+    fn hears(&self) -> bool;
+    /// Turns it off and gives the rest.
+    fn finish(self: Box<Self>) -> Vec<f32>;
+}
+
+pub trait Recognizer {
+    fn hear(&self, sound: &[f32]);
+    fn finish(&self);
+}
+
+/// The longest wait for sound, so that a key that goes up is noticed soon.
+const STEP: Duration = Duration::from_millis(30);
+/// After so much sound it looks again whether it may listen. That asks the app in front, which takes a moment.
+const LOOK_AGAIN: usize = SAMPLES_A_SECOND / 2;
+
+/// The keys say themselves when it is too long. This is for the day when they do not, so that nobody is recorded for hours.
+const MOST: usize = (LONGEST.as_secs() as usize + 5) * SAMPLES_A_SECOND;
+
+/// One time of holding the key, from its `Change::Begin` to the end. `changes` are the ones of this key only.
+pub fn listen<B: Body>(
+    body: &mut B,
+    aim: Aim,
+    changes: &Receiver<Change>,
+    show: &mut dyn FnMut(Moment),
+) {
+    let moment = attend(body, aim, changes, show).unwrap_or_else(|problem| problem);
+    show(moment);
+}
+
+/// The last moment, or the problem that ended it.
+fn attend<B: Body>(
+    body: &mut B,
+    aim: Aim,
+    changes: &Receiver<Change>,
+    show: &mut dyn FnMut(Moment),
+) -> Result<Moment, Moment> {
+    if let Some(over) = over_already(changes) {
+        return over;
+    }
+    if let Some(problem) = body.problem() {
+        return Err(problem);
+    }
+    show(Moment::Starting);
+    let field = match aim {
+        Aim::Field => Some(body.field().map_err(|why| not_here(&why))?),
+        Aim::Bar => None,
+    };
+    // Finding the field takes a moment, and nobody may be heard who let go meanwhile.
+    if let Some(over) = over_already(changes) {
+        return over;
+    }
+    let mut microphone = body.microphone().map_err(|trouble| no_sound(&trouble))?;
+    let (tell, heard) = channel();
+    let recognizer = body.recognize(Box::new(move |words| {
+        let _ = tell.send(words); // nobody waits for them after a cancel
+    }));
+    let recognizer = recognizer.ok_or_else(|| lost(Lost::CannotLoad))?;
+    let mut now = Listening {
+        loading: true,
+        ..Listening::default()
+    };
+    let mut shown = None;
+    let mut since_look = 0;
+    let mut heard_so_far = 0;
+    let end = loop {
+        match changes.try_recv() {
+            Ok(Change::End(end)) => break Stop::Key(end),
+            Ok(Change::Cancel(Cancel::OtherKey)) => {
+                return Ok(Moment::Over {
+                    words: String::new(),
+                });
+            }
+            Ok(Change::Cancel(Cancel::Password)) => return Err(password()),
+            Ok(Change::SoonOver) => now.soon_over = true,
+            Ok(Change::Begin) | Err(TryRecvError::Empty) => {}
+            // Nobody would tell that the key is up.
+            Err(TryRecvError::Disconnected) => break Stop::Key(End::Lost),
+        }
+        match heard.try_recv() {
+            Ok(Heard::Ready) => now.loading = false,
+            Ok(Heard::SoFar(words)) => now.words = words,
+            Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
+            Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
+            Err(_) => {}
+        }
+        match microphone.next(STEP) {
+            Some(Event::Sound { samples, level }) => {
+                recognizer.hear(&samples);
+                since_look += samples.len();
+                heard_so_far += samples.len();
+                if heard_so_far > MOST {
+                    break Stop::Key(End::TooLong);
+                }
+                now.level = level;
+                now.muted = false;
+            }
+            Some(Event::OnlySilence) => now.muted = true,
+            Some(Event::Ended(trouble)) => break Stop::Microphone(trouble),
+            None => {}
+        }
+        if aim == Aim::Field && since_look >= LOOK_AGAIN {
+            since_look = 0;
+            if let Some(why) = body.forbidden() {
+                return Err(never(&why));
+            }
+        }
+        // Before the first sound nobody should think that they can speak.
+        if (microphone.hears() || now.muted) && shown.as_ref() != Some(&now) {
+            show(Moment::Listening(now.clone()));
+            shown = Some(now.clone());
+        }
+    };
+    let rest = microphone.finish();
+    recognizer.hear(&rest);
+    recognizer.finish();
+    show(Moment::Finishing {
+        words: now.words.clone(),
+    });
+    // The recognizer has its own limits, so an answer always comes.
+    let words = loop {
+        match heard.recv() {
+            Ok(Heard::Final(words)) => break words,
+            Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
+            Ok(Heard::SoFar(words)) => now.words = words,
+            Ok(Heard::Ready) => {}
+            Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
+        }
+    };
+    let why = match end {
+        Stop::Microphone(trouble) if words.is_empty() => return Err(no_sound(&trouble)),
+        _ if words.is_empty() => return Ok(Moment::Over { words }),
+        Stop::Microphone(_) => "The microphone was disconnected while you spoke.",
+        Stop::Key(End::Lost) => "I did not see you let go of the key.",
+        Stop::Key(End::TooLong) => "Two minutes are the most for one time.",
+        Stop::Key(End::Released) => "",
+    };
+    Ok(match field {
+        // They wait there for Return, and the person sees them.
+        None => Moment::Over { words },
+        Some(_) if !why.is_empty() => kept(words, why),
+        Some(field) => match body.write(field, &words) {
+            Ending::Typed => Moment::Over { words },
+            Ending::Nothing => Moment::Over {
+                words: String::new(),
+            },
+            Ending::Kept { words, why } => Moment::Kept { words, why },
+        },
+    })
+}
+
+/// What to show if the key is up before anything was turned on.
+fn over_already(changes: &Receiver<Change>) -> Option<Result<Moment, Moment>> {
+    match changes.try_recv() {
+        Ok(Change::Cancel(Cancel::Password)) => Some(Err(password())),
+        Ok(Change::End(_) | Change::Cancel(Cancel::OtherKey)) | Err(TryRecvError::Disconnected) => {
+            Some(Ok(Moment::Over {
+                words: String::new(),
+            }))
+        }
+        Ok(Change::Begin | Change::SoonOver) | Err(TryRecvError::Empty) => None,
+    }
+}
+
+/// Why it does not listen any more.
+enum Stop {
+    Key(End),
+    Microphone(Trouble),
+}
+
+const STOPPED: &str = "I stopped listening too early.";
+
+fn kept(words: String, why: &str) -> Moment {
+    Moment::Kept {
+        words,
+        why: why.into(),
+    }
+}
+
+/// The words so far, or only the reason if there are none.
+fn rescued(words: String, why: Lost) -> Moment {
+    if words.trim().is_empty() {
+        return lost(why);
+    }
+    kept(
+        words,
+        "The rest got lost, because recognizing them stopped.",
+    )
+}
+
+pub fn problem(title: &str, text: &str, fix: Option<&str>) -> Moment {
+    Moment::Problem {
+        title: title.into(),
+        text: text.into(),
+        fix: fix.map(|label| (label.into(), Part::Speech)),
+    }
+}
+
+fn lost(why: Lost) -> Moment {
+    let text = match why {
+        Lost::CannotLoad => {
+            "There may be too little memory free. If it happens again, delete what openctrl loaded for speech in its settings \
+             and load it again."
+        }
+        Lost::Crashed => "Recognizing your words stopped by itself. Please try again.",
+        Lost::NoAnswer => "This computer is too busy at the moment. Please try again.",
+    };
+    let fix = (why == Lost::CannotLoad).then_some("Open the settings");
+    problem("I could not understand you", text, fix)
+}
+
+pub fn no_sound(trouble: &Trouble) -> Moment {
+    let title = "I can’t hear you";
+    let fix = Some("Open the settings");
+    match trouble {
+        Trouble::NotAllowed => problem(title, "openctrl may not use the microphone yet.", fix),
+        Trouble::Gone => problem(title, "No microphone is connected.", fix),
+        Trouble::Busy => problem(title, "Another app keeps the microphone for itself.", None),
+        Trouble::Broken(why) => problem(title, why, fix),
+    }
+}
+
+fn password() -> Moment {
+    never("A password is being typed somewhere.")
+}
+
+fn never(why: &str) -> Moment {
+    problem("I don’t listen here", why, None)
+}
+
+fn not_here(why: &Refused) -> Moment {
+    match why {
+        Refused::Never(why) => never(why),
+        Refused::NoField(why) => problem("Your words have nowhere to go", why, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::rc::Rc;
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Mutex};
+
+    type Tell = Arc<Mutex<Option<Box<dyn FnMut(Heard) + Send>>>>;
+
+    /// What happens next in the pretend world, one after the other.
+    enum Next {
+        Sound,
+        Silence,
+        Unplugged,
+        Key(Change),
+        Hears(Heard),
+        /// A bank came to the front.
+        Bank,
+    }
+
+    /// What was done, in order. Shared by all pretend parts.
+    type Did = Rc<RefCell<Vec<String>>>;
+
+    struct World {
+        did: Did,
+        next: Rc<RefCell<VecDeque<Next>>>,
+        keys: Option<Sender<Change>>,
+        tell: Tell,
+        problem: Option<Moment>,
+        refused: Option<Refused>,
+        no_microphone: Option<Trouble>,
+        bank: Rc<RefCell<bool>>,
+        ending: Ending,
+        final_words: &'static str,
+        /// How many samples come at once.
+        piece: usize,
+    }
+
+    impl World {
+        fn new(next: impl IntoIterator<Item = Next>) -> World {
+            World {
+                did: Rc::default(),
+                next: Rc::new(RefCell::new(next.into_iter().collect())),
+                keys: None,
+                tell: Tell::default(),
+                problem: None,
+                refused: None,
+                no_microphone: None,
+                bank: Rc::default(),
+                ending: Ending::Typed,
+                final_words: "see you at five",
+                piece: 160,
+            }
+        }
+
+        /// Everything that was shown, and what was done.
+        fn run(mut self, aim: Aim) -> (Vec<Moment>, Vec<String>) {
+            let (keys, changes) = channel();
+            self.keys = Some(keys);
+            let mut shown = Vec::new();
+            listen(&mut self, aim, &changes, &mut |moment| shown.push(moment));
+            let did = self.did.borrow().clone();
+            (shown, did)
+        }
+    }
+
+    struct Sound {
+        did: Did,
+        next: Rc<RefCell<VecDeque<Next>>>,
+        keys: Sender<Change>,
+        tell: Tell,
+        bank: Rc<RefCell<bool>>,
+        piece: usize,
+        heard: bool,
+    }
+
+    struct Words {
+        did: Did,
+        tell: Tell,
+        last: &'static str,
+    }
+
+    impl Body for World {
+        type Field = &'static str;
+
+        fn problem(&mut self) -> Option<Moment> {
+            self.problem.clone()
+        }
+
+        fn field(&mut self) -> Result<&'static str, Refused> {
+            self.did.borrow_mut().push("field".into());
+            self.refused.clone().map_or(Ok("the message"), Err)
+        }
+
+        fn forbidden(&mut self) -> Option<String> {
+            self.bank
+                .borrow()
+                .then(|| "openctrl stays out of banks.".into())
+        }
+
+        fn write(&mut self, field: &'static str, words: &str) -> Ending {
+            self.did
+                .borrow_mut()
+                .push(format!("write {words:?} into {field}"));
+            self.ending.clone()
+        }
+
+        fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
+            if let Some(trouble) = self.no_microphone.clone() {
+                return Err(trouble);
+            }
+            self.did.borrow_mut().push("microphone on".into());
+            Ok(Box::new(Sound {
+                did: self.did.clone(),
+                next: self.next.clone(),
+                keys: self.keys.clone().unwrap(),
+                tell: self.tell.clone(),
+                bank: self.bank.clone(),
+                piece: self.piece,
+                heard: false,
+            }))
+        }
+
+        fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
+            *self.tell.lock().unwrap() = Some(tell);
+            Some(Box::new(Words {
+                did: self.did.clone(),
+                tell: self.tell.clone(),
+                last: self.final_words,
+            }))
+        }
+    }
+
+    impl Microphone for Sound {
+        fn next(&mut self, _: Duration) -> Option<Event> {
+            let next = self.next.borrow_mut().pop_front();
+            match next.expect("it listens for ever") {
+                Next::Sound => {
+                    self.heard = true;
+                    return Some(Event::Sound {
+                        samples: vec![0.5; self.piece],
+                        level: 0.5,
+                    });
+                }
+                Next::Silence => return Some(Event::OnlySilence),
+                Next::Unplugged => return Some(Event::Ended(Trouble::Gone)),
+                Next::Key(change) => self.keys.send(change).unwrap(),
+                Next::Hears(heard) => (self.tell.lock().unwrap().as_mut().unwrap())(heard),
+                Next::Bank => *self.bank.borrow_mut() = true,
+            }
+            None
+        }
+
+        fn hears(&self) -> bool {
+            self.heard
+        }
+
+        fn finish(self: Box<Self>) -> Vec<f32> {
+            vec![0.25; 40]
+        }
+    }
+
+    impl Drop for Sound {
+        fn drop(&mut self) {
+            self.did.borrow_mut().push("microphone off".into());
+        }
+    }
+
+    impl Recognizer for Words {
+        fn hear(&self, sound: &[f32]) {
+            self.did.borrow_mut().push(format!("hear {}", sound.len()));
+        }
+
+        fn finish(&self) {
+            self.did.borrow_mut().push("finish".into());
+            let mut tell = self.tell.lock().unwrap();
+            (tell.as_mut().unwrap())(Heard::Final(self.last.into()));
+        }
+    }
+
+    const RELEASED: Next = Next::Key(Change::End(End::Released));
+
+    fn so_far(words: &str) -> Next {
+        Next::Hears(Heard::SoFar(words.into()))
+    }
+
+    fn over(words: &str) -> Moment {
+        Moment::Over {
+            words: words.into(),
+        }
+    }
+
+    fn listening(moment: &Moment) -> Option<&Listening> {
+        match moment {
+            Moment::Listening(now) => Some(now),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn words_go_into_the_field_once_and_after_the_key_is_up() {
+        let world = World::new([
+            Next::Sound,
+            Next::Hears(Heard::Ready),
+            so_far("see you"),
+            Next::Sound,
+            RELEASED,
+        ]);
+        let (shown, did) = world.run(Aim::Field);
+        assert_eq!(
+            did,
+            [
+                "field",
+                "microphone on",
+                "hear 160",
+                "hear 160",
+                "microphone off",
+                "hear 40",
+                "finish",
+                "write \"see you at five\" into the message",
+            ]
+        );
+        assert_eq!(shown[0], Moment::Starting, "nobody should speak yet");
+        let now: Vec<_> = shown.iter().filter_map(listening).collect();
+        assert!(now[0].loading && now[0].words.is_empty() && now[0].level > 0.0);
+        let last = now.last().unwrap();
+        assert!(!last.loading && last.words == "see you");
+        let end = [
+            Moment::Finishing {
+                words: "see you".into(),
+            },
+            over("see you at five"),
+        ];
+        assert_eq!(shown[shown.len() - 2..], end);
+    }
+
+    #[test]
+    fn words_for_the_bar_go_nowhere_else() {
+        let (shown, did) = World::new([Next::Sound, RELEASED]).run(Aim::Bar);
+        assert_eq!(shown.last(), Some(&over("see you at five")));
+        assert!(!did.iter().any(|it| it == "field" || it.contains("write")));
+    }
+
+    #[test]
+    fn nothing_is_typed_after_another_key_or_near_a_password() {
+        for (why, problem) in [(Cancel::OtherKey, false), (Cancel::Password, true)] {
+            let world = World::new([
+                Next::Sound,
+                so_far("my secret"),
+                Next::Key(Change::Cancel(why)),
+            ]);
+            let (shown, did) = world.run(Aim::Field);
+            assert_eq!(did.last().unwrap(), "microphone off", "{why:?}: {did:?}");
+            let end = shown.last().unwrap();
+            assert_eq!(matches!(end, Moment::Problem { .. }), problem, "{end:?}");
+            assert!(problem || *end == over(""));
+        }
+    }
+
+    /// The microphone goes off, and the words are gone too.
+    #[test]
+    fn nobody_listens_any_more_when_a_forbidden_place_comes_to_the_front() {
+        let mut next = vec![Next::Sound, Next::Bank];
+        next.extend((0..200).map(|_| Next::Sound));
+        let world = World::new(next);
+        let left = world.next.clone();
+        let (shown, did) = world.run(Aim::Field);
+        assert!(!left.borrow().is_empty(), "it went on for too long");
+        assert_eq!(did.last().unwrap(), "microphone off");
+        let Moment::Problem { text, .. } = shown.last().unwrap() else {
+            panic!("{shown:?}");
+        };
+        assert!(text.contains("stays out of banks"));
+    }
+
+    #[test]
+    fn the_microphone_stays_off_if_the_words_have_nowhere_to_go() {
+        for refused in [
+            Refused::Never("openctrl stays out of password managers.".into()),
+            Refused::NoField("Click into a text field first.".into()),
+        ] {
+            let mut world = World::new([]);
+            world.refused = Some(refused);
+            let (shown, did) = world.run(Aim::Field);
+            assert_eq!(did, ["field"]);
+            assert!(matches!(shown.last(), Some(Moment::Problem { .. })));
+        }
+        let mut world = World::new([]);
+        world.problem = Some(over("the model is missing"));
+        let (shown, did) = world.run(Aim::Field);
+        assert_eq!(did, [""; 0]);
+        assert_eq!(shown, [over("the model is missing")]);
+    }
+
+    /// The screen may have been locked meanwhile, or the key is still down and letters would be shortcuts.
+    #[test]
+    fn words_wait_for_the_person_if_nobody_saw_the_key_go_up() {
+        for end in [End::Lost, End::TooLong] {
+            let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
+            let (shown, did) = world.run(Aim::Field);
+            assert!(!did.iter().any(|it| it.contains("write")), "{did:?}");
+            let Some(Moment::Kept { words, why }) = shown.last() else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(words, "see you at five");
+            assert!(!why.is_empty());
+            // In the line of the bar they do no harm.
+            let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
+            assert_eq!(world.run(Aim::Bar).0.last(), Some(&over("see you at five")));
+        }
+    }
+
+    #[test]
+    fn words_that_did_not_arrive_are_not_lost() {
+        let mut world = World::new([Next::Sound, RELEASED]);
+        let kept = Moment::Kept {
+            words: "see you at five".into(),
+            why: "Something else came to the front.".into(),
+        };
+        world.ending = Ending::Kept {
+            words: "see you at five".into(),
+            why: "Something else came to the front.".into(),
+        };
+        assert_eq!(world.run(Aim::Field).0.last(), Some(&kept));
+    }
+
+    #[test]
+    fn a_microphone_that_disappears_does_not_take_the_words_with_it() {
+        let world = World::new([Next::Sound, Next::Unplugged]);
+        let (shown, did) = world.run(Aim::Field);
+        assert!(did.contains(&"finish".to_string()));
+        let Some(Moment::Kept { words, why }) = shown.last() else {
+            panic!("{shown:?}");
+        };
+        assert_eq!(words, "see you at five");
+        assert!(why.contains("microphone"), "{why}");
+        // Without any words there is nothing to keep, only the reason to tell.
+        let mut world = World::new([Next::Unplugged]);
+        world.final_words = "";
+        let (shown, _) = world.run(Aim::Bar);
+        assert!(matches!(shown.last(), Some(Moment::Problem { .. })));
+    }
+
+    #[test]
+    fn a_microphone_that_does_not_open_says_why() {
+        for (trouble, leads_on) in [
+            (Trouble::NotAllowed, true),
+            (Trouble::Gone, true),
+            (Trouble::Busy, false),
+        ] {
+            let mut world = World::new([]);
+            world.no_microphone = Some(trouble);
+            let (shown, _) = world.run(Aim::Bar);
+            let Some(Moment::Problem { fix, .. }) = shown.last() else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(fix.is_some(), leads_on);
+        }
+    }
+
+    #[test]
+    fn a_muted_microphone_is_noticed_and_forgiven() {
+        let world = World::new([Next::Silence, Next::Sound, RELEASED]);
+        let (shown, _) = world.run(Aim::Bar);
+        let now = shown.iter().filter_map(listening);
+        let muted: Vec<_> = now.map(|now| now.muted).collect();
+        assert_eq!(muted, [true, false]);
+    }
+
+    #[test]
+    fn a_helper_that_ends_leaves_the_words_so_far() {
+        for lost in [Lost::CannotLoad, Lost::Crashed, Lost::NoAnswer] {
+            let world = World::new([
+                Next::Sound,
+                so_far("see you"),
+                Next::Hears(Heard::Lost(lost)),
+            ]);
+            let (shown, did) = world.run(Aim::Field);
+            let Some(Moment::Kept { words, .. }) = shown.last() else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(words, "see you");
+            assert_eq!(did.last().unwrap(), "microphone off");
+            let world = World::new([Next::Sound, Next::Hears(Heard::Lost(lost))]);
+            let (shown, _) = world.run(Aim::Field);
+            assert!(matches!(shown.last(), Some(Moment::Problem { .. })));
+        }
+    }
+
+    #[test]
+    fn the_last_ten_seconds_are_announced() {
+        let world = World::new([
+            Next::Sound,
+            Next::Key(Change::SoonOver),
+            Next::Sound,
+            RELEASED,
+        ]);
+        let (shown, _) = world.run(Aim::Bar);
+        let last = shown.iter().filter_map(listening).next_back().unwrap();
+        assert!(last.soon_over);
+    }
+
+    /// The keys can say so before anybody had the time to listen.
+    #[test]
+    fn a_key_that_is_up_already_turns_nothing_on() {
+        let password = Change::Cancel(Cancel::Password);
+        for (change, says_why) in [
+            (Change::End(End::Released), false),
+            (Change::Cancel(Cancel::OtherKey), false),
+            (password, true),
+        ] {
+            let mut world = World::new([Next::Sound, RELEASED]);
+            let (keys, changes) = channel();
+            keys.send(change).unwrap();
+            let mut shown = Vec::new();
+            listen(&mut world, Aim::Field, &changes, &mut |now| shown.push(now));
+            assert!(world.did.borrow().is_empty(), "{:?}", world.did);
+            let [last] = shown.as_slice() else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(matches!(last, Moment::Problem { .. }), says_why);
+        }
+    }
+
+    /// The watcher of the keys can end without a word, and nobody may be recorded for hours.
+    #[test]
+    fn nobody_is_heard_for_longer_than_the_limit() {
+        let mut world = World::new([]);
+        let limit = LONGEST.as_secs() as usize * SAMPLES_A_SECOND;
+        world.piece = limit / 10;
+        for _ in 0..30 {
+            world.next.borrow_mut().push_back(Next::Sound);
+        }
+        let next = world.next.clone();
+        let (shown, _) = world.run(Aim::Field);
+        assert!(
+            matches!(shown.last(), Some(Moment::Kept { .. })),
+            "{shown:?}"
+        );
+        assert!(next.borrow().len() > 15, "{} are left", next.borrow().len());
+    }
+}

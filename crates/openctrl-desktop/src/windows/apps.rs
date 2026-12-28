@@ -198,6 +198,11 @@ pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
     execute(address.as_str().to_string(), then);
 }
 
+/// Opens a page of the system's settings, such as `microphone::SETTINGS`.
+pub fn open_settings(page: &str) {
+    execute(page.to_string(), |_| {});
+}
+
 /// Can take seconds, so it gets its own thread.
 fn execute(what: String, then: impl FnOnce(Outcome) + Send + 'static) {
     std::thread::spawn(move || {

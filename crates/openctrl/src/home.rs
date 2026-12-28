@@ -3,10 +3,11 @@
 use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
+use crate::speech_page::{self, SpeechPage};
 use openctrl_core::settings::Settings;
 use openctrl_drivers::Provider;
 use openctrl_ui::{
-    Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
+    Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt, SpeechNow,
 };
 use std::env;
 use std::fs;
@@ -26,6 +27,7 @@ pub struct FileHome<C> {
     folder: PathBuf,
     computer: C,
     last_agent: LastAgent,
+    speech: SpeechPage,
 }
 
 const FILE: &str = "settings.json";
@@ -33,11 +35,17 @@ const FILE: &str = "settings.json";
 const DAMAGED: &str = "settings-damaged.json";
 
 impl<C: Computer> FileHome<C> {
-    pub fn new(folder: PathBuf, computer: C, last_agent: LastAgent) -> FileHome<C> {
+    pub fn new(
+        folder: PathBuf,
+        computer: C,
+        last_agent: LastAgent,
+        speech: SpeechPage,
+    ) -> FileHome<C> {
         FileHome {
             folder,
             computer,
             last_agent,
+            speech,
         }
     }
 }
@@ -139,7 +147,9 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
-        write(&self.folder, settings).map_err(|error| error.to_string())
+        write(&self.folder, settings).map_err(|error| error.to_string())?;
+        self.speech.changed();
+        Ok(())
     }
 
     fn opens_at_login(&self) -> bool {
@@ -200,6 +210,28 @@ impl<C: Computer> Home for FileHome<C> {
 
     fn last_agent(&self) -> Option<String> {
         self.last_agent.name()
+    }
+
+    fn speech(&self) -> Box<dyn FnOnce() -> SpeechNow + Send> {
+        let (page, folder) = (self.speech.clone(), self.folder.clone());
+        Box::new(move || page.now(&look(&folder).unwrap_or_default().speech))
+    }
+
+    fn load_speech(&self) {
+        let settings = look(&self.folder).unwrap_or_default();
+        self.speech.load(&settings.speech);
+    }
+
+    fn stop_loading_speech(&self) {
+        self.speech.stop();
+    }
+
+    fn delete_speech(&self) {
+        self.speech.delete();
+    }
+
+    fn ask_for_microphone(&self) {
+        speech_page::ask_for_microphone();
     }
 }
 

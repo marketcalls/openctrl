@@ -6,6 +6,8 @@ pub mod apps;
 pub mod hold;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod keys;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod language;
 pub mod link;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod login;

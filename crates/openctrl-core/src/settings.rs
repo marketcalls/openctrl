@@ -1,5 +1,6 @@
 //! What a person can set, and how it is kept in a file.
 
+use crate::hold::HoldKey;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -27,9 +28,24 @@ pub struct Settings {
     /// Keep the conversation on this computer.
     pub remember: bool,
     pub check_for_updates: bool,
+    pub speech: Speech,
     /// What a newer version wrote. It is still there after going back to this one and forward again.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
+}
+
+/// How a person speaks to openctrl.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Speech {
+    /// Held to speak into the field with the caret. Nothing means the first of those that the system offers.
+    pub key: Option<HoldKey>,
+    /// Only the bar listens, no field.
+    pub only_bar: bool,
+    /// By id. Nothing means the one that the system uses.
+    pub microphone: Option<String>,
+    /// As a code such as "hi-IN". Nothing means the language of the system.
+    pub language: Option<String>,
 }
 
 /// Which keys open the bar.
@@ -79,6 +95,7 @@ impl Default for Settings {
             learn: true,
             remember: true,
             check_for_updates: true,
+            speech: Speech::default(),
             unknown: Map::new(),
         }
     }
@@ -109,6 +126,7 @@ impl Settings {
             learn: file.take("learn", first.learn),
             remember: file.take("remember", first.remember),
             check_for_updates: file.take("check_for_updates", first.check_for_updates),
+            speech: file.take("speech", first.speech),
             unknown: file.entries,
         };
         (settings, file.lost)
@@ -169,6 +187,11 @@ mod tests {
             daily_limit: None,
             hidden: vec!["com.example.diary".into(), "example.org".into()],
             remember: false,
+            speech: Speech {
+                key: Some(HoldKey::RightAlt),
+                language: Some("hi-IN".into()),
+                ..Speech::default()
+            },
             ..Settings::default()
         }
     }

@@ -22,6 +22,7 @@ pub enum Icon {
     Key,
     Terminal,
     Again,
+    Microphone,
 }
 
 pub const SIZE: Pixels = px(16.0);
@@ -61,6 +62,10 @@ impl Icon {
             ),
             Icon::Again => (
                 "M3.5 7A4.6 4.6 0 0 1 12.3 5.6M12.5 2.6V5.8H9.3M12.5 9A4.6 4.6 0 0 1 3.7 10.4M3.5 13.4V10.2H6.7",
+                false,
+            ),
+            Icon::Microphone => (
+                "M6 4.5A2 2 0 0 1 10 4.5V7.5A2 2 0 0 1 6 7.5ZM3.5 7.5A4.5 4.5 0 0 0 12.5 7.5M8 12V14",
                 false,
             ),
             Icon::Back => ("M10 4L6 8L10 12", false),

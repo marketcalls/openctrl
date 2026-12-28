@@ -1,6 +1,7 @@
 # Speech to text in 0.1, on macOS and Windows
 
-Date: 2026-12-28. Status: the plan for step 8. The owner has not reviewed it yet, and nothing of it is built.
+Date: 2026-12-28. Status: built, but not yet tried with a real microphone or on a real Windows computer. The owner has not
+reviewed it yet. Task I is open.
 
 How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to correction.
 The numbers are **preliminary**: one Mac, busy with other work, and small sets of clips.
@@ -79,9 +80,10 @@ Apple M4, 16 GB, macOS 26.6, release builds, 4 threads, from sound files. "Mista
 
 All of this is a [Call].
 
-- **Getting the model.** Nothing is downloaded until the person clicks "Download, 463 MB", in Settings or in the first message
-  after holding the key. openctrl keeps its own copy on its release page, so it cannot change or vanish. It lands in the app's
-  data folder. A broken download continues. The SHA-256 of every file is built into the app. Only expected files are unpacked,
+- **Getting the model.** Nothing is downloaded until the person clicks "Download" in Settings, next to the size and the license.
+  Before that no key for speech is watched. So far the file comes from the project that makes the engine. A copy on our own
+  release page, so that it cannot vanish, is still to do. It lands in the app's data folder. A broken download continues. The
+  SHA-256 of every file is built into the app. Only expected files are unpacked,
   and a wrong one is deleted and never loaded. Settings has "Delete". It needs 1.3 GB free at first, then 0.7 GB.
 - **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
@@ -97,16 +99,18 @@ All of this is a [Call].
 - **Recording.** The crate `cpal` 0.18.2 (Apache 2.0), one channel, 16,000 samples a second for the model, with 0.4 s of quiet
   added before and 1 s after. 2 minutes at most, with a warning 10 s before. No noise filter: the models ignored noise.
 - **Microphone.** If the system's choice is a Bluetooth headset, openctrl takes the built-in one, because the headset would
-  switch its music to telephone quality. If there is no other, it uses the headset and says so. The person can choose.
-- **Permission.** Asked for at the first use, after one sentence and a click: "openctrl listens only while you hold the speech
-  key. Your words are recognized on this computer, and the recording is not kept." macOS may deliver plain silence without it,
+  switch its music to telephone quality. If there is no other, it uses the headset. The person can choose.
+- **Permission.** Asked for in Settings, or at the first use. macOS may deliver plain silence without it,
   so the state is checked first. On Windows openctrl leads to the switch for desktop apps in the privacy settings.
-- **What the person sees.** A small bubble next to the field, or the bar: a level meter at once, the words as they come, "One
-  moment" if the model still loads. Sound is kept while it loads, so nothing is lost. The words shown do not change afterwards.
+- **What the person sees.** The bar, or for a field a small bubble at the bottom of the screen that never takes the keyboard: a
+  level meter, and the words as they come. "One moment" means that the microphone is not on yet. Sound is kept while the
+  model loads, so nothing is lost. The words shown do not change afterwards.
 - **Into the field.** The words go in once, after the key is up. While you speak they are in
   the bubble, not yet in the field, because letters typed while Command or Ctrl is held could act as shortcuts. It is
   `Action::Type` for the field that had the caret at the start, through the same rules as every action, and only if that field
-  still has the focus. Otherwise they stay in the bar, with "Copy".
+  still has the focus. Otherwise they stay in the bubble, with "Copy".
+- **A spoken command waits for Return.** The words stand in the line of the bar like typed ones, so the person can read and
+  correct them before anything happens. A misheard word could otherwise send or delete something.
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
 - **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved or sent. Logs hold
@@ -116,14 +120,15 @@ All of this is a [Call].
 
 1. **No permission, or a muted microphone:** the bubble says which one, with a button to the right settings page.
 2. **No model yet, or a damaged download:** openctrl shows the size and "Download". A file that fails the check is never loaded.
-3. **The focus moves while they speak:** nothing is typed. The words wait in the bar.
+3. **The focus moves while they speak:** nothing is typed. The words wait in the bubble.
 4. **A password field gets the focus:** the microphone goes off, nothing is typed, and the bubble says why.
 5. **They dictate a message:** it stands in the field and is not sent, also if they say "send".
-6. **The release of the key gets lost,** as with a locked screen or sleep: recording ends, and the words wait in the bar.
+6. **The release of the key gets lost,** as with a locked screen or sleep: recording ends, and the words wait in the
+   bubble.
 7. **The headset disconnects:** what was heard stays, and the bubble says that it stopped. It does not take another microphone.
 8. **Too little memory, a slow computer, a crash of the helper:** openctrl says so and shows what it has.
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
-10. **The wrong language is set:** the text is nonsense. The bubble names the language and lets the person change it.
+10. **The wrong language is set:** the text is nonsense. Settings shows which one it is. The bubble could name it, too.
 11. **A misheard command,** such as "delete": the rules judge the real button, and deleting always asks.
 
 ## Tasks

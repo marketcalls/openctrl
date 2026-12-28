@@ -37,6 +37,25 @@ pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Po
     inside(area, corner, in_units(SMALLEST, display.scale))
 }
 
+/// How far from the edge, in points.
+const FROM_BOTTOM: Pixels = px(72.0);
+
+/// In the middle above the bottom of the display with the pointer, where it hides little of what a person writes.
+pub fn at_bottom(
+    displays: &[Display],
+    pointer: Point<Pixels>,
+    size: Size<Pixels>,
+) -> Bounds<Pixels> {
+    let with_pointer = displays.iter().find(|d| d.area.contains(&pointer));
+    let Some(display) = with_pointer.or(displays.first()) else {
+        return Bounds::new(Point::default(), size);
+    };
+    let (area, size) = (display.area, in_units(size, display.scale));
+    let left = area.origin.x + (area.size.width - size.width) / 2.0;
+    let top = area.bottom() - size.height - FROM_BOTTOM * display.scale;
+    Bounds::new(inside(area, point(left, top), size), size)
+}
+
 /// The window with `corner` as its top left, moved only as far as needed to show all of it.
 pub fn fit(displays: &[Display], corner: Point<Pixels>, size: Size<Pixels>) -> Bounds<Pixels> {
     let Some(display) = display_of(displays, corner) else {
@@ -124,6 +143,20 @@ mod tests {
             open_at(&small, at(10.0, 40.0), put),
             at(1000.0 - 433.0, 630.0 - 63.0)
         );
+    }
+
+    #[test]
+    fn a_bubble_stands_above_the_bottom_and_grows_upwards() {
+        let mut displays = displays();
+        let wide = |height| size(px(360.0), px(height));
+        let low = at_bottom(&displays, at(10.0, 40.0), wide(60.0));
+        assert_eq!(low.origin, at(570.0, 930.0 - 60.0 - 72.0));
+        let high = at_bottom(&displays, at(10.0, 40.0), wide(160.0));
+        assert_eq!(high.bottom(), low.bottom());
+        displays[1].scale = 2.0;
+        let large = at_bottom(&displays, at(1600.0, 0.0), wide(60.0));
+        assert_eq!(large.size, size(px(720.0), px(120.0)));
+        assert_eq!(large.origin, at(2500.0 - 360.0, 900.0 - 120.0 - 144.0));
     }
 
     #[test]

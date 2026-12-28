@@ -8,10 +8,11 @@ use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
 use crate::updates::News;
+use crate::voice::Moment;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
+    App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::{Part, Scene};
@@ -148,6 +149,22 @@ impl Overlay {
         if !self.is_busy(cx) {
             self.want(State::Hidden, cx);
         }
+    }
+
+    /// The person speaks to the bar. Returns whether they can see that.
+    pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
+        if matches!(moment, Moment::Starting) {
+            // The keys that they hold have closed the bar if it was open.
+            self.open(cx);
+        }
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        let is_visible = self.wanted != State::Hidden && !self.is_busy(cx);
+        let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+            bar.hear(moment, window, cx);
+        };
+        is_visible && window.update(cx, hears).is_ok()
     }
 
     /// The person sees it when the bar opens the next time.
@@ -622,6 +639,55 @@ mod tests {
         assert_eq!(desk.state(cx), State::Hidden);
         desk.press(1, cx);
         assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn holding_the_keys_opens_the_bar_to_listen(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        cx.run_until_parked();
+        let hear = |moment, cx: &mut TestAppContext| {
+            let seen = desk
+                .overlay
+                .update(cx, |overlay, cx| overlay.hear(moment, cx));
+            cx.run_until_parked();
+            seen
+        };
+        for open in [false, true] {
+            if open {
+                desk.press(1, cx);
+            }
+            desk.press(1, cx); // the same keys, going down
+            assert!(hear(Moment::Starting, cx));
+            assert_eq!(desk.state(cx), State::Typing);
+            let words = "open calculator".to_string();
+            assert!(hear(Moment::Over { words }, cx));
+            desk.keys("up enter", cx);
+            assert_eq!(
+                desk.engine.submitted.borrow().last().unwrap(),
+                "open calculator"
+            );
+            desk.show(done(), cx);
+            desk.press(2, cx);
+        }
+    }
+
+    #[gpui::test]
+    fn nobody_listens_while_a_task_runs_or_after_the_bar_was_closed(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let hear = |moment, cx: &mut TestAppContext| {
+            let seen = desk
+                .overlay
+                .update(cx, |overlay, cx| overlay.hear(moment, cx));
+            cx.run_until_parked();
+            seen
+        };
+        desk.press(1, cx);
+        assert!(hear(Moment::Starting, cx));
+        desk.keys("escape", cx);
+        assert!(!hear(Moment::Listening(Default::default()), cx));
+        desk.submit(cx);
+        desk.show(working(), cx);
+        assert!(!hear(Moment::Starting, cx));
     }
 
     /// From the first start. Return is left to the person.
