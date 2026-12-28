@@ -312,6 +312,18 @@ impl Desk {
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
         found.view = Some(scrolled_part(&read.nodes, front.window.place));
+        println!(
+            "DIAG whole window: {} nodes, complete {} changed {} cut {}, focus {:?}, view {:?}",
+            read.nodes.len(),
+            read.complete,
+            read.changed,
+            read.cut,
+            read.nodes
+                .iter()
+                .find(|it| it.focused)
+                .map(|it| (it.role, it.part, it.name.clone())),
+            found.view
+        );
         let focus = read.nodes.iter().position(|it| it.focused);
         self.surround(&mut found, front, read, focus.unwrap_or(0))?;
         found.focus = front.focus.clone().map(|element| Focus {

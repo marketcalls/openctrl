@@ -270,6 +270,12 @@ impl Desk {
         self.typed.note(&read.elements, &read.nodes);
         self.number += 1;
         let shot = shot.and_then(picture::Coming::wait);
+        println!(
+            "DIAG pages {:?} complete {}",
+            super::page::pages(&read.nodes),
+            read.complete
+        );
+        let begin = Instant::now();
         let look = Look {
             number: self.number,
             front: front.app.clone(),
@@ -284,6 +290,11 @@ impl Desk {
             selection: selection(&front),
             picture: shot.as_ref().map(|it| it.picture.clone()),
         };
+        println!(
+            "DIAG address, others and the rest took {:?}: {:?}",
+            begin.elapsed(),
+            look.others
+        );
         self.keep(&look, elements, shot);
         Ok(look)
     }
@@ -349,6 +360,31 @@ impl Desk {
             }
         };
         if !still_counts {
+            let (a, b) = (&judged.target, &now.target);
+            println!("DIAG window {:?}\nDIAG window {:?}", a.window, b.window);
+            println!(
+                "DIAG app {} control {} complete {} {} certain {} {}",
+                a.app == b.app,
+                a.control == b.control,
+                a.complete,
+                b.complete,
+                a.certain,
+                b.certain
+            );
+            println!("DIAG fields {:?}\nDIAG fields {:?}", a.fields, b.fields);
+            println!(
+                "DIAG inner {:?} {:?} selected {:?} {:?}",
+                a.inner_pages, b.inner_pages, a.selected, b.selected
+            );
+            println!(
+                "DIAG language {:?} {:?} runs {:?} {:?}",
+                a.language, b.language, a.runs, b.runs
+            );
+            println!("DIAG around {:?}\nDIAG around {:?}", a.around, b.around);
+            println!(
+                "DIAG focus {}",
+                matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
+            );
             return Err(Trouble::Gone);
         }
         if let Some(window) = now.window {
@@ -421,9 +457,17 @@ impl Desk {
 
 /// Asks again until this time if there is no answer. An app that nobody has asked before first has to load what answers, and one
 /// that has just opened is busy with itself.
+#[track_caller]
 fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Trouble>) -> Result<T, Trouble> {
+    let (start, from) = (Instant::now(), std::panic::Location::caller().line());
     loop {
-        match ask() {
+        let answer = ask();
+        println!(
+            "DIAG line {from}: ok {} after {:?}",
+            answer.is_ok(),
+            start.elapsed()
+        );
+        match answer {
             Err(Trouble::NoAnswer) if Instant::now() < until => {
                 listen(Duration::from_millis(15));
             }

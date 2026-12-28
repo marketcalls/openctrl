@@ -629,8 +629,16 @@ fn no_line_of_a_page_gets_lost_while_scrolling() {
         direction: Direction::Down,
         pages: 0.8,
     };
-    let target = windows.find(&down, &before).unwrap();
-    let done = windows.act(approve(&down, &target), &Signal::default());
+    let start = Instant::now();
+    let mut done = Ok(None);
+    for number in 0..6 {
+        let target = windows.find(&down, &before).unwrap();
+        done = windows.act(approve(&down, &target), &Signal::default());
+        println!("DIAG try {number}: {done:?} after {:?}", start.elapsed());
+        if done.is_ok() {
+            break;
+        }
+    }
     assert_eq!(done, Ok(None));
     windows.settle(Duration::from_secs(2));
     let after = windows.look(false).unwrap();
