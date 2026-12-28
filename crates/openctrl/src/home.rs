@@ -9,10 +9,13 @@ use openctrl_drivers::Provider;
 use openctrl_ui::{
     Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt, SpeechNow,
 };
+use std::cell::Cell;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 /// What the settings window needs from the system.
 pub trait Computer {
@@ -25,6 +28,8 @@ pub trait Computer {
 
 pub struct FileHome<C> {
     folder: PathBuf,
+    /// There is a file with settings that nobody has read yet.
+    unread: Cell<bool>,
     computer: C,
     last_agent: LastAgent,
     speech: SpeechPage,
@@ -33,6 +38,7 @@ pub struct FileHome<C> {
 const FILE: &str = "settings.json";
 /// What could not be read, in case the person wants to repair it.
 const DAMAGED: &str = "settings-damaged.json";
+const CHECK: &str = "Please check under Safety which apps and sites openctrl stays out of.";
 
 impl<C: Computer> FileHome<C> {
     pub fn new(
@@ -43,6 +49,7 @@ impl<C: Computer> FileHome<C> {
     ) -> FileHome<C> {
         FileHome {
             folder,
+            unread: Cell::new(false),
             computer,
             last_agent,
             speech,
@@ -51,16 +58,18 @@ impl<C: Computer> FileHome<C> {
 }
 
 /// Also says what is wrong with them, in words for the person. That is said once, because the damaged file is moved away.
-fn read(folder: &Path) -> (Settings, Option<String>) {
+fn read(folder: &Path, unread: &Cell<bool>) -> (Settings, Option<String>) {
     let file = folder.join(FILE);
-    let bytes = match fs::read(&file) {
+    let bytes = match read_patiently(&file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return (Settings::default(), None);
         }
         Err(error) => {
-            let problem =
-                format!("Your settings could not be read, so the first ones apply. {error}");
+            unread.set(true);
+            let problem = format!(
+                "Your settings could not be read, so the first ones apply. {CHECK} ({error})"
+            );
             return (Settings::default(), Some(problem));
         }
     };
@@ -74,9 +83,22 @@ fn read(folder: &Path) -> (Settings, Option<String>) {
     let mut problem =
         "Some of your settings were damaged and have their first value again.".to_string();
     if lost.iter().any(|name| protects(name)) {
-        problem += " Please check under Safety which apps and sites openctrl stays out of.";
+        problem = format!("{problem} {CHECK}");
     }
     (settings, Some(problem))
+}
+
+/// On Windows, a program that looks for viruses can hold a file for a moment.
+fn read_patiently(file: &Path) -> io::Result<Vec<u8>> {
+    for _ in 0..3 {
+        match fs::read(file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            read => return read,
+        }
+    }
+    fs::read(file)
 }
 
 /// Only looks, for a task that is about to start. Nothing if it cannot tell what openctrl must stay out of.
@@ -91,6 +113,14 @@ pub fn look(folder: &Path) -> Option<Settings> {
 
 fn protects(name: &str) -> bool {
     ["everything", "hidden"].contains(&name)
+}
+
+fn keep(folder: &Path, settings: &Settings, unread: &Cell<bool>) -> io::Result<()> {
+    if unread.take() {
+        // Nobody knows what was in it, so it must not be lost. Moving it also works without the right to read it.
+        let _ = fs::rename(folder.join(FILE), folder.join(DAMAGED));
+    }
+    write(folder, settings)
 }
 
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
@@ -143,11 +173,11 @@ fn only_for_the_person(file: &Path) -> io::Result<fs::File> {
 
 impl<C: Computer> Home for FileHome<C> {
     fn settings(&self) -> (Settings, Option<String>) {
-        read(&self.folder)
+        read(&self.folder, &self.unread)
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
-        write(&self.folder, settings).map_err(|error| error.to_string())?;
+        keep(&self.folder, settings, &self.unread).map_err(|error| error.to_string())?;
         self.speech.changed();
         Ok(())
     }
@@ -294,6 +324,10 @@ mod tests {
         assert_eq!(look(&folder.0), None);
     }
 
+    fn read(folder: &Path) -> (Settings, Option<String>) {
+        super::read(folder, &Cell::default())
+    }
+
     fn dark() -> Settings {
         Settings {
             appearance: Appearance::Dark,
@@ -331,6 +365,23 @@ mod tests {
         let (settings, problem) = read(&folder.0);
         assert!(!settings.remember);
         assert!(!problem.unwrap().contains("stays out of"));
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_read_is_kept_when_the_settings_change() {
+        let folder = Folder::new("unread");
+        fs::create_dir_all(folder.0.join(FILE).join("inside")).unwrap();
+        let unread = Cell::new(false);
+        let (settings, problem) = super::read(&folder.0, &unread);
+        assert_eq!(settings, Settings::default());
+        let problem = problem.unwrap();
+        assert!(problem.contains("stays out of"), "{problem}");
+        keep(&folder.0, &dark(), &unread).unwrap();
+        assert!(folder.0.join(DAMAGED).join("inside").exists());
+        assert_eq!(read(&folder.0), (dark(), None));
+        // From now on it is a file like any other.
+        keep(&folder.0, &Settings::default(), &unread).unwrap();
+        assert!(folder.0.join(DAMAGED).join("inside").exists());
     }
 
     #[cfg(unix)]

@@ -62,11 +62,22 @@ impl Task {
     }
 }
 
+impl File {
+    fn read(text: &str) -> Option<File> {
+        let file = serde_json::from_str::<File>(text).ok();
+        file.filter(|file| file.version == VERSION)
+    }
+}
+
 impl Memory {
+    /// Otherwise the file may be from a newer version.
+    pub fn understands(file: &str) -> bool {
+        File::read(file).is_some()
+    }
+
     /// Whatever cannot be understood completely is an empty memory. Then the AI does it again, and nothing is lost but time.
     pub fn read(file: &str) -> Memory {
-        let file = serde_json::from_str::<File>(file).ok();
-        let Some(file) = file.filter(|file| file.version == VERSION) else {
+        let Some(file) = File::read(file) else {
             return Memory::default();
         };
         let sound = |tasks: Vec<Task>| {

@@ -12,6 +12,8 @@ use crate::shortcut::Shortcut;
 use crate::updates::{Leaving, Updater, Updates};
 use crate::voice::{Aim, Ears};
 use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::stream::select;
 use gpui::{
     ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Window, WindowBounds,
     WindowHandle,
@@ -19,16 +21,24 @@ use gpui::{
 use openctrl_core::Part;
 use std::rc::Rc;
 
-/// Runs the app until it quits. `ready` is called when a person could use it.
+/// Runs the app until it quits. `started_again` says that the person started it once more, because they did not see that it runs.
+/// `ready` is called when a person could use it.
 pub fn run(
     options: Options,
     engine: impl Engine + 'static,
     home: impl Home + 'static,
     updater: impl Updater + 'static,
     ears: impl Ears + 'static,
+    started_again: UnboundedReceiver<()>,
     ready: impl FnOnce() + 'static,
 ) {
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
+    // A Mac does not start an app twice, but tells the one that runs.
+    let (reopen, reopened) = unbounded();
+    app.on_reopen(move |_| {
+        let _ = reopen.unbounded_send(());
+    });
+    let mut started_again = select(started_again, reopened);
     app.run(move |cx| {
         cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
         let (shortcut, mut presses) = Shortcut::new();
@@ -41,7 +51,7 @@ pub fn run(
         let (menu, mut choices) = MenuBar::new(keys);
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
-        let from_menu = overlay.clone();
+        let (from_menu, from_start) = (overlay.clone(), overlay.clone());
         let (for_updates, bar) = (preferences.clone(), overlay.clone());
         let updates = cx.new(|cx| {
             let busy = move |cx: &App| bar.read(cx).is_working();
@@ -63,6 +73,12 @@ pub fn run(
                     MenuChoice::Updates => windows.update(cx, |windows, cx| windows.updates(cx)),
                     MenuChoice::Quit => cx.update(|cx| cx.quit()),
                 }
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            while let Some(()) = started_again.next().await {
+                from_start.update(cx, |overlay, cx| overlay.open(cx));
             }
         })
         .detach();

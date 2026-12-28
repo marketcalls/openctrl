@@ -7,7 +7,7 @@ use crate::face::{Face, face};
 use crate::services::LastAgent;
 use openctrl_core::Scene;
 use openctrl_core::action::Action as Step;
-use openctrl_core::agent::{Call, Reply, SPEAKS, Wants};
+use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal};
 use openctrl_core::steps::read_action;
@@ -52,6 +52,7 @@ pub struct Agents {
     /// By the process of the helper. The name is nothing to rely on, because every program can use any.
     guests: Mutex<HashMap<u32, Arc<Mutex<Guest>>>>,
     last: LastAgent,
+    show: Box<dyn Fn() + Send + Sync>,
 }
 
 struct Guest {
@@ -83,6 +84,7 @@ impl Agents {
         worker: Worker,
         visits: Visits,
         last: LastAgent,
+        show: Box<dyn Fn() + Send + Sync>,
     ) -> Agents {
         Agents {
             task,
@@ -90,6 +92,7 @@ impl Agents {
             visits,
             guests: Mutex::default(),
             last,
+            show,
         }
     }
 
@@ -102,6 +105,11 @@ impl Agents {
                 let Ok(Some(call)) = line.receive() else {
                     return;
                 };
+                if call == SHOW {
+                    (agents.show)();
+                    let _ = line.send(SHOW);
+                    return;
+                }
                 let reply = agents.answer(&call, &line);
                 if let Ok(reply) = serde_json::to_string(&reply) {
                     let _ = line.send(&reply);
@@ -400,6 +408,7 @@ mod tests {
     use crate::engine::LocalEngine;
     use crate::engine::tests::FakeSystem;
     use crate::job::tests::FakeTools;
+    use crate::running;
     use futures::StreamExt;
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
@@ -418,6 +427,7 @@ mod tests {
         /// Those of the visit that is shown.
         scenes: UnboundedReceiver<Scene>,
         last: LastAgent,
+        shown: Arc<AtomicU32>,
     }
 
     impl Desk {
@@ -430,7 +440,12 @@ mod tests {
             let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
             let visits = engine.visits().unwrap();
             let last = LastAgent::default();
-            let agents = engine.agents(last.clone());
+            let shown = Arc::new(AtomicU32::new(0));
+            let count = shown.clone();
+            let show = move || {
+                count.fetch_add(1, Ordering::Relaxed);
+            };
+            let agents = engine.agents(last.clone(), show);
             thread::spawn(move || agents.serve(&listener));
             Desk {
                 engine,
@@ -439,6 +454,7 @@ mod tests {
                 visits,
                 scenes: Show::new().1,
                 last,
+                shown,
             }
         }
 
@@ -451,6 +467,11 @@ mod tests {
             };
             let call = serde_json::to_string(&call).unwrap();
             thread::spawn(move || answer(line, &call))
+        }
+
+        /// As a second start does.
+        fn start_again(&self) -> bool {
+            running::show_the_other(&self.place)
         }
 
         /// The next scene that is not only about the way there, of this visit or a new one.
@@ -495,6 +516,24 @@ mod tests {
         Wants::DoSteps {
             steps: steps.into_iter().collect(),
         }
+    }
+
+    /// Also if coding agents may not use openctrl, and without a question.
+    #[test]
+    fn a_second_start_shows_the_bar_of_the_first() {
+        let mut desk = Desk::new();
+        *desk.tools.0.no_agents.lock().unwrap() = true;
+        for times in 1..3 {
+            assert!(desk.start_again());
+            assert_eq!(desk.shown.load(Ordering::Relaxed), times);
+        }
+        assert!(desk.visits.try_recv().is_err(), "nobody was asked anything");
+        assert!(
+            desk.call(Wants::See { picture: false })
+                .join()
+                .unwrap()
+                .failed
+        );
     }
 
     #[test]

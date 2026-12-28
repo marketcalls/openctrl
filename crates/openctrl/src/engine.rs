@@ -144,12 +144,14 @@ impl<S: System> LocalEngine<S> {
     }
 
     /// Give it a thread of its own.
-    pub fn agents(&self, last: LastAgent) -> Agents {
+    /// `show` is called when the person starts openctrl once more.
+    pub fn agents(&self, last: LastAgent, show: impl Fn() + Send + Sync + 'static) -> Agents {
         Agents::new(
             self.task.clone(),
             self.worker.clone(),
             self.visits.0.clone(),
             last,
+            Box::new(show),
         )
     }
 
