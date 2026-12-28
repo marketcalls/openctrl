@@ -111,3 +111,62 @@ fn a_window_that_is_no_question_and_shows_no_page_stays_hidden() {
     desk.app.is_browser();
     assert_eq!(address(&mut desk), Some(Err(Unreadable)));
 }
+
+// Asking a browser for its controls
+
+/// Its files say that it waits to be asked.
+fn sleeping_browser(name: &str) -> (Desk, std::path::PathBuf) {
+    let folder = env::temp_dir().join(format!("openctrl-{name}-{}", std::process::id()));
+    let app = folder.join("Page Reader.app/Contents");
+    let engine = app.join("Frameworks/Some Engine.framework/Resources");
+    std::fs::create_dir_all(&engine).unwrap();
+    std::fs::write(engine.join("icudtl.dat"), "").unwrap();
+    let (mut desk, _) = Desk::new("AXWebArea\n  AXStaticText =Your list");
+    desk.app.is_browser();
+    fake::runs(fake::APP, app.join("MacOS/Page Reader"));
+    desk.mac = command(&folder);
+    (desk, folder)
+}
+
+/// The one before has ended by then.
+fn next_command(desk: &mut Desk, folder: &std::path::Path) {
+    desk.mac = Mac::new(&env::temp_dir().join("openctrl-no-notes"));
+    desk.mac = command(folder);
+}
+
+/// Every command begins with a new one.
+fn command(folder: &std::path::Path) -> Mac {
+    let mut mac = Mac::new(&folder.join("asked"));
+    mac.only = Some(fake::APP);
+    mac
+}
+
+#[test]
+fn a_browser_stays_awake_from_one_command_to_the_next() {
+    let (mut desk, folder) = sleeping_browser("awake");
+    desk.look();
+    assert_eq!(desk.sent(), ["set AXManualAccessibility"]);
+    for _ in 0..3 {
+        next_command(&mut desk, &folder);
+        desk.look();
+    }
+    // Neither switched off in between nor asked again.
+    assert_eq!(desk.sent(), ["set AXManualAccessibility"]);
+    // After a crash the next start still finds out what to put back.
+    let notes = std::fs::read_to_string(folder.join("asked")).unwrap();
+    assert!(notes.contains("AXManualAccessibility"), "{notes}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_browser_that_shows_nothing_is_waited_for_only_once() {
+    let (mut desk, folder) = sleeping_browser("empty");
+    let page = desk.app.window.many("AXChildren").remove(0);
+    fake::set(&page, "AXChildren", Value::Many(Vec::new()));
+    desk.look();
+    next_command(&mut desk, &folder);
+    let start = Instant::now();
+    desk.look();
+    assert!(start.elapsed() < Duration::from_millis(500));
+    std::fs::remove_dir_all(folder).unwrap();
+}

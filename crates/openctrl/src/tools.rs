@@ -47,10 +47,13 @@ impl RealTools {
 
 impl Tools for RealTools {
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
-        let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None))?;
+        let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None, None))?;
         match watch.prove(PROOF) {
             StopProof::Works => Ok(Box::new(watch)),
-            proof => Err(no_stop(Some(proof))),
+            proof => {
+                let holder = who_hides_keys().filter(|_| proof == StopProof::SecureInput);
+                Err(no_stop(Some(proof), holder.as_deref()))
+            }
         }
     }
 
@@ -108,16 +111,25 @@ impl Tools for RealTools {
 /// How long the test event for the stop keys may take.
 const PROOF: Duration = Duration::from_millis(500);
 
+/// The app for which the system hides all keys, if it tells.
+fn who_hides_keys() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return openctrl_desktop::stop::who_hides_keys();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 /// Without the stop keys, nobody could end a task that goes wrong while its window is in the way.
-fn no_stop(proof: Option<StopProof>) -> Problem {
+fn no_stop(proof: Option<StopProof>, holder: Option<&str>) -> Problem {
     const UNSEEN: &str = "I could not notice when you press Esc";
     match (proof, cfg!(windows)) {
-        (Some(StopProof::SecureInput), false) => problem(
-            "A password is being typed somewhere",
-            "Until that is over, your Mac keeps all keys to itself, so pressing Esc twice could not stop me. Close the password \
-             field and ask me again.",
-            None,
-        ),
+        (Some(StopProof::SecureInput), false) => {
+            let place = holder.map_or("somewhere".into(), |app| format!("in {app}"));
+            // Opening an app needs no stop keys, and it takes the keyboard away from the password.
+            let text = "Until that is over, your Mac keeps all keys to itself, so pressing Esc twice could not stop me. Short \
+                        commands still work: say or type \u{201c}open Notes\u{201d} to leave the password field, and ask me again.";
+            problem(&format!("A password is being typed {place}"), text, None)
+        }
         (Some(StopProof::SecureInput), true) => problem(
             "Windows waits for you",
             "While it asks for a permission or a password, it keeps all keys to itself, so pressing Esc twice could not stop me. \
@@ -203,7 +215,33 @@ fn connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    use openctrl_core::{App, Meaning, understand};
     use std::cell::RefCell;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn whoever_cannot_start_a_task_hears_which_app_is_in_the_way_and_what_still_works() {
+        let shown = |holder| {
+            let problem = no_stop(Some(StopProof::SecureInput), holder);
+            format!("{problem:?}")
+        };
+        let named = shown(Some("Page Reader"));
+        assert!(named.contains("Page Reader"), "{named}");
+        let nameless = shown(None);
+        for text in [named, nameless] {
+            assert!(text.contains("password"), "{text}");
+            // The one it proposes has to work without the stop keys, so without AI.
+            let command = text.split('\u{201c}').nth(1).unwrap();
+            let command = command.split('\u{201d}').next().unwrap();
+            let notes = App {
+                name: "Notes".into(),
+                path: "/System/Applications/Notes.app".into(),
+            };
+            let meant = understand(command, std::slice::from_ref(&notes));
+            assert_eq!(meant, Meaning::Open(notes), "{command}");
+        }
+    }
 
     fn choice(provider: &str, address: Option<&str>) -> AiChoice {
         AiChoice {

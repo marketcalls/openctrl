@@ -58,3 +58,17 @@ fn another_window_that_takes_the_focus_is_still_named_as_that() {
     assert_eq!(done, Err(Trouble::LostFocus("Buy this".into())));
     assert_eq!(desk.sent(), [""; 0]);
 }
+
+/// The system hides all keys as soon as a password field has the focus, and that pauses a task. Half a password helps nobody.
+#[test]
+fn a_task_does_not_pause_in_the_middle_of_a_password() {
+    let (mut desk, drawn) = Desk::new("AXTextField Password=");
+    fake::set(&drawn[0], "AXSubrole", fake::text("AXSecureTextField"));
+    let look = desk.look();
+    let types = Rc::new(Cell::new(false));
+    let seen = types.clone();
+    fake::when_sent(1, move || seen.set(crate::stop::types_secret()));
+    let password = Action::Type(id(&look, "Password"), "open sesame".into());
+    assert_eq!(desk.run(&look, password), Ok(None));
+    assert!(types.get());
+}

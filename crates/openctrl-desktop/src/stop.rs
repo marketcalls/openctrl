@@ -3,12 +3,17 @@
 //! macOS can leave a watcher without any events while every permission check still looks fine. So before a task starts, openctrl
 //! sends itself a harmless key event with a marker, and looks whether the watcher sees it.
 
+use crate::apps;
 use crate::mac::marker;
 use crate::press::{Press, Watching};
-use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
+use objc2_core_foundation::{
+    CFMachPort, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFString, CFType,
+    kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
+};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
+    CGSessionCopyCurrentDictionary,
 };
 use openctrl_core::screen::Signal;
 use openctrl_core::takeover::Takeover;
@@ -16,6 +21,7 @@ use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::fmt;
 use std::ptr::{self, NonNull};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -23,6 +29,8 @@ use std::time::{Duration, Instant};
 /// F20. No keyboard sold today has it, and only its release is sent, so no app reacts.
 const TEST_KEY: u16 = 90;
 const ESCAPE: i64 = 53;
+/// How often a running task looks whether the system still passes keys on. Nothing tells when that changes.
+const ASK: Duration = Duration::from_millis(250);
 
 /// Whether pressing the stop keys would be noticed right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +220,7 @@ fn watch(
             CGEventType::OtherMouseUp,
         ]);
     }
+    let asked = task.clone();
     let kinds = kinds.iter().fold(0, |all, kind| all | (1 << kind.0));
     let watcher = Watcher {
         presses: task.is_some().then_some(Watching),
@@ -243,10 +252,65 @@ fn watch(
     run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
     let tap = watcher.tap.get_or_init(|| tap);
     if started.send(Some(LoopHandle(run_loop))).is_ok() {
-        CFRunLoop::run();
+        listen(asked);
     }
     // After this the system cannot call `on_event` any more.
     tap.invalidate();
+}
+
+/// Lets the system call `on_event` until the watcher is stopped.
+fn listen(task: Option<Signal>) {
+    let Some(signal) = task else {
+        return CFRunLoop::run();
+    };
+    let round = |limit: Duration| {
+        // SAFETY: a constant of the system.
+        let mode = unsafe { kCFRunLoopDefaultMode };
+        let ended = CFRunLoop::run_in_mode(mode, limit.as_secs_f64(), false);
+        ended == CFRunLoopRunResult::TimedOut
+    };
+    watch_on(&signal, round, || secure_input() && !types_secret());
+}
+
+/// Pauses the task as soon as the system hides the keys, because from then on Escape could not stop it. Only once each time, so
+/// that the person can let it go on. `round` waits for so long, and gives back whether the watcher goes on.
+fn watch_on(
+    signal: &Signal,
+    mut round: impl FnMut(Duration) -> bool,
+    mut hidden: impl FnMut() -> bool,
+) {
+    // If it is like that from the beginning, the proof finds out and no task starts.
+    let mut was_hidden = hidden();
+    while round(ASK) {
+        let is_hidden = hidden();
+        if is_hidden && !was_hidden {
+            signal.pause();
+        }
+        was_hidden = is_hidden;
+    }
+}
+
+static SECRETS: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn types_secret() -> bool {
+    SECRETS.load(Ordering::SeqCst) > 0
+}
+
+/// While openctrl itself types into a password field. The system hides the keys then as well, but a pause in the middle would
+/// leave half of a password there. So the task pauses only after it.
+pub(crate) struct TypingSecret(());
+
+impl TypingSecret {
+    pub(crate) fn begin() -> TypingSecret {
+        SECRETS.fetch_add(1, Ordering::SeqCst);
+        TypingSecret(())
+    }
+}
+
+impl Drop for TypingSecret {
+    fn drop(&mut self) {
+        SECRETS.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 unsafe extern "C-unwind" fn on_event(
@@ -312,12 +376,25 @@ fn secure_input() -> bool {
     unsafe { IsSecureEventInputEnabled() != 0 }
 }
 
+/// The app for which the system hides all keys at this moment, if it says so.
+pub fn who_hides_keys() -> Option<String> {
+    let session = CGSessionCopyCurrentDictionary()?;
+    // SAFETY: documented as a dictionary with texts as keys.
+    let session = unsafe { session.cast_unchecked::<CFString, CFType>() };
+    let process = session.get(&CFString::from_static_str("kCGSSessionSecureInputPID"))?;
+    let process = process.downcast_ref::<CFNumber>()?.as_i64()?;
+    apps::of_process(process.try_into().ok()?).map(|it| it.name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::last_press;
+    use openctrl_core::screen::Trouble;
     use std::cell::Cell;
-    use std::sync::mpsc::channel;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -417,6 +494,66 @@ mod tests {
         assert!(!sent.get(), "no test event while a password is being typed");
     }
 
+    /// A task whose watcher is told by `hidden` whether the system hides the keys, and what ends the watcher.
+    fn task(hidden: impl Fn() -> bool + Send + 'static) -> (Signal, impl FnOnce()) {
+        let signal = Signal::default();
+        let (watched, (end, ended)) = (signal.clone(), channel::<()>());
+        let thread = thread::spawn(move || {
+            let round = |limit| ended.recv_timeout(limit) == Err(RecvTimeoutError::Timeout);
+            watch_on(&watched, round, hidden);
+        });
+        (signal, move || {
+            drop(end);
+            thread.join().unwrap();
+        })
+    }
+
+    fn is_soon(signal: &Signal, expected: Result<(), Trouble>) -> bool {
+        let end = Instant::now() + Duration::from_secs(1);
+        while signal.check() != expected && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        signal.check() == expected
+    }
+
+    /// Escape would do nothing from then on.
+    #[test]
+    fn a_password_field_that_gets_the_focus_pauses_the_task() {
+        let hides = Arc::new(AtomicBool::new(false));
+        let hidden = hides.clone();
+        let (signal, end) = task(move || hidden.load(Ordering::SeqCst));
+        thread::sleep(ASK * 2);
+        assert_eq!(signal.check(), Ok(()));
+        hides.store(true, Ordering::SeqCst);
+        assert!(is_soon(&signal, Err(Trouble::Paused)));
+
+        // The person knows that by now, and wants it to go on.
+        signal.resume();
+        thread::sleep(ASK * 3);
+        assert_eq!(signal.check(), Ok(()));
+        // The next field is a new reason.
+        hides.store(false, Ordering::SeqCst);
+        thread::sleep(ASK * 2);
+        hides.store(true, Ordering::SeqCst);
+        assert!(is_soon(&signal, Err(Trouble::Paused)));
+        end();
+    }
+
+    #[test]
+    fn a_running_task_asks_only_a_few_times_in_a_second() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = asked.clone();
+        let (signal, end) = task(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            false
+        });
+        thread::sleep(Duration::from_secs(1));
+        end();
+        let asked = asked.load(Ordering::SeqCst);
+        assert!((2..=6).contains(&asked), "{asked}");
+        assert_eq!(signal.check(), Ok(()));
+    }
+
     /// Presses Escape, so only while nobody uses the computer.
     #[test]
     #[ignore = "needs the permissions to control apps and to watch input"]
@@ -424,7 +561,7 @@ mod tests {
         let signal = Signal::default();
         let watch = StopWatch::for_task(signal.clone()).unwrap();
         assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
-        for expected in [Ok(()), Err(openctrl_core::screen::Trouble::Stopped)] {
+        for expected in [Ok(()), Err(Trouble::Stopped)] {
             for down in [true, false] {
                 let event = CGEvent::new_keyboard_event(None, 53, down);
                 CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());

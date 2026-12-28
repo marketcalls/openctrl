@@ -20,6 +20,7 @@ use super::{
 };
 use crate::apps;
 use crate::seen::shown::{Wanted, settle, until_shown};
+use crate::stop::TypingSecret;
 use openctrl_core::action::{Action, Direction, Keys, Position};
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
 use std::path::Path;
@@ -834,9 +835,10 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
     if pieces.is_empty() {
         return Ok(None);
     }
-    found.take_focus_at_end(false, signal)?;
     // The content of a password field is never read, not even its length.
     let is_secret = found.control()?.role == Role::PasswordField;
+    let _typing = is_secret.then(TypingSecret::begin);
+    found.take_focus_at_end(false, signal)?;
     let read = || {
         if is_secret {
             Ok(None)

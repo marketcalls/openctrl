@@ -1,5 +1,5 @@
 //! Web-based apps build their list of controls only when asked, because it costs them time. So openctrl asks, and takes it back
-//! when it is done, also if it crashed in between.
+//! some minutes after the last command, when it ends, and at the next start if it crashed.
 
 use super::ax::{Element, Value};
 use super::kind::Part;
@@ -9,10 +9,14 @@ use super::watch::listen;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// How long the first list may take.
 const FIRST_LIST: Duration = Duration::from_secs(2);
+/// Whoever reads something says the next command well before that.
+const REST: Duration = Duration::from_secs(5 * 60);
 
 /// The first is made for programs like this one. The second is what the screen reader of the system uses, and older apps know
 /// only that.
@@ -28,67 +32,187 @@ struct Switched {
     before: bool,
 }
 
-pub struct Wake {
+/// One command, or whatever else reads the apps. While it lives, they stay awake.
+pub struct Wake(Arc<Awake>);
+
+/// The apps that are awake, for all commands together. The next one often comes a few seconds later, and to wake a browser again
+/// takes it up to two seconds.
+struct Awake {
     /// Holds the list for the case of a crash. Only numbers and the names of switches.
     notes: PathBuf,
+    /// How long the apps stay awake without a command.
+    rest: Duration,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
     switched: Vec<Switched>,
+    /// The apps that need nothing more, with the moment in which they started.
     seen: Vec<(u32, u64)>,
+    commands: usize,
+    /// When the last of them ended.
+    since: Option<Instant>,
+    /// Whether a thread sleeps until it is time to put everything back.
+    is_waiting: bool,
+}
+
+static ALL: Mutex<Vec<Arc<Awake>>> = Mutex::new(Vec::new());
+
+/// Nothing here is ever half done, so it is still good after a crash of another thread.
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Wake {
-    /// Puts back what an earlier run left behind.
+    /// The first one puts back what an earlier run left behind.
     pub fn new(notes: &Path) -> Wake {
-        let left = fs::read_to_string(notes).unwrap_or_default();
-        restore(&parse(&left), started, set);
-        let _ = fs::remove_file(notes);
-        Wake {
-            notes: notes.into(),
-            switched: Vec::new(),
-            seen: Vec::new(),
+        let mut all = lock(&ALL);
+        if let Some(awake) = all.iter().find(|it| it.notes == notes) {
+            return Wake::of(awake.clone());
         }
+        if all.is_empty() && !cfg!(test) {
+            // SAFETY: the function takes nothing and never unwinds into the system, because it only sends questions to apps.
+            unsafe { libc::atexit(at_the_end) };
+        }
+        let awake = Arc::new(Awake::new(notes, REST));
+        all.push(awake.clone());
+        Wake::of(awake)
+    }
+
+    fn of(awake: Arc<Awake>) -> Wake {
+        lock(&awake.state).commands += 1;
+        Wake(awake)
     }
 
     /// Asks this app for its controls if it needs that, and waits for them. Only the first time.
     pub fn app(&mut self, pid: u32, window: Option<&Element>) {
         let Some(started) = started(pid) else { return };
-        if self.seen.contains(&(pid, started)) {
+        if lock(&self.0.state).seen.contains(&(pid, started)) {
             return;
         }
-        self.seen.push((pid, started));
         let folder = program(pid).and_then(|it| app_of(&it));
-        if !folder.is_some_and(|it| is_web_based(&it)) {
+        let is_asleep = folder.is_some_and(|it| is_web_based(&it));
+        if is_asleep && !self.wake(pid, started, window) {
             return;
         }
+        lock(&self.0.state).seen.push((pid, started));
+    }
+
+    /// Gives back whether that is done for as long as the app runs.
+    fn wake(&self, pid: u32, started: u64, window: Option<&Element>) -> bool {
         let app = Element::app(pid);
         for switch in SWITCHES {
-            let before = app.flag(switch) == Some(true);
-            if before {
-                return;
-            }
-            self.switched.push(Switched {
+            let switched = Switched {
                 pid,
                 started,
                 switch: switch.into(),
-                before,
-            });
-            // First the note, then the switch, so that a crash in between leaves nothing behind.
-            if write(&self.notes, &self.switched).is_err() {
-                self.switched.pop();
-                return;
+                before: false,
+            };
+            if !self.0.has(&switched) {
+                // Somebody else needs it, and can switch it off again at any time.
+                if app.flag(switch) == Some(true) || !self.0.note(switched) {
+                    return false;
+                }
+                // Some versions say that they do not know it and do it anyway, so only the page can tell.
+                set(pid, switch, true);
             }
-            // Some versions say that they do not know it and do it anyway, so only the page can tell.
-            set(pid, switch, true);
             if window.is_some_and(|it| wait_for_page(it, FIRST_LIST / 2)) {
-                return;
+                break;
             }
         }
+        // Without a window nobody has seen the page yet.
+        window.is_some()
     }
 }
 
 impl Drop for Wake {
     fn drop(&mut self) {
-        restore(&self.switched, started, set);
+        let mut state = lock(&self.0.state);
+        state.commands -= 1;
+        state.since = Some(Instant::now());
+        if state.commands > 0 || state.switched.is_empty() || state.is_waiting {
+            return;
+        }
+        let awake = self.0.clone();
+        let thread = thread::Builder::new().name("awake".into());
+        state.is_waiting = thread.spawn(move || awake.wait_and_put_back()).is_ok();
+        if !state.is_waiting {
+            self.0.put_back(&mut state);
+        }
+    }
+}
+
+impl Awake {
+    fn new(notes: &Path, rest: Duration) -> Awake {
+        let left = fs::read_to_string(notes).unwrap_or_default();
+        restore(&parse(&left), started, set);
+        let _ = fs::remove_file(notes);
+        Awake {
+            notes: notes.into(),
+            rest,
+            state: Mutex::default(),
+        }
+    }
+
+    fn has(&self, switched: &Switched) -> bool {
+        lock(&self.state).switched.contains(switched)
+    }
+
+    /// First the note, then the switch, so that a crash in between leaves nothing behind.
+    fn note(&self, switched: Switched) -> bool {
+        let mut state = lock(&self.state);
+        state.switched.push(switched);
+        let is_noted = write(&self.notes, &state.switched).is_ok();
+        if !is_noted {
+            state.switched.pop();
+        }
+        is_noted
+    }
+
+    /// Sleeps until no command has come for long enough. A thread that sleeps costs nothing, and there is at most one.
+    fn wait_and_put_back(&self) {
+        loop {
+            let mut state = lock(&self.state);
+            let since = state.since.filter(|_| state.commands == 0);
+            let left = since.map(|it| self.rest.saturating_sub(it.elapsed()));
+            match left {
+                Some(left) if !left.is_zero() => {
+                    drop(state);
+                    thread::sleep(left);
+                    continue;
+                }
+                Some(_) => self.put_back(&mut state),
+                // The command that runs starts another one when it ends.
+                None => {}
+            }
+            state.is_waiting = false;
+            return;
+        }
+    }
+
+    fn put_back(&self, state: &mut State) {
+        restore(&state.switched, started, set);
         let _ = fs::remove_file(&self.notes);
+        state.switched.clear();
+        state.seen.clear();
+    }
+}
+
+extern "C" fn at_the_end() {
+    if let Ok(all) = ALL.try_lock() {
+        put_all_back(&all);
+    }
+}
+
+/// When openctrl ends. Whatever is in use at that moment stays in the notes, and the next start puts it back.
+fn put_all_back(all: &[Arc<Awake>]) {
+    for awake in all {
+        if let Ok(mut state) = awake.state.try_lock()
+            && !state.switched.is_empty()
+        {
+            awake.put_back(&mut state);
+        }
     }
 }
 
@@ -194,6 +318,66 @@ mod tests {
         restore(&after, running, |pid, _, on| set.push((pid, on)));
         fs::remove_dir_all(notes.parent().unwrap()).unwrap();
         assert_eq!(set, [(6, true), (5, false)]);
+    }
+
+    /// Two commands with an app that was woken. The app has ended since then, so nothing goes to any app here.
+    fn two_commands(name: &str, rest: Duration) -> (Arc<Awake>, [Wake; 2]) {
+        let notes = folder(name).join("switched");
+        let awake = Arc::new(Awake::new(&notes, rest));
+        let commands = [(); 2].map(|()| Wake::of(awake.clone()));
+        assert!(awake.note(switched(i32::MAX.cast_unsigned(), 1, false)));
+        assert!(notes.exists());
+        (awake, commands)
+    }
+
+    /// Whether everything is put back within a moment.
+    fn is_put_back(awake: &Awake) -> bool {
+        let end = Instant::now() + Duration::from_secs(2);
+        while awake.notes.exists() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let state = lock(&awake.state);
+        !awake.notes.exists() && state.switched.is_empty() && state.seen.is_empty()
+    }
+
+    #[test]
+    fn some_time_after_the_last_command_everything_is_put_back() {
+        let rest = Duration::from_millis(50);
+        let (awake, [first, last]) = two_commands("rest", rest);
+        lock(&awake.state).seen.push((7, 7));
+        drop(first);
+        thread::sleep(rest * 4);
+        assert!(awake.notes.exists(), "the second one still runs");
+        drop(last);
+        assert!(awake.notes.exists(), "the next one may come soon");
+        assert!(is_put_back(&awake));
+        // It goes on from the beginning after that.
+        let next = Wake::of(awake.clone());
+        assert!(awake.note(switched(i32::MAX.cast_unsigned(), 1, false)));
+        drop(next);
+        assert!(is_put_back(&awake));
+        fs::remove_dir_all(awake.notes.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_command_in_between_begins_the_time_again() {
+        let rest = Duration::from_millis(300);
+        let (awake, commands) = two_commands("again", rest);
+        drop(commands);
+        thread::sleep(rest / 2);
+        drop(Wake::of(awake.clone()));
+        thread::sleep(rest * 2 / 3);
+        assert!(awake.notes.exists());
+        assert!(is_put_back(&awake));
+        fs::remove_dir_all(awake.notes.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn when_openctrl_ends_everything_is_put_back_at_once() {
+        let (awake, _commands) = two_commands("end", REST);
+        put_all_back(std::slice::from_ref(&awake));
+        assert!(!awake.notes.exists());
+        fs::remove_dir_all(awake.notes.parent().unwrap()).unwrap();
     }
 
     #[test]
