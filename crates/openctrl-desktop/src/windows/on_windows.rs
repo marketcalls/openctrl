@@ -8,7 +8,7 @@ use super::files::{self, Which};
 use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, apps, names, window};
-use openctrl_core::action::{Action, Keys, Position};
+use openctrl_core::action::{Action, Direction, Keys, Position};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Signal, Trouble, Unreadable, Window, WindowId,
 };
@@ -603,6 +603,44 @@ fn a_page_hears_of_a_message_that_was_changed() {
             headings.any(|it| it.name.trim() == heard.trim())
         });
     }
+}
+
+#[test]
+#[ignore = "opens a browser"]
+fn no_line_of_a_page_gets_lost_while_scrolling() {
+    let folder = Folder::new("scroll");
+    let lines: String = (100..400).map(|it| format!("<p>Line {it}</p>")).collect();
+    let page = folder.write(
+        "lines.html",
+        &format!("<!doctype html><title>Lines</title>{lines}"),
+    );
+    let (opened, _browser) = browse(&folder, &page);
+    let mut windows = Windows::only(system::app_of(opened.0));
+    // Those that a person can see.
+    let shown = |look: &Look| -> Vec<u32> {
+        let names = look.controls.iter().map(|it| it.name.as_str());
+        let lines = names.filter_map(|it| it.strip_prefix("Line ")?.parse().ok());
+        lines.collect()
+    };
+    let before = look_until(&mut windows, |it| shown(it).len() > 3);
+    // As "scroll down" does it.
+    let down = Action::Scroll {
+        control: None,
+        direction: Direction::Down,
+        pages: 0.8,
+    };
+    let target = windows.find(&down, &before).unwrap();
+    let done = windows.act(approve(&down, &target), &Signal::default());
+    assert_eq!(done, Ok(None));
+    windows.settle(Duration::from_secs(2));
+    let after = windows.look(false).unwrap();
+    let (before, after) = (shown(&before), shown(&after));
+    println!("from {before:?} to {after:?}");
+    assert!(
+        after.iter().min() > before.iter().min(),
+        "it did not scroll"
+    );
+    assert!(after.iter().min() < before.iter().max(), "lines are lost");
 }
 
 #[test]

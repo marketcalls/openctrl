@@ -529,7 +529,8 @@ impl Desk {
         let all = system::seen(window).ok_or(Trouble::Gone)?;
         let area = visible(bar.as_ref().map_or(start, |it| &it.element), all)?;
         let middle = area.middle();
-        let view = system::scale(window).place(bar.as_ref().map_or(all, |_| area));
+        let view = found.view.filter(|_| bar.is_none());
+        let view = view.unwrap_or_else(|| system::scale(window).place(area));
         let turns = points::turns(direction, pages, view);
         let turns =
             turns.ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
@@ -549,7 +550,7 @@ impl Desk {
             .map(|()| None)
     }
 
-    /// The nearest thing around it that scrolls in this direction. For the window itself, the first one in it.
+    /// The nearest thing around it that says that it scrolls in this direction.
     fn scrolled_by(&self, element: &Element, direction: Direction) -> Option<Bar> {
         let mut next = Some(element.clone());
         for _ in 0..20 {

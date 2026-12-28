@@ -6,7 +6,7 @@ use super::aside::{self, Aside};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered, no_app};
 use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER, Which};
-use super::habits::{is_english, own_names};
+use super::habits::{is_english, own_names, scrolled_part};
 use super::keys::{Piece, may_be_a_shortcut, pieces};
 use super::kind::is;
 use super::matching::{self, Focus, Seen, Wanted};
@@ -93,6 +93,8 @@ pub struct Found {
     pub windows: Vec<HWND>,
     /// The texts around, with more about them than the rules need.
     pub said: Vec<Said>,
+    /// For scrolling: how much of what scrolls can be seen at once.
+    pub view: Option<Place>,
     /// It is on a web page.
     pub on_page: bool,
     /// What is in the field at this moment.
@@ -309,6 +311,7 @@ impl Desk {
         read: &Reading,
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
+        found.view = Some(scrolled_part(&read.nodes, front.window.place));
         let focus = read.nodes.iter().position(|it| it.focused);
         self.surround(&mut found, front, read, focus.unwrap_or(0))?;
         found.focus = front.focus.clone().map(|element| Focus {
@@ -402,6 +405,7 @@ impl Desk {
         let index = self.again(&read, front, remembered)?;
         found.target.control = Some(control(&read.nodes, index, remembered.control.id));
         found.element = Some(read.elements[index].clone());
+        found.view = Some(scrolled_part(&read.nodes, front.window.place));
         found.on_page = pages_around(&read.nodes, index).next().is_some();
         found.content = read.nodes[index].value.clone();
         self.fill(&mut found, front, &read, index)?;
@@ -706,6 +710,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         path: None,
         windows: Vec::new(),
         said: Vec::new(),
+        view: None,
         on_page: false,
         content: None,
         focus: None,
