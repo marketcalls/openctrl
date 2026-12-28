@@ -359,11 +359,9 @@ impl Desk {
             found.target.menu_item = shortcut(&keys, front, &read, index)?;
         }
         if matches!(action, Action::Key(..)) {
-            // The focus can be on something inside it.
             let element = &read.elements[index];
-            let focus = front.focus.as_ref();
-            let from = focus.filter(|it| self.uia.is_inside(it, element));
-            found.target.selected = self.selected(from.unwrap_or(element), front)?;
+            let like = front.only(element);
+            found.target.selected = self.selected_for(element, front.focus.as_ref(), &like)?;
         }
         Ok(found)
     }
@@ -396,6 +394,18 @@ impl Desk {
     fn selected(&self, from: &Element, front: &Front) -> Result<Vec<String>, Trouble> {
         let until = Instant::now() + SELECTED;
         selected(&self.uia, from, &front.only(from), until)
+    }
+
+    /// What is selected in the list that a key for this element goes to. The focus can be on something inside it.
+    pub fn selected_for(
+        &self,
+        element: &Element,
+        focus: Option<&Element>,
+        like: &Roots,
+    ) -> Result<Vec<String>, Trouble> {
+        let from = focus.filter(|it| self.uia.is_inside(it, element));
+        let until = Instant::now() + SELECTED;
+        selected(&self.uia, from.unwrap_or(element), like, until)
     }
 
     /// The empty name says that something may be selected and nobody knows what.

@@ -8,11 +8,11 @@ use std::cell::{Cell, RefCell};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, WAIT_FAILED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentThread, INFINITE, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    CreateEventW, GetCurrentThread, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
@@ -24,6 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 use windows::core::{PCWSTR, Result};
+
+/// How often the watcher puts itself back. The system takes one off that answered too late, such as after a long sleep, and says
+/// nothing about it.
+const RENEWED: Duration = Duration::from_secs(1);
 
 /// Some laptops have no right Control key. The right Alt key is missing on purpose: many keyboards type letters with it, and
 /// letting go of it opens the menu of many apps, so the field would lose the caret.
@@ -137,7 +141,12 @@ pub fn watch(watched: Watched, started: &Sender<Option<Ending>>) {
     // SAFETY: concerns only this thread.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     if started.send(Some(Ending(over.clone()))).is_ok() {
-        while listen(&over) {
+        let mut renewed = Instant::now();
+        while listen(&over, RENEWED.saturating_sub(renewed.elapsed())) {
+            if renewed.elapsed() >= RENEWED {
+                renew();
+                renewed = Instant::now();
+            }
             check();
         }
     }
@@ -166,20 +175,28 @@ fn set_hook() -> Result<HHOOK> {
     }
 }
 
+/// The new one first, so that there is always one. What both see counts once, because the key is held already.
+fn renew() {
+    if let Ok(hook) = set_hook()
+        && let Some(old) = HOOK.replace(Some(hook))
+    {
+        take_off(old);
+    }
+}
+
 fn take_off(hook: HHOOK) {
     // SAFETY: set by this thread. One that is gone already only gives an error.
     let _ = unsafe { UnhookWindowsHookEx(hook) };
 }
 
-/// Until something happens or the time is over. False if the watcher has to end.
-fn listen(over: &OwnedHandle) -> bool {
+/// Until something happens or the time is over, at most so long. False if the watcher has to end.
+fn listen(over: &OwnedHandle, most: Duration) -> bool {
     let wait = WATCHED.with_borrow(|watched| {
         let watched = watched.as_ref()?;
         watched.wait(watched.now())
     });
-    let wait = wait.map_or(INFINITE, |wait| {
-        (wait + Duration::from_millis(1)).as_millis() as u32
-    });
+    let wait = wait.map_or(most, |wait| wait.min(most));
+    let wait = (wait + Duration::from_millis(1)).as_millis() as u32;
     let over = HANDLE(over.as_raw_handle());
     // SAFETY: the event lives until after the call.
     let woken = unsafe {

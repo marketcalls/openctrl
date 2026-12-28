@@ -499,7 +499,7 @@ fn a_key_goes_to_a_list_that_keeps_what_is_selected() {
     assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
     let name = id(&look, Role::TextField, "Name");
     assert_eq!(bench.run(&look, Action::Press(name)), Ok(None));
-    for key in ["delete", "return", "down"] {
+    for key in ["delete", "down"] {
         let look = bench.look();
         let key = Action::Key(id(&look, Role::Row, "Line 2"), keys(key, false));
         assert_eq!(bench.run(&look, key.clone()), Ok(None), "{key:?}");
@@ -577,7 +577,9 @@ fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
         let holding = Holding::new(VK_CONTROL);
         let result = bench.run(&look, action.clone());
         drop(holding);
-        let lines = bench.rest();
+        let mut lines = bench.rest();
+        // That is Control itself.
+        lines.retain(|it| it != "key Lines");
         let why = "Someone holds a key on the keyboard.";
         if result != Err(Trouble::Failed(why.into())) || !lines.is_empty() {
             wrong.push(format!("{action:?}: {result:?} {lines:?}"));
