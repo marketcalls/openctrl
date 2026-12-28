@@ -108,7 +108,7 @@ pub fn select(field: &Element, all: bool) -> bool {
     true
 }
 
-/// Puts the caret behind the text.
+/// Whether the caret is behind the text, with nothing selected.
 pub fn is_at_end(field: &Element) -> bool {
     Selected::of(field).is_some_and(|it| it.is_at_end())
 }

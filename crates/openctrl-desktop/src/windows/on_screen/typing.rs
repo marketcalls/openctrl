@@ -351,6 +351,21 @@ fn typing_adds_to_what_is_in_a_field() {
     }
 }
 
+/// Windows gives only the first 4096 letters as the value of a classic field.
+#[test]
+#[ignore = "needs a screen"]
+fn typing_adds_to_a_long_text_too() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let old = Action::SetValue(message, prose(5000));
+    assert_eq!(bench.run(&look, old), Ok(None));
+    let more = Action::Type(message, "the end".into());
+    assert_eq!(bench.run(&look, more), Ok(None));
+    let there = bench.run(&look, Action::ReadText(message)).unwrap();
+    assert_eq!(there, Some(prose(5000) + "the end"));
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_text_that_would_be_lost_stays_or_is_not_called_done() {
