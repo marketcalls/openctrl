@@ -1,6 +1,6 @@
 //! The windows, each with a number that stays the same for as long as it exists.
 
-use super::desk::MOST_NODES;
+use super::desk::{MOST_NODES, WAKING};
 use super::kind::Part;
 use super::known;
 use super::names::{self, DIALOG, is_popup};
@@ -9,6 +9,7 @@ use super::pages::{self, Inside};
 use super::read::{Limits, Reading, Roots, is_busy, read};
 use super::system::{self, Programs};
 use super::uia::{ANSWER, Element, Uia, flag};
+use super::watch::listen;
 use openctrl_core::screen::{Unreadable, Window, WindowId};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -32,6 +33,8 @@ pub struct Windows {
     known: Vec<(HWND, (u32, u32), WindowId)>,
     last: u64,
     browsers: Option<Vec<String>>,
+    /// The browsers behind others that have had the time to get their pages ready.
+    asked: Vec<u32>,
     pub programs: Programs,
 }
 
@@ -146,9 +149,35 @@ impl Windows {
             }
             let mut described = self.describe(window, None);
             described.address = self.address_from_outside(uia, window, pid, end);
-            found.push(described);
+            found.push(((window, pid), described));
         }
-        found
+        self.wake(uia, &mut found);
+        found.into_iter().map(|(_, window)| window).collect()
+    }
+
+    /// Without its address the rules take a browser for something private and leave its window out.
+    fn wake(&mut self, uia: &Uia, found: &mut [((HWND, u32), Window)]) {
+        let is_new = |pid: &u32| !self.asked.contains(pid);
+        let may_wake = |((_, pid), window): &&mut ((HWND, u32), Window)| {
+            window.address.is_some() && !window.minimized && is_new(pid)
+        };
+        let asked = found.iter_mut().filter(may_wake);
+        let (mut windows, mut open): (Vec<_>, Vec<_>) = asked
+            .filter_map(|(which, window)| Some(((*which, window.address.clone()?), window)))
+            .unzip();
+        let end = Instant::now() + WAKING;
+        let ask = |&(window, pid): &(HWND, u32)| {
+            let answer = self.address_from_outside(uia, window, pid, Instant::now() + ANSWER);
+            answer.unwrap_or(Err(Unreadable))
+        };
+        pages::ask_again(&mut windows, ask, || {
+            listen(Duration::from_millis(100));
+            Instant::now() < end
+        });
+        for (((_, pid), address), window) in windows.into_iter().zip(&mut open) {
+            window.address = Some(address);
+            self.asked.push(pid);
+        }
     }
 
     /// Whether the page in this window is still on its way.

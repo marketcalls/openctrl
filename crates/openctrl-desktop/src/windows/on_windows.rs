@@ -16,7 +16,7 @@ use openctrl_core::{Address, App};
 use std::io::{stderr, stdout};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -529,12 +529,8 @@ const INNER: &str = "<!doctype html><html lang=en><title>Payment</title><form ar
 <label>CVV <input value=123></label><label>Password <input type=password value=sesame></label>
 <button>Pay now</button></form>";
 
-#[test]
-#[ignore = "opens a browser"]
-fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
-    let folder = Folder::new("page");
-    let page = folder.write("outer.html", OUTER);
-    folder.write("inner.html", INNER);
+/// Opens a browser of its own, one that nobody has asked anything before.
+fn browse(folder: &Folder, page: &Path) -> (Opened, Program) {
     let key = format!("{PROGRAMS}\\{}", system::chosen_browser().id);
     let known = |hive| system::value(hive, &key, "");
     let browser = [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
@@ -549,8 +545,40 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
             "--user-data-dir={}",
             folder.0.join("profile").display()
         ));
-        child = Some(Program::start(command.arg(&page)));
+        child = Some(Program::start(command.arg(page)));
     });
+    (opened, child.unwrap())
+}
+
+/// The first look counts. The rules leave out a window whose page nobody can tell.
+#[test]
+#[ignore = "opens a browser"]
+fn a_browser_behind_another_window_tells_its_address_the_first_time() {
+    let folder = Folder::new("asleep");
+    let page = folder.write("outer.html", OUTER);
+    folder.write("inner.html", INNER);
+    let (_browser, _program) = browse(&folder, &page);
+    let _front = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    // Not limited to one process, because these are two.
+    let mut windows = Windows::new(Path::new(""));
+    let start = Instant::now();
+    let look = windows.look(false).unwrap();
+    println!("the look took {:?}", start.elapsed());
+    let addresses = look.others.iter().filter_map(|it| it.address.clone()?.ok());
+    let addresses: Vec<String> = addresses.collect();
+    let is_there = addresses.iter().any(|it| it.ends_with("outer.html"));
+    assert!(is_there, "{:#?}", look.others);
+}
+
+#[test]
+#[ignore = "opens a browser"]
+fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
+    let folder = Folder::new("page");
+    let page = folder.write("outer.html", OUTER);
+    folder.write("inner.html", INNER);
+    let (opened, _browser) = browse(&folder, &page);
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();
     let look = look_until(&mut windows, |it| {

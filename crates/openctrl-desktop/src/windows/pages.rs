@@ -46,6 +46,20 @@ pub fn of_window<W>(first: Inside<W>, mut behind: impl FnMut(W) -> Option<Inside
     Err(Unreadable)
 }
 
+/// Asks again for each address that is missing, until all are there or `wait` says that the time is up. Browsers get their pages
+/// ready for others only from the first question on.
+pub fn ask_again<W>(
+    windows: &mut [(W, Address)],
+    mut ask: impl FnMut(&W) -> Address,
+    mut wait: impl FnMut() -> bool,
+) {
+    while windows.iter().any(|it| it.1.is_err()) && wait() {
+        for (window, address) in windows.iter_mut().filter(|it| it.1.is_err()) {
+            *address = ask(window);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tree::tests::tree;
@@ -53,6 +67,34 @@ mod tests {
 
     const SHOP: &str = "https://shop.example.com/";
     const PAY: &str = "https://pay.example.net/";
+
+    #[test]
+    fn a_browser_that_wakes_up_only_when_it_is_asked_still_tells_its_address() {
+        let mut asked = Vec::new();
+        let mut windows = [
+            ("shop", Err(Unreadable)),
+            ("bank", Err(Unreadable)),
+            ("pay", Ok(PAY.to_string())),
+        ];
+        let mut waits = 0;
+        let ask = |it: &&'static str| {
+            asked.push(*it);
+            // The first one needs two questions, and the second one never says anything.
+            let is_awake = *it == "shop" && asked.iter().filter(|other| *other == it).count() == 2;
+            is_awake.then(|| SHOP.to_string()).ok_or(Unreadable)
+        };
+        ask_again(&mut windows, ask, || {
+            waits += 1;
+            waits <= 4
+        });
+        assert_eq!(windows[0].1, Ok(SHOP.to_string()));
+        assert_eq!(windows[1].1, Err(Unreadable));
+        assert_eq!(windows[2].1, Ok(PAY.to_string()));
+        assert_eq!(asked, ["shop", "bank", "shop", "bank", "bank", "bank"]);
+        // Nothing is missing, so nobody waits.
+        let mut known = [("pay", Ok(PAY.to_string()))];
+        ask_again(&mut known, |_| unreachable!(), || unreachable!());
+    }
 
     /// The rules have to know both pages, or a drop could carry something from one site to another that nobody judged.
     #[test]
