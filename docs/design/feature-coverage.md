@@ -144,9 +144,10 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Problem report without personal content; activity log | 1 |
 | Small floating bar: current step, typing, Stop, Resume, Undo; can stay visible and be moved | 1 |
 | Errors in plain words, with one button that leads to the fix | 1 |
+| Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version | 1 |
 | Change the app's own settings by command: spoken replies, effort, background mode | 5 |
 | Search inside settings | 5 |
-| Signed updates: automatic or notice only, never while busy; a broken update goes back to the old version | 7 |
+| Updates can also install by themselves, if the user turns that on | 7 |
 | Installers for all three systems, signed on macOS and Windows; ARM versions too | 7 |
 | Repair button for permissions that stop working after an update (Mac only) | 7 |
 | About page: version, report a problem, credits and licenses | 7 |

@@ -22,7 +22,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
   safety rules it cannot get around through openctrl.
 - **Your own API key** from the provider you choose, and ask in openctrl itself.
 
-openctrl costs nothing and collects nothing.
+openctrl costs nothing and reports nothing about you or how you use it. We only see how often each file was downloaded, because
+the download page counts that.
 
 ## What we aim for
 

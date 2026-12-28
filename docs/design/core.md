@@ -34,7 +34,7 @@ Each stage gets its own design. This document covers the first in full.
 4. **Voice** on all three.
 5. **Full desktop features:** drawing on screen, watching the screen, skills, files, scripts, calendar and more.
 6. **More connections:** browser extension, local models.
-7. **Launch:** signed installers, automatic updates, finished onboarding.
+7. **Launch:** signed installers for all three systems, updates that install by themselves, finished onboarding.
 
 Windows and Linux come before voice so that Mac-only assumptions show up early. [Call]
 
@@ -45,6 +45,7 @@ Windows and Linux come before voice so that Mac-only assumptions show up early. 
 - One AI reply carries out many steps.
 - Work starts before Return is pressed, without touching anything on screen.
 - A task that worked can be repeated without the AI.
+- The app can check for a new version and update itself with one click. [Decided]
 - A benchmark that anyone can run, with raw results published.
 
 ## Not in 0.1
@@ -326,6 +327,22 @@ be tested in step 1. A demo works without any AI.
 **From a terminal:** one command can be handed to the running app, with machine-readable output, a turn limit and a time limit.
 Off until the user turns it on. A step that needs a yes is asked in the app, or refused if nobody answers.
 
+### Updates
+
+- **Checking:** "Check for updates" in the menu and in settings, and once a day by itself. The daily check can be turned off.
+- **Updating:** the app shows the new version and what changed. One click downloads it, installs it and reopens the app. Never
+  while a task runs, and never without that click in 0.1.
+- **Only genuine updates:** every update is signed with the project's own key, and the app holds the matching public key. It
+  refuses a file with a wrong signature, for another system, or older than what is installed.
+- **Way back:** the previous version is kept until the new one has started properly. If it does not, the old one returns.
+- **Permissions survive:** on the Mac, every version is signed with the same certificate, or the system would forget the
+  permissions the user gave.
+- **Settings, saved tasks and keys** stay as they are.
+
+**Counting downloads without tracking people.** The hosting service counts how often each released file is downloaded. Installers
+and update files have different names, so new installs and updates can be told apart. A daily job keeps the history. The update
+check sends no ID, no version and nothing about the user. [Call]
+
 ### When things go wrong
 
 | Problem | What happens |
@@ -333,6 +350,7 @@ Off until the user turns it on. A step that needs a yes is asked in the app, or 
 | No internet, or the provider is down | Retry once, then offer another provider the user has set up. Local and learned commands keep working |
 | Key missing or refused | Say so and open the key setting |
 | An app does not answer | Stop reading after 250 ms and use a screenshot |
+| Update fails or is damaged | Keep the current version, say so, and offer the download page |
 | Permission withdrawn | Stop the task and show how to turn it back on |
 | Stuck: the same step fails twice | Stop and say what was tried |
 
@@ -364,7 +382,8 @@ It runs in a separate user account, so that personal files and mail are out of r
    with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without only if it does at least as
    well. Then local commands, the other providers and plan sign-in.
 6. **Learned tasks.**
-7. **UI** in the chosen look, settings, first start.
+7. **UI** in the chosen look, settings, first start, and **updates**: tested from one version to the next, with a damaged file, a
+   wrong signature and a version that does not start.
 8. **Full benchmark**, published with 0.1.
 
 Mockups are made and chosen during steps 1 to 6.
@@ -394,7 +413,11 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
 ## Constraints
 
 - **Signing:** development builds need a stable certificate, or macOS forgets the Accessibility permission after each build. A
-  public release (stage 7) needs a paid Apple Developer account and a Windows signing certificate.
+  released app needs a paid Apple Developer account to open normally. Without it, 0.1 can still be published, but macOS blocks
+  it at first and the user has to allow it in the system settings. Changing the certificate later means that users give the
+  permissions again. Windows needs its own certificate before its first release.
+- **Update key:** the private half is kept in a protected release environment that only version tags can use, never in the
+  repository. A copy is kept offline by the owner, because without it no installed app accepts another update.
 - **Test computers:** stage 2 needs Windows, stage 3 needs Linux with both display systems. Virtual machines will do.
 - **Mac versions:** Apple Silicon, macOS 14 or later. [Call]
 
