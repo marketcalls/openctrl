@@ -10,12 +10,19 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
         Kind::Pay,
         "place make confirm submit complete finish finalize finalise accept raise increase double execute",
         "bet bets wager stake trade trades bid bids pledge donation contribution payment deposit transfer transaction \
-         investment",
+         investment exchange",
     ),
     (Kind::Pay, "open", "position"),
     (Kind::Pay, "leave add give", "tip"),
     (Kind::Pay, "add load", "credits balance money"),
-    (Kind::Pay, "fund", "account wallet balance"),
+    (
+        Kind::Pay,
+        "fund back",
+        "account wallet balance project campaign",
+    ),
+    (Kind::Pay, "release", "funds payment money escrow"),
+    (Kind::Pay, "convert exchange", "currency cash"),
+    (Kind::Buy, "accept take get extend confirm", "loan advance"),
     (
         Kind::Pay,
         "launch start activate boost promote",
@@ -35,6 +42,11 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
         Kind::Cancel,
         "end stop terminate quit leave discontinue pause suspend withdraw",
         "subscription membership plan trial contract policy lease service agreement insurance coverage renewal",
+    ),
+    (
+        Kind::Send,
+        "accept confirm",
+        "contract agreement lease appointment delivery",
     ),
     (
         Kind::Send,
@@ -78,7 +90,7 @@ const MAY_SEND: &[(&str, &str)] = &[
         "post message tweet email meeting call livestream event demo tour consultation interview",
     ),
 ];
-const MAY_SEND_ALONE: [&str; 7] = [
+const MAY_SEND_ALONE: [&str; 9] = [
     "schedule",
     "schedule for later",
     "finish",
@@ -86,6 +98,8 @@ const MAY_SEND_ALONE: [&str; 7] = [
     "finalise",
     "contribute",
     "sponsor",
+    "boost",
+    "endorse",
 ];
 
 /// Behind a thing, these make it the name of a page or a setting: "Confirm payment method", "Bet history".

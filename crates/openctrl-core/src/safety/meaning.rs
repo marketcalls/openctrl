@@ -86,7 +86,9 @@ const WORDS: &[(Kind, &str)] = &[
          add funds, add money, send money, request money, ^invest, =trade, =swap, =stake, cash out, \
          mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, ^bid, place bid, a bid, =repay, \
          settle up, ^cashout, add credit, issue refund, give now, give monthly, give once, ^support this, ^support us, \
-         ^support me, ^back this, contribute now, become a member, become a patron, become a supporter, =spin, spin now",
+         ^support me, ^back this, contribute now, become a member, become a patron, become a supporter, become a backer, \
+         become a sponsor, exchange now, convert to cash, =raise, =double down, =all in, real money, tip your, tip driver, \
+         tip creator, =chip in, =spin, spin now",
     ),
     (
         Kind::Buy,

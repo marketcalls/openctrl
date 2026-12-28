@@ -238,7 +238,9 @@ fn words_that_only_sound_like_it_do_not_ask() {
         Double space, Double-sided, Complete, Completed, Accept changes, Extend selection, Activate window, Start timer, \
         Start slideshow, End of page, Stop playing, Pause, Leave full screen, Switch view, Switch camera, Change color, \
         Plan view, Memberships, Add credit card, Give feedback, Load more, Load image, Fund details, Settle, Lease terms, \
-        Appointments, Reservation details, Delivery options, Change delivery address";
+        Appointments, Reservation details, Delivery options, Change delivery address, \
+        Loan calculator, Release notes, Release date, Convert, Convert to PDF, Currency converter, Exchange, All inboxes, \
+        Raised, Double click, Back to project, Funds, Sponsorship, Contract details, Tip jar, Play, Play all, Real estate";
     // Beside something that somebody wrote, as in any document or search.
     let places: [fn(Case) -> Case; 3] = [
         |case| case.on("https://sports.example.com/"),

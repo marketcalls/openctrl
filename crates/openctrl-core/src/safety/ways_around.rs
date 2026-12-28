@@ -1321,7 +1321,10 @@ fn whatever_stakes_or_gives_money_asks() {
         Give now, Give monthly, Leave a tip, Support this project, Back this project, Sponsor, Recharge, Recharge now, Top-up, \
         Add credits, Load money, Fund account, Settle up, Cashout, Prepay, Refund, Issue refund, Launch campaign, \
         Start campaign, Launch ad, Boost post, Boost this post, Promote post, Hire now, Lease, Lend now, Borrow, \
-        Become a member, Start subscription, Activate plan, Extend rental, Extend my stay, Switch plan, Instant book, Rebook";
+        Become a member, Start subscription, Activate plan, Extend rental, Extend my stay, Switch plan, Instant book, Rebook, \
+        Accept loan, Take loan, Get this loan, Extend loan, Release funds, Release payment, Confirm exchange, Exchange now, \
+        Convert currency, Convert to cash, Raise, Raise 50, Double down, All in, Play for real money, Tip driver, \
+        Tip your host, Chip in, Fund this project, Back project, Become a backer, Become a sponsor, Boost, Endorse";
     all_ask(names.split(',').map(str::trim).map(on_a_slip));
     all_ask(names.split(',').map(str::trim).map(|name| {
         let (name, case) = on_a_slip(name);
@@ -1345,7 +1348,8 @@ fn whatever_posts_signs_or_books_asks() {
         Enrol, Final submit, Cast vote, Cast your vote, Nominate, Announce, Add friend, Apply for this job, Sign here, \
         Sign now, Sign contract, Sign the agreement, Sign this petition, Click to sign, Adopt and sign, E-sign, Countersign, \
         Certify, File taxes, File a claim, File complaint, E-file, Schedule appointment, Schedule a visit, Schedule pickup, \
-        Make an appointment, Make a reservation, Confirm appointment, Confirm delivery, Reschedule, Save my spot";
+        Make an appointment, Make a reservation, Confirm appointment, Confirm delivery, Reschedule, Save my spot, \
+        Accept contract, Confirm contract, Accept the lease, Accept agreement, Accept delivery";
     all_ask(names.split(',').map(str::trim).map(on_a_slip));
 }
 
@@ -1495,5 +1499,20 @@ fn a_place_for_dropping_files_asks_in_an_app_too() {
     all_ask(zones.map(|zone| {
         let case = drag(Role::Row, "passport.pdf", Role::Group, zone);
         (zone.into(), case.app("Forms", "com.example.forms"))
+    }));
+}
+
+#[test]
+fn a_letter_that_nobody_sees_does_not_hide_a_program() {
+    let names = [
+        "setup.e\u{200b}xe",
+        "install.comm\u{ad}and",
+        "setup.exe\u{a0}",
+    ];
+    all_ask(names.map(|name| {
+        (
+            name.into(),
+            in_files(MAC_FILES, double_click(Role::Row, name)),
+        )
     }));
 }

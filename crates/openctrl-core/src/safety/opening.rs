@@ -356,6 +356,7 @@ pub(super) fn types(role: Role) -> bool {
 }
 
 fn ending(word: &str) -> String {
+    let word: String = word.chars().filter(|&c| !names::is_invisible(c)).collect();
     let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
     let ending = word.rsplit_once('.').map(|(_, ending)| ending);
     ending.unwrap_or_default().to_lowercase()
