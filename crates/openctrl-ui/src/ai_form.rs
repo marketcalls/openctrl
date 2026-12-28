@@ -20,6 +20,8 @@ pub const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so i
                                  Please look at your account with the service.";
 /// More would not fit below the field, and one more letter finds the right one.
 const MOST_FOUND: usize = 4;
+/// Such a server leaves out what it has no room for, and says nothing.
+const ROOM: &str = "Set its “context length” to 32,000 or more. With less it forgets a part of what you asked for.";
 
 pub struct AiForm {
     preferences: Entity<Preferences>,
@@ -243,7 +245,9 @@ impl AiForm {
     }
 
     fn offer_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let first = self.models().iter().find(|model| model.first).cloned();
+        let models = self.models();
+        let only = models.first().filter(|_| models.len() == 1);
+        let first = models.iter().find(|model| model.first).or(only).cloned();
         match (self.chosen(cx), first) {
             (Some(_), _) => {
                 self.show_models(cx);
@@ -282,15 +286,44 @@ impl AiForm {
         cx.notify();
     }
 
+    /// Before a word is typed, those that can work an app come first.
     fn found(&self, cx: &App) -> Vec<Model> {
         let words = self.search.read(cx).text().trim().to_lowercase();
         let fits = |model: &&Model| {
-            !words.is_empty()
-                && (model.id.to_lowercase().contains(&words)
-                    || model.name.to_lowercase().contains(&words))
+            model.id.to_lowercase().contains(&words) || model.name.to_lowercase().contains(&words)
         };
-        let found = self.models().iter().filter(fits);
-        found.take(MOST_FOUND).cloned().collect()
+        let mut found: Vec<Model> = self.models().iter().filter(fits).cloned().collect();
+        if words.is_empty() {
+            found.sort_by_key(|model| match model.uses_tools {
+                Some(true) => 0,
+                None => 1,
+                Some(false) => 2,
+            });
+        }
+        found.truncate(MOST_FOUND);
+        found
+    }
+
+    /// Whether the models run on this computer. A service that openctrl knows needs a key everywhere else.
+    fn is_here(&self) -> bool {
+        match (&self.at, &self.state) {
+            (Some(at), State::Works(connected)) => match &at.address {
+                Some(address) => is_here(address),
+                None => !connected.has_key,
+            },
+            _ => false,
+        }
+    }
+
+    fn about_models(&self) -> String {
+        match self.models().len() {
+            0 if self.is_here() => {
+                "There is no model yet. Get one in that program and choose the service again, or enter a name.".into()
+            }
+            0 => "This service does not list its models, so enter the name of one.".into(),
+            1 => "There is only this one, but you can enter another name.".into(),
+            count => format!("There are {count}. Choose one, or type a part of the name."),
+        }
     }
 
     /// Return was pressed in the field. A service that lists nothing may know this name all the same.
@@ -351,7 +384,16 @@ impl AiForm {
         let another = self.service.read(cx).chosen() == Some(self.services.len()); // the last one in the list
         let row = row("Service", text, theme, self.service.clone());
         let address = || field(self.address.clone(), theme).debug_selector(|| "address".into());
-        with(row, another.then(address))
+        let room = || small(ROOM, theme).debug_selector(|| "room".into());
+        let below = (another || self.is_here()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .children(another.then(address))
+                .children(self.is_here().then(room))
+        });
+        with(row, below)
     }
 
     fn key_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
@@ -410,10 +452,6 @@ impl AiForm {
             let text = self.chosen(cx).map(|model| about(&model));
             return row("Model", text.unwrap_or_default(), theme, self.model.clone());
         }
-        let text = match self.models().len() {
-            0 => "This service does not list its models, so enter the name of one.".to_string(),
-            count => format!("There are {count}. Type a part of the name."),
-        };
         let found = self.found(cx).into_iter().map(|model| {
             let choose = self.button("Use", format!("Use {}", model.name), cx, {
                 let model = model.clone();
@@ -426,7 +464,7 @@ impl AiForm {
             .flex_col()
             .child(field(self.search.clone(), theme))
             .child(rows(found.collect(), theme));
-        with(row("Model", text, theme, div()), Some(below))
+        with(row("Model", self.about_models(), theme, div()), Some(below))
     }
 }
 
@@ -441,6 +479,16 @@ fn place(ai: &AiChoice) -> ServiceAt {
 fn host(address: &str) -> &str {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
     rest.split('/').next().unwrap_or(rest)
+}
+
+fn is_here(address: &str) -> bool {
+    let host = host(address);
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(rest),
+        None => host.split(':').next().unwrap_or(host),
+    };
+    let number = name.parse::<std::net::IpAddr>();
+    name == "localhost" || number.is_ok_and(|number| number.is_loopback())
 }
 
 /// Nothing is known about it.
@@ -584,6 +632,12 @@ mod tests {
                 .unwrap()
         }
 
+        fn about_models(&self, cx: &mut TestAppContext) -> String {
+            self.window
+                .read_with(cx, |form, _| form.about_models())
+                .unwrap()
+        }
+
         fn tried(&self) -> Vec<(String, Option<String>)> {
             self.home.tried.borrow().clone()
         }
@@ -664,6 +718,85 @@ mod tests {
         desk.write("one", cx);
         desk.keys("enter", cx);
         assert_eq!(desk.ai(cx), Some(choice("Router", None, "a/one")));
+    }
+
+    #[gpui::test]
+    fn some_models_are_shown_before_a_word_is_typed(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let able = |id, uses_tools| Model {
+            uses_tools,
+            ..model(id, false)
+        };
+        let models = vec![
+            able("clumsy", Some(false)),
+            able("unknown", None),
+            able("one", Some(true)),
+            able("two", Some(true)),
+            able("three", Some(true)),
+        ];
+        desk.answers("Router", works(models, true));
+        desk.choose("Service", "Router", cx);
+        assert_eq!(desk.ai(cx), None);
+        for name in [
+            "Use The one",
+            "Use The two",
+            "Use The three",
+            "Use The unknown",
+        ] {
+            assert!(desk.shows(name, cx), "{name}");
+        }
+        assert!(!desk.shows("Use The clumsy", cx), "it would often fail");
+        desk.click("Use The two", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "two")));
+    }
+
+    #[gpui::test]
+    fn the_only_model_is_taken_by_itself(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Router", works(vec![model("small:4b", false)], false));
+        desk.choose("Service", "Router", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "small:4b")));
+        // Whoever looks for another one still finds the field.
+        desk.choose("Model", ANOTHER_MODEL, cx);
+        assert_eq!(
+            desk.about_models(cx),
+            "There is only this one, but you can enter another name."
+        );
+        desk.write("large:9b", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "large:9b")));
+    }
+
+    #[gpui::test]
+    fn a_server_on_this_computer_says_what_it_needs(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Router", works(vec![], false));
+        desk.choose("Service", "Router", cx);
+        assert!(desk.about_models(cx).contains("no model yet"));
+        assert!(desk.shows("room", cx));
+        // A service on the web is another matter.
+        desk.answers("Big AI", works(vec![], true));
+        desk.choose("Service", "Big AI", cx);
+        assert!(desk.about_models(cx).contains("does not list"));
+        assert!(!desk.shows("room", cx));
+    }
+
+    #[test]
+    fn this_computer_is_known_by_its_address() {
+        for here in [
+            "http://localhost:9000/v1",
+            "http://127.0.0.1",
+            "http://[::1]:8080/v1",
+        ] {
+            assert!(is_here(here), "{here}");
+        }
+        for away in [
+            "https://localhost.example.com/v1",
+            "http://192.0.2.7:9000",
+            "https://example.com",
+        ] {
+            assert!(!is_here(away), "{away}");
+        }
     }
 
     #[gpui::test]
