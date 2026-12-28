@@ -7,8 +7,8 @@
 use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::events::Events;
-use crate::home::Preferences;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
+use crate::home::{Connected, Model, NotConnected, Preferences};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
@@ -19,7 +19,7 @@ use gpui::{
     Render, Rgba, Styled, Window, div, px, rgb, size,
 };
 use gpui_platform_apple::AppleTextSystem;
-use openctrl_core::settings::{Appearance, Settings};
+use openctrl_core::settings::{AiChoice, Appearance, Settings};
 use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step, Way, Weight};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -232,6 +232,9 @@ fn settings_pages() {
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
     let pages = [
         ("general", View::Page(Page::General)),
+        ("ai", View::Page(Page::Ai)),
+        ("ai-key", View::Page(Page::Ai)),
+        ("ai-search", View::Page(Page::Ai)),
         ("safety", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
@@ -246,11 +249,50 @@ fn settings_pages() {
                 first: Settings {
                     appearance,
                     hidden: vec!["com.example.diary".into(), "example.org".into()],
+                    ai: name.starts_with("ai").then(|| AiChoice {
+                        provider: if name == "ai-search" {
+                            "Router"
+                        } else {
+                            "Big AI"
+                        }
+                        .into(),
+                        address: None,
+                        model: "large".into(),
+                    }),
+                    agents: name == "ai",
                     ..Settings::default()
                 },
                 known: known_apps(),
                 ..FakeHome::default()
             };
+            let model = |id: &str, name: &str, first| Model {
+                id: id.into(),
+                name: name.into(),
+                first,
+                sees: Some(true),
+                uses_tools: Some(true),
+                price: Some((2.0, 10.0)),
+            };
+            let models = vec![
+                model("small", "Small 5.5", true),
+                model("large", "Large 5.6", true),
+                model("larger", "Larger 5.6", false),
+            ];
+            let works = Connected {
+                models,
+                has_key: true,
+            };
+            let mut answers = home.answers.borrow_mut();
+            answers.insert("Router".into(), Ok(works.clone()));
+            let refused = "Big AI did not accept this key.".to_string();
+            answers.insert(
+                "Big AI".into(),
+                match name {
+                    "ai-key" => Err(NotConnected::Failed(refused)),
+                    _ => Ok(works),
+                },
+            );
+            drop(answers);
             home.login.set(true);
             home.granted.set([true, false, false]);
             let shown = |window: &mut Window, cx: &mut gpui::App| {
@@ -270,6 +312,13 @@ fn settings_pages() {
             };
             let window = cx.open_window(settings::SIZE, shown).unwrap();
             cx.run_until_parked();
+            if name == "ai-search" {
+                let search = window.update(&mut cx, |settings, window, cx| {
+                    settings.search_model("lar", window, cx);
+                });
+                search.unwrap();
+                cx.run_until_parked();
+            }
             save(
                 &mut cx,
                 window.into(),

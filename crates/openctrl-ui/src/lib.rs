@@ -1,6 +1,7 @@
 //! What a person sees of openctrl. So far on macOS and Windows.
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
+mod ai_form;
 mod app;
 mod bar;
 mod controls;
@@ -25,6 +26,9 @@ mod updates;
 
 pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
-pub use home::{Home, KnownApp, Permission};
+pub use home::{
+    Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission, Service,
+    ServiceAt,
+};
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};

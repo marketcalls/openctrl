@@ -25,6 +25,73 @@ pub trait Home {
 
     /// All apps on this computer. Takes a moment, so it is not called on the main thread.
     fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send>;
+
+    /// The AI services that openctrl knows by name.
+    fn services(&self) -> Vec<Service>;
+    /// Asks the service for its models, with this key or with the one that was kept. That costs nothing, and only a key that works
+    /// is kept, in the key store of the system. Takes a moment, so it is not called on the main thread.
+    fn connect(&self, to: ServiceAt, key: Option<String>)
+    -> Box<dyn FnOnce() -> Connecting + Send>;
+    fn forget_key(&self, of: &ServiceAt) -> Result<(), String>;
+    /// In dollars, by all tasks.
+    fn spent_today(&self) -> f64;
+
+    /// The coding agents that openctrl knows, each with the line that connects it.
+    fn agents(&self) -> Vec<KnownAgent>;
+    /// The one that used openctrl last since it started, by the name that it gives itself.
+    fn last_agent(&self) -> Option<String>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Service {
+    pub name: String,
+    /// With the real service, before this version was released.
+    pub tested: bool,
+}
+
+/// One of the known services by its name, or any other by its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceAt {
+    pub name: String,
+    pub address: Option<String>,
+}
+
+pub type Connecting = Result<Connected, NotConnected>;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Connected {
+    /// Nothing if the service does not tell.
+    pub models: Vec<Model>,
+    /// Some model servers need none.
+    pub has_key: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotConnected {
+    /// Nobody has entered one yet.
+    NoKey,
+    /// In words for the person.
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    /// One of the few to choose from first.
+    pub first: bool,
+    /// Whether it can see pictures. Nothing if the service does not say.
+    pub sees: Option<bool>,
+    pub uses_tools: Option<bool>,
+    /// In dollars for a million tokens, sent and received.
+    pub price: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownAgent {
+    pub name: String,
+    /// To paste into a terminal once.
+    pub line: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,6 +212,7 @@ pub mod tests {
     use super::*;
     use gpui::{AppContext, Entity, TestAppContext};
     use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
 
     #[derive(Default)]
     pub struct FakeHome {
@@ -157,6 +225,12 @@ pub mod tests {
         pub granted: Cell<[bool; 3]>,
         pub asked: RefCell<Vec<usize>>,
         pub known: Vec<KnownApp>,
+        /// What a service answers, by its name or address.
+        pub answers: RefCell<HashMap<String, Connecting>>,
+        /// Every key that was tried, with its service.
+        pub tried: RefCell<Vec<(String, Option<String>)>>,
+        pub forgot: RefCell<Vec<String>>,
+        pub agent: RefCell<Option<String>>,
     }
 
     impl Home for FakeHome {
@@ -209,6 +283,48 @@ pub mod tests {
         fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
             let known = self.known.clone();
             Box::new(move || known)
+        }
+
+        fn services(&self) -> Vec<Service> {
+            let service = |(name, tested): (&str, bool)| Service {
+                name: name.into(),
+                tested,
+            };
+            let services = [("Big AI", true), ("Router", false), ("Local", false)];
+            services.map(service).into()
+        }
+
+        fn connect(
+            &self,
+            to: ServiceAt,
+            key: Option<String>,
+        ) -> Box<dyn FnOnce() -> Connecting + Send> {
+            let at = to.address.unwrap_or(to.name);
+            let answer = self.answers.borrow().get(&at).cloned();
+            let answer = answer.unwrap_or(Err(NotConnected::NoKey));
+            self.tried.borrow_mut().push((at, key));
+            Box::new(move || answer)
+        }
+
+        fn forget_key(&self, of: &ServiceAt) -> Result<(), String> {
+            self.forgot.borrow_mut().push(of.name.clone());
+            Ok(())
+        }
+
+        fn spent_today(&self) -> f64 {
+            0.416
+        }
+
+        fn agents(&self) -> Vec<KnownAgent> {
+            let agent = |name: &str| KnownAgent {
+                name: name.into(),
+                line: format!("{} add openctrl", name.to_lowercase()),
+            };
+            ["Agent One", "Agent Two"].map(agent).into()
+        }
+
+        fn last_agent(&self) -> Option<String> {
+            self.agent.borrow().clone()
         }
     }
 

@@ -17,6 +17,7 @@ use std::ops::Range;
 const MAC: bool = cfg!(target_os = "macos");
 
 const CARET: Pixels = px(2.0);
+const DOT: &str = "•";
 /// More than that scrolls.
 const MOST_LINES: f32 = 6.0;
 
@@ -36,6 +37,8 @@ pub struct TextInput {
     drawn: Option<Drawn>,
     /// How far the text has moved up, if it is higher than the field.
     scroll: Pixels,
+    /// Shows only dots, and gives its text to nobody else.
+    secret: bool,
 }
 
 impl EventEmitter<TextEvent> for TextInput {}
@@ -53,6 +56,7 @@ impl TextInput {
             theme: *theme,
             drawn: None,
             scroll: px(0.0),
+            secret: false,
         }
     }
 
@@ -60,6 +64,30 @@ impl TextInput {
     pub fn in_window(mut self) -> TextInput {
         self.focus = self.focus.tab_index(0).tab_stop(true);
         self
+    }
+
+    /// For a key. Nobody who looks at the screen can read it.
+    pub fn secret(mut self) -> TextInput {
+        self.secret = true;
+        self
+    }
+
+    fn shown(&self) -> String {
+        match self.secret {
+            true => DOT.repeat(self.text().len()),
+            false => self.text().into(),
+        }
+    }
+
+    /// Text from outside. A key has only letters of one byte, and what was copied often has a line break at its end.
+    fn accept(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) {
+        if self.secret {
+            let text: String = text.chars().filter(char::is_ascii_graphic).collect();
+            self.edit.insert(range, &text);
+        } else {
+            self.edit.insert(range, text);
+        }
+        self.changed(cx);
     }
 
     pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>) {
@@ -134,10 +162,7 @@ impl TextInput {
             "delete" => self.delete(Way::Forward, by, cx),
             "escape" if unfinished => self.delete(Way::Back, By::Everything, cx),
             "enter" if unfinished => self.edit.finish(),
-            "enter" if keys.shift || keys.alt => {
-                self.edit.insert(None, "\n");
-                self.changed(cx);
-            }
+            "enter" if keys.shift || keys.alt => self.accept(None, "\n", cx),
             "enter" => self.submit(cx),
             "a" if main => self.edit.select(0..self.text().len()),
             "c" if main => {
@@ -150,8 +175,7 @@ impl TextInput {
             }
             "v" if main => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.edit.insert(None, &text);
-                    self.changed(cx);
+                    self.accept(None, &text, cx);
                 }
             }
             "z" | "y" if main => {
@@ -205,6 +229,9 @@ impl TextInput {
 
     /// Whether there was anything to copy.
     fn copy(&self, cx: &mut Context<Self>) -> bool {
+        if self.secret {
+            return false;
+        }
         let selected = &self.text()[self.edit.selection()];
         if !selected.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
@@ -274,7 +301,7 @@ impl TextInput {
         let (text, color): (SharedString, Rgba) = if self.text().is_empty() {
             (self.placeholder.clone(), self.theme.muted)
         } else {
-            (self.text().to_string().into(), self.theme.text)
+            (self.shown().into(), self.theme.text)
         };
         let color = Hsla::from(color);
         let unfinished = self.edit.unfinished().unwrap_or(0..0);
@@ -305,6 +332,11 @@ impl TextInput {
             // It fails only if a font cannot be drawn. The text is still there and can be submitted.
             lines: lines.map(|lines| lines.into_vec()).unwrap_or_default(),
             line_height: style.line_height_in_pixels(window.rem_size()),
+            letter: if self.secret && !self.text().is_empty() {
+                DOT.len()
+            } else {
+                1
+            },
         }
     }
 }
@@ -319,6 +351,8 @@ struct Drawn {
 struct Shaped {
     lines: Vec<WrappedLine>,
     line_height: Pixels,
+    /// How many bytes stand on the screen for one of the text. More than one only for dots.
+    letter: usize,
 }
 
 impl Shaped {
@@ -340,6 +374,7 @@ impl Shaped {
 
     /// The top left corner of the caret at this byte.
     fn position(&self, byte: usize) -> Point<Pixels> {
+        let byte = byte * self.letter;
         let line = self.lines().take_while(|(start, ..)| *start <= byte).last();
         let position = line.and_then(|(start, top, line)| {
             let inside = (byte - start).min(line.len());
@@ -356,7 +391,7 @@ impl Shaped {
         line.map_or(0, |(start, top, line)| {
             let inside = point(at.x.max(px(0.0)), y - top);
             let place = line.closest_index_for_position(inside, self.line_height);
-            start + place.unwrap_or_else(|nearest| nearest)
+            (start + place.unwrap_or_else(|nearest| nearest)) / self.letter
         })
     }
 }
@@ -481,6 +516,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
+        if self.secret {
+            return None;
+        }
         let range = self.bytes(&range);
         *adjusted = Some(self.utf16(&range));
         self.text().get(range).map(String::from)
@@ -518,8 +556,7 @@ impl EntityInputHandler for TextInput {
         // A key such as Return can arrive here as a control character. It must not replace an unfinished text with nothing.
         if text.is_empty() || text.chars().any(|c| !c.is_control()) {
             let range = range.map(|range| self.bytes(&range));
-            self.edit.insert(range, text);
-            self.changed(cx);
+            self.accept(range, text, cx);
         }
     }
 
@@ -531,6 +568,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.secret {
+            return;
+        }
         let range = range.map(|range| self.bytes(&range));
         // `selected` counts in UTF-16 from the start of the new text.
         let byte = |units: usize| {
@@ -580,9 +620,13 @@ impl EntityInputHandler for TextInput {
 
 impl Render for TextInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let role = match self.secret {
+            true => Role::PasswordInput,
+            false => Role::TextInput,
+        };
         div()
             .id("command")
-            .role(Role::TextInput)
+            .role(role)
             .aria_label(self.placeholder.clone())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
@@ -786,6 +830,29 @@ mod tests {
         desk.keys("cmd-c cmd-x", cx);
         let clipboard = cx.update(|cx| cx.read_from_clipboard()).unwrap();
         assert_eq!(clipboard.text().as_deref(), Some("one twotwo"));
+    }
+
+    #[gpui::test]
+    fn a_secret_is_never_shown_and_never_copied(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.input.update(cx, |input, _| input.secret = true);
+        cx.write_to_clipboard(ClipboardItem::new_string(" a-key\n".into()));
+        desk.keys("cmd-v", cx);
+        assert_eq!(desk.text(cx), "a-key", "nothing around it");
+        let shown = desk.input.read_with(cx, |input, _| input.shown());
+        assert_eq!(shown, "•••••");
+        desk.keys("cmd-a cmd-c cmd-x", cx);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(" a-key\n"), "as it was before");
+        assert_eq!(desk.text(cx), "a-key");
+        let read = desk.window.update(cx, |input, window, cx| {
+            input.text_for_range(0..5, &mut None, window, cx)
+        });
+        assert_eq!(read.unwrap(), None);
+        desk.keys("cmd-right left left x shift-enter", cx);
+        assert_eq!(desk.text(cx), "a-kxey");
+        desk.mark("ä", None, cx);
+        assert_eq!(desk.text(cx), "a-kxey", "no key has such letters");
     }
 
     #[gpui::test]

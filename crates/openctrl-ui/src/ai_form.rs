@@ -1,0 +1,752 @@
+//! Connects openctrl with an AI: the service, the key and the model. Settings and first start both show it.
+
+use crate::controls::{Pick, Picked, field, row, rows, small};
+use crate::home::{
+    Changed, Connected, Connecting, Model, NotConnected, Preferences, Service, ServiceAt,
+};
+use crate::parts::{Button, Kind};
+use crate::text_input::{TextEvent, TextInput};
+use crate::theme::Theme;
+use gpui::{
+    App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, Styled, Subscription, Task, Window, div, px,
+};
+use openctrl_core::settings::AiChoice;
+
+const ANOTHER_SERVICE: &str = "Another service";
+const ANOTHER_MODEL: &str = "Another model";
+/// More would not fit below the field, and one more letter finds the right one.
+const MOST_FOUND: usize = 4;
+
+pub struct AiForm {
+    preferences: Entity<Preferences>,
+    services: Vec<Service>,
+    service: Entity<Pick>,
+    address: Entity<TextInput>,
+    key: Entity<TextInput>,
+    model: Entity<Pick>,
+    /// What stands in the menu of models, without the last entry.
+    offered: Vec<Model>,
+    search: Entity<TextInput>,
+    searching: bool,
+    /// What everything below is about. Nothing until a service was chosen or its address was entered.
+    at: Option<ServiceAt>,
+    state: State,
+    theme: Theme,
+    _asking: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum State {
+    Nothing,
+    Asking,
+    /// A key is needed, and what was wrong with the last one, if anything was.
+    WantsKey(Option<SharedString>),
+    Works(Connected),
+}
+
+impl AiForm {
+    pub fn new(
+        preferences: Entity<Preferences>,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AiForm {
+        let services = preferences.read(cx).home().services();
+        let mut names: Vec<SharedString> = Vec::new();
+        names.extend(services.iter().map(|service| service.name.clone().into()));
+        names.push(ANOTHER_SERVICE.into());
+        let at = preferences.read(cx).settings().ai.as_ref().map(place);
+        let chosen = at.as_ref().map(|at| {
+            let known = |service: &Service| service.name == at.name && at.address.is_none();
+            services.iter().position(known).unwrap_or(services.len())
+        });
+        let service = Pick::new("Service", names, chosen, theme, cx);
+        let model = Pick::new("Model", vec![], None, theme, cx);
+        let address = cx.new(|cx| {
+            let mut address = TextInput::new("https://ai.example/v1", theme, cx).in_window();
+            if let Some(known) = at.as_ref().and_then(|at| at.address.as_deref()) {
+                address.set_text(known, cx);
+            }
+            address
+        });
+        let search = cx.new(|cx| TextInput::new("Name of the model", theme, cx).in_window());
+        let key = cx.new(|cx| TextInput::new("API key", theme, cx).in_window().secret());
+        let subscriptions = vec![
+            cx.subscribe_in(&service, window, |this, _, picked: &Picked, window, cx| {
+                this.choose_service(picked.0, window, cx);
+            }),
+            cx.subscribe_in(&address, window, |this, address, event, window, cx| {
+                if let TextEvent::Submitted(text) = event {
+                    let text = text.trim().to_string();
+                    address.update(cx, |address, cx| address.set_text(&text, cx));
+                    this.at = Some(ServiceAt {
+                        name: host(&text).into(),
+                        address: Some(text),
+                    });
+                    this.connect(None, window, cx);
+                }
+            }),
+            cx.subscribe_in(&key, window, |this, _, event, window, cx| {
+                if let TextEvent::Submitted(key) = event {
+                    this.connect(Some(key.clone()), window, cx);
+                }
+            }),
+            cx.subscribe_in(
+                &model,
+                window,
+                |this, _, picked: &Picked, window, cx| match this.offered.get(picked.0) {
+                    Some(model) => this.choose_model(model.clone(), cx),
+                    None => this.look_for_model(window, cx),
+                },
+            ),
+            cx.subscribe(&search, |this, _, event, cx| match event {
+                TextEvent::Changed => cx.notify(),
+                TextEvent::Submitted(text) => this.submitted_model(text, cx),
+            }),
+            cx.subscribe(&preferences, |_, _, _: &Changed, cx| cx.notify()),
+        ];
+        AiForm {
+            preferences,
+            services,
+            service,
+            address,
+            key,
+            model,
+            offered: vec![],
+            search,
+            searching: false,
+            at,
+            state: State::Nothing,
+            theme: *theme,
+            _asking: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
+        self.theme = *theme;
+        for pick in [&self.service, &self.model] {
+            pick.update(cx, |pick, cx| pick.set_theme(theme, cx));
+        }
+        for input in [&self.address, &self.key, &self.search] {
+            input.update(cx, |input, cx| input.set_theme(theme, cx));
+        }
+        cx.notify();
+    }
+
+    /// The form is in front of the person now. Before that, no service needs to hear anything.
+    pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state == State::Nothing && self.at.is_some() {
+            self.connect(None, window, cx);
+        }
+    }
+
+    fn choose_service(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = false;
+        self.offered.clear();
+        self._asking = None;
+        self.key.update(cx, |key, cx| key.clear(cx));
+        match self.services.get(index) {
+            Some(service) => {
+                self.at = Some(ServiceAt {
+                    name: service.name.clone(),
+                    address: None,
+                });
+                self.connect(None, window, cx);
+            }
+            None => {
+                self.at = None;
+                self.state = State::Nothing;
+                window.focus(&self.address.read(cx).focus().clone(), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// With the key that was kept, if there is no new one.
+    fn connect(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.at.clone() else { return };
+        let ask = self.preferences.read(cx).home().connect(at, key);
+        self.state = State::Asking;
+        self._asking = Some(cx.spawn_in(window, async move |this, cx| {
+            let answer = cx.background_spawn(async move { ask() }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.answered(answer, window, cx));
+        }));
+        cx.notify();
+    }
+
+    fn answered(&mut self, answer: Connecting, window: &mut Window, cx: &mut Context<Self>) {
+        let wrong = match answer {
+            Ok(connected) => {
+                self.state = State::Works(connected);
+                return self.offer_models(window, cx);
+            }
+            Err(NotConnected::NoKey) => None,
+            Err(NotConnected::Failed(why)) => Some(why.into()),
+        };
+        self.state = State::WantsKey(wrong);
+        window.focus(&self.key.read(cx).focus().clone(), cx);
+        cx.notify();
+    }
+
+    fn change_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state = State::WantsKey(None);
+        window.focus(&self.key.read(cx).focus().clone(), cx);
+        cx.notify();
+    }
+
+    fn remove_key(&mut self, cx: &mut Context<Self>) {
+        let Some(at) = &self.at else { return };
+        let forgotten = self.preferences.read(cx).home().forget_key(at);
+        self.state = State::WantsKey(forgotten.err().map(Into::into));
+        if self.state == State::WantsKey(None) {
+            self.preferences.update(cx, |preferences, cx| {
+                preferences.change(|it| it.ai = None, cx)
+            });
+        }
+        cx.notify();
+    }
+
+    // The model
+
+    fn models(&self) -> &[Model] {
+        match &self.state {
+            State::Works(connected) => &connected.models,
+            _ => &[],
+        }
+    }
+
+    /// The model that openctrl uses, if it belongs to this service.
+    fn chosen(&self, cx: &App) -> Option<Model> {
+        let ai = self.preferences.read(cx).settings().ai.as_ref()?;
+        if Some(place(ai)) != self.at {
+            return None;
+        }
+        let known = self.models().iter().find(|model| model.id == ai.model);
+        Some(known.cloned().unwrap_or_else(|| only_named(&ai.model)))
+    }
+
+    fn offer_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let first = self.models().iter().find(|model| model.first).cloned();
+        match (self.chosen(cx), first) {
+            (Some(_), _) => self.show_models(cx),
+            (None, Some(first)) => self.choose_model(first, cx),
+            (None, None) => self.look_for_model(window, cx),
+        }
+    }
+
+    fn show_models(&mut self, cx: &mut Context<Self>) {
+        self.searching = false;
+        let first = self.models().iter().filter(|model| model.first);
+        self.offered = first.cloned().collect();
+        let chosen = self.chosen(cx);
+        if let Some(chosen) = &chosen
+            && !self.offered.iter().any(|model| model.id == chosen.id)
+        {
+            self.offered.insert(0, chosen.clone());
+        }
+        let names = self.offered.iter().map(|model| model.name.clone().into());
+        let names = names.chain([ANOTHER_MODEL.into()]).collect();
+        let place = chosen.and_then(|chosen| {
+            let same = |model: &Model| model.id == chosen.id;
+            self.offered.iter().position(same)
+        });
+        self.model
+            .update(cx, |pick, cx| pick.set_options(names, place, cx));
+        cx.notify();
+    }
+
+    fn look_for_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = true;
+        self.search.update(cx, |search, cx| search.clear(cx));
+        window.focus(&self.search.read(cx).focus().clone(), cx);
+        cx.notify();
+    }
+
+    fn found(&self, cx: &App) -> Vec<Model> {
+        let words = self.search.read(cx).text().trim().to_lowercase();
+        let fits = |model: &&Model| {
+            !words.is_empty()
+                && (model.id.to_lowercase().contains(&words)
+                    || model.name.to_lowercase().contains(&words))
+        };
+        let found = self.models().iter().filter(fits);
+        found.take(MOST_FOUND).cloned().collect()
+    }
+
+    /// Return was pressed in the field. A service that lists nothing may know this name all the same.
+    fn submitted_model(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = text.trim();
+        let words = text.to_lowercase();
+        let models = self.models();
+        let exact = models.iter().find(|model| model.id == text);
+        let near = models.iter().find(|model| {
+            model.id.to_lowercase().contains(&words) || model.name.to_lowercase().contains(&words)
+        });
+        let model = exact.or(near).cloned();
+        self.choose_model(model.unwrap_or_else(|| only_named(text)), cx);
+    }
+
+    fn choose_model(&mut self, model: Model, cx: &mut Context<Self>) {
+        let Some(at) = self.at.clone() else { return };
+        let choice = AiChoice {
+            provider: at.name,
+            address: at.address,
+            model: model.id,
+        };
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.change(|settings| settings.ai = Some(choice), cx)
+        });
+        self.show_models(cx);
+    }
+
+    // What it looks like
+
+    fn button(
+        &self,
+        label: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Button {
+        let press = cx.listener(move |this, _, window, cx| press(this, window, cx));
+        Button::new(label, Kind::Quiet, &self.theme, press)
+            .named(name)
+            .in_window()
+    }
+
+    fn service_row(&self) -> Div {
+        let theme = &self.theme;
+        let named = |name: &str| self.services.iter().find(|service| service.name == name);
+        let text = match &self.at {
+            None => "The company or the program whose AI you want to use.",
+            Some(at) if at.address.is_some() => {
+                "Any service that understands the common format of OpenAI."
+            }
+            Some(at) => match named(&at.name) {
+                Some(service) if service.tested => "Tested with this version of openctrl.",
+                _ => "It should work, but nobody tested it with this version yet.",
+            },
+        };
+        let another = match &self.at {
+            None => self.state == State::Nothing,
+            Some(at) => at.address.is_some(),
+        };
+        let row = row("Service", text, theme, self.service.clone());
+        with(row, another.then(|| field(self.address.clone(), theme)))
+    }
+
+    fn key_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let name = &at.name;
+        let store = if cfg!(target_os = "macos") {
+            "Works. It is kept in the key store of your Mac, and nowhere else."
+        } else {
+            "Works. It is kept in the key store of Windows, and nowhere else."
+        };
+        match &self.state {
+            State::Nothing | State::Asking => {
+                row("API key", format!("Asking {name}."), theme, div())
+            }
+            State::Works(connected) if !connected.has_key => {
+                row("API key", format!("{name} needs none."), theme, div())
+            }
+            State::Works(_) => {
+                let change = self.button("Change", "Change the key", cx, Self::change_key);
+                let remove = self.button("Remove", "Remove the key", cx, |this, _, cx| {
+                    this.remove_key(cx);
+                });
+                let both = div().flex().gap(px(8.0)).child(change).child(remove);
+                row("API key", store, theme, both)
+            }
+            State::WantsKey(wrong) => {
+                let connect = self.button("Connect", "Connect", cx, |this, window, cx| {
+                    let key = this.key.update(cx, |key, cx| {
+                        let text = key.text().to_string();
+                        key.clear(cx);
+                        text
+                    });
+                    this.connect((!key.is_empty()).then_some(key), window, cx);
+                });
+                let text = format!("You get one on the website of {name}.");
+                let row = row("API key", text, theme, connect.main());
+                let wrong = wrong.clone().map(|wrong| {
+                    small(wrong, theme)
+                        .debug_selector(|| "wrong".into())
+                        .text_color(theme.danger)
+                });
+                let below = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(field(self.key.clone(), theme))
+                    .children(wrong);
+                with(row, Some(below))
+            }
+        }
+    }
+
+    fn model_row(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        if !self.searching {
+            let text = self.chosen(cx).map(|model| about(&model));
+            return row("Model", text.unwrap_or_default(), theme, self.model.clone());
+        }
+        let text = match self.models().len() {
+            0 => "This service does not list its models, so enter the name of one.".to_string(),
+            count => format!("There are {count}. Type a part of the name."),
+        };
+        let found = self.found(cx).into_iter().map(|model| {
+            let choose = self.button("Use", format!("Use {}", model.name), cx, {
+                let model = model.clone();
+                move |this, _, cx| this.choose_model(model.clone(), cx)
+            });
+            row(model.name.clone(), about(&model), theme, choose)
+        });
+        let below = div()
+            .flex()
+            .flex_col()
+            .child(field(self.search.clone(), theme))
+            .child(rows(found.collect(), theme));
+        with(row("Model", text, theme, div()), Some(below))
+    }
+}
+
+/// A row with something below it that needs its whole width.
+fn with(row: Div, below: Option<Div>) -> Div {
+    let below = below.map(|below| div().pb(px(13.0)).child(below));
+    div().flex().flex_col().child(row).children(below)
+}
+
+fn place(ai: &AiChoice) -> ServiceAt {
+    ServiceAt {
+        name: ai.provider.clone(),
+        address: ai.address.clone(),
+    }
+}
+
+/// The part of an address that a person knows a service by.
+fn host(address: &str) -> &str {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+/// Nothing is known about it.
+fn only_named(id: &str) -> Model {
+    Model {
+        id: id.into(),
+        name: id.into(),
+        ..Model::default()
+    }
+}
+
+fn about(model: &Model) -> String {
+    let can = match (model.uses_tools, model.sees) {
+        (Some(false), _) => "Can’t use tools, so it will often fail.",
+        (_, Some(false)) => {
+            "Can’t see pictures, so it often gets lost in apps that describe themselves badly."
+        }
+        (Some(true), Some(true)) => "Can see pictures and use tools.",
+        _ => "The service does not say whether it can see pictures and use tools.",
+    };
+    let price = match model.price {
+        None => String::new(),
+        Some((0.0, 0.0)) => " Costs nothing.".into(),
+        Some((sent, received)) => {
+            format!(" A million tokens cost ${sent:.2} sent and ${received:.2} received.")
+        }
+    };
+    format!("{can}{price}")
+}
+
+impl Render for AiForm {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = vec![self.service_row()];
+        if let Some(at) = self.at.clone() {
+            list.push(self.key_row(&at, cx));
+        }
+        if matches!(self.state, State::Works(_)) {
+            list.push(self.model_row(cx));
+        }
+        rows(list, &self.theme)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::home::tests::{FakeHome, preferences};
+    use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle, size};
+    use openctrl_core::settings::Settings;
+    use std::rc::Rc;
+
+    struct Desk {
+        home: Rc<FakeHome>,
+        preferences: Entity<Preferences>,
+        window: WindowHandle<AiForm>,
+    }
+
+    fn model(id: &str, first: bool) -> Model {
+        Model {
+            id: id.into(),
+            name: format!("The {id}"),
+            first,
+            sees: Some(true),
+            uses_tools: Some(true),
+            price: Some((0.1, 0.5)),
+        }
+    }
+
+    fn works(models: Vec<Model>, has_key: bool) -> Connecting {
+        Ok(Connected { models, has_key })
+    }
+
+    impl Desk {
+        fn new(ai: Option<AiChoice>, cx: &mut TestAppContext) -> Desk {
+            let home = Rc::new(FakeHome {
+                first: Settings {
+                    ai,
+                    ..Settings::default()
+                },
+                ..FakeHome::default()
+            });
+            let preferences = cx.update(|cx| preferences(home.clone(), cx));
+            let shown = preferences.clone();
+            let window = cx.add_window(|window, cx| {
+                let mut form = AiForm::new(shown, &Theme::new(false, None), window, cx);
+                form.show(window, cx);
+                form
+            });
+            cx.run_until_parked();
+            Desk {
+                home,
+                preferences,
+                window,
+            }
+        }
+
+        fn answers(&self, at: &str, answer: Connecting) {
+            self.home.answers.borrow_mut().insert(at.into(), answer);
+        }
+
+        fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
+            let view = VisualTestContext::from_window(self.window.into(), cx).into_mut();
+            view.simulate_resize(size(px(560.0), px(700.0)));
+            view
+        }
+
+        fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+            let view = self.view(cx);
+            let place = view.debug_bounds(name).expect(name).center();
+            view.simulate_click(place, Modifiers::none());
+            view.run_until_parked();
+        }
+
+        fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
+            self.view(cx).debug_bounds(name).is_some()
+        }
+
+        fn choose(&self, menu: &'static str, option: &'static str, cx: &mut TestAppContext) {
+            self.click(menu, cx);
+            self.click(option, cx);
+        }
+
+        fn write(&self, text: &str, cx: &mut TestAppContext) {
+            cx.simulate_input(self.window.into(), text);
+            cx.run_until_parked();
+        }
+
+        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+            cx.simulate_keystrokes(self.window.into(), keys);
+            cx.run_until_parked();
+        }
+
+        fn ai(&self, cx: &TestAppContext) -> Option<AiChoice> {
+            self.preferences
+                .read_with(cx, |preferences, _| preferences.settings().ai.clone())
+        }
+
+        fn state(&self, cx: &mut TestAppContext) -> State {
+            self.window
+                .read_with(cx, |form, _| form.state.clone())
+                .unwrap()
+        }
+
+        fn tried(&self) -> Vec<(String, Option<String>)> {
+            self.home.tried.borrow().clone()
+        }
+    }
+
+    fn choice(provider: &str, address: Option<&str>, model: &str) -> AiChoice {
+        AiChoice {
+            provider: provider.into(),
+            address: address.map(Into::into),
+            model: model.into(),
+        }
+    }
+
+    impl AiForm {
+        pub fn search_for_test(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+            self.look_for_model(window, cx);
+            self.search
+                .update(cx, |search, cx| search.set_text(text, cx));
+        }
+    }
+
+    #[gpui::test]
+    fn a_service_a_key_and_the_first_model_is_chosen(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        assert_eq!(desk.state(cx), State::Nothing);
+        assert!(desk.tried().is_empty(), "nobody chose a service yet");
+        desk.choose("Service", "Big AI", cx);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+        assert_eq!(desk.ai(cx), None);
+        let models = vec![
+            model("small", true),
+            model("large", true),
+            model("odd", false),
+        ];
+        desk.answers("Big AI", works(models, true));
+        desk.write("my-key", cx); // the field has the keyboard by itself
+        desk.keys("enter", cx);
+        assert_eq!(desk.tried()[1], ("Big AI".into(), Some("my-key".into())));
+        assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "small")));
+        desk.choose("Model", "The large", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "large")));
+    }
+
+    #[gpui::test]
+    fn a_wrong_key_changes_nothing_and_says_why(cx: &mut TestAppContext) {
+        let before = choice("Router", None, "a/b");
+        let desk = Desk::new(Some(before.clone()), cx);
+        desk.choose("Service", "Big AI", cx);
+        let wrong = "Big AI refused this key.";
+        desk.answers("Big AI", Err(NotConnected::Failed(wrong.into())));
+        desk.write("my-key", cx);
+        desk.click("Connect", cx);
+        assert_eq!(desk.state(cx), State::WantsKey(Some(wrong.into())));
+        assert!(desk.shows("wrong", cx));
+        assert_eq!(desk.ai(cx), Some(before), "the old one still works");
+    }
+
+    #[gpui::test]
+    fn a_long_list_is_searched(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let models = ["a/one", "a/two", "b/two"].map(|id| model(id, false));
+        desk.answers("Router", works(models.into(), true));
+        desk.choose("Service", "Router", cx);
+        assert_eq!(
+            desk.ai(cx),
+            None,
+            "openctrl does not choose one of hundreds"
+        );
+        desk.write("TWO", cx);
+        assert!(desk.shows("Use The a/two", cx) && desk.shows("Use The b/two", cx));
+        assert!(!desk.shows("Use The a/one", cx));
+        desk.click("Use The b/two", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "b/two")));
+        assert!(!desk.shows("Use The a/two", cx));
+        // It can be changed later.
+        desk.choose("Model", ANOTHER_MODEL, cx);
+        desk.write("one", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "a/one")));
+    }
+
+    #[gpui::test]
+    fn another_service_needs_its_address_and_the_name_of_a_model(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let at = "http://localhost:9000/v1";
+        desk.answers(at, works(vec![], false));
+        desk.choose("Service", ANOTHER_SERVICE, cx);
+        assert!(desk.tried().is_empty());
+        desk.write(at, cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.tried(), [(at.into(), None)]);
+        desk.write("my-model:4b", cx);
+        desk.keys("enter", cx);
+        let expected = choice("localhost:9000", Some(at), "my-model:4b");
+        assert_eq!(desk.ai(cx), Some(expected));
+    }
+
+    #[gpui::test]
+    fn what_was_chosen_before_is_shown_and_checked(cx: &mut TestAppContext) {
+        let before = choice("Big AI", None, "large");
+        let desk = Desk::new(Some(before.clone()), cx);
+        assert_eq!(desk.tried(), [("Big AI".into(), None)]);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+        let models = vec![model("small", true), model("large", true)];
+        desk.answers("Big AI", works(models, true));
+        desk.click("Connect", cx); // the key is in the key store after all
+        assert_eq!(desk.ai(cx), Some(before), "and not the first model");
+        assert!(desk.shows("Change the key", cx));
+    }
+
+    #[gpui::test]
+    fn a_key_can_be_changed_and_removed(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Big AI", works(vec![model("small", true)], true));
+        desk.choose("Service", "Big AI", cx);
+        assert!(desk.ai(cx).is_some());
+        desk.click("Change the key", cx);
+        desk.write("new-key", cx);
+        desk.keys("enter", cx);
+        let last = desk.tried().last().cloned();
+        assert_eq!(last, Some(("Big AI".into(), Some("new-key".into()))));
+        desk.click("Remove the key", cx);
+        assert_eq!(*desk.home.forgot.borrow(), ["Big AI"]);
+        assert_eq!(desk.ai(cx), None);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+    }
+
+    /// Whoever changes their mind must not get the first service because it was slower.
+    #[gpui::test]
+    fn an_answer_that_comes_too_late_does_not_count(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Big AI", works(vec![model("small", true)], true));
+        let chosen = desk.window.update(cx, |form, window, cx| {
+            form.choose_service(0, window, cx);
+            form.choose_service(1, window, cx);
+        });
+        chosen.unwrap();
+        cx.run_until_parked();
+        assert_eq!(desk.ai(cx), None);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+    }
+
+    #[test]
+    fn what_a_model_can_do_is_said_in_plain_words() {
+        let text = about(&model("small", true));
+        assert_eq!(
+            text,
+            "Can see pictures and use tools. A million tokens cost $0.10 sent and $0.50 received."
+        );
+        let blind = Model {
+            sees: Some(false),
+            price: Some((0.0, 0.0)),
+            ..model("small", true)
+        };
+        assert_eq!(
+            about(&blind),
+            "Can’t see pictures, so it often gets lost in apps that describe themselves badly. Costs nothing."
+        );
+        let clumsy = Model {
+            uses_tools: Some(false),
+            price: None,
+            ..model("small", true)
+        };
+        assert!(about(&clumsy).starts_with("Can’t use tools, so it will often fail."));
+        let unknown = Model {
+            sees: None,
+            uses_tools: None,
+            price: None,
+            ..model("small", true)
+        };
+        assert_eq!(
+            about(&unknown),
+            "The service does not say whether it can see pictures and use tools."
+        );
+    }
+}

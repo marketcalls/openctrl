@@ -17,6 +17,8 @@ mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod purse;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod services;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
@@ -61,8 +63,9 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
     let engine =
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
-    let home = home::FileHome::new(folder, system::ThisComputer);
-    let agents = engine.agents();
+    let last_agent = services::LastAgent::default();
+    let home = home::FileHome::new(folder, system::ThisComputer, last_agent.clone());
+    let agents = engine.agents(last_agent);
     std::thread::spawn(
         move || match Place::usual().and_then(|place| Listener::open(&place)) {
             Ok(listener) => agents.serve(&listener),

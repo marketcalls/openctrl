@@ -1,8 +1,10 @@
 //! The settings window. It shows only what already works.
 
+mod ai;
 mod updates;
 
-use crate::controls::{Pick, Picked, notice, row, rows, small, switch};
+use crate::ai_form::AiForm;
+use crate::controls::{Pick, Picked, field, notice, row, rows, small, switch};
 use crate::home::{Changed, KnownApp, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
@@ -38,17 +40,25 @@ const APPEARANCES: [(Appearance, &str); 3] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     General,
+    Ai,
     Safety,
     Privacy,
     Updates,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::General, Page::Safety, Page::Privacy, Page::Updates];
+    const ALL: [Page; 5] = [
+        Page::General,
+        Page::Ai,
+        Page::Safety,
+        Page::Privacy,
+        Page::Updates,
+    ];
 
     fn name(self) -> &'static str {
         match self {
             Page::General => "General",
+            Page::Ai => "Your AI",
             Page::Safety => "Safety",
             Page::Privacy => "Privacy",
             Page::Updates => "Updates",
@@ -58,6 +68,7 @@ impl Page {
     fn icon(self) -> Icon {
         match self {
             Page::General => Icon::Settings,
+            Page::Ai => Icon::Key,
             Page::Safety => Icon::Shield,
             Page::Privacy => Icon::Lock,
             Page::Updates => Icon::Download,
@@ -102,6 +113,10 @@ pub struct SettingsWindow {
     theme: Theme,
     shortcut: Entity<Pick>,
     appearance: Entity<Pick>,
+    ai: Entity<AiForm>,
+    limit: Entity<Pick>,
+    /// The agent whose line was copied last.
+    copied: Option<usize>,
     /// An app or a site to add to a list.
     add: Entity<TextInput>,
     /// Nothing until they are found.
@@ -133,6 +148,8 @@ impl SettingsWindow {
             .iter()
             .position(|(appearance, _)| *appearance == settings.appearance);
         let appearance = Pick::new("Appearance", options.to_vec(), chosen, &theme, cx);
+        let ai = cx.new(|cx| AiForm::new(preferences.clone(), &theme, window, cx));
+        let limit = Pick::new("Daily limit", vec![], None, &theme, cx);
         let add = cx.new(|cx| TextInput::new("", &theme, cx).in_window());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -145,6 +162,12 @@ impl SettingsWindow {
             cx.subscribe(&appearance, |this, _, picked: &Picked, cx| {
                 let appearance = APPEARANCES[picked.0].0;
                 this.change(cx, |settings| settings.appearance = appearance);
+            }),
+            cx.subscribe(&limit, |this, _, picked: &Picked, cx| {
+                let now = this.preferences.read(cx).settings().daily_limit;
+                if let Some(limit) = ai::limits(now).get(picked.0).copied() {
+                    this.change(cx, |settings| settings.daily_limit = limit);
+                }
             }),
             cx.subscribe(&add, |this, _, event, cx| match event {
                 TextEvent::Changed => {
@@ -160,13 +183,16 @@ impl SettingsWindow {
             cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
         let permissions = preferences.read(cx).home().permissions();
-        SettingsWindow {
+        let settings = SettingsWindow {
             preferences,
             updates,
             view: View::Page(Page::General),
             theme,
             shortcut,
             appearance,
+            ai,
+            limit,
+            copied: None,
             add,
             apps: None,
             permissions,
@@ -174,7 +200,9 @@ impl SettingsWindow {
             focus,
             _looking: Self::look(cx),
             _subscriptions: subscriptions,
-        }
+        };
+        settings.show_limit(cx);
+        settings
     }
 
     pub fn show(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,6 +220,10 @@ impl SettingsWindow {
             _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
+        if view == View::Page(Page::Ai) {
+            self.copied = None;
+            self.ai.update(cx, |ai, cx| ai.show(window, cx));
+        }
         cx.notify();
     }
 
@@ -223,6 +255,10 @@ impl SettingsWindow {
             });
         }
         self.add.update(cx, |add, cx| add.set_theme(&theme, cx));
+        self.ai.update(cx, |ai, cx| ai.set_theme(&theme, cx));
+        self.limit
+            .update(cx, |limit, cx| limit.set_theme(&theme, cx));
+        self.show_limit(cx);
         cx.notify();
     }
 
@@ -691,27 +727,12 @@ fn allowed(theme: &Theme) -> Div {
         .child("Allowed")
 }
 
-fn field(input: Entity<TextInput>, theme: &Theme) -> Div {
-    div()
-        .min_h(px(36.0))
-        .flex()
-        .items_center()
-        .px(px(11.0))
-        .py(px(7.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(theme.edge)
-        .bg(theme.surface)
-        .text_size(px(14.0))
-        .line_height(px(20.0))
-        .child(input)
-}
-
 impl Render for SettingsWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let content = match self.view {
             View::Page(Page::General) => self.general(cx),
+            View::Page(Page::Ai) => self.your_ai(cx),
             View::Page(Page::Safety) => self.safety(cx),
             View::Page(Page::Privacy) => self.privacy(cx),
             View::Page(Page::Updates) => self.updates(cx),
@@ -777,6 +798,7 @@ pub fn window_options() -> WindowOptions {
 
 #[cfg(test)]
 pub mod tests {
+    use super::ai::limits;
     use super::*;
     use crate::home::tests::{FakeHome, FakeShortcuts};
     use crate::updates::tests::{FakeUpdater, new_version, updates};
@@ -1054,7 +1076,7 @@ pub mod tests {
         desk.keys(&"shift-tab ".repeat(Page::ALL.len() - 1), cx);
         press(cx);
         let view = desk.window.read_with(cx, |window, _| window.view).unwrap();
-        assert_eq!(view, View::Page(Page::Safety));
+        assert_eq!(view, View::Page(Page::ALL[1]));
     }
 
     #[test]
@@ -1068,6 +1090,71 @@ pub mod tests {
             ("", None),
         ] {
             assert_eq!(site(text).as_deref(), host, "{text:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn the_daily_limit_can_be_changed_and_taken_away(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Your AI", cx);
+        desk.click("Daily limit", cx);
+        desk.click("$10.00", cx);
+        assert_eq!(desk.settings(cx).daily_limit, Some(1000));
+        desk.click("Daily limit", cx);
+        desk.click("No limit", cx);
+        assert_eq!(desk.settings(cx).daily_limit, None);
+    }
+
+    #[gpui::test]
+    fn a_limit_from_the_file_is_shown_as_it_is(cx: &mut TestAppContext) {
+        assert_eq!(
+            limits(Some(750)),
+            [100, 200, 500, 750, 1000, 2000, 5000]
+                .map(Some)
+                .into_iter()
+                .chain([None])
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(limits(None).len(), 7);
+        let desk = Desk::new(cx);
+        assert!(!desk.shows("No limit", cx));
+    }
+
+    #[gpui::test]
+    fn agents_come_in_only_after_they_were_switched_on(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Your AI", cx);
+        assert!(!desk.settings(cx).agents);
+        assert!(!desk.shows("Copy the line for Agent One", cx));
+        desk.click("Let coding agents use openctrl", cx);
+        assert!(desk.settings(cx).agents);
+        desk.click("Copy the line for Agent Two", cx);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("agent two add openctrl"));
+    }
+
+    #[gpui::test]
+    fn no_service_is_asked_before_the_page_is_open(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.preferences.update(cx, |preferences, cx| {
+            preferences.change(|settings| settings.ai = Some(some_ai()), cx);
+        });
+        cx.run_until_parked();
+        assert!(desk.home.tried.borrow().is_empty());
+    }
+
+    impl SettingsWindow {
+        pub fn search_model(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+            self.ai
+                .update(cx, |ai, cx| ai.search_for_test(text, window, cx));
+        }
+    }
+
+    fn some_ai() -> openctrl_core::settings::AiChoice {
+        openctrl_core::settings::AiChoice {
+            provider: "Big AI".into(),
+            address: None,
+            model: "small".into(),
         }
     }
 }

@@ -1,0 +1,401 @@
+//! The AI services and the coding agents that a person can connect.
+
+use openctrl_core::ai::AiTrouble;
+use openctrl_drivers::{KNOWN, Known, Offer, Provider};
+use openctrl_ui::{Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Where keys are kept.
+pub trait Keys {
+    fn keep(&self, whose: &str, key: &str) -> Result<(), String>;
+    fn read(&self, whose: &str) -> Result<Option<String>, String>;
+    fn forget(&self, whose: &str) -> Result<(), String>;
+}
+
+/// The key store of the system.
+pub struct Store;
+
+impl Keys for Store {
+    fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
+        openctrl_desktop::keys::keep(whose, key)
+    }
+
+    fn read(&self, whose: &str) -> Result<Option<String>, String> {
+        openctrl_desktop::keys::read(whose)
+    }
+
+    fn forget(&self, whose: &str) -> Result<(), String> {
+        openctrl_desktop::keys::forget(whose)
+    }
+}
+
+type Offers<'a> = &'a dyn Fn(&Provider, &str) -> Result<Vec<Offer>, AiTrouble>;
+
+pub fn known() -> Vec<Service> {
+    let service = |known: &Known| Service {
+        name: known.name.into(),
+        tested: known.tested,
+    };
+    KNOWN.iter().map(service).collect()
+}
+
+fn provider(at: &ServiceAt) -> Result<Provider, String> {
+    match &at.address {
+        Some(address) => Provider::at(address).map_err(|bad| bad.to_string()),
+        None => Provider::known(&at.name)
+            .ok_or_else(|| "This version of openctrl does not know this service.".into()),
+    }
+}
+
+/// Asks the service with the new key, or with the kept one. A new key replaces the kept one only after it worked.
+pub fn connect(to: &ServiceAt, new: Option<String>, keys: &dyn Keys, offers: Offers) -> Connecting {
+    let failed = NotConnected::Failed;
+    let provider = provider(to).map_err(failed)?;
+    let whose = provider.whose_key();
+    let new = new.map(|key| key.trim().to_string());
+    let key = match &new {
+        Some(key) => Some(key.clone()),
+        None => keys.read(&whose).map_err(failed)?,
+    };
+    if key.is_none() && provider.needs_key() {
+        return Err(NotConnected::NoKey);
+    }
+    let offers = offers(&provider, key.as_deref().unwrap_or_default()).map_err(|trouble| {
+        let name = &to.name;
+        failed(match trouble {
+            AiTrouble::KeyMissing | AiTrouble::KeyRefused if key.is_none() => {
+                return NotConnected::NoKey;
+            }
+            AiTrouble::KeyMissing | AiTrouble::KeyRefused if new.is_some() => {
+                format!("{name} did not accept this key.")
+            }
+            AiTrouble::KeyMissing | AiTrouble::KeyRefused => {
+                format!("{name} no longer accepts your key.")
+            }
+            AiTrouble::NoInternet => "There is no internet connection.".into(),
+            AiTrouble::BrokenReply | AiTrouble::Stopped => {
+                format!("The answer of {name} broke off. Please try again.")
+            }
+            AiTrouble::Limit(words) | AiTrouble::Other(words) => words,
+        })
+    })?;
+    if let Some(new) = &new {
+        keys.keep(&whose, new).map_err(failed)?;
+    }
+    let known = KNOWN
+        .iter()
+        .find(|known| known.name == to.name && to.address.is_none());
+    Ok(Connected {
+        models: models(known, offers),
+        has_key: key.is_some(),
+    })
+}
+
+/// The ones that openctrl knows come first, so that nobody has to search a list of hundreds.
+fn models(known: Option<&Known>, offers: Vec<Offer>) -> Vec<Model> {
+    let nothing_listed = offers.is_empty();
+    let mut rest: Vec<Model> = offers.into_iter().map(listed).collect();
+    let mut first = Vec::new();
+    let own = known.map_or(&[][..], |known| known.models);
+    for model in own {
+        let place = rest.iter().position(|listed| listed.id == model.id);
+        if let Some(place) = place {
+            rest.remove(place);
+        }
+        if place.is_some() || nothing_listed {
+            first.push(known_model(model));
+        }
+    }
+    if known.is_some_and(|known| known.name == ROUTER) {
+        for model in KNOWN.iter().flat_map(|known| known.models) {
+            let place = rest.iter().position(|listed| is_at_router(listed, model));
+            if let Some(place) = place {
+                let model = rest.remove(place);
+                first.push(Model {
+                    first: true,
+                    ..model
+                });
+            }
+        }
+    }
+    first.extend(rest);
+    first
+}
+
+const ROUTER: &str = "OpenRouter";
+
+/// It puts the company in front and writes versions with a point, such as "anthropic/claude-haiku-5.5".
+fn is_at_router(listed: &Model, known: &openctrl_drivers::Model) -> bool {
+    let id = listed.id.split_once('/').map_or("", |(_, id)| id);
+    id.replace('.', "-") == known.id.replace('.', "-")
+}
+
+fn listed(offer: Offer) -> Model {
+    Model {
+        id: offer.id,
+        name: offer.name,
+        first: false,
+        sees: offer.sees,
+        uses_tools: offer.uses_tools,
+        price: offer.price,
+    }
+}
+
+fn known_model(model: &openctrl_drivers::Model) -> Model {
+    Model {
+        id: model.id.into(),
+        name: model.name.into(),
+        first: true,
+        sees: Some(true),
+        uses_tools: Some(true),
+        price: Some((model.prices.sent, model.prices.received)),
+    }
+}
+
+pub fn forget_key(of: &ServiceAt, keys: &dyn Keys) -> Result<(), String> {
+    keys.forget(&provider(of)?.whose_key())
+}
+
+/// The line that connects an agent with the helper next to this program.
+pub fn agents(helper: &Path) -> Vec<KnownAgent> {
+    let helper = helper.to_string_lossy();
+    let helper = match cfg!(windows) {
+        true => format!("\"{helper}\""),
+        false => format!("'{}'", helper.replace('\'', r"'\''")),
+    };
+    let agent = |name: &str, line: String| KnownAgent {
+        name: name.into(),
+        line,
+    };
+    vec![
+        agent(
+            "Claude Code",
+            format!("claude mcp add --scope user openctrl -- {helper}"),
+        ),
+        agent("Codex", format!("codex mcp add openctrl -- {helper}")),
+    ]
+}
+
+/// Which coding agent used openctrl last. Clones belong together.
+#[derive(Clone, Default)]
+pub struct LastAgent(Arc<Mutex<Option<String>>>);
+
+impl LastAgent {
+    pub fn is(&self, name: &str) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(name.into());
+    }
+
+    pub fn name(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct FakeStore {
+        keys: RefCell<HashMap<String, String>>,
+        closed: bool,
+    }
+
+    impl FakeStore {
+        fn with(whose: &str, key: &str) -> FakeStore {
+            let store = FakeStore::default();
+            store.keep(whose, key).unwrap();
+            store
+        }
+
+        fn is_open(&self) -> Result<(), String> {
+            match self.closed {
+                true => Err("It is locked.".into()),
+                false => Ok(()),
+            }
+        }
+    }
+
+    impl Keys for FakeStore {
+        fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
+            self.is_open()?;
+            self.keys.borrow_mut().insert(whose.into(), key.into());
+            Ok(())
+        }
+
+        fn read(&self, whose: &str) -> Result<Option<String>, String> {
+            self.is_open()?;
+            Ok(self.keys.borrow().get(whose).cloned())
+        }
+
+        fn forget(&self, whose: &str) -> Result<(), String> {
+            self.is_open()?;
+            self.keys.borrow_mut().remove(whose);
+            Ok(())
+        }
+    }
+
+    const ANTHROPIC: &str = "https://api.anthropic.com";
+
+    fn at(name: &str, address: Option<&str>) -> ServiceAt {
+        ServiceAt {
+            name: name.into(),
+            address: address.map(Into::into),
+        }
+    }
+
+    fn offer(id: &str) -> Offer {
+        Offer {
+            id: id.into(),
+            name: id.to_uppercase(),
+            sees: Some(true),
+            uses_tools: None,
+            price: None,
+        }
+    }
+
+    /// A service that accepts only this key.
+    fn only(right: &'static str) -> impl Fn(&Provider, &str) -> Result<Vec<Offer>, AiTrouble> {
+        move |_, key| match key {
+            "" if !right.is_empty() => Err(AiTrouble::KeyRefused),
+            key if key == right => Ok(vec![offer("odd-one"), offer("claude-haiku-5-5")]),
+            _ => Err(AiTrouble::KeyRefused),
+        }
+    }
+
+    #[test]
+    fn a_key_that_works_is_kept_for_this_address_only() {
+        let store = FakeStore::default();
+        let new = Some(" right ".to_string());
+        let connected = connect(&at("Anthropic", None), new, &store, &only("right")).unwrap();
+        assert!(connected.has_key);
+        let kept = store.keys.borrow().clone();
+        assert_eq!(kept, HashMap::from([(ANTHROPIC.into(), "right".into())]));
+        let names: Vec<_> = connected
+            .models
+            .iter()
+            .map(|m| (&*m.name, m.first))
+            .collect();
+        assert_eq!(names, [("Claude Haiku 5.5", true), ("ODD-ONE", false)]);
+        assert_eq!(connected.models[0].price, Some((0.1, 0.5)));
+        assert_eq!(connected.models[0].sees, Some(true));
+    }
+
+    #[test]
+    fn a_wrong_key_does_not_replace_the_right_one() {
+        let store = FakeStore::with(ANTHROPIC, "right");
+        let new = Some("wrong".to_string());
+        let refused = connect(&at("Anthropic", None), new, &store, &only("right"));
+        let Err(NotConnected::Failed(why)) = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(why, "Anthropic did not accept this key.");
+        assert_eq!(store.read(ANTHROPIC).unwrap().unwrap(), "right");
+        let kept = connect(&at("Anthropic", None), None, &store, &only("right"));
+        assert!(kept.unwrap().has_key);
+        let deleted = connect(&at("Anthropic", None), None, &store, &only("newer"));
+        let expected = "Anthropic no longer accepts your key.".to_string();
+        assert_eq!(deleted, Err(NotConnected::Failed(expected)));
+    }
+
+    #[test]
+    fn without_a_key_the_person_is_asked_for_one() {
+        let store = FakeStore::default();
+        let connect = |at: &ServiceAt, right| connect(at, None, &store, &only(right));
+        let missing = Err(NotConnected::NoKey);
+        assert_eq!(connect(&at("Anthropic", None), "right"), missing);
+        let other = at("ai.example", Some("https://ai.example/v1"));
+        assert_eq!(connect(&other, "right"), missing);
+        assert!(!connect(&other, "").unwrap().has_key, "it needs none");
+        assert!(!connect(&at("Ollama", None), "").unwrap().has_key);
+    }
+
+    #[test]
+    fn what_went_wrong_is_said_in_plain_words() {
+        let words = |at: &ServiceAt, trouble: AiTrouble| {
+            let store = FakeStore::with("https://openrouter.ai", "right");
+            match connect(at, None, &store, &|_, _| Err(trouble.clone())) {
+                Err(NotConnected::Failed(why)) => why,
+                other => panic!("{other:?}"),
+            }
+        };
+        let router = at("OpenRouter", None);
+        let offline = words(&router, AiTrouble::NoInternet);
+        assert_eq!(offline, "There is no internet connection.");
+        let own = words(&router, AiTrouble::Other("Is it running?".into()));
+        assert_eq!(own, "Is it running?");
+        let plain = words(&at("x", Some("http://ai.example")), AiTrouble::NoInternet);
+        assert!(plain.contains("https://"), "{plain}");
+        let locked = FakeStore {
+            closed: true,
+            ..FakeStore::default()
+        };
+        let locked = connect(&router, None, &locked, &only("right"));
+        assert_eq!(locked, Err(NotConnected::Failed("It is locked.".into())));
+    }
+
+    /// A service without a list can still be used with the models that openctrl knows.
+    #[test]
+    fn known_models_are_offered_if_the_service_lists_none() {
+        let store = FakeStore::with(ANTHROPIC, "right");
+        let connected = connect(&at("Anthropic", None), None, &store, &|_, _| Ok(vec![]));
+        let models = connected.unwrap().models;
+        assert_eq!(models.len(), 4);
+        assert!(models.iter().all(|model| model.first));
+    }
+
+    /// Nobody should have to search a list of hundreds before the first task.
+    #[test]
+    fn the_router_offers_the_models_first_that_openctrl_knows() {
+        let store = FakeStore::with("https://openrouter.ai", "right");
+        let ids = [
+            "other/one",
+            "openai/gpt-6-luna",
+            "anthropic/claude-haiku-5.5",
+        ];
+        let listed = |_: &Provider, _: &str| Ok(ids.map(offer).into());
+        let connected = connect(&at("OpenRouter", None), None, &store, &listed);
+        let models = connected.unwrap().models;
+        let shown: Vec<_> = models.iter().map(|m| (&*m.id, m.first)).collect();
+        let expected = [(ids[2], true), (ids[1], true), (ids[0], false)];
+        assert_eq!(shown, expected);
+    }
+
+    #[test]
+    fn a_key_is_forgotten_where_it_was_kept() {
+        let store = FakeStore::with(ANTHROPIC, "right");
+        store.keep("https://ai.example", "other").unwrap();
+        forget_key(&at("Anthropic", None), &store).unwrap();
+        assert_eq!(store.read(ANTHROPIC), Ok(None));
+        assert_eq!(store.read("https://ai.example"), Ok(Some("other".into())));
+    }
+
+    #[test]
+    fn the_line_for_an_agent_survives_a_space_in_the_path() {
+        let lines = agents(Path::new("/Applications/My Apps/openctrl.app/openctrl-agent"));
+        let lines: Vec<_> = lines.iter().map(|agent| agent.line.as_str()).collect();
+        let quote = if cfg!(windows) { '"' } else { '\'' };
+        let path = format!("{quote}/Applications/My Apps/openctrl.app/openctrl-agent{quote}");
+        assert_eq!(
+            lines,
+            [
+                format!("claude mcp add --scope user openctrl -- {path}"),
+                format!("codex mcp add openctrl -- {path}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_service_claims_a_test_that_nobody_made() {
+        let known = known();
+        assert_eq!(known.len(), KNOWN.len());
+        for (shown, real) in known.iter().zip(&KNOWN) {
+            assert_eq!((&*shown.name, shown.tested), (real.name, real.tested));
+        }
+    }
+}

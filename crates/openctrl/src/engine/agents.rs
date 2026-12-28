@@ -4,6 +4,7 @@
 use super::{Now, Task, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
+use crate::services::LastAgent;
 use openctrl_core::Scene;
 use openctrl_core::action::Action as Step;
 use openctrl_core::agent::{Call, Reply, SPEAKS, Wants};
@@ -50,6 +51,7 @@ pub struct Agents {
     visits: Visits,
     /// By the process of the helper. The name is nothing to rely on, because every program can use any.
     guests: Mutex<HashMap<u32, Arc<Mutex<Guest>>>>,
+    last: LastAgent,
 }
 
 struct Guest {
@@ -76,12 +78,18 @@ enum Work {
 }
 
 impl Agents {
-    pub(super) fn new(task: Arc<Mutex<Task>>, worker: Worker, visits: Visits) -> Agents {
+    pub(super) fn new(
+        task: Arc<Mutex<Task>>,
+        worker: Worker,
+        visits: Visits,
+        last: LastAgent,
+    ) -> Agents {
         Agents {
             task,
             worker,
             visits,
             guests: Mutex::default(),
+            last,
         }
     }
 
@@ -145,6 +153,9 @@ impl Agents {
             });
             let app = self.worker.tools.app_of(process);
             let result = self.work(&mut guest, work, app, &mut face, signal);
+            if guest.may == May::Work {
+                self.last.is(&guest.name);
+            }
             drop(end);
             result
         });
@@ -406,6 +417,7 @@ mod tests {
         visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
         /// Those of the visit that is shown.
         scenes: UnboundedReceiver<Scene>,
+        last: LastAgent,
     }
 
     impl Desk {
@@ -417,7 +429,8 @@ mod tests {
             let tools = FakeTools::default();
             let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
             let visits = engine.visits().unwrap();
-            let agents = engine.agents();
+            let last = LastAgent::default();
+            let agents = engine.agents(last.clone());
             thread::spawn(move || agents.serve(&listener));
             Desk {
                 engine,
@@ -425,6 +438,7 @@ mod tests {
                 place,
                 visits,
                 scenes: Show::new().1,
+                last,
             }
         }
 
@@ -584,6 +598,19 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_settings_hear_of_an_agent_only_after_the_person_allowed_it() {
+        let mut desk = Desk::new();
+        let call = desk.call(Wants::See { picture: false });
+        desk.next();
+        assert_eq!(desk.last.name(), None);
+        desk.engine.press(Action::Choose(1));
+        call.join().unwrap();
+        assert_eq!(desk.last.name(), None);
+        let desk = Desk::allowed();
+        assert_eq!(desk.last.name().as_deref(), Some("A coding agent"));
     }
 
     #[test]

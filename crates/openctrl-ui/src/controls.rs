@@ -2,6 +2,7 @@
 
 use crate::icon::{self, Icon};
 use crate::parts::{SEMIBOLD, pressable, reachable};
+use crate::text_input::TextInput;
 use crate::theme::Theme;
 use gpui::{
     Anchor, AnyElement, App, AppContext, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
@@ -93,6 +94,22 @@ pub fn small(text: impl Into<SharedString>, theme: &Theme) -> Div {
         .child(text.into())
 }
 
+pub fn field(input: Entity<TextInput>, theme: &Theme) -> Div {
+    div()
+        .min_h(px(36.0))
+        .flex()
+        .items_center()
+        .px(px(11.0))
+        .py(px(7.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(theme.edge)
+        .bg(theme.surface)
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .child(input)
+}
+
 /// Something to know, not to press.
 pub fn notice(
     icon: AnyElement,
@@ -177,6 +194,17 @@ impl Pick {
     pub fn set(&mut self, chosen: Option<usize>, cx: &mut Context<Self>) {
         self.chosen = chosen;
         cx.notify();
+    }
+
+    pub fn set_options(
+        &mut self,
+        options: Vec<SharedString>,
+        chosen: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        self.options = options;
+        self.marked = None;
+        self.set(chosen, cx);
     }
 
     pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {

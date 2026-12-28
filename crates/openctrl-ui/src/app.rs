@@ -92,7 +92,8 @@ impl Windows {
             overlay,
             |this, _, WantsSettings(part): &WantsSettings, cx| {
                 let view = part.map(|part| match part {
-                    Part::Shortcut | Part::Ai => View::Page(Page::General),
+                    Part::Shortcut => View::Page(Page::General),
+                    Part::Ai => View::Page(Page::Ai),
                     Part::Permissions => View::Permissions,
                 });
                 this.settings(view, cx);

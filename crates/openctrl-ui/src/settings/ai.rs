@@ -1,0 +1,108 @@
+//! The page about the AI: what the bar asks, what a day may cost, and coding agents.
+
+use super::*;
+use gpui::ClipboardItem;
+
+/// In cents.
+const LIMITS: [u32; 6] = [100, 200, 500, 1000, 2000, 5000];
+
+/// What can be chosen, the largest last. What stands in the file is always among it.
+pub(super) fn limits(now: Option<u32>) -> Vec<Option<u32>> {
+    let mut limits = LIMITS.to_vec();
+    if let Some(now) = now.filter(|now| !limits.contains(now)) {
+        limits.push(now);
+        limits.sort();
+    }
+    limits.into_iter().map(Some).chain([None]).collect()
+}
+
+fn dollars(cents: u32) -> String {
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
+impl SettingsWindow {
+    pub(super) fn show_limit(&self, cx: &mut Context<Self>) {
+        let now = self.preferences.read(cx).settings().daily_limit;
+        let limits = limits(now);
+        let chosen = limits.iter().position(|limit| *limit == now);
+        let name = |limit: Option<u32>| limit.map_or("No limit".into(), dollars).into();
+        let names = limits.into_iter().map(name).collect();
+        self.limit
+            .update(cx, |limit, cx| limit.set_options(names, chosen, cx));
+    }
+
+    pub(super) fn your_ai(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let preferences = self.preferences.read(cx);
+        let settings = preferences.settings();
+        let used = format!("${:.2} used today.", preferences.home().spent_today());
+        let limit = match settings.daily_limit {
+            Some(_) => format!("{used} openctrl asks before going over."),
+            None => format!("{used} openctrl does not ask."),
+        };
+        let agents = settings.agents;
+        let click = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.agents = !agents);
+        });
+        const LET: &str = "Let coding agents use openctrl";
+        let mut list = vec![row(
+            LET,
+            "openctrl asks before anything is sent, paid or deleted. It can’t limit what an agent does with its own tools.",
+            theme,
+            switch(LET, agents, theme, click),
+        )];
+        if agents {
+            list.extend(self.agents(cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(heading("When you ask in openctrl", theme))
+            .child(self.ai.clone())
+            .child(div().border_t_1().border_color(theme.line).child(row(
+                "Daily limit",
+                limit,
+                theme,
+                self.limit.clone(),
+            )))
+            .child(heading("When you ask in your coding agent", theme).mt(px(18.0)))
+            .child(rows(list, theme))
+    }
+
+    fn agents(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let theme = &self.theme;
+        let home = self.preferences.read(cx).home().clone();
+        let last = home.last_agent();
+        let agents = home.agents().into_iter().enumerate();
+        let mut list: Vec<Div> = agents
+            .map(|(index, agent)| {
+                let text = match self.copied == Some(index) {
+                    true => "Copied. Paste it into a terminal once.",
+                    false => "One line for a terminal connects it. Its sign-in stays with it.",
+                };
+                let name = format!("Copy the line for {}", agent.name);
+                let copy = self.button("Copy the line", name, cx, move |this, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(agent.line.clone()));
+                    this.copied = Some(index);
+                    cx.notify();
+                });
+                row(agent.name.clone(), text, theme, copy)
+            })
+            .collect();
+        if let Some(last) = last {
+            let here = Icon::Check.draw(icon::SIZE, theme.success);
+            list.insert(0, row(last, "Used openctrl last.", theme, here));
+        }
+        list
+    }
+}
+
+fn heading(text: &'static str, theme: &Theme) -> Div {
+    div()
+        .pt(px(4.0))
+        .text_size(px(13.0))
+        .line_height(px(18.0))
+        .font_weight(SEMIBOLD)
+        .text_color(theme.muted)
+        .child(text)
+}

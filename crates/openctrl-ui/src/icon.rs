@@ -19,6 +19,7 @@ pub enum Icon {
     Lock,
     Back,
     Download,
+    Key,
 }
 
 pub const SIZE: Pixels = px(16.0);
@@ -58,6 +59,10 @@ impl Icon {
             ),
             Icon::Back => ("M10 4L6 8L10 12", false),
             Icon::Download => ("M8 2.5V9.5M5 7L8 10L11 7M3 13H13", false),
+            Icon::Key => (
+                "M2.5 10.5a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0M7.3 8.6L13 3M10.6 5.4L12.6 7.4",
+                false,
+            ),
         };
         let paint = if filled {
             r#"fill="black""#

@@ -1,7 +1,11 @@
 //! Keeps the settings in a file, and does what the settings window asks of the system.
 
+use crate::purse::Purse;
+use crate::services::{self, LastAgent, Store};
 use openctrl_core::settings::Settings;
-use openctrl_ui::{Home, KnownApp, Permission};
+use openctrl_drivers::Provider;
+use openctrl_ui::{Connecting, Home, KnownAgent, KnownApp, Permission, Service, ServiceAt};
+use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -18,6 +22,7 @@ pub trait Computer {
 pub struct FileHome<C> {
     folder: PathBuf,
     computer: C,
+    last_agent: LastAgent,
 }
 
 const FILE: &str = "settings.json";
@@ -25,8 +30,12 @@ const FILE: &str = "settings.json";
 const DAMAGED: &str = "settings-damaged.json";
 
 impl<C: Computer> FileHome<C> {
-    pub fn new(folder: PathBuf, computer: C) -> FileHome<C> {
-        FileHome { folder, computer }
+    pub fn new(folder: PathBuf, computer: C, last_agent: LastAgent) -> FileHome<C> {
+        FileHome {
+            folder,
+            computer,
+            last_agent,
+        }
     }
 }
 
@@ -144,7 +153,45 @@ impl<C: Computer> Home for FileHome<C> {
     fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
         self.computer.apps()
     }
+
+    fn services(&self) -> Vec<Service> {
+        services::known()
+    }
+
+    fn connect(
+        &self,
+        to: ServiceAt,
+        key: Option<String>,
+    ) -> Box<dyn FnOnce() -> Connecting + Send> {
+        Box::new(move || services::connect(&to, key, &Store, &Provider::offers))
+    }
+
+    fn forget_key(&self, of: &ServiceAt) -> Result<(), String> {
+        services::forget_key(of, &Store)
+    }
+
+    fn spent_today(&self) -> f64 {
+        Purse::new(&self.folder).today()
+    }
+
+    fn agents(&self) -> Vec<KnownAgent> {
+        let helper = env::current_exe().map(|program| program.with_file_name(HELPER));
+        helper
+            .map(|helper| services::agents(&helper))
+            .unwrap_or_default()
+    }
+
+    fn last_agent(&self) -> Option<String> {
+        self.last_agent.name()
+    }
 }
+
+/// Next to this program in every package.
+const HELPER: &str = if cfg!(windows) {
+    "openctrl-agent.exe"
+} else {
+    "openctrl-agent"
+};
 
 #[cfg(test)]
 mod tests {

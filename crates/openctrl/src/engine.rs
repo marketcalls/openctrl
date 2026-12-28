@@ -5,6 +5,7 @@ mod agents;
 use crate::ending::problem;
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Job, Tools};
+use crate::services::LastAgent;
 use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::screen::Signal;
@@ -142,11 +143,12 @@ impl<S: System> LocalEngine<S> {
     }
 
     /// Give it a thread of its own.
-    pub fn agents(&self) -> Agents {
+    pub fn agents(&self, last: LastAgent) -> Agents {
         Agents::new(
             self.task.clone(),
             self.worker.clone(),
             self.visits.0.clone(),
+            last,
         )
     }
 
