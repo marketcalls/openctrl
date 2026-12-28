@@ -95,7 +95,8 @@ fn shot(window: HWND, menus: &[HWND], scale: Scale, area: Option<Area>) -> Optio
     })
 }
 
-/// All displays as one PNG in full size, without openctrl's own windows. Older versions of Windows cannot leave those out.
+/// All displays as one PNG in full size, without openctrl's own windows. Windows from before 2020 leaves
+/// a black area in their place.
 pub fn whole_screen() -> Option<Vec<u8>> {
     let work = || {
         count_in_pixels();

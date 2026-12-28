@@ -71,14 +71,7 @@ fn take_picture() -> Result<String, Trouble> {
     let png = picture::whole_screen().ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of the screen.".into())
     })?;
-    // SAFETY: Windows makes the text, and it is given back once.
-    let folder = unsafe {
-        let folder =
-            SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None).map_err(failed)?;
-        let text = OsString::from_wide(folder.as_wide());
-        CoTaskMemFree(Some(folder.0.cast()));
-        PathBuf::from(text)
-    };
+    let folder = folder().map_err(failed)?;
     // SAFETY: takes nothing and returns numbers.
     let now = unsafe { GetLocalTime() };
     let now = [
@@ -91,6 +84,16 @@ fn take_picture() -> Result<String, Trouble> {
     ]
     .map(i32::from);
     screenshot::save(&folder, &now, &[png])
+}
+
+fn folder() -> windows::core::Result<PathBuf> {
+    // SAFETY: Windows makes the text, and it is given back once.
+    unsafe {
+        let folder = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None)?;
+        let text = OsString::from_wide(folder.as_wide());
+        CoTaskMemFree(Some(folder.0.cast()));
+        Ok(PathBuf::from(text))
+    }
 }
 
 struct Sound(IAudioEndpointVolume);
@@ -268,6 +271,7 @@ fn colors(light: bool) -> Result<(), Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
 
@@ -287,6 +291,24 @@ mod tests {
         })
         .unwrap();
         assert!(!dark && light);
+    }
+
+    #[test]
+    #[ignore = "puts a picture of the screen into a folder for a moment"]
+    fn a_screenshot_lands_where_windows_puts_them() {
+        let folder = folder().unwrap();
+        let files = || -> HashSet<PathBuf> {
+            let all = std::fs::read_dir(&folder).unwrap();
+            all.map(|file| file.unwrap().path()).collect()
+        };
+        let before = files();
+        let name = turn(Dial::Screenshot, &Signal::default()).unwrap();
+        let new: Vec<_> = files().difference(&before).cloned().collect();
+        let [file] = &new[..] else { panic!("{new:?}") };
+        let picture = std::fs::read(file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        assert!(picture.starts_with(b"\x89PNG"));
+        assert_eq!(name.as_deref(), folder.file_name().unwrap().to_str());
     }
 
     #[test]

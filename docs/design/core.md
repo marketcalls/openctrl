@@ -479,7 +479,8 @@ only open apps and websites, come right after step 1. The rules of step 4 still 
 
 Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
 
-- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible.
+- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible. The screenshots that people ask for come
+  with stage 3. On Wayland the system takes them for us and may ask the person each time.
 - **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
   mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
