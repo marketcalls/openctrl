@@ -1,11 +1,31 @@
 //! Nothing leaves this computer before it went through here.
 
+mod find;
+mod keys;
+mod labels;
+mod link;
+mod numbers;
+mod picture;
+mod placeholder;
+mod plain;
+mod reader;
+mod words;
+
+use crate::screen::{Picture, Place};
+use find::{Found, Kind, Known};
+use placeholder::Lookalike;
+use plain::Plain;
+use reader::Reader;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt;
+
 /// Text that may leave the computer. Only this file can make one, so nobody can forget to mask:
 ///
 /// ```compile_fail
 /// let text = openctrl_core::privacy::Masked("4111 1111 1111 1111".into());
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Masked(String);
 
 impl Masked {
@@ -19,46 +39,219 @@ impl Masked {
     }
 }
 
-/// Hides what is private in one task, and remembers it for that task only.
-#[derive(Debug, Default)]
-pub struct Masker {
-    hid_something: bool,
+/// Only the size, because this ends up in logs, and they never hold what was typed or shown.
+impl fmt::Debug for Masked {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Masked({} bytes)", self.0.len())
+    }
 }
+
+/// Hides what is private in one task, and remembers it for that task only.
+///
+/// Give it whole lines with everything around a value: a number is a one-time code because the word next to it says so.
+pub struct Masker {
+    /// Part of every placeholder of this task.
+    mark: String,
+    /// Everything that the person wrote.
+    words: Vec<String>,
+    /// A placeholder names its place in here, counted from one.
+    hidden: Vec<Hidden>,
+    /// The place of every value in `hidden`.
+    places: HashMap<String, usize>,
+    known: Known,
+}
+
+struct Hidden {
+    kind: Kind,
+    value: String,
+    /// As the person wrote it.
+    own: Option<String>,
+}
+
+/// So often a text is searched again, because something hidden can show that there is more. Two times are usual.
+const ROUNDS: usize = 20;
 
 impl Masker {
     /// With the person's own words. Only what stands in them is ever filled in again.
     pub fn new(words: Option<&str>) -> Masker {
-        let _ = words;
-        Masker::default()
+        let mut masker = Masker {
+            mark: placeholder::new_mark(),
+            words: Vec::new(),
+            hidden: Vec::new(),
+            places: HashMap::new(),
+            known: Known::default(),
+        };
+        if let Some(words) = words {
+            masker.person_said(words);
+        }
+        masker
     }
 
     /// The same value always gets the same placeholder, so that the AI can still tell two of them apart.
     pub fn mask(&mut self, text: &str) -> Masked {
-        // Until the real rules are here: no digit gets out at all.
-        self.hid_something |= text.contains(|c: char| c.is_ascii_digit());
-        Masked(text.replace(|c: char| c.is_ascii_digit(), "•"))
+        self.hide(text, false)
+    }
+
+    /// Words that the person added while the task runs. They count like the first ones.
+    pub fn person_said(&mut self, words: &str) -> Masked {
+        self.words.push(words.into());
+        self.hide(words, true)
+    }
+
+    /// The person's answer to a question from the AI. It counts like their other words. Often the question holds the only word
+    /// that tells what it is: "What is the password?"
+    pub fn person_answered(&mut self, question: &str, answer: &str) -> Masked {
+        let (asked, written) = (Plain::new(question), answer.trim());
+        let seen = Plain::new(written);
+        let Some(kind) = words::answers(Reader::new(asked.text()), seen.text()) else {
+            return self.person_said(answer);
+        };
+        self.words.push(answer.into());
+        let own = as_typed(kind, seen.text(), written);
+        let masked = Masked(self.placeholder(kind, seen.text(), Some(own)));
+        self.known.get_ready();
+        masked
+    }
+
+    fn hide(&mut self, text: &str, own: bool) -> Masked {
+        let mut text = Cow::Borrowed(text);
+        for _ in 0..ROUNDS {
+            let plain = Plain::new(&text);
+            let found = find::all(plain.text(), &self.known, &self.mark);
+            if found.is_empty() {
+                return Masked(text.into_owned());
+            }
+            let mut masked = String::with_capacity(text.len());
+            let mut end = 0;
+            for Found { place, kind } in found {
+                let written = plain.as_written(&place);
+                masked.push_str(&text[end..written.start]);
+                end = written.end;
+                let seen = &plain.text()[place];
+                let own = own.then(|| as_typed(kind, seen, &text[written]));
+                masked.push_str(&self.placeholder(kind, seen, own));
+            }
+            masked.push_str(&text[end..]);
+            self.known.get_ready();
+            text = Cow::Owned(masked);
+        }
+        // Nobody writes like that. Better no text than one that is not finished.
+        Masked(self.placeholder(Kind::Text, &text, None))
+    }
+
+    fn placeholder(&mut self, kind: Kind, seen: &str, own: Option<String>) -> String {
+        self.known.learn(kind, seen, own.is_some());
+        let value = find::value(kind, seen);
+        let place = *self.places.entry(value.clone()).or_insert_with(|| {
+            self.hidden.push(Hidden {
+                kind,
+                value,
+                own: None,
+            });
+            self.hidden.len()
+        });
+        let hidden = &mut self.hidden[place - 1];
+        if hidden.own.is_none() {
+            hidden.own = own;
+        }
+        placeholder::write(hidden.kind, place, &self.mark)
     }
 
     /// The real values instead of the placeholders, in a text that openctrl types on this computer. Nothing if there is a
-    /// placeholder in it whose value the person did not write.
+    /// placeholder in it whose value the person did not write, or one that was not repeated exactly.
     pub fn fill_in(&self, text: &str) -> Option<String> {
-        Some(text.into())
+        let mut filled = String::with_capacity(text.len());
+        let mut others = String::with_capacity(text.len());
+        let mut end = 0;
+        for Lookalike { place, number } in placeholder::all(text, &self.mark) {
+            let (kind, number) = number?;
+            let hidden = self.hidden.get(number.checked_sub(1)?)?;
+            if hidden.kind != kind {
+                return None;
+            }
+            let between = &text[end..place.start];
+            filled.push_str(between);
+            filled.push_str(&self.own(hidden)?);
+            others.push_str(between);
+            others.push(' ');
+            end = place.end;
+        }
+        filled.push_str(&text[end..]);
+        others.push_str(&text[end..]);
+        (!placeholder::is_broken(Plain::new(&others).text(), &self.mark)).then_some(filled)
+    }
+
+    /// The value as the person wrote it. Perhaps only the screen showed that these words of theirs are private.
+    fn own(&self, hidden: &Hidden) -> Option<String> {
+        if hidden.own.is_some() {
+            return hidden.own.clone();
+        }
+        self.words.iter().find_map(|words| {
+            let plain = Plain::new(words);
+            let found = find::all(plain.text(), &self.known, &self.mark);
+            let same = found.into_iter().find(|one| {
+                find::value(one.kind, &plain.text()[one.place.clone()]) == hidden.value
+            })?;
+            let written = &words[plain.as_written(&same.place)];
+            Some(as_typed(same.kind, &plain.text()[same.place], written))
+        })
     }
 
     /// Such a task is never saved.
     pub fn hid_something(&self) -> bool {
-        self.hid_something
+        !self.hidden.is_empty()
+    }
+}
+
+/// What to type for a value. Without the line breaks that cut it in two, because typed they are the Return key.
+fn as_typed(kind: Kind, seen: &str, written: &str) -> String {
+    match kind {
+        Kind::Password | Kind::Text => written.split(['\n', '\r']).collect::<Vec<_>>().join(" "),
+        Kind::Key if !seen.starts_with('-') => seen.split_whitespace().collect(),
+        Kind::Key => written.into(),
+        _ if seen.contains('\n') => find::value(kind, seen),
+        _ => seen.into(),
+    }
+}
+
+impl Default for Masker {
+    fn default() -> Masker {
+        Masker::new(None)
+    }
+}
+
+/// Only how much was hidden.
+impl fmt::Debug for Masker {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Masker({} hidden)", self.hidden.len())
     }
 }
 
 /// A picture on which everything private is covered.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct MaskedPicture {
     png: Vec<u8>,
 }
 
 impl MaskedPicture {
+    /// Paints the places over. Like the place of the picture itself they are in points on the screen, so it does not matter how
+    /// many pixels a point has. Nothing if the picture cannot be read or a place makes no sense.
+    pub fn cover(picture: &Picture, places: &[Place]) -> Option<MaskedPicture> {
+        let png = picture::cover(&picture.png, picture.place, places)?;
+        Some(MaskedPicture { png })
+    }
+
     pub fn png(&self) -> &[u8] {
         &self.png
     }
 }
+
+/// Only the size, like the text.
+impl fmt::Debug for MaskedPicture {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "MaskedPicture({} bytes)", self.png.len())
+    }
+}
+
+#[cfg(test)]
+mod tests;
