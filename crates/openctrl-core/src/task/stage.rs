@@ -1,0 +1,119 @@
+//! Puts the fake world, AI and person together and lets the task loop work.
+
+use super::fake::*;
+use super::{Budget, Report, Worker};
+use crate::action::Action;
+use crate::safety::Told;
+use crate::scene::Scene;
+use crate::screen::Target;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+pub struct Stage {
+    pub world: Shared,
+    pub ai: FakeAi,
+    pub person: FakePerson,
+    pub budget: Budget,
+    /// To find a random world again.
+    pub seed: u64,
+}
+
+pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
+    let world = Rc::new(RefCell::new(World::new(panes)));
+    let ai = FakeAi {
+        world: world.clone(),
+        replies: RefCell::new(replies.into_iter().collect()),
+        otherwise: None,
+        asked: RefCell::default(),
+        does_not_listen: Cell::new(false),
+        hears_stop: Cell::new(false),
+    };
+    let person = FakePerson {
+        world: world.clone(),
+        yes: Default::default(),
+        answers: Default::default(),
+        adds: Default::default(),
+        scenes: Vec::new(),
+        questions: Vec::new(),
+    };
+    Stage {
+        world,
+        ai,
+        person,
+        budget: Budget::default(),
+        seed: 0,
+    }
+}
+
+impl Stage {
+    pub fn play(&mut self, words: &str) -> Report {
+        self.world.borrow_mut().words = words.into();
+        let told = Told {
+            words: Some(words.into()),
+            read_foreign_text: false,
+        };
+        self.with(|worker| worker.work(told))
+    }
+
+    pub fn with(&mut self, run: impl FnOnce(&mut Worker) -> Report) -> Report {
+        let signal = self.world.borrow().signal.clone();
+        let verdict = |action: &Action, target: &Target, told: &Told| {
+            self.world.borrow_mut().now(Moment::Judge);
+            judge(action, target, told)
+        };
+        let report = run(&mut Worker {
+            desktop: &mut FakeDesktop(self.world.clone()),
+            ai: &self.ai,
+            person: &mut self.person,
+            judge: &verdict,
+            signal: &signal,
+            budget: self.budget,
+        });
+        assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
+        report
+    }
+
+    pub fn at(&self, moment: Moment, what: impl FnOnce(&mut World) + 'static) {
+        self.world.borrow_mut().at(moment, what);
+    }
+
+    pub fn after(&self, times: u32, moment: Moment, what: impl FnOnce(&mut World) + 'static) {
+        self.world.borrow_mut().after(times, moment, what);
+    }
+
+    pub fn sent(&self) -> Vec<String> {
+        self.world.borrow().sent.clone()
+    }
+
+    pub fn inputs(&self) -> Vec<String> {
+        self.world.borrow().inputs.clone()
+    }
+
+    pub fn value(&self, name: &str) -> String {
+        self.world.borrow_mut().value(name)
+    }
+
+    /// The part of a request that was not in the one before.
+    pub fn told_ai(&self, request: usize) -> String {
+        let asked = self.ai.asked.borrow();
+        let before = request.checked_sub(1).map_or("", |place| &asked[place]);
+        let new = asked[request].strip_prefix(before);
+        new.expect("a request that begins like the last one").into()
+    }
+
+    pub fn requests(&self) -> usize {
+        self.ai.asked.borrow().len()
+    }
+
+    /// The step under way in each picture that the person saw.
+    pub fn scenes(&self) -> Vec<String> {
+        let step = |scene: &Scene| match scene {
+            Scene::Working(progress) => progress.now().to_owned(),
+            Scene::Paused(progress) => format!("Paused: {}", progress.now()),
+            other => format!("{other:?}"),
+        };
+        let mut scenes: Vec<_> = self.person.scenes.iter().map(step).collect();
+        scenes.dedup();
+        scenes
+    }
+}

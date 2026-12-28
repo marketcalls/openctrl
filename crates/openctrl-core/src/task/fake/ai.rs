@@ -1,0 +1,133 @@
+//! Gives prepared replies. They can break off, repeat themselves, do nothing or claim what is not true.
+
+use super::world::{Moment, Shared, stopped};
+use crate::action::Action;
+use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
+use crate::privacy::Masked;
+use crate::screen::{ControlId, Look, Signal};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::ops::ControlFlow;
+
+/// Finds the numbers of the controls in what the AI was just shown.
+pub type Cue = Box<dyn Fn(&Look) -> Step>;
+
+pub struct Says {
+    pub steps: Vec<Cue>,
+    pub end: Result<(), AiTrouble>,
+    pub dollars: Option<f64>,
+}
+
+pub fn says<const N: usize>(steps: [Cue; N]) -> Says {
+    Says {
+        steps: steps.into(),
+        end: Ok(()),
+        dollars: None,
+    }
+}
+
+/// Breaks off after the steps.
+pub fn breaks_off<const N: usize>(steps: [Cue; N]) -> Says {
+    Says {
+        end: Err(AiTrouble::BrokenReply),
+        ..says(steps)
+    }
+}
+
+pub fn step(step: Step) -> Cue {
+    Box::new(move |_| step.clone())
+}
+
+/// On the first control with this name. If there is none, with a number that leads nowhere.
+pub fn on(name: &'static str, action: impl Fn(ControlId) -> Action + 'static) -> Cue {
+    Box::new(move |look| {
+        let control = look.controls.iter().find(|c| c.name == name);
+        Step::Do(action(control.map_or(ControlId(9), |c| c.id)))
+    })
+}
+
+pub fn press(name: &'static str) -> Cue {
+    on(name, Action::Press)
+}
+
+pub fn fill(name: &'static str, text: &'static str) -> Cue {
+    on(name, move |id| Action::SetValue(id, text.into()))
+}
+
+pub fn types(name: &'static str, text: &'static str) -> Cue {
+    on(name, move |id| Action::Type(id, text.into()))
+}
+
+pub fn opens(app: &str) -> Cue {
+    step(Step::Do(Action::OpenApp(app.into())))
+}
+
+pub fn done(words: &str) -> Cue {
+    step(Step::Done(words.into()))
+}
+
+type MakesUp = Box<dyn Fn(&Look) -> Says>;
+
+pub struct FakeAi {
+    pub world: Shared,
+    pub replies: RefCell<VecDeque<Says>>,
+    /// Makes one up when no prepared reply is left.
+    pub otherwise: Option<MakesUp>,
+    /// Every request as one text.
+    pub asked: RefCell<Vec<String>>,
+    /// Goes on with its steps although it was told to end.
+    pub does_not_listen: Cell<bool>,
+    /// Gives up as soon as the person pressed Stop, as a real one should.
+    pub hears_stop: Cell<bool>,
+}
+
+pub fn as_text(request: &Request) -> String {
+    let turn = |turn: &Turn| match turn {
+        Turn::Person(text) => format!("PERSON {}", text.as_str()),
+        Turn::Ai(text) => format!("AI {}", text.as_str()),
+        Turn::Screen(text) => format!("SCREEN {}", text.as_str()),
+    };
+    let rules = request.rules.as_ref().map_or("", Masked::as_str);
+    let turns: Vec<_> = request.turns.iter().map(turn).collect();
+    format!("{rules}\n{}", turns.join("\n"))
+}
+
+impl Ai for FakeAi {
+    fn ask(
+        &self,
+        request: &Request,
+        signal: &Signal,
+        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Reply, AiTrouble> {
+        self.world.borrow_mut().not_after_the_end("A request");
+        self.asked.borrow_mut().push(as_text(request));
+        let look = self.world.borrow().newest.clone();
+        self.world.borrow_mut().meant = look.window.as_ref().map(|w| w.id);
+        let made_up = || self.otherwise.as_ref().map(|say| say(&look));
+        let next = self.replies.borrow_mut().pop_front().or_else(made_up);
+        let says = next.ok_or(AiTrouble::Other("Nothing was prepared.".into()))?;
+        self.world.borrow_mut().now(Moment::Think);
+        let mut text = String::new();
+        for cue in &says.steps {
+            let step = cue(&look);
+            self.world.borrow_mut().allowed = None;
+            text += &format!("{step:?}\n");
+            let end = each(step).is_break();
+            if end && !self.does_not_listen.get() {
+                break;
+            }
+            self.world.borrow_mut().now(Moment::Think);
+            if self.hears_stop.get() && stopped(signal) {
+                return Err(AiTrouble::Stopped);
+            }
+        }
+        says.end?;
+        let usage = Usage {
+            sent_tokens: 100,
+            known_tokens: 50,
+            received_tokens: 10,
+            dollars: says.dollars,
+        };
+        Ok(Reply { text, usage })
+    }
+}

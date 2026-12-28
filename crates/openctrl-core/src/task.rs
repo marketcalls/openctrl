@@ -1,19 +1,38 @@
 //! Works on what the person asked for, until it is done.
 
+mod memory;
+mod page;
+mod rules;
+mod run;
+mod step;
+mod words;
+
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+mod random;
+#[cfg(test)]
+mod stage;
+#[cfg(test)]
+mod tests;
+
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
 use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Signal, Target, Trouble};
 
+pub use memory::Rest;
+
 /// The person in front of the screen, or the coding agent's user.
 pub trait Person {
     fn show(&mut self, scene: Scene);
 
-    /// Blocks until there is an answer. Nothing within the limit counts as no.
+    /// Blocks until there is an answer. Nothing within the limit counts as no. The step in question is the one under way in the
+    /// last scene, such as "Pressing Send again". Show it too, or nobody knows that this may be the second time.
     fn allows(&mut self, question: &Question, signal: &Signal) -> bool;
 
-    /// A question from the AI. An answer to it never counts as a yes to a safety question.
+    /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question.
     fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String>;
 
     /// The person took the mouse. Blocks until they resume or stop.
@@ -25,7 +44,9 @@ pub trait Person {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
+    /// The AI says so, and the last step changed something on the screen.
     Done(String),
+    /// An answer. Also if the AI says that it is done but openctrl could see no change. Then the text says that too.
     Said(String),
     Stopped,
     /// The person said no.
@@ -33,9 +54,29 @@ pub enum Outcome {
     Stuck(Trouble),
     /// After the highest number of turns. The person can let it go on.
     TooLong,
-    /// The day's spending limit.
+    /// The day's spending limit, or the one for a single command. The person can let it go on.
     TooExpensive,
     AiFailed(AiTrouble),
+}
+
+/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price,
+/// only the number of turns limits a task.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Budget {
+    pub per_day: f64,
+    pub per_command: f64,
+    /// By everything else today. What this task costs is added by itself.
+    pub spent_today: f64,
+}
+
+impl Default for Budget {
+    fn default() -> Budget {
+        Budget {
+            per_day: 5.0,
+            per_command: 1.0,
+            spent_today: 0.0,
+        }
+    }
 }
 
 /// What it takes to work on a task.
@@ -46,22 +87,28 @@ pub struct Worker<'a> {
     /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
     pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
+    pub budget: Budget,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Report {
     pub outcome: Outcome,
+    /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,
+    /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
+    pub rest: Option<Rest>,
 }
 
 impl Worker<'_> {
+    /// Blocks until the task ends, so never on the UI thread.
     pub fn work(&mut self, told: Told) -> Report {
-        let _ = told;
-        Report {
-            outcome: Outcome::Stuck(Trouble::Failed("not built yet".into())),
-            turns: 0,
-            usage: Usage::default(),
-        }
+        self.go_on(Rest::new(told))
+    }
+
+    /// Works on where it ended, because the person allows more turns or more money, or because the AI works again. Starting the
+    /// same request anew instead would do everything twice.
+    pub fn go_on(&mut self, rest: Rest) -> Report {
+        run::Run::new(self, rest).work()
     }
 }

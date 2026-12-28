@@ -1,0 +1,58 @@
+//! Answers what was prepared, and remembers what it saw.
+
+use super::world::{Moment, Shared, stopped};
+use crate::safety::Question;
+use crate::scene::Scene;
+use crate::screen::Signal;
+use crate::task::Person;
+use std::collections::VecDeque;
+
+pub struct FakePerson {
+    pub world: Shared,
+    /// What the person says to safety questions. No, when none is left.
+    pub yes: VecDeque<bool>,
+    pub answers: VecDeque<String>,
+    pub adds: VecDeque<Vec<String>>,
+    pub scenes: Vec<Scene>,
+    pub questions: Vec<String>,
+}
+
+impl Person for FakePerson {
+    fn show(&mut self, scene: Scene) {
+        self.scenes.push(scene);
+    }
+
+    fn allows(&mut self, question: &Question, signal: &Signal) -> bool {
+        let mut world = self.world.borrow_mut();
+        world.not_after_the_end("A question");
+        self.questions.push(question.title.clone());
+        world.old = true;
+        world.now(Moment::Question);
+        let yes = self.yes.pop_front().unwrap_or(false) && !stopped(signal);
+        world.allowed = yes.then(|| question.title.clone());
+        world.noes += u32::from(!yes && !stopped(signal));
+        yes
+    }
+
+    fn answers(&mut self, question: &str, _choices: &[String], signal: &Signal) -> Option<String> {
+        let mut world = self.world.borrow_mut();
+        world.not_after_the_end("A question");
+        self.questions.push(question.into());
+        world.old = true;
+        world.now(Moment::Answer);
+        self.answers.pop_front().filter(|_| !stopped(signal))
+    }
+
+    fn wait_for_resume(&mut self, signal: &Signal) {
+        let mut world = self.world.borrow_mut();
+        world.old = true;
+        world.now(Moment::Pause);
+        signal.resume();
+    }
+
+    fn added(&mut self) -> Vec<String> {
+        let added = self.adds.pop_front().unwrap_or_default();
+        self.world.borrow_mut().words += &added.concat();
+        added
+    }
+}

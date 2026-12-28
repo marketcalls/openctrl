@@ -1,0 +1,486 @@
+//! From turn to turn: look, ask the AI, let its steps run while they arrive, and decide whether that was the end.
+
+use super::memory::{Key, Last, Rest};
+use super::page::{self, CONTROLS, Hidden, Seen};
+use super::rules::RULES;
+use super::words;
+use super::{Outcome, Report, Worker};
+use crate::action::Action;
+use crate::ai::{AiTrouble, Reply, Request, Step, Turn};
+use crate::privacy::Masked;
+use crate::safety::Verdict;
+use crate::scene::Scene;
+use crate::screen::{Look, Running, Settled, Target, Trouble, Window};
+use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
+
+/// Then the person decides whether it goes on.
+const TURNS: u32 = 30;
+
+/// So many turns in a row may change nothing.
+const IDLE: u32 = 3;
+
+/// After every step, at most 4 seconds. In parts, so that Stop is noticed in between.
+const SETTLE: Duration = Duration::from_millis(500);
+const SETTLES: u32 = 8;
+
+pub(super) struct Run<'w, 'a> {
+    pub(super) worker: &'w mut Worker<'a>,
+    pub(super) memory: Rest,
+    /// The number of turns at which the person is asked.
+    until: u32,
+    /// What the AI was shown. Its numbers count until the next turn.
+    pub(super) shown: Seen,
+    pub(super) reply: Heard,
+    pub(super) began: Instant,
+}
+
+/// What came so far of the reply that is just arriving.
+#[derive(Default)]
+pub(super) struct Heard {
+    /// Those that ran, and those that were passed over because they had run before.
+    pub(super) steps: Vec<Key>,
+    /// Something was done in this reply.
+    pub(super) ran: bool,
+    said: Vec<String>,
+    /// From the person, to questions of the AI.
+    answers: Vec<String>,
+    /// Nothing came after the last answer of the AI.
+    ends_with_answer: bool,
+    done: Option<String>,
+    /// Whatever else arrives does not count.
+    closed: bool,
+    end: Option<Outcome>,
+}
+
+const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
+const BREAK: ControlFlow<()> = ControlFlow::Break(());
+
+impl<'w, 'a> Run<'w, 'a> {
+    pub(super) fn new(worker: &'w mut Worker<'a>, mut memory: Rest) -> Run<'w, 'a> {
+        if memory.talk.is_empty()
+            && let Some(words) = &memory.told.words
+        {
+            memory.progress.title = words::title(words);
+            let words = memory.masker.mask(words);
+            memory.talk.push(Turn::Person(words));
+        }
+        // The person wants it to go on.
+        memory.idle = 0;
+        Run {
+            worker,
+            until: memory.turns + TURNS,
+            memory,
+            shown: Seen::default(),
+            reply: Heard::default(),
+            began: Instant::now(),
+        }
+    }
+
+    pub(super) fn work(mut self) -> Report {
+        let outcome = if self.memory.talk.is_empty() {
+            Outcome::Stuck(Trouble::Failed("Nobody said what to do.".into()))
+        } else {
+            self.show();
+            loop {
+                match self.turn() {
+                    Ok(()) => {}
+                    // Whatever else was the reason, the person hears that Stop worked.
+                    Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => {
+                        break Outcome::Stopped;
+                    }
+                    Err(outcome) => break outcome,
+                }
+            }
+        };
+        let goes_on = matches!(
+            outcome,
+            Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
+        );
+        Report {
+            outcome,
+            turns: self.memory.turns,
+            usage: self.memory.usage,
+            rest: goes_on.then_some(self.memory),
+        }
+    }
+
+    /// An error is the end of the task, also a good one.
+    fn turn(&mut self) -> Result<(), Outcome> {
+        let seen = self.look()?;
+        self.check_progress(&seen)?;
+        self.hear_added();
+        self.tell(&seen);
+        self.shown = seen.clone();
+        self.memory.newest = seen;
+        self.ask()
+    }
+
+    /// Stops the task when it stands still.
+    fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
+        let memory = &mut self.memory;
+        let before = memory.before.replace(seen.clone());
+        let changed = before.as_ref().is_none_or(|before| !before.same(seen));
+        let late = match memory.last {
+            Last::Unchanged => !memory.newest.same(seen),
+            Last::Unseen => changed && seen.hidden.is_none(),
+            _ => false,
+        };
+        if late {
+            memory.last = Last::Changed;
+        }
+        let learned = std::mem::take(&mut memory.learned);
+        memory.idle = if changed || learned {
+            0
+        } else {
+            memory.idle + 1
+        };
+        if memory.idle < IDLE {
+            return Ok(());
+        }
+        Err(Outcome::Stuck(match &seen.hidden {
+            Some(Hidden::Private(why)) => Trouble::Failed(why.clone()),
+            Some(Hidden::Unreadable(trouble)) => trouble.clone(),
+            None => Trouble::Failed("Nothing changed on the screen any more.".into()),
+        }))
+    }
+
+    /// Words that the person added are words of the request from now on, also for the safety rules.
+    fn hear_added(&mut self) -> bool {
+        let added = self.worker.person.added();
+        let memory = &mut self.memory;
+        for words in &added {
+            memory.talk.push(Turn::Person(memory.masker.mask(words)));
+            if let Some(known) = &mut memory.told.words {
+                *known += "\n";
+                *known += words;
+            }
+            memory.learned = true;
+        }
+        !added.is_empty()
+    }
+
+    /// Adds what happened and what is on the screen to the conversation.
+    fn tell(&mut self, seen: &Seen) {
+        let memory = &mut self.memory;
+        let words = memory.told.words.as_deref().unwrap_or_default();
+        memory.told.read_foreign_text |= page::foreign(&seen.look, words);
+        let mut text = String::new();
+        if !memory.notes.is_empty() {
+            text = format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
+            memory.notes.clear();
+        }
+        text += &page::describe(seen, &mut memory.masker);
+        memory.talk.push(Turn::Screen(memory.masker.mask(&text)));
+    }
+
+    fn ask(&mut self) -> Result<(), Outcome> {
+        let request = Request {
+            rules: Some(Masked::fixed(RULES)),
+            turns: self.memory.talk.clone(),
+            // Goes in here as soon as pictures can be masked, with the look that it belongs to.
+            picture: None,
+        };
+        let mut tried = false;
+        loop {
+            self.hold()?;
+            self.may_ask()?;
+            self.memory.turns += 1;
+            self.reply = Heard::default();
+            let (ai, signal) = (self.worker.ai, self.worker.signal);
+            let result = ai.ask(&request, signal, &mut |step| self.hear(step));
+            if let Ok(reply) = &result {
+                self.memory.add(&reply.usage);
+            }
+            if let Some(outcome) = self.reply.end.take() {
+                return Err(outcome);
+            }
+            self.hold()?;
+            let trouble = match result {
+                Ok(reply) => return self.weigh(reply),
+                // It was openctrl that ended it.
+                Err(_) if self.reply.closed => return self.weigh(Reply::default()),
+                Err(trouble) => trouble,
+            };
+            self.broke_off();
+            match trouble {
+                AiTrouble::KeyMissing | AiTrouble::KeyRefused | AiTrouble::Limit(_) => {
+                    return Err(Outcome::AiFailed(trouble));
+                }
+                // From here on, the same request would do things twice.
+                _ if self.reply.ran => return Ok(()),
+                // It ended because the person took the mouse.
+                AiTrouble::Stopped => {}
+                _ if tried => return Err(Outcome::AiFailed(trouble)),
+                _ => tried = true,
+            }
+        }
+    }
+
+    fn may_ask(&self) -> Result<(), Outcome> {
+        let budget = self.worker.budget;
+        let spent = self.memory.usage.dollars.unwrap_or_default();
+        if spent >= budget.per_command || budget.spent_today + spent >= budget.per_day {
+            return Err(Outcome::TooExpensive);
+        }
+        if self.memory.turns >= self.until {
+            return Err(Outcome::TooLong);
+        }
+        Ok(())
+    }
+
+    /// Runs one step as soon as it has arrived.
+    fn hear(&mut self, step: Step) -> ControlFlow<()> {
+        if self.reply.closed {
+            return BREAK;
+        }
+        let next = self.take(step).unwrap_or_else(|outcome| {
+            self.reply.end = Some(outcome);
+            BREAK
+        });
+        self.reply.closed = next.is_break();
+        next
+    }
+
+    fn take(&mut self, step: Step) -> Result<ControlFlow<()>, Outcome> {
+        self.hold()?;
+        self.reply.ends_with_answer = false;
+        match step {
+            Step::Do(action) => return self.carry_out(action),
+            Step::Look => self.note(NO_PICTURE.into()),
+            Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
+            Step::Say(text) => {
+                self.reply.said.push(self.readable(&text));
+                self.reply.ends_with_answer = true;
+                return Ok(CONTINUE);
+            }
+            Step::Done(text) => self.reply.done = Some(self.readable(&text)),
+        }
+        Ok(BREAK)
+    }
+
+    /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
+    /// yes in its own words.
+    fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
+        let question = self.readable(question);
+        let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
+        let person = &mut self.worker.person;
+        let answer = person.answers(&question, &choices, self.worker.signal);
+        self.settle()?;
+        match answer {
+            Some(answer) => {
+                let text = format!("My answer to your question: {answer}");
+                self.reply.answers.push(text);
+                self.memory.learned = true;
+            }
+            None => self.note("The person did not answer your question.".into()),
+        }
+        Ok(())
+    }
+
+    /// For the person, with the values that they wrote themselves.
+    fn readable(&self, text: &str) -> String {
+        self.memory.masker.fill_in(text).unwrap_or(text.into())
+    }
+
+    fn broke_off(&mut self) {
+        let steps = std::mem::take(&mut self.reply.steps);
+        if !steps.is_empty() {
+            self.note(BROKE_OFF.into());
+        }
+        self.memory.broke_off_after(steps);
+        if self.reply.ran {
+            self.memory.said.append(&mut self.reply.said);
+        }
+    }
+
+    /// Decides whether a reply that has ended was the end of the task.
+    fn weigh(&mut self, reply: Reply) -> Result<(), Outcome> {
+        let heard = std::mem::take(&mut self.reply);
+        let memory = &mut self.memory;
+        memory.broken.clear();
+        if !reply.text.is_empty() {
+            memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
+        }
+        for answer in &heard.answers {
+            memory.talk.push(Turn::Person(memory.masker.mask(answer)));
+        }
+        for text in heard.said {
+            if !memory.said.contains(&text) {
+                memory.said.push(text);
+            }
+        }
+        if heard.done.is_none() && !heard.ends_with_answer {
+            if memory.notes.is_empty() && heard.answers.is_empty() {
+                self.note("Your reply had no steps.".into());
+            }
+            return Ok(());
+        }
+        if self.hear_added() {
+            return Ok(());
+        }
+        self.finish(heard.done)
+    }
+
+    /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
+    fn finish(&mut self, done: Option<String>) -> Result<(), Outcome> {
+        let doubt = self.doubt(done.is_some());
+        let memory = &mut self.memory;
+        if let Some((why, _)) = doubt
+            && !memory.doubted
+        {
+            memory.doubted = true;
+            memory.said.clear();
+            self.note(format!("{why} {NOT_DONE}"));
+            return Ok(());
+        }
+        let is_done = done.is_some() && memory.last == Last::Changed;
+        let notice = doubt.map(|(_, notice)| notice.to_owned());
+        let text: Vec<_> = memory.said.drain(..).chain(done).chain(notice).collect();
+        let text = text.join("\n");
+        Err(match is_done {
+            true => Outcome::Done(text),
+            false => Outcome::Said(text),
+        })
+    }
+
+    /// Why the task may not be finished: for the AI, and for the person if the AI insists.
+    fn doubt(&self, done: bool) -> Option<(&'static str, &'static str)> {
+        let window = |seen: &Seen| seen.look.window.clone();
+        let new_dialog = window(&self.memory.newest)
+            .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
+        match self.memory.last {
+            Last::Nothing if done && self.memory.said.is_empty() => Some((
+                "Nothing has been done in this task yet.",
+                "openctrl changed nothing.",
+            )),
+            Last::Unchanged => Some((
+                "The last step changed nothing on the screen.",
+                "openctrl saw no change on the screen after the last step.",
+            )),
+            Last::Unseen => Some((
+                "Nobody could see what came of the last step.",
+                "openctrl could not see what came of the last step.",
+            )),
+            Last::Failed => Some(("The last step did not work.", "The last step did not work.")),
+            Last::Changed if new_dialog.is_some() => Some((
+                "After the last step a dialog opened that you have not seen.",
+                "A dialog is open.",
+            )),
+            _ => None,
+        }
+    }
+
+    pub(super) fn note(&mut self, text: String) {
+        self.memory.notes.push(text);
+    }
+
+    pub(super) fn show(&mut self) {
+        let progress = self.memory.progress.clone();
+        self.worker.person.show(Scene::Working(progress));
+    }
+
+    /// Waits while the person has the mouse. The end if they pressed Stop.
+    pub(super) fn hold(&mut self) -> Result<(), Outcome> {
+        let mut paused = false;
+        loop {
+            match self.worker.signal.check() {
+                Ok(()) => {
+                    if paused {
+                        self.show();
+                    }
+                    return Ok(());
+                }
+                Err(Trouble::Paused) => {
+                    let progress = self.memory.progress.clone();
+                    self.worker.person.show(Scene::Paused(progress));
+                    self.worker.person.wait_for_resume(self.worker.signal);
+                    paused = true;
+                }
+                Err(_) => return Err(Outcome::Stopped),
+            }
+        }
+    }
+
+    pub(super) fn settle(&mut self) -> Result<Settled, Outcome> {
+        self.hold()?;
+        for _ in 0..SETTLES {
+            let settled = self.worker.desktop.settle(SETTLE);
+            self.hold()?;
+            if settled == Settled::Quiet {
+                return Ok(settled);
+            }
+        }
+        Ok(Settled::StillMoving)
+    }
+
+    pub(super) fn look(&mut self) -> Result<Seen, Outcome> {
+        let mut tried = false;
+        loop {
+            self.hold()?;
+            // No picture as long as none can be masked.
+            match self.worker.desktop.look(false) {
+                Ok(look) => return Ok(self.without_private(look)),
+                Err(Trouble::Paused) => {}
+                Err(Trouble::Stopped) => return Err(Outcome::Stopped),
+                Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
+                Err(trouble) if tried => {
+                    return Ok(Seen {
+                        look: Look::default(),
+                        hidden: Some(Hidden::Unreadable(trouble)),
+                    });
+                }
+                Err(_) => {
+                    tried = true;
+                    self.settle()?;
+                }
+            }
+        }
+    }
+
+    /// Nothing of a window that is out of reach for openctrl gets any further than here.
+    fn without_private(&self, mut look: Look) -> Seen {
+        let front = self.private(&look.front, look.window.as_ref());
+        look.others
+            .retain(|w| self.private(&w.app, Some(w)).is_none());
+        if front.is_some() {
+            look = Look {
+                number: look.number,
+                others: look.others,
+                ..Look::default()
+            };
+        }
+        if look.controls.len() > CONTROLS {
+            look.controls.truncate(CONTROLS);
+            look.cut = true;
+        }
+        Seen {
+            look,
+            hidden: front.map(Hidden::Private),
+        }
+    }
+
+    /// If the rules would not even let openctrl go to this window, the AI must not see it either.
+    pub(super) fn private(&self, app: &Running, window: Option<&Window>) -> Option<String> {
+        if window.is_some_and(|w| matches!(w.address, Some(Err(_)))) {
+            return Some("The address of the page in front cannot be read.".into());
+        }
+        let action = Action::FocusWindow(window.map(|w| w.id).unwrap_or_default());
+        let target = Target {
+            app: app.clone(),
+            window: window.cloned(),
+            ..Target::default()
+        };
+        match (self.worker.judge)(&action, &target, &self.memory.told) {
+            Verdict::Never(why) => Some(why),
+            Verdict::Go(_) | Verdict::Ask(_) => None,
+        }
+    }
+}
+
+const NO_PICTURE: &str =
+    "There is no picture. openctrl cannot show pictures yet, so work with the list of controls.";
+const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
+    missing, say again that it is done.";
+const BROKE_OFF: &str = "Your reply broke off here. The steps above have run. Send only what is left. If your next reply \
+    begins with the same steps again, they are passed over.";

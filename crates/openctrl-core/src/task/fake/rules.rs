@@ -1,0 +1,34 @@
+use crate::action::Action;
+use crate::safety::{Told, Verdict, fake};
+use crate::screen::Target;
+
+/// Stands in for the real rules: sending asks unless the words name it, deleting always asks, the bank is out of reach, and
+/// after foreign text a website asks unless the words name it.
+pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
+    if target.app.name == "Bank" {
+        return Verdict::Never("Bank apps stay private.".into());
+    }
+    let named = |word: &str| told.words.as_ref().is_some_and(|w| w.contains(word));
+    if let Action::OpenUrl(address) = action {
+        return match told.read_foreign_text && !named(address.host()) {
+            true => fake::ask(action, target, &format!("Open {}?", address.host())),
+            false => fake::go(action, target),
+        };
+    }
+    let pressed = match action {
+        Action::Press(_) | Action::DoubleClick(_) => target.control.as_ref(),
+        Action::Key(..) => target.pressed_by_key.as_ref(),
+        _ => None,
+    };
+    match pressed.map(|c| c.name.as_str()) {
+        Some("Send") if !named("send") => {
+            let mut texts = target.around.iter();
+            let message = texts.find(|text| text.starts_with("Message: "));
+            let message = message.map_or("something", |text| text.as_str());
+            fake::ask(action, target, &format!("Send {message}?"))
+        }
+        Some("Delete") => fake::ask(action, target, "Delete it?"),
+        Some("Allow") => Verdict::Never("Only the person may press that.".into()),
+        _ => fake::go(action, target),
+    }
+}

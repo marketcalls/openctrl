@@ -1,0 +1,431 @@
+//! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
+
+use super::Outcome;
+use super::memory::{Key, Last, control, controls_of};
+use super::page::{self, Hidden};
+use super::run::Run;
+use super::words;
+use crate::action::Action;
+use crate::safety::{Question, Told, Verdict};
+use crate::scene::{State, Step};
+use crate::screen::{Control, Settled, Target, Trouble};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
+
+/// Longer than this, the AI should look again instead.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+enum Fate {
+    /// With the text of what was read.
+    Ran(Option<String>),
+    /// It did not work or was not allowed. For the person, and for the AI.
+    Not(Trouble, String),
+    Refused,
+    /// The person took the mouse while it ran.
+    Interrupted,
+    /// It may have happened.
+    Unclear,
+}
+
+impl Run<'_, '_> {
+    pub(super) fn carry_out(&mut self, action: Action) -> Result<ControlFlow<()>, Outcome> {
+        let key = Key::of(&action, &self.shown.look);
+        self.reply.steps.push(key.clone());
+        // For the AI in the words of the list that it knows. What `find` sees may be private.
+        let known = words::doing(&action, &self.as_shown(&action));
+        if self.memory.ran_before(&self.reply.steps) {
+            self.tell_step(&known, RAN_BEFORE);
+            return Ok(ControlFlow::Continue(()));
+        }
+        self.memory.doubted = false;
+        self.begin(known.clone());
+        match self.fate(&action, &key)? {
+            Fate::Ran(text) => {
+                self.memory.failed.retain(|failed| *failed != key);
+                self.see_what_came_of_it(&action, &known, text)?;
+                Ok(ControlFlow::Continue(()))
+            }
+            fate => {
+                // After a no, or if there was only something to read, the step before this one was the last.
+                if !matches!(fate, Fate::Refused) && !matches!(action, Action::ReadText(_)) {
+                    self.memory.last = Last::Failed;
+                }
+                self.end_the_reply(fate, &known, key)?;
+                Ok(ControlFlow::Break(()))
+            }
+        }
+    }
+
+    fn fate(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
+        if key.leads_nowhere() {
+            return Ok(not(Trouble::Gone));
+        }
+        if self.memory.unsure.contains(key) {
+            return Ok(not(Trouble::Unclear));
+        }
+        match filled(action, |text| self.memory.masker.fill_in(text)) {
+            Some(action) => self.attempt(&action),
+            None => Ok(not(Trouble::Failed(NOT_FILLED.into()))),
+        }
+    }
+
+    /// The steps after this one were planned for a world in which it worked.
+    fn end_the_reply(&mut self, fate: Fate, known: &str, key: Key) -> Result<(), Outcome> {
+        let doing = self.memory.progress.now().to_owned();
+        self.end_step(State::Failed);
+        match fate {
+            Fate::Ran(_) => {}
+            Fate::Not(trouble, why) => {
+                let why = page::quote(&why, WHY, &mut self.memory.masker);
+                self.tell_step(known, &format!("not done. {why}"));
+                if self.memory.failed.contains(&key) {
+                    return Err(Outcome::Stuck(trouble));
+                }
+                self.memory.failed.push(key);
+            }
+            Fate::Refused if self.memory.refused_once => return Err(Outcome::Refused),
+            Fate::Refused => {
+                self.memory.refused_once = true;
+                self.tell_step(known, REFUSED);
+            }
+            Fate::Interrupted => self.tell_step(known, INTERRUPTED),
+            Fate::Unclear => self.ask_what_came_of_it(&doing, known, key)?,
+        }
+        self.note("Nothing after that step was carried out.".into());
+        Ok(())
+    }
+
+    /// Everything is looked up again after a yes and after a pause, because seconds went by.
+    fn attempt(&mut self, action: &Action) -> Result<Fate, Outcome> {
+        let mut agreed: Option<(Question, Target)> = None;
+        loop {
+            self.hold()?;
+            let target = match self.worker.desktop.find(action, &self.shown.look) {
+                Ok(target) => target,
+                Err(Trouble::Paused) => continue,
+                Err(trouble) => return failed(trouble),
+            };
+            let doing = words::doing(action, &target);
+            if agreed.is_none() && doing != self.memory.progress.now() {
+                self.begin(doing.clone());
+            }
+            let (verdict, risky) = self.verdict(action, &target);
+            // The last moment to notice it before a question or an input.
+            if self.worker.signal.check().is_err() {
+                continue;
+            }
+            let approved = match verdict {
+                Verdict::Go(approved) => approved,
+                Verdict::Never(why) => return Ok(self.forbidden(why, &target)),
+                Verdict::Ask(question) => {
+                    let Some(yes) = &agreed else {
+                        if self.memory.risky.contains(&doing) {
+                            self.begin(format!("{doing} again"));
+                        }
+                        if !self.worker.person.allows(&question, self.worker.signal) {
+                            return Ok(Fate::Refused);
+                        }
+                        // The app comes back to the front, because the question had the focus.
+                        self.settle()?;
+                        agreed = Some((question, target));
+                        continue;
+                    };
+                    if !same_question(yes, &question, &target) {
+                        return Ok(not(Trouble::Failed(CHANGED.into())));
+                    }
+                    question.person_said_yes()
+                }
+            };
+            // Whatever comes of it, from now on every risky step needs a yes of its own.
+            if risky && can_commit(action) {
+                self.memory.risky.push(doing);
+            }
+            self.reply.ran = true;
+            return match self.worker.desktop.act(approved, self.worker.signal) {
+                Ok(text) => Ok(Fate::Ran(text)),
+                Err(Trouble::Paused) => Ok(Fate::Interrupted),
+                Err(Trouble::Unclear) => Ok(Fate::Unclear),
+                Err(Trouble::NoAnswer) if risky => Ok(Fate::Unclear),
+                Err(trouble) => failed(trouble).map(in_part),
+            };
+        }
+    }
+
+    fn forbidden(&self, why: String, target: &Target) -> Fate {
+        // The reason may name what the AI must not know about.
+        let private = self.private(&target.app, target.window.as_ref()).is_some();
+        let known = if private { OUT_OF_REACH } else { &why }.to_owned();
+        Fate::Not(Trouble::Failed(why), known)
+    }
+
+    /// What the rules say. If they let a risky step pass only because the request names it, the request is the yes to it. That
+    /// counts only for the first risky step. Before a later one, what the request names may have happened already, perhaps with
+    /// another button, so then they judge as if nobody had said anything.
+    ///
+    /// Also gives back whether the step is risky.
+    fn verdict(&self, action: &Action, target: &Target) -> (Verdict, bool) {
+        let verdict = (self.worker.judge)(action, target, &self.memory.told);
+        if !matches!(verdict, Verdict::Go(_)) {
+            return (verdict, true);
+        }
+        if !can_commit(action) {
+            return (verdict, false);
+        }
+        let nobody_said = Told::default();
+        match (self.worker.judge)(action, target, &nobody_said) {
+            Verdict::Go(_) => (verdict, false),
+            stricter if !self.memory.risky.is_empty() => (stricter, true),
+            _ => (verdict, true),
+        }
+    }
+
+    fn see_what_came_of_it(
+        &mut self,
+        action: &Action,
+        known: &str,
+        text: Option<String>,
+    ) -> Result<(), Outcome> {
+        if let Some(text) = text {
+            self.remember_reading(&text);
+            let text = page::passage(&text, &mut self.memory.masker);
+            self.tell_step(known, &format!("done. This is the text:\n{text}"));
+        }
+        if matches!(action, Action::ReadText(_)) {
+            self.end_step(State::Done(self.began.elapsed()));
+            return Ok(());
+        }
+        let settled = self.settle()?;
+        let seen = self.look()?;
+        self.end_step(State::Done(self.began.elapsed()));
+        let last = match seen.hidden {
+            Some(Hidden::Unreadable(_)) => Last::Unseen,
+            _ if seen.same(&self.memory.newest) => Last::Unchanged,
+            _ => Last::Changed,
+        };
+        self.memory.newest = seen;
+        // To wait is not to do something, but it can show that the step before it worked after all.
+        if !matches!(action, Action::WaitFor(..)) || last == Last::Changed {
+            self.memory.last = last;
+        }
+        let mut result = match last {
+            Last::Unchanged => "done, but nothing changed on the screen.",
+            Last::Unseen => "done, but the screen could not be read afterwards.",
+            _ => "done.",
+        }
+        .to_owned();
+        if settled == Settled::StillMoving {
+            result += " Something on the screen is still moving.";
+        }
+        self.tell_step(known, &result);
+        Ok(())
+    }
+
+    fn remember_reading(&mut self, text: &str) {
+        let words = self.memory.told.words.as_deref().unwrap_or_default();
+        self.memory.told.read_foreign_text |= !words.contains(text.trim());
+        let mut hash = DefaultHasher::new();
+        text.hash(&mut hash);
+        self.memory.learned |= self.memory.read.insert(hash.finish());
+    }
+
+    fn ask_what_came_of_it(&mut self, doing: &str, known: &str, key: Key) -> Result<(), Outcome> {
+        self.settle()?;
+        let question = format!("{doing}: openctrl cannot tell whether that worked. Did it?");
+        let choices = [WORKED, DID_NOT].map(String::from);
+        let person = &mut self.worker.person;
+        let answer = person.answers(&question, &choices, self.worker.signal);
+        self.settle()?;
+        self.memory.last = match answer.as_deref() {
+            Some(WORKED) => Last::Changed,
+            Some(DID_NOT) => Last::Failed,
+            _ => Last::Unseen,
+        };
+        match answer {
+            Some(answer) => {
+                self.memory.learned = true;
+                let answer = page::one_line(&answer);
+                self.tell_step(known, &format!("{UNCLEAR} The person says: {answer}"));
+            }
+            None => {
+                self.memory.unsure.push(key);
+                self.tell_step(
+                    known,
+                    &format!("{UNCLEAR} The person did not answer. {NOT_AGAIN}"),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// What the step is about as far as the last look shows it.
+    fn as_shown(&self, action: &Action) -> Target {
+        let look = &self.shown.look;
+        let mut controls = controls_of(action).map(|id| control(look, id).cloned());
+        let window = match action {
+            Action::FocusWindow(id) => look.others.iter().find(|w| w.id == *id),
+            _ => look.window.as_ref(),
+        };
+        Target {
+            control: controls.next().flatten(),
+            drop: controls.next().flatten(),
+            window: window.cloned(),
+            ..Target::default()
+        }
+    }
+
+    /// A step that failed makes room for the next one.
+    fn begin(&mut self, doing: String) {
+        let steps = &mut self.memory.progress.steps;
+        steps.retain(|step| matches!(step.state, State::Done(_)));
+        steps.push(Step {
+            text: doing,
+            state: State::Now,
+        });
+        self.began = Instant::now();
+        self.show();
+    }
+
+    fn end_step(&mut self, state: State) {
+        if let Some(step) = self.memory.progress.steps.last_mut() {
+            step.state = state;
+        }
+        self.show();
+    }
+
+    fn tell_step(&mut self, known: &str, result: &str) {
+        let known = page::quote(known, WHY, &mut self.memory.masker);
+        self.note(format!("{known}: {result}"));
+    }
+}
+
+const WHY: usize = 500;
+const WORKED: &str = "It worked";
+const DID_NOT: &str = "It did not work";
+
+const RAN_BEFORE: &str = "not done again, because it already ran before your last reply broke off.";
+const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
+    task ends.";
+const IN_PART: &str = "Part of it may have run, so look at what is there now.";
+const INTERRUPTED: &str = "the person took the mouse while it ran, so it may have run in part. Look at what is there now.";
+const UNCLEAR: &str = "nobody can tell whether it worked.";
+const NOT_AGAIN: &str = "It will not be done again in this task.";
+const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
+const CHANGED: &str =
+    "It changed while the person was asked, so their yes does not count for it any more.";
+const NOT_FILLED: &str =
+    "It holds a placeholder whose value the person did not write, so it was not typed.";
+
+fn not(trouble: Trouble) -> Fate {
+    let why = words::why(&trouble);
+    Fate::Not(trouble, why)
+}
+
+fn failed(trouble: Trouble) -> Result<Fate, Outcome> {
+    match trouble {
+        Trouble::Stopped => Err(Outcome::Stopped),
+        Trouble::NotPermitted(_) => Err(Outcome::Stuck(trouble)),
+        trouble => Ok(not(trouble)),
+    }
+}
+
+/// A long text or a drag is more than one input.
+fn in_part(fate: Fate) -> Fate {
+    match fate {
+        Fate::Not(trouble, why) => Fate::Not(trouble, format!("{why} {IN_PART}")),
+        fate => fate,
+    }
+}
+
+/// Whether it can do more than show, open or read something. Only then it can be a second time too much.
+fn can_commit(action: &Action) -> bool {
+    match action {
+        Action::OpenApp(_)
+        | Action::OpenUrl(_)
+        | Action::FocusWindow(_)
+        | Action::Hover(_)
+        | Action::Scroll { .. }
+        | Action::ReadText(_)
+        | Action::WaitFor(..) => false,
+        Action::CloseApp(_)
+        | Action::Press(_)
+        | Action::DoubleClick(_)
+        | Action::RightClick(_)
+        | Action::SetValue(..)
+        | Action::Menu(_)
+        | Action::Drag { .. }
+        | Action::Type(..)
+        | Action::Key(..)
+        | Action::ClickAt { .. } => true,
+    }
+}
+
+/// With the real values instead of the placeholders. Nothing if there is one that must not be filled in.
+fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Action> {
+    Some(match action {
+        Action::SetValue(id, text) => Action::SetValue(*id, fill(text)?),
+        Action::Type(id, text) => Action::Type(*id, fill(text)?),
+        Action::WaitFor(text, limit) => Action::WaitFor(fill(text)?, LONGEST_WAIT.min(*limit)),
+        other => other.clone(),
+    })
+}
+
+/// Whether the person said yes to exactly this.
+fn same_question(yes: &(Question, Target), question: &Question, target: &Target) -> bool {
+    let (asked, seen) = yes;
+    let texts = |q: &Question| (q.title.clone(), q.about.clone(), q.yes.clone(), q.danger);
+    let place = |t: &Target| {
+        let window = t.window.clone().unwrap_or_default();
+        (t.app.clone(), window.id, window.title, window.address)
+    };
+    let controls =
+        |t: &Target| [&t.control, &t.drop, &t.pressed_by_key].map(|c| c.as_ref().map(what));
+    // Around a message, new ones may arrive. But if something is gone, it may be a message to somebody else by now.
+    let dialog = target.window.as_ref().is_some_and(|w| w.dialog);
+    let around = match dialog {
+        true => seen.around == target.around,
+        false => seen.around.iter().all(|text| target.around.contains(text)),
+    };
+    texts(asked) == texts(question)
+        && place(seen) == place(target)
+        && controls(seen) == controls(target)
+        && seen.menu_item == target.menu_item
+        && around
+}
+
+/// A control without what changes by itself: its number, its place and the focus.
+fn what(control: &Control) -> Control {
+    Control {
+        id: Default::default(),
+        place: Default::default(),
+        focused: false,
+        ..control.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::ControlId;
+
+    #[test]
+    fn only_a_text_that_can_be_filled_in_is_typed() {
+        let id = ControlId(1);
+        let real = |text: &str| Some(text.replace("(card)", "the real one"));
+        let none = |_: &str| None;
+        let fill = Action::SetValue(id, "Pay with (card)".into());
+        let filled_in = Action::SetValue(id, "Pay with the real one".into());
+        assert_eq!(filled(&fill, real), Some(filled_in));
+        assert_eq!(filled(&fill, none), None);
+        assert_eq!(filled(&Action::Type(id, "(card)".into()), none), None);
+        assert_eq!(filled(&Action::Press(id), none), Some(Action::Press(id)));
+    }
+
+    #[test]
+    fn nobody_waits_for_an_hour() {
+        let wait = |seconds| Action::WaitFor("Ready".into(), Duration::from_secs(seconds));
+        let same = |text: &str| Some(text.to_owned());
+        assert_eq!(filled(&wait(3600), same), Some(wait(60)));
+        assert_eq!(filled(&wait(5), same), Some(wait(5)));
+    }
+}

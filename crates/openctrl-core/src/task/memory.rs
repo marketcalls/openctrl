@@ -1,0 +1,208 @@
+//! What a task remembers from its first turn to its last one.
+
+use super::page::Seen;
+use crate::action::Action;
+use crate::ai::{Turn, Usage};
+use crate::privacy::Masker;
+use crate::safety::Told;
+use crate::scene::Progress;
+use crate::screen::{Control, ControlId, Look, Role, WindowId};
+use std::collections::HashSet;
+use std::fmt;
+use std::mem::{Discriminant, discriminant};
+
+/// A task that has ended but can go on: what was said, and which steps ran already.
+pub struct Rest {
+    pub(super) told: Told,
+    pub(super) masker: Masker,
+    /// Everything so far, as the AI gets it. Nothing in it ever changes, so the provider can reuse it.
+    pub(super) talk: Vec<Turn>,
+    /// What came of the last steps, for the next request.
+    pub(super) notes: Vec<String>,
+    /// Answers for the person that were not shown yet.
+    pub(super) said: Vec<String>,
+    pub(super) progress: Progress,
+    pub(super) usage: Usage,
+    pub(super) turns: u32,
+    /// Risky steps that were tried, as the person saw them. If the same is about to happen again, the question says so.
+    pub(super) risky: Vec<String>,
+    pub(super) refused_once: bool,
+    /// Steps that failed and have not worked since.
+    pub(super) failed: Vec<Key>,
+    /// Steps that may have happened, and nobody could say.
+    pub(super) unsure: Vec<Key>,
+    /// The steps of replies that broke off, in all the ways in which the next reply may begin with them again.
+    pub(super) broken: Vec<Vec<Key>>,
+    pub(super) last: Last,
+    /// The AI has heard why its "done" does not count yet, and has not tried anything since.
+    pub(super) doubted: bool,
+    /// Turns in a row that changed nothing.
+    pub(super) idle: u32,
+    /// Something new for the AI that does not show on the screen.
+    pub(super) learned: bool,
+    /// Texts that were read before, as hashes.
+    pub(super) read: HashSet<u64>,
+    /// The screen when the last turn began.
+    pub(super) before: Option<Seen>,
+    /// The screen after the last step that ran, or at the beginning of the turn.
+    pub(super) newest: Seen,
+}
+
+/// What came of the last step that should have changed something.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Last {
+    #[default]
+    Nothing,
+    Changed,
+    Unchanged,
+    /// The screen could not be read afterwards.
+    Unseen,
+    Failed,
+}
+
+impl Rest {
+    pub(super) fn new(told: Told) -> Rest {
+        Rest {
+            masker: Masker::new(told.words.as_deref()),
+            told,
+            talk: Vec::new(),
+            notes: Vec::new(),
+            said: Vec::new(),
+            progress: Progress::default(),
+            usage: Usage::default(),
+            turns: 0,
+            risky: Vec::new(),
+            refused_once: false,
+            failed: Vec::new(),
+            unsure: Vec::new(),
+            broken: Vec::new(),
+            last: Last::Nothing,
+            doubted: false,
+            idle: 0,
+            learned: false,
+            read: HashSet::new(),
+            before: None,
+            newest: Seen::default(),
+        }
+    }
+
+    /// Whether these are the first steps of a reply that broke off after they had run.
+    pub(super) fn ran_before(&self, steps: &[Key]) -> bool {
+        self.broken.iter().any(|ran| ran.starts_with(steps))
+    }
+
+    pub(super) fn broke_off_after(&mut self, steps: Vec<Key>) {
+        if steps.is_empty() {
+            return;
+        }
+        for ran in &mut self.broken {
+            // The next reply can begin anew or only with what was left.
+            if steps.starts_with(ran) {
+                ran.clone_from(&steps);
+            } else {
+                ran.extend_from_slice(&steps);
+            }
+        }
+        if !self.broken.contains(&steps) {
+            self.broken.push(steps);
+        }
+    }
+
+    pub(super) fn add(&mut self, usage: &Usage) {
+        let all = &mut self.usage;
+        all.sent_tokens += usage.sent_tokens;
+        all.known_tokens += usage.known_tokens;
+        all.received_tokens += usage.received_tokens;
+        if let Some(dollars) = usage.dollars {
+            *all.dollars.get_or_insert(0.0) += dollars;
+        }
+    }
+}
+
+/// Without anything that was typed or shown.
+impl fmt::Debug for Rest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Rest after {} turns", self.turns)
+    }
+}
+
+/// Which step this is, also in a later turn, when the same control has another number.
+#[derive(Clone, PartialEq)]
+pub(super) struct Key {
+    kind: Discriminant<Action>,
+    with: String,
+    on: Vec<Option<(Role, String, Option<String>)>>,
+    window: Option<WindowId>,
+}
+
+impl Key {
+    pub(super) fn of(action: &Action, look: &Look) -> Key {
+        let on = |id| {
+            let control = control(look, id)?;
+            Some((control.role, control.name.clone(), control.row.clone()))
+        };
+        let with = match action {
+            Action::OpenApp(text)
+            | Action::CloseApp(text)
+            | Action::SetValue(_, text)
+            | Action::Type(_, text)
+            | Action::WaitFor(text, _) => text.clone(),
+            Action::OpenUrl(address) => address.as_str().into(),
+            Action::FocusWindow(id) => format!("{id:?}"),
+            Action::Menu(names) => names.join("\n"),
+            Action::Key(_, keys) => format!("{keys:?}"),
+            Action::Scroll {
+                direction, pages, ..
+            } => format!("{direction:?} {pages}"),
+            Action::ClickAt { x, y } => format!("{x} {y}"),
+            _ => String::new(),
+        };
+        let anywhere = matches!(
+            action,
+            Action::OpenApp(_)
+                | Action::CloseApp(_)
+                | Action::OpenUrl(_)
+                | Action::FocusWindow(_)
+                | Action::WaitFor(..)
+        );
+        let window = look.window.as_ref().filter(|_| !anywhere);
+        Key {
+            kind: discriminant(action),
+            with,
+            on: controls_of(action).map(on).collect(),
+            window: window.map(|w| w.id),
+        }
+    }
+
+    /// The AI made up a number, or took one from an old list.
+    pub(super) fn leads_nowhere(&self) -> bool {
+        self.on.contains(&None)
+    }
+}
+
+pub(super) fn control(look: &Look, id: ControlId) -> Option<&Control> {
+    look.controls.iter().find(|control| control.id == id)
+}
+
+pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + use<> {
+    let (first, second) = match action {
+        Action::Press(id)
+        | Action::DoubleClick(id)
+        | Action::RightClick(id)
+        | Action::Hover(id)
+        | Action::SetValue(id, _)
+        | Action::Type(id, _)
+        | Action::Key(id, _)
+        | Action::ReadText(id) => (Some(*id), None),
+        Action::Drag { from, to } => (Some(*from), Some(*to)),
+        Action::Scroll { control, .. } => (*control, None),
+        Action::OpenApp(_)
+        | Action::CloseApp(_)
+        | Action::OpenUrl(_)
+        | Action::FocusWindow(_)
+        | Action::Menu(_)
+        | Action::ClickAt { .. }
+        | Action::WaitFor(..) => (None, None),
+    };
+    first.into_iter().chain(second)
+}
