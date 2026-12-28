@@ -107,7 +107,7 @@ One Cargo workspace. [Call]
 |---|---|---|
 | `openctrl-core` | Task loop, action types, local commands, safety rules, learned tasks, timing | Nothing about the OS, network or UI |
 | `openctrl-drivers` | The AI side: API providers, plan sign-in, and the tool server for coding agents | `core` types |
-| `openctrl-desktop` | The `Desktop` trait (read controls, act, capture, watch for changes) and its Mac version | `core` types |
+| `openctrl-desktop` | Reads controls, acts, captures and watches for changes: the versions of the `Desktop` trait for each system. The trait itself is in `core`, so that the task loop can run against a fake one | `core` types |
 | `openctrl-ui` | Command surface, reply card, question card, settings, menu bar icon | `core` events |
 | `openctrl` | The app: connects the parts | All |
 | `openctrl-bench` | Runs and scores benchmark tasks | Talks to the app from outside |

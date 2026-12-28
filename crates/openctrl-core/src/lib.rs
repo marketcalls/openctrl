@@ -1,8 +1,14 @@
-//! What openctrl decides. Knows nothing about the system, the network or the UI, so that it runs the same everywhere.
+//! What openctrl decides, without any system, network or UI.
 
+pub mod action;
 mod address;
+pub mod ai;
 mod command;
+pub mod privacy;
+pub mod safety;
 mod scene;
+pub mod screen;
+pub mod task;
 
 pub use address::{Address, Refused};
 pub use command::{App, Meaning, suggest, understand};

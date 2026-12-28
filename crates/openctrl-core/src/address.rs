@@ -160,7 +160,15 @@ mod tests {
 
     #[test]
     fn ordinary_words_and_numbers_are_no_address() {
-        for word in ["mail", "3.5", "e.g", "sam@a.1.example.com", "a..b", ".com", ""] {
+        for word in [
+            "mail",
+            "3.5",
+            "e.g",
+            "sam@a.1.example.com",
+            "a..b",
+            ".com",
+            "",
+        ] {
             assert_eq!(read(word), "no address", "{word}");
         }
     }

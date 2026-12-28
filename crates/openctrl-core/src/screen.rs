@@ -1,0 +1,237 @@
+//! What openctrl knows about the screen, and how it reaches the system. The same on all systems.
+
+use crate::action::Action;
+use crate::safety::Approved;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+/// An app that is running.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub name: String,
+    /// What the system calls it, such as `com.example.mail`. Unlike the name, no other app can simply choose the same one.
+    pub id: String,
+    pub pid: u32,
+}
+
+/// In points, from the top left of the first display.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Place {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct WindowId(pub u64);
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Window {
+    pub id: WindowId,
+    pub app: Running,
+    pub title: String,
+    /// A dialog, a sheet or an alert, also one that belongs to another process.
+    pub dialog: bool,
+    pub place: Place,
+    /// Of the page, in a browser. Nothing if this is no browser. An error if it is one and the address cannot be read: then the
+    /// window is treated as hidden.
+    pub address: Option<Result<String, Unreadable>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unreadable;
+
+/// Short, and valid only for the look it came with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlId(pub u32);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Role {
+    Button,
+    Link,
+    MenuItem,
+    CheckBox,
+    RadioButton,
+    Switch,
+    Tab,
+    PopUpButton,
+    Slider,
+    TextField,
+    TextArea,
+    PasswordField,
+    List,
+    Table,
+    Row,
+    Cell,
+    Heading,
+    Text,
+    Image,
+    Dialog,
+    Group,
+    #[default]
+    Other,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Control {
+    pub id: ControlId,
+    pub role: Role,
+    pub name: String,
+    /// What is in it or how it is set. Never for a password field.
+    pub value: Option<String>,
+    pub enabled: bool,
+    pub focused: bool,
+    pub place: Place,
+    /// The text of the row it belongs to, in a list, a table or a repeated group.
+    pub row: Option<String>,
+}
+
+/// The front window at one moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look {
+    /// Higher for every later look.
+    pub number: u64,
+    pub front: Running,
+    pub window: Option<Window>,
+    pub others: Vec<Window>,
+    /// The most useful ones first: menus and dialogs, then what can be used, then text.
+    pub controls: Vec<Control>,
+    /// There were more controls than fit.
+    pub cut: bool,
+    pub selection: Option<String>,
+    pub picture: Option<Picture>,
+}
+
+/// Not masked yet, so it stays on this computer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub png: Arc<[u8]>,
+    /// The part of the screen that it shows.
+    pub place: Place,
+}
+
+/// What an action would really reach, looked up in the system directly before it. Only this counts for the safety rules, never
+/// what the AI said about it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Target {
+    pub app: Running,
+    pub window: Option<Window>,
+    /// Nothing at a point without a control, or if the action needs none.
+    pub control: Option<Control>,
+    /// Where a drag ends.
+    pub drop: Option<Control>,
+    /// All texts and button names of the dialog, form or message window around the control.
+    pub around: Vec<String>,
+    /// For keys: the menu item of the app with this shortcut, with the names of its menus before it.
+    pub menu_item: Vec<String>,
+    /// For Return and Space: the button that they press here.
+    pub pressed_by_key: Option<Control>,
+    /// Of the window or the page, such as `en`. Nothing if that is not certain.
+    pub language: Option<String>,
+}
+
+/// Why an action or a look did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The control is not there any more, or no longer the same.
+    Gone,
+    /// More than one control fits.
+    Several,
+    /// Something else came to the front. With its name.
+    LostFocus(String),
+    /// The person pressed Stop.
+    Stopped,
+    /// The person took the mouse.
+    Paused,
+    /// The app did not answer in time.
+    NoAnswer,
+    /// The system does not let openctrl do this. Which permission is missing.
+    NotPermitted(String),
+    /// Something was sent, and it is not certain what came of it. Never try this again without asking.
+    Unclear,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    Quiet,
+    /// The time was up before that.
+    StillMoving,
+}
+
+/// The system, as the task loop sees it. All calls may block, so they never run on the UI thread.
+pub trait Desktop {
+    /// Reads the front window. `picture` asks for a picture that was taken at the same moment.
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble>;
+
+    /// What this action would reach right now. Finds the control of the look again by role, name, place and row.
+    fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble>;
+
+    /// Does it. Checks again that the target is still the same and has the focus, and checks `signal` before every single input.
+    /// Gives back the text for actions that read something.
+    fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble>;
+
+    /// Waits until nothing moves any more, and never longer than `limit`.
+    fn settle(&mut self, limit: Duration) -> Settled;
+}
+
+/// How the person stops or pauses everything from any thread. Clones belong together.
+#[derive(Clone, Debug, Default)]
+pub struct Signal(Arc<AtomicU8>);
+
+const GO: u8 = 0;
+const PAUSE: u8 = 1;
+const STOP: u8 = 2;
+
+impl Signal {
+    /// Cannot be taken back. A new task gets a new signal.
+    pub fn stop(&self) {
+        self.0.store(STOP, Ordering::SeqCst);
+    }
+
+    pub fn pause(&self) {
+        self.change(GO, PAUSE);
+    }
+
+    pub fn resume(&self) {
+        self.change(PAUSE, GO);
+    }
+
+    /// Ask this before every single input.
+    pub fn check(&self) -> Result<(), Trouble> {
+        match self.0.load(Ordering::SeqCst) {
+            GO => Ok(()),
+            PAUSE => Err(Trouble::Paused),
+            _ => Err(Trouble::Stopped),
+        }
+    }
+
+    fn change(&self, from: u8, to: u8) {
+        // If it is something else by now, that counts.
+        let _ = self
+            .0
+            .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_is_final() {
+        let signal = Signal::default();
+        let button = signal.clone();
+        assert_eq!(signal.check(), Ok(()));
+        button.pause();
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        button.resume();
+        assert_eq!(signal.check(), Ok(()));
+        button.stop();
+        button.resume();
+        button.pause();
+        assert_eq!(signal.check(), Err(Trouble::Stopped));
+    }
+}

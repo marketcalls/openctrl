@@ -34,42 +34,42 @@ commands from step 5. Nothing here clicks or types into another app, so the rule
 
 `crates/openctrl-core/src/command.rs`
 
-- [ ] `understand(text, apps) -> Meaning`: `Open(App)`, `Visit(Address)`, `Several(Vec<App>)` or `Unknown`. The words `open`,
+- [x] `understand(text, apps) -> Meaning`: `Open(App)`, `Visit(Address)`, `Several(Vec<App>)` or `Unknown`. The words `open`,
       `start`, `launch`, `switch to`, `go to` and `visit`, with or without "please". Only a complete match counts.
-- [ ] `Address`: `http` and `https` only, no user name in it, shown by its real host.
-- [ ] `suggest(text, apps)`: at most three apps whose name, or a word of it, begins with what was typed.
+- [x] `Address`: `http` and `https` only, no user name in it, shown by its real host.
+- [x] `suggest(text, apps)`: at most three apps whose name, or a word of it, begins with what was typed.
 
 ### Task 2: The look
 
-`crates/openctrl-core/src/scene.rs`, `crates/openctrl-ui/src/{theme,icon,parts,surface}.rs`
+`crates/openctrl-core/src/scene.rs`, `crates/openctrl-ui/src/{theme,icon,parts,scene_view}.rs`
 
-- [ ] `Scene`: working, paused, question, answer, done, problem.
-- [ ] Colours for light and dark. The accent colour of the system replaces aubergine if the person chose one, and the text on it
+- [x] `Scene`: working, paused, question, answer, done, problem.
+- [x] Colours for light and dark. The accent colour of the system replaces aubergine if the person chose one, and the text on it
       stays readable.
-- [ ] Every state as a view, 420 px wide, with finished steps behind the top left corner. Stop is always at the right end.
-- [ ] Draw all states in light and dark into pictures without opening a window, and compare them with the design.
+- [x] Every state as a view, 420 px wide, with finished steps behind the top left corner. Stop is always at the right end.
+- [x] Draw all states in light and dark into pictures without opening a window, and compare them with the design.
 
 ### Task 3: The real bar
 
-`crates/openctrl-ui/src/{text_input,command_window,panel,place,overlay}.rs`
+`crates/openctrl-ui/src/{text_input,bar,panel,place,overlay}.rs`
 
-- [ ] Text that wraps, with caret, selection, copy, paste and undo. Shift + Return makes a new line.
-- [ ] Suggestions while typing, with arrow keys and mouse.
+- [x] Text that wraps, with caret, selection, copy, paste and undo. Shift + Return makes a new line.
+- [x] Suggestions while typing, with arrow keys and mouse.
 - [ ] The window is as large as what it shows, and clicks next to it reach the app below.
-- [ ] It gives the keyboard back before the first action. Done goes away after six seconds, unless the pointer is on it.
+- [x] It gives the keyboard back before the first action. Done goes away after six seconds, unless the pointer is on it.
 
 ### Task 4: It really opens things
 
 `crates/openctrl-desktop/src/apps.rs`, `crates/openctrl/src/engine.rs`
 
-- [ ] Finds the installed apps in the background, with the names the person sees.
-- [ ] Opens an app or a website and reports when it is there, or why not.
+- [x] Finds the installed apps in the background, with the names the person sees.
+- [x] Opens an app or a website and reports when it is there, or why not.
 
 ### Task 5: Menu bar
 
 `crates/openctrl-ui/src/menu_bar.rs`
 
-- [ ] An icon with Open, the shortcut, and Quit. Settings and updates join it with their own plan.
+- [x] An icon with Open, the shortcut, and Quit. Settings and updates join it with their own plan.
 
 ### Task 6: Prove it
 
