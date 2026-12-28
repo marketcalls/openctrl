@@ -1,6 +1,6 @@
 //! Processes, their windows and their names.
 
-use super::names::{self, Traits, is_app_window, program_id, program_name};
+use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
 use super::points::{Area, Scale};
 use super::same::Shown;
 use super::uia::from_rect;
@@ -12,7 +12,8 @@ use windows::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, PROPERTYKEY, RECT, WIN32_ERROR,
 };
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+    DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE,
+    DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -27,6 +28,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::Storage::Packaging::Appx::{
     GetApplicationUserModelId, GetPackageFamilyName, GetPackageFullName, GetPackagePathByFullName,
 };
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RRF_RT_REG_SZ,
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
@@ -43,13 +45,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{
     ASSOCF_NONE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
-    AssocQueryStringW,
+    AssocQueryStringW, IVirtualDesktopManager, VirtualDesktopManager,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindow,
+    IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -156,7 +158,8 @@ pub fn traits(window: HWND) -> Traits {
     let has = |one: u32| kind & one != 0;
     Traits {
         visible: is_visible(window),
-        cloaked: about::<u32>(window, DWMWA_CLOAKED).is_some_and(|it| it != 0),
+        cloaked: is_cloaked(window),
+        elsewhere: false,
         has_owner: owner(window).is_some(),
         is_tool: has(WS_EX_TOOLWINDOW.0),
         never_active: has(WS_EX_NOACTIVATE.0),
@@ -164,6 +167,40 @@ pub fn traits(window: HWND) -> Traits {
         titled: !title(window).is_empty(),
         class: class(window),
     }
+}
+
+/// Whether Windows shows the window nowhere, although it counts as visible.
+pub fn is_cloaked(window: HWND) -> bool {
+    about::<u32>(window, DWMWA_CLOAKED).is_some_and(|it| it != 0)
+}
+
+/// Whether the window is on another virtual desktop of the person. Windows hides the window of an app from the store that a
+/// person has closed in much the same way, so all of these signs have to be there. If in doubt it is not.
+pub fn is_elsewhere(window: HWND) -> bool {
+    if about::<u32>(window, DWMWA_CLOAKED) != Some(DWM_CLOAKED_SHELL) {
+        return false;
+    }
+    // SAFETY: only asks. Without COM on this thread there is only an error.
+    unsafe {
+        let desktops: Result<IVirtualDesktopManager, _> =
+            CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL);
+        desktops.is_ok_and(|it| {
+            let is_here = it.IsWindowOnCurrentVirtualDesktop(window);
+            let desktop = it.GetWindowDesktopId(window);
+            is_here.is_ok_and(|it| !it.as_bool()) && desktop.is_ok_and(|it| it != GUID::zeroed())
+        })
+    }
+}
+
+/// The question that this window waits for, or the window itself. A classic question is a window of its own and switches off the
+/// one that it belongs to.
+pub fn asking(window: HWND) -> HWND {
+    if is_enabled(window) {
+        return window;
+    }
+    // SAFETY: a window that is gone only gives an error.
+    let last = unsafe { GetLastActivePopup(window) };
+    if is_visible(last) { last } else { window }
 }
 
 /// `T` has to be the type that Windows gives for this.
@@ -277,18 +314,38 @@ fn long_text(fill: impl Fn(&mut u32, PWSTR) -> WIN32_ERROR) -> Option<String> {
     (error.is_ok() && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
 }
 
-/// What the frame around an app from the store says about it. The app itself can be asleep, and then nothing of it is inside.
-fn framed_id(frame: HWND) -> Option<String> {
-    const ID: PROPERTYKEY = PROPERTYKEY {
+/// What an app has noted on its window for the task bar: which entry of the Start menu it belongs to, and what it is called.
+const ENTRY: u32 = 5;
+const CALLED: u32 = 4;
+
+fn noted(window: HWND, pid: u32) -> Option<String> {
+    let what = PROPERTYKEY {
         fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
-        pid: 5,
+        pid,
     };
     // SAFETY: only asks. The text is copied before the value is given back.
-    let id = unsafe {
-        let about: IPropertyStore = SHGetPropertyStoreForWindow(frame).ok()?;
-        about.GetValue(&ID).ok()?.to_string()
+    let text = unsafe {
+        let about: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
+        about.GetValue(&what).ok()?.to_string()
     };
-    Some(id).filter(|it| names::is_from_store(it))
+    Some(text).filter(|it| !it.is_empty())
+}
+
+/// The entry of the Start menu that a window says it belongs to, in small letters. Empty if it says none, as most do.
+pub fn entry(window: HWND) -> String {
+    noted(window, ENTRY).unwrap_or_default().to_lowercase()
+}
+
+/// What the frame around an app from the store says about it. The app itself can be asleep, and then nothing of it is inside.
+fn framed_id(frame: HWND) -> Option<String> {
+    noted(frame, ENTRY).filter(|it| names::is_from_store(it))
+}
+
+/// What a person calls an app that a browser made out of a website. Not its title, which the website can change at any time.
+fn website_name(window: HWND) -> Option<String> {
+    // One with this sign is no name, but says where to find it.
+    let called = noted(window, CALLED).filter(|it| !it.starts_with('@'))?;
+    Some(visible(&called)).filter(|it| !it.is_empty())
 }
 
 /// When this process began. Another one can get the same number later.
@@ -375,13 +432,12 @@ impl Programs {
                 name: title(window),
                 ..app
             },
+            _ if names::is_made_of_a_website(&entry(window), &app.id) => Running {
+                name: website_name(window).unwrap_or(app.name),
+                ..app
+            },
             _ => app,
         }
-    }
-
-    /// Whether the app with this id has made this window. Not for a judgement: a console also counts as the program inside.
-    pub fn shows(&mut self, window: HWND, id: &str) -> bool {
-        self.of(window).id == id || self.running(app_of(window)).id == id
     }
 
     pub fn running(&mut self, pid: u32) -> Running {
@@ -458,20 +514,35 @@ pub const FRAME: &str = "ApplicationFrameWindow";
 /// A window of the system around a program that writes only lines of text.
 pub const CONSOLE: &str = "ConsoleWindowClass";
 
-/// What a person calls the windows of the apps, from the front to the back.
+/// What a person calls the windows of the apps, from the front to the back. Only those on this virtual desktop.
 pub fn app_windows() -> Vec<HWND> {
     let mut windows = windows();
     windows.retain(|it| is_app_window(&traits(*it)));
     windows
 }
 
-/// The same, with what is known about the app of each. Without openctrl's own.
+/// The same with those on the other virtual desktops, which come last.
+pub fn app_windows_anywhere() -> Vec<HWND> {
+    let mut windows = windows();
+    windows.retain(|it| {
+        let traits = traits(*it);
+        is_app_window_anywhere(&Traits {
+            elsewhere: traits.cloaked && is_elsewhere(*it),
+            ..traits
+        })
+    });
+    windows.sort_by_key(|it| is_cloaked(*it));
+    windows
+}
+
+/// The same again, with what is known about the app of each. Without openctrl's own.
 pub fn shown(programs: &mut Programs) -> Vec<Shown<HWND>> {
-    let mut windows = app_windows();
+    let mut windows = app_windows_anywhere();
     windows.retain(|it| !is_own(app_of(*it)));
     let about = |window: HWND| Shown {
         window,
         app: programs.of(window),
+        entry: entry(window),
         inside: programs.running(app_of(window)).id,
         file: program(app_of(window)).unwrap_or_default(),
     };

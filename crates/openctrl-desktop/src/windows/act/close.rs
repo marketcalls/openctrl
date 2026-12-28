@@ -7,11 +7,11 @@ use super::super::read::Reading;
 use super::super::system;
 use super::super::uia::{ABOVE_US, ANSWER};
 use super::super::watch::listen;
-use super::{BUSY, Done, SIGN};
+use super::{BUSY, Done, SIGN, bring};
 use openctrl_core::screen::{Signal, Trouble};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{GetLastActivePopup, PostMessageW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 /// What the task loop gets if the app asks something instead of closing.
 const ASKS: &str = "asks";
@@ -49,15 +49,17 @@ impl Desk {
             let asking = asking.count();
             asks_since = (asking == open.len()).then(|| asks_since.unwrap_or_else(Instant::now));
             if asks_since.is_some_and(|it| it.elapsed() > STAYS) {
+                show_question(open.iter().map(|it| *it.0), signal);
                 return Ok(Some(ASKS.into()));
             }
             if start.elapsed() > BUSY {
                 // Switched off, so it waits for something, whatever that is.
                 let waits = open.iter().all(|(it, _)| !system::is_enabled(**it));
-                return match waits || asking > 0 {
-                    true => Ok(Some(ASKS.into())),
-                    false => Err(Trouble::Unclear),
-                };
+                if !waits && asking == 0 {
+                    return Err(Trouble::Unclear);
+                }
+                show_question(open.iter().map(|it| *it.0), signal);
+                return Ok(Some(ASKS.into()));
             }
             listen(Duration::from_millis(50));
         }
@@ -88,13 +90,22 @@ fn ask_to_close(windows: &[HWND], signal: &Signal) -> Result<(), Trouble> {
     Ok(())
 }
 
+/// Windows keeps the frame of an app from the store for a while and only hides it. The person can also have gone to another
+/// virtual desktop meanwhile, and there the window is still open.
 fn is_closed(window: HWND) -> bool {
-    !system::exists(window) || !system::is_visible(window)
+    let is_hidden = || system::is_cloaked(window) && !system::is_elsewhere(window);
+    !system::exists(window) || !system::is_visible(window) || is_hidden()
 }
 
-/// A classic question is a window of its own and switches off the one that it belongs to.
 fn has_question(window: HWND) -> bool {
-    // SAFETY: a window that is gone only gives an error.
-    let last = unsafe { GetLastActivePopup(window) };
-    !system::is_enabled(window) && last != window && system::is_visible(last)
+    system::asking(window) != window
+}
+
+/// On another virtual desktop nobody sees the question. Windows goes there with the window.
+fn show_question(mut open: impl Iterator<Item = HWND> + Clone, signal: &Signal) {
+    let first = open.clone().next();
+    if let Some(window) = first.filter(|_| open.all(system::is_elsewhere)) {
+        // It asks in any case, also if nobody sees it.
+        let _ = bring(window, signal);
+    }
 }

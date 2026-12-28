@@ -8,9 +8,9 @@ use super::files::{self, Which};
 use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, apps, names, window};
-use openctrl_core::action::{Action, Keys};
+use openctrl_core::action::{Action, Keys, Position};
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId,
+    Control, ControlId, Desktop, Field, Look, Role, Signal, Trouble, Unreadable, Window, WindowId,
 };
 use openctrl_core::{Address, App};
 use std::io::{stderr, stdout};
@@ -46,8 +46,13 @@ impl Drop for Opened {
                 Default::default(),
             )
         };
-        wait_for(|| (!system::is_visible(self.0)).then_some(()));
+        wait_for(|| (!is_shown(self.0)).then_some(()));
     }
+}
+
+/// Windows keeps the frame of an app from the store and only hides it, and uses it again the next time.
+fn is_shown(window: HWND) -> bool {
+    system::is_visible(window) && !system::is_cloaked(window)
 }
 
 struct Program(Child);
@@ -103,11 +108,12 @@ const ANY: &str = "";
 fn open(kind: &str, start: impl FnOnce()) -> Opened {
     let limit = limit();
     count_in_pixels();
-    let before = system::windows();
+    let mut before = system::windows();
+    before.retain(|it| is_shown(*it));
     start();
     let is_wanted = |it: HWND| match kind {
         ANY => system::app_windows().contains(&it),
-        _ => class(it) == kind && system::is_visible(it),
+        _ => class(it) == kind && is_shown(it),
     };
     let is_new = |it: &HWND| !before.contains(it) && is_wanted(*it);
     let found = wait_for(|| system::windows().into_iter().find(is_new));
@@ -167,6 +173,51 @@ fn the_settings_say_which_page_is_open() {
     explorer("ms-settings:privacy-webcam");
     let look = look_until(&mut windows, |it| title(it).contains("Camera"));
     assert_eq!(title(&look), "Settings > Privacy & security > Camera");
+}
+
+/// Windows puts such an app to sleep when it is closed. It keeps the frame for a while and only hides it.
+#[test]
+#[ignore = "opens the settings of Windows"]
+fn an_app_from_the_store_counts_as_closed_as_soon_as_nobody_sees_it() {
+    let opened = open(FRAME, || explorer("ms-settings:display"));
+    let frame = system::thread_and_process(opened.0).1;
+    let app = wait_for(|| Some(system::app_of(opened.0)).filter(|it| *it != frame));
+    let mut windows = Windows::only(app.expect("the frame stays empty"));
+    let look = look_until(&mut windows, |it| !it.controls.is_empty());
+    let close = Action::CloseApp("Settings".into());
+    let target = windows.find(&close, &look).unwrap();
+    let start = Instant::now();
+    let closed = windows.act(approve(&close, &target), &Signal::default());
+    println!("{closed:?} after {:?}", start.elapsed());
+    assert_eq!(closed, Ok(None));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    // It is not on another desktop, so it does not run any more.
+    assert!(!system::is_elsewhere(opened.0));
+    assert!(!system::app_windows_anywhere().contains(&opened.0));
+}
+
+/// The desktop is a window in front like any other, but nobody means it.
+#[test]
+#[ignore = "shows the desktop"]
+fn the_desktop_itself_is_not_minimized() {
+    let limit = limit();
+    count_in_pixels();
+    let mut desktop = system::windows().into_iter();
+    let desktop = desktop.find(|it| class(*it) == "Progman");
+    let desktop = desktop.expect("no desktop");
+    let mut windows = Windows::only(system::app_of(desktop));
+    // Another window of it can come to the front instead.
+    let _ = bring(desktop, &Signal::default());
+    let front = system::front_window().map(class).unwrap_or_default();
+    assert!(names::is_part_of_system(&front), "{front}");
+    let look = look_until(&mut windows, |it| it.window.is_some());
+    let window = look.window.as_ref().unwrap().id;
+    for position in [Position::Minimized, Position::Left, Position::Full] {
+        let found = windows.find(&Action::Arrange(window, position), &look);
+        let nobody = Trouble::Failed("No app is in front.".into());
+        assert_eq!(found, Err(nobody), "{position:?}");
+    }
+    drop(limit);
 }
 
 const OWN_CONSOLE: u32 = 0x10;

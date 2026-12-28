@@ -33,8 +33,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetLastActivePopup, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-    SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SetForegroundWindow, SetWindowPos, ShowWindowAsync, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 use windows::core::{BSTR, Interface, Result as Answer};
@@ -834,11 +834,11 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
             let _ = ShowWindowAsync(window, SW_RESTORE);
         }
     }
-    let wanted = match system::is_enabled(window) {
-        true => window,
-        false => unsafe { GetLastActivePopup(window) },
+    // One that is still minimized can count as the one in front, and nobody sees it.
+    let is_there = || {
+        let wanted = [window, system::asking(window)];
+        front_window().is_some_and(|it| wanted.contains(&it)) && !system::is_minimized(window)
     };
-    let is_there = || front_window().is_some_and(|it| it == window || it == wanted);
     let end = Instant::now() + SIGN * 2;
     while !is_there() {
         signal.check()?;
@@ -847,7 +847,8 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
             return Err(Trouble::LostFocus(name.unwrap_or_default()));
         }
         take_part();
-        let _ = unsafe { SetForegroundWindow(wanted) };
+        // The question of a window that was minimized shows only now.
+        let _ = unsafe { SetForegroundWindow(system::asking(window)) };
         wait_until(SIGN / 4, is_there);
     }
     Ok(())

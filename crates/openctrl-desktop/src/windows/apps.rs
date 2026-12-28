@@ -105,7 +105,7 @@ const SHELL: &str = "explorer.exe";
 pub fn of_process(process: u32) -> Option<Running> {
     let (parents, terminals) = (parents(), terminals());
     let mut programs = Programs::default();
-    let with_window: Vec<(u32, HWND)> = system::app_windows()
+    let with_window: Vec<(u32, HWND)> = system::app_windows_anywhere()
         .into_iter()
         .map(|it| (system::app_of(it), it))
         .collect();

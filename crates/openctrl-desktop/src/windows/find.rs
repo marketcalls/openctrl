@@ -3,7 +3,7 @@
 use super::apps;
 use super::around::{self, Said};
 use super::aside::{self, Aside};
-use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
+use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered, no_app};
 use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER, Which};
 use super::habits::{is_english, own_names};
@@ -11,7 +11,7 @@ use super::keys::{Piece, may_be_a_shortcut, pieces};
 use super::kind::is;
 use super::matching::{self, Focus, Seen, Wanted};
 use super::menu::{self, How};
-use super::names::DIALOG;
+use super::names::{DIALOG, is_part_of_system};
 use super::near::near;
 use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::pages::add_pages;
@@ -248,6 +248,7 @@ impl Desk {
             let listed = self.listed(name, again);
             are_several = listed.is_err();
             let listed = listed.ok().flatten().map(|app| Listed {
+                entry: app.path.to_string_lossy().to_lowercase(),
                 id: apps::id(&app.path)
                     .filter(|_| apps::is_whole(&app.path))
                     .unwrap_or_default(),
@@ -274,6 +275,10 @@ impl Desk {
     }
 
     fn window(&mut self, action: &Action, aim: Aim, window: HWND) -> Result<Found, Trouble> {
+        if matches!(action, Action::Arrange(..)) && is_part_of_system(&system::class(window)) {
+            // The desktop counts as the window in front if there is no other one.
+            return Err(no_app());
+        }
         let pid = system::app_of(window);
         if system::is_above_us(pid) {
             return Err(Trouble::OutOfReach(ABOVE_US.into()));

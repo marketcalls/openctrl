@@ -74,7 +74,10 @@ impl Windows {
             // It belongs to another window, and that is what the person knows it by.
             title = owner.map(system::title).unwrap_or_default();
         }
-        let seen = system::seen(window).unwrap_or_default();
+        let minimized = system::is_minimized(window);
+        // Windows puts such a window far outside of the screen.
+        let seen = system::seen(window).filter(|_| !minimized);
+        let place = seen.map(|it| system::scale(window).place(it));
         let app = self.programs.of(window);
         if known::is_run(window, &app.id) {
             title = "Run".into();
@@ -84,8 +87,8 @@ impl Windows {
             app,
             title,
             dialog,
-            minimized: false,
-            place: system::scale(window).place(seen),
+            minimized,
+            place: place.unwrap_or_default(),
             address: None,
         }
     }
@@ -128,14 +131,17 @@ impl Windows {
         self.browsers = system::program(pid).map(|it| vec![names::program_id(&it)]);
     }
 
-    /// All others on the screen, from the front to the back. `only` is for tests, which must not read a person's windows.
+    /// All others on this desktop, from the front to the back, and then the minimized ones. `only` is for tests, which must not
+    /// read a person's windows.
     pub fn others(&mut self, uia: &Uia, front: HWND, only: Option<u32>) -> Vec<Window> {
         let end = Instant::now() + OTHERS;
         let mut found = Vec::new();
-        for window in system::app_windows() {
+        let mut windows = system::app_windows();
+        windows.sort_by_key(|it| system::is_minimized(*it));
+        for window in windows {
             let pid = system::app_of(window);
             let is_ours = only.map_or(!system::is_own(pid), |only| only == pid);
-            if window == front || !is_ours || system::is_minimized(window) {
+            if window == front || !is_ours {
                 continue;
             }
             let mut described = self.describe(window, None);

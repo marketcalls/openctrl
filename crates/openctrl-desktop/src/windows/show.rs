@@ -5,7 +5,7 @@
 
 use super::act::bring;
 use super::apps;
-use super::names::{is_app_window, program_id};
+use super::names::{is_app_window, is_made_of_a_website, program_id};
 use super::post::take_part;
 use super::same::runs_others;
 use super::system::{self, Programs, app_of, front_window};
@@ -24,14 +24,54 @@ const FIRST_WINDOW: Duration = Duration::from_secs(8);
 /// How long something may take to come to the front by itself. Another window of the same app may be the right one.
 const BY_ITSELF: Duration = Duration::from_millis(800);
 
+/// The app that is meant to come to the front.
+struct Wanted<'a> {
+    /// The one of `names`.
+    id: &'a str,
+    /// What the Start menu knows it by, in small letters. Nothing for a page, which can open in any window of the browser.
+    entry: Option<&'a str>,
+    /// Every window of the program is the right one. Not so if the entry opens one folder or the program only runs others.
+    any: bool,
+}
+
+impl Wanted<'_> {
+    /// Whether this is what the window says that it belongs to.
+    fn is_entry(&self, entry: &str) -> bool {
+        self.entry.is_some_and(|it| !it.is_empty() && it == entry)
+    }
+
+    fn is(&self, programs: &mut Programs, window: HWND) -> bool {
+        let (entry, app) = (system::entry(window), programs.of(window));
+        if self.is_entry(&entry) {
+            return true;
+        }
+        let is_other = self.entry.is_some() && is_made_of_a_website(&entry, &app.id);
+        let pid = app_of(window);
+        let mut is_program = || {
+            // Windows names the browser that the person chose by its file, also if it is an app from the store.
+            let file = system::program(pid).map(|it| program_id(&it));
+            let file = file.is_some_and(|it| it == self.id);
+            // A console counts as the program inside.
+            file || app.id == self.id || programs.running(pid).id == self.id
+        };
+        !self.id.is_empty() && !is_other && is_program()
+    }
+}
+
 /// Puts the window in front that the app has already, or else starts the app. `id` is the one of `names`.
-///
-/// Not every window of a program is the right one: the entry may open one folder, or the program only runs others.
 pub fn app(programs: &mut Programs, path: &Path, id: &str, signal: &Signal) -> Result<(), Trouble> {
     let before = Before::new();
-    let any = !runs_others(id) && apps::is_whole(path);
-    let mut open = before.windows.iter().filter(|_| any);
-    if let Some(window) = open.find(|it| is_of(programs, **it, id)) {
+    let entry = path.to_string_lossy().to_lowercase();
+    let wanted = Wanted {
+        id,
+        entry: Some(&entry),
+        any: !runs_others(id) && apps::is_whole(path),
+    };
+    let mut open = before.windows.iter();
+    let open = open.find(|it| {
+        wanted.is_entry(&system::entry(**it)) || wanted.any && wanted.is(programs, **it)
+    });
+    if let Some(window) = open {
         return bring(*window, signal);
     }
     signal.check()?;
@@ -39,7 +79,7 @@ pub fn app(programs: &mut Programs, path: &Path, id: &str, signal: &Signal) -> R
     let (send, answer) = channel();
     apps::start(path, move |outcome| drop(send.send(outcome)));
     opened(&answer, signal)?;
-    before.comes_up(programs, id, any, signal)
+    before.comes_up(programs, &wanted, signal)
 }
 
 /// `browser` is the id of the one that the person chose.
@@ -55,13 +95,12 @@ pub fn page(
     let (send, answer) = channel();
     apps::load(address, move |outcome| drop(send.send(outcome)));
     opened(&answer, signal)?;
-    before.comes_up(programs, browser, true, signal)
-}
-
-fn is_of(programs: &mut Programs, window: HWND, id: &str) -> bool {
-    // Windows names the browser that the person chose by its file, also if it is an app from the store.
-    let file = || system::program(app_of(window)).is_some_and(|it| program_id(&it) == id);
-    !id.is_empty() && (programs.shows(window, id) || file())
+    let wanted = Wanted {
+        id: browser,
+        entry: None,
+        any: true,
+    };
+    before.comes_up(programs, &wanted, signal)
 }
 
 /// What was open before something else opens.
@@ -74,7 +113,7 @@ struct Before {
 impl Before {
     fn new() -> Before {
         Before {
-            windows: system::app_windows(),
+            windows: system::app_windows_anywhere(),
             front: front_window().filter(|it| !system::is_own(app_of(*it))),
         }
     }
@@ -86,12 +125,11 @@ impl Before {
         }
     }
 
-    /// Waits until the window is in front, and brings it there if it stays behind. `any` window of the program can be the one.
+    /// Waits until the window is in front, and brings it there if it stays behind.
     fn comes_up(
         self,
         programs: &mut Programs,
-        id: &str,
-        any: bool,
+        wanted: &Wanted,
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let start = Instant::now();
@@ -102,13 +140,15 @@ impl Before {
             let is_late = start.elapsed() > BY_ITSELF;
             // Some programs only hand over to another one, which then comes to the front.
             if let Some(front) = front.filter(is_theirs)
-                && (self.has_changed(front) || (any || is_late) && is_of(programs, front, id))
+                && (self.has_changed(front)
+                    || (wanted.any || is_late) && wanted.is(programs, front))
             {
                 return Ok(());
             }
-            let mut windows = system::app_windows().into_iter();
+            let mut windows = system::app_windows_anywhere().into_iter();
             let window = windows.find(|it| {
-                (any && is_late || !self.windows.contains(it)) && is_of(programs, *it, id)
+                let may_be = wanted.any && is_late || !self.windows.contains(it);
+                may_be && wanted.is(programs, *it)
             });
             if let Some(window) = window {
                 return bring(window, signal);

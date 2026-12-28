@@ -133,7 +133,7 @@ impl Desk {
             match system::front_window() {
                 Some(window) => break window,
                 None if Instant::now() > end => {
-                    return Err(Trouble::Failed("No app is in front.".into()));
+                    return Err(no_app());
                 }
                 None => listen(Duration::from_millis(15)),
             }
@@ -147,8 +147,9 @@ impl Desk {
                 let mut others = system::app_windows().into_iter();
                 let is_next =
                     |it: &HWND| !system::is_own(system::app_of(*it)) && !system::is_minimized(*it);
-                let next = others.find(is_next);
-                next.ok_or_else(|| Trouble::Failed("No app is in front.".into()))
+                // The person sees the question that it waits for, and not the window behind that.
+                let next = others.find(is_next).map(system::asking);
+                next.ok_or_else(no_app)
             }
         }
     }
@@ -422,6 +423,10 @@ impl Desk {
         system::is_above_us(pid)
             || has_kept_up(window, ANSWER) && !self.windows.is_loading(&self.uia, window, pid)
     }
+}
+
+pub fn no_app() -> Trouble {
+    Trouble::Failed("No app is in front.".into())
 }
 
 /// What is selected, unless it is in a password field.
