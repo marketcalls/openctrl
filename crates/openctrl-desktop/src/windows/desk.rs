@@ -157,7 +157,7 @@ impl Desk {
         let handle = self.front_window()?;
         let pid = system::app_of(handle);
         if system::is_above_us(pid) {
-            return Err(Trouble::NotPermitted(ABOVE_US.into()));
+            return Err(Trouble::OutOfReach(ABOVE_US.into()));
         }
         let root = self.first_answer(handle, pid)?;
         let window = self.windows.describe(handle, Some(&root));

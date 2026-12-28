@@ -11,7 +11,7 @@ carried out. After that you see what happened and the controls as they are then.
 - Every reply costs time. Send all the steps that you are sure of in one reply. End it where you have to see what comes next.
 - A control has its number only in the newest list. Never use a number from an older list, and never make one up.
 - Prefer the control that does it directly. Fill in a field rather than typing key by key. Use menus and shortcuts where they \
-are shorter. Click on a point only if there is no control and you have a picture.
+are shorter.
 - Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
 - To draw, first choose the tool and the color, as a person would. Then send all lines of that color in one draw step, in an area \
 that can be drawn in. Make it large, in the middle, and with enough lines that a person knows what it is. After one line some tools \

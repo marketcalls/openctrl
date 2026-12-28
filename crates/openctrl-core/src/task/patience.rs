@@ -1,0 +1,268 @@
+//! An AI service that needs a moment, a talk that has grown too long, and windows that openctrl cannot get into. Somebody who only
+//! talks cannot press "Try again" each time.
+
+use super::fake::*;
+use super::stage::{Stage, stage};
+use super::*;
+use crate::ai::Step;
+use std::time::Duration;
+
+fn page() -> Vec<Pane> {
+    let things = vec![button("Light", Effect::Switch), field("Body", "")];
+    vec![pane(2, "Notes", "First", things)]
+}
+
+fn fails(trouble: AiTrouble) -> Says {
+    fails_after([], trouble)
+}
+
+fn fails_after<const N: usize>(steps: [Cue; N], trouble: AiTrouble) -> Says {
+    Says {
+        end: Err(trouble),
+        ..says(steps)
+    }
+}
+
+fn seconds(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+fn needs(time: u64) -> AiTrouble {
+    AiTrouble::Wait(seconds(time), "Slow down.".into())
+}
+
+fn done_with(words: &str) -> Outcome {
+    Outcome::Done(words.into())
+}
+
+fn contains(text: &str, part: &str) {
+    assert!(text.contains(part), "{part:?} is missing in:\n{text}");
+}
+
+/// What the bar said while openctrl worked.
+fn shown(stage: &Stage) -> Vec<String> {
+    let now = |scene: &Scene| match scene {
+        Scene::Working(progress) => Some(progress.now().to_owned()),
+        _ => None,
+    };
+    stage.person.scenes.iter().filter_map(now).collect()
+}
+
+fn light_on() -> Says {
+    says([press("Light"), done("It is on.")])
+}
+
+#[test]
+fn a_pause_that_the_service_asks_for_is_waited_out() {
+    let mut stage = stage(page(), [fails(needs(8)), light_on()]);
+    let report = stage.play("light");
+    assert_eq!(report.outcome, done_with("It is on."));
+    assert_eq!(stage.person.waits, [seconds(8)]);
+    let shown = shown(&stage);
+    assert!(
+        shown.contains(&"Your AI service needs 8 seconds".into()),
+        "{shown:?}"
+    );
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some("light"),
+        "the wait is over"
+    );
+    assert_eq!(report.so_far.did, ["Pressing Light"]);
+}
+
+#[test]
+fn a_gap_in_the_connection_costs_no_task_and_the_pauses_grow() {
+    let lost = || fails(AiTrouble::NoInternet);
+    let mut stage = stage(page(), [lost(), lost(), lost(), light_on()]);
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+    assert_eq!(stage.person.waits, [1, 2, 4].map(seconds));
+    let shown = shown(&stage);
+    let waits = "No internet connection. I try again in 1 second";
+    assert!(shown.contains(&waits.into()), "{shown:?}");
+}
+
+#[test]
+fn nobody_waits_for_ever() {
+    for (trouble, least) in [
+        (AiTrouble::NoInternet, 5),
+        (AiTrouble::Unreachable("Is it running?".into()), 5),
+        (needs(8), 3),
+        (needs(90), 0),
+    ] {
+        let mut stage = stage(page(), []);
+        let always = trouble.clone();
+        stage.ai.otherwise = Some(Box::new(move |_| fails(always.clone())));
+        let report = stage.play("light");
+        assert_eq!(report.outcome, Outcome::AiFailed(trouble.clone()));
+        assert!(report.rest.is_some(), "it can go on");
+        let waits = &stage.person.waits;
+        assert!(waits.len() >= least, "{trouble:?}: {waits:?}");
+        assert!(waits.iter().sum::<Duration>() <= seconds(60), "{waits:?}");
+    }
+}
+
+/// Or a bad connection would soon look like a task that takes too long.
+#[test]
+fn a_try_that_reached_nobody_does_not_count_as_a_turn() {
+    let mut stage = stage(page(), []);
+    let count = std::cell::Cell::new(0);
+    stage.ai.otherwise = Some(Box::new(move |_| {
+        count.set(count.get() + 1);
+        match count.get() {
+            90.. => says([done("Enough.")]),
+            it if it % 3 == 0 => says([press("Light")]),
+            _ => fails(AiTrouble::NoInternet),
+        }
+    }));
+    assert_eq!(stage.play("light").outcome, done_with("Enough."));
+}
+
+#[test]
+fn stop_works_while_it_waits() {
+    let mut stage = stage(page(), [fails(needs(30))]);
+    stage.at(Moment::Wait, |w| w.signal.stop());
+    assert_eq!(stage.play("light").outcome, Outcome::Stopped);
+    assert_eq!(stage.ai.asked.borrow().len(), 1);
+}
+
+#[test]
+fn what_is_said_while_it_waits_is_heard() {
+    let mut stage = stage(page(), [fails(needs(30)), light_on()]);
+    stage.person.in_pause.push_back("and quickly".into());
+    stage.at(Moment::Wait, |w| w.signal.pause());
+    stage.play("light");
+    contains(&stage.told_ai(1), "and quickly");
+}
+
+/// The same request again would write it twice.
+#[test]
+fn a_pause_in_the_middle_of_a_reply_repeats_no_step() {
+    let half = fails_after([types("Body", "ha")], needs(8));
+    let mut stage = stage(page(), [half, says([done("Written.")])]);
+    assert_eq!(stage.play("write ha").outcome, done_with("Written."));
+    assert_eq!(stage.value("Body"), "ha");
+    assert_eq!(stage.person.waits, [seconds(8)]);
+    contains(&stage.told_ai(1), "What happened");
+}
+
+#[test]
+fn what_no_second_try_can_help_is_asked_only_once() {
+    let words = || "No such model.".to_string();
+    for trouble in [
+        AiTrouble::KeyRefused,
+        AiTrouble::Limit(words()),
+        AiTrouble::WrongChoice(words()),
+        AiTrouble::Other(words()),
+    ] {
+        let mut stage = stage(page(), [fails(trouble.clone()), light_on()]);
+        assert_eq!(stage.play("light").outcome, Outcome::AiFailed(trouble));
+        assert_eq!(stage.ai.asked.borrow().len(), 1);
+    }
+}
+
+// Too long
+
+const TOO_LONG: &str = "This task has become too long for this model.";
+
+/// Twelve replies, each of which reads the same long text and turns the light.
+fn long_task(reads_at_most: usize) -> Stage {
+    let long = "These words fill the page. ".repeat(150);
+    let mut things = vec![button("Light", Effect::Switch)];
+    things.push(field("Body", &long));
+    let mut stage = stage(vec![pane(2, "Notes", "First", things)], []);
+    let count = std::cell::Cell::new(0);
+    stage.ai.reads_at_most.set(reads_at_most);
+    stage.ai.otherwise = Some(Box::new(move |_| {
+        count.set(count.get() + 1);
+        match count.get() {
+            12.. => says([done("All done.")]),
+            _ => says([on("Body", crate::action::Action::ReadText), press("Light")]),
+        }
+    }));
+    stage
+}
+
+#[test]
+fn a_talk_that_has_grown_too_long_is_shortened_by_itself() {
+    let mut free = long_task(usize::MAX);
+    assert_eq!(free.play("read it aloud").outcome, done_with("All done."));
+    let asked = free.ai.asked.borrow();
+    let whole = asked.last().unwrap().len();
+    let first = asked.first().unwrap().len();
+
+    let most = whole / 2;
+    assert!(first * 2 < most, "{first} of {most}");
+    let mut stage = long_task(most);
+    let report = stage.play("read it aloud");
+    assert_eq!(report.outcome, done_with("All done."));
+    let asked = stage.ai.asked.borrow();
+    let last = asked.last().unwrap();
+    assert!(last.len() <= most);
+    contains(last, "PERSON read it aloud");
+    assert_eq!(
+        last.matches("\"Pressing Light\": done").count(),
+        11,
+        "{last}"
+    );
+    contains(last, "left out");
+}
+
+#[test]
+fn what_cannot_be_shortened_ends_it() {
+    let mut stage = long_task(100);
+    let report = stage.play("read it aloud");
+    let end = Outcome::AiFailed(AiTrouble::TooLong(TOO_LONG.into()));
+    assert_eq!(report.outcome, end);
+    assert_eq!(stage.ai.asked.borrow().len(), 1);
+}
+
+// Windows
+
+/// A window that belongs to an administrator, for example.
+#[test]
+fn one_window_out_of_reach_does_not_end_a_task_that_wants_to_leave_it() {
+    let away = pane(5, "Letters", "Inbox", vec![button("Light", Effect::Switch)]);
+    let mut stage = stage(page(), [says([opens("Letters")]), light_on()]);
+    stage.world.borrow_mut().apps.push(away);
+    let why = "This app runs as administrator.";
+    stage.world.borrow_mut().unreadable = Some(Trouble::OutOfReach(why.into()));
+    stage.at(Moment::Act, |w| w.unreadable = None);
+    let report = stage.play("turn on the light in letters");
+    assert_eq!(report.outcome, done_with("It is on."));
+    contains(&stage.told_ai(0), "out of reach");
+    contains(&stage.told_ai(0), "open another app");
+}
+
+#[test]
+fn whoever_stays_at_a_window_out_of_reach_hears_why_it_ends() {
+    let mut stage = stage(page(), []);
+    let why = || "This app runs as administrator.".to_string();
+    stage.world.borrow_mut().unreadable = Some(Trouble::OutOfReach(why()));
+    stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
+    let report = stage.play("light");
+    assert_eq!(report.outcome, Outcome::Stuck(Trouble::OutOfReach(why())));
+}
+
+/// "Do you want to save this?"
+#[test]
+fn an_app_that_asks_before_it_closes_is_not_called_closed() {
+    let close = || step(Step::Do(crate::action::Action::CloseApp("Notes".into())));
+    let answers = says([press("Light"), done("Closed.")]);
+    let replies = [says([close(), press("Light"), done("Closed.")]), answers];
+    let mut stage = stage(page(), replies);
+    stage.world.borrow_mut().asks_before_closing = true;
+    assert_eq!(stage.play("close notes").outcome, done_with("Closed."));
+    contains(
+        &stage.told_ai(1),
+        "not closed yet, because it asks something first",
+    );
+    contains(
+        &stage.told_ai(1),
+        "Nothing after that step was carried out.",
+    );
+    assert_eq!(
+        stage.inputs(),
+        ["Close Notes in First", "Press Light in First"]
+    );
+}

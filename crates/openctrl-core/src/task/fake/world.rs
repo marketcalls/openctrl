@@ -28,6 +28,8 @@ pub enum Moment {
     Answer,
     /// While openctrl waits for Resume.
     Pause,
+    /// While openctrl waits for the AI service.
+    Wait,
 }
 
 pub const MOMENTS: [Moment; 10] = [
@@ -152,6 +154,7 @@ pub struct World {
     /// What the desktop reports after the next inputs, although they arrived.
     pub reports: Vec<Trouble>,
     pub unreadable: Option<Trouble>,
+    pub asks_before_closing: bool,
     pub never_quiet: bool,
     pub settled_for: Duration,
     /// Rules that the task loop broke. Always empty.
@@ -197,6 +200,7 @@ impl World {
             inputs: Vec::new(),
             reports: Vec::new(),
             unreadable: None,
+            asks_before_closing: false,
             never_quiet: false,
             settled_for: Duration::ZERO,
             wrong: Vec::new(),
@@ -462,6 +466,10 @@ impl World {
                 let pane = self.panes.iter().find(|p| p.window.id == *id).cloned();
                 self.arrived("Focus", "a window");
                 self.show(pane.ok_or(Trouble::Gone)?);
+            }
+            Action::CloseApp(name) => {
+                self.arrived("Close", name);
+                return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
             Action::WaitFor(words, _) => {

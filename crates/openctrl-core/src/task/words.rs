@@ -1,8 +1,10 @@
 //! What a step does, in plain words for the person, and why it did not work, for the AI.
 
 use crate::action::{Action, Dial, Direction};
+use crate::ai::AiTrouble;
 use crate::screen::{Control, Target, Trouble, visible};
 use crate::spoken::plain_words;
+use std::time::Duration;
 
 /// Such as "Pressing Reply". The names come from the control that would really be reached, not from the AI.
 pub(super) fn doing(action: &Action, target: &Target) -> String {
@@ -143,6 +145,21 @@ fn short(text: &str, limit: usize) -> String {
     format!("{}…", start.trim_end())
 }
 
+/// What the bar says while openctrl waits for the AI service.
+pub(super) fn waiting(trouble: &AiTrouble, time: Duration) -> String {
+    let time = match time.as_secs_f32().ceil() {
+        1.0 => "1 second".into(),
+        seconds => format!("{seconds} seconds"),
+    };
+    match trouble {
+        AiTrouble::NoInternet => format!("No internet connection. I try again in {time}"),
+        AiTrouble::Unreachable(_) => {
+            format!("Your AI service does not answer. I try again in {time}")
+        }
+        _ => format!("Your AI service needs {time}"),
+    }
+}
+
 pub(super) fn why(trouble: &Trouble) -> String {
     match trouble {
         Trouble::Gone => GONE.into(),
@@ -151,6 +168,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
+        Trouble::OutOfReach(why) => format!("This window is out of reach for openctrl. {why}"),
         Trouble::Unclear => "Nobody knows whether it worked.".into(),
         Trouble::Stopped | Trouble::Paused => "The person interrupted it.".into(),
         Trouble::Failed(why) => why.clone(),

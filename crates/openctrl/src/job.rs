@@ -730,7 +730,7 @@ pub mod tests {
     #[test]
     fn what_was_found_out_is_shown_even_if_the_rest_fails() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::NoInternet);
+        let lost = || Err(AiTrouble::BrokenReply);
         *tools.0.replies.lock().unwrap() = VecDeque::from([
             Ok(vec![Step::Say("The meeting is at five.".into()), press()]),
             lost(),
@@ -740,19 +740,19 @@ pub mod tests {
         let Scene::Problem { title, text, .. } = scene else {
             panic!("{scene:?}")
         };
-        assert_eq!(title, "There is no internet connection");
+        assert_eq!(title, "The reply of the AI broke off");
         assert!(text.starts_with("The meeting is at five."), "{text}");
         assert!(text.ends_with("I can go on from here."), "{text}");
     }
 
     #[test]
-    fn a_lost_connection_does_not_start_it_all_over() {
+    fn a_reply_that_breaks_off_does_not_start_it_all_over() {
         let tools = FakeTools::default();
         *tools.0.replies.lock().unwrap() = VecDeque::from([
             Ok(vec![press()]),
-            Err(AiTrouble::NoInternet),
-            Err(AiTrouble::NoInternet),
-            Err(AiTrouble::NoInternet),
+            Err(AiTrouble::BrokenReply),
+            Err(AiTrouble::BrokenReply),
+            Err(AiTrouble::BrokenReply),
             Ok(vec![Step::Done("Done".into())]),
         ]);
         let (_, job) = run(Job::new("make a new note"), &tools);

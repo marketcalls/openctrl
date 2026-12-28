@@ -7,6 +7,7 @@ use crate::scene::Scene;
 use crate::screen::Signal;
 use crate::task::{Consent, Person};
 use std::collections::VecDeque;
+use std::time::Duration;
 
 pub struct FakePerson {
     pub world: Shared,
@@ -22,6 +23,7 @@ pub struct FakePerson {
     /// So many scenes had been shown when they last answered.
     pub answered_at: usize,
     pub questions: Vec<String>,
+    pub waits: Vec<Duration>,
 }
 
 impl Person for FakePerson {
@@ -63,6 +65,11 @@ impl Person for FakePerson {
             self.adds.push_front(vec![words.into()]);
         }
         signal.resume();
+    }
+
+    fn waits(&mut self, time: Duration, _: &Signal) {
+        self.waits.push(time);
+        self.world.borrow_mut().now(Moment::Wait);
     }
 
     fn added(&mut self) -> Vec<Wish> {

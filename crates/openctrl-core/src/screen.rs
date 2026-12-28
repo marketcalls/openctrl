@@ -186,6 +186,8 @@ pub enum Trouble {
     NoAnswer,
     /// The system does not let openctrl do this. Which permission is missing.
     NotPermitted(String),
+    /// The system keeps openctrl out of this one window. Other windows work. Why, for the person.
+    OutOfReach(String),
     /// Something was sent, and it is not certain what came of it. Never try this again without asking.
     Unclear,
     Failed(String),
@@ -207,7 +209,8 @@ pub trait Desktop {
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble>;
 
     /// Does it. Checks again that the target is still the same and has the focus, and checks `signal` before every single input.
-    /// Gives back the text for actions that read something.
+    /// Gives back the text for actions that read something, and the folder of a picture that was saved. After closing an app, any
+    /// text says that the app asks something first and is still open.
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble>;
 
     /// Waits until nothing moves any more, and never longer than `limit`.

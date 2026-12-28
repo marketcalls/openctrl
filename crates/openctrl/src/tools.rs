@@ -146,7 +146,8 @@ fn no_stop(proof: Option<StopProof>, holder: Option<&str>) -> Problem {
         (_, true) => problem(
             UNSEEN,
             "Pressing it twice has to stop me at any moment, so I do not start without that. An app that runs as administrator \
-             may be in front. Click on another window and ask me again.",
+             may be in front. Short commands still work: say or type \u{201c}open Calculator\u{201d} to leave it, and ask me \
+             again.",
             None,
         ),
     }

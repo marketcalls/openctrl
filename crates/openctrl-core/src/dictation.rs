@@ -245,7 +245,7 @@ fn why_not(trouble: &Trouble) -> String {
         Trouble::NoAnswer => "The app did not answer in time.".into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
         Trouble::Unclear => "openctrl cannot tell whether the words arrived.".into(),
-        Trouble::Failed(why) => why.clone(),
+        Trouble::Failed(why) | Trouble::OutOfReach(why) => why.clone(),
     }
 }
 

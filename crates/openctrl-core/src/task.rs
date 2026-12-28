@@ -14,6 +14,8 @@ mod words;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
+mod patience;
+#[cfg(test)]
 pub(crate) mod random;
 #[cfg(test)]
 mod real;
@@ -32,6 +34,8 @@ use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 use std::fmt;
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
 pub use earlier::{Earlier, End, Words};
@@ -65,7 +69,22 @@ pub trait Person {
 
     /// Words that the person added since the last call.
     fn added(&mut self) -> Vec<Wish>;
+
+    /// Lets some time pass, while the last scene says why. Ends early when the person stops or pauses the task.
+    fn waits(&mut self, time: Duration, signal: &Signal) {
+        let end = Instant::now() + time;
+        while signal.check().is_ok() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            thread::sleep(left.min(NOTICED));
+        }
+    }
 }
+
+/// A wait notices so quickly that the person has pressed Stop.
+const NOTICED: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {

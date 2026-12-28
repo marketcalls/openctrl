@@ -55,7 +55,12 @@ impl Run<'_, '_> {
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);
+                let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
                 self.see_what_came_of_it(&action, &known, text)?;
+                if asks {
+                    self.note(NOTHING_AFTER.into());
+                    return Ok(ControlFlow::Break(()));
+                }
                 Ok(ControlFlow::Continue(()))
             }
             fate => {
@@ -118,6 +123,8 @@ impl Run<'_, '_> {
                 let why = page::quote(&why, WHY, &mut self.memory.masker);
                 self.tell_step(known, &format!("not done. {why}"));
                 if self.memory.failed.contains(&key) {
+                    // What is in the way says more than that nothing was found behind it.
+                    let trouble = self.memory.newest.in_the_way().unwrap_or(trouble);
                     return Err(Outcome::Stuck(trouble));
                 }
                 self.memory.failed.push(key);
@@ -317,10 +324,10 @@ impl Run<'_, '_> {
     ) -> Result<(), Outcome> {
         let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(_));
         let is_drawn = matches!(action, Action::Draw(..));
-        let (place, text) = if is_adjusted {
-            (text, None)
-        } else {
-            (None, text)
+        let (place, text, asks) = match action {
+            _ if is_adjusted => (text, None, false),
+            Action::CloseApp(_) => (None, None, text.is_some()),
+            _ => (None, text, false),
         };
         if let Some(text) = text {
             self.remember_reading(&text);
@@ -336,7 +343,7 @@ impl Run<'_, '_> {
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
             _ if copies_or_saves(action) => Last::Changed,
-            Some(Hidden::Unreadable(_)) => Last::Unseen,
+            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn. The system said that it worked.
             _ if is_adjusted || is_drawn => Last::Changed,
             _ if seen.same(&self.memory.newest) => Last::Unchanged,
@@ -350,6 +357,7 @@ impl Run<'_, '_> {
             self.memory.last = last;
         }
         let mut result = match last {
+            _ if asks => ASKS_FIRST,
             Last::Unchanged => "done, but nothing changed on the screen.",
             Last::Unseen => "done, but the screen could not be read afterwards.",
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
@@ -474,6 +482,8 @@ const WHY: usize = 500;
 const WORKED: &str = "Yes, it worked";
 const DID_NOT: &str = "No, it did not";
 
+const ASKS_FIRST: &str =
+    "not closed yet, because it asks something first. The question is on the screen now.";
 const ADDED: &str = "not done, because the person has just added something. Read it first.";
 const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";

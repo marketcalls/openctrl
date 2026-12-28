@@ -1348,11 +1348,12 @@ fn after_thirty_turns_the_person_decides_and_nothing_starts_anew() {
 #[test]
 fn going_on_does_not_turn_a_doubt_into_a_success() {
     let broken = says([press("Light"), press("Broken")]);
-    let fails = |_| Says {
-        end: Err(AiTrouble::NoInternet),
-        ..says([])
-    };
-    let replies = [broken, fails(0), fails(1), says([done("Done.")])];
+    let replies = [
+        broken,
+        breaks_off([]),
+        breaks_off([]),
+        says([done("Done.")]),
+    ];
     let mut stage = stage(page(), replies);
     let rest = stage.play("light").rest.expect("something to go on with");
     stage.with(|worker| worker.go_on(rest));
@@ -1438,7 +1439,7 @@ fn trouble_that_a_second_try_does_not_help_ends_at_once() {
     for (trouble, turns) in [
         (AiTrouble::KeyRefused, 1),
         (AiTrouble::Limit("No credit left.".into()), 1),
-        (AiTrouble::NoInternet, 2),
+        (AiTrouble::BrokenReply, 2),
     ] {
         let replies = [fails(trouble.clone()), fails(trouble.clone())];
         let mut stage = stage(page(), replies);

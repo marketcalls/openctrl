@@ -90,6 +90,8 @@ pub struct FakeAi {
     pub hears_stop: Cell<bool>,
     /// By all requests, however they ended.
     pub used: Cell<Usage>,
+    /// Letters of a request.
+    pub reads_at_most: Cell<usize>,
 }
 
 pub fn as_text(request: &Request) -> String {
@@ -145,6 +147,10 @@ impl Ai for FakeAi {
     ) -> Result<Reply, AiTrouble> {
         self.world.borrow_mut().not_after_the_end("A request");
         self.asked.borrow_mut().push(as_text(request));
+        if as_text(request).len() > self.reads_at_most.get() {
+            let why = "This task has become too long for this model.";
+            return Err(AiTrouble::TooLong(why.into()));
+        }
         let look = self.world.borrow().newest.clone();
         self.world.borrow_mut().meant = look.window.as_ref().map(|w| w.id);
         let made_up = || self.otherwise.as_ref().map(|say| say(&look));

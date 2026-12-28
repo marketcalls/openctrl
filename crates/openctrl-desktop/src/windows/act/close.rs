@@ -82,7 +82,7 @@ fn ask_to_close(windows: &[HWND], signal: &Signal) -> Result<(), Trouble> {
         if let Err(error) = unsafe { PostMessageW(Some(*window), WM_CLOSE, WPARAM(0), LPARAM(0)) }
             && error.code() == E_ACCESSDENIED
         {
-            return Err(Trouble::NotPermitted(ABOVE_US.into()));
+            return Err(Trouble::OutOfReach(ABOVE_US.into()));
         }
     }
     Ok(())

@@ -76,7 +76,7 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::NoAnswer => "The app did not answer in time.".into(),
         Trouble::Gone | Trouble::Several => "I could not find the right place in the window.".into(),
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
-        Trouble::Failed(why) => why,
+        Trouble::Failed(why) | Trouble::OutOfReach(why) => why,
         Trouble::Stopped | Trouble::Paused => String::new(),
     };
     problem("I got stuck", &text, None)

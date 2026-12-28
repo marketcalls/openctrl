@@ -6,7 +6,7 @@ use super::words::title;
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
-use crate::privacy::Masker;
+use crate::privacy::{Masked, Masker};
 use crate::safety::{Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
@@ -19,8 +19,10 @@ pub struct Rest {
     pub(super) told: Told,
     pub(super) earlier: Vec<Earlier>,
     pub(super) masker: Masker,
-    /// Everything so far, as the AI gets it. Nothing in it ever changes, so the provider can reuse it.
+    /// Everything so far, as the AI gets it. Nothing in it changes unless it has become too long, so the provider can reuse it.
     pub(super) talk: Vec<Turn>,
+    /// What can take the place of an old screen in the talk, with the number of its turn.
+    pub(super) briefs: Vec<(usize, Masked)>,
     /// What came of the last steps, for the next request.
     pub(super) notes: Vec<String>,
     /// Answers for the person that were not shown yet.
@@ -61,6 +63,12 @@ pub struct Rest {
     /// What was done, so that it can be done again without the AI.
     pub(super) record: Record,
 }
+
+/// Letters of what came of one step, once the talk has become too long.
+const NOTE: usize = 300;
+const CUT_NOTE: &str = " (the rest is left out, read it again if you need it)";
+const OLD_SCREEN: &str =
+    "What happened. The controls of that time are left out, because this talk became too long.";
 
 /// What came of the last step that should have changed something.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,6 +129,7 @@ impl Rest {
             told,
             earlier: Vec::new(),
             talk: Vec::new(),
+            briefs: Vec::new(),
             notes: Vec::new(),
             said: Vec::new(),
             usage: Usage::default(),
@@ -158,6 +167,36 @@ impl Rest {
                 self.said.push(text);
             }
         }
+    }
+
+    /// What came of the last steps, without the screen and the long texts.
+    pub(super) fn brief(&mut self) -> Masked {
+        let mut lines = vec![OLD_SCREEN.to_owned()];
+        for note in &self.notes {
+            // Cut only what is masked: half a card number would no longer look like one.
+            let note = self.masker.mask(note);
+            let mut letters = note.as_str().chars();
+            let begins: String = letters.by_ref().take(NOTE).collect();
+            let is_cut = letters.next().is_some();
+            lines.push(format!("- {begins}{}", if is_cut { CUT_NOTE } else { "" }));
+        }
+        self.masker.mask(&lines.join("\n"))
+    }
+
+    /// Leaves out the old screens and the long texts, for a model that cannot read so much. What the person said, what the AI did
+    /// and what came of it stays. False if there is nothing left to leave out.
+    pub(super) fn shorten(&mut self) -> bool {
+        let is_screen = |turn: &Turn| matches!(turn, Turn::Screen(_));
+        let newest = self.talk.iter().rposition(is_screen).unwrap_or_default();
+        let (old, new) = std::mem::take(&mut self.briefs)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(at, _)| *at < newest);
+        self.briefs = new;
+        let shorter = !old.is_empty();
+        for (at, brief) in old {
+            self.talk[at] = Turn::Screen(brief);
+        }
+        shorter
     }
 
     /// Whether these are the first steps of a reply that broke off after they had run.

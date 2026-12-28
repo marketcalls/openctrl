@@ -71,7 +71,7 @@ impl From<Failed> for Trouble {
         match failed {
             Failed::Gone => Trouble::Gone,
             Failed::NoAnswer => Trouble::NoAnswer,
-            Failed::NotPermitted => Trouble::NotPermitted(ABOVE_US.into()),
+            Failed::NotPermitted => Trouble::OutOfReach(ABOVE_US.into()),
             Failed::SwitchedOff => Trouble::Failed("This control is switched off.".into()),
             Failed::Unknown => Trouble::Failed("The control does not offer this.".into()),
             Failed::Other(number) => Trouble::Failed(format!("Windows answered {number:#x}.")),

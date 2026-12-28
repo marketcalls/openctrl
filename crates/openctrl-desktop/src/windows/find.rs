@@ -258,7 +258,7 @@ impl Desk {
                         .iter()
                         .any(|it| system::is_above_us(system::app_of(*it)))
                     {
-                        return Err(Trouble::NotPermitted(ABOVE_US.into()));
+                        return Err(Trouble::OutOfReach(ABOVE_US.into()));
                     }
                     return Ok((app, windows));
                 }
@@ -275,7 +275,7 @@ impl Desk {
     fn window(&mut self, action: &Action, aim: Aim, window: HWND) -> Result<Found, Trouble> {
         let pid = system::app_of(window);
         if system::is_above_us(pid) {
-            return Err(Trouble::NotPermitted(ABOVE_US.into()));
+            return Err(Trouble::OutOfReach(ABOVE_US.into()));
         }
         let mut described = self.windows.describe(window, None);
         let end = Instant::now() + AROUND;

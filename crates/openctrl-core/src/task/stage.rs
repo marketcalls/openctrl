@@ -30,6 +30,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         does_not_listen: Cell::new(false),
         hears_stop: Cell::new(false),
         used: Cell::default(),
+        reads_at_most: Cell::new(usize::MAX),
     };
     let person = FakePerson {
         world: world.clone(),
@@ -41,6 +42,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         scenes: Vec::new(),
         answered_at: 0,
         questions: Vec::new(),
+        waits: Vec::new(),
     };
     Stage {
         world,

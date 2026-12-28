@@ -11,7 +11,7 @@ use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
 use crate::privacy::Masked;
 use crate::safety::{Verdict, place_of};
-use crate::scene::Scene;
+use crate::scene::{self, Scene, State};
 use crate::screen::{Control, ControlId, Look, Place, Running, Settled, Target, Trouble, Window};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -71,6 +71,27 @@ pub(super) struct Heard {
 
 const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 const BREAK: ControlFlow<()> = ControlFlow::Break(());
+
+/// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The pauses between the tries of one request.
+#[derive(Default)]
+struct Waits {
+    tries: u32,
+    so_far: Duration,
+}
+
+impl Waits {
+    /// Each one is longer than the one before, and never shorter than the service asks. Nothing if it would take too long.
+    fn next(&mut self, trouble: &AiTrouble) -> Option<Duration> {
+        let longer = Duration::from_secs(1 << self.tries.min(4));
+        let pause = trouble.waits()?.max(longer);
+        self.tries += 1;
+        self.so_far += pause;
+        (self.so_far <= PATIENCE).then_some(pause)
+    }
+}
 
 /// For the AI. The rules tell it what each of them is for.
 fn with_remarks(words: &str, english: Option<&str>, spoken: bool) -> String {
@@ -201,11 +222,8 @@ impl<'w, 'a> Run<'w, 'a> {
         if memory.idle < IDLE {
             return Ok(());
         }
-        Err(Outcome::Stuck(match &seen.hidden {
-            Some(Hidden::Private(why)) => Trouble::Failed(why.clone()),
-            Some(Hidden::Unreadable(trouble)) => trouble.clone(),
-            None => Trouble::Failed("Nothing changed on the screen any more.".into()),
-        }))
+        let still = || Trouble::Failed("Nothing changed on the screen any more.".into());
+        Err(Outcome::Stuck(seen.in_the_way().unwrap_or_else(still)))
     }
 
     /// Words that the person added are words of the request from now on, also for the safety rules.
@@ -258,6 +276,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 .told
                 .has_read(place_of(&look.front, look.window.as_ref()));
         }
+        let brief = memory.brief();
         let mut text = String::new();
         // Again if a task goes on the next day.
         let today = &self.worker.computer.today;
@@ -270,17 +289,19 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.notes.clear();
         }
         text += &page::describe(seen, &mut memory.masker);
+        memory.briefs.push((memory.talk.len(), brief));
         memory.talk.push(Turn::Screen(memory.masker.mask(&text)));
     }
 
     fn ask(&mut self) -> Result<(), Outcome> {
-        let request = Request {
+        let mut request = Request {
             rules: Some(Masked::fixed(self.worker.computer.rules())),
             turns: self.memory.talk.clone(),
             // Goes in here as soon as pictures can be masked, with the look that it belongs to.
             picture: None,
         };
         let mut tried = false;
+        let mut waits = Waits::default();
         loop {
             if self.hold()? && self.hear_added() {
                 return Ok(()); // the request does not know it yet
@@ -303,8 +324,11 @@ impl<'w, 'a> Run<'w, 'a> {
             let ran = self.reply.ran;
             self.broke_off();
             match trouble {
-                AiTrouble::KeyMissing | AiTrouble::KeyRefused | AiTrouble::Limit(_) => {
-                    return Err(Outcome::AiFailed(trouble));
+                AiTrouble::TooLong(_) if self.memory.shorten() => {
+                    if ran {
+                        return Ok(());
+                    }
+                    request.turns.clone_from(&self.memory.talk);
                 }
                 AiTrouble::UselessReply(why) => {
                     // Whoever did something is on the way.
@@ -317,14 +341,38 @@ impl<'w, 'a> Run<'w, 'a> {
                     self.memory.learned = true;
                     return Ok(());
                 }
+                _ if trouble.is_final() => return Err(Outcome::AiFailed(trouble)),
+                _ if trouble.waits().is_some() => {
+                    let Some(pause) = waits.next(&trouble) else {
+                        return Err(Outcome::AiFailed(trouble));
+                    };
+                    self.until += 1; // nobody has worked on it
+                    self.wait(words::waiting(&trouble, pause), pause);
+                    if ran {
+                        return Ok(());
+                    }
+                }
                 // From here on, the same request would do things twice.
-                _ if self.reply.ran => return Ok(()),
+                _ if ran => return Ok(()),
                 // It ended because the person took the mouse.
                 AiTrouble::Stopped => {}
                 _ if tried => return Err(Outcome::AiFailed(trouble)),
                 _ => tried = true,
             }
         }
+    }
+
+    /// The bar says why nothing happens. Whoever presses Stop does not have to wait for the end of it.
+    fn wait(&mut self, why: String, time: Duration) {
+        let steps = &mut self.memory.progress.steps;
+        steps.push(scene::Step {
+            text: why,
+            state: State::Now,
+        });
+        self.show();
+        self.worker.person.waits(time, self.worker.signal);
+        self.memory.progress.steps.pop();
+        self.show();
     }
 
     fn may_ask(&mut self) -> Result<(), Outcome> {
@@ -595,6 +643,12 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(Trouble::Paused) => {}
                 Err(Trouble::Stopped) => return Err(Outcome::Stopped),
                 Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
+                Err(Trouble::OutOfReach(why)) => {
+                    return Ok(Seen {
+                        look: Look::default(),
+                        hidden: Some(Hidden::OutOfReach(why)),
+                    });
+                }
                 Err(trouble) if tried => {
                     return Ok(Seen {
                         look: Look::default(),

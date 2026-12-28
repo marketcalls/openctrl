@@ -149,7 +149,7 @@ fn press(input: Input, signal: &Signal) -> Result<(), Trouble> {
     let check = || {
         let front = system::front_window().map(system::app_of);
         match front.is_some_and(system::is_above_us) {
-            true => Err(Trouble::NotPermitted(ABOVE_US.into())),
+            true => Err(Trouble::OutOfReach(ABOVE_US.into())),
             false => Ok(()),
         }
     };
