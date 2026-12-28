@@ -1,8 +1,11 @@
 //! The sound, the brightness, music and dark mode.
 
 use super::input::marker;
+use super::picture;
 use crate::permissions::{Permission, granted};
+use crate::screenshot;
 use libc::{RTLD_LAZY, c_void, dlopen, dlsym};
+use objc2::AnyThread;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectID, AudioObjectIsPropertySettable,
@@ -12,9 +15,10 @@ use objc2_core_audio::{
     kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
 };
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventTapLocation};
-use objc2_foundation::NSPoint;
+use objc2_foundation::{NSPoint, NSUserDefaults, ns_string};
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Signal, Trouble};
+use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::thread;
 use std::time::Duration;
@@ -25,6 +29,7 @@ enum How {
     Key(u8, u8),
     Mute(bool),
     Dark(bool),
+    Screenshot,
 }
 
 fn how(dial: Dial) -> How {
@@ -40,9 +45,11 @@ fn how(dial: Dial) -> How {
         Dial::SoundOn => How::Mute(false),
         Dial::DarkMode => How::Dark(true),
         Dial::LightMode => How::Dark(false),
+        Dial::Screenshot => How::Screenshot,
     }
 }
 
+/// Gives back the name of the folder, if it saved something.
 pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match how(dial) {
@@ -57,8 +64,50 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
         }
         How::Mute(off) => mute(off)?,
         How::Dark(dark) => switch_to(dark)?,
+        How::Screenshot => return take_picture().map(Some),
     }
     Ok(None)
+}
+
+/// Of every display, into the folder where the system itself puts them.
+fn take_picture() -> Result<String, Trouble> {
+    if !granted(Permission::RecordScreen) {
+        return Err(Trouble::NotPermitted("Screen Recording".into()));
+    }
+    let pictures = picture::whole_screen()
+        .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of the screen.".into()))?;
+    let settings = NSUserDefaults::initWithSuiteName(
+        NSUserDefaults::alloc(),
+        Some(ns_string!("com.apple.screencapture")),
+    );
+    let chosen = settings.and_then(|it| it.stringForKey(ns_string!("location")));
+    let home = std::env::home_dir().unwrap_or_default();
+    let chosen = chosen.map(|it| match it.to_string().strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(it.to_string()),
+    });
+    let folder = chosen
+        .filter(|it| it.is_dir())
+        .unwrap_or_else(|| home.join("Desktop"));
+    screenshot::save(&folder, &now(), &pictures)
+}
+
+/// By the clock of this Mac.
+fn now() -> [i32; 6] {
+    // SAFETY: both are valid places, and all zeros are a valid time.
+    let now = unsafe {
+        let (seconds, mut now) = (libc::time(ptr::null_mut()), std::mem::zeroed::<libc::tm>());
+        libc::localtime_r(&seconds, &mut now);
+        now
+    };
+    [
+        now.tm_year + 1900,
+        now.tm_mon + 1,
+        now.tm_mday,
+        now.tm_hour,
+        now.tm_min,
+        now.tm_sec,
+    ]
 }
 
 /// Goes to the system and not to an app, just like the real key.
@@ -225,6 +274,23 @@ mod tests {
         let back = set(before);
         assert_eq!((results, changed), ([Ok(()), Ok(())], Some(!before)));
         assert_eq!((back, get()), (Ok(()), Some(before)));
+    }
+
+    #[test]
+    #[ignore = "takes a picture of the screen"]
+    fn the_screenshot_shows_every_display_in_full() {
+        let pictures = picture::whole_screen().expect("a picture");
+        assert!(!pictures.is_empty());
+        for png in pictures {
+            assert!(
+                png.starts_with(b"\x89PNG") && png.len() > 10_000,
+                "{}",
+                png.len()
+            );
+            if let Some(folder) = std::env::var_os("SCREENSHOT_TO") {
+                screenshot::save(folder.as_ref(), &now(), &[png]).unwrap();
+            }
+        }
     }
 
     #[test]

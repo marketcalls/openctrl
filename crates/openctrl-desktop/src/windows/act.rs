@@ -63,7 +63,7 @@ impl Desk {
             Action::CloseApp(_) => close_app(found, signal),
             Action::FocusWindow(_) => bring(found.window()?, signal).map(|()| None),
             Action::Arrange(_, position) => arrange(found.window()?, *position, signal),
-            Action::Adjust(dial) => dials::turn(*dial, signal).map(|()| None),
+            Action::Adjust(dial) => dials::turn(*dial, signal),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y } => self.click_at(found, *x, *y, signal),

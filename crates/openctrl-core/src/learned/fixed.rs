@@ -406,7 +406,7 @@ mod tests {
                 Dial::Louder,
                 Dial::Darker,
                 Dial::PlayOrPause,
-                Dial::NextTrack,
+                Dial::Screenshot,
             ]),
         );
     }

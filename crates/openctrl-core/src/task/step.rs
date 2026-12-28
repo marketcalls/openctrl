@@ -281,6 +281,12 @@ impl Run<'_, '_> {
         known: &str,
         text: Option<String>,
     ) -> Result<(), Outcome> {
+        let is_adjusted = matches!(action, Action::Adjust(_));
+        let (place, text) = if is_adjusted {
+            (text, None)
+        } else {
+            (None, text)
+        };
         if let Some(text) = text {
             self.remember_reading(&text);
             let text = page::passage(&text, &mut self.memory.masker);
@@ -296,7 +302,7 @@ impl Run<'_, '_> {
         let last = match seen.hidden {
             Some(Hidden::Unreadable(_)) => Last::Unseen,
             // No window shows how loud it is. The system said that it worked.
-            _ if matches!(action, Action::Adjust(_)) => Last::Changed,
+            _ if is_adjusted => Last::Changed,
             _ if seen.same(&self.memory.newest) => Last::Unchanged,
             _ => Last::Changed,
         };
@@ -311,6 +317,10 @@ impl Run<'_, '_> {
             _ => "done.",
         }
         .to_owned();
+        if let Some(place) = place {
+            // From the settings of the system, so it is no text from somebody else.
+            result += &format!(" The file is in the folder {place}.");
+        }
         if settled == Settled::StillMoving {
             result += " Something on the screen is still moving.";
         }

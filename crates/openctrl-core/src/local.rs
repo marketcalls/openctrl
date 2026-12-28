@@ -69,11 +69,14 @@ impl Local {
 
     /// Does it, by the same rules as everything else. Blocks, so never on the UI thread.
     pub fn carry_out(&self, told: &Told, hands: &mut Hands) -> Outcome {
-        self.try_to(told, hands)
-            .map_or_else(|end| end, |()| Outcome::Done(self.done()))
+        self.try_to(told, hands).map_or_else(
+            |end| end,
+            |place| Outcome::Done(place.map_or_else(|| self.done(), saved_in)),
+        )
     }
 
-    fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<(), Outcome> {
+    /// Gives back where something was saved.
+    fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let look = if self.needs_look() {
             hands.desktop.look(false).map_err(stuck)?
         } else {
@@ -86,10 +89,11 @@ impl Local {
             };
             Outcome::Said(words.into())
         })?;
+        let mut place = None;
         for action in &actions {
-            step(action, &look, told, hands)?;
+            place = step(action, &look, told, hands)?;
         }
-        Ok(())
+        Ok(place)
     }
 
     /// What to say afterwards.
@@ -108,6 +112,7 @@ impl Local {
                 Dial::PreviousTrack => "Previous song",
                 Dial::DarkMode => "Dark mode is on",
                 Dial::LightMode => "Light mode is on",
+                Dial::Screenshot => "The screenshot is saved",
             },
             Local::Arrange(Position::Left) => "The window is on the left",
             Local::Arrange(Position::Right) => "The window is on the right",
@@ -123,7 +128,16 @@ impl Local {
     }
 }
 
-fn step(action: &Action, look: &Look, told: &Told, hands: &mut Hands) -> Result<(), Outcome> {
+fn saved_in(folder: String) -> String {
+    format!("The screenshot is in {folder}")
+}
+
+fn step(
+    action: &Action,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+) -> Result<Option<String>, Outcome> {
     loop {
         let target = hands.desktop.find(action, look).map_err(stuck)?;
         let approved = match (hands.judge)(action, &target, told) {
@@ -138,7 +152,7 @@ fn step(action: &Action, look: &Look, told: &Told, hands: &mut Hands) -> Result<
             Verdict::Ask(_) => return Err(Outcome::Refused),
         };
         match hands.desktop.act(approved, hands.signal) {
-            Ok(_) => return Ok(()),
+            Ok(place) => return Ok(place),
             // Nothing was sent yet, so this is no second time.
             Err(Trouble::Paused) => hands.person.wait_for_resume(hands.signal),
             Err(trouble) => return Err(stuck(trouble)),
@@ -190,9 +204,35 @@ fn adjust(words: &[&str]) -> Option<Dial> {
         ["previous", "song" | "track"] | ["play", "previous", "song" | "track"] => {
             Dial::PreviousTrack
         }
+        _ if screenshot(words) => Dial::Screenshot,
         _ => return turn(words),
     };
     Some(dial)
+}
+
+/// All of the screen. Of one window or one part is for the AI.
+fn screenshot(words: &[&str]) -> bool {
+    let words = words.strip_suffix(&["now"]).unwrap_or(words);
+    let (takes, thing) = match words {
+        [
+            "take" | "make" | "save" | "grab" | "capture",
+            "a" | "an" | "one",
+            thing @ ..,
+        ]
+        | ["take" | "make" | "save" | "grab" | "capture", thing @ ..] => (true, thing),
+        thing => (false, thing),
+    };
+    let thing = match thing {
+        [thing @ .., "of", "this" | "it" | "screen"]
+        | [thing @ .., "of", "this" | "entire" | "whole", "screen"] => thing,
+        ["screen"] => return words[0] == "capture",
+        thing => thing,
+    };
+    match thing {
+        ["screenshot" | "screenshots"] | ["screen", "shot" | "capture"] => true,
+        ["picture"] => takes && words.last() == Some(&"screen"),
+        _ => false,
+    }
 }
 
 /// "Turn the volume up", "turn up the volume", "volume up" and "increase the volume" are the same.
@@ -308,7 +348,7 @@ fn two(windows: &[&str]) -> bool {
     )
 }
 
-const SUGGESTED: [&str; 18] = [
+const SUGGESTED: [&str; 19] = [
     "Mute the sound",
     "Turn on the sound",
     "Turn up the volume",
@@ -327,6 +367,7 @@ const SUGGESTED: [&str; 18] = [
     "Previous song",
     "Scroll down",
     "Scroll up",
+    "Take a screenshot",
 ];
 
 /// Up to three commands that the person may be about to type. Each of them is also understood.
@@ -367,6 +408,8 @@ mod tests {
         windows: usize,
         /// What the next steps run into.
         troubles: Vec<Trouble>,
+        /// Where something is saved.
+        place: Option<String>,
     }
 
     impl Desktop for Desk {
@@ -390,7 +433,7 @@ mod tests {
                 return Err(trouble);
             }
             self.did.push(approved.action().clone());
-            Ok(None)
+            Ok(self.place.clone())
         }
 
         fn settle(&mut self, _: Duration) -> Settled {
@@ -595,6 +638,12 @@ mod tests {
                 Local::SideBySide,
                 "side by side, put these two windows side by side, put my windows side by side",
             ),
+            (
+                Local::Adjust(Screenshot),
+                "screenshot, take a screenshot, Take a screenshot., take screenshot, take screenshots, make a screen shot, \
+                 could you take a screenshot now?, capture the screen, take a picture of the screen, \
+                 take a screenshot of my screen, save a screenshot of this",
+            ),
             (Local::Scroll(Direction::Down), "scroll down, page down"),
             (Local::Scroll(Direction::Up), "scroll up"),
         ];
@@ -629,6 +678,12 @@ mod tests {
             "turn off",
             "turn on",
             "go dark on social media",
+            "take a picture",
+            "take the screen",
+            "take a screenshot of this window",
+            "take a screenshot and send it to Sam",
+            "open the last screenshot",
+            "do not take a screenshot",
         ] {
             assert_eq!(read(text), None, "{text}");
         }
@@ -697,6 +752,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn says_where_the_screenshot_is() {
+        let mut desk = Desk {
+            place: Some("Desktop".into()),
+            ..Desk::default()
+        };
+        let outcome = carry_out("take a screenshot", &mut desk, &mut Someone::default(), &go);
+        assert_eq!(
+            outcome,
+            Outcome::Done("The screenshot is in Desktop".into())
+        );
+        assert_eq!(desk.looked, 0, "it does not matter what is in front");
     }
 
     #[test]

@@ -146,6 +146,65 @@ pub const OPEN: &[&str] = &[
     "کھولو",
 ];
 
+/// "Screenshot" is the English word everywhere, in the letters of the language.
+const SCREENSHOT: &[&str] = &[
+    "screenshot",
+    "स्क्रीनशॉट",
+    "ஸ்கிரீன்ஷாட்",
+    "ஸ்க்ரீன்ஷாட்",
+    "స్క్రీన్\u{200c}షాట్",
+    "స్క్రీన్షాట్",
+    "ಸ್ಕ್ರೀನ್\u{200c}ಶಾಟ್",
+    "ಸ್ಕ್ರೀನ್ಶಾಟ್",
+    "സ്ക്രീൻഷോട്ട്",
+    "স্ক্রিনশট",
+    "স্ক্ৰীণশ্বট",
+    "સ્ક્રીનશોટ",
+    "ਸਕਰੀਨਸ਼ਾਟ",
+    "ਸਕ੍ਰੀਨਸ਼ਾਟ",
+    "ସ୍କ୍ରିନସଟ୍",
+];
+
+/// "Take", as in "screenshot எடு".
+const TAKE: &[&str] = &[
+    "लो",
+    "लें",
+    "लीजिए",
+    "ले",
+    "घ्या",
+    "घे",
+    "lo",
+    "lijiye",
+    "எடு",
+    "எடுங்க",
+    "எடுங்கள்",
+    "edu",
+    "edunga",
+    "తీసుకో",
+    "తీసుకోండి",
+    "తీయి",
+    "teesuko",
+    "ತೆಗೆ",
+    "ತೆಗೆಯಿರಿ",
+    "ತೆಗೆದುಕೊ",
+    "ತೆಗೆದುಕೊಳ್ಳಿ",
+    "tege",
+    "എടുക്കൂ",
+    "എടുക്കുക",
+    "എടുക്ക്",
+    "edukku",
+    "নাও",
+    "নিন",
+    "তোলো",
+    "nao",
+    "લો",
+    "ਲਓ",
+    "ਲਵੋ",
+    "ନିଅ",
+    "ନିଅନ୍ତୁ",
+    "لو",
+];
+
 /// The speaker will go on: "and", "then", "or", and "having done", as in "Chrome open பண்ணி".
 pub const GOES_ON: &[&str] = &[
     "aur",
@@ -195,6 +254,16 @@ pub fn in_english(text: &str) -> Option<String> {
         .filter(|word| !word.is_empty() && !POLITE.contains(word))
         .collect();
     let is = |of: &[&str], word: &str| of.contains(&word.to_lowercase().as_str());
+    let one = words
+        .first()
+        .is_some_and(|word| is(&["ek", "एक", "oru", "ஒரு"], word));
+    if let [name, verbs @ ..] = &words[usize::from(one)..]
+        && is(SCREENSHOT, name)
+        && !verbs.is_empty()
+        && verbs.iter().all(|word| is(TAKE, word) || is(DO, word))
+    {
+        return Some("take a screenshot".into());
+    }
     let done = words.iter().rposition(|word| !is(DO, word))? + 1;
     let does = done < words.len();
     let (what, name) = words[..done].split_last()?;

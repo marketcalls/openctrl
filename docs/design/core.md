@@ -217,7 +217,7 @@ Nothing else is sent and nothing on screen is touched until the user presses Ret
 Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
 
 **1. Local commands.** Open, switch to, close or quit an app; open a website; scroll; press a named shortcut (copy, paste,
-undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode. English only. Only a request
+undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot. English only. Only a request
 that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if exactly one
 control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the Mac, dark mode asks for one more
 permission on first use, brightness uses the brightness keys, and an open tab is reused only when its address can be read.
@@ -361,6 +361,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   task with anything masked in it is never saved.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
+- A screenshot that the person asks for is a file on this computer. It shows the whole screen, and no AI gets it. A coding agent
+  needs a yes for each one, because it could open the file.
 - openctrl's own windows are left out of its screenshots. Hiding them from other people's screen sharing works on Windows.
   macOS offers no dependable way, and Settings says so.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by

@@ -69,6 +69,8 @@ pub enum Dial {
     PreviousTrack,
     DarkMode,
     LightMode,
+    /// Saves a picture of the whole screen as a file, for the person. No AI gets it.
+    Screenshot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

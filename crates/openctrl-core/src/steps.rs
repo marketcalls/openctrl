@@ -264,7 +264,7 @@ const POSITIONS: [(&str, Position); 4] = [
     ("minimized", Position::Minimized),
 ];
 
-const DIALS: [(&str, Dial); 11] = [
+const DIALS: [(&str, Dial); 12] = [
     ("louder", Dial::Louder),
     ("quieter", Dial::Quieter),
     ("sound off", Dial::SoundOff),
@@ -276,6 +276,7 @@ const DIALS: [(&str, Dial); 11] = [
     ("previous track", Dial::PreviousTrack),
     ("dark mode", Dial::DarkMode),
     ("light mode", Dial::LightMode),
+    ("save a screenshot", Dial::Screenshot),
 ];
 
 fn one_of<T: Copy>(all: &[(&str, T)], word: &str) -> Option<T> {

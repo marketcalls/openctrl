@@ -18,6 +18,8 @@ pub mod microphone;
 #[cfg(target_os = "macos")]
 pub mod permissions;
 mod press;
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod screenshot;
 /// Also on the other systems in tests, because it only computes.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod seen;

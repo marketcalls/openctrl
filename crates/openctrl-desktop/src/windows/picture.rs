@@ -1,5 +1,5 @@
 //! Pictures of the window in front. Only this window and its own menus are in them, so nothing else on the screen can get out
-//! by accident, and neither can openctrl's own windows.
+//! by accident, and neither can openctrl's own windows. A picture of everything is only for the person, as a file.
 
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
@@ -9,14 +9,23 @@ use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::Duration;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GdiFlush, HBITMAP, HDC, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ReleaseDC, SRCCOPY,
+    SelectObject,
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowDisplayAffinity, PW_RENDERFULLCONTENT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetSystemMetrics, GetWindowDisplayAffinity, GetWindowThreadProcessId,
+    IsWindowVisible, PW_RENDERFULLCONTENT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE,
+};
+use windows::core::BOOL;
 
 /// Bigger ones cost more and AI services make them smaller anyway.
 const LONGEST_SIDE: usize = 1568;
@@ -84,6 +93,94 @@ fn shot(window: HWND, menus: &[HWND], scale: Scale, area: Option<Area>) -> Optio
         pixels,
         area,
     })
+}
+
+/// All displays as one PNG in full size, without openctrl's own windows. Older versions of Windows cannot leave those out.
+pub fn whole_screen() -> Option<Vec<u8>> {
+    let work = || {
+        count_in_pixels();
+        let own = Hidden::new();
+        // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+        // SAFETY: only reads numbers.
+        let [left, top, width, height] = [
+            SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+            SM_CXVIRTUALSCREEN,
+            SM_CYVIRTUALSCREEN,
+        ]
+        .map(|which| unsafe { GetSystemMetrics(which) });
+        let paper = Paper::new(width, height)?;
+        // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
+        let drawn = unsafe {
+            let screen = GetDC(None);
+            let drawn = BitBlt(
+                paper.context,
+                0,
+                0,
+                width,
+                height,
+                Some(screen),
+                left,
+                top,
+                SRCCOPY | CAPTUREBLT,
+            );
+            ReleaseDC(None, screen);
+            drawn
+        };
+        drop(own);
+        drawn.ok()?;
+        paper.pixels()?.to_png()
+    };
+    // Counting in pixels must not change anything for the thread that asks.
+    thread::spawn(work).join().ok()?
+}
+
+/// openctrl's own windows, which nobody can take a picture of until this is dropped.
+struct Hidden(Vec<HWND>);
+
+impl Hidden {
+    fn new() -> Hidden {
+        let mut own = Vec::<HWND>::new();
+        // SAFETY: the list lives longer than the call, which is over when it returns.
+        unsafe {
+            let _ = EnumWindows(Some(collect_own), LPARAM(&raw mut own as isize));
+        }
+        own.retain(|window| {
+            let mut now = 0;
+            // SAFETY: the window belongs to this process, and `now` is a valid place for the answer.
+            unsafe {
+                GetWindowDisplayAffinity(*window, &mut now).is_ok()
+                    && now == WDA_NONE.0
+                    && SetWindowDisplayAffinity(*window, WDA_EXCLUDEFROMCAPTURE).is_ok()
+            }
+        });
+        Hidden(own)
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        for window in &self.0 {
+            // SAFETY: a window that is gone by now only gives an error.
+            let _ = unsafe { SetWindowDisplayAffinity(*window, WDA_NONE) };
+        }
+    }
+}
+
+unsafe extern "system" fn collect_own(window: HWND, own: LPARAM) -> BOOL {
+    let mut process = 0;
+    // SAFETY: `own` is the list from above, and `process` is a valid place for the answer.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut process));
+        if process == GetCurrentProcessId() && IsWindowVisible(window).as_bool() {
+            (*(own.0 as *mut Vec<HWND>)).push(window);
+        }
+    }
+    true.into()
 }
 
 /// The smallest area that holds both.

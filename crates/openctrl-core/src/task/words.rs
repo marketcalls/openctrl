@@ -79,6 +79,7 @@ fn adjusting(dial: Dial) -> &'static str {
         Dial::PreviousTrack => "Going to the previous track",
         Dial::DarkMode => "Turning on dark mode",
         Dial::LightMode => "Turning on light mode",
+        Dial::Screenshot => "Taking a screenshot",
     }
 }
 

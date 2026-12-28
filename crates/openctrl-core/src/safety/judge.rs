@@ -56,6 +56,14 @@ impl Judge<'_> {
 
     /// The sound and the like can be heard and turned back at once. Dark mode is a setting.
     fn adjust(&self, dial: Dial) -> Decision {
+        if dial == Dial::Screenshot && self.told.words.is_none() {
+            return ask(
+                "Save a picture of your whole screen?".into(),
+                "The program that asks for it could look at the file.".into(),
+                "Save",
+                false,
+            );
+        }
         let (mode, word) = match dial {
             Dial::DarkMode => ("dark mode", "dark"),
             Dial::LightMode => ("light mode", "light"),

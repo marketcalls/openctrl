@@ -1,5 +1,5 @@
 //! Pictures of the app in front. Only its own windows are in them, so nothing else on the screen can get out by accident, and
-//! neither can openctrl's own windows.
+//! neither can openctrl's own windows. A picture of everything is only for the person, as a file.
 
 use super::page::overlap;
 use super::pixels::Pixels;
@@ -18,7 +18,7 @@ use objc2_screen_capture_kit::{
 use openctrl_core::screen::{Picture, Place};
 use std::process;
 use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Bigger ones cost more and AI services make them smaller anyway.
 const LONGEST_SIDE: f32 = 1568.0;
@@ -115,6 +115,96 @@ fn take(content: &SCShareableContent, pids: &[u32], place: Place, send: Sender<S
     }
 }
 
+/// Every display as a PNG in full size, without openctrl's own windows.
+pub fn whole_screen() -> Option<Vec<Vec<u8>>> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let (send, receive) = channel();
+    let found = RcBlock::new(move |content: *mut SCShareableContent, _: *mut NSError| {
+        // SAFETY: the system passes nothing or an object that lives during this call.
+        if let Some(content) = unsafe { content.as_ref() } {
+            // SAFETY: only reads a list of the content.
+            let displays = unsafe { content.displays() };
+            let _ = send.send(Display::All(displays.len())); // whoever asked may have given up
+            for (number, display) in displays.iter().enumerate() {
+                take_all(content, &display, number, send.clone());
+            }
+        }
+    });
+    // SAFETY: the block owns everything it uses, and a sender may be used on any thread.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            false, true, &found,
+        );
+    }
+    drop(found);
+    let until = Instant::now() + PATIENCE;
+    let next = || receive.recv_timeout(until.saturating_duration_since(Instant::now()));
+    let Ok(Display::All(count)) = next() else {
+        return None;
+    };
+    let mut pictures = vec![Vec::new(); count];
+    for _ in 0..count {
+        let Ok(Display::One(number, png)) = next() else {
+            return None;
+        };
+        pictures[number] = png;
+    }
+    (count > 0).then_some(pictures)
+}
+
+enum Display {
+    /// So many there are.
+    All(usize),
+    One(usize, Vec<u8>),
+}
+
+fn take_all(
+    content: &SCShareableContent,
+    display: &SCDisplay,
+    number: usize,
+    send: Sender<Display>,
+) {
+    let done = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
+        // SAFETY: the system passes nothing or an image that lives during this call.
+        if let Some(png) = unsafe { image.as_ref() }.and_then(png) {
+            let _ = send.send(Display::One(number, png));
+        }
+    });
+    // SAFETY: all objects are valid, and the block owns everything it uses.
+    unsafe {
+        let apps = content.applications();
+        let own = apps
+            .iter()
+            .filter(|app| app.processID().cast_unsigned() == process::id());
+        let own: Vec<_> = own.collect();
+        let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+            SCContentFilter::alloc(),
+            display,
+            &NSArray::from_retained_slice(&own),
+            &NSArray::new(),
+        );
+        let (whole, scale) = (frame(display), filter.pointPixelScale());
+        let wishes = SCStreamConfiguration::new();
+        wishes.setWidth((whole.width * scale).round() as usize);
+        wishes.setHeight((whole.height * scale).round() as usize);
+        wishes.setShowsCursor(false);
+        SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+            &filter,
+            &wishes,
+            Some(&done),
+        );
+    }
+}
+
+fn png(image: &CGImage) -> Option<Vec<u8>> {
+    let image = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
+    // SAFETY: no properties, so none of a wrong type.
+    let png = unsafe {
+        image.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(png.to_vec())
+}
+
 fn frame(display: &SCDisplay) -> Place {
     // SAFETY: only reads a place.
     let frame = unsafe { display.frame() };
@@ -137,14 +227,9 @@ fn shot(image: &CGImage, place: Place) -> Option<Shot> {
         line: CGImage::bytes_per_row(Some(image)),
         bytes: CGDataProvider::data(Some(&data))?.to_vec(),
     };
-    let image = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
-    // SAFETY: no properties, so none of a wrong type.
-    let png = unsafe {
-        image.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
-    }?;
     Some(Shot {
         picture: Picture {
-            png: png.to_vec().into(),
+            png: png(image)?.into(),
             place,
         },
         pixels,

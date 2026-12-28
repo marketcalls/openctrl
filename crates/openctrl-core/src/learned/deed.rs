@@ -223,6 +223,7 @@ enum DialName {
     PreviousTrack,
     DarkMode,
     LightMode,
+    Screenshot,
 }
 
 #[derive(Serialize, Deserialize)]

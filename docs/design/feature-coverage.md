@@ -31,6 +31,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Set fields, checkboxes, dropdowns; replace the selected text | 1 |
 | List, focus, tile, minimize and hide windows; show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings | 1 |
+| Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |
 | Read text on screen (OCR), click text found by OCR, zoom for detail | 1 |
 | Clipboard, never items marked secret by a password manager; copy a whole passage, off-screen parts too | 1 |
 | Safe line breaks in chat apps (Shift + Enter) | 1 |
@@ -43,7 +44,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Very long tasks pause, say what is left and offer Continue | 1 |
 | Several displays: sees and acts on the one in use | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |
-| Find, read, move and reveal files; create folders; save screenshots; open and save dialogs | 5 |
+| Find, read, move and reveal files; create folders; screenshots of one window or area; open and save dialogs | 5 |
 | Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |
 | Calendar events, reminders and contacts on all three systems; the system's own shortcuts (Mac only) | 5 |
 | Web search and fetching a page | 5 |

@@ -1,12 +1,16 @@
 //! The sound, the brightness, what plays, and the colors of Windows.
 
 use super::input::{self, Input, key};
+use super::picture;
 use super::post::post;
 use super::system::{self, display};
 use super::uia::ABOVE_US;
+use crate::screenshot;
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Signal, Trouble};
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use windows::Win32::Devices::Display::{
     DISPLAY_BRIGHTNESS, DISPLAYPOLICY_AC, DISPLAYPOLICY_DC, DestroyPhysicalMonitors,
     GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
@@ -20,9 +24,11 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegSetKeyValueW};
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
@@ -35,9 +41,11 @@ const NEXT: u16 = 0xb0;
 const PREVIOUS: u16 = 0xb1;
 const PLAY: u16 = 0xb3;
 
-pub fn turn(dial: Dial, signal: &Signal) -> Result<(), Trouble> {
+/// Gives back the name of the folder, if it saved something.
+pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match dial {
+        Dial::Screenshot => return take_picture().map(Some),
         Dial::Louder => sound(|now, sound| {
             // Whoever wants it louder wants to hear something.
             sound.mute(false)?;
@@ -53,7 +61,36 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<(), Trouble> {
         Dial::PreviousTrack => press(key(PREVIOUS), signal),
         Dial::DarkMode => colors(false),
         Dial::LightMode => colors(true),
-    }
+    }?;
+    Ok(None)
+}
+
+/// Of all displays, into the folder where Windows itself puts them.
+fn take_picture() -> Result<String, Trouble> {
+    let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
+    let png = picture::whole_screen().ok_or_else(|| {
+        Trouble::Failed("Windows did not give me a picture of the screen.".into())
+    })?;
+    // SAFETY: Windows makes the text, and it is given back once.
+    let folder = unsafe {
+        let folder =
+            SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None).map_err(failed)?;
+        let text = OsString::from_wide(folder.as_wide());
+        CoTaskMemFree(Some(folder.0.cast()));
+        PathBuf::from(text)
+    };
+    // SAFETY: takes nothing and returns numbers.
+    let now = unsafe { GetLocalTime() };
+    let now = [
+        now.wYear,
+        now.wMonth,
+        now.wDay,
+        now.wHour,
+        now.wMinute,
+        now.wSecond,
+    ]
+    .map(i32::from);
+    screenshot::save(&folder, &now, &[png])
 }
 
 struct Sound(IAudioEndpointVolume);
@@ -239,9 +276,9 @@ mod tests {
     fn the_colors_change_and_go_back() {
         let turn = |dial| turn(dial, &Signal::default());
         let before = is_light();
-        assert_eq!(turn(Dial::DarkMode), Ok(()));
+        assert_eq!(turn(Dial::DarkMode), Ok(None));
         let dark = is_light();
-        assert_eq!(turn(Dial::LightMode), Ok(()));
+        assert_eq!(turn(Dial::LightMode), Ok(None));
         let light = is_light();
         turn(if before {
             Dial::LightMode
@@ -267,7 +304,7 @@ mod tests {
         let louder = (turn(Dial::Louder), loudness().unwrap());
         let silent = (turn(Dial::SoundOff), loudness().unwrap());
         set_loudness(loud, off);
-        assert_eq!((louder.0, silent.0), (Ok(()), Ok(())));
+        assert_eq!((louder.0, silent.0), (Ok(None), Ok(None)));
         let (now, is_off) = louder.1;
         assert!((now - 60.0).abs() < 1.5 && !is_off, "{now} {is_off}");
         assert!(silent.1.1);

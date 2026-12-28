@@ -7,6 +7,7 @@
 //! They read and touch only the window that a test has started itself, see `test_window`.
 
 use super::act::bring;
+use super::picture;
 use super::pixels::Pixels;
 use super::post::pointer;
 use super::stop::tests::move_as_a_person;
@@ -24,7 +25,15 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Gdi::UpdateWindow;
+use windows::Win32::System::SystemServices::SS_BLACKRECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
+};
+use windows::core::w;
 
 mod typing;
 
@@ -381,6 +390,72 @@ fn every_kind_of_control_does_what_was_asked() {
     let send = Action::Key(id(&look, Role::TextField, "Name"), keys("return", false));
     assert_eq!(bench.run(&look, send), Ok(None));
     bench.expect("pressed Send");
+}
+
+/// The bar is open while the person asks for it.
+#[test]
+#[ignore = "needs a screen"]
+fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
+    let bench = Bench::new();
+    let area = system::seen(bench.handle).unwrap();
+    // Where the window of the app is empty.
+    let (left, top) = (area.right - 60, area.bottom - 60);
+    // SAFETY: the window belongs to this thread and is gone before it ends.
+    let own = unsafe {
+        let style = WS_POPUP | WS_VISIBLE | WINDOW_STYLE(SS_BLACKRECT.0);
+        let kind = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        let own = CreateWindowExW(
+            kind,
+            w!("STATIC"),
+            w!(""),
+            style,
+            left,
+            top,
+            40,
+            40,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let _ = UpdateWindow(own);
+        own
+    };
+    let taken = picture::whole_screen();
+    // SAFETY: only reads a state and closes the window from above.
+    let still_hidden = unsafe {
+        let mut hidden = 1;
+        GetWindowDisplayAffinity(own, &mut hidden).unwrap();
+        DestroyWindow(own).unwrap();
+        hidden
+    };
+    let taken = Pixels::from_png(&taken.expect("no picture")).unwrap();
+    // SAFETY: only reads numbers.
+    let start = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+        )
+    };
+    let at = |x: i32, y: i32| {
+        let place = ((y - start.1) as usize * taken.width + (x - start.0) as usize) * 4;
+        &taken.bytes[place..place + 3]
+    };
+    assert_eq!(
+        at(left + 20, top + 20),
+        at(left - 20, top + 20),
+        "our own window is in it"
+    );
+    assert_ne!(
+        at(left - 20, top + 20),
+        [0; 3],
+        "the window of the app is not in it"
+    );
+    assert_eq!(
+        still_hidden, 0,
+        "a picture that the person takes themselves would miss it"
+    );
 }
 
 #[test]

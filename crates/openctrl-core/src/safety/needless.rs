@@ -265,6 +265,36 @@ fn words_that_only_sound_like_it_do_not_ask() {
     assert!(asked.is_empty(), "\n{}", asked.join("\n"));
 }
 
+/// The links that most sites have.
+#[test]
+fn going_through_a_site_does_not_ask() {
+    let names = [
+        "2",
+        "10",
+        "Next",
+        "Next Page \u{bb}",
+        "Older posts",
+        "Page 3",
+        "Personal Finance",
+        "Home",
+        "About Us",
+        "Read more",
+        "Read More \u{bb}",
+        "1,234",
+        "12 Comments",
+        "December 2026",
+        "Futures and Options",
+    ];
+    for name in names {
+        go([
+            press(Role::Link, name).on("https://club.example.org/"),
+            press(Role::Link, name)
+                .on("https://club.example.org/")
+                .after_reading(),
+        ]);
+    }
+}
+
 #[test]
 fn a_sign_for_and_alone_is_no_reason_to_ask() {
     let names = [

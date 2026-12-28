@@ -1,5 +1,5 @@
-//! What a typed command means, as far as that is certain without any AI. In English, and to open and close something also
-//! in Indian languages.
+//! What a typed command means, as far as that is certain without any AI. In English, and a few commands also in Indian
+//! languages.
 
 use crate::address::{Address, Refused};
 use crate::indian;
@@ -260,6 +260,35 @@ mod tests {
             "खोलो",
             "open करो",
             "बंद करो",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+    }
+
+    #[test]
+    fn takes_a_screenshot_in_indian_languages() {
+        for text in [
+            "screenshot எடு",
+            "Screenshot edu.",
+            "ஒரு screenshot எடுங்க",
+            "ஸ்கிரீன்ஷாட் எடு",
+            "screenshot लो",
+            "एक स्क्रीनशॉट लीजिए।",
+            "ek screenshot lo",
+            "screenshot తీసుకో",
+            "Screenshot ತೆಗೆ.",
+            "screenshot എടുക്കൂ",
+            "screenshot নাও",
+            "screenshot karo",
+        ] {
+            assert_eq!(understood(text), "The screenshot is saved", "{text}");
+        }
+        for text in [
+            "screenshot मत लो",
+            "screenshot delete करो",
+            "Mail लो",
+            "लो",
+            "screenshot लेकर Sam को भेजो",
         ] {
             assert_eq!(understood(text), "unknown", "{text}");
         }
