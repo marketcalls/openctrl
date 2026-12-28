@@ -84,8 +84,7 @@ pub trait Ai {
     ) -> Result<Reply, AiTrouble>;
 
     /// Everything that was used since this was made, also by replies that broke off, failed or were ended early. What the
-    /// provider has not told yet is an estimate. So it can still change a little after `ask` is back.
-    fn used(&self) -> Usage {
-        Usage::default()
-    }
+    /// provider has not told yet is an estimate. So it can still change a little after `ask` is back. The limit on costs depends
+    /// on it.
+    fn used(&self) -> Usage;
 }

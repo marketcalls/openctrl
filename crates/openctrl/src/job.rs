@@ -221,6 +221,8 @@ pub mod tests {
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
+        /// What all replies have cost.
+        pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
         pub pressed: Mutex<usize>,
         pub spent: Mutex<Vec<f64>>,
@@ -324,13 +326,19 @@ pub mod tests {
                     break;
                 }
             }
+            let price = *self.0.price.lock().unwrap();
+            *self.0.paid.lock().unwrap().get_or_insert(0.0) += price;
             Ok(Reply {
                 text: "…".into(),
-                usage: Usage {
-                    dollars: Some(*self.0.price.lock().unwrap()),
-                    ..Usage::default()
-                },
+                ..Reply::default()
             })
+        }
+
+        fn used(&self) -> Usage {
+            Usage {
+                dollars: *self.0.paid.lock().unwrap(),
+                ..Usage::default()
+            }
         }
     }
 

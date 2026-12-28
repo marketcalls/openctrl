@@ -6,7 +6,7 @@ use super::page::Seen;
 use super::run::Run;
 use super::{Budget, Outcome, Person, Worker, words};
 use crate::action::Action;
-use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn};
+use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Desktop, Signal, Target};
@@ -187,6 +187,10 @@ impl Ai for Nobody {
         _: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Reply, AiTrouble> {
         Err(AiTrouble::Other("Nobody is asked here.".into()))
+    }
+
+    fn used(&self) -> Usage {
+        Usage::default()
     }
 }
 
