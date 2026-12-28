@@ -10,7 +10,6 @@ import argparse
 import io
 import json
 import pathlib
-import platform
 import random
 import sys
 import tarfile
@@ -32,14 +31,9 @@ THREADS = 4
 PIECES = 256
 
 
-def around(sound, before, after):
-    """Plain silence around a recording, in seconds."""
-    return numpy.pad(sound, (int(before * RATE), int(after * RATE)))
-
-
 def as_today(sound):
-    """What openctrl puts around every recording for the other models."""
-    return around(sound, 0.4, 1.0)
+    """With the quiet that openctrl puts around every recording: 0.4 s before and 1 s after."""
+    return numpy.pad(sound, (RATE * 4 // 10, RATE))
 
 
 def choose(language, folder, count):
@@ -125,8 +119,9 @@ class Engine:
         stream = self.recognizer.create_stream()
         stream.accept_waveform(RATE, sound)
         self.recognizer.decode_stream(stream)
-        name, _, words = stream.result.text.partition(">")
-        return name.strip().lstrip("<"), words.strip()
+        text = stream.result.text.strip()
+        name, _, words = text[1:].partition(">") if text.startswith("<") else ("", "", text)
+        return name, words.strip()
 
 
 def speech_only(sound):
@@ -135,13 +130,6 @@ def speech_only(sound):
     loud = numpy.sqrt((sound[: len(sound) // size * size].reshape(-1, size) ** 2).mean(1))
     start = int(numpy.argmax(loud > 0.1 * numpy.quantile(loud, 0.95)))
     return sound[max(0, start * size - RATE // 10) :]
-
-
-def processor():
-    for line in open("/proc/cpuinfo", encoding="utf-8"):
-        if line.startswith("model name"):
-            return line.split(":", 1)[1].strip()
-    return platform.processor()
 
 
 def main():
@@ -163,7 +151,8 @@ def main():
     ]
     sounds = [sound for *_, sound in chosen]
     seconds = sum(row["seconds"] for row in rows)
-    print(f"{language}: {len(rows)} recordings, {seconds:.0f} s, on {processor()}", flush=True)
+    processor = next(line.split(":", 1)[1].strip() for line in open("/proc/cpuinfo", encoding="utf-8") if line.startswith("model name"))
+    print(f"{language}: {len(rows)} recordings, {seconds:.0f} s, on {processor}", flush=True)
     took = {}
 
     def note(name, hear, sounds=sounds):
@@ -177,13 +166,8 @@ def main():
     inside = Inside(given.multi)
     fits = {}
     voices = [speech_only(sound) for sound in sounds]
-    parts = {
-        "whole": sounds,
-        "3s": [voice[: 3 * RATE] for voice in voices],
-        "2s": [voice[: 2 * RATE] for voice in voices],
-        "3s_quiet": [as_today(voice[: 3 * RATE]) for voice in voices],
-        "3s_little": [around(voice[: 3 * RATE], 0.1, 0.3) for voice in voices],
-    }
+    parts = {"whole": sounds, "3s": [voice[: 3 * RATE] for voice in voices], "2s": [voice[: 2 * RATE] for voice in voices]}
+    parts |= {f"{name}_quiet": [as_today(sound) for sound in cut] for name, cut in parts.items()}
     shown = [language] if language in inside.order else ["hi", "ta"]
     for part, cut in parts.items():
 
@@ -198,21 +182,23 @@ def main():
         lengths = numpy.array([len(table) for table in tables])
         numpy.savez_compressed(given.out / f"fits-{part}.npz", lengths=lengths, table=numpy.concatenate(tables))
 
+    # The words, as openctrl would get them, for one language that the person has chosen.
     models = {"multi": given.multi, "small": given.small, "exact": given.exact}
     for name, folder in models.items():
         if folder is None or language == "en":
             continue
         engine = Engine(folder, [language])
-        note(name, engine.hear)
-        if name != "exact":
-            note(f"{name}_quiet", engine.hear, [as_today(sound) for sound in sounds])
+        note(f"{name}_quiet", engine.hear, parts["whole_quiet"])
+        if name == "multi":
+            note(name, engine.hear)
         del engine
+    # And with every language allowed.
     engine = Engine(given.multi)
-    for part, cut in parts.items():
-        note(f"free_{part}", engine.hear, cut)
+    for part in ("whole_quiet", "3s_quiet", "2s_quiet"):
+        note(f"free_{part}", engine.hear, parts[part])
     del engine
 
-    about = {"language": language, "processor": processor(), "seconds": seconds, "took": took, "rows": rows}
+    about = {"language": language, "processor": processor, "seconds": seconds, "took": took, "rows": rows}
     (given.out / "heard.json").write_text(json.dumps(about, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

@@ -16,17 +16,30 @@ sys.path.insert(0, str(HERE))
 from text import mistakes, plain  # noqa: E402
 
 ALL = "as bn brx doi kok gu hi kn ks mai ml mr mni ne or pa sa sat sd ta te ur".split()
-PARTS = {"whole": "Whole recording", "3s": "First 3 s", "2s": "First 2 s", "3s_quiet": "3 s with 0.4 s and 1 s of quiet", "3s_little": "3 s with 0.1 s and 0.3 s of quiet"}
-# What a person might switch on. English is not in the model, so it has to be noticed by nothing fitting well.
-CHOICES = ["ta hi", "ta te", "hi mr", "hi pa", "bn as", "hi ur", "ta te ml kn", "ta hi en", "te hi en", "bn hi en", "mr hi en"]
+# The same as SURE_ENOUGH in encoder.py, which cannot be imported here without a large library.
+SURE_ENOUGH = -0.2
+QUIET = {"whole_quiet": "Whole recording", "3s_quiet": "First 3 s", "2s_quiet": "First 2 s"}
+PARTS = QUIET | {"whole": "Whole, no quiet", "3s": "3 s, no quiet", "2s": "2 s, no quiet"}
+# What a person might switch on.
+CHOICES = [
+    "ta hi", "te hi", "bn hi", "mr hi", "hi ur", "ta te ml kn", "ta en", "hi en",
+    "ta hi en", "te hi en", "bn hi en", "mr hi en", "gu hi en", "kn hi en", "ml hi en", "pa hi en", "or hi en",
+]
+
+
+def table(head, rows):
+    print("| " + " | ".join(head) + " |")
+    print("|" + "---|" * len(head))
+    for row in rows:
+        print("| " + " | ".join(str(cell) for cell in row) + " |")
+    print()
 
 
 def rate(rows, name):
     """Wrong words and letters per 100, and how far chance alone could move the words (95 of 100 draws)."""
     counts = {}
     for row in rows:
-        found = mistakes(row["wanted"], row[name][1])
-        counts.setdefault(row["sentence"], []).append(found)
+        counts.setdefault(row["sentence"], []).append(mistakes(row["wanted"], row[name][1]))
     groups = [numpy.sum(group, axis=0) for group in counts.values()]
     total = numpy.sum(groups, axis=0)
     draw = random.Random(1)
@@ -38,40 +51,65 @@ def rate(rows, name):
     return 100 * total[0] / total[1], (high - low) / 2, 100 * total[2] / total[3]
 
 
-def table(head, rows):
-    print("| " + " | ".join(head) + " |")
-    print("|" + "---|" * len(head))
-    for row in rows:
-        print("| " + " | ".join(str(cell) for cell in row) + " |")
-    print()
+def read_once(rows):
+    """Some speakers read their sentence two to four times, and the text has it once. That is no mistake of the model."""
+    letters = [(len(plain(row["multi"][1]).replace(" ", "")), len(row["plain"].replace(" ", ""))) for row in rows]
+    return [row for row, (heard, wanted) in zip(rows, letters) if heard <= 1.5 * wanted]
 
 
-def fits(rule, stored, allowed):
+def errors(found):
+    print("## Mistakes\n\nWrong words ± what chance can do / wrong letters, per 100.\n")
+    models = {
+        "multi_quiet": "One for all",
+        "small_quiet": "Small",
+        "multi": "One for all, without quiet",
+        "exact_quiet": "One for all, weights as they were",
+    }
+    every, once = [], []
+    for name, about in found.items():
+        if name in ("en", "sd"):  # The model writes Sindhi in Devanagari, and the test texts are in Arabic letters.
+            continue
+        for into, rows in ((every, about["rows"]), (once, read_once(about["rows"]))):
+            rates = [rate(rows, model) if model in rows[0] else None for model in models]
+            cells = [f"{one[0]:.1f} ± {one[1]:.1f} / {one[2]:.1f}" if one else "" for one in rates]
+            into.append([name, len(rows), len({row["sentence"] for row in rows}), *cells])
+    head = ["Language", "Recordings", "Sentences", *models.values()]
+    table(head, every)
+    print("Without recordings in which the sentence is read more than once:\n")
+    table(head, once)
+    print("Seconds of work for one second of recording, 4 threads:\n")
+    rows = []
+    for name, about in found.items():
+        length = about["seconds"] + 1.4 * len(about["rows"])
+        work = {"One for all": about["took"]["free_whole_quiet"], "Small": about["took"].get("small_quiet")}
+        rows.append([name, about["processor"], *(f"{took / length:.3f}" if took else "" for took in work.values())])
+    table(["Language", "Processor", *work], rows)
+
+
+def certainty(rule, stored, columns):
     """How well each allowed language fits one recording. The columns of the file are explained in measure.py."""
     nothing = stored[:, :1].astype("float64")
-    best = stored[:, 1 : 1 + len(ALL)].astype("float64")[:, allowed]
-    together = stored[:, 1 + len(ALL) :].astype("float64")[:, allowed]
+    best = stored[:, 1 : 1 + len(ALL)].astype("float64")[:, columns]
+    together = stored[:, 1 + len(ALL) :].astype("float64")[:, columns]
     every = numpy.logaddexp(together, nothing)
-    if rule == "surest":  # The best sign of each moment, "nothing" included.
+    if rule == "sounds and silence":  # The one in the model file.
         return (numpy.maximum(best, nothing) - every).mean(0)
+    if rule == "sounds only":
+        heard = best > nothing
+        return numpy.where(heard.any(0), ((best - every) * heard).sum(0) / numpy.maximum(heard.sum(0), 1), -99.0)
     # Only moments in which at least one language hears something.
     busy = (best > nothing).any(1)
     if not busy.any():
         busy[:] = True
-    if rule == "surest when busy":
+    if rule == "moments with a sound in any language":
         return (numpy.maximum(best, nothing) - every)[busy].mean(0)
-    if rule == "best piece when busy":
-        return (best - every)[busy].mean(0)
-    if rule == "any piece when busy":
-        return (together - every)[busy].mean(0)
-    if rule == "share of all languages":
-        return (together - numpy.logaddexp(numpy.logaddexp.reduce(together, axis=1, keepdims=True), nothing))[busy].mean(0)
-    if rule == "loudest piece":
+    if rule == "highest number":
         return best[busy].mean(0)
-    raise ValueError(rule)
+    share = together - numpy.logaddexp(numpy.logaddexp.reduce(together, axis=1, keepdims=True), nothing)
+    return share[busy].mean(0)
 
 
-RULES = ["surest", "surest when busy", "best piece when busy", "any piece when busy", "share of all languages", "loudest piece"]
+RULES = ["sounds and silence", "sounds only", "moments with a sound in any language", "highest number", "share of all languages"]
 
 
 def load(folder):
@@ -82,102 +120,79 @@ def load(folder):
         for part in PARTS:
             with numpy.load(path.parent / f"fits-{part}.npz") as stored:
                 about["fits"][part] = numpy.split(stored["table"], numpy.cumsum(stored["lengths"])[:-1])
+        about["certainty"] = {
+            (rule, part): numpy.array([certainty(rule, one, range(len(ALL))) for one in about["fits"][part]])
+            for rule in RULES[:2]
+            for part in PARTS
+        }
         found[about["language"]] = about
     return found
 
 
-def guess(rule, about, part, allowed):
-    """The language and how well it fits, for each recording."""
-    columns = [ALL.index(one) for one in allowed]
-    values = numpy.array([fits(rule, stored, columns) for stored in about["fits"][part]])
-    return [allowed[at] for at in values.argmax(1)], values.max(1)
-
-
 def right(rule, found, part, allowed):
-    spoken = [one for one in allowed if one in found]
-    hits = [numpy.mean([one == name for one in guess(rule, found[name], part, allowed)[0]]) for name in spoken]
-    return 100 * numpy.mean(hits)
+    columns = [ALL.index(one) for one in allowed]
+    shares = []
+    for name in allowed:
+        if name in found:
+            stored = found[name]["certainty"].get((rule, part))
+            if stored is None or rule in RULES[2:]:
+                values = numpy.array([certainty(rule, one, columns) for one in found[name]["fits"][part]])
+            else:
+                values = stored[:, columns]
+            shares.append(numpy.mean(values.argmax(1) == allowed.index(name)))
+    return 100 * numpy.mean(shares)
 
 
-def with_english(rule, found, part, allowed):
-    """The limit below which it counts as English comes from every second recording. The others show how good it is."""
-    names = [one for one in allowed if one != "en"]
-    cases = [(name, *guess(rule, found[name], part, names)) for name in [*names, "en"]]
-
-    def share(limit, start):
-        hits = []
-        for name, guesses, values in cases:
-            taken = ["en" if value < limit else one for one, value in zip(guesses[start::2], values[start::2])]
-            hits.append(numpy.mean([one == name for one in taken]))
-        return 100 * numpy.mean(hits)
-
-    limits = numpy.quantile(numpy.concatenate([values for *_, values in cases]), numpy.linspace(0, 1, 201))
-    limit = max(limits, key=lambda one: share(one, 0))
-    return share(limit, 1)
+def as_model(about, part, allowed):
+    """What the model file answers with these languages allowed: a name, or "en" if it is not sure enough of any."""
+    columns = [ALL.index(one) for one in allowed]
+    taken = about["certainty"][RULES[0], part][:, columns].argmax(1)
+    sure = about["certainty"][RULES[1], part][:, columns][numpy.arange(len(taken)), taken]
+    return [allowed[one] for one in taken], ["en" if value < SURE_ENOUGH else allowed[one] for one, value in zip(taken, sure)]
 
 
-def read_once(rows):
-    """Some speakers read their sentence two to four times, and the text has it once. That is no mistake of the model."""
-    letters = [(len(plain(row["multi"][1]).replace(" ", "")), len(row["plain"].replace(" ", ""))) for row in rows]
-    return [row for row, (heard, wanted) in zip(rows, letters) if heard <= 1.5 * wanted]
-
-
-def errors(found):
-    print("## Mistakes\n\nWrong words ± what chance can do / wrong letters, per 100.\n")
-    rows, once, speeds = [], [], []
-    for name, about in found.items():
-        if name in ("en", "sd"):  # The model writes Sindhi in Devanagari, and the test texts are in Arabic letters.
-            continue
-        kept = read_once(about["rows"])
-        for into, chosen in ((rows, about["rows"]), (once, kept)):
-            cells = [name, len(chosen), len({row["sentence"] for row in chosen})]
-            for model in ("multi", "multi_quiet", "small", "small_quiet", "exact"):
-                if model in chosen[0]:
-                    words, chance, letters = rate(chosen, model)
-                    cells.append(f"{words:.1f} ± {chance:.1f} / {letters:.1f}")
-                else:
-                    cells.append("")
-            into.append(cells)
-    head = ["Language", "Recordings", "Sentences", "One for all", "with quiet", "Small", "with quiet", "One for all, weights as they were"]
-    table(head, rows)
-    print("Without recordings in which the sentence is read more than once:\n")
-    table(head, once)
-    print("Seconds of work for one second of speech, 4 threads:\n")
-    for name, about in found.items():
-        took = {model: about["took"][model] / about["seconds"] for model in ("multi", "small", "free_whole") if model in about["took"]}
-        speeds.append([name, about["processor"], *(f"{took[model]:.3f}" if model in took else "" for model in ("free_whole", "small"))])
-    table(["Language", "Processor", "One for all", "Small"], speeds)
+def confusion(answers):
+    columns = sorted({one for taken in answers.values() for one in taken})
+    rows = []
+    for name, taken in answers.items():
+        shares = [100 * taken.count(one) / len(taken) for one in columns]
+        rows.append([name, *(f"{share:.0f}" if share else "" for share in shares)])
+    table(["Spoken", *columns], rows)
 
 
 def languages(found):
     spoken = [one for one in found if one != "en"]
-    print("## Noticing the language\n\nRight out of 100, the mean of all languages. All 22 are allowed, or those with recordings.\n")
-    table(
-        ["Rule", *(f"{title}, {many}" for title in PARTS.values() for many in ("22", len(spoken)))],
-        [[rule, *(f"{right(rule, found, part, many):.1f}" for part in PARTS for many in (ALL, spoken))] for rule in RULES],
-    )
-    best = RULES[0]  # The one in the model file, see fits() in encoder.py.
-    for part, title in PARTS.items():
-        print(f"### {title}: what is taken for what, rule “{best}”, all 22 allowed, out of 100\n")
-        guesses = {name: guess(best, about, part, ALL)[0] for name, about in found.items()}
-        columns = [one for one in ALL if any(one in taken for taken in guesses.values())]
-        rows = []
-        for name, taken in guesses.items():
-            shares = [100 * taken.count(one) / len(taken) for one in columns]
-            rows.append([name, *(f"{share:.0f}" if share else "" for share in shares)])
-        table(["Spoken", *columns], rows)
-    print("### Only a few languages allowed, right out of 100\n")
+    print("## Noticing the language\n\nRight out of 100, the mean of the spoken languages, with all 22 allowed.\n")
+    table(["Average certainty over", *PARTS.values()], [[rule, *(f"{right(rule, found, part, ALL):.1f}" for part in PARTS)] for rule in RULES])
+    for part, title in QUIET.items():
+        print(f"### {title}: what is taken for what, all 22 allowed, out of 100\n")
+        confusion({name: as_model(about, part, ALL)[0] for name, about in found.items()})
+    print("### Only a few languages allowed, right out of 100\n\n“en” is right if the model names no language.\n")
     rows = []
     for choice in CHOICES:
-        allowed = choice.split()
-        if not all(one in found for one in allowed):
+        wanted = choice.split()
+        if not all(one in found for one in wanted):
             continue
-        count = with_english if "en" in allowed else right
-        rows.append([choice, *(f"{count(best, found, part, allowed):.1f}" for part in PARTS)])
+        cells = []
+        for part in PARTS:
+            allowed = [one for one in wanted if one != "en"]
+            each = []
+            for name in wanted:
+                answers = as_model(found[name], part, allowed)["en" in wanted]
+                each.append(100 * answers.count(name) / len(answers))
+            cells.append(f"{numpy.mean(each):.0f} ({', '.join(f'{one:.0f}' for one in each)})")
+        rows.append([choice, *cells])
     table(["Allowed", *PARTS.values()], rows)
-    print("### The choice that the model file makes by itself, all 22 allowed, right out of 100\n")
-    rows = [[name, *(f"{100 * numpy.mean([row[f'free_{part}'][0] == name for row in about['rows']]):.0f}" for part in PARTS)] for name, about in found.items()]
-    table(["Spoken", *PARTS.values()], rows)
+    print("### The same from the engine, all 22 allowed: right / wrong / not named, out of 100\n")
+    rows = []
+    for name, about in found.items():
+        cells = []
+        for part in QUIET:
+            names = [row[f"free_{part}"][0] for row in about["rows"]]
+            hit, none = names.count(name), names.count("")
+            cells.append(" / ".join(f"{100 * one / len(names):.0f}" for one in (hit, len(names) - hit - none, none)))
+        rows.append([name, *cells])
+    table(["Spoken", *QUIET.values()], rows)
 
 
 def examples(found):
@@ -185,11 +200,11 @@ def examples(found):
     for name, about in found.items():
         for row in about["rows"][:3]:
             print(f"- {name}, wanted: {row['wanted']}")
-            for model in ("multi", "small", "free_whole"):
+            for model in ("multi_quiet", "small_quiet", "free_whole_quiet"):
                 if model in row:
-                    print(f"  - {model}: {' '.join(row[model])}")
+                    print(f"  - {model}: {' | '.join(row[model])}")
             if name == "en":
-                print(f"  - as Hindi and Tamil: {' / '.join(row['inside_whole'])}")
+                print(f"  - as Hindi and as Tamil: {' | '.join(row['inside_whole_quiet'])}")
     print()
 
 
@@ -197,11 +212,9 @@ def main():
     found = load(pathlib.Path(sys.argv[1]))
     errors(found)
     languages(found)
-    if len(sys.argv) > 2:
-        print("## Time and memory\n")
-        rows = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8")]
-        for row in rows:
-            row.update({name: f"{value['best']} ({value['median']})" for name, value in row.items() if isinstance(value, dict)})
+    rows = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8")] if len(sys.argv) > 2 else []
+    if rows:
+        print("## Time and memory\n\nSeconds until the text is there, best (median) of 5.\n")
         table(list(rows[0]), [row.values() for row in rows])
     examples(found)
 

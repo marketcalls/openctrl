@@ -125,7 +125,7 @@ Made by AI4Bharat, MIT license, see LICENSE. The maker's own page: https://githu
 - Source: {SOURCE}{source.name}
 - SHA-256 of the source: {digest(source)}
 - Changed on {today} by scripts/speech-models/convert.py of openctrl: only the encoder and the part for CTC are kept, the
-  weights have 8 bits, and the model chooses one of the languages that are allowed in languages.bin.
+  weights have 8 bits, and the model chooses one of the languages that are allowed in languages.bin and names it first.
 - Languages, in the order of languages.bin: {" ".join(order)}
 """,
         encoding="utf-8",
@@ -133,15 +133,15 @@ Made by AI4Bharat, MIT license, see LICENSE. The maker's own page: https://githu
 
 
 def try_out(folder, order):
-    """Loads the finished file and lets it hear noise: it has to name a language that is allowed, and only that one."""
+    """Loads the finished file and lets it hear noise: only the pieces of an allowed language may come out."""
     (path,) = folder.glob("model*.onnx")
-    heard = {"audio_signal": numpy.random.default_rng(1).normal(size=(1, 80, 333)).astype("float32"), "length": numpy.array([333])}
+    noise = numpy.random.default_rng(1).normal(size=(1, 80, 333)).astype("float32")
     for at in (0, len(order) - 1):
         (folder / "languages.bin").write_bytes(bytes(one == at for one in range(len(order))))
         session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        found, _ = session.run(None, heard)
+        found, _ = session.run(None, {"audio_signal": noise, "length": numpy.array([333])})
         block = found[0][:, :-1].max(0).reshape(len(order), PIECES).max(1)
-        if found[0][0].argmax() != at * PIECES or (numpy.delete(block, at) > Recognizer.NEVER).any():
+        if block[at] <= Recognizer.NEVER or (numpy.delete(block, at) > Recognizer.NEVER).any():
             sys.exit(f"error: only {order[at]} was allowed, and the model took something else")
     (folder / "languages.bin").write_bytes(b"\1" * len(order))
 

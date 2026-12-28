@@ -147,11 +147,14 @@ class Recognizer(nn.Module):
 
     The maker's model has a list of word pieces for each language and one sign for "nothing" that all share. Only the list of
     one language counts. The engine cannot say which, so the model chooses by itself among the languages that are allowed.
-    The first moment names the language it took: it holds the first piece of that list, which stands for no sound.
+    The first moment names the language it took: it holds the first piece of that list, which stands for no sound. It names
+    none if it is not sure enough, as with English, which it does not know.
     """
 
     PIECES = 256
     NEVER = -10000.0
+    # Measured with openctrl's quiet around the recordings. See docs/plans/indian-languages.md.
+    SURE_ENOUGH = -0.2
 
     def __init__(self, encoder, head, languages):
         super().__init__()
@@ -163,18 +166,23 @@ class Recognizer(nn.Module):
         pieces = numbers[:, :-1].reshape(-1, self.languages, self.PIECES)
         nothing = numbers[:, -1:].unsqueeze(1).expand(-1, self.languages, 1)
         sure = torch.log_softmax(torch.cat([pieces, nothing], dim=-1), dim=-1)
-        fits = self.fits(sure).masked_fill(~allowed, -float("inf"))
+        # How well a language fits: how sure the model is on average, of sounds and of silence.
+        fits = sure.max(dim=-1).values.mean(0).masked_fill(~allowed, -float("inf"))
         taken = torch.arange(self.languages) == fits.argmax(0, keepdim=True)
-        # One row of the chosen language, then the row that names it goes in front.
         chosen = (sure * taken.view(1, -1, 1)).sum(1)
-        table = taken.view(1, -1, 1).expand(-1, -1, self.PIECES)
-        heard = chosen[:, 1 : self.PIECES].unsqueeze(1).expand(-1, self.languages, -1)
-        heard = functional.pad(heard, (1, 0), value=self.NEVER).masked_fill(~table, self.NEVER).flatten(1)
-        heard = torch.cat([heard, chosen[:, self.PIECES :]], dim=-1)
-        name = functional.pad(torch.zeros(1, self.languages, 1), (0, self.PIECES - 1), value=self.NEVER)
-        name = functional.pad(name.masked_fill(~table, self.NEVER).flatten(1), (0, 1), value=self.NEVER)
-        return torch.cat([name, heard]).unsqueeze(0), numbers
 
-    def fits(self, sure):
-        """How well each language fits: how sure the model is on average of what it hears."""
-        return sure.max(dim=-1).values.mean(0)
+        zero, minus = torch.tensor(0.0), torch.tensor(self.NEVER)
+        never = minus.expand(1, self.languages, self.PIECES)
+        heard = functional.pad(chosen[:, 1 : self.PIECES], (1, 0), value=self.NEVER).unsqueeze(1)
+        heard = torch.where(taken.view(1, -1, 1), heard, never).flatten(1)
+        heard = torch.cat([heard, chosen[:, self.PIECES :]], dim=-1)
+
+        # Silence says nothing about the language, so only the moments with a sound count for whether it is named.
+        best = chosen[:, 1 : self.PIECES].max(dim=-1).values
+        sounds = (best > chosen[:, self.PIECES]).float()
+        named = (best * sounds).sum() >= self.SURE_ENOUGH * sounds.sum()
+        named = named & (sounds.sum() > 0)
+        first = torch.arange(self.PIECES) == 0
+        name = torch.where((taken.unsqueeze(1) & first & named).flatten(), zero, minus)
+        none = torch.where(named, minus, zero).view(1)
+        return torch.cat([torch.cat([name, none]).unsqueeze(0), heard]).unsqueeze(0), numbers
