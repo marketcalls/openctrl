@@ -25,8 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result};
 
-/// How often the watcher puts itself back. The system takes one off that answered too late, such as after a long sleep, and says
-/// nothing about it.
+/// How often the watcher puts itself back. The system takes one off that answered too late, such as after a long sleep, and
+/// says nothing about it.
 const RENEWED: Duration = Duration::from_secs(1);
 
 /// Some laptops have no right Control key. The right Alt key is missing on purpose: many keyboards type letters with it, and
