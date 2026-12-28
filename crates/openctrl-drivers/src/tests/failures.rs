@@ -253,7 +253,8 @@ fn an_overloaded_service_gets_some_seconds() {
     }
 }
 
-/// What the services write, from their documentation and from what the provider library knows.
+/// Most of these words are in the list of the provider library. The one about tokens per minute was not checked with a real
+/// service.
 #[test]
 fn a_request_that_is_too_long_is_called_that() {
     let of_tokens =
@@ -364,6 +365,7 @@ fn a_model_that_does_not_work_there_is_a_wrong_choice() {
         assert_eq!(requests, 1, "{speaks:?}");
     }
     let hosts = "No endpoints found matching your data policy.";
+    // Not checked with a real service, like the one about a small model below.
     let tools = "No endpoints found that support tool use.";
     for (speaks, status, says, why) in [
         (Speaks::OpenRouter, 404, hosts, "keeps no data"),
