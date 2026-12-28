@@ -1,0 +1,179 @@
+; The setup for Windows. scripts/package-windows.sh calls the compiler of Inno Setup with this file and these values:
+;   Version   such as 0.1.0
+;   Programs  the folder with everything that gets installed
+;   Out       the folder for the finished setup
+; It installs for one person and never asks for the rights of an administrator.
+
+[Setup]
+AppId=openctrl
+AppName=openctrl
+AppVersion={#Version}
+AppVerName=openctrl
+AppPublisher=openctrl
+AppPublisherURL=https://github.com/marketcalls/openctrl
+VersionInfoVersion={#Version}
+VersionInfoDescription=openctrl Setup
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+; Updates from inside the app work only in this folder, and removing openctrl empties it. So nobody can choose another one.
+DefaultDirName={localappdata}\Programs\openctrl
+UsePreviousAppDir=no
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+; Shows that openctrl is running, and closes it when the person agrees.
+CloseApplications=force
+RestartApplications=no
+SetupIconFile=..\..\assets\logo\openctrl.ico
+UninstallDisplayIcon={app}\openctrl.exe
+UninstallDisplayName=openctrl
+WizardStyle=modern dynamic
+Compression=lzma2/max
+SolidCompression=yes
+OutputDir={#Out}
+OutputBaseFilename=openctrl-{#Version}-windows-x64-setup
+
+[Files]
+; An older version may be put over a newer one: that is how a person leaves a bad one.
+Source: "{#Programs}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+
+[Icons]
+Name: "{userprograms}\openctrl"; Filename: "{app}\openctrl.exe"
+
+[InstallDelete]
+; What an update from inside the app left behind.
+Type: filesandordirs; Name: "{app}\.update"
+
+[Registry]
+; openctrl writes this itself when it should start with Windows.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "openctrl"; \
+  Flags: dontcreatekey uninsdeletevalue
+
+[Run]
+Filename: "{app}\openctrl.exe"; Description: "Open openctrl"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Updates from inside the app may have added files that this setup does not know.
+Type: filesandordirs; Name: "{app}"
+
+[Messages]
+FinishedLabel=openctrl is installed. Its icon is next to the clock, and it is in the Start menu.
+ConfirmUninstall=Remove openctrl from this computer?
+
+[Code]
+var
+  RemoveSettings: Boolean;
+
+{ Says whether there was one to end. }
+function EndProgram(Name: String): Boolean;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + Name, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := Code = 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempt: Integer;
+begin
+  { The folder is emptied when openctrl is removed, so it must never be another one. }
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\openctrl')) <> 0 then begin
+    Result := 'openctrl can only be installed in its usual folder.';
+    Exit;
+  end;
+  { CloseApplications asks a program in a terminal to end by pressing Ctrl + C there, and that could reach the coding
+    agent, too. So the helper ends here, before Setup looks for programs that run. }
+  for Attempt := 1 to 100 do begin
+    if not EndProgram('openctrl-agent.exe') then
+      Break;
+    Sleep(50);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  RemoveSettings := Pos('/REMOVESETTINGS', Uppercase(GetCmdTail())) > 0;
+  Result := True;
+end;
+
+{ Asked after the person said yes to removing openctrl. }
+procedure AskAboutSettings();
+var
+  Form: TSetupForm;
+  Words: TNewStaticText;
+  Tick: TNewCheckBox;
+  Go: TNewButton;
+begin
+  Form := CreateCustomForm(ScaleX(400), ScaleY(150), False, True);
+  try
+    Form.Caption := 'Remove openctrl';
+    Words := TNewStaticText.Create(Form);
+    Words.Parent := Form;
+    Words.SetBounds(ScaleX(16), ScaleY(16), ScaleX(368), ScaleY(40));
+    Words.AutoSize := False;
+    Words.WordWrap := True;
+    Words.Caption := 'Your settings, saved tasks and API keys stay on this computer, in case you install openctrl again.';
+    Tick := TNewCheckBox.Create(Form);
+    Tick.Parent := Form;
+    Tick.SetBounds(ScaleX(16), ScaleY(64), ScaleX(368), ScaleY(20));
+    Tick.Caption := 'Delete them, too';
+    Go := TNewButton.Create(Form);
+    Go.Parent := Form;
+    Go.SetBounds(ScaleX(288), ScaleY(108), ScaleX(96), ScaleY(26));
+    Go.Caption := 'Continue';
+    Go.ModalResult := mrOk;
+    Go.Default := True;
+    Form.ActiveControl := Go;
+    RemoveSettings := (Form.ShowModal() = mrOk) and Tick.Checked;
+  finally
+    Form.Free();
+  end;
+end;
+
+{ A program that runs cannot be deleted. It is gone as soon as its file can be. }
+procedure RemoveProgram(Name: String);
+var
+  Attempt: Integer;
+begin
+  EndProgram(Name);
+  for Attempt := 1 to 100 do begin
+    if DeleteFile(ExpandConstant('{app}\') + Name) or not FileExists(ExpandConstant('{app}\') + Name) then
+      Break;
+    Sleep(50);
+  end;
+end;
+
+{ The key store of Windows names ours "openctrl", a space, and whose key it is. }
+procedure ForgetKeys();
+var
+  Code, Line, Start: Integer;
+  Said: TExecOutput;
+  Name, Store: String;
+begin
+  Store := ExpandConstant('{sys}\cmdkey.exe');
+  if not ExecAndCaptureOutput(Store, '/list', '', SW_HIDE, ewWaitUntilTerminated, Code, Said) then
+    Exit;
+  for Line := 0 to GetArrayLength(Said.StdOut) - 1 do begin
+    Start := Pos('target=openctrl ', Said.StdOut[Line]);
+    if Start > 0 then begin
+      Name := Trim(Copy(Said.StdOut[Line], Start + Length('target='), MaxInt));
+      Exec(Store, '/delete:"' + Name + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if Step = usUninstall then begin
+    if not UninstallSilent() then
+      AskAboutSettings();
+    RemoveProgram('openctrl.exe');
+    RemoveProgram('openctrl-agent.exe');
+  end;
+  if (Step = usPostUninstall) and RemoveSettings then begin
+    DelTree(ExpandConstant('{userappdata}\openctrl'), True, True, True);
+    ForgetKeys();
+  end;
+end;

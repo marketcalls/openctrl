@@ -1,0 +1,21 @@
+# The licenses that may be in the app, read by scripts/licenses.sh. All of them are permissive: they ask for their text and not
+# for the source code of the app. Anything else stops the build, and then a person has to look.
+accepted = [
+  "Apache-2.0",
+  "MIT",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "0BSD",
+  "Unicode-3.0",
+  "bzip2-1.0.6",
+  "CDLA-Permissive-2.0", # a list of certificates, so data and no code
+]
+# Neither of them ends up in the app.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Asks that people can get the source code of this one crate, unchanged as we use it. The notices say where it is.
+[option-ext]
+accepted = ["MPL-2.0"]

@@ -10,6 +10,11 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$programs/openctrl" "$programs/openctrl-agent" "$app/Contents/MacOS/"
 cp assets/logo/openctrl.icns LICENSE "$app/Contents/Resources/"
+# Only for a release. A build for trying something out does not leave this computer.
+[ ! -f "$programs/THIRD-PARTY.txt" ] || cp "$programs/THIRD-PARTY.txt" "$app/Contents/Resources/"
+chmod +x "$app/Contents/MacOS/"* # it gets lost on the way from one computer of CI to the next
+microphone="openctrl listens only while you hold the speech key. Your words are recognized on this computer, and the \
+recording is not kept."
 cat > "$app/Contents/Info.plist" << TEXT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -24,6 +29,10 @@ cat > "$app/Contents/Info.plist" << TEXT
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>$microphone</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>openctrl uses this only when you ask for something that needs it, such as dark mode.</string>
 </dict>
 </plist>
 TEXT
@@ -33,5 +42,5 @@ TEXT
 options=(--force --options runtime --sign "$certificate")
 [[ $certificate == "Developer ID"* ]] && options+=(--timestamp)
 codesign "${options[@]}" --identifier "$identifier.agent" "$app/Contents/MacOS/openctrl-agent"
-codesign "${options[@]}" "$app"
+codesign "${options[@]}" --entitlements packaging/macos/entitlements.plist "$app"
 codesign --verify --strict --deep "$app"
