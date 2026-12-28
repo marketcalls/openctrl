@@ -37,6 +37,15 @@ pub fn name(keys: Keys) -> &'static str {
     }
 }
 
+/// Where the shortcut works, and on a Mac how to find its first key on a keyboard that was not made for one.
+pub fn where_it_is(keys: Keys) -> &'static str {
+    match keys {
+        _ if !MAC => "From any app.",
+        Keys::MainShiftSpace => "From any app. Command (⌘) can be the Windows key.",
+        _ => "From any app. Option (⌥) is also called Alt.",
+    }
+}
+
 /// For a button. A Mac has a sign for each of these keys.
 pub fn short_name(keys: Keys) -> &'static str {
     match keys {
@@ -149,5 +158,18 @@ mod tests {
         let short: HashSet<_> = CHOICES.map(short_name).into();
         let keys: HashSet<_> = CHOICES.map(|keys| hot_key(keys).id()).into();
         assert_eq!((names.len(), short.len(), keys.len()), (4, 4, 4));
+    }
+
+    /// Many Macs have a keyboard that was made for Windows. There, the key next to it opens the search of the system.
+    #[test]
+    fn a_mac_says_where_the_key_is_on_other_keyboards() {
+        for keys in CHOICES {
+            let words = where_it_is(keys);
+            let other_name = match keys {
+                Keys::MainShiftSpace => "Windows key",
+                _ => "Alt",
+            };
+            assert_eq!(words.contains(other_name), MAC, "{words}");
+        }
     }
 }

@@ -432,7 +432,7 @@ impl SettingsWindow {
             ),
             row(
                 "Open the bar",
-                "From any app.",
+                shortcut::where_it_is(self.preferences.read(cx).settings().shortcut),
                 theme,
                 self.shortcut.clone(),
             ),
