@@ -172,27 +172,6 @@ impl Reader<'_> {
             if limits.all && is_list && has_unmade(&children) {
                 self.complete = false;
             }
-            if understood.kind == is::DOCUMENT {
-                println!(
-                    "TRY {} {:?} {:?} {} {}",
-                    self.nodes.len(),
-                    next.parent,
-                    next.element
-                        .now(UIA_ValueValuePropertyId)
-                        .map(|it| text(&it)),
-                    understood.nameless,
-                    children.len()
-                );
-                for child in &children {
-                    println!(
-                        "TRY   {:?} {:?} {:?} {:?}",
-                        child.number(UIA_ControlTypePropertyId),
-                        child.text(UIA_NamePropertyId),
-                        child.text(UIA_AriaRolePropertyId),
-                        child.text(UIA_ClassNamePropertyId)
-                    );
-                }
-            }
             if understood.nameless && children.len() == 1 {
                 self.frames.push(self.nodes.len());
             }

@@ -1,9 +1,10 @@
 //! What openctrl says about windows of Windows itself: the names that the safety rules look for, and lists that it did not make.
 //!
 //! These open the settings, a console and a folder on the screen for a moment, so they run only when asked, like those in
-//! `on_screen`. They read these windows and send them nothing except that they close again.
+//! `on_screen`. They read these windows. Apart from selecting a file of their own, they send nothing except that they close.
 
 use super::act::bring;
+use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, window};
 use openctrl_core::action::{Action, Keys};
@@ -270,41 +271,47 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     for number in 1..=60 {
         folder.write(&format!("letter-{number:02}.txt"), "a");
     }
-    let path = folder.0.join("letter-02.txt");
     let opened = open("CabinetWClass", || {
-        explorer(&format!("/select,{}", path.display()));
+        explorer(&folder.0.display().to_string());
     });
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();
-    let is_it = |it: &&Control| it.name.contains("letter-02") && it.value.is_some();
+    let is_it = |it: &&Control| it.role == Role::Row && it.name.contains("letter-02");
     let look = look_until(&mut windows, |it| it.controls.iter().any(|it| is_it(&it)));
     println!("the first look came after {:?}", start.elapsed());
     let start = Instant::now();
     let again = windows.look(false).unwrap();
     println!("{} controls in {:?}", again.controls.len(), start.elapsed());
-    let row = look
-        .controls
-        .iter()
-        .find(|it| it.name.contains("letter-02"));
-    let row = row.unwrap();
-    println!("{row:?}");
+
+    let row = look.controls.iter().find(is_it).unwrap().id;
+    let press = Action::Press(row);
+    let target = windows.find(&press, &look).unwrap();
+    // The app makes its other rows only when they come into view, so nobody knows everything that is in this folder.
+    assert!(!target.complete, "{target:?}");
+    let pressed = windows.act(approve(&press, &target), &Signal::default());
+    assert_eq!(pressed, Ok(None));
     let bin = Action::Key(
-        row.id,
+        row,
         Keys {
             key: "delete".into(),
             ..Keys::default()
         },
     );
     let start = Instant::now();
-    let target = windows.find(&bin, &look).unwrap();
-    println!("found in {:?}: {target:#?}", start.elapsed());
-    assert_eq!(target.selected.len(), 1);
-    assert!(
-        target.selected[0].contains("letter-02"),
-        "{:?}",
-        target.selected
-    );
+    let target = wait_for(|| {
+        let target = windows.find(&bin, &look).ok();
+        target.filter(|it| !it.selected.is_empty())
+    });
+    println!("found in {:?}: {target:?}", start.elapsed());
+    let target = target.expect("nothing is selected");
+    assert_eq!(target.selected, ["letter-02"]);
     assert_eq!(target.app.id, "explorer.exe");
+    // The same for a button that does something with whatever is selected.
+    let look = windows.look(false).unwrap();
+    let is_bin = |it: &&Control| it.role == Role::Button && it.name == "Delete";
+    let bin = look.controls.iter().find(is_bin).expect("no button").id;
+    let target = windows.find(&Action::Press(bin), &look).unwrap();
+    assert_eq!(target.selected, ["letter-02"], "{target:?}");
 }
 
 /// Where Windows notes the files of programs.

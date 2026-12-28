@@ -121,7 +121,7 @@ impl Drop for Bench {
 }
 
 /// The person at this desk is the test, and it says yes to its own window. A no of the rules stays a no.
-fn approve(action: &Action, target: &Target) -> Approved {
+pub fn approve(action: &Action, target: &Target) -> Approved {
     let told = Told {
         words: Some("Try every control of the test window.".into()),
         ..Told::default()
