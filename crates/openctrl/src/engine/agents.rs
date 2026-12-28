@@ -223,6 +223,8 @@ impl Agents {
         let (show, scenes) = Show::new();
         let _ = self.visits.unbounded_send(scenes);
         let (face, buttons) = face(show.clone(), signal, PATIENCE);
+        let tools = self.worker.tools.clone();
+        let face = face.only_from_a_person(move || tools.last_press());
         task.number += 1;
         task.show = Some(show);
         task.now = Now::Working(buttons);
@@ -245,9 +247,10 @@ impl Agents {
         face: &mut Face,
         signal: &Signal,
     ) -> Result<(Heard, Scene), Refused> {
-        self.ask_whether(guest, app.as_ref(), face, signal)?;
         let tools = &self.worker.tools;
+        // Before the question, because it also tells who answers it.
         let _watch = tools.watch(signal)?;
+        self.ask_whether(guest, app.as_ref(), face, signal)?;
         let mut desktop = tools.desktop()?;
         let rules = Rules {
             // Otherwise it could press Allow for itself in its own window.
@@ -574,6 +577,21 @@ mod tests {
         assert_eq!(desk.pressed(), 2);
         let did = "A coding agent did 2 steps";
         assert!(matches!(desk.next(), Scene::Done { text, .. } if text == did));
+    }
+
+    #[test]
+    fn an_agent_cannot_allow_itself() {
+        let mut desk = Desk::new();
+        *desk.tools.0.a_program_presses.lock().unwrap() = true;
+        let call = desk.call(Wants::See { picture: false });
+        assert!(matches!(desk.next(), Scene::Question { .. }));
+        // Somebody has to watch the keys already, or nobody could tell who it was.
+        assert!(Arc::strong_count(&desk.tools.0.watching) > 1);
+        desk.engine.press(Action::Choose(0));
+        assert!(matches!(desk.next(), Scene::Question { .. }), "again");
+        *desk.tools.0.a_program_presses.lock().unwrap() = false;
+        desk.engine.press(Action::Choose(0));
+        assert!(!call.join().unwrap().failed);
     }
 
     #[test]

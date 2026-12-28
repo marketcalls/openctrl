@@ -60,17 +60,18 @@ mod tests {
         }
     }
 
+    /// Both days are long gone, so neither can be today.
     #[test]
     fn a_day_adds_up_and_the_next_one_begins_at_zero() {
         let purse = purse("days");
-        assert_eq!(purse.on("2026-12-28"), 0.0);
-        purse.add_on("2026-12-28", 0.25);
-        purse.add_on("2026-12-28", 0.5);
+        assert_eq!(purse.on("2026-01-01"), 0.0);
+        purse.add_on("2026-01-01", 0.25);
+        purse.add_on("2026-01-01", 0.5);
         // Another start of the app reads the same.
-        assert_eq!(purse.on("2026-12-28"), 0.75);
-        assert_eq!(purse.on("2026-12-29"), 0.0);
-        purse.add_on("2026-12-29", 0.125);
-        assert_eq!(purse.on("2026-12-29"), 0.125);
+        assert_eq!(purse.on("2026-01-01"), 0.75);
+        assert_eq!(purse.on("2026-01-02"), 0.0);
+        purse.add_on("2026-01-02", 0.125);
+        assert_eq!(purse.on("2026-01-02"), 0.125);
         purse.add(1.0);
         assert_eq!(purse.today(), 1.0);
     }

@@ -485,6 +485,10 @@ impl Ai for Stage {
 }
 
 impl Tools for Stage {
+    fn last_press(&self) -> openctrl_desktop::Press {
+        openctrl_desktop::Press::Person // nobody else is there
+    }
+
     fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
         Ok(Box::new(()))
     }
