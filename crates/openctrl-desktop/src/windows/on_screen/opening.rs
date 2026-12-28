@@ -1,6 +1,8 @@
 //! Waiting for what opens, and closing what is open.
 
+use super::super::test_window;
 use super::*;
+use openctrl_core::screen::Place;
 use std::path::Path;
 
 /// The steps of one reply all come from the same look, and one of them can open something.
@@ -63,6 +65,68 @@ fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
     let look = bench.look();
     let close = Action::CloseApp(look.front.name.clone());
     assert_eq!(bench.run(&look, close), Err(Trouble::Unclear));
+}
+
+/// Whoever only speaks has no other way to a window that openctrl has made small.
+#[test]
+#[ignore = "needs a screen"]
+fn a_minimized_window_is_told_as_such_and_comes_back() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
+    bench.expect("stolen Other");
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    let other = look.window.as_ref().unwrap();
+    assert_eq!(
+        (other.title.as_str(), other.minimized),
+        ("Another window", false)
+    );
+    assert_eq!(look.others.len(), 1, "{:?}", look.others);
+    assert!(!look.others[0].minimized);
+    let small = Action::Arrange(other.id, Position::Minimized);
+    assert_eq!(bench.run(&look, small), Ok(None));
+    assert_eq!(bring(bench.handle, &Signal::default()), Ok(()));
+    let now = bench.look();
+    assert_eq!(now.window.as_ref().unwrap().title, TITLE);
+    let [small] = &now.others[..] else {
+        panic!("{:?}", now.others)
+    };
+    assert_eq!((small.id, small.minimized), (other.id, true));
+    assert_eq!(small.place, Place::default());
+    assert_eq!(bench.run(&now, Action::FocusWindow(small.id)), Ok(None));
+    let back = bench.look();
+    let window = back.window.as_ref().unwrap();
+    assert_eq!((window.id, window.minimized), (other.id, false));
+}
+
+/// It runs in the program of the browser, and only its window says what it is.
+#[test]
+#[ignore = "needs a screen"]
+fn an_app_made_of_a_website_is_closed_by_its_name_and_the_browser_stays() {
+    let mut browser = Bench::new();
+    let mut website = Bench::with("website");
+    let mut windows = Windows::new(Path::new(""));
+    let look = windows.look(false).unwrap();
+    assert_eq!(look.front.pid, website.app.id());
+    assert_eq!(look.front.name, test_window::WEBSITE);
+    let close = Action::CloseApp(test_window::WEBSITE.into());
+    let target = windows.find(&close, &look).unwrap();
+    assert_eq!(target.app.pid, website.app.id());
+    let closed = windows.act(approve(&close, &target), &Signal::default());
+    assert_eq!(closed, Ok(None));
+    assert!(website.app.wait().unwrap().success());
+    assert_eq!(browser.app.try_wait().unwrap(), None);
+    // The other way round.
+    let website = Bench::with("website");
+    assert_eq!(bring(browser.handle, &Signal::default()), Ok(()));
+    let look = windows.look(false).unwrap();
+    let close = Action::CloseApp(look.front.name.clone());
+    let target = windows.find(&close, &look).unwrap();
+    assert_eq!(target.app.pid, browser.app.id());
+    let closed = windows.act(approve(&close, &target), &Signal::default());
+    assert_eq!(closed, Ok(None));
+    assert!(browser.app.wait().unwrap().success());
+    assert!(system::is_visible(website.handle));
 }
 
 #[test]

@@ -2,12 +2,14 @@
 
 use super::super::points::Area;
 use super::*;
+use std::path::Path;
 use std::thread::JoinHandle;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GWL_EXSTYLE, GetMessageW, GetWindowLongPtrW, HWND_TOPMOST,
-    MSG, PostThreadMessageW, RegisterClassW, SWP_NOACTIVATE, SetWindowPos, WM_QUIT, WNDCLASSW,
+    MSG, PostThreadMessageW, RegisterClassW, SWP_NOACTIVATE, SetWindowPos, WINDOW_EX_STYLE,
+    WM_QUIT, WNDCLASSW,
 };
 
 /// A window of this process that lies over everything, as the bar does. It has its own thread, because Windows tells it about
@@ -31,6 +33,10 @@ unsafe extern "system" fn on_message(
 
 impl Bar {
     fn over(area: Area) -> Bar {
+        Bar::new(area, WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+    }
+
+    fn new(area: Area, kind: WINDOW_EX_STYLE) -> Bar {
         let (send, made) = channel();
         let thread = thread::spawn(move || {
             system::count_in_pixels();
@@ -40,7 +46,6 @@ impl Bar {
                 lpszClassName: class,
                 ..WNDCLASSW::default()
             };
-            let kind = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
             // SAFETY: all of it belongs to this thread. The class may be there from another test.
             unsafe {
                 RegisterClassW(&about);
@@ -137,6 +142,37 @@ fn the_bar_does_not_stand_in_the_way_of_the_mouse() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The person has just asked with the bar, so that has the keyboard. The question is what they see in front.
+#[test]
+#[ignore = "needs a screen"]
+fn a_question_is_read_and_not_the_window_behind_it_while_the_bar_has_the_keyboard() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.press(Role::Button, "Ask"), Ok(None));
+    bench.expect("pressed Ask");
+    bench.windows.settle(LONG);
+    let area = Area {
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 40,
+    };
+    let bar = Bar::new(area, WS_EX_TOPMOST | WS_EX_TOOLWINDOW);
+    assert_eq!(bring(bar.window(), &Signal::default()), Ok(()));
+    // Not limited to one process, because the bar is not the app.
+    let mut windows = Windows::new(Path::new(""));
+    let look = windows.look(false).unwrap();
+    let shown = look.window.as_ref().unwrap();
+    assert_eq!(look.front.pid, bench.app.id());
+    assert!(shown.dialog, "{shown:?}");
+    assert_eq!(shown.title, "Question");
+    assert_eq!(system::front_window(), Some(bar.window()));
+    // Bringing the window behind it shows the question too, as Windows itself does.
+    assert_eq!(bring(bench.handle, &Signal::default()), Ok(()));
+    assert_ne!(system::front_window(), Some(bench.handle));
+    assert_eq!(bench.press(Role::Button, "Cancel"), Ok(None));
+    bench.expect("answered Cancel");
 }
 
 /// What covers it would get the click.

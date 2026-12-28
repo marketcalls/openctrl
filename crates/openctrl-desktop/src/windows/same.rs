@@ -3,7 +3,7 @@
 //! One app can have many windows, in one process or in one for each. And one process can show the windows of many apps: a part of
 //! Windows draws the frame around every app from the store, also while the app itself is asleep.
 
-use super::names::{is_from_store, program_name};
+use super::names::{is_from_store, is_made_of_a_website, program_name};
 use openctrl_core::screen::{Running, Target};
 
 /// What is known about an open window. `W` is how the system names it.
@@ -11,6 +11,8 @@ use openctrl_core::screen::{Running, Target};
 pub struct Shown<W> {
     pub window: W,
     pub app: Running,
+    /// The entry of the Start menu that the window says it belongs to, in small letters. Empty if it says none.
+    pub entry: String,
     /// The id of the program itself. In a console it is another one than that of the app.
     pub inside: String,
     /// The file of the program.
@@ -22,6 +24,8 @@ pub struct Shown<W> {
 pub struct Listed {
     pub name: String,
     pub id: String,
+    /// What the Start menu itself knows it by, in small letters.
+    pub entry: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,20 +37,31 @@ pub enum Meant<W> {
 }
 
 impl<W> Shown<W> {
+    /// Its program is a browser and says nothing about which app it is.
+    fn is_website(&self) -> bool {
+        is_made_of_a_website(&self.entry, &self.app.id)
+    }
+
     /// By what the makers wrote into the program, or by its file.
     fn is_called(&self, name: &str) -> bool {
         let is_it = |it: &str| !it.is_empty() && it.to_lowercase() == name.trim().to_lowercase();
         let files = [self.app.id.as_str(), self.file.as_str()].map(program_name);
-        is_it(&self.app.name) || files.iter().any(|it| is_it(it))
+        is_it(&self.app.name) || !self.is_website() && files.iter().any(|it| is_it(it))
     }
 
     fn is(&self, listed: &Listed) -> bool {
-        let is_known = !listed.id.is_empty() && !runs_others(&listed.id);
+        if !self.entry.is_empty() && self.entry == listed.entry {
+            return true;
+        }
+        let is_known = !listed.id.is_empty() && !runs_others(&listed.id) && !self.is_website();
         is_known && [&self.app.id, &self.inside].contains(&&listed.id)
     }
 
     /// Whether both windows belong to one app. If in doubt they do not, because all of its windows are closed together.
     fn is_same_app(&self, other: &Shown<W>) -> bool {
+        if self.is_website() || other.is_website() {
+            return self.entry == other.entry;
+        }
         let (a, b) = (&self.app, &other.app);
         // Only the maker of an app from the store can give it its id.
         if a.id != b.id || is_from_store(&a.id) {
@@ -122,14 +137,18 @@ mod tests {
         Shown {
             window,
             app,
+            entry: String::new(),
             inside: id.into(),
             file: format!("C:\\Programs\\{file}"),
         }
     }
 
     fn listed(name: &str, id: &str) -> Option<Listed> {
-        let (name, id) = (name.into(), id.into());
-        Some(Listed { name, id })
+        Some(Listed {
+            name: name.into(),
+            id: id.into(),
+            entry: String::new(),
+        })
     }
 
     /// The name and the process of the app, and its windows.
@@ -223,6 +242,65 @@ mod tests {
             shown(2, 8, "Example Letters", "letters.exe", "letters.exe"),
         ];
         assert!(several(&mails, "Mail", "letters.exe"));
+    }
+
+    /// Both run in the program of the browser. Closing the wrong one can lose what is half written there.
+    #[test]
+    fn an_app_that_a_browser_made_out_of_a_website_is_an_app_of_its_own() {
+        const MAIL: &str = "browser._crx_abc";
+        let open = [
+            made_of_a_website(shown(1, 7, "Mail", "browser.exe", "browser.exe"), MAIL),
+            Shown {
+                entry: "browser".into(),
+                ..shown(2, 7, "Example Browser", "browser.exe", "browser.exe")
+            },
+            // The same browser with the bookmarks of somebody else.
+            Shown {
+                entry: "browser.userdata.profile1".into(),
+                ..shown(3, 7, "Example Browser", "browser.exe", "browser.exe")
+            },
+            made_of_a_website(
+                shown(4, 7, "Chat", "browser.exe", "browser.exe"),
+                "browser._crx_def",
+            ),
+        ];
+        // Its entry starts the browser with something particular, so it has no id.
+        let mail = Listed {
+            entry: MAIL.into(),
+            ..listed("Mail", "").unwrap()
+        };
+        let browser = Listed {
+            entry: "browser".into(),
+            ..listed("Browser", "browser.exe").unwrap()
+        };
+        let found = |name, listed: Option<&Listed>| match meant(&open, name, listed) {
+            Meant::One(app, windows) => (app.name, windows),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(found("Mail", Some(&mail)), ("Mail".into(), vec![1]));
+        // Also as it calls itself, and without the Start menu.
+        assert_eq!(found("mail", None), ("Mail".into(), vec![1]));
+        let browsers = vec![2, 3];
+        let named = found("Browser", Some(&browser));
+        assert_eq!(named, ("Example Browser".into(), browsers.clone()));
+        let named = found("Example Browser", None);
+        assert_eq!(named, ("Example Browser".into(), browsers));
+        // The entry knows it by another name than the window.
+        let post = Listed {
+            name: "Post".into(),
+            ..mail
+        };
+        assert_eq!(found("Post", Some(&post)), ("Post".into(), vec![1]));
+        // Without a window of its own, the browser is not running, and the others stay open.
+        let nobody = meant(&open[..1], "Browser", Some(&browser));
+        assert_eq!(nobody, Meant::Nobody);
+    }
+
+    fn made_of_a_website(window: Shown<u32>, entry: &str) -> Shown<u32> {
+        Shown {
+            entry: entry.into(),
+            ..window
+        }
     }
 
     #[test]

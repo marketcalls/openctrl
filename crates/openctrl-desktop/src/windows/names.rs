@@ -72,6 +72,13 @@ pub fn is_from_store(id: &str) -> bool {
     is_signed && !app.is_empty() && !id.contains('\\')
 }
 
+/// Whether a browser shows this window for an app of its own, one that a person made out of a website. `entry` is what the window
+/// says it belongs to, and `program` the id of what really runs. Some browsers only give such an app a number, others make an
+/// app for the store out of it.
+pub fn is_made_of_a_website(entry: &str, program: &str) -> bool {
+    entry.contains("._crx_") || is_from_store(entry) && !is_from_store(program)
+}
+
 /// Whether a program lies in the folder of its package. One that an app from the store started counts for Windows as that app
 /// too, although it can be anything.
 pub fn is_in_package(program: &str, folder: &str, package: &str) -> bool {
@@ -88,8 +95,10 @@ pub fn is_in_package(program: &str, folder: &str, package: &str) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct Traits {
     pub visible: bool,
-    /// Exists, but the system shows it nowhere, such as on another virtual desktop.
+    /// Exists, but the system shows it nowhere: it is on another virtual desktop, or its app sleeps.
     pub cloaked: bool,
+    /// It is on another virtual desktop. Takes a moment to find out, so it says so only where that matters.
+    pub elsewhere: bool,
     pub has_owner: bool,
     /// Of the kinds that the task bar leaves out.
     pub is_tool: bool,
@@ -100,13 +109,22 @@ pub struct Traits {
     pub class: String,
 }
 
-/// Whether a person would call it a window: what the task bar shows.
+/// Whether a person would call it a window: what the task bar shows on this desktop.
 pub fn is_app_window(window: &Traits) -> bool {
     window.visible
         && !window.cloaked
         && window.titled
         && !is_part_of_system(&window.class)
         && (window.is_app || !(window.has_owner || window.is_tool || window.never_active))
+}
+
+/// The same, also on another virtual desktop. An app from the store that a person has closed looks almost like that, and has no
+/// window any more.
+pub fn is_app_window_anywhere(window: &Traits) -> bool {
+    is_app_window(&Traits {
+        cloaked: window.cloaked && !window.elsewhere,
+        ..window.clone()
+    })
 }
 
 /// Something that opened beside the window in front and belongs to it, such as a menu. Nobody can find it inside the window. The
@@ -259,6 +277,18 @@ mod tests {
     }
 
     #[test]
+    fn an_app_made_of_a_website_is_told_from_the_browser_that_shows_it() {
+        let is_website = |entry| is_made_of_a_website(entry, "browser.exe");
+        assert!(is_website("browser._crx_fmgjjmmmlfnkbppnca"));
+        assert!(is_website("www.example.com-5c1b_8wekyb3d8bbwe!app"));
+        for own in ["", "browser", "browser.userdata.profile1", "308046b0af4a"] {
+            assert!(!is_website(own), "{own}");
+        }
+        let mail = "example.mail_8wekyb3d8bbwe!app";
+        assert!(!is_made_of_a_website(mail, mail));
+    }
+
+    #[test]
     fn a_program_that_an_app_from_the_store_started_is_not_that_app() {
         let folder = "C:\\Program Files\\WindowsApps\\Mail_1.0_x64__8wekyb3d8bbwe";
         let is_in = |program: &str| is_in_package(program, folder, "Mail_1.0_x64__8wekyb3d8bbwe");
@@ -309,6 +339,23 @@ mod tests {
         let mut marked = window("Notes");
         (marked.has_owner, marked.is_app) = (true, true);
         assert!(is_app_window(&marked));
+    }
+
+    /// It can be opened and closed by its name. Otherwise a second one would start here.
+    #[test]
+    fn a_window_on_another_desktop_is_open_and_an_app_that_sleeps_is_not() {
+        let mut away = window("Mail");
+        away.cloaked = true;
+        assert!(!is_app_window_anywhere(&away));
+        away.elsewhere = true;
+        assert!(is_app_window_anywhere(&away));
+        // Nobody sees it here.
+        assert!(!is_app_window(&away) && !is_popup(&away));
+        assert!(is_app_window_anywhere(&window("Mail")));
+        for class in ["Progman", "Shell_TrayWnd"] {
+            away.class = class.into();
+            assert!(!is_app_window_anywhere(&away), "{class}");
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ mod drawn;
 pub mod page;
 mod question;
 mod sheet;
+mod website;
 
 /// Says that the window is wanted, and what is special about it. Without it, a run of all tests opens no window.
 const WANTED: &str = "OPENCTRL_TEST_WINDOW";
@@ -27,6 +28,8 @@ const WANTED: &str = "OPENCTRL_TEST_WINDOW";
 const LONGEST_LIFE: u32 = 60_000;
 
 pub const TITLE: &str = "openctrl test controls";
+/// What an app is called that is made of a website.
+pub const WEBSITE: &str = "openctrl test mail";
 /// Every line of its own begins like this, because the test program writes others.
 pub const EVENT: &str = "event ";
 
@@ -198,6 +201,8 @@ struct Special {
     sheet: bool,
     /// It shows a web page, like a browser.
     page: bool,
+    /// The window says that it is an app that a browser made out of a website.
+    website: bool,
     /// Its fields select all of their text when they get the focus.
     eager: bool,
     /// Its fields lose their old text when somebody types.
@@ -238,6 +243,7 @@ impl Special {
             caret: has("caret"),
             sheet: has("sheet"),
             page: has("page"),
+            website: has("website"),
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
@@ -326,6 +332,9 @@ fn run(special: Special) {
             None,
         )
         .unwrap();
+        if special.website {
+            website::note_on(main);
+        }
         let since = Some(Instant::now());
         WINDOW.set(Window { main, since });
         let font = usual_font();
