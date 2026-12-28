@@ -24,9 +24,9 @@ What comes out, with 0.1.0 as an example:
 
 ## A version to try out
 
-On GitHub: Actions, Release, Run workflow. It does the first three steps and keeps the packages for two weeks at the bottom of
-its page, as `try-windows-x64` and `try-macos-arm64`. It knows no keys and cannot publish. It also shows what a real release
-would still miss.
+On GitHub: Actions, Release, Run workflow. It builds the packages and keeps them for two weeks at the bottom of its page, as
+`try-windows-x64` and `try-macos-arm64`. It knows no keys and cannot publish. It also shows what a real release would still
+miss. It leaves out the tests, so look at the checks of the same commit, too.
 
 At the end it installs both packages and speaks to them: a computer voice reads a sentence, and the installed app has to
 understand every word. A real release does not do this, so start a try before each one.
