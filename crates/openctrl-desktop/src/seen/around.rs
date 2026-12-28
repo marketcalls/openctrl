@@ -250,8 +250,8 @@ impl Chat<'_> {
     }
 }
 
-/// The button that Return presses if this control has the focus. `default` is the one that the window names for that. On Windows
-/// a button with the focus wins over it, and on the Mac it does not.
+/// The button that Return presses if this control has the focus. `default` is the one that the window names for that. On
+/// Windows a button with the focus wins over it, and on the Mac it does not.
 pub fn pressed_by_return(
     nodes: &[Node],
     index: usize,

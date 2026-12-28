@@ -53,8 +53,8 @@ pub struct Step {
     pub of: i32,
 }
 
-/// Such as `Settings > System > Display`. Only `Settings` if one of the headings is missing, as in a narrow window, because then
-/// nobody knows which page it is.
+/// Such as `Settings > System > Display`. Only `Settings` if one of the headings is missing, as in a narrow window, because
+/// then nobody knows which page it is.
 pub fn way_down(window: &str, steps: &[Step]) -> String {
     let count = i32::try_from(steps.len()).unwrap_or(0);
     let mut positions = (1..).zip(steps);

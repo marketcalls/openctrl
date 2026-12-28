@@ -234,8 +234,8 @@ impl Reader<'_> {
     }
 }
 
-/// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person sees.
-/// Such a list has fewer rows than its rows say, or does not tell how many there are.
+/// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person
+/// sees. Such a list has fewer rows than its rows say, or does not tell how many there are.
 fn has_unmade(rows: &[Element]) -> bool {
     let count = |it: &Element| it.number(UIA_SizeOfSetPropertyId).filter(|it| *it > 0);
     let unmade =

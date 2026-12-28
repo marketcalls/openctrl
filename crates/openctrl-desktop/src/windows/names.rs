@@ -38,8 +38,8 @@ pub fn started_by(target: &str, arguments: &str) -> String {
     }
 }
 
-/// Whether this looks like the id of an app from the store: the name of its package, 13 letters that stand for who signed it, and
-/// the app in it. Any program can give itself such an id, so this alone proves nothing.
+/// Whether this looks like the id of an app from the store: the name of its package, 13 letters that stand for who signed it,
+/// and the app in it. Any program can give itself such an id, so this alone proves nothing.
 pub fn is_from_store(id: &str) -> bool {
     let Some((family, app)) = id.split_once('!') else {
         return false;
@@ -49,15 +49,16 @@ pub fn is_from_store(id: &str) -> bool {
     is_signed && !app.is_empty() && !id.contains('\\')
 }
 
-/// Whether a program lies in the folder of its package. One that an app from the store started counts for Windows as that app too,
-/// although it can be anything.
+/// Whether a program lies in the folder of its package. One that an app from the store started counts for Windows as that app
+/// too, although it can be anything.
 pub fn is_in_package(program: &str, folder: &str, package: &str) -> bool {
     let (program, folder) = (program.to_lowercase(), folder.to_lowercase());
     let folder = format!("{}\\", folder.trim_end_matches('\\'));
-    // The folder can be on another drive than Windows says.
-    let mut parts = program.split('\\');
+    // Apps can be moved to another drive, and Windows still names the first one.
+    let moved = format!("\\windowsapps\\{}\\", package.to_lowercase());
+    let on_drive = program.get(2..).unwrap_or_default();
     folder.len() > 1 && program.starts_with(&folder)
-        || !package.is_empty() && parts.any(|it| it.eq_ignore_ascii_case(package))
+        || !package.is_empty() && on_drive.starts_with(&moved)
 }
 
 /// What Windows knows about a window besides its place.
@@ -202,6 +203,10 @@ mod tests {
         assert!(is_in(&format!("{folder}\\bin\\mail.exe")));
         let other_drive = "D:\\WindowsApps\\mail_1.0_x64__8WEKYB3D8BBWE\\mail.exe";
         assert!(is_in(other_drive));
+        // Whoever can write a file can give its folder any name.
+        assert!(!is_in(
+            "C:\\Downloads\\Mail_1.0_x64__8wekyb3d8bbwe\\mail.exe"
+        ));
         assert!(!is_in("C:\\Windows\\regedit.exe"));
         assert!(!is_in(&format!("{folder}2\\mail.exe")));
         assert!(!is_in_package("C:\\mail.exe", "", ""));

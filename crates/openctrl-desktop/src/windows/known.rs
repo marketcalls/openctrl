@@ -1,5 +1,5 @@
-//! Windows that belong to the system and that the safety rules know by their title. Titles are in the language of Windows, and the
-//! one of the settings does not say which page is open, so they get the title that the rules look for.
+//! Windows that belong to the system and that the safety rules know by their title. Titles are in the language of Windows, and
+//! the one of the settings does not say which page is open, so they get the title that the rules look for.
 
 use super::habits::{Step, way_down};
 use super::names::DIALOG;

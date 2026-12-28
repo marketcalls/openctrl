@@ -1,4 +1,4 @@
-//! What openctrl says about windows of Windows itself: the names that the safety rules look for, and lists that it did not make.
+//! What openctrl says about windows of Windows itself: the names that the safety rules look for, and lists of other programs.
 //!
 //! These open the settings, a console and a folder on the screen for a moment, so they run only when asked, like those in
 //! `on_screen`. They read these windows. Apart from selecting a file of their own, they send nothing except that they close.

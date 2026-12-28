@@ -1,8 +1,8 @@
 //! Whether a text differs from what it was only because a clock in it went on.
 //!
-//! A window with a clock would otherwise void every approval that a person takes a moment for. But a text is all that the safety
-//! rules and the person have, so a change counts as a clock only if it looks like one and went on by just as much as time has
-//! passed. A number alone never does: it could be an amount.
+//! A window with a clock would otherwise void every approval that a person takes a moment for. But a text is all that the
+//! safety rules and the person have, so a change counts as a clock only if it looks like one and went on by just as much as
+//! time has passed. A number alone never does: it could be an amount.
 
 use std::time::Duration;
 
