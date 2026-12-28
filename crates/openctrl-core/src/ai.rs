@@ -5,6 +5,10 @@ use crate::privacy::{Masked, MaskedPicture};
 use crate::screen::ControlId;
 use crate::screen::Signal;
 use std::ops::ControlFlow;
+use std::time::Duration;
+
+/// Between two tries to reach somebody. A gap in the connection is often over after a few seconds.
+const BETWEEN_TRIES: Duration = Duration::from_secs(1);
 
 /// Everything here is masked. It cannot be built from anything else.
 #[derive(Clone, Debug, Default)]
@@ -60,20 +64,62 @@ pub struct Reply {
     pub usage: Usage,
 }
 
+/// Each of them can also come after some steps were handed over, and those may have run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AiTrouble {
+    /// Nothing gets out of this computer.
     NoInternet,
+    /// Nobody answers where the service should be. In words that name the place.
+    Unreachable(String),
     KeyMissing,
     KeyRefused,
-    /// Too many requests or no credit left. In the provider's words.
+    /// No credit left, or a limit that lasts for hours. In the provider's words.
     Limit(String),
-    /// The reply broke off or made no sense. The steps before that were handed over and may have run.
+    /// The service is overloaded or was asked too often, and needs so long. In words for the person.
+    Wait(Duration, String),
+    /// The model or the address that the person chose does not work. Only another choice in the settings helps. In words that
+    /// say which.
+    WrongChoice(String),
+    /// More than the model can read. A shorter request can work.
+    TooLong(String),
+    /// The reply broke off or made no sense.
     BrokenReply,
     /// The reply is complete, but empty, too long or not understood. Says for the AI what is wrong with it, because the same
-    /// request would only bring the same again. The steps before that were handed over and may have run.
+    /// request would only bring the same again.
     UselessReply(String),
     Stopped,
+    /// Anything else, if the same request would only run into it again. In words for the person.
     Other(String),
+}
+
+impl AiTrouble {
+    /// Whether the same request can only fail again, however long somebody waits.
+    pub fn is_final(&self) -> bool {
+        match self {
+            AiTrouble::KeyMissing
+            | AiTrouble::KeyRefused
+            | AiTrouble::Limit(_)
+            | AiTrouble::WrongChoice(_)
+            | AiTrouble::TooLong(_)
+            | AiTrouble::UselessReply(_)
+            | AiTrouble::Other(_) => true,
+            // It also comes when the person only took the mouse. The signal knows whether that was the end.
+            AiTrouble::Stopped => false,
+            AiTrouble::NoInternet
+            | AiTrouble::Unreachable(_)
+            | AiTrouble::Wait(..)
+            | AiTrouble::BrokenReply => false,
+        }
+    }
+
+    /// How long to wait before the next try. Nothing if waiting is not what helps.
+    pub fn waits(&self) -> Option<Duration> {
+        match self {
+            AiTrouble::NoInternet | AiTrouble::Unreachable(_) => Some(BETWEEN_TRIES),
+            AiTrouble::Wait(time, _) => Some(*time),
+            _ => None,
+        }
+    }
 }
 
 pub trait Ai {
@@ -93,4 +139,33 @@ pub trait Ai {
     /// provider has not told yet is an estimate. So it can still change a little after `ask` is back. The limit on costs depends
     /// on it.
     fn used(&self) -> Usage;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_known_what_a_second_try_can_help() {
+        let words = || "Some words.".to_string();
+        let eight = Duration::from_secs(8);
+        let a_second = Some(Duration::from_secs(1));
+        for (trouble, is_final, waits) in [
+            (AiTrouble::NoInternet, false, a_second),
+            (AiTrouble::Unreachable(words()), false, a_second),
+            (AiTrouble::KeyMissing, true, None),
+            (AiTrouble::KeyRefused, true, None),
+            (AiTrouble::Limit(words()), true, None),
+            (AiTrouble::Wait(eight, words()), false, Some(eight)),
+            (AiTrouble::WrongChoice(words()), true, None),
+            (AiTrouble::TooLong(words()), true, None),
+            (AiTrouble::BrokenReply, false, None),
+            (AiTrouble::UselessReply(words()), true, None),
+            (AiTrouble::Stopped, false, None),
+            (AiTrouble::Other(words()), true, None),
+        ] {
+            assert_eq!(trouble.is_final(), is_final, "{trouble:?}");
+            assert_eq!(trouble.waits(), waits, "{trouble:?}");
+        }
+    }
 }

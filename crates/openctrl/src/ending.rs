@@ -114,6 +114,14 @@ pub fn ai_failed(trouble: AiTrouble) -> Problem {
             "What is done so far stays done. I can go on from here.",
             again,
         ),
+        AiTrouble::Unreachable(words) => problem("Your AI service does not answer", &words, again),
+        AiTrouble::Wait(_, words) => problem("Your AI service needs a pause", &words, again),
+        AiTrouble::WrongChoice(words) => {
+            problem("I cannot use the AI that you chose", &words, settings)
+        }
+        AiTrouble::TooLong(words) => {
+            problem("Your AI cannot read so much at once", &words, settings)
+        }
         AiTrouble::Other(words) => problem("Your AI service has a problem", &words, again),
         AiTrouble::Stopped => problem("Stopped", "", None),
     }
@@ -157,6 +165,7 @@ pub fn problem(title: &str, text: &str, fix: Option<(&str, Way)>) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn end(outcome: Outcome) -> Scene {
         scene(outcome, None, Progress::default(), "$1.00")
@@ -239,6 +248,29 @@ mod tests {
                 Outcome::AiFailed(AiTrouble::Other("Busy".into())),
                 "Busy",
                 go_on,
+            ),
+            (
+                Outcome::AiFailed(AiTrouble::Unreachable("Is it running?".into())),
+                "does not answer\nIs it running?",
+                go_on,
+            ),
+            (
+                Outcome::AiFailed(AiTrouble::Wait(Duration::from_secs(8), "Slow down.".into())),
+                "pause\nSlow down.",
+                go_on,
+            ),
+            // Trying again would bring the same card for ever.
+            (
+                Outcome::AiFailed(AiTrouble::WrongChoice(
+                    "It does not know this model.".into(),
+                )),
+                "that you chose\nIt does not know this model.",
+                ai,
+            ),
+            (
+                Outcome::AiFailed(AiTrouble::TooLong("Another one may read more.".into())),
+                "Another one may read more.",
+                ai,
             ),
             (
                 Outcome::Stuck(Trouble::NotPermitted("Accessibility".into())),

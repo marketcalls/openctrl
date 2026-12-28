@@ -77,7 +77,12 @@ pub fn connect(to: &ServiceAt, new: Option<String>, keys: &dyn Keys, offers: Off
             AiTrouble::BrokenReply | AiTrouble::UselessReply(_) | AiTrouble::Stopped => {
                 format!("The answer of {name} broke off. Please try again.")
             }
-            AiTrouble::Limit(words) | AiTrouble::Other(words) => words,
+            AiTrouble::Unreachable(words)
+            | AiTrouble::Limit(words)
+            | AiTrouble::Wait(_, words)
+            | AiTrouble::WrongChoice(words)
+            | AiTrouble::TooLong(words)
+            | AiTrouble::Other(words) => words,
         })
     })?;
     if let Some(new) = &new {
@@ -199,6 +204,7 @@ pub mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::time::Duration;
 
     #[derive(Default)]
     pub struct FakeStore {
@@ -327,8 +333,15 @@ pub mod tests {
         let router = at("OpenRouter", None);
         let offline = words(&router, AiTrouble::NoInternet);
         assert_eq!(offline, "There is no internet connection.");
-        let own = words(&router, AiTrouble::Other("Is it running?".into()));
-        assert_eq!(own, "Is it running?");
+        let why = || "I cannot reach ai.example.".to_string();
+        for own in [
+            AiTrouble::Other(why()),
+            AiTrouble::Unreachable(why()),
+            AiTrouble::WrongChoice(why()),
+            AiTrouble::Wait(Duration::from_secs(8), why()),
+        ] {
+            assert_eq!(words(&router, own), why());
+        }
         let plain = words(&at("x", Some("http://ai.example")), AiTrouble::NoInternet);
         assert!(plain.contains("https://"), "{plain}");
         let locked = FakeStore {
