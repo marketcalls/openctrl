@@ -31,6 +31,20 @@ pub fn looks_like_an_address(value: &str) -> bool {
         && !rest.contains(char::is_whitespace)
 }
 
+/// Browsers show the frame that a page puts around another page as a page too, but one that has no address and holds only the
+/// other one. That is no page that nobody knows. `frames` are the positions of all that said so.
+pub fn leave_out_frames(nodes: &mut [Node], frames: &[usize]) {
+    for &frame in frames {
+        let is_known = |it: &Node| it.part == Part::Page && it.address.is_some();
+        if nodes
+            .iter()
+            .any(|it| it.parent == Some(frame) && is_known(it))
+        {
+            nodes[frame].part = Part::Plain;
+        }
+    }
+}
+
 /// One of the headings that lead to a page of the settings, and which one of how many it says it is.
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -93,8 +107,10 @@ const OTHERS: &str = "abbrechen bearbeiten datei ansicht speichern schließen ei
 
 #[cfg(test)]
 mod tests {
+    use super::super::page::inner_pages;
     use super::super::tree::tests::tree;
     use super::*;
+    use openctrl_core::screen::Unreadable;
 
     #[test]
     fn a_page_without_anything_in_it_is_not_ready() {
@@ -177,5 +193,25 @@ mod tests {
             way_down("Settings", &printer),
             "Settings > Printers > x / Display / y"
         );
+    }
+
+    #[test]
+    fn the_frame_around_a_page_in_a_page_is_no_page_of_its_own() {
+        let shop = || {
+            let mut nodes = tree("page\n  page\n    page\n      button Pay\n  page\n    text Ad");
+            nodes[0].address = Some("https://shop.example.com/".into());
+            nodes[2].address = Some("https://pay.example.net/".into());
+            nodes
+        };
+        let mut nodes = shop();
+        leave_out_frames(&mut nodes, &[1, 4]);
+        let pay = Ok("https://pay.example.net/".to_string());
+        assert_eq!(inner_pages(&nodes, 3), (Some(0), vec![pay]));
+        // Nobody knows what this one is.
+        assert_eq!(inner_pages(&nodes, 5), (Some(0), vec![Err(Unreadable)]));
+        // One that said something else than an address, or that holds more than one thing.
+        let mut nodes = shop();
+        leave_out_frames(&mut nodes, &[]);
+        assert_eq!(inner_pages(&nodes, 3).1.len(), 2);
     }
 }

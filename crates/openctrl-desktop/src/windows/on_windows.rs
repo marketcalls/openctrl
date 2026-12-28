@@ -135,7 +135,10 @@ fn title(look: &Look) -> &str {
 #[ignore = "opens the settings of Windows"]
 fn the_settings_say_which_page_is_open() {
     let opened = open(FRAME, || explorer("ms-settings:display"));
-    let mut windows = Windows::only(system::app_of(opened.0));
+    // The frame comes first, and the app moves in a little later.
+    let frame = system::thread_and_process(opened.0).1;
+    let app = wait_for(|| Some(system::app_of(opened.0)).filter(|it| *it != frame));
+    let mut windows = Windows::only(app.expect("the frame stays empty"));
     let look = look_until(&mut windows, |it| title(it) != "Settings");
     assert_eq!(title(&look), "Settings > System > Display");
     let id = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
@@ -159,22 +162,27 @@ fn the_settings_say_which_page_is_open() {
     assert_eq!(title(&look), "Settings > Privacy & security > Camera");
 }
 
+const OWN_CONSOLE: u32 = 0x10;
+/// Something that takes a while and asks nobody for anything.
+const INSIDE: &str = "title openctrl & ping -n 60 127.0.0.1";
+
 #[test]
 #[ignore = "opens a console"]
 fn a_program_in_a_console_is_reported_as_the_console() {
-    const OWN_CONSOLE: u32 = 0x10;
     let mut inside = None;
     let opened = open(system::CONSOLE, || {
         // Not the terminal that Windows would choose.
         let mut console = Command::new("conhost.exe");
-        console.args(["cmd.exe", "/k", "title openctrl"]);
+        console.args(["cmd.exe", "/c", INSIDE]);
         inside = Some(Program::start(console.creation_flags(OWN_CONSOLE)));
     });
     let window = describe(opened.0);
     println!("{window:?}");
     assert_eq!(window.app.id, "conhost.exe");
-    let front = Windows::only(window.app.pid).look(false);
-    println!("{front:?}");
+    let mut windows = Windows::only(window.app.pid);
+    let look = look_until(&mut windows, |it| !it.controls.is_empty());
+    println!("{look:?}");
+    assert_eq!(look.front.id, "conhost.exe");
     let shell = super::apps::of_process(window.app.pid);
     assert_eq!(shell.map(|it| it.id).as_deref(), Some("conhost.exe"));
     drop(inside);
@@ -183,14 +191,11 @@ fn a_program_in_a_console_is_reported_as_the_console() {
 #[test]
 #[ignore = "opens a terminal"]
 fn a_program_in_a_terminal_is_reported_as_the_terminal() {
-    const OWN_CONSOLE: u32 = 0x10;
     let mut inside = None;
     let limit = limit();
     count_in_pixels();
     let mut shell = Command::new("cmd.exe");
-    shell
-        .args(["/k", "title openctrl"])
-        .creation_flags(OWN_CONSOLE);
+    shell.args(["/c", INSIDE]).creation_flags(OWN_CONSOLE);
     let before = system::app_windows();
     inside.replace(Program::start(&mut shell));
     let is_new = |it: &HWND| !before.contains(it);
@@ -264,16 +269,16 @@ impl Drop for Folder {
 fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     let folder = Folder::new("folder");
     for number in 1..=60 {
-        folder.write(&format!("letter {number:02}.txt"), "a");
+        folder.write(&format!("letter-{number:02}.txt"), "a");
     }
-    let path = folder.0.join("letter 02.txt");
+    let path = folder.0.join("letter-02.txt");
     let opened = open("CabinetWClass", || {
         explorer(&format!("/select,{}", path.display()));
     });
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();
     let look = look_until(&mut windows, |it| {
-        it.controls.iter().any(|it| it.name.contains("letter 02"))
+        it.controls.iter().any(|it| it.name.contains("letter-02"))
     });
     println!("the first look came after {:?}", start.elapsed());
     let start = Instant::now();
@@ -282,7 +287,7 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     let row = look
         .controls
         .iter()
-        .find(|it| it.name.contains("letter 02"));
+        .find(|it| it.name.contains("letter-02"));
     let row = row.unwrap();
     println!("{row:?}");
     let bin = Action::Key(
@@ -297,7 +302,7 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     println!("found in {:?}: {target:#?}", start.elapsed());
     assert_eq!(target.selected.len(), 1);
     assert!(
-        target.selected[0].contains("letter 02"),
+        target.selected[0].contains("letter-02"),
         "{:?}",
         target.selected
     );
@@ -309,7 +314,7 @@ const PROGRAMS: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths"
 const OUTER: &str = "<!doctype html><html lang=en><title>Order</title><h1>Your order</h1>
 <label>Name <input value=Sam></label><button>Send</button>
 <iframe title=Payment src=inner.html width=600 height=300></iframe>";
-const INNER: &str = "<!doctype html><html lang=en><title>Payment</title><form>
+const INNER: &str = "<!doctype html><html lang=en><title>Payment</title><form aria-label=Payment>
 <p>Pay 5 euros to Kim</p><label>Note <input value=Lunch></label>
 <label>CVV <input value=123></label><label>Password <input type=password value=sesame></label>
 <button>Pay now</button></form>";

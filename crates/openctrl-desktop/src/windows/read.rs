@@ -1,6 +1,6 @@
 //! Reads what a window holds, within a limit of time and number, because an app that hangs must not hang openctrl.
 
-use super::habits::looks_like_an_address;
+use super::habits::{leave_out_frames, looks_like_an_address};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
 pub use super::reading::{Limits, read_steadily};
@@ -87,6 +87,7 @@ pub fn read(uia: &Uia, roots: &Roots, limits: &Limits) -> Result<Reading, Failed
         elements: Vec::new(),
         known: HashSet::new(),
         hidden: VecDeque::new(),
+        frames: Vec::new(),
         waits: 0,
         complete: true,
         changed: false,
@@ -117,6 +118,8 @@ struct Reader<'a> {
     known: HashSet<Vec<i32>>,
     /// Rows for later, if there is time left.
     hidden: VecDeque<Next>,
+    /// Pages that say they have no address and hold exactly one thing.
+    frames: Vec<usize>,
     waits: usize,
     complete: bool,
     changed: bool,
@@ -169,6 +172,9 @@ impl Reader<'_> {
             if limits.all && is_list && has_unmade(&children) {
                 self.complete = false;
             }
+            if understood.nameless && children.len() == 1 {
+                self.frames.push(self.nodes.len());
+            }
             let parent = Some(self.nodes.len());
             for (order, element) in children.into_iter().enumerate() {
                 let is_hidden =
@@ -211,7 +217,9 @@ impl Reader<'_> {
         self.complete = false;
     }
 
-    fn finish(self) -> Reading {
+    fn finish(mut self) -> Reading {
+        self.frames.retain(|it| *it < self.nodes.len());
+        leave_out_frames(&mut self.nodes, &self.frames);
         let mut read = Reading {
             complete: self.complete,
             changed: self.changed,
@@ -267,6 +275,8 @@ struct Understood {
     node: Node,
     kind: i32,
     has_children: bool,
+    /// A page that says it has no address.
+    nameless: bool,
     view: Area,
     /// Why something of it may be missing.
     gap: Option<Failed>,
@@ -280,6 +290,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         told,
         hint,
         address,
+        nameless,
         mut gap,
     } = tell(element, roots.scale, roots.browser);
     if kind::is_empty_shell(&told) {
@@ -356,6 +367,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         kind: told.kind,
         // On a page the inside of a field is the same text once more, also for a password.
         has_children: !(has_none || is_secret || closed_list || told.kind == is::SLIDER),
+        nameless: nameless && part == Part::Page,
         view,
         gap,
     })
@@ -372,6 +384,8 @@ struct Telling {
     hint: String,
     /// If it is a page.
     address: Option<String>,
+    /// It may be a page and says that it has no address.
+    nameless: bool,
     gap: Option<Failed>,
 }
 
@@ -433,9 +447,12 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
         None => element.area().height() as f32 / scale.factor >= 60.0,
     };
     let may_be_page = told.kind == is::DOCUMENT && !told.password;
-    let address = may_be_page.then(|| address(element));
-    let gap = failure(address.as_ref().and_then(|it| it.as_ref().err()));
-    let address = address.and_then(Result::ok).flatten();
+    // A page has it as its value.
+    let said = may_be_page.then(|| element.now(UIA_ValueValuePropertyId));
+    let gap = failure(said.as_ref().and_then(|it| it.as_ref().err()));
+    let said = said.and_then(Result::ok).and_then(|it| text(&it));
+    let nameless = said.as_ref().is_some_and(String::is_empty);
+    let address = said.filter(|it| looks_like_an_address(it));
     told.page = may_be_page && (browser || !told.aria.is_empty() || address.is_some());
     // The text that stands in an empty field tells what it is for as well as its name.
     let by_hint = Told {
@@ -447,14 +464,9 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
         told,
         hint,
         address,
+        nameless,
         gap,
     }
-}
-
-/// Of a page, which has it as its value.
-fn address(document: &Element) -> Result<Option<String>, Failed> {
-    let value = document.now(UIA_ValueValuePropertyId)?;
-    Ok(text(&value).filter(|it| looks_like_an_address(it)))
 }
 
 /// What is in it or how it is set, in words. Never ask this of a password field.
