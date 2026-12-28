@@ -1,4 +1,4 @@
-//! What the sites of a task know already. An address can tell a site something in its path too, so whatever is new in one counts.
+//! What the sites of a task know already. An address can tell a site something in its path too, so what is new in it counts.
 
 use crate::address::Address;
 use crate::screen::{Look, Role};

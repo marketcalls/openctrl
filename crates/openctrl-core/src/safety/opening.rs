@@ -195,8 +195,8 @@ impl Judge<'_> {
         None
     }
 
-    /// What would be opened in a file manager that does not say enough about it. Windows hides the endings that it knows, also of
-    /// programs.
+    /// What would be opened in a file manager that does not say enough about it. Windows hides the endings that it knows, and
+    /// those of programs are among them.
     fn unclear<'a>(&'a self, control: Option<&'a Control>) -> Vec<&'a str> {
         if !self.in_files() {
             return Vec::new();

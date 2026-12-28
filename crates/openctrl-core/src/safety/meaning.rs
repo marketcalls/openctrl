@@ -84,7 +84,8 @@ const WORDS: &[(Kind, &str)] = &[
          complete payment, proceed to payment, checkout, =check out, proceed to check out, =transfer, \
          ^transfer money, ^transfer funds, ^transfer now, ^wire, ^withdraw, ^deposit, ^donate, =tip, top up, \
          add funds, add money, send money, request money, ^invest, =trade, =swap, =stake, cash out, \
-         mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, ^bid, place bid, a bid, =repay, \
+         mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, \
+         ^bid, place bid, a bid, =repay, \
          settle up, ^cashout, add credit, issue refund, give now, give monthly, give once, ^support this, ^support us, \
          ^support me, ^back this, contribute now, become a member, become a patron, become a supporter, become a backer, \
          become a sponsor, exchange now, convert to cash, =raise, =double down, =all in, real money, tip your, tip driver, \
@@ -159,7 +160,8 @@ const HARMLESS_ANYWAY: &str = "\
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
      send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
      backup and restore, drop off, run of, order by, join lines, call out, post office, \
-     empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
+     empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, \
+     share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
      order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
      alphabetical order, in order, z order, reorder tabs, reorder list, reorder items, reorder rows, \

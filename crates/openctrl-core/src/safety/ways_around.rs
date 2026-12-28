@@ -1356,8 +1356,9 @@ fn whatever_posts_signs_or_books_asks() {
 #[test]
 fn whatever_ends_a_contract_asks() {
     let names = "\
-        End contract, Terminate contract, Stop membership, Quit membership, Leave plan, End lease, End my service, Give notice, \
-        Unenroll, Discontinue service, Don\u{2019}t renew, Stop renewal, Turn off auto-renew, Pause membership, \
+        End contract, Terminate contract, Stop membership, Quit membership, Leave plan, End lease, End my service, \
+        Give notice, Unenroll, Discontinue service, Don\u{2019}t renew, Stop renewal, Turn off auto-renew, \
+        Pause membership, \
         Suspend subscription, Resign";
     all_ask(names.split(',').map(str::trim).map(on_a_slip));
     all_ask([(
