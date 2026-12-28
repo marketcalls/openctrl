@@ -279,9 +279,15 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     let is_it = |it: &&Control| it.role == Role::Row && it.name.contains("letter-02");
     let look = look_until(&mut windows, |it| it.controls.iter().any(|it| is_it(&it)));
     println!("the first look came after {:?}", start.elapsed());
-    let start = Instant::now();
-    let again = windows.look(false).unwrap();
-    println!("{} controls in {:?}", again.controls.len(), start.elapsed());
+    let mut times: Vec<Duration> = Vec::new();
+    for _ in 0..9 {
+        let start = Instant::now();
+        windows.look(false).unwrap();
+        times.push(start.elapsed());
+    }
+    times.sort_unstable();
+    let (count, middle, most) = (look.controls.len(), times[4], times[8]);
+    println!("{count} controls: {middle:?} in the middle, {most:?} at most");
 
     let row = look.controls.iter().find(is_it).unwrap().id;
     let press = Action::Press(row);
