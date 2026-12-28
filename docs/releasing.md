@@ -31,6 +31,9 @@ would still miss.
 At the end it installs both packages and speaks to them: a computer voice reads a sentence, and the installed app has to
 understand every word. A real release does not do this, so start a try before each one.
 
+When GitHub has no free Mac, a job ends after about 20 minutes with "The job was not acquired by Runner". Nothing is wrong
+then: click "Re-run failed jobs".
+
 ## Once, before the first release
 
 **1. A protected place for the keys.** On GitHub: Settings, Environments, New environment, with the name `release`.
