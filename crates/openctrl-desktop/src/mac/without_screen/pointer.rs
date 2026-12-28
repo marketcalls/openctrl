@@ -150,6 +150,23 @@ fn what_the_system_drags_itself_is_given_up_at_once() {
     assert_eq!(sent[3..], ["key 53", "drag 50 50", "up 50 50"]);
 }
 
+#[test]
+fn whoever_drags_a_file_hears_how_else_it_moves() {
+    for (app, has_a_way) in [("com.example.things", false), (files::FILE_MANAGER, true)] {
+        let (mut desk, _) = board();
+        desk.app.is_app(app);
+        let look = desk.look();
+        let action = to_finished(&look);
+        let target = desk.mac.find(&action, &look).unwrap();
+        fake::when_sent(2, fake::begins_to_drag);
+        let done = desk.mac.act(approve(&action, &target), &Signal::default());
+        let Err(Trouble::Failed(why)) = done else {
+            panic!("{done:?}")
+        };
+        assert_eq!(why.contains("main+alt+v"), has_a_way, "{why}");
+    }
+}
+
 /// Each frame of a page can belong to somebody else.
 #[test]
 fn the_page_that_something_is_dropped_on_is_judged_as_well() {

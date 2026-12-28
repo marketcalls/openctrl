@@ -5,6 +5,7 @@
 use super::act::{Done, place_of};
 use super::ax::Element;
 use super::drawing::{PAUSE, covers, fits, strokes};
+use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off};
 use super::input::{self, Event, Held, Input, half_done, key};
 use super::page::overlap;
@@ -76,7 +77,7 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
     let check = || {
         found.is_in_front()?;
         if is_taken_over() {
-            return Err(needs_pointer());
+            return Err(needs_pointer(found));
         }
         Ok(())
     };
@@ -87,16 +88,22 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
     }
     match sent {
         Ok(()) if is_taken_over => Err(Trouble::Unclear),
-        Err(trouble) if is_taken_over && trouble != Trouble::Stopped => Err(needs_pointer()),
+        Err(trouble) if is_taken_over && trouble != Trouble::Stopped => Err(needs_pointer(found)),
         sent => sent.map(|()| None),
     }
 }
 
 /// Things that can go to another window or app are moved by the system, and it follows only the real pointer.
-fn needs_pointer() -> Trouble {
+fn needs_pointer(found: &Found) -> Trouble {
     let why =
         "This can only be moved with the real pointer, and openctrl leaves that to the person.";
-    Trouble::Failed(why.into())
+    let otherwise = match found.target.app.id.as_str() {
+        FILE_MANAGER => {
+            " Files also move without it: copy them, and paste them in the other folder with Option held (main+alt+v)."
+        }
+        _ => "",
+    };
+    Trouble::Failed(format!("{why}{otherwise}"))
 }
 
 /// The way of the mouse in small parts, and a moment over the end of it, because apps look there before they take something.

@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
 const BUSY: Duration = Duration::from_secs(4);
+/// A large app stores its work before it closes.
+const CLOSES: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 15 });
 /// An app that starts for the first time is slow.
 const START: Duration = Duration::from_secs(20);
 const LONGEST_TEXT: usize = 20_000;
@@ -502,11 +504,21 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     }
     let has_ended = || system::started(pid) != started;
     let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
-    if !wait_until(BUSY, || has_ended() || asks()) {
-        return Err(Trouble::Unclear);
+    // The person may take the mouse meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
+    let is_stopped = || signal.check() == Err(Trouble::Stopped);
+    wait_until(CLOSES, || has_ended() || asks() || is_stopped());
+    if has_ended() {
+        Ok(None)
+    } else if asks() {
+        Ok(Some(ASKS.into()))
+    } else if is_stopped() {
+        Err(Trouble::Stopped)
+    } else {
+        Err(Trouble::Failed(STILL_OPEN.into()))
     }
-    Ok((!has_ended()).then(|| ASKS.into()))
 }
+
+const STILL_OPEN: &str = "The app was asked to close, but it is still open.";
 
 /// The window of the app that has to be answered before anything else, if there is one.
 fn question(app: &Element) -> Option<Element> {

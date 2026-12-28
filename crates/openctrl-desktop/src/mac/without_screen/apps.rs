@@ -205,11 +205,52 @@ fn an_app_that_asks_whether_to_save_is_not_closed() {
     assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
 }
 
+/// Does this when the app is asked for its window for the first time after this moment.
+fn once_it_is(moment: Instant, then: impl FnOnce() + 'static) {
+    fake::when_asked(
+        &Element::app(fake::APP),
+        "AXFocusedWindow",
+        move || match Instant::now() > moment {
+            true => then(),
+            false => once_it_is(moment, then),
+        },
+    );
+}
+
+/// Such as one that stores a lot of work first.
+#[test]
+fn an_app_that_takes_long_to_close_is_waited_for() {
+    let mut desk = things();
+    let end = Instant::now() + Duration::from_secs(5);
+    fake::when_asked_to_quit(move || once_it_is(end, || fake::has_ended(fake::APP)));
+    assert_eq!(close(&mut desk, "Things"), Ok(None));
+    assert_eq!(desk.sent(), ["quit"]);
+}
+
+#[test]
+fn stop_ends_the_wait_for_an_app_that_closes() {
+    let mut desk = things();
+    let look = desk.look();
+    let action = Action::CloseApp("Things".into());
+    let target = desk.mac.find(&action, &look).unwrap();
+    let signal = Signal::default();
+    let person = signal.clone();
+    let start = Instant::now();
+    let soon = start + Duration::from_millis(100);
+    fake::when_asked_to_quit(move || once_it_is(soon, move || person.stop()));
+    let done = desk.mac.act(approve(&action, &target), &signal);
+    assert_eq!(done, Err(Trouble::Stopped));
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
 #[test]
 fn a_question_from_before_says_nothing_about_quitting() {
     let mut desk = things();
     asks(&desk.app.window);
-    assert_eq!(close(&mut desk, "Things"), Err(Trouble::Unclear));
+    let open = "The app was asked to close, but it is still open.";
+    let still_open = Err(Trouble::Failed(open.into()));
+    assert_eq!(close(&mut desk, "Things"), still_open);
+    assert_eq!(desk.sent(), ["quit"]);
 
     let mut desk = things();
     asks(&desk.app.window);

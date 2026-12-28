@@ -2167,6 +2167,33 @@ fn signs_that_everybody_knows_are_names() {
     );
 }
 
+/// The file manager of the Mac cannot cut a file. It moves what was copied with these keys, and a yes is only worth something if
+/// the question says so.
+#[test]
+fn the_question_before_files_are_moved_says_where_they_go() {
+    let title = "ask: Move what you copied to \u{201c}Receipts\u{201d}?";
+    let keys = |role| key("main alt v", role, "Documents").titled("Receipts");
+    let move_here = |role| keys(role).app("Finder", "com.apple.finder");
+    for role in [Role::List, Role::Row, Role::Group] {
+        let known = move_here(role).means(&["Edit", "Move Item Here"]);
+        let led = move_here(role).after_reading();
+        let named = move_here(role).said("move letter.txt into Receipts");
+        for case in [move_here(role), known, led, named] {
+            assert_eq!(case.answer(), title, "{role:?}");
+        }
+    }
+    // Everywhere else nobody knows what they do.
+    for case in [
+        keys(Role::List).app("Plans", "com.example.plans"),
+        keys(Role::List).app("Files", "explorer.exe"),
+        move_here(Role::List).dialog(&["Replace the file?"]),
+        move_here(Role::TextField),
+    ] {
+        let answer = case.answer();
+        assert!(answer.starts_with("ask: Press"), "{answer}");
+    }
+}
+
 #[test]
 fn a_copied_file_can_be_put_into_a_folder() {
     let paste = |role| {

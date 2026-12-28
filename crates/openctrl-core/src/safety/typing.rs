@@ -128,10 +128,7 @@ impl Judge<'_> {
     /// What was copied in a file manager are files, and pasting them into a folder is the same as dropping them there. The system
     /// itself asks before it replaces one.
     fn put_files_here(&self) -> Decision {
-        let window = self.target.window.as_ref();
-        let folder = window.map(|window| window.title.trim());
-        let folder = folder.filter(|title| !title.is_empty());
-        let folder = folder.unwrap_or(&self.target.app.name);
+        let folder = self.folder();
         let elsewhere = !self.reaches_only(|place| !self.told.read_elsewhere(place));
         if !self.told.read_foreign_text || !elsewhere || self.told.names(folder) {
             return Decision::Go;
@@ -139,6 +136,24 @@ impl Judge<'_> {
         let title = format!("Paste into \u{201c}{}\u{201d}?", shown(folder, 40));
         let why = "openctrl read a text that may have asked for this.";
         ask(title, self.place(why), "Paste", false)
+    }
+
+    /// The file manager of the Mac has these keys for it, because it cuts no files.
+    fn move_files_here(&self) -> Decision {
+        let title = format!(
+            "Move what you copied to \u{201c}{}\u{201d}?",
+            shown(self.folder(), 40)
+        );
+        let why = self.place("It is not in the old folder any more then.");
+        ask(title, why, "Move", false)
+    }
+
+    /// The one that a file manager shows.
+    fn folder(&self) -> &str {
+        let window = self.target.window.as_ref();
+        let title = window.map(|window| window.title.trim());
+        let title = title.filter(|title| !title.is_empty());
+        title.unwrap_or(&self.target.app.name)
     }
 
     /// Elsewhere a letter can be a shortcut, and a space presses the button that has the focus.
@@ -661,6 +676,9 @@ impl Judge<'_> {
             // In a dialog the same keys can press a button, whatever the menu says.
             _ if dialog && !edits => self.unknown_keys(&named(keys)),
             "main w" | "main q" | "alt f4" => self.close(),
+            "main alt v" if self.in_files() && !on_windows && !types(control.role) => {
+                self.move_files_here()
+            }
             // Opens what is selected
             "main o" | "main down" if types(control.role) => Decision::Go,
             "main o" | "main down" => self.opens(Some(control)),
