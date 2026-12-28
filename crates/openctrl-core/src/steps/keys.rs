@@ -1,6 +1,6 @@
 //! Reads keys the way the AI writes them, such as `main+shift+t`.
 
-use openctrl_core::action::Keys;
+use crate::action::Keys;
 
 const NAMES: [&str; 14] = [
     "return",
@@ -20,7 +20,7 @@ const NAMES: [&str; 14] = [
 ];
 
 /// Nothing unless every word is known, because the wrong key can delete or send.
-pub(crate) fn read(words: &str) -> Option<Keys> {
+pub(super) fn read(words: &str) -> Option<Keys> {
     let words = words.to_lowercase();
     let mut keys = Keys::default();
     let mut rest = words.as_str();

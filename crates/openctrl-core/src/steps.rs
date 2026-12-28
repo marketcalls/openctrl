@@ -1,31 +1,28 @@
-//! The one tool that the AI gets, and what each of its steps means.
+//! The steps that an AI can write, and what each of them means. The same for every AI, however it reaches openctrl.
 
-use crate::keys;
-use openctrl_core::Address;
-use openctrl_core::action::{Action, Direction};
-use openctrl_core::ai::Step;
-use openctrl_core::screen::{ControlId, WindowId};
+mod keys;
+
+use crate::Address;
+use crate::action::{Action, Direction};
+use crate::ai::Step;
+use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 use std::fmt;
 use std::time::Duration;
 
-pub(crate) const TOOL: &str = "do_steps";
-
-pub(crate) const WHAT_IT_DOES: &str = "\
-Works the apps on the person's computer, or answers the person. Call it once per reply, with everything you already know how \
-to do as one list. Every step runs as soon as you have written it, in order, and the first one that fails stops the rest. \
-Number the steps 1, 2, 3 and so on in `n`, which comes last in every step, such as \
-`{\"do\":\"press\",\"control\":12,\"n\":1}`. Controls and windows are named by the numbers in the newest list you were \
-given. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a \
-Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.";
+/// What the names of keys mean. Belongs into the description of a tool that takes steps.
+pub const ABOUT_KEYS: &str = "\
+In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a Mac and the \
+Windows key on Windows, such as `main+shift+t`, `return` or `page down`.";
 
 const MOST_PAGES: f64 = 100.0;
 const MOST_SECONDS: f64 = 60.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
-const OFFERS: [(&str, &str, &[&str]); 21] = [
+type Offer = (&'static str, &'static str, &'static [&'static str]);
+static OFFERS: [Offer; 21] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -93,9 +90,24 @@ const OFFERS: [(&str, &str, &[&str]); 21] = [
     ),
 ];
 
-pub(crate) fn schema() -> Value {
-    let steps: Vec<Value> = OFFERS
-        .iter()
+/// Steps that work no app. A coding agent has its own ways to ask and to answer.
+const TALK: [&str; 4] = ["look", "ask", "say", "done"];
+
+/// The list of steps as a schema. With numbers, a piece of a reply that arrives twice cannot look like one more step.
+pub fn list() -> Value {
+    offer(OFFERS.iter(), true)
+}
+
+/// Only the steps that work the apps, for a list that arrives as a whole.
+pub fn list_of_actions() -> Value {
+    offer(
+        OFFERS.iter().filter(|(step, ..)| !TALK.contains(step)),
+        false,
+    )
+}
+
+fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value {
+    let steps: Vec<Value> = offers
         .map(|(step, about, parts)| {
             let mut known = Map::new();
             known.insert("do".into(), json!({"type": "string", "enum": [step]}));
@@ -108,8 +120,10 @@ pub(crate) fn schema() -> Value {
                 }
             }
             // Last, because then a piece of the reply that arrives twice can never look like one more step.
-            known.insert("n".into(), json!({"type": "integer"}));
-            needed.push("n");
+            if numbered {
+                known.insert("n".into(), json!({"type": "integer"}));
+                needed.push("n");
+            }
             json!({
                 "type": "object",
                 "description": about,
@@ -119,12 +133,7 @@ pub(crate) fn schema() -> Value {
             })
         })
         .collect();
-    json!({
-        "type": "object",
-        "properties": {"steps": {"type": "array", "items": {"anyOf": steps}}},
-        "required": ["steps"],
-        "additionalProperties": false,
-    })
+    json!({"type": "array", "items": {"anyOf": steps}})
 }
 
 fn kind(part: &str) -> Value {
@@ -140,11 +149,27 @@ fn kind(part: &str) -> Value {
 }
 
 /// One step that has fully arrived. Nothing unless every part of it is understood and it is the one with this number.
-pub(crate) fn read(number: u64, json: &str) -> Option<Step> {
+pub fn read(number: u64, json: &str) -> Option<Step> {
     let mut parts: Parts = serde_json::from_str(json).ok()?;
     if parts.whole("n")? != number {
         return None;
     }
+    meaning(parts)
+}
+
+/// One step from a list that arrived as a whole. Nothing unless it works an app and every part of it is understood.
+pub fn read_action(json: &Value) -> Option<Action> {
+    let Value::Object(mut parts) = json.clone() else {
+        return None;
+    };
+    parts.retain(|_, value| !value.is_null());
+    match meaning(Parts(parts))? {
+        Step::Do(action) => Some(action),
+        _ => None,
+    }
+}
+
+fn meaning(mut parts: Parts) -> Option<Step> {
     let action = match parts.words("do")?.as_str() {
         "open_app" => Action::OpenApp(parts.words("app")?),
         "close_app" => Action::CloseApp(parts.words("app")?),
@@ -309,9 +334,9 @@ impl<'de> Visitor<'de> for EachOnce {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_core::Address;
-    use openctrl_core::action::{Action, Direction, Keys};
-    use openctrl_core::screen::{ControlId, WindowId};
+    use crate::Address;
+    use crate::action::{Action, Direction, Keys};
+    use crate::screen::{ControlId, WindowId};
     use std::time::Duration;
 
     fn address(word: &str) -> Address {
@@ -428,11 +453,36 @@ mod tests {
     }
 
     #[test]
+    fn a_coding_agent_gets_only_the_steps_that_work_the_apps() {
+        let list = list_of_actions();
+        let mut offered = list["items"]["anyOf"].as_array().unwrap().iter();
+        for (json, step) in all() {
+            let mut json: Value = serde_json::from_str(json).unwrap();
+            json.as_object_mut().unwrap().shift_remove("n");
+            let Step::Do(action) = step else {
+                assert_eq!(read_action(&json), None, "{json}");
+                continue;
+            };
+            assert_eq!(read_action(&json), Some(action));
+            let offer = offered.next().unwrap();
+            assert_eq!(offer["properties"]["do"]["enum"][0], json["do"]);
+            assert!(offer["properties"].get("n").is_none(), "{offer}");
+            assert!(!offer["required"].as_array().unwrap().contains(&json!("n")));
+        }
+        assert_eq!(offered.next(), None);
+        for wrong in [
+            json!({"do": "press"}),
+            json!({"do": "press", "control": 7, "force": true}),
+            json!("press"),
+        ] {
+            assert_eq!(read_action(&wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
     fn what_the_ai_is_offered_is_what_openctrl_understands() {
-        let schema = schema();
-        let offered = schema["properties"]["steps"]["items"]["anyOf"]
-            .as_array()
-            .unwrap();
+        let list = list();
+        let offered = list["items"]["anyOf"].as_array().unwrap();
         assert_eq!(offered.len(), all().len());
         for (offer, (json, _)) in offered.iter().zip(all()) {
             let step: Value = serde_json::from_str(json).unwrap();
@@ -447,11 +497,8 @@ mod tests {
 
     #[test]
     fn a_step_with_a_missing_part_is_not_a_step() {
-        let schema = schema();
-        let offered = schema["properties"]["steps"]["items"]["anyOf"]
-            .as_array()
-            .unwrap()
-            .clone();
+        let list = list();
+        let offered = list["items"]["anyOf"].as_array().unwrap().clone();
         for (offer, (json, _)) in offered.iter().zip(all()) {
             let step: Value = serde_json::from_str(json).unwrap();
             for part in step.as_object().unwrap().keys() {

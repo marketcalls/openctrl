@@ -12,5 +12,6 @@ publish.workspace = true
 aho-corasick = "1.1.5"
 png = "0.18.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# An AI writes a step in the order in which its parts are described, so that order has to stay.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 url = "2.5.9"

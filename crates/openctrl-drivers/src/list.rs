@@ -1,7 +1,7 @@
 //! Reads the list of steps while it is still being written.
 
-use crate::step;
 use openctrl_core::ai::Step;
+use openctrl_core::steps;
 
 const NAME: &[u8] = br#""steps""#;
 
@@ -130,7 +130,7 @@ impl List {
             return (At::Inside(now), None);
         }
         let number = self.ends.len() as u64 + 1;
-        match step::read(number, &self.text[now.from..=place]) {
+        match steps::read(number, &self.text[now.from..=place]) {
             Some(step) => {
                 self.ends.push(place + 1);
                 (At::AfterStep, Some(step))

@@ -1,7 +1,7 @@
 //! Puts one reply together while it arrives.
 
 use crate::list::List;
-use crate::step;
+use crate::talk::TOOL;
 use crate::trouble::Failure;
 use openctrl_core::ai::Step;
 use rig_core::completion::{CompletionResponse, FinishReason, Usage};
@@ -71,7 +71,7 @@ impl Reading {
                 kind: PartKind::ToolCall,
                 name,
             } => {
-                let known = name.is_some_and(|name| name == step::TOOL);
+                let known = name.is_some_and(|name| name == TOOL);
                 if !known || self.call.is_some() {
                     return News::StepsAndFailure(vec![], Failure::broken());
                 }

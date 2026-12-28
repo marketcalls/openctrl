@@ -2,6 +2,7 @@
 
 use crate::app::{App, NoAnswer};
 use openctrl_core::agent::{Call, Reply, SPEAKS, Wants};
+use openctrl_core::steps::{self, ABOUT_KEYS};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -152,7 +153,7 @@ impl Drop for StopAtEnd {
 }
 
 fn tools() -> Vec<Tool> {
-    let tool = |name, about, properties: Value, required: Value, reads: bool| {
+    let tool = |name, about: &str, properties: Value, required: Value, reads: bool| {
         let schema = json!({
             "type": "object",
             "properties": properties,
@@ -166,8 +167,9 @@ fn tools() -> Vec<Tool> {
             .read_only(reads)
             .destructive(!reads)
             .open_world(true);
-        Tool::new(name, about, schema).with_annotations(hints)
+        Tool::new(name, about.to_owned(), schema).with_annotations(hints)
     };
+    let do_steps = format!("{DO_STEPS} {ABOUT_KEYS}");
     vec![
         tool(
             "see",
@@ -178,8 +180,8 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "do_steps",
-            DO_STEPS,
-            json!({"steps": {"type": "array", "minItems": 1, "items": {"type": "object"}}}),
+            &do_steps,
+            json!({"steps": steps::list_of_actions()}),
             json!(["steps"]),
             false,
         ),

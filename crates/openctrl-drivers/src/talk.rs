@@ -2,8 +2,8 @@
 
 use crate::list::List;
 use crate::provider::Speaks;
-use crate::step;
 use openctrl_core::ai::{Request, Turn};
+use openctrl_core::steps::{self, ABOUT_KEYS};
 use rig_core::completion::{
     CachePoint, CacheRetention, CompletionRequest, Effort, OnUnsupported, ToolDefinition,
 };
@@ -14,6 +14,16 @@ use rig_core::message::{
 use rig_core::providers::openrouter::extension::{
     DataCollection, OpenRouterOptions, ProviderPreferences, ProviderSortStrategy,
 };
+use serde_json::json;
+
+/// The one tool that the AI gets.
+pub(crate) const TOOL: &str = "do_steps";
+
+const WHAT_IT_DOES: &str = "\
+Works the apps on the person's computer, or answers the person. Call it once per reply, with everything you already know how \
+to do as one list. Every step runs as soon as you have written it, in order, and the first one that fails stops the rest. \
+Number the steps 1, 2, 3 and so on in `n`, which comes last in every step, such as \
+`{\"do\":\"press\",\"control\":12,\"n\":1}`. Controls and windows are named by the numbers in the newest list you were given.";
 
 /// Enough for a long mail and for what the AI thinks before it writes. Some services need a number here.
 const MOST_WORDS: u64 = 16_000;
@@ -44,9 +54,14 @@ pub(crate) fn with_picture(
     let same_next_time = talk.finish(picture)?;
     let last = talk.messages.pop()?;
     let tool = ToolDefinition::new(
-        ToolName::new(step::TOOL).ok()?,
-        step::WHAT_IT_DOES,
-        step::schema(),
+        ToolName::new(TOOL).ok()?,
+        format!("{WHAT_IT_DOES} {ABOUT_KEYS}"),
+        json!({
+            "type": "object",
+            "properties": {"steps": steps::list()},
+            "required": ["steps"],
+            "additionalProperties": false,
+        }),
     );
     let mut ready = CompletionRequest::new(last)
         .messages(talk.messages)
@@ -137,7 +152,7 @@ impl Talk {
             return None;
         }
         self.calls += 1;
-        let name = ToolName::new(step::TOOL).ok()?;
+        let name = ToolName::new(TOOL).ok()?;
         Some(ToolCall::from_wire(
             format!("call_{}", self.calls),
             ToolFunction::parse(name, words),
