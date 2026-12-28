@@ -155,7 +155,8 @@ const HARMLESS_ANYWAY: &str = "\
      clear search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
-     send backward, send backwards, replace and find, run of, order by, join lines, call out, post office, \
+     send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
+     backup and restore, drop off, run of, order by, join lines, call out, post office, \
      empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
      order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
@@ -406,11 +407,14 @@ pub(super) struct Risk {
 pub(super) fn risk(name: &Name) -> Option<Risk> {
     // "DelEte" is one word, and "btnDelete" is two. "Delete2" ends with a number, and "Se11" with letters.
     let mut readings: Vec<Vec<String>> = Vec::new();
-    for words in [&name.words, &name.pieces] {
-        for reading in [key, look] {
-            let words = words.iter().map(|word| reading(word)).collect();
-            if !readings.contains(&words) {
-                readings.push(words);
+    let with_and = name.with_and.as_deref();
+    for name in [name].into_iter().chain(with_and) {
+        for words in [&name.words, &name.pieces] {
+            for reading in [key, look] {
+                let words = words.iter().map(|word| reading(word)).collect();
+                if !readings.contains(&words) {
+                    readings.push(words);
+                }
             }
         }
     }
@@ -456,8 +460,11 @@ fn leads_in(word: &String) -> bool {
 
 /// Whether it sends what stands in the fields beside it, if something does: "Create issue".
 pub(super) fn may_send(name: &Name) -> bool {
-    let words: Vec<_> = name.pieces.iter().map(|word| key(word)).collect();
-    families::may_send(&words, |at| at == 0 || leads_in(&words[at - 1]))
+    let with_and = name.with_and.as_deref();
+    [name].into_iter().chain(with_and).any(|name| {
+        let words: Vec<_> = name.pieces.iter().map(|word| key(word)).collect();
+        families::may_send(&words, |at| at == 0 || leads_in(&words[at - 1]))
+    })
 }
 
 fn stands_at(phrase: &Phrase, words: &[String], at: usize) -> bool {

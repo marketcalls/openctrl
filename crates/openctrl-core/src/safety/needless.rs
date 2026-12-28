@@ -262,3 +262,39 @@ fn words_that_only_sound_like_it_do_not_ask() {
     }
     assert!(asked.is_empty(), "\n{}", asked.join("\n"));
 }
+
+#[test]
+fn a_sign_for_and_alone_is_no_reason_to_ask() {
+    let names = [
+        "Find & Replace",
+        "Search & replace",
+        "Drag & drop",
+        "Merge & center",
+        "Search & filter",
+        "Copy & paste",
+        "Save & close",
+        "Save & exit",
+        "Backup & restore",
+        "Pickup & drop-off",
+        "Terms & conditions",
+        "Help & support",
+        "Q&A",
+        "Rock & Roll",
+        "Language & region",
+        "Bluetooth & devices",
+        "Tabs + Windows",
+        "C++ reports",
+        "+ New post",
+        "Notes+",
+        "A+",
+        "1 + 1",
+    ];
+    for name in names {
+        go([
+            button(name).app("Plans", "com.example.plans"),
+            button(name).on("https://club.example.org/").after_reading(),
+            press(Role::Link, name).on("https://club.example.org/"),
+            press(Role::Row, name).app("Plans", "com.example.plans"),
+        ]);
+    }
+}

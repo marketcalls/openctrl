@@ -241,7 +241,7 @@ impl Judge<'_> {
         let from = from.unwrap_or_default();
         if says(
             &name.words,
-            &["upload", "attach", "attachments", "files here"],
+            &["upload", "attach", "attachments", "files here", "drop"],
         ) {
             let title = format!("Upload \u{201c}{from}\u{201d}?");
             return ask(title, self.place(""), "Upload", true);

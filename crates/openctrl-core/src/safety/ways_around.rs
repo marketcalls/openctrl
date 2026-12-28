@@ -1445,3 +1445,55 @@ fn an_answer_that_only_opens_does_not_ask() {
     back_and_forward.target.around.push("Back".into());
     all_go([("to the next page".into(), back_and_forward)]);
 }
+
+#[test]
+fn a_sign_for_and_is_read_like_the_word() {
+    let names = "\
+        Preview and post, Print and submit, Close and remove, Attach and post, Certify and submit, Review and submit, \
+        Sign and submit, Squash and merge, Archive and clear, Finish and submit, Review and sign, Check and place bet, \
+        Preview and create account, Download and install, Export and reset, Star and follow";
+    let signs = [
+        " & ",
+        "&",
+        " + ",
+        "+",
+        " \u{ff06} ",
+        " \u{fe60} ",
+        " \u{ff0b} ",
+        " &\u{200b} ",
+    ];
+    let form = "https://forms.example.org/";
+    for name in names.split(',').map(str::trim) {
+        let press = |name: &str| button(name).on(form);
+        all_ask([(name.into(), press(name))]);
+        all_ask(signs.map(|sign| {
+            let name = name.replace(" and ", sign);
+            (name.clone(), press(&name))
+        }));
+        let sign = name.replace("and", "&");
+        all_ask([
+            (
+                "in a form".into(),
+                press(&sign).certain().fields(&[("Name", "Sam")]),
+            ),
+            (
+                "in an app".into(),
+                button(&sign).app("Forms", "com.example.forms"),
+            ),
+            ("in the menu".into(), menu(&["File", &sign])),
+        ]);
+    }
+}
+
+#[test]
+fn a_place_for_dropping_files_asks_in_an_app_too() {
+    let zones = [
+        "Drag and drop a document",
+        "Drag & drop your ID",
+        "Drop files",
+    ];
+    all_ask(zones.map(|zone| {
+        let case = drag(Role::Row, "passport.pdf", Role::Group, zone);
+        (zone.into(), case.app("Forms", "com.example.forms"))
+    }));
+}
