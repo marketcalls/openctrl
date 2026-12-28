@@ -203,7 +203,7 @@ fn random_stage(seed: u64) -> Stage {
     let answers = (0..chance.below(9)).filter_map(|_| chance.one(&answers));
     stage.person.answers = answers.map(|answer| answer.to_string()).collect();
     let add = |_| match chance.percent(4) {
-        true => vec!["also send hi to Kim".to_owned()],
+        true => vec!["also send hi to Kim".into()],
         false => Vec::new(),
     };
     stage.person.adds = (0..40).map(add).collect();

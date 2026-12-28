@@ -738,7 +738,7 @@ mod tests {
             assert!(hear(Moment::Starting, cx));
             assert_eq!(desk.state(cx), State::Typing);
             let words = "open calculator".to_string();
-            assert!(hear(Moment::Over { words }, cx));
+            assert!(hear(Moment::Over(words.into()), cx));
             assert_eq!(
                 desk.engine.submitted.borrow().last().unwrap(),
                 "open calculator"
@@ -778,7 +778,7 @@ mod tests {
         cx.run_until_parked();
         assert!(hear(Moment::Listening(Default::default()), cx));
         let words = "now the attic".to_string();
-        assert!(hear(Moment::Over { words }, cx));
+        assert!(hear(Moment::Over(words.into()), cx));
         let submitted = desk.engine.submitted.borrow();
         assert_eq!(submitted.last().unwrap(), "now the attic");
     }
@@ -916,7 +916,7 @@ mod tests {
         hear(&desk, open(), cx);
         hear(&desk, says("open"), cx);
         let words = "open the attic".to_string();
-        hear(&desk, Moment::Over { words }, cx);
+        hear(&desk, Moment::Over(words.into()), cx);
         desk.engine.works.set(true);
         desk.show(working(), cx);
         assert!(hear(&desk, open(), cx));
@@ -966,7 +966,7 @@ mod tests {
         desk.show(question(), cx);
         assert!(hear(&desk, says("yes"), cx));
         let words = "yes".to_string();
-        assert!(hear(&desk, Moment::Over { words }, cx));
+        assert!(hear(&desk, Moment::Over(words.into()), cx));
         assert!(hear(&desk, open(), cx));
         let engine = &desk.engine;
         assert!(engine.pressed.borrow().is_empty() && engine.answered.borrow().is_empty());
@@ -975,7 +975,7 @@ mod tests {
         desk.show(working(), cx);
         assert!(hear(&desk, says("no, the attic"), cx));
         let words = "no, the attic".to_string();
-        assert!(hear(&desk, Moment::Over { words }, cx));
+        assert!(hear(&desk, Moment::Over(words.into()), cx));
         assert_eq!(*engine.added.borrow(), ["no, the attic"]);
     }
 

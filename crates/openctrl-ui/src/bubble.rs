@@ -61,7 +61,7 @@ impl Bubbles {
             })
         });
         // The words are in the field now, so there is nothing more to say.
-        self.moment = (!matches!(moment, Moment::Over { .. })).then_some(moment);
+        self.moment = (!matches!(moment, Moment::Over(_))).then_some(moment);
         self.follow(cx);
     }
 
@@ -268,7 +268,7 @@ impl Bubble {
                 self.card(warning(), title, Some(text.clone().into()), buttons)
             }
             // Only the bar listens without a key.
-            Moment::Over { .. } | Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => div(),
+            Moment::Over(_) | Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => div(),
         }
     }
 
@@ -426,7 +426,7 @@ mod tests {
     #[gpui::test]
     fn there_is_no_window_before_the_first_word(cx: &mut TestAppContext) {
         let bubbles = bubbles(cx);
-        hear(&bubbles, Moment::Over { words: "".into() }, cx);
+        hear(&bubbles, Moment::Over("".into()), cx);
         assert!(cx.windows().is_empty());
         hear(&bubbles, Moment::Starting, cx);
         assert!(is_shown(&bubbles, cx));
@@ -439,7 +439,7 @@ mod tests {
         let bubbles = bubbles(cx);
         hear(&bubbles, Moment::Starting, cx);
         let words = "see you at five".to_string();
-        hear(&bubbles, Moment::Over { words }, cx);
+        hear(&bubbles, Moment::Over(words.into()), cx);
         assert!(!is_shown(&bubbles, cx));
         let left = |bubbles: &Entity<Bubbles>, cx: &mut TestAppContext| {
             let window = bubbles.read_with(cx, |bubbles, _| bubbles.window().unwrap());
@@ -455,7 +455,7 @@ mod tests {
         let bubbles = bubbles(cx);
         bubbles.update(cx, |bubbles, cx| {
             bubbles.hear(Moment::Starting, cx);
-            bubbles.hear(Moment::Over { words: "".into() }, cx);
+            bubbles.hear(Moment::Over("".into()), cx);
         });
         cx.run_until_parked();
         assert!(!is_shown(&bubbles, cx));

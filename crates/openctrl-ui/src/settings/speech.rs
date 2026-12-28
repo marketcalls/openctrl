@@ -136,11 +136,15 @@ fn about_language(by: SpeechBy, set: &Speech) -> &'static str {
     match (by, &set.service_language) {
         (SpeechBy::ThisComputer, _) => "",
         (SpeechBy::Sarvam, None) => {
-            "openctrl notices it, also when you mix it with English. To show your letters while you speak, it sends what you \
-             say twice, except for English. That costs double. If you choose your language here, it does not."
+            "openctrl notices it, also when you mix it with English. What you say is sent twice, once for your own words and \
+             once for what they mean in English. That costs double. If you speak only English, it soon stops doing that."
+        }
+        (SpeechBy::Sarvam, Some(language)) if language == "en-IN" => {
+            "Other languages may come out wrong."
         }
         (SpeechBy::Sarvam, Some(_)) => {
-            "Mixing it with English works, too. Other languages may come out wrong."
+            "Mixing it with English works, too. Other languages may come out wrong. Commands are sent twice, once for your own \
+             words and once for what they mean in English. That costs double."
         }
     }
 }

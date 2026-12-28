@@ -3,7 +3,7 @@
 use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::Person;
-use openctrl_core::{Action, Choice, Progress, Scene, Weight};
+use openctrl_core::{Action, Choice, Progress, Scene, Weight, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::Show;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -51,7 +51,7 @@ struct Now {
     asking: bool,
     answer: Option<Answer>,
     /// What the person said meanwhile, until the task asks for it.
-    added: Vec<String>,
+    added: Vec<Wish>,
 }
 
 enum Answer {
@@ -96,10 +96,10 @@ impl Buttons {
     }
 
     /// Returns whether the task can hear it.
-    pub fn add(&self, words: &str) -> bool {
+    pub fn add(&self, wish: &Wish) -> bool {
         if self.hears {
             // Before the task goes on, or it would take one more step without them.
-            self.shared.now().added.push(words.into());
+            self.shared.now().added.push(wish.clone());
             self.signal.resume();
             self.shared.answered.notify_all();
         }
@@ -294,7 +294,7 @@ impl Person for Face {
         }
     }
 
-    fn added(&mut self) -> Vec<String> {
+    fn added(&mut self) -> Vec<Wish> {
         std::mem::take(&mut self.shared.now().added)
     }
 }
@@ -536,12 +536,12 @@ mod tests {
         let buttons = desk.buttons.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(20));
-            buttons.add("no, the attic");
+            buttons.add(&"no, the attic".into());
         });
         desk.face.wait_for_resume(&signal);
         assert_eq!(signal.check(), Ok(()));
-        assert_eq!(desk.face.added(), ["no, the attic"]);
-        assert_eq!(desk.face.added(), [""; 0]);
+        assert_eq!(desk.face.added(), ["no, the attic".into()]);
+        assert!(desk.face.added().is_empty());
     }
 
     #[test]

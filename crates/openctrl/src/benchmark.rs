@@ -28,7 +28,7 @@ use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{Desktop, Look, Running, Settled, Signal, Target, Trouble};
 use openctrl_core::settings::Settings;
 use openctrl_core::task::{Budget, Outcome, Report};
-use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, action};
+use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{Engine, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
@@ -242,10 +242,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.suggest(text)
     }
 
-    fn submit(&self, text: &str, show: Show) {
+    fn submit(&self, wish: &Wish, show: Show) {
         self.observer.begins();
         let (inside, mut scenes) = Show::new();
-        self.engine.submit(text, inside);
+        self.engine.submit(wish, inside);
         // The bar shows at once what is there already, so that must not wait for the thread.
         let mut early = Vec::new();
         while let Ok(scene) = scenes.try_recv() {
@@ -274,8 +274,8 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.wait();
     }
 
-    fn add(&self, words: &str) -> bool {
-        self.engine.add(words)
+    fn add(&self, wish: &Wish) -> bool {
+        self.engine.add(wish)
     }
 
     fn answer(&self, text: &str) {

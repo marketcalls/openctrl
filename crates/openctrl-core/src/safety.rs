@@ -61,6 +61,9 @@ impl Approved {
 pub struct Told {
     /// The person's own words. Nothing if a coding agent or another program asks, because then nobody knows them.
     pub words: Option<String>,
+    /// What they mean in English, if they are in another language and a service translated them. It is for the AI. A rule may take
+    /// a doubt from it, but no permission, because the person has not seen it.
+    pub english: Option<String>,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
     /// Where it was read, by host, or by id for an app. Nothing if nobody knows, and then it may have been anywhere.

@@ -6,7 +6,7 @@ mod live;
 mod messages;
 
 pub use live::Before;
-use live::Screen;
+use live::{Both, ENGLISH, Now, Own};
 pub use messages::LANGUAGES;
 use openctrl_speech::{Heard, Lost};
 use std::fmt;
@@ -25,8 +25,9 @@ pub struct Service {
     pub key: String,
     /// One of [`LANGUAGES`]. Without it the service notices by itself which one it is.
     pub language: Option<String>,
-    /// Only for the letters that the person sees while they speak.
     pub before: Before,
+    /// Also says what the words mean in English, for commands. A text that is typed for the person does not need that.
+    pub translates: bool,
     pub limits: Limits,
 }
 
@@ -44,6 +45,25 @@ impl Default for Limits {
             answer: Duration::from_secs(8),
         }
     }
+}
+
+impl Limits {
+    /// The sentence is not lost without it, so nobody waits long.
+    fn for_the_second(self) -> Limits {
+        Limits {
+            connecting: self.connecting.min(Duration::from_secs(3)),
+            answer: self.answer.min(Duration::from_millis(1500)),
+        }
+    }
+}
+
+/// How one connection listens.
+struct Way {
+    /// Without it the service notices by itself which one it is.
+    language: Option<String>,
+    /// Its last text is in English, whatever was spoken.
+    translates: bool,
+    limits: Limits,
 }
 
 /// Never shows the key, so it cannot get into a log this way.
@@ -64,9 +84,9 @@ const PIECE: usize = openctrl_speech::SAMPLES_A_SECOND / 10;
 
 /// One recording. Dropping it ends the connection, and nothing more is told.
 pub struct Recording {
-    counts: UnboundedSender<Said>,
-    /// Hears the same, and only shows words.
-    letters: Option<UnboundedSender<Said>>,
+    first: UnboundedSender<Said>,
+    /// Hears the same, for the person's own words.
+    own: Option<UnboundedSender<Said>>,
 }
 
 impl Recording {
@@ -77,15 +97,15 @@ impl Recording {
                 .iter()
                 .map(|one| (one.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16);
             let piece: Vec<_> = piece.collect();
-            if let Some(letters) = &self.letters {
-                let _ = letters.send(Said::Sound(piece.clone())); // the words go on without it
+            if let Some(own) = &self.own {
+                let _ = own.send(Said::Sound(piece.clone())); // the other one goes on without it
             }
-            let _ = self.counts.send(Said::Sound(piece)); // it has ended, and said why
+            let _ = self.first.send(Said::Sound(piece)); // it has ended, and said why
         }
     }
 
     pub fn finish(&self) {
-        for one in self.letters.iter().chain([&self.counts]) {
+        for one in self.own.iter().chain([&self.first]) {
             let _ = one.send(Said::Finish);
         }
     }
@@ -98,33 +118,58 @@ impl Service {
             key,
             language,
             before: Before::default(),
+            translates: false,
             limits: Limits::default(),
         }
     }
 
     /// `tell` is called on another thread, and nothing more comes after [`Heard::Final`] or [`Heard::Lost`].
     pub fn listen(&self, tell: impl FnMut(Heard) + Send + 'static) -> Recording {
-        let before = self.before.language().filter(|_| self.language.is_none());
-        let screen = Arc::new(Mutex::new(Screen::new(tell, before.is_some())));
-        let letters = before.map(|language| {
-            let screen = screen.clone();
-            let service = Service {
-                language: Some(language),
-                ..self.clone()
-            };
-            service.connect(move |now| lock(&screen).hear_letters(now))
+        let chosen = self.language.clone();
+        let chosen = chosen.filter(|language| messages::knows(language));
+        let before = chosen.is_none().then(|| self.before.clone());
+        let language = match &before {
+            Some(before) => before.language(),
+            None => chosen.clone(),
+        };
+        let twice = match &before {
+            Some(before) if self.translates => !before.only_english(),
+            Some(_) => language.is_some(),
+            None => self.translates && language.as_deref() != Some(ENGLISH),
+        };
+        let own = twice.then_some(Own {
+            language,
+            translated: self.translates,
         });
+        let first = Way {
+            language: chosen,
+            translates: twice && self.translates,
+            limits: self.limits,
+        };
+        let second = own.as_ref().map(|own| Way {
+            language: own.language.clone(),
+            translates: false,
+            limits: self.limits.for_the_second(),
+        });
+        let both = Arc::new(Mutex::new(Both::new(tell, before, own)));
         Recording {
-            counts: self.connect(move |now| lock(&screen).hear(now)),
-            letters,
+            own: second.map(|way| {
+                let both = both.clone();
+                self.connect(way, move |now| lock(&both).own_says(now))
+            }),
+            first: self.connect(first, move |now| lock(&both).first_says(now)),
         }
     }
 
-    fn connect(&self, mut tell: impl FnMut(Heard) + Send + 'static) -> UnboundedSender<Said> {
+    fn connect(
+        &self,
+        way: Way,
+        mut tell: impl FnMut(Now) + Send + 'static,
+    ) -> UnboundedSender<Said> {
         let (say, said) = unbounded_channel();
         let service = self.clone();
         let work = move || {
-            if let Some(end) = connection::run(&service, said, &mut tell) {
+            if let Some(end) = connection::run(&service, &way, said, &mut tell) {
                 tell(end);
             }
         };
@@ -135,8 +180,8 @@ impl Service {
     }
 }
 
-fn lock(screen: &Mutex<Screen>) -> std::sync::MutexGuard<'_, Screen> {
-    screen.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(both: &Mutex<Both>) -> std::sync::MutexGuard<'_, Both> {
+    both.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Whether the service takes this key, without sending any sound.

@@ -1,0 +1,87 @@
+//! What a person asks for.
+
+use crate::spoken::{stops, written};
+use std::fmt;
+
+/// The person's own words. If those are in another language, a service for speech may also have said what they mean in English,
+/// which everything here understands best. No text that is written or sent for the person comes from that.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Wish {
+    pub words: String,
+    pub english: Option<String>,
+}
+
+impl Wish {
+    /// As a person would have typed what they said.
+    pub fn spoken(words: &str, english: Option<&str>) -> Wish {
+        Wish {
+            words: written(words),
+            english: english.map(written),
+        }
+    }
+
+    pub fn in_english(&self) -> &str {
+        self.english.as_deref().unwrap_or(&self.words)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.words.trim().is_empty()
+    }
+
+    /// Whether the person only asks to stop.
+    pub fn stops(&self) -> bool {
+        stops(&self.words) || self.english.as_deref().is_some_and(stops)
+    }
+}
+
+impl<T: Into<String>> From<T> for Wish {
+    fn from(words: T) -> Wish {
+        Wish {
+            words: words.into(),
+            english: None,
+        }
+    }
+}
+
+/// Never shows the words, so they cannot get into a log this way.
+impl fmt::Debug for Wish {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let english = self.english.as_ref().map(String::len);
+        write!(
+            f,
+            "Wish({} bytes, in English {english:?})",
+            self.words.len()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_counts_in_any_language_that_was_translated() {
+        let stops = |words, english| Wish::spoken(words, english).stops();
+        assert!(stops("Stop.", None));
+        assert!(stops("ଅଟକାଅ", Some("Stop.")));
+        assert!(!stops("ଅଟକାଅ", None), "nobody knows that word here");
+        assert!(!stops("Music நிறுத்து", Some("Stop the music.")));
+    }
+
+    #[test]
+    fn a_spoken_address_is_written_out_in_both() {
+        let wish = Wish::spoken("example dot com திற", Some("Open example dot com."));
+        assert_eq!(wish.words, "example.com திற");
+        assert_eq!(wish.in_english(), "Open example.com.");
+    }
+
+    #[test]
+    fn no_log_gets_the_words() {
+        let wish = Wish::spoken("ரகசியம்", Some("A secret"));
+        let shown = format!("{wish:?}");
+        assert!(
+            !shown.contains("secret") && !shown.contains("ரகசியம்"),
+            "{shown}"
+        );
+    }
+}

@@ -21,6 +21,8 @@ pub enum Heard {
     Ready,
     /// All words so far. A model here only adds more, and a service may also change them.
     SoFar(String),
+    /// What the whole text means in English, directly before it. Only a service says this, and only of another language.
+    English(String),
     /// The whole text in one line, and the last message. Empty if nobody spoke.
     Final(String),
     /// The last message too. The words so far are all there is.
@@ -49,6 +51,7 @@ impl fmt::Debug for Heard {
         match self {
             Heard::Ready => write!(f, "Ready"),
             Heard::SoFar(text) => write!(f, "SoFar({} bytes)", text.len()),
+            Heard::English(text) => write!(f, "English({} bytes)", text.len()),
             Heard::Final(text) => write!(f, "Final({} bytes)", text.len()),
             Heard::Lost(why) => write!(f, "Lost({why:?})"),
         }

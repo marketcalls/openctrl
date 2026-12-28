@@ -20,6 +20,7 @@ pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
 
+use crate::Wish;
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
 use crate::learned::Record;
@@ -47,7 +48,7 @@ pub trait Person {
     fn wait_for_resume(&mut self, signal: &Signal);
 
     /// Words that the person added since the last call.
-    fn added(&mut self) -> Vec<String>;
+    fn added(&mut self) -> Vec<Wish>;
 }
 
 #[derive(Clone, Debug, PartialEq)]

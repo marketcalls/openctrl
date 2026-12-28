@@ -465,7 +465,7 @@ mod tests {
             signal.resume();
         }
 
-        fn added(&mut self) -> Vec<String> {
+        fn added(&mut self) -> Vec<crate::Wish> {
             vec![]
         }
     }

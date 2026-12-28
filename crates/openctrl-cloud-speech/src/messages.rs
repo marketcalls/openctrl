@@ -1,6 +1,6 @@
 //! What the service understands and what it says.
 
-use crate::Service;
+use crate::Way;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use openctrl_speech::{Lost, SAMPLES_A_SECOND};
@@ -33,16 +33,22 @@ pub const LANGUAGES: [(&str, &str); 23] = [
     ("ur-IN", "Urdu"),
 ];
 
+pub fn knows(language: &str) -> bool {
+    LANGUAGES.iter().any(|(code, _)| *code == language)
+}
+
 /// The settings of one recording stand in its address. Nothing about the person does.
-pub fn address(service: &Service) -> String {
-    let known = |language: &&str| LANGUAGES.iter().any(|(code, _)| code == language);
-    let language = service.language.as_deref().filter(known).unwrap_or("auto");
+pub fn address(service: &str, way: &Way) -> String {
+    let language = way.language.as_deref().unwrap_or("auto");
+    let mode = match way.translates {
+        true => "translate",
+        false => "codemix",
+    };
     // "codemix" writes English words as English, such as the name of an app within a Tamil sentence. We tell where a sentence
     // ends, because the person sees it here first.
     format!(
-        "{}?model=saaras:v4&language_code={language}&mode=codemix&stream_type=fast&endpointing=manual&encoding=linear16\
-         &sample_rate={SAMPLES_A_SECOND}",
-        service.address
+        "{service}?model=saaras:v4&language_code={language}&mode={mode}&stream_type=fast&endpointing=manual&encoding=linear16\
+         &sample_rate={SAMPLES_A_SECOND}"
     )
 }
 

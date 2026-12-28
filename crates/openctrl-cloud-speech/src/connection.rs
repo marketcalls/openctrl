@@ -1,9 +1,10 @@
 //! One connection for each recording.
 
+use crate::live::{Now, Sentence};
 use crate::messages::{self, Answer};
-use crate::{Said, Service};
+use crate::{Said, Service, Way};
 use futures_util::{SinkExt, StreamExt};
-use openctrl_speech::{Heard, Lost};
+use openctrl_speech::Lost;
 use reqwest::header::{CONNECTION, HeaderValue, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE};
 use reqwest::{Client, StatusCode, Upgraded};
 use std::future::Future;
@@ -20,19 +21,25 @@ type Socket = WebSocketStream<Upgraded>;
 /// How the recording ended. Nothing if nobody waits for it any more.
 pub fn run(
     service: &Service,
+    way: &Way,
     said: UnboundedReceiver<Said>,
-    tell: &mut dyn FnMut(Heard),
-) -> Option<Heard> {
+    tell: &mut dyn FnMut(Now),
+) -> Option<Now> {
     let end = wait_for(async {
-        let socket = connect(service).await?;
-        listen(service, socket, said, tell).await
+        let socket = connect(service, way).await?;
+        listen(way, socket, said, tell).await
     });
-    end.unwrap_or_else(|why| Some(Heard::Lost(why)))
+    end.unwrap_or_else(|why| Some(Now::Lost(why)))
 }
 
 pub fn check(service: &Service) -> Result<(), Lost> {
+    let way = Way {
+        language: None,
+        translates: false,
+        limits: service.limits,
+    };
     wait_for(async {
-        let mut socket = connect(service).await?;
+        let mut socket = connect(service, &way).await?;
         let _ = socket.close(None).await; // it has answered, and that was the question
         Ok(())
     })
@@ -44,18 +51,18 @@ fn wait_for<T>(work: impl Future<Output = Result<T, Lost>>) -> Result<T, Lost> {
 }
 
 /// Through the same library as every other connection, so with the certificates and the proxy of the system.
-async fn connect(service: &Service) -> Result<Socket, Lost> {
+async fn connect(service: &Service, way: &Way) -> Result<Socket, Lost> {
     let client = Client::builder()
         .https_only(service.address.starts_with("https://"))
         .http1_only() // the only one that can turn into a connection for messages
-        .connect_timeout(service.limits.connecting)
+        .connect_timeout(way.limits.connecting)
         .user_agent("openctrl")
         .build()
         .map_err(|_| Lost::Offline)?;
     let mut key = HeaderValue::from_str(service.key.trim()).map_err(|_| Lost::KeyRefused)?;
     key.set_sensitive(true);
     let request = client
-        .get(messages::address(service))
+        .get(messages::address(&service.address, way))
         .header(CONNECTION, "Upgrade")
         .header(UPGRADE, "websocket")
         .header(SEC_WEBSOCKET_VERSION, "13")
@@ -80,23 +87,23 @@ async fn connect(service: &Service) -> Result<Socket, Lost> {
         }
         Err(Lost::Offline)
     };
-    let ready = timeout(service.limits.connecting, ready).await;
+    let ready = timeout(way.limits.connecting, ready).await;
     ready.map_err(|_| Lost::Offline)?
 }
 
 async fn listen(
-    service: &Service,
+    way: &Way,
     mut socket: Socket,
     mut said: UnboundedReceiver<Said>,
-    tell: &mut dyn FnMut(Heard),
-) -> Result<Option<Heard>, Lost> {
+    tell: &mut dyn FnMut(Now),
+) -> Result<Option<Now>, Lost> {
     let broken = |_| Lost::Crashed;
-    tell(Heard::Ready);
+    tell(Now::Ready);
     socket
         .send(Message::text(messages::begin()))
         .await
         .map_err(broken)?;
-    let mut words = String::new();
+    let mut all = Sentence::default();
     let mut finished = false;
     let mut limit = tokio::time::Instant::now();
     loop {
@@ -111,7 +118,7 @@ async fn listen(
                         socket.send(Message::text(text)).await.map_err(broken)?;
                     }
                     finished = true;
-                    limit = tokio::time::Instant::now() + service.limits.answer;
+                    limit = tokio::time::Instant::now() + way.limits.answer;
                 }
                 None => return Ok(None),
             },
@@ -119,22 +126,20 @@ async fn listen(
                 let answer = match message {
                     Some(Ok(message)) => messages::read(message.to_text().unwrap_or_default()),
                     // It hangs up when all is said.
-                    _ if finished && !words.is_empty() => Answer::Over,
+                    _ if finished && !all.words.is_empty() => Answer::Over,
                     _ => return Err(Lost::Crashed),
                 };
                 match answer {
-                    Answer::SoFar(now) => tell(Heard::SoFar(now)),
+                    Answer::SoFar(now) => tell(Now::SoFar(now)),
                     // One sentence, unless it cut a long one.
                     Answer::Final { words: now, language } => {
-                        if !words.is_empty() && !now.is_empty() {
-                            words.push(' ');
+                        if !all.words.is_empty() && !now.is_empty() {
+                            all.words.push(' ');
                         }
-                        words.push_str(&now);
-                        if let Some(language) = language {
-                            service.before.heard(&language);
-                        }
+                        all.words.push_str(&now);
+                        all.language = language.or(all.language.take());
                     }
-                    Answer::Over => return Ok(Some(Heard::Final(words))),
+                    Answer::Over => return Ok(Some(Now::Over(all))),
                     Answer::Lost(why) => return Err(why),
                     Answer::Ready | Answer::Other => {}
                 }

@@ -8,7 +8,7 @@ use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::task::{Budget, Hands, Outcome, Report, Rest, Worker};
-use openctrl_core::{Part, Progress, Scene, Way};
+use openctrl_core::{Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
 use std::cell::Cell;
@@ -57,20 +57,21 @@ pub struct Job {
 }
 
 impl Job {
-    pub fn new(words: &str) -> Job {
+    pub fn new(wish: impl Into<Wish>) -> Job {
+        let wish = wish.into();
         Job {
-            rest: Rest::new(told(words)),
-            fresh: Some(words.into()),
+            rest: Rest::new(told(&wish)),
+            fresh: Some(wish.words),
             local: None,
             counted: 0.0,
             more: 0.0,
         }
     }
 
-    pub fn local(words: &str, local: Local) -> Job {
+    pub fn local(wish: Wish, local: Local) -> Job {
         Job {
-            local: Some((local, told(words))),
-            ..Job::new(words)
+            local: Some((local, told(&wish))),
+            ..Job::new(wish)
         }
     }
 
@@ -247,9 +248,10 @@ impl Ai for Meter<'_> {
     }
 }
 
-fn told(words: &str) -> Told {
+fn told(wish: &Wish) -> Told {
     Told {
-        words: Some(words.into()),
+        words: Some(wish.words.clone()),
+        english: wish.english.clone(),
         ..Told::default()
     }
 }

@@ -1,14 +1,14 @@
 //! What stands behind the bar. The bar itself only shows and asks.
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openctrl_core::{Action, Scene};
+use openctrl_core::{Action, Scene, Wish};
 
 pub trait Engine {
-    /// What the person may be about to ask for. Called with every letter, so it has to be quick.
+    /// What the person may be about to ask for, best in English. Called with every letter, so it has to be quick.
     fn suggest(&self, text: &str) -> Vec<Suggestion>;
 
     /// Carries it out, and shows what happens. Returns at once.
-    fn submit(&self, text: &str, show: Show);
+    fn submit(&self, wish: &Wish, show: Show);
 
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
@@ -23,7 +23,7 @@ pub trait Engine {
     fn wait(&self);
 
     /// The task goes on with what they said. Returns whether there was one that could still hear it.
-    fn add(&self, words: &str) -> bool;
+    fn add(&self, wish: &Wish) -> bool;
 
     /// What others ask for, such as a coding agent. Each entry holds the scenes of one of them. Asked for once, at the start.
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {

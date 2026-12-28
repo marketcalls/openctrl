@@ -269,8 +269,9 @@ pub fn in_english(text: &str) -> Option<String> {
     let (what, name) = words[..done].split_last()?;
     let verb = match does {
         _ if is(OPEN, what) => "open",
-        true if is(&["open"], what) => "open",
-        true if is(&["close"], what) || is(CLOSED, what) => "close",
+        // Some keep this order in English: "Calculator open."
+        _ if is(&["open"], what) => "open",
+        _ if is(&["close"], what) || does && is(CLOSED, what) => "close",
         _ => return None,
     };
     Some(format!("{verb} {}", name.join(" ")))

@@ -137,10 +137,14 @@ A person can choose Sarvam instead of the model on this computer, under Settings
   Silence, and sound while the computer plays something, start no connection. Password fields and hidden apps are left out as before.
 - **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
 - **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
-- **The words appear in the person's own letters.** Without knowing the language, the service writes Latin letters until the end of
-  the sentence. So openctrl sends the sound a second time, in the language of the sentence before, only to show the words. That
-  costs double, and Settings says so. It does not happen in English, or if the person chose one language. The very first
-  sentence, and one in another language than before, still look odd until they end. What counts is always the end result.
+- **The person sees their own words, and openctrl works with their English.** The service also says what a command means in
+  English. So "open the map" is the same command in every language and needs no AI, and an AI gets both. What openctrl writes for
+  the person stays in their own words. The safety rules give no permission because of a translation, as the person has not
+  seen it. They only take one away, if it says "do not".
+- **That needs the sound twice,** once for each, so it costs double, and Settings says so. The own words come in the language of the
+  sentence before. Without it, the service writes Latin letters. Whoever says ten sentences in a row in English, or chooses it, pays
+  once. So does dictating a text, unless the language was only noticed.
+- **If one of both fails,** the other one is used alone. Nobody waits more than 1.5 s for the own words.
 - **Tried** on 2026-12-29 with computer voices: the text was there 0.11 to 0.13 s after the last sound, in 6 recordings. The word for
   "stop" was understood in Hindi, Tamil, Telugu, Kannada and Bengali, 11 of 11. **No real person has been measured yet.**
 

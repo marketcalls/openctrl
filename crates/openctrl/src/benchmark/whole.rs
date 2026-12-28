@@ -225,7 +225,7 @@ fn the_program_that_the_runner_starts() {
     let request = request.trim_end();
     events.send_chars("submitted", request.chars().count());
     let (show, _scenes) = Show::new();
-    engine.submit(request, show);
+    engine.submit(&request.into(), show);
     // Nothing more comes, but it ends when the runner is gone.
     let _ = keyboard.read_line(&mut String::new());
 }

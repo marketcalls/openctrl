@@ -19,7 +19,7 @@ use gpui::{
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
     Pixels, Render, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
-use openctrl_core::{Action, Fix, Part, Scene, Way, Weight};
+use openctrl_core::{Action, Fix, Part, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -90,6 +90,8 @@ pub struct Bar {
     open: Option<Open>,
     /// What the bar itself put into the line last. Anything else there was typed.
     wrote: String,
+    /// What those words mean, if they were spoken in another language.
+    english: Option<String>,
     /// Why the words may not be all.
     about_words: Option<String>,
     /// Those words say why it does not listen, and the settings can change that.
@@ -143,7 +145,7 @@ impl Bar {
         cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
             TextEvent::Changed => this.text_changed(cx),
             TextEvent::Submitted(text) if this.scene.is_some() => this.answer(text, window, cx),
-            TextEvent::Submitted(text) => this.submit(text.clone(), window, cx),
+            TextEvent::Submitted(text) => this.submit(this.wish(text), window, cx),
         })
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.renew_theme(window, cx))
@@ -195,6 +197,7 @@ impl Bar {
             listening: None,
             open: None,
             wrote: String::new(),
+            english: None,
             about_words: None,
             needs_settings: false,
             asked_to_listen: false,
@@ -227,7 +230,7 @@ impl Bar {
         };
         let is_last = matches!(
             moment,
-            Moment::Over { .. } | Moment::Kept { .. } | Moment::Problem { .. }
+            Moment::Over(_) | Moment::Kept { .. } | Moment::Problem { .. }
         );
         self.speaks_to = (!is_last).then_some(to);
         match to {
@@ -238,7 +241,8 @@ impl Bar {
             To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
         }
-        let is_all = matches!(moment, Moment::Over { .. });
+        let is_all = matches!(moment, Moment::Over(_));
+        let mut english = None;
         let words = match moment {
             Moment::Starting => {
                 self.listening = Some(Listening::default());
@@ -256,9 +260,10 @@ impl Bar {
                 self.listening = Some(Listening::default());
                 words
             }
-            Moment::Over { words } => {
+            Moment::Over(wish) => {
                 self.done_listening(cx);
-                words
+                english = wish.english;
+                wish.words
             }
             Moment::Kept { words, why } => {
                 self.done_listening(cx);
@@ -277,8 +282,9 @@ impl Bar {
             }
             Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => return,
         };
-        if self.input.read(cx).text() != words {
+        if self.input.read(cx).text() != words || english.is_some() {
             self.write(&words, cx);
+            self.english = english;
         }
         let at_once = self.preferences.read(cx).settings().speech.start_at_once;
         if is_all && (at_once || self.open.is_some()) {
@@ -305,8 +311,7 @@ impl Bar {
     /// Nobody speaks now, whether it goes on listening or not.
     fn keep_open(&mut self, now: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
         if self.listening.is_some() {
-            let words = String::new(); // the end of the sentence got lost
-            self.hear(Moment::Over { words }, window, cx);
+            self.hear(Moment::Over(Wish::default()), window, cx); // the end of the sentence got lost
         }
         self.speaks_to = None;
         if now.is_some() && self.needs_settings {
@@ -354,15 +359,15 @@ impl Bar {
         };
         self.write(&still, cx);
         let goes_on = match moment {
-            Moment::Over { words } if words.is_empty() => {
+            Moment::Over(wish) if wish.is_empty() => {
                 if !paused {
                     self.engine.press(Action::Resume);
                 }
                 !paused
             }
-            Moment::Over { words } => {
-                if !self.engine.add(&words) {
-                    return self.submit(words, window, cx); // it has ended meanwhile
+            Moment::Over(wish) => {
+                if !self.engine.add(&wish) {
+                    return self.submit(wish, window, cx); // it has ended meanwhile
                 }
                 true
             }
@@ -437,6 +442,7 @@ impl Bar {
     /// Puts words into the line that the person can change or send.
     pub fn write(&mut self, words: &str, cx: &mut Context<Self>) {
         self.wrote = words.into();
+        self.english = None;
         self.input.update(cx, |input, cx| input.set_text(words, cx));
     }
 
@@ -504,7 +510,8 @@ impl Bar {
         self.suggestions = if nothing {
             Vec::new()
         } else {
-            self.engine.suggest(text)
+            let english = self.english.as_deref().filter(|_| !is_typed);
+            self.engine.suggest(english.unwrap_or(text))
         };
         let likely = self.suggestions.first().is_some_and(|first| first.likely);
         self.selected = likely.then_some(0);
@@ -514,14 +521,23 @@ impl Bar {
         cx.notify();
     }
 
-    fn submit(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whoever changes spoken words means the new ones.
+    fn wish(&self, text: &str) -> Wish {
+        Wish {
+            words: text.into(),
+            english: self.english.clone().filter(|_| text == self.wrote),
+        }
+    }
+
+    fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.events
-            .send_chars("submitted", text.graphemes(true).count());
+            .send_chars("submitted", wish.words.graphemes(true).count());
         self.input.update(cx, |input, cx| input.clear(cx));
         window.focus(&self.focus, cx);
         let (show, scenes) = Show::new();
-        self.engine.submit(&text, show);
+        self.engine.submit(&wish, show);
         self.starting = true;
+        let text = wish.words;
         self.follow(text.clone(), scenes, window, cx);
         if self.starting {
             // An empty line would look as if the words were lost.
@@ -581,7 +597,7 @@ impl Bar {
 
     fn submit_suggestion(&mut self, place: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(suggestion) = self.suggestions.get(place) {
-            self.submit(suggestion.text.clone(), window, cx);
+            self.submit(suggestion.text.clone().into(), window, cx);
         }
     }
 
@@ -592,9 +608,9 @@ impl Bar {
         if let Some(place) = self.selected {
             return self.submit_suggestion(place, window, cx);
         }
-        let text = self.input.read(cx).text().to_string();
-        if !text.trim().is_empty() {
-            self.submit(text, window, cx);
+        let wish = self.wish(self.input.read(cx).text());
+        if !wish.is_empty() {
+            self.submit(wish, window, cx);
         }
     }
 
@@ -1124,6 +1140,8 @@ pub mod tests {
         pub pressed: RefCell<Vec<Action>>,
         pub answered: RefCell<Vec<String>>,
         pub added: RefCell<Vec<String>>,
+        /// What the last words mean.
+        pub english: RefCell<Option<String>>,
         pub waits: std::cell::Cell<bool>,
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
@@ -1145,8 +1163,9 @@ pub mod tests {
             begun.map(suggestion).collect()
         }
 
-        fn submit(&self, text: &str, show: Show) {
-            self.submitted.borrow_mut().push(text.into());
+        fn submit(&self, wish: &Wish, show: Show) {
+            self.submitted.borrow_mut().push(wish.words.clone());
+            *self.english.borrow_mut() = wish.english.clone();
             *self.show.borrow_mut() = Some(show);
         }
 
@@ -1166,10 +1185,11 @@ pub mod tests {
             self.waits.set(true);
         }
 
-        fn add(&self, words: &str) -> bool {
+        fn add(&self, wish: &Wish) -> bool {
             if self.works.get() {
                 self.waits.set(false);
-                self.added.borrow_mut().push(words.into());
+                self.added.borrow_mut().push(wish.words.clone());
+                *self.english.borrow_mut() = wish.english.clone();
             }
             self.works.get()
         }
@@ -1299,12 +1319,7 @@ pub mod tests {
             cx,
         );
         assert_eq!(desk.text(cx), "cal");
-        hear(
-            Moment::Over {
-                words: words("calc"),
-            },
-            cx,
-        );
+        hear(Moment::Over(words("calc").into()), cx);
         assert_eq!(desk.text(cx), "calc");
         assert_eq!(suggestions(cx), 1);
         assert!(desk.engine.submitted.borrow().is_empty());
@@ -1315,9 +1330,7 @@ pub mod tests {
     /// Only what they said to the end.
     #[gpui::test]
     fn spoken_words_start_when_the_keys_go_up(cx: &mut TestAppContext) {
-        let over = |words: &str| Moment::Over {
-            words: words.into(),
-        };
+        let over = |words: &str| Moment::Over(words.into());
         let kept = Moment::Kept {
             words: "calc".into(),
             why: "The microphone was disconnected while you spoke.".into(),
@@ -1342,6 +1355,49 @@ pub mod tests {
         }
     }
 
+    /// They see what they said, and what it means in English is for the commands.
+    #[gpui::test]
+    fn spoken_words_keep_their_meaning_until_someone_changes_them(cx: &mut TestAppContext) {
+        let said = |words| Moment::Over(Wish::spoken(words, Some("open the attic")));
+        for (key, words, english) in [
+            ("enter", "Attic திற", Some("open the attic")),
+            ("backspace enter", "Attic தி", None),
+        ] {
+            let desk = Desk::new(cx);
+            let wait = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.preferences.update(cx, |preferences, cx| {
+                    preferences.change(|settings| settings.speech.start_at_once = false, cx);
+                });
+            };
+            desk.window.update(cx, wait).unwrap();
+            // The live letters are often there in full already.
+            hear(
+                &desk,
+                [Moment::Starting, says("Attic திற"), said("Attic திற")],
+                cx,
+            );
+            assert_eq!(desk.text(cx), "Attic திற");
+            desk.keys(key, cx);
+            assert_eq!(submitted(&desk), [words]);
+            assert_eq!(desk.engine.english.borrow().as_deref(), english);
+        }
+        let desk = Desk::new(cx);
+        let calculator = Moment::Over(Wish::spoken("கால்குலேட்டர்", Some("calculator")));
+        hear(&desk, [Moment::Starting, calculator], cx);
+        assert_eq!(
+            submitted(&desk),
+            ["open Calculator"],
+            "found by its English name"
+        );
+        let desk = at_work(cx);
+        hear(&desk, [Moment::Starting, said("Attic")], cx);
+        assert_eq!(*desk.engine.added.borrow(), ["Attic"]);
+        assert_eq!(
+            desk.engine.english.borrow().as_deref(),
+            Some("open the attic")
+        );
+    }
+
     /// A new command would end the task that asks.
     #[gpui::test]
     fn spoken_words_answer_a_question_and_never_replace_it(cx: &mut TestAppContext) {
@@ -1360,7 +1416,7 @@ pub mod tests {
             let words = "in the afternoon".into();
             let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
                 bar.hear(Moment::Starting, window, cx);
-                bar.hear(Moment::Over { words }, window, cx);
+                bar.hear(Moment::Over(words), window, cx);
             };
             desk.window.update(cx, hear).unwrap();
             cx.run_until_parked();
@@ -1380,9 +1436,7 @@ pub mod tests {
     }
 
     fn over(words: &str) -> Moment {
-        Moment::Over {
-            words: words.into(),
-        }
+        Moment::Over(words.into())
     }
 
     /// A task that runs, and what the person sees of it.

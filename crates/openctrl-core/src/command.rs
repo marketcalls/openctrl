@@ -4,6 +4,7 @@
 use crate::address::{Address, Refused};
 use crate::indian;
 use crate::local::{self, Local};
+use crate::wish::Wish;
 use std::path::PathBuf;
 
 /// An app on this computer, with the name that the person sees.
@@ -23,6 +24,14 @@ pub enum Meaning {
     Several(Vec<App>),
     Refused(Refused),
     Unknown,
+}
+
+/// What was said, whatever the language. A translation is not always as short as the words themselves.
+pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
+    match understand(wish.in_english(), apps) {
+        Meaning::Unknown if wish.english.is_some() => understand(&wish.words, apps),
+        meaning => meaning,
+    }
 }
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
@@ -262,6 +271,41 @@ mod tests {
             "बंद करो",
         ] {
             assert_eq!(understood(text), "unknown", "{text}");
+        }
+    }
+
+    /// What a service for speech says in English is as certain as if the person had typed it.
+    #[test]
+    fn what_was_said_in_any_language_is_understood_through_its_english() {
+        let meant = |words, english| match meant(&Wish::spoken(words, Some(english)), &apps()) {
+            Meaning::Open(app) => format!("open {}", app.name),
+            Meaning::Do(local) => local.done(),
+            Meaning::Visit(address) => format!("visit {}", address.as_str()),
+            other => format!("{other:?}"),
+        };
+        for (words, english, expected) in [
+            ("கால்குலேட்டர் திற", "Open the calculator.", "open Calculator"),
+            ("క్యాలిక్యులేటర్ ఓపెన్", "Calculator open.", "open Calculator"),
+            ("आवाज़ बंद करो", "Mute the sound.", "The sound is off"),
+            (
+                "திரையை படம் எடு",
+                "Take a screenshot.",
+                "The screenshot is saved",
+            ),
+            (
+                "example dot com खोलो",
+                "Open example dot com.",
+                "visit https://example.com/",
+            ),
+            // Not every translation is as short as the words.
+            (
+                "Calculator खोलो",
+                "Could you get the calculator going",
+                "open Calculator",
+            ),
+            ("Sam को लिखो", "Write to Sam.", "Unknown"),
+        ] {
+            assert_eq!(meant(words, english), expected, "{words}");
         }
     }
 

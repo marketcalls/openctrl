@@ -10,10 +10,9 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::Signal;
-use openctrl_core::spoken::stops;
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
-    understand,
+    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
+    meant, suggest, understand,
 };
 use openctrl_ui::{Engine, Show, Suggestion};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -211,7 +210,7 @@ impl<S: System> Engine for LocalEngine<S> {
         all.take(MOST_SUGGESTIONS).collect()
     }
 
-    fn submit(&self, text: &str, show: Show) {
+    fn submit(&self, wish: &Wish, show: Show) {
         let number = {
             let mut task = lock(&self.task);
             task.number += 1;
@@ -222,14 +221,14 @@ impl<S: System> Engine for LocalEngine<S> {
             }
             task.number
         };
-        let (system, task, text) = (self.system.clone(), self.task.clone(), text.to_string());
+        let (system, task, wish) = (self.system.clone(), self.task.clone(), wish.clone());
         let worker = self.worker.clone();
         match self.known_apps() {
-            Some(apps) => start(&system, &worker, &task, number, &text, &apps),
+            Some(apps) => start(&system, &worker, &task, number, &wish, &apps),
             None => {
                 let apps = self.apps.clone();
                 std::thread::spawn(move || {
-                    start(&system, &worker, &task, number, &text, &apps.wait());
+                    start(&system, &worker, &task, number, &wish, &apps.wait());
                 });
             }
         }
@@ -287,13 +286,13 @@ impl<S: System> Engine for LocalEngine<S> {
         }
     }
 
-    fn add(&self, words: &str) -> bool {
-        if stops(words) {
+    fn add(&self, wish: &Wish) -> bool {
+        if wish.stops() {
             self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
             return true;
         }
         match &lock(&self.task).now {
-            Now::Working(buttons) => buttons.add(words),
+            Now::Working(buttons) => buttons.add(wish),
             _ => false,
         }
     }
@@ -371,17 +370,17 @@ fn start<S: System>(
     worker: &Worker,
     task: &Arc<Mutex<Task>>,
     number: u64,
-    text: &str,
+    wish: &Wish,
     apps: &[App],
 ) {
-    let scene = match understand(text, apps) {
+    let scene = match meant(wish, apps) {
         Meaning::Open(app) => return open_app(system, task, number, &app),
         Meaning::Visit(address) => {
             return open(task, number, address.host(), |then| {
                 system.open_address(&address, then);
             });
         }
-        Meaning::Several(apps) => return ask(task, number, text, apps),
+        Meaning::Several(apps) => return ask(task, number, &wish.words, apps),
         Meaning::Refused(Refused::HidesItsHost) => problem(
             "This address hides where it leads",
             "What stands before the @ looks like the website, but it is not. If you trust the address, type only what comes \
@@ -395,8 +394,8 @@ fn start<S: System>(
             None,
         )
         .into(),
-        Meaning::Do(local) => return worker.work(task, number, Job::local(text, local)),
-        Meaning::Unknown => return worker.work(task, number, Job::new(text)),
+        Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
+        Meaning::Unknown => return worker.work(task, number, Job::new(wish.clone())),
     };
     let task = lock(task);
     if task.number == number {
@@ -542,7 +541,7 @@ pub mod tests {
             let engine = LocalEngine::new(FakeSystem::default(), tools);
             engine.apps.wait();
             let (show, scenes) = Show::new();
-            engine.submit(text, show);
+            engine.submit(&text.into(), show);
             Desk { engine, scenes }
         }
 
@@ -668,7 +667,7 @@ pub mod tests {
         let search = searching.lock().unwrap();
         let engine = LocalEngine::new(system, FakeTools::default());
         let (show, scenes) = Show::new();
-        engine.submit("open calculator", show);
+        engine.submit(&"open calculator".into(), show);
         let mut desk = Desk { engine, scenes };
         assert!(desk.shown().is_empty());
         drop(search);
@@ -703,7 +702,7 @@ pub mod tests {
         let mut desk = Desk::submit("open calculator");
         let first = desk.engine.system.then.lock().unwrap().take().unwrap();
         let (show, scenes) = Show::new();
-        desk.engine.submit("open example.com", show);
+        desk.engine.submit(&"open example.com".into(), show);
         desk.scenes = scenes;
         first(Ok(()));
         assert_eq!(desk.shown(), ["working: Opening example.com"]);
@@ -785,7 +784,7 @@ pub mod tests {
             std::thread::yield_now();
         }
         let (show, scenes) = Show::new();
-        desk.engine.submit("make another note", show);
+        desk.engine.submit(&"make another note".into(), show);
         let mut old = std::mem::replace(&mut desk.scenes, scenes);
         assert!(
             matches!(desk.first(), Scene::Working(_)),
@@ -832,19 +831,22 @@ pub mod tests {
         let (mut desk, tools) = while_it_thinks(replies, |desk| desk.engine.wait());
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(*tools.0.pressed.lock().unwrap(), 0, "it waits");
-        assert!(desk.engine.add("no, not a new one"));
+        assert!(desk.engine.add(&"no, not a new one".into()));
         assert!(matches!(desk.after_the_pause(), Scene::Done { .. }));
         assert_eq!(*tools.0.asked.lock().unwrap(), 2);
         let pressed = *tools.0.pressed.lock().unwrap();
         assert_eq!(pressed, 1, "only what the new plan says");
-        assert!(!desk.engine.add("one more"), "it cannot hear this any more");
+        assert!(
+            !desk.engine.add(&"one more".into()),
+            "it cannot hear this any more"
+        );
     }
 
     #[test]
     fn a_plain_stop_ends_the_task_without_the_ai() {
         let (mut desk, tools) = while_it_thinks(vec![new_note()], |desk| {
             desk.engine.wait();
-            assert!(desk.engine.add("Stop it."));
+            assert!(desk.engine.add(&"Stop it.".into()));
         });
         assert!(matches!(desk.after_the_pause(), Scene::Done { text, .. } if text == "Stopped"));
         assert_eq!(*tools.0.asked.lock().unwrap(), 1);
@@ -855,12 +857,12 @@ pub mod tests {
     fn a_command_without_ai_does_not_wait_for_words_that_it_could_not_use() {
         let mut desk = Desk::submit("open calculator");
         desk.engine.wait();
-        assert!(!desk.engine.add("now the photo studio"));
+        assert!(!desk.engine.add(&"now the photo studio".into()));
         desk.finish(Ok(()));
         assert!(matches!(desk.next(), Scene::Done { .. }));
         let mut desk = Desk::submit("mute");
         desk.engine.wait();
-        assert!(!desk.engine.add("and put this window on the left"));
+        assert!(!desk.engine.add(&"and put this window on the left".into()));
         desk.next();
     }
 

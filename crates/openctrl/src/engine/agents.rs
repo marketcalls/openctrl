@@ -675,7 +675,7 @@ mod tests {
         let desk = Desk::allowed();
         let thinking = desk.tools.0.thinking.lock().unwrap();
         let (show, _scenes) = Show::new();
-        desk.engine.submit("make a new note", show);
+        desk.engine.submit(&"make a new note".into(), show);
         let reply = desk.call(steps([press()])).join().unwrap();
         assert!(
             reply.failed && reply.text.contains("later"),

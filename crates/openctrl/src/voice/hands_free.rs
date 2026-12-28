@@ -2,8 +2,9 @@
 
 use super::{
     Body, Change, Heard, LOOK_AGAIN, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost,
-    no_sound, rescued, written,
+    no_sound, rescued,
 };
+use openctrl_core::Wish;
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_core::spoken::is_unfinished;
 use openctrl_desktop::microphone::Event;
@@ -181,9 +182,7 @@ impl Now {
     /// Whoever saw words waits for the end of them.
     fn drop_words(&self, show: &mut dyn FnMut(Moment)) {
         if matches!(self, Now::Sentence(sentence) if sentence.shown.is_some()) {
-            show(Moment::Over {
-                words: String::new(),
-            });
+            show(Moment::Over(Wish::default()));
         }
     }
 }
@@ -192,6 +191,7 @@ struct Sentence {
     recognizer: Box<dyn Recognizer>,
     heard: Receiver<Heard>,
     now: Listening,
+    english: Option<String>,
     /// Nothing before the first word. A running task stops for words, but not for a door.
     shown: Option<Listening>,
     length: usize,
@@ -220,6 +220,7 @@ impl Sentence {
             recognizer: recognizer.ok_or(Lost::CannotLoad)?,
             heard,
             now: Listening::default(),
+            english: None,
             shown: None,
             length: 0,
         })
@@ -231,6 +232,7 @@ impl Sentence {
         while let Ok(heard) = self.heard.try_recv() {
             match heard {
                 Heard::Ready => {}
+                Heard::English(text) => self.english = Some(text),
                 Heard::SoFar(words) | Heard::Final(words) => {
                     self.now.words = words;
                     caught = Caught::Words;
@@ -257,16 +259,16 @@ impl Sentence {
             }
             match self.heard.recv_timeout(STEP) {
                 Ok(Heard::Final(words)) => {
-                    self.now.words = written(&words);
+                    let wish = Wish::spoken(&words, self.english.as_deref());
+                    self.now.words.clone_from(&wish.words);
                     self.show(show);
                     if self.shown.is_some() {
-                        show(Moment::Over {
-                            words: self.now.words.clone(),
-                        });
+                        show(Moment::Over(wish));
                     }
                     return Some(End::Good);
                 }
                 Ok(Heard::SoFar(words)) => self.now.words = words,
+                Ok(Heard::English(text)) => self.english = Some(text),
                 Ok(Heard::Ready) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Heard::Lost(why)) => {
                     show(rescued(self.now.words.clone(), why));
@@ -361,7 +363,7 @@ mod tests {
 
     fn commands(shown: &[Moment]) -> Vec<&str> {
         let words = shown.iter().filter_map(|moment| match moment {
-            Moment::Over { words } => Some(words.as_str()),
+            Moment::Over(wish) => Some(wish.words.as_str()),
             _ => None,
         });
         words.collect()
@@ -395,6 +397,16 @@ mod tests {
         );
         assert_eq!(did.last().unwrap(), "microphone off");
         assert_eq!(count(&did, "field") + count(&did, "write"), 0);
+    }
+
+    #[test]
+    fn each_sentence_brings_its_meaning_in_english_along() {
+        let mut world = world(sentence("மேப்பை").chain(sentence("மேப்பை")).chain([STOP]));
+        world.final_words = "Map திற.";
+        world.final_english = Some("Open the map.");
+        let (shown, _) = run(world);
+        let wish = Moment::Over(Wish::spoken("Map திற.", Some("Open the map.")));
+        assert_eq!(shown.iter().filter(|it| **it == wish).count(), 2);
     }
 
     #[test]

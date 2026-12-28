@@ -4,6 +4,7 @@ use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::rules::RULES;
 use super::{Outcome, Report, Worker};
+use crate::Wish;
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
@@ -63,12 +64,21 @@ pub(super) struct Heard {
 const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
+/// For the AI. The rules tell it what each of both is for.
+fn with_english(words: &str, english: Option<&str>) -> String {
+    match english {
+        Some(english) => format!("{words}\n(In English: {english})"),
+        None => words.into(),
+    }
+}
+
 impl<'w, 'a> Run<'w, 'a> {
     pub(super) fn new(worker: &'w mut Worker<'a>, mut memory: Rest) -> Run<'w, 'a> {
         if memory.talk.is_empty()
             && let Some(words) = &memory.told.words
         {
-            let words = memory.masker.mask(words);
+            let words = with_english(words, memory.told.english.as_deref());
+            let words = memory.masker.mask(&words);
             memory.talk.push(Turn::Person(words));
         }
         // The person wants it to go on.
@@ -190,11 +200,21 @@ impl<'w, 'a> Run<'w, 'a> {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
         let mut turns = Vec::new();
-        for words in &added {
-            turns.push(Turn::Person(memory.masker.person_said(words)));
+        for Wish { words, english } in &added {
+            let mut masked = memory.masker.person_said(words);
+            if english.is_some() {
+                let words = with_english(words, english.as_deref());
+                masked = memory.masker.mask(&words);
+            }
+            turns.push(Turn::Person(masked));
             if let Some(known) = &mut memory.told.words {
                 *known += "\n";
                 *known += words;
+            }
+            if let Some(english) = english {
+                let known = memory.told.english.get_or_insert_default();
+                *known += "\n";
+                *known += english;
             }
             memory.learned = true;
             memory.record.correct();

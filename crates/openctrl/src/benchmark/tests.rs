@@ -90,7 +90,7 @@ impl Desk {
 
     fn submit(&mut self, words: &str) {
         let (show, scenes) = Show::new();
-        self.engine.submit(words, show);
+        self.engine.submit(&words.into(), show);
         self.scenes = Some(scenes);
     }
 

@@ -25,6 +25,15 @@ pub(super) fn doubtful(text: &str) -> bool {
 }
 
 impl Told {
+    /// Whether the request may mean the opposite of the names in it.
+    fn doubts(&self) -> bool {
+        self.words.as_deref().is_some_and(doubtful) || self.doubts_in_english()
+    }
+
+    fn doubts_in_english(&self) -> bool {
+        self.english.as_deref().is_some_and(doubtful)
+    }
+
     /// Whether the request names this app or control, and not as something to stay away from.
     pub(super) fn names(&self, thing: &str) -> bool {
         let Some(words) = &self.words else {
@@ -33,7 +42,7 @@ impl Told {
         let keys = |text: &str| -> Vec<_> { read(text).words.iter().map(|w| key(w)).collect() };
         let thing = keys(thing);
         !thing.is_empty()
-            && !doubtful(words)
+            && !self.doubts()
             && keys(words).windows(thing.len()).any(|part| part == thing)
     }
 
@@ -78,6 +87,8 @@ impl Told {
         let words = self.words.as_deref().unwrap_or_default();
         let words = read(words).words;
         let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+        let english = read(self.english.as_deref().unwrap_or_default()).words;
+        let refuses = english.iter().any(|word| REFUSALS.contains(&word.as_str()));
         let points = |to: &str| {
             THINGS
                 .iter()
@@ -87,6 +98,7 @@ impl Told {
         self.began_in.as_deref() == Some(place)
             && has(&VERBS)
             && !has(&REFUSALS)
+            && !refuses
             && INTO.iter().chain(more).any(|to| points(to))
     }
 
@@ -98,7 +110,7 @@ impl Told {
             let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
             Address::read(word)?.ok()
         });
-        !doubtful(words) && sites.into_iter().any(|site| is_site(host, site.host()))
+        !self.doubts() && sites.into_iter().any(|site| is_site(host, site.host()))
     }
 
     /// Whether the person wrote exactly this somewhere in the request.
@@ -123,17 +135,19 @@ impl Told {
             .map(|text| plain(text))
             .filter(|text| !text.is_empty())
             .collect();
-        errands(words).iter().any(|errand| {
-            let is_recipient = |text: &str| {
-                let text = text.trim_start_matches("To:").trim();
-                text.eq_ignore_ascii_case(&errand.to)
-            };
-            let known =
-                |text: &String| *text == errand.text || is_recipient(text) || is_furniture(text);
-            strings.contains(&errand.text)
-                && (is_recipient(title) || strings.iter().any(|text| is_recipient(text)))
-                && strings.iter().all(known)
-        })
+        !self.doubts_in_english()
+            && errands(words).iter().any(|errand| {
+                let is_recipient = |text: &str| {
+                    let text = text.trim_start_matches("To:").trim();
+                    text.eq_ignore_ascii_case(&errand.to)
+                };
+                let known = |text: &String| {
+                    *text == errand.text || is_recipient(text) || is_furniture(text)
+                };
+                strings.contains(&errand.text)
+                    && (is_recipient(title) || strings.iter().any(|text| is_recipient(text)))
+                    && strings.iter().all(known)
+            })
     }
 }
 
@@ -337,6 +351,37 @@ mod tests {
             assert!(!sends(words, shown), "{words}");
         }
         assert!(!Told::default().sends(&["Sam".into(), "Hi".into()], "Sam"));
+    }
+
+    /// Nobody has checked the translation, and the person has not seen it.
+    #[test]
+    fn a_translation_can_only_take_a_permission_away() {
+        let told = |words: &str, english: &str| Told {
+            english: Some(english.into()),
+            ..told(words)
+        };
+        assert!(told("Notes ல எழுது", "Write it into my notes").names("Notes"));
+        assert!(!told("குறிப்புல எழுது", "Write it into my notes").names("Notes"));
+        assert!(!told("Notes தொடாதே", "Don't touch my notes").names("Notes"));
+        assert!(told("example.com போ", "Go to example.com").names_site("example.com"));
+        assert!(!told("அங்க போ", "Go to example.com").names_site("example.com"));
+        assert!(!told("example.com போகாதே", "Never go to example.com").names_site("example.com"));
+        assert!(!told("அதை தேடு", "Look for red shoes").has_words("red shoes"));
+
+        let shown = ["Sam".to_owned(), "I will come".to_owned()];
+        let words = "tell Sam I will come";
+        assert!(told(words, "Tell Sam I will come").sends(&shown, "Sam"));
+        assert!(!told(words, "Do not tell Sam I will come").sends(&shown, "Sam"));
+        assert!(!told("சாம் கிட்ட சொல்லு", words).sends(&shown, "Sam"));
+
+        let writes = |words, english| {
+            let mut told = told(words, english);
+            told.began_in = Some("here".into());
+            told.writes_into("here", true)
+        };
+        assert!(writes("fill in this form", "Fill in this form"));
+        assert!(!writes("fill in this form", "Do not fill in this form"));
+        assert!(!writes("இதை நிரப்பு", "Fill in this form"));
     }
 
     #[test]

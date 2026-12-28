@@ -80,7 +80,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Choice of microphone and language for it | 1 |
 | Voice scrolling, also steady until the user speaks | 4 |
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
-| Optional cloud transcription for all speech, with the user's own key, for 22 Indian languages and English, which it notices by itself; never while a password field is active (built) | 1 |
+| Optional cloud transcription for all speech, with the user's own key, for 22 Indian languages and English, which it notices by itself; commands in any of them are understood through their English; never while a password field is active (built) | 1 |
 | The same only for unclear speech | 4 |
 | Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
 | Sound cues | 4 |

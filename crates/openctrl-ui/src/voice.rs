@@ -3,7 +3,7 @@
 use crate::theme::Theme;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Div, ParentElement, Styled, div, px};
-use openctrl_core::Part;
+use openctrl_core::{Part, Wish};
 use std::fmt;
 
 /// What listens to the person.
@@ -40,9 +40,7 @@ pub enum Moment {
         words: String,
     },
     /// All of it. Empty if nobody said anything. Words for a field are there already.
-    Over {
-        words: String,
-    },
+    Over(Wish),
     /// The words did not go where they should. The person can copy them.
     Kept {
         words: String,
@@ -92,7 +90,7 @@ impl fmt::Debug for Moment {
             Moment::Starting => f.write_str("Starting"),
             Moment::Listening(now) => write!(f, "Listening({} bytes)", now.words.len()),
             Moment::Finishing { words } => write!(f, "Finishing({} bytes)", words.len()),
-            Moment::Over { words } => write!(f, "Over({} bytes)", words.len()),
+            Moment::Over(wish) => write!(f, "Over({} bytes)", wish.words.len()),
             Moment::Kept { words, why } => write!(f, "Kept({} bytes, {why})", words.len()),
             Moment::Problem { title, .. } => write!(f, "Problem({title})"),
             Moment::Open(now) => write!(f, "{now:?}"),

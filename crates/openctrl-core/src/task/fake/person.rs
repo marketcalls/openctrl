@@ -1,6 +1,7 @@
 //! Answers what was prepared, and remembers what it saw.
 
 use super::world::{Moment, Shared, stopped};
+use crate::Wish;
 use crate::safety::Question;
 use crate::scene::Scene;
 use crate::screen::Signal;
@@ -12,7 +13,7 @@ pub struct FakePerson {
     /// What the person says to safety questions. No, when none is left.
     pub yes: VecDeque<bool>,
     pub answers: VecDeque<String>,
-    pub adds: VecDeque<Vec<String>>,
+    pub adds: VecDeque<Vec<Wish>>,
     /// What the person says while openctrl waits for them, one for every time.
     pub in_pause: VecDeque<String>,
     pub scenes: Vec<Scene>,
@@ -50,14 +51,16 @@ impl Person for FakePerson {
         world.old = true;
         world.now(Moment::Pause);
         if let Some(words) = self.in_pause.pop_front() {
-            self.adds.push_front(vec![words]);
+            self.adds.push_front(vec![words.into()]);
         }
         signal.resume();
     }
 
-    fn added(&mut self) -> Vec<String> {
+    fn added(&mut self) -> Vec<Wish> {
         let added = self.adds.pop_front().unwrap_or_default();
-        self.world.borrow_mut().words += &added.concat();
+        for wish in &added {
+            self.world.borrow_mut().words += &wish.words;
+        }
         added
     }
 }

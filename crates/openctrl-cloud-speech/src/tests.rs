@@ -70,6 +70,7 @@ fn service(way: Way) -> (Service, Receiver<Got>) {
         key: "a key of a person".into(),
         language: None,
         before: Before::default(),
+        translates: false,
         limits,
     };
     (service, got)
@@ -131,16 +132,24 @@ async fn answer(stream: TcpStream, way: Way) -> Got {
                 say(&mut socket, text).await;
             }
             (Way::Tamil, "audio_input") => {
-                let words = match got.query.contains("language_code=ta-IN") {
+                let words = match got.query.contains("language_code=ta-IN&mode=codemix") {
                     true => "மேப்பை திற",
                     false => "mappai thira",
                 };
                 let text = serde_json::json!({"event": "transcript.partial", "text": words});
                 say(&mut socket, &text.to_string()).await;
             }
-            (Way::Tamil, "speech_end") if got.query.contains("language_code=auto") => {
-                let text = r#"{"event":"transcript.final","text":"Map-ஐ திற.","language":"ta-IN","language_confidence":0.97}"#;
-                say(&mut socket, text).await;
+            (Way::Tamil, "speech_end") => {
+                let mut end =
+                    serde_json::json!({"event": "transcript.final", "text": "Map-ஐ திற."});
+                if got.query.contains("mode=translate") {
+                    end["text"] = "Open the map.".into();
+                }
+                if got.query.contains("language_code=auto") {
+                    end["language"] = "ta-IN".into();
+                    end["language_confidence"] = 0.97.into();
+                }
+                say(&mut socket, &end.to_string()).await;
             }
             (Way::Breaks, "audio_input") => return got,
             (Way::Says(text), "audio_input") => say(&mut socket, text).await,
@@ -265,8 +274,56 @@ fn the_words_appear_in_the_letters_of_the_language_that_was_spoken_last() {
     assert_eq!(sounds, [200, 200], "both hear all of it");
 }
 
+/// What the bar needs. The person sees what they said, and everything here understands the English best.
 #[test]
-fn a_language_that_the_person_chose_costs_only_once() {
+fn a_command_comes_in_the_own_words_and_in_english() {
+    for language in [None, Some("ta-IN")] {
+        let (mut service, got) = service(Way::Tamil);
+        service.translates = true;
+        service.language = language.map(Into::into);
+        let heard = hear(&service);
+        let end = [
+            Heard::English("Open the map.".into()),
+            Heard::Final("Map-ஐ திற.".into()),
+        ];
+        assert_eq!(heard[heard.len() - 2..], end);
+        let queries = [(); 2].map(|()| got.recv_timeout(SOON).unwrap().query);
+        let code = language.unwrap_or("auto");
+        for mode in ["translate", "codemix"] {
+            let wanted = format!("language_code={code}&mode={mode}&");
+            assert!(
+                queries.iter().any(|query| query.contains(&wanted)),
+                "{queries:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn whoever_speaks_only_english_is_heard_once() {
+    for (chosen, before) in [(Some("en-IN"), None), (None, Some("en-IN"))] {
+        let (mut service, got) = service(Way::Tamil);
+        service.translates = true;
+        service.language = chosen.map(Into::into);
+        service.before = Before::new(before.map(Into::into));
+        assert!(
+            !hear(&service)
+                .iter()
+                .any(|now| matches!(now, Heard::English(_)))
+        );
+        let query = got.recv_timeout(SOON).unwrap().query;
+        assert!(query.contains("mode=codemix"), "{query}");
+        assert!(got.recv_timeout(Duration::from_millis(200)).is_err());
+        // Until they say something else.
+        assert_eq!(
+            service.before.only_english(),
+            chosen.is_some() && before.is_some()
+        );
+    }
+}
+
+#[test]
+fn a_text_in_a_language_that_the_person_chose_costs_only_once() {
     let (mut service, got) = service(Way::Tamil);
     service.before = Before::new(Some("hi-IN".into()));
     service.language = Some("ta-IN".into());

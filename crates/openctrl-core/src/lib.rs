@@ -20,7 +20,9 @@ pub mod spoken;
 pub mod steps;
 pub mod takeover;
 pub mod task;
+mod wish;
 
 pub use address::{Address, Refused};
-pub use command::{App, Meaning, suggest, understand};
+pub use command::{App, Meaning, meant, suggest, understand};
 pub use scene::{Action, Choice, Fix, Part, Progress, Scene, State, Step, Way, Weight};
+pub use wish::Wish;

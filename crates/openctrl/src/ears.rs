@@ -93,7 +93,7 @@ impl RealEars {
         let run = move || {
             let before = speech_service::language_before(&folder);
             let listener = Listener {
-                known_language: before.language(),
+                known_language: before.code(),
                 before,
                 folder,
                 models,
@@ -226,7 +226,11 @@ impl Listener {
         let service = set.and_then(|set| speech_service::chosen(set, &Store));
         let before = self.before.clone();
         let mut body = ThisComputer {
-            service: service.map(|service| Service { before, ..service }),
+            service: service.map(|service| Service {
+                before,
+                translates: aim == Aim::Bar,
+                ..service
+            }),
             installed: language.and_then(|language| self.models.ready_for(language)),
             language,
             settings,

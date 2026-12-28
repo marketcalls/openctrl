@@ -3,10 +3,9 @@
 mod hands_free;
 
 pub use hands_free::listen_on;
-use openctrl_core::Part;
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
-use openctrl_core::spoken::written;
+use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment};
@@ -102,9 +101,7 @@ fn attend<B: Body>(
         match changes.try_recv() {
             Ok(Change::End(end)) => break Stop::Key(end),
             Ok(Change::Cancel(Cancel::OtherKey)) => {
-                return Ok(Moment::Over {
-                    words: String::new(),
-                });
+                return Ok(Moment::Over(Wish::default()));
             }
             Ok(Change::Cancel(Cancel::Password)) => return Err(password()),
             Ok(Change::SoonOver) => now.soon_over = true,
@@ -115,6 +112,7 @@ fn attend<B: Body>(
         match heard.try_recv() {
             Ok(Heard::Ready) => now.loading = false,
             Ok(Heard::SoFar(words)) => now.words = words,
+            Ok(Heard::English(_)) => {}
             Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
             Err(_) => {}
@@ -153,22 +151,24 @@ fn attend<B: Body>(
         words: now.words.clone(),
     });
     // The recognizer has its own limits, so an answer always comes.
+    let mut english = None;
     let words = loop {
         match heard.recv() {
             Ok(Heard::Final(words)) => break words,
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
             Ok(Heard::SoFar(words)) => now.words = words,
+            Ok(Heard::English(text)) => english = Some(text),
             Ok(Heard::Ready) => {}
             Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
         }
     };
-    let words = match aim {
-        Aim::Bar => written(&words),
-        Aim::Field => words,
+    let wish = match aim {
+        Aim::Bar => Wish::spoken(&words, english.as_deref()),
+        Aim::Field => words.into(),
     };
     let why = match end {
-        Stop::Microphone(trouble) if words.is_empty() => return Err(no_sound(&trouble)),
-        _ if words.is_empty() => return Ok(Moment::Over { words }),
+        Stop::Microphone(trouble) if wish.is_empty() => return Err(no_sound(&trouble)),
+        _ if wish.is_empty() => return Ok(Moment::Over(wish)),
         Stop::Microphone(_) => "The microphone was disconnected while you spoke.",
         Stop::Key(End::Lost) => "I did not see you let go of the key.",
         Stop::Key(End::TooLong) => "Two minutes are the most for one time.",
@@ -176,13 +176,11 @@ fn attend<B: Body>(
     };
     Ok(match field {
         // Perhaps not all that the person wanted to say. Nothing may happen with it until they have seen it.
-        _ if !why.is_empty() => kept(words, why),
-        None => Moment::Over { words },
-        Some(field) => match body.write(field, &words) {
-            Ending::Typed => Moment::Over { words },
-            Ending::Nothing => Moment::Over {
-                words: String::new(),
-            },
+        _ if !why.is_empty() => kept(wish.words, why),
+        None => Moment::Over(wish),
+        Some(field) => match body.write(field, &wish.words) {
+            Ending::Typed => Moment::Over(wish),
+            Ending::Nothing => Moment::Over(Wish::default()),
             Ending::Kept { words, why } => Moment::Kept { words, why },
         },
     })
@@ -193,9 +191,7 @@ fn over_already(changes: &Receiver<Change>) -> Option<Result<Moment, Moment>> {
     match changes.try_recv() {
         Ok(Change::Cancel(Cancel::Password)) => Some(Err(password())),
         Ok(Change::End(_) | Change::Cancel(Cancel::OtherKey)) | Err(TryRecvError::Disconnected) => {
-            Some(Ok(Moment::Over {
-                words: String::new(),
-            }))
+            Some(Ok(Moment::Over(Wish::default())))
         }
         Ok(Change::Begin | Change::SoonOver) | Err(TryRecvError::Empty) => None,
     }
@@ -320,6 +316,7 @@ pub mod tests {
         plays: Rc<RefCell<bool>>,
         ending: Ending,
         pub final_words: &'static str,
+        pub final_english: Option<&'static str>,
         /// How many samples come at once.
         pub piece: usize,
     }
@@ -338,6 +335,7 @@ pub mod tests {
                 plays: Rc::default(),
                 ending: Ending::Typed,
                 final_words: "see you at five",
+                final_english: None,
                 piece: 160,
             }
         }
@@ -379,6 +377,7 @@ pub mod tests {
         did: Did,
         tell: Tell,
         last: &'static str,
+        english: Option<&'static str>,
     }
 
     impl Body for World {
@@ -429,6 +428,7 @@ pub mod tests {
                 did: self.did.clone(),
                 tell: self.tell.clone(),
                 last: self.final_words,
+                english: self.final_english,
             }))
         }
 
@@ -499,7 +499,11 @@ pub mod tests {
         fn finish(&self) {
             self.did.borrow_mut().push("finish".into());
             let mut tell = self.tell.lock().unwrap();
-            (tell.as_mut().unwrap())(Heard::Final(self.last.into()));
+            let tell = tell.as_mut().unwrap();
+            if let Some(english) = self.english {
+                tell(Heard::English(english.into()));
+            }
+            tell(Heard::Final(self.last.into()));
         }
     }
 
@@ -510,9 +514,7 @@ pub mod tests {
     }
 
     pub fn over(words: &str) -> Moment {
-        Moment::Over {
-            words: words.into(),
-        }
+        Moment::Over(words.into())
     }
 
     fn listening(moment: &Moment) -> Option<&Listening> {
@@ -576,6 +578,18 @@ pub mod tests {
             world.final_words = "open example dot com";
             assert_eq!(world.run(aim).0.last(), Some(&over(expected)));
         }
+    }
+
+    #[test]
+    fn a_command_in_another_language_brings_its_meaning_along() {
+        let mut world = World::new([Next::Sound, RELEASED]);
+        world.final_words = "example dot com திற";
+        world.final_english = Some("Open example dot com.");
+        let expected = Wish {
+            words: "example.com திற".into(),
+            english: Some("Open example.com.".into()),
+        };
+        assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
     }
 
     #[test]

@@ -20,7 +20,7 @@ pub fn chosen(set: &Speech, keys: &dyn Keys) -> Option<Service> {
     Some(Service::new(key, set.service_language.clone()))
 }
 
-/// Holds only a code such as "ta-IN", for the letters of the first sentence after a start.
+/// Holds only a code such as "ta-IN", for the first sentence after a start.
 const LANGUAGE_FILE: &str = "last-spoken-language";
 
 pub fn language_before(folder: &Path) -> Before {
@@ -30,7 +30,7 @@ pub fn language_before(folder: &Path) -> Before {
 
 /// `known` is what the file says already.
 pub fn keep_language(folder: &Path, before: &Before, known: &mut Option<String>) {
-    let now = before.language();
+    let now = before.code();
     if now != *known {
         // Without it the next start only begins in Latin letters.
         let _ = fs::write(
@@ -99,12 +99,12 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("openctrl-test-{}-spoken", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        assert_eq!(language_before(&folder).language(), None);
+        assert_eq!(language_before(&folder).code(), None);
         let mut known = None;
-        for language in [Some("ta-IN"), Some("te-IN"), None] {
+        for language in [Some("ta-IN"), Some("en-IN"), None] {
             let before = Before::new(language.map(str::to_owned));
             keep_language(&folder, &before, &mut known);
-            assert_eq!(language_before(&folder).language().as_deref(), language);
+            assert_eq!(language_before(&folder).code().as_deref(), language);
             assert_eq!(known.as_deref(), language);
         }
         fs::remove_dir_all(&folder).unwrap();

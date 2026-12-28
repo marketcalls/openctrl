@@ -1,11 +1,12 @@
-//! What a person sees while they still speak. Without knowing the language, the service writes everything in Latin letters until
-//! the end. So a second connection hears the same in the language of the sentence before, and only its look is used.
+//! One recording often goes out twice. Without knowing the language, the service writes everything in Latin letters until the end,
+//! and short sentences for good. So a second connection hears the same in the language of the sentence before, for the person's
+//! own words. The first one finds out the language, and for commands it says what the words mean in English.
 
 use crate::messages::LANGUAGES;
-use openctrl_speech::Heard;
+use openctrl_speech::{Heard, Lost};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-const ENGLISH: &str = "en-IN";
+pub(crate) const ENGLISH: &str = "en-IN";
 /// After so many English sentences in a row nobody pays for a second connection any more.
 const ONLY_ENGLISH: u32 = 10;
 
@@ -21,11 +22,13 @@ struct Past {
 }
 
 impl Before {
-    /// With what is known from the last time.
-    pub fn new(language: Option<String>) -> Before {
+    /// With the [code](Before::code) from the last time.
+    pub fn new(code: Option<String>) -> Before {
         let before = Before::default();
-        if let Some(language) = language {
-            before.heard(&language);
+        match code {
+            Some(code) if code == ENGLISH => before.past().english = ONLY_ENGLISH,
+            Some(code) => before.heard(&code),
+            None => {}
         }
         before
     }
@@ -34,10 +37,20 @@ impl Before {
         self.past().language.clone()
     }
 
-    pub(crate) fn heard(&self, language: &str) {
+    pub fn only_english(&self) -> bool {
+        self.past().english >= ONLY_ENGLISH
+    }
+
+    /// For the next start. Nothing as long as nobody knows.
+    pub fn code(&self) -> Option<String> {
+        let english = self.only_english().then(|| ENGLISH.into());
+        self.language().or(english)
+    }
+
+    fn heard(&self, language: &str) {
         let mut past = self.past();
         if language == ENGLISH {
-            past.english += 1;
+            past.english = past.english.saturating_add(1);
             if past.english >= ONLY_ENGLISH {
                 past.language = None;
             }
@@ -49,55 +62,166 @@ impl Before {
         }
     }
 
+    /// Something else than English, but nobody knows what.
+    fn heard_another(&self) {
+        self.past().english = 0;
+    }
+
     fn past(&self) -> MutexGuard<'_, Past> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Passes on what both connections say, as if there were only one.
-pub(crate) struct Screen {
-    /// Nothing once the recording is over.
-    tell: Option<Box<dyn FnMut(Heard) + Send>>,
-    /// In any language, but in Latin letters.
-    latin: String,
-    /// In the language of the sentence before. Nothing if nobody listens for that.
-    letters: Option<String>,
-    shown: String,
+/// What one connection says.
+pub(crate) enum Now {
+    Ready,
+    SoFar(String),
+    /// The last message, as the next one.
+    Over(Sentence),
+    Lost(Lost),
 }
 
-impl Screen {
-    pub(crate) fn new(tell: impl FnMut(Heard) + Send + 'static, two: bool) -> Screen {
-        Screen {
+#[derive(Clone, Default)]
+pub(crate) struct Sentence {
+    pub words: String,
+    /// As a code, if the service noticed it by itself and is sure enough.
+    pub language: Option<String>,
+}
+
+/// How the second connection listens.
+pub(crate) struct Own {
+    /// Without it the service notices by itself which one it is.
+    pub language: Option<String>,
+    /// The first connection writes English, whatever is spoken.
+    pub translated: bool,
+}
+
+type End = Result<Sentence, Lost>;
+
+/// Passes on what both connections say, as if there were only one.
+pub(crate) struct Both {
+    /// Nothing once the recording is over.
+    tell: Option<Box<dyn FnMut(Heard) + Send>>,
+    /// Changes only if nobody chose a language.
+    before: Option<Before>,
+    own: Option<Own>,
+    /// So far, from the first one. In any language, but in Latin letters.
+    latin: String,
+    /// So far, from the second one. Nothing if it is lost.
+    letters: Option<String>,
+    shown: String,
+    first_end: Option<End>,
+    own_end: Option<End>,
+}
+
+impl Both {
+    pub(crate) fn new(
+        tell: impl FnMut(Heard) + Send + 'static,
+        before: Option<Before>,
+        own: Option<Own>,
+    ) -> Both {
+        Both {
             tell: Some(Box::new(tell)),
+            before,
             latin: String::new(),
-            letters: two.then(String::new),
+            letters: own.is_some().then(String::new),
+            own,
             shown: String::new(),
+            first_end: None,
+            own_end: None,
         }
     }
 
-    /// From the connection that counts.
-    pub(crate) fn hear(&mut self, now: Heard) {
+    pub(crate) fn first_says(&mut self, now: Now) {
         match now {
-            Heard::SoFar(words) => {
-                self.latin = words;
-                self.show();
-            }
-            Heard::Ready => self.say(now),
-            Heard::Final(_) | Heard::Lost(_) => {
-                self.say(now);
-                self.tell = None;
-            }
+            Now::Ready => return self.say(Heard::Ready),
+            Now::SoFar(words) => self.latin = words,
+            Now::Over(sentence) => self.first_end = Some(Ok(sentence)),
+            Now::Lost(why) => self.first_end = Some(Err(why)),
         }
+        self.go_on();
     }
 
-    /// From the one that is only for the look.
-    pub(crate) fn hear_letters(&mut self, now: Heard) {
+    pub(crate) fn own_says(&mut self, now: Now) {
         match now {
-            Heard::SoFar(words) => self.letters = Some(words),
-            Heard::Lost(_) => self.letters = None,
-            Heard::Ready | Heard::Final(_) => return,
+            Now::Ready => return,
+            Now::SoFar(words) => self.letters = Some(words),
+            Now::Over(sentence) => self.own_end = Some(Ok(sentence)),
+            Now::Lost(why) => {
+                self.letters = None;
+                self.own_end = Some(Err(why));
+            }
         }
-        self.show();
+        self.go_on();
+    }
+
+    fn go_on(&mut self) {
+        if self.first_end.is_none() {
+            return self.show();
+        }
+        if self.own.is_some() && self.own_end.is_none() {
+            return;
+        }
+        let end = self.end();
+        match end {
+            Ok((words, english)) => {
+                if let Some(english) = english {
+                    self.say(Heard::English(english));
+                }
+                self.say(Heard::Final(words));
+            }
+            Err(why) => self.say(Heard::Lost(why)),
+        }
+        self.tell = None;
+    }
+
+    /// The words, and what they mean in English if they are in another language.
+    fn end(&mut self) -> Result<(String, Option<String>), Lost> {
+        let first = self.first_end.take().unwrap_or(Err(Lost::Crashed));
+        let own = self.own_end.take().and_then(Result::ok);
+        let own = own.filter(|own| !own.words.is_empty());
+        if let (
+            Some(before),
+            Ok(Sentence {
+                language: Some(sure),
+                ..
+            }),
+        ) = (&self.before, &first)
+        {
+            before.heard(sure);
+        }
+        let (first, own) = match (first, own) {
+            (Ok(first), Some(own)) if !first.words.is_empty() => (first, own.words),
+            (Err(why), None) => return Err(why),
+            // One of them is better than nothing.
+            (Ok(Sentence { words, .. }), None) | (_, Some(Sentence { words, .. })) => {
+                return Ok((words, None));
+            }
+        };
+        let how = self.own.take().unwrap_or(Own {
+            language: None,
+            translated: false,
+        });
+        let sure = first.language.as_deref();
+        let is_english = match sure {
+            Some(sure) => sure == ENGLISH,
+            None if how.translated => means_the_same(&own, &first.words) || is_english(&own),
+            None => false,
+        };
+        if let (Some(before), None, true) = (&self.before, sure, how.translated) {
+            if is_english {
+                before.heard(ENGLISH);
+            } else {
+                before.heard_another();
+            }
+        }
+        // It listened for another language than this one, and writes nonsense then.
+        let wrong = sure.is_some() && how.language.is_some() && sure != how.language.as_deref();
+        Ok(match how.translated {
+            _ if wrong || !how.translated && sure.is_some() => (first.words, None),
+            true if !is_english => (own, Some(first.words)),
+            _ => (own, None),
+        })
     }
 
     fn show(&mut self) {
@@ -126,93 +250,203 @@ impl Screen {
     }
 }
 
+fn words(text: &str) -> impl Iterator<Item = String> {
+    let words = text.split(|one: char| !one.is_alphanumeric());
+    words.filter(|word| !word.is_empty()).map(str::to_lowercase)
+}
+
+fn means_the_same(one: &str, other: &str) -> bool {
+    words(one).eq(words(other))
+}
+
 /// Written in Latin letters, Indian languages have none of these. English words such as "open" are in all of them.
-fn is_english(latin: &str) -> bool {
+fn is_english(text: &str) -> bool {
     const ONLY_THERE: [&str; 16] = [
         "the", "and", "with", "what", "this", "that", "my", "of", "from", "your", "for", "how",
         "when", "where", "which", "it",
     ];
-    latin
-        .split(|one: char| !one.is_alphabetic())
-        .any(|word| ONLY_THERE.contains(&&*word.to_lowercase()))
+    let is_latin = !text
+        .chars()
+        .any(|one| one.is_alphabetic() && !one.is_ascii());
+    is_latin && words(text).any(|word| ONLY_THERE.contains(&word.as_str()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_speech::Lost;
     use std::sync::mpsc::channel;
 
     enum From {
-        Counts(Heard),
-        Letters(Heard),
+        First(Now),
+        Second(Now),
     }
-    use From::{Counts, Letters};
+    use From::{First, Second};
 
-    fn so_far(words: &str) -> Heard {
+    fn so_far(words: &str) -> Now {
+        Now::SoFar(words.into())
+    }
+
+    fn over(words: &str, language: &str) -> Now {
+        Now::Over(Sentence {
+            words: words.into(),
+            language: (!language.is_empty()).then(|| language.into()),
+        })
+    }
+
+    fn shows(words: &str) -> Heard {
         Heard::SoFar(words.into())
     }
 
-    fn told(all: impl IntoIterator<Item = From>) -> Vec<Heard> {
+    fn told(own: Option<Own>, before: &Before, all: impl IntoIterator<Item = From>) -> Vec<Heard> {
         let (tell, heard) = channel();
         let send = move |now| tell.send(now).unwrap();
-        let mut screen = Screen::new(send, true);
+        let mut both = Both::new(send, Some(before.clone()), own);
         for one in all {
             match one {
-                Counts(now) => screen.hear(now),
-                Letters(now) => screen.hear_letters(now),
+                First(now) => both.first_says(now),
+                Second(now) => both.own_says(now),
             }
         }
         heard.try_iter().collect()
     }
 
+    fn command(language: &str) -> Option<Own> {
+        Some(Own {
+            language: (!language.is_empty()).then(|| language.into()),
+            translated: true,
+        })
+    }
+
+    fn dictation(language: &str) -> Option<Own> {
+        Some(Own {
+            translated: false,
+            ..command(language).unwrap()
+        })
+    }
+
+    fn live(all: impl IntoIterator<Item = From>) -> Vec<Heard> {
+        told(command("ta-IN"), &Before::default(), all)
+    }
+
     #[test]
     fn latin_letters_do_not_flicker_before_the_right_ones() {
         let all = [
-            Counts(Heard::Ready),
-            Letters(Heard::Ready),
-            Counts(so_far("mappai")),
-            Letters(so_far("மேப்பை")),
-            Counts(so_far("mappai thira")),
-            Letters(so_far("மேப்பை திற")),
+            First(Now::Ready),
+            Second(Now::Ready),
+            First(so_far("mappai")),
+            Second(so_far("மேப்பை")),
+            First(so_far("mappai thira")),
+            Second(so_far("மேப்பை திற")),
         ];
-        let expected = [Heard::Ready, so_far("மேப்பை"), so_far("மேப்பை திற")];
-        assert_eq!(told(all), expected);
+        let expected = [Heard::Ready, shows("மேப்பை"), shows("மேப்பை திற")];
+        assert_eq!(live(all), expected);
     }
 
     #[test]
     fn an_english_sentence_stays_english() {
         let all = [
-            Counts(so_far("Open")),
-            Letters(so_far("ஓப்பன்")),
-            Counts(so_far("Open the map")),
-            Letters(so_far("ஓப்பன் த மேப்")),
+            First(so_far("Open")),
+            Second(so_far("ஓப்பன்")),
+            First(so_far("Open the map")),
+            Second(so_far("ஓப்பன் த மேப்")),
         ];
-        assert_eq!(told(all), [so_far("ஓப்பன்"), so_far("Open the map")]);
+        assert_eq!(live(all), [shows("ஓப்பன்"), shows("Open the map")]);
     }
 
     #[test]
     fn without_the_second_connection_there_are_still_words() {
         let breaks = [
-            Letters(so_far("மேப்")),
-            Letters(Heard::Lost(Lost::Offline)),
-            Counts(so_far("mappai thira")),
+            Second(so_far("மேப்")),
+            Second(Now::Lost(Lost::Offline)),
+            First(so_far("mappai thira")),
+            First(over("Open the map.", "")),
         ];
-        assert_eq!(told(breaks), [so_far("மேப்"), so_far("mappai thira")]);
-        let hangs = [Counts(so_far("mappai")), Counts(so_far("mappai thira"))];
-        assert_eq!(told(hangs), [so_far("mappai thira")]);
+        let expected = [
+            shows("மேப்"),
+            shows("mappai thira"),
+            Heard::Final("Open the map.".into()),
+        ];
+        assert_eq!(live(breaks), expected);
+        let hangs = [First(so_far("mappai")), First(so_far("mappai thira"))];
+        assert_eq!(live(hangs), [shows("mappai thira")]);
     }
 
     #[test]
     fn nothing_comes_after_the_end() {
-        let ends = [
-            || Heard::Final("Map-ஐ திற.".into()),
-            || Heard::Lost(Lost::Offline),
-        ];
-        for end in ends {
-            let all = [Counts(end()), Letters(so_far("மேப்பை"))];
-            assert_eq!(told(all), [end()]);
-        }
+        let lost = || Now::Lost(Lost::Offline);
+        let all = [Second(lost()), First(lost()), First(so_far("Map"))];
+        assert_eq!(live(all), [Heard::Lost(Lost::Offline)]);
+        let all = [Second(over("Map-ஐ திற.", "")), First(lost()), First(lost())];
+        assert_eq!(live(all), [Heard::Final("Map-ஐ திற.".into())]);
+    }
+
+    /// What is told at the end, in both orders: the words, and what they mean in English.
+    fn ends(own: fn() -> Option<Own>, first: (&str, &str), second: &str) -> (String, String) {
+        let end = |swapped: bool| {
+            let mut all = vec![First(over(first.0, first.1)), Second(over(second, ""))];
+            if swapped {
+                all.reverse();
+            }
+            match &told(own(), &Before::default(), all)[..] {
+                [Heard::Final(words)] => (words.clone(), String::new()),
+                [Heard::English(english), Heard::Final(words)] => (words.clone(), english.clone()),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(end(false), end(true));
+        end(false)
+    }
+
+    fn pair(words: &str, english: &str) -> (String, String) {
+        (words.into(), english.into())
+    }
+
+    /// The service is never sure of the language of a short sentence.
+    #[test]
+    fn a_command_comes_in_the_words_of_the_person_and_in_english() {
+        let tamil = || command("ta-IN");
+        let anything = || command("");
+        assert_eq!(
+            ends(tamil, ("Open the map.", ""), "Map-ஐ திற."),
+            pair("Map-ஐ திற.", "Open the map.")
+        );
+        assert_eq!(
+            ends(tamil, ("Open the map.", "ta-IN"), "Map-ஐ திற."),
+            pair("Map-ஐ திற.", "Open the map.")
+        );
+        assert_eq!(
+            ends(anything, ("Open the map.", ""), "Map kholo."),
+            pair("Map kholo.", "Open the map.")
+        );
+        // Then its own words are nonsense.
+        assert_eq!(
+            ends(tamil, ("Open the map.", "hi-IN"), "Map திறோ."),
+            pair("Open the map.", "")
+        );
+        assert_eq!(
+            ends(tamil, ("Stop.", ""), "Stop."),
+            pair("Stop.", ""),
+            "English needs no translation"
+        );
+        assert_eq!(
+            ends(tamil, ("What is the time?", ""), "What's the time?"),
+            pair("What's the time?", "")
+        );
+    }
+
+    #[test]
+    fn a_text_is_written_in_the_letters_of_its_language() {
+        let tamil = || dictation("ta-IN");
+        assert_eq!(
+            ends(tamil, ("Nandri.", ""), "நன்றி."),
+            pair("நன்றி.", ""),
+            "too short to be sure"
+        );
+        assert_eq!(
+            ends(tamil, ("कल मिलते हैं।", "hi-IN"), "கல் மில்தே"),
+            pair("कल मिलते हैं।", "")
+        );
+        assert_eq!(ends(tamil, ("Nandri.", ""), ""), pair("Nandri.", ""));
     }
 
     #[test]
@@ -221,11 +455,32 @@ mod tests {
         before.heard("en-IN");
         assert_eq!(before.language().as_deref(), Some("ta-IN"), "they mix");
         before.heard("hi-IN");
-        assert_eq!(before.language().as_deref(), Some("hi-IN"));
+        assert_eq!(before.code().as_deref(), Some("hi-IN"));
         (0..ONLY_ENGLISH).for_each(|_| before.heard("en-IN"));
         assert_eq!(before.language(), None);
-        for nonsense in ["en-IN", "de-DE", ""] {
-            assert_eq!(Before::new(Some(nonsense.into())).language(), None);
+        assert!(before.only_english());
+        let next_start = Before::new(before.code());
+        assert!(next_start.only_english());
+        next_start.heard("ta-IN");
+        assert!(!next_start.only_english());
+        for nonsense in ["de-DE", ""] {
+            assert_eq!(Before::new(Some(nonsense.into())).code(), None);
         }
+    }
+
+    /// Of short sentences the service never says which language they are in.
+    #[test]
+    fn short_sentences_show_who_speaks_only_english_too() {
+        let before = Before::default();
+        let say = |first: &str, second: &str| {
+            let all = [First(over(first, "")), Second(over(second, ""))];
+            told(command(""), &before, all);
+        };
+        (1..ONLY_ENGLISH).for_each(|_| say("Scroll down.", "Scroll down."));
+        say("Open the map.", "Map kholo.");
+        say("Scroll down.", "Scroll down");
+        assert!(!before.only_english(), "that was no English");
+        (1..ONLY_ENGLISH).for_each(|_| say("Mute.", "Mute."));
+        assert!(before.only_english());
     }
 }

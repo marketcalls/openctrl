@@ -1,6 +1,7 @@
 use super::fake::*;
 use super::stage::{Stage, stage};
 use super::*;
+use crate::Wish;
 use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
@@ -1283,6 +1284,38 @@ fn a_password_that_is_added_later_is_typed_but_never_sent() {
     assert_eq!(stage.play("light").outcome, done_with("Typed."));
     assert_eq!(stage.value("Name"), "plum42tree");
     contains_not(&stage.told_ai(1), "plum42tree");
+}
+
+/// Any language works, but English is what the AI understands best.
+#[test]
+fn the_ai_gets_the_own_words_and_what_they_mean() {
+    let replies = [
+        says([press("Light"), done("On.")]),
+        says([fill("Name", "attic"), done("Attic.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    let added = Wish::spoken(
+        "வேண்டாம், attic",
+        Some("No, the attic, card 4111 1111 1111 1111"),
+    );
+    stage.person.adds = [vec![], vec![added]].into();
+    let told = Told {
+        words: Some("விளக்கு போடு".into()),
+        english: Some("Turn on the light".into()),
+        ..Told::default()
+    };
+    stage.world.borrow_mut().words = "விளக்கு போடு".into();
+    let report = stage.with(|worker| worker.work(told));
+    assert_eq!(report.outcome, done_with("Attic."));
+    contains(
+        &stage.told_ai(0),
+        "விளக்கு போடு\n(In English: Turn on the light)",
+    );
+    contains(
+        &stage.told_ai(1),
+        "வேண்டாம், attic\n(In English: No, the attic",
+    );
+    contains_not(&stage.told_ai(1), "4111 1111");
 }
 
 #[test]

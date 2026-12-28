@@ -274,7 +274,7 @@ fn words_that_were_just_added_hold_back_the_next_step() {
     ];
     let mut stage = real(vec![chat()], replies);
     let wait = "Wait, do not send it yet!".to_owned();
-    stage.person.adds = [vec![], vec![], vec![wait.clone()]].into();
+    stage.person.adds = [vec![], vec![], vec![wait.clone().into()]].into();
     stage.play("send \"hi\" to Sam");
     assert_eq!(stage.sent(), [""; 0]);
     let told = stage.told_ai(1);
