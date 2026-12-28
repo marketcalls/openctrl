@@ -108,8 +108,8 @@ class Shorten(nn.Module):
         self.conv = nn.Sequential(*steps)
         self.out = nn.Linear(channels * (bands >> halvings), size)
 
-    def forward(self, x):
-        x = self.conv(x.unsqueeze(1))
+    def forward(self, features):
+        x = self.conv(features.transpose(1, 2).unsqueeze(1))
         return self.out(x.transpose(1, 2).flatten(2))
 
 
