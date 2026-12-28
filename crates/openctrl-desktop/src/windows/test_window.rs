@@ -338,7 +338,11 @@ fn run(special: Special) {
         let since = Some(Instant::now());
         WINDOW.set(Window { main, since });
         let font = usual_font();
-        for drawn in &CONTROLS {
+        // Windows calls a classic field with several lines a document. A browser has none beside its page.
+        let shown = CONTROLS
+            .iter()
+            .filter(|it| !special.page || it.0 != MESSAGE);
+        for drawn in shown {
             draw(main, drawn, font);
         }
         if special.drawn {
