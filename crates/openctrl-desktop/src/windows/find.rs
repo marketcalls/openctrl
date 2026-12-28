@@ -1,22 +1,26 @@
 //! What an action would reach right now.
 
 use super::apps;
-use super::around::{self, Around};
+use super::around::{self, Said};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
+use super::habits::is_english;
 use super::keys::{Piece, may_be_a_shortcut, pieces};
-use super::kind::{Part, tidy};
-use super::matching::{self, Wanted};
+use super::kind::Part;
+use super::matching::{self, Focus, Seen, Wanted};
 use super::menu::{self, How};
 use super::names::DIALOG;
+use super::near::near;
+use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::points::Area;
 use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, read};
-use super::system;
-use super::tree::{above, control, is_usable, takes_text};
-use super::uia::{ABOVE_US, ANSWER, Element, number};
+use super::selected::selected;
+use super::tree::{Node, above, control, is_usable, takes_text};
+use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
+use super::{known, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
-    Control, ControlId, Look, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
+    Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
 };
 use openctrl_core::{App, Meaning, understand};
 use std::path::PathBuf;
@@ -30,6 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DC_HASDEFID, DM_GETDEFID, GetDlgItem, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
 };
 
+/// For the names of everything that is selected.
+const SELECTED: Duration = Duration::from_secs(1);
 /// For all menus of an app.
 const MENUS: Duration = Duration::from_secs(2);
 const STATE_DEFAULT: i32 = 0x100;
@@ -71,6 +77,14 @@ pub struct Found {
     pub menu: Option<How>,
     /// Of the app that opens.
     pub path: Option<PathBuf>,
+    /// The texts around, with more about them than the rules need.
+    pub said: Vec<Said>,
+    /// What is in the field at this moment.
+    pub content: Option<String>,
+    /// For a command in a menu: where the focus is, because that is what it applies to.
+    pub focus: Option<Focus<Element>>,
+    /// When the texts around were read.
+    pub at: Instant,
 }
 
 impl Desk {
@@ -142,12 +156,16 @@ impl Desk {
                 }
                 found.target.menu_item = item.path;
                 found.menu = Some(item.how);
+                found.target.selected = self.in_focus(&front)?;
                 Ok(found)
             }
             Aim::Front(here) => {
                 let front = self.expect(here)?;
                 let read = self.read(&front)?;
-                self.whole_window(action, aim, &front, &read)
+                let mut found = self.whole_window(action, aim, &front, &read)?;
+                // Waiting and scrolling do nothing to it.
+                found.focus = None;
+                Ok(found)
             }
             Aim::Point(x, y, here) => {
                 let (x, y, front) = (*x, *y, self.expect(here)?);
@@ -215,6 +233,9 @@ impl Desk {
         described.address = self
             .windows
             .address_from_outside(&self.uia, window, pid, end);
+        described.title = self
+            .windows
+            .title_from_outside(&self.uia, window, &described, end);
         let mut found = without_window(action, aim, described.app.clone());
         found.target.window = Some(described);
         found.window = Some(window);
@@ -232,9 +253,17 @@ impl Desk {
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
         let focus = read.nodes.iter().position(|it| it.focused);
-        found.target.around = self.words_around(front, read, focus.unwrap_or(0))?;
+        self.surround(&mut found, front, read, focus.unwrap_or(0))?;
+        found.focus = front.focus.clone().map(|element| Focus {
+            element,
+            control: focus.map(|it| control(&read.nodes, it, ControlId(0))),
+        });
+        if let Some(focus) = focus {
+            found.target.inner_pages = inner_pages(&read.nodes, focus).1;
+        }
         found.target.window = Some(Window {
             address: self.windows.address(front.app.pid, read),
+            title: known::title(&front.window, read),
             ..front.window.clone()
         });
         Ok(found)
@@ -257,18 +286,11 @@ impl Desk {
             });
         }
         let read = self.read(front)?;
-        let mut next = self.uia.at(pixel).ok();
-        let mut index = None;
-        // The part that was hit can be too small to be in the list. Then what is around it is.
-        for _ in 0..10 {
-            let Some(element) = next else { break };
-            index = read.elements.iter().position(|it| *it == element);
-            if index.is_some() {
-                break;
-            }
-            next = self.uia.parent(&element);
-        }
-        let index = index.unwrap_or(0);
+        let hit = match self.uia.at(pixel) {
+            Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
+            hit => hit.ok().and_then(|it| self.position(&read, it)),
+        };
+        let index = hit.unwrap_or(0);
         let mut near = std::iter::once(index).chain(above(&read.nodes, index));
         let usable = near.find(|&it| {
             let role = read.nodes[it].role;
@@ -276,7 +298,31 @@ impl Desk {
         });
         found.target.control = usable.map(|it| control(&read.nodes, it, ControlId(0)));
         self.fill(&mut found, front, &read, usable.unwrap_or(index))?;
+        if hit.is_none() {
+            // Nobody knows what is there, but it may well belong to these.
+            let dot = Place {
+                x,
+                y,
+                width: 1.0,
+                height: 1.0,
+            };
+            found.target.inner_pages = inner_pages_at(&read.nodes, dot);
+        }
         Ok(found)
+    }
+
+    /// Where this element is in the list. The part that was hit can be too small to be there. Then what is around it is.
+    fn position(&self, read: &Reading, element: Element) -> Option<usize> {
+        let mut next = Some(element);
+        for _ in 0..10 {
+            let element = next?;
+            let index = read.elements.iter().position(|it| *it == element);
+            if index.is_some() {
+                return index;
+            }
+            next = self.uia.parent(&element);
+        }
+        None
     }
 
     fn control(
@@ -289,11 +335,13 @@ impl Desk {
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
         let read = self.read(front)?;
-        let index = again(&read, front, remembered)?;
+        self.typed.note(&read.elements, &read.nodes);
+        let index = self.again(&read, front, remembered)?;
         found.target.control = Some(control(&read.nodes, index, remembered.control.id));
         found.element = Some(read.elements[index].clone());
+        found.content = read.nodes[index].value.clone();
         if let Some(drop) = drop {
-            let index = again(&read, front, drop)?;
+            let index = self.again(&read, front, drop)?;
             found.target.drop = Some(control(&read.nodes, index, drop.control.id));
             found.drop = Some(read.elements[index].clone());
         }
@@ -307,10 +355,53 @@ impl Desk {
             _ => None,
         };
         if let Some(keys) = keys {
-            found.target.pressed_by_key = self.pressed(&keys, front, &read, index);
+            found.target.pressed_by_key = self.pressed(&keys, front, &read, index)?;
             found.target.menu_item = shortcut(&keys, front, &read, index)?;
         }
+        if matches!(action, Action::Key(..)) {
+            // The focus can be on something inside it.
+            let element = &read.elements[index];
+            let focus = front.focus.as_ref();
+            let from = focus.filter(|it| self.uia.is_inside(it, element));
+            found.target.selected = self.selected(from.unwrap_or(element), front)?;
+        }
         Ok(found)
+    }
+
+    /// Where a control of an earlier look is now.
+    ///
+    /// It is looked for in what the window would be without what openctrl typed since then, and judged by what is there now.
+    fn again(
+        &self,
+        read: &Reading,
+        front: &Front,
+        remembered: &Remembered,
+    ) -> Result<usize, Trouble> {
+        let same = |it: &Element| *it == remembered.element;
+        let wanted = Wanted {
+            control: &remembered.control,
+            window: remembered.window,
+            note: &remembered.note,
+            element: read.elements.iter().position(same),
+            // Only something with a window of its own is sure to have its number for itself.
+            is_sure: remembered.element.handle().is_some(),
+        };
+        let before = self
+            .typed
+            .undone(&read.elements, &read.nodes, remembered.look);
+        let nodes: &[Node] = before.as_ref().unwrap_or(&read.nodes);
+        matching::find(nodes, front.window.place, &wanted)
+    }
+
+    fn selected(&self, from: &Element, front: &Front) -> Result<Vec<String>, Trouble> {
+        let until = Instant::now() + SELECTED;
+        selected(&self.uia, from, &front.only(from), until)
+    }
+
+    /// The empty name says that something may be selected and nobody knows what.
+    fn in_focus(&self, front: &Front) -> Result<Vec<String>, Trouble> {
+        let focus = front.focus.as_ref();
+        focus.map_or(Ok(vec![String::new()]), |it| self.selected(it, front))
     }
 
     /// Everything about the surroundings of the control at `index`.
@@ -321,20 +412,22 @@ impl Desk {
         read: &Reading,
         index: usize,
     ) -> Result<(), Trouble> {
-        found.target.around = self.words_around(front, read, index)?;
+        self.surround(found, front, read, index)?;
         let nodes = &read.nodes;
-        let mut pages = std::iter::once(index)
-            .chain(above(nodes, index))
-            .filter(|&it| nodes[it].part == Part::Page);
-        let page = pages.next();
-        // The address of the page that the control is on, which can be another one than the first in the window.
-        let outer = pages.last().or(page);
+        // Which page this is can be another one than the first in the window.
+        let (outer, inner) = inner_pages(nodes, index);
+        found.target.inner_pages = inner;
+        if is_for_selection(nodes, index) {
+            found.target.selected = self.in_focus(front)?;
+        }
+        let page = pages_around(nodes, index).next();
         let address = match outer {
             Some(outer) => Some(nodes[outer].address.clone().ok_or(Unreadable)),
             None => self.windows.address(front.app.pid, read),
         };
         found.target.window = Some(Window {
             address,
+            title: known::title(&front.window, read),
             ..front.window.clone()
         });
         found.target.language = match page {
@@ -366,7 +459,7 @@ impl Desk {
             let bar = menu::bar(front.handle, Instant::now() + ANSWER);
             let mut names: Vec<&str> = bar.iter().map(String::as_str).collect();
             names.extend(own.map(|it| nodes[it].name.as_str()));
-            if !around::is_english(&names, is_computer_english()) {
+            if !is_english(&names, is_computer_english()) {
                 return None;
             }
             self.english.push(this);
@@ -374,50 +467,42 @@ impl Desk {
         Some("en".into())
     }
 
-    /// Everything in the dialog, form or message around this control, also what is scrolled out of view.
-    fn words_around(
+    /// Everything in the dialog, form or message around the thing at `index`, also what is scrolled out of view.
+    fn surround(
         &self,
+        found: &mut Found,
         front: &Front,
-        near: &Reading,
+        seen: &Reading,
         index: usize,
-    ) -> Result<Vec<String>, Trouble> {
-        let nodes = &near.nodes;
-        let found = around::around(nodes, index).or_else(|| {
-            front.window.dialog.then_some(Around {
-                root: 0,
-                certain: true,
-            })
-        });
-        let Some(Around { root, certain }) = found else {
-            return Ok(Vec::new());
-        };
-        let limits = Limits {
-            until: Instant::now() + AROUND,
-            most: MOST_NODES,
-            all: true,
-        };
-        let whole = read(&self.uia, &front.only(&near.elements[root]), &limits)?;
-        if certain && !whole.complete {
-            // Half of a question is not enough to judge the answer.
-            return Err(Trouble::NoAnswer);
-        }
-        let mut words = around::words(&whole.nodes, 0);
-        let hint = tidy(&nodes[index].hint, 500);
-        if !hint.is_empty() && !words.contains(&hint) {
-            words.push(hint);
-        }
-        Ok(words)
+    ) -> Result<(), Trouble> {
+        let limits = || Limits::new(AROUND, MOST_NODES, true);
+        let near = near(seen, index, front.window.dialog, |part| {
+            read(&self.uia, &front.only(part), &limits())
+        })?;
+        found.target.around = near.said.iter().map(|it| it.text.clone()).collect();
+        found.target.fields = near.fields;
+        found.target.complete = near.complete;
+        found.target.certain = near.certain;
+        found.said = near.said;
+        found.at = Instant::now();
+        Ok(())
     }
 
     /// What Return or Space press while the control at `index` has the focus.
-    fn pressed(&self, keys: &Keys, front: &Front, read: &Reading, index: usize) -> Option<Control> {
+    fn pressed(
+        &self,
+        keys: &Keys,
+        front: &Front,
+        read: &Reading,
+        index: usize,
+    ) -> Result<Option<Control>, Trouble> {
         let nodes = &read.nodes;
         if keys.main || keys.alt || keys.other {
-            return None;
+            return Ok(None);
         }
         let pressed = match keys.key.to_lowercase().as_str() {
             "return" | "\r" | "\n" => {
-                let default = default_button(front.handle);
+                let default = default_button(front.handle)?;
                 let listed = match default {
                     Some(button) => read
                         .elements
@@ -427,29 +512,40 @@ impl Desk {
                         (0..nodes.len()).find(|&it| is_default(&nodes[it].role, &read.elements[it]))
                     }
                 };
-                let found = around::pressed_by_return(nodes, index, listed);
+                let found = around::pressed_by_return(nodes, index, listed, true);
                 if found.is_none() && listed.is_none() && nodes[index].role != Role::TextArea {
                     // It is there but out of view.
-                    return default.and_then(|it| self.alone(front, it));
+                    return default.map(|it| self.alone(front, it)).transpose();
                 }
                 found
             }
             "space" | " " => around::pressed_by_space(nodes, index),
             _ => None,
         };
-        pressed.map(|it| control(nodes, it, ControlId(0)))
+        Ok(pressed.map(|it| control(nodes, it, ControlId(0))))
     }
 
     /// A control that is not in the list, read by itself.
-    fn alone(&self, front: &Front, button: HWND) -> Option<Control> {
-        let element = self.uia.window(button).ok()?;
-        let limits = Limits {
-            until: Instant::now() + ANSWER,
-            most: 20,
-            all: true,
-        };
-        let read = read(&self.uia, &front.only(&element), &limits).ok()?;
-        Some(control(&read.nodes, 0, ControlId(0)))
+    fn alone(&self, front: &Front, button: HWND) -> Result<Control, Trouble> {
+        let element = self.uia.window(button)?;
+        let limits = Limits::new(ANSWER, 20, true);
+        let read = read(&self.uia, &front.only(&element), &limits)?;
+        let button = control(&read.nodes, 0, ControlId(0));
+        if button.name.is_empty() && !read.complete {
+            // Without its name nobody knows what it does.
+            return Err(Trouble::NoAnswer);
+        }
+        Ok(button)
+    }
+}
+
+impl Found {
+    pub fn seen(&self) -> Seen<'_> {
+        Seen {
+            target: &self.target,
+            said: &self.said,
+            at: self.at,
+        }
     }
 }
 
@@ -469,17 +565,6 @@ impl Front {
     pub fn holds(&self, window: Option<HWND>) -> bool {
         window.is_some_and(|it| it == self.handle || self.popups.contains(&it))
     }
-}
-
-fn again(read: &Reading, front: &Front, remembered: &Remembered) -> Result<usize, Trouble> {
-    let same = remembered.element.as_ref();
-    let wanted = Wanted {
-        control: &remembered.control,
-        window: remembered.window,
-        alone: remembered.alone,
-        element: same.and_then(|same| read.elements.iter().position(|it| it == same)),
-    };
-    matching::find(&read.nodes, front.window.place, &wanted)
 }
 
 fn with_window(action: &Action, aim: Aim, front: &Front) -> Found {
@@ -504,6 +589,10 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         drop: None,
         menu: None,
         path: None,
+        said: Vec::new(),
+        content: None,
+        focus: None,
+        at: Instant::now(),
     }
 }
 
@@ -530,9 +619,9 @@ fn shortcut(
 }
 
 /// The button of a classic dialog that Return presses.
-fn default_button(window: HWND) -> Option<HWND> {
+fn default_button(window: HWND) -> Result<Option<HWND>, Trouble> {
     if system::class(window) != DIALOG {
-        return None;
+        return Ok(None);
     }
     let mut answer = 0;
     let limit = ANSWER.as_millis() as u32;
@@ -547,8 +636,14 @@ fn default_button(window: HWND) -> Option<HWND> {
             limit,
             Some(&mut answer),
         );
-        let has_one = asked.0 != 0 && (answer >> 16 & 0xffff) as u32 == DC_HASDEFID;
-        has_one.then(|| GetDlgItem(Some(window), (answer & 0xffff) as i32).ok())?
+        if asked.0 == 0 {
+            // Otherwise the person would be asked about nothing, and Return would send.
+            return Err(Trouble::NoAnswer);
+        }
+        let has_one = (answer >> 16 & 0xffff) as u32 == DC_HASDEFID;
+        Ok(has_one
+            .then(|| GetDlgItem(Some(window), (answer & 0xffff) as i32).ok())
+            .flatten())
     }
 }
 

@@ -27,5 +27,6 @@ SHERPA_ONNX_LIB_DIR=$(bash scripts/tool.sh engine)
 export SHERPA_ONNX_LIB_DIR
 cargo build --release --locked --package openctrl --package openctrl-agent --features openctrl/engine
 for program in openctrl openctrl-agent; do
+  bash scripts/for-people.sh "target/release/$program$end"
   cp "target/release/$program$end" "$folder/"
 done

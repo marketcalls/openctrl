@@ -35,7 +35,7 @@ pub fn run(
         let preferences = cx.new(|_| Preferences::new(Rc::new(home), Box::new(shortcut)));
         let works = preferences.update(cx, |preferences, _| preferences.use_shortcut());
         if works.is_ok() {
-            Events::new(options.events).send("started");
+            Events::new(options.events).started();
         }
         let keys = preferences.read(cx).settings().shortcut;
         let (menu, mut choices) = MenuBar::new(keys);

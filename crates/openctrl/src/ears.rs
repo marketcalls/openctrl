@@ -444,9 +444,15 @@ mod tests {
     #[test]
     fn the_keys_are_the_ones_that_the_person_chose() {
         let mut other = speech(|speech| speech.key = Some(CHOICES[1]));
-        other.shortcut = Keys::ControlAltSpace;
-        let bar = HoldKey::Shortcut(Keys::ControlAltSpace);
+        other.shortcut = Keys::ShiftAltSpace;
+        let bar = HoldKey::Shortcut(Keys::ShiftAltSpace);
         assert_eq!(wanted(&other, true), [bar, CHOICES[1]]);
+        other.speech.key = Some(bar);
+        assert_eq!(
+            wanted(&other, true),
+            [bar],
+            "one key cannot mean two things"
+        );
         let only_bar = speech(|speech| {
             speech.key = Some(CHOICES[1]);
             speech.only_bar = true;

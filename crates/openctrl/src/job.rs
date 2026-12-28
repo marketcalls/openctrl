@@ -34,6 +34,8 @@ pub trait Tools: Send + Sync + 'static {
     fn learned(&self, words: &str) -> Option<Task>;
     /// For the next time, if it can be done again without the AI.
     fn learn(&self, report: &Report);
+    /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
+    fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
 
 /// Can go on after some endings.
@@ -117,6 +119,7 @@ impl Job {
             match player.play(&task) {
                 Played::Ended(report) => {
                     tools.learn(&report);
+                    tools.ended(&report.outcome, true);
                     let scene = ending::scene(report.outcome, face.progress().clone(), "");
                     return Ok((scene, None));
                 }
@@ -138,6 +141,7 @@ impl Job {
         };
         let report = worker.go_on(rest);
         tools.learn(&report);
+        tools.ended(&report.outcome, false);
         let cost = report.usage.dollars.unwrap_or_default();
         tools.spent(cost - self.counted);
         let job = report.rest.map(|rest| Job {
@@ -176,6 +180,7 @@ impl Job {
             signal,
         };
         let outcome = local.carry_out(told, &mut hands);
+        tools.ended(&outcome, false);
         Ok(ending::scene(outcome, self.progress(), ""))
     }
 }
@@ -370,6 +375,7 @@ pub mod tests {
                         value: Some(if notes > 0 { "on" } else { "off" }.into()),
                         ..control(3, Role::Switch, "Light".into())
                     },
+                    control(4, Role::Button, "Delete note".into()),
                 ],
                 ..Look::default()
             })

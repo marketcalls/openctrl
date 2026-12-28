@@ -1,0 +1,67 @@
+//! The app as a person starts it, with the benchmark in the place of the person.
+
+use super::{engine, forget_tasks};
+use crate::home_and_ears;
+use crate::services::LastAgent;
+use crate::system::{ThisComputer, settings_folder};
+use crate::tools::RealTools;
+use openctrl_ui::{Events, Job, NewVersion, Options, Updater};
+use std::io::{BufReader, stdin};
+use std::process::ExitCode;
+
+/// Said at every start. No other build contains these words, so they show whether a program is one that people may get.
+/// `tests/who_may_answer.rs` looks for them.
+const MARK: &str = "This openctrl is only for the benchmark: a program answers its questions.";
+
+/// Coding agents cannot reach this one, because the program would let them in.
+pub fn run(options: Options, forget: bool) -> ExitCode {
+    eprintln!("{MARK}");
+    let folder = settings_folder();
+    if forget && let Err(error) = forget_tasks(&folder) {
+        // Or a run would count as the first one although it was done from memory.
+        eprintln!("The saved tasks of the benchmark could not be deleted: {error}");
+        return ExitCode::FAILURE;
+    }
+    let events = Events::new(true);
+    let engine = engine(
+        ThisComputer,
+        RealTools::new(folder.clone()),
+        &folder,
+        move |event| events.send_more(event.name(), &event.more()),
+        BufReader::new(stdin()),
+    );
+    let (home, ears) = home_and_ears(folder, LastAgent::default());
+    openctrl_ui::run(options, engine, home, ThisVersion, ears, || {});
+    ExitCode::SUCCESS
+}
+
+/// What is measured must not become another version on the way.
+struct ThisVersion;
+
+impl Updater for ThisVersion {
+    fn version(&self) -> String {
+        env!("CARGO_PKG_VERSION").into()
+    }
+
+    fn failed(&self) -> Option<String> {
+        None
+    }
+
+    fn looked_today(&self) -> bool {
+        true
+    }
+
+    fn look(&self) -> Job<Result<Option<NewVersion>, String>> {
+        Box::new(|| Ok(None))
+    }
+
+    fn install(&self, _: Box<dyn Fn(u8) + Send>) -> Job<Result<(), String>> {
+        Box::new(|| Err("A build for the benchmark is never updated.".into()))
+    }
+
+    fn hand_over(&self) -> Job<()> {
+        Box::new(|| {})
+    }
+
+    fn open_download_page(&self) {}
+}

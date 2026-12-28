@@ -24,6 +24,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
+mod typing;
+
 const PATIENCE: Duration = Duration::from_secs(10);
 const LONG: Duration = Duration::from_secs(2);
 /// Long enough for something that must not arrive.
@@ -121,7 +123,7 @@ impl Drop for Bench {
 }
 
 /// The person at this desk is the test, and it says yes to its own window. A no of the rules stays a no.
-fn approve(action: &Action, target: &Target) -> Approved {
+pub fn approve(action: &Action, target: &Target) -> Approved {
     let told = Told {
         words: Some("Try every control of the test window.".into()),
         ..Told::default()
@@ -214,7 +216,7 @@ fn a_look_shows_what_is_in_the_window_and_never_a_password() {
         "{controls} controls: {:?} in the middle, {:?} at most",
         times[7], times[14]
     );
-    assert!(times[7] < Duration::from_millis(500));
+    assert!(times[7] < Duration::from_millis(250));
 }
 
 #[test]
@@ -248,6 +250,67 @@ fn an_action_is_judged_by_what_it_would_reach() {
         Vec::<String>::new(),
         "finding alone does nothing"
     );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_target_tells_all_fields_and_what_is_selected() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let name = id(&look, Role::TextField, "Name");
+    let sam = Action::SetValue(name, "Sam".into());
+    assert_eq!(bench.run(&look, sam), Ok(None));
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let start = Instant::now();
+    let target = bench.windows.find(&send, &look).unwrap();
+    println!("found in {:?}", start.elapsed());
+    // Everything answers here. If this fails, some answer of a healthy app is taken for one that did not come.
+    assert!(target.complete, "{target:?}");
+    let content = |name: &str| {
+        let field = target.fields.iter().find(|it| it.name == name);
+        let field = field.unwrap_or_else(|| panic!("no {name} in {:?}", target.fields));
+        field.content.as_str()
+    };
+    assert_eq!(
+        ["Name", "Message", "Secret word", "PIN"].map(content),
+        ["Sam", "", "", ""]
+    );
+    let all = target.around.join("\n");
+    assert!(all.contains("Sam") && all.contains("PIN"), "{all}");
+    assert!(!all.contains("4711") && !all.contains("sesame"), "{all}");
+    // Also what is scrolled out of view.
+    assert!(all.contains("Line 40"), "{all}");
+
+    let line = id(&look, Role::Row, "Line 2");
+    assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
+    let bin = Action::Key(line, keys("delete", true));
+    let target = bench.windows.find(&bin, &look).unwrap();
+    assert_eq!(target.selected, ["Line 2"]);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_number_that_changes_ends_an_approval_and_a_clock_does_not() {
+    let mut bench = Bench::with("ticking");
+    let look = bench.look();
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let target = bench.windows.find(&send, &look).unwrap();
+    // The person thinks about it.
+    thread::sleep(Duration::from_secs(4));
+    let approved = approve(&send, &target);
+    assert_eq!(bench.windows.act(approved, &Signal::default()), Ok(None));
+    bench.expect("pressed Send");
+
+    let target = bench.windows.find(&send, &look).unwrap();
+    let mut other = Windows::only(bench.app.id());
+    let now = other.look(false).unwrap();
+    let write = Action::SetValue(id(&now, Role::TextField, "Name"), "5".into());
+    let first = other.find(&write, &now).unwrap();
+    let written = other.act(approve(&write, &first), &Signal::default());
+    assert_eq!(written, Ok(None));
+    let approved = approve(&send, &target);
+    let result = bench.windows.act(approved, &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
 }
 
 #[test]
@@ -335,51 +398,6 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
     let there = control(&look, Role::TextArea, "Message");
     assert!(there.focused);
     assert_eq!(plain(there.value.as_deref()), text);
-}
-
-#[test]
-#[ignore = "needs a screen"]
-fn after_stop_not_one_more_letter_arrives() {
-    let mut bench = Bench::new();
-    let look = bench.look();
-    let message = id(&look, Role::TextArea, "Message");
-    let signal = Signal::default();
-    let person = signal.clone();
-    let text = "word ".repeat(5900);
-    let action = Action::Type(message, text.clone());
-    let target = bench.windows.find(&action, &look).unwrap();
-    let stopped = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(400));
-        person.stop();
-    });
-    let result = bench.windows.act(approve(&action, &target), &signal);
-    stopped.join().unwrap();
-    assert_eq!(result, Err(Trouble::Stopped));
-    // What was on its way when Stop was pressed may still arrive, but nothing after it.
-    let arrived = bench.rest().len();
-    assert_eq!(bench.rest(), Vec::<String>::new());
-    let look = bench.look();
-    let there = control(&look, Role::TextArea, "Message").value.clone();
-    println!("{arrived} letters arrived");
-    assert!(there.unwrap_or_default().len() < text.len());
-}
-
-#[test]
-#[ignore = "needs a screen"]
-fn a_window_that_comes_to_the_front_gets_no_letter() {
-    let mut bench = Bench::new();
-    let look = bench.look();
-    let message = id(&look, Role::TextArea, "Message");
-    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
-    let result = bench.run(&look, Action::Type(message, "word ".repeat(5900)));
-    println!("{result:?}");
-    assert!(
-        matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_))),
-        "{result:?}"
-    );
-    bench.expect("stolen Other");
-    let lines = bench.rest();
-    assert!(!lines.iter().any(|it| it == "changed Other"), "{lines:?}");
 }
 
 /// It was judged as a text for this field. The next one can be the one that sends or pays.

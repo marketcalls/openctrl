@@ -2,19 +2,21 @@
 
 use super::ax::{Element, Failed, Value, sure};
 use super::find::{Found, is_inside, switched_off, unknown_keyboard};
-use super::input::{self, Button, Event, Input, held, key, typing};
+use super::input::{self, Button, Event, Input, half_done, held, key, typing};
 use super::keys::{Piece, code, pieces};
+use super::page::overlap;
 use super::pixels::same_around;
-use super::read::{Limits, overlap, place, read};
+use super::read::{Limits, place, read};
 use super::system::{self, Listed, is_front, running, windows};
 use super::tree::takes_text;
 use super::typed::holds;
-use super::watch::listen;
+use super::watch::{Watch, listen};
 use super::{
     LOOK, MOST_NODES, Mac, around, arrange as places, dials, focus, front_window, kind, layout,
     picture,
 };
 use crate::apps;
+use crate::seen::shown::{Wanted, settle, until_shown};
 use objc2_app_kit::NSRunningApplication;
 use openctrl_core::action::{Action, Direction, Keys, Position};
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
@@ -59,9 +61,9 @@ impl Mac {
             Action::Press(_) => press(found, signal),
             Action::DoubleClick(_) => click(found, Button::Left, 2, signal),
             Action::RightClick(_) => right_click(found, signal),
-            Action::SetValue(_, value) => set_value(found, value, signal),
-            Action::Type(_, text) => type_text(found, text, signal),
-            Action::Key(_, keys) => press_keys(found, keys, signal),
+            Action::SetValue(_, value) => set_value(found, value, self.watch.as_ref(), signal),
+            Action::Type(_, text) => type_text(found, text, self.watch.as_ref(), signal),
+            Action::Key(_, keys) => press_keys(found, keys, self.watch.as_ref(), signal),
             Action::ReadText(_) => read_text(found).map(Some),
             Action::Scroll {
                 direction, pages, ..
@@ -290,11 +292,81 @@ impl Found {
         Element::app(self.key_pid())
     }
 
-    fn send_keys(&self, inputs: &[Input], anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
+    fn send_key(
+        &self,
+        input: Input,
+        anywhere: bool,
+        watch: Option<&Watch>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        self.post_key(&[input], anywhere, signal)?;
+        settle(|limit| hears(watch, limit));
+        Ok(())
+    }
+
+    fn post_key(&self, input: &[Input], anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
         let pid = self.key_pid();
         let check = || self.has_keys(anywhere);
-        input::send(inputs, signal, check, |event| input::post(event, pid, None))
+        input::send(input, signal, check, |event| input::post(event, pid, None))
     }
+
+    /// One key after the other. An app takes a key when it has time for it, and gives it to whatever has the focus by then.
+    /// Nobody can call it back, not even with Stop. That the app answers proves nothing, because it also answers while keys
+    /// are waiting. So the next one goes out only when the field shows the one before. That makes at most one key on its way,
+    /// with at most 20 letters that arrive together and in one field.
+    ///
+    /// `is_secret` is for a field that is never read. There the next key waits for any change in the app, and at most as long
+    /// as [`settle`] does. An app that needs longer than that for one key gets the next one before. `replaced` is how much of
+    /// the old text is selected, because the first key takes its place.
+    fn send_text(
+        &self,
+        pieces: &[Piece],
+        is_secret: bool,
+        mut replaced: usize,
+        watch: Option<&Watch>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let element = self.element()?;
+        let read = || Ok(content(element)?);
+        let mut begun = false;
+        for piece in pieces {
+            let one = || {
+                let before = match piece {
+                    Piece::Text(_) if !is_secret => read()?,
+                    _ => None,
+                };
+                let wait = |limit| hears(watch, limit);
+                // What changed until now says nothing about the key that comes next.
+                (0..20).find(|_| !wait(Duration::ZERO));
+                self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
+                match (piece, before) {
+                    (Piece::Text(text), Some(before)) => {
+                        let wanted = Wanted::new(&before, text, replaced);
+                        until_shown(&wanted, read, wait, signal)
+                    }
+                    _ => {
+                        settle(wait);
+                        Ok(())
+                    }
+                }
+            };
+            one().map_err(|trouble| half_done(begun, trouble))?;
+            (begun, replaced) = (true, 0);
+        }
+        Ok(())
+    }
+}
+
+/// Until the app says that something has changed, and at most this long.
+fn hears(watch: Option<&Watch>, limit: Duration) -> bool {
+    let Some(watch) = watch else {
+        let end = Instant::now() + limit;
+        while Instant::now() < end {
+            listen(end.saturating_duration_since(Instant::now()));
+        }
+        return false;
+    };
+    watch.hears(limit)
 }
 
 /// What came of something that was sent.
@@ -495,13 +567,13 @@ fn middle(place: Place) -> (f32, f32) {
     (place.x + place.width / 2.0, place.y + place.height / 2.0)
 }
 
-fn set_value(found: &Found, wanted: &str, signal: &Signal) -> Done {
+fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
     let (element, control) = (found.element()?, found.control()?);
     if !control.enabled {
         return Err(switched_off());
     }
     match control.role {
-        Role::TextField | Role::TextArea => replace_text(found, wanted, signal),
+        Role::TextField | Role::TextArea => replace_text(found, wanted, watch, signal),
         Role::Slider => {
             let number: f64 = wanted
                 .trim()
@@ -559,7 +631,7 @@ fn own_text(field: &Element) -> Result<String, Failed> {
     Ok(if is_own { content } else { String::new() })
 }
 
-fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
+fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
     let element = found.element()?;
     let before = content(element)?;
     let is_there = || {
@@ -575,8 +647,12 @@ fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
         if set == Err(Failed::NoAnswer) {
             after_sending(set, &found.owner())?;
         }
-        // Some fields take the text and change its form, such as a date. That is for the next look to judge.
-        let has_changed = || is_there() || content(element).is_ok_and(|now| now != before);
+        // Some fields take the text and change its form, such as a date. That is for the next look to judge. One that says
+        // nothing has not changed.
+        let has_changed = || {
+            let now = content(element).ok().flatten();
+            is_there() || now.is_some() && before.is_some() && now != before
+        };
         if wait_until(SIGN, has_changed) {
             return Ok(None);
         }
@@ -595,12 +671,13 @@ fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
             "The old text could not be selected.".into(),
         ));
     }
-    let inputs = if wanted.is_empty() {
-        vec![key(BACKSPACE, input::Held::default(), None)]
+    if wanted.is_empty() {
+        let delete = key(BACKSPACE, input::Held::default(), None);
+        found.send_key(delete, false, watch, signal)?;
     } else {
-        typing(&pieces(wanted))
-    };
-    found.send_keys(&inputs, false, signal)?;
+        let replaced = before.map_or(0, |it| it.chars().count());
+        found.send_text(&pieces(wanted), false, replaced, watch, signal)?;
+    }
     if wait_until(SIGN, is_there) {
         Ok(None)
     } else {
@@ -628,7 +705,7 @@ fn without_selected(text: &str, selected: Option<Value>) -> String {
     String::from_utf16_lossy(&left.map(|it| it.1).collect::<Vec<_>>())
 }
 
-fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
+fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
     let element = found.element()?;
     if !takes_text(found.control()?.role) {
         return Err(Trouble::Failed("This control takes no text.".into()));
@@ -657,12 +734,13 @@ fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
         own_text(element)?
     };
     let stays = without_selected(&own_text, selected);
-    found.send_keys(&typing(&pieces), false, signal)?;
+    let replaced = own_text.chars().count() - stays.chars().count();
+    found.send_text(&pieces, is_secret, replaced, watch, signal)?;
     // After Return the field may be empty again, because the message has gone.
     let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
     let has_worked = || {
-        let now = read();
-        now.is_ok_and(|now| now != before && holds(&now.unwrap_or_default(), &stays))
+        let now = read().ok().flatten();
+        now.is_some_and(|now| Some(&now) != before.as_ref() && holds(&now, &stays))
     };
     if cannot_tell || wait_until(SIGN, has_worked) {
         Ok(None)
@@ -671,7 +749,7 @@ fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
     }
 }
 
-fn press_keys(found: &Found, keys: &Keys, signal: &Signal) -> Done {
+fn press_keys(found: &Found, keys: &Keys, watch: Option<&Watch>, signal: &Signal) -> Done {
     let layout = layout::current().ok_or_else(unknown_keyboard)?;
     let (code, needs_shift) = code(&keys.key, &layout)
         .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
@@ -688,7 +766,7 @@ fn press_keys(found: &Found, keys: &Keys, signal: &Signal) -> Done {
         return Err(Trouble::Gone);
     }
     let input = key(code, held(keys, needs_shift), None);
-    found.send_keys(&[input], true, signal).map(|()| None)
+    found.send_key(input, true, watch, signal).map(|()| None)
 }
 
 fn read_text(found: &Found) -> Result<String, Trouble> {

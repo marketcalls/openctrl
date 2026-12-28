@@ -19,6 +19,13 @@ pub enum Start {
     Permissions {
         watch: bool,
     },
+    /// By the benchmark, which answers the questions. Only a build for it can be started like this.
+    #[cfg(feature = "benchmark")]
+    Benchmark {
+        options: Options,
+        /// Its own saved tasks, never those of the person.
+        forget: bool,
+    },
 }
 
 impl Start {
@@ -26,6 +33,8 @@ impl Start {
         let mut options = Options { events: false };
         let (mut permissions, mut watch) = (false, false);
         let (mut updated, mut failed) = (None, false);
+        #[cfg(feature = "benchmark")]
+        let (mut benchmark, mut forget) = (false, false);
         let mut words = words;
         while let Some(word) = words.next() {
             match word.as_str() {
@@ -37,8 +46,19 @@ impl Start {
                     updated = Some(folder.ok_or_else(|| format!("{UPDATED} needs a folder"))?);
                 }
                 FAILED => failed = true,
+                #[cfg(feature = "benchmark")]
+                "--benchmark" => benchmark = true,
+                #[cfg(feature = "benchmark")]
+                "--forget-tasks" => forget = true,
                 _ => return Err(format!("Unknown: {word}")),
             }
+        }
+        #[cfg(feature = "benchmark")]
+        if benchmark {
+            let options = Options { events: true };
+            return Ok(Start::Benchmark { options, forget });
+        } else if forget {
+            return Err("--forget-tasks is only for --benchmark".into());
         }
         Ok(if permissions {
             Start::Permissions { watch }
@@ -88,6 +108,37 @@ mod tests {
         assert_eq!(updated, Ok(Start::Updated(options(), folder)));
         assert!(read("--updated").is_err());
         assert_eq!(read("--update-failed"), Ok(Start::UpdateFailed(options())));
+    }
+
+    /// Or any program could say yes for the person.
+    #[cfg(not(feature = "benchmark"))]
+    #[test]
+    fn nobody_but_the_person_can_answer_in_a_build_for_people() {
+        for words in [
+            "--benchmark",
+            "--events --benchmark",
+            "--benchmark --forget-tasks",
+        ] {
+            assert_eq!(read(words), Err("Unknown: --benchmark".into()));
+        }
+        let forget = read("--events --forget-tasks");
+        assert_eq!(forget, Err("Unknown: --forget-tasks".into()));
+    }
+
+    #[cfg(feature = "benchmark")]
+    #[test]
+    fn a_build_for_the_benchmark_still_needs_the_word_for_it() {
+        let options = || Options { events: true };
+        for (words, forget) in [
+            ("--events --benchmark", false),
+            ("--benchmark", false),
+            ("--events --benchmark --forget-tasks", true),
+        ] {
+            let options = options();
+            assert_eq!(read(words), Ok(Start::Benchmark { options, forget }));
+        }
+        assert_eq!(read("--events"), Ok(Start::App(options())));
+        assert!(read("--forget-tasks").is_err());
     }
 
     #[test]

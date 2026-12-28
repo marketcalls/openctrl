@@ -1,14 +1,18 @@
 //! Hands keys and clicks over to Windows, and asks what the keyboard and the pointer are doing.
 
-use super::input::{Button, Event, Input, marker};
+use super::input::{self, Button, Event, Input, marker};
 use super::points::{Area, on_square};
+use super::system::{exists, front_window};
 use openctrl_core::screen::Trouble;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL,
+    DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
+    GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
 };
 
 /// All events of one input at once, so that nothing gets in between.
@@ -22,7 +26,14 @@ pub fn post(input: &Input) -> Result<(), Trouble> {
         0 => Err(Trouble::NotPermitted(
             "Windows takes no keys and clicks from apps right now, for example because the screen is locked.".into(),
         )),
-        _ => Err(Trouble::Unclear),
+        _ => {
+            for event in input::left_down(&input[..sent]) {
+                let release = self::event(event, displays);
+                // SAFETY: as above.
+                unsafe { SendInput(&[release], size_of::<INPUT>() as i32) };
+            }
+            Err(Trouble::Unclear)
+        }
     }
 }
 
@@ -138,22 +149,81 @@ pub fn is_person_holding() -> bool {
         .any(|it| unsafe { GetAsyncKeyState(i32::from(it.0)) } < 0)
 }
 
-/// Whether the app has taken in everything that it was sent before.
-pub fn has_kept_up(window: HWND, limit: std::time::Duration) -> bool {
-    let limit = limit.as_millis() as u32;
-    // SAFETY: this message means nothing to any window.
-    let answered = unsafe {
-        SendMessageTimeoutW(
-            window,
-            WM_NULL,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG,
-            limit,
-            None,
-        )
-    };
-    answered.0 != 0
+/// Where Windows would give the next key. Windows itself knows that, so no app has to be asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NextKey {
+    front: Option<HWND>,
+    /// The part of the window, if it is a window of its own.
+    pub focus: HWND,
+    /// A letter would choose something from it.
+    menu: bool,
+}
+
+impl NextKey {
+    pub fn now() -> NextKey {
+        let mut told = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..GUITHREADINFO::default()
+        };
+        // SAFETY: `told` is a valid place for the answer. Without a thread it is about the one in front.
+        let _ = unsafe { GetGUIThreadInfo(0, &mut told) };
+        let menus = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
+        NextKey {
+            front: front_window(),
+            focus: told.hwndFocus,
+            menu: told.flags & menus != Default::default(),
+        }
+    }
+}
+
+/// Sends this message and waits for the answer. Nothing if there is none in time.
+fn ask(window: HWND, message: u32, limit: Duration) -> Option<usize> {
+    let (limit, mut answer) = (limit.as_millis() as u32, 0);
+    let (how, into) = (SMTO_ABORTIFHUNG, Some(&raw mut answer));
+    // SAFETY: the messages of this module carry nothing, and `answer` is a valid place.
+    let answered =
+        unsafe { SendMessageTimeoutW(window, message, WPARAM(0), LPARAM(0), how, limit, into) };
+    (answered.0 != 0).then_some(answer)
+}
+
+/// Whether the app answers. It answers before it takes the keys that wait, so this says nothing about those. See [`has_taken`].
+pub fn has_kept_up(window: HWND, limit: Duration) -> bool {
+    ask(window, WM_NULL, limit).is_some()
+}
+
+/// Waits until the window has taken a key or a click of so many events.
+///
+/// An app asks Windows for one thing after the other, and each time it first answers what it was asked. So between two answers
+/// it gets on by at least one thing, if there is one. A letter makes three: the key goes down, the letter, and the key goes up.
+/// After more answers than there can be things, nothing is left. Measured: the answer after the letter comes when the app is
+/// done with it, and from the fourth on they take no time.
+pub fn has_taken(window: HWND, events: usize, limit: Duration) -> bool {
+    let end = Instant::now() + limit;
+    (0..events * 2 + 4).all(|_| {
+        let left = end.saturating_duration_since(Instant::now());
+        // Whatever waits for a window that is gone waits for nothing.
+        !left.is_zero() && has_kept_up(window, left) || !exists(window)
+    })
+}
+
+/// Whether this window is a field that takes letters as messages, as the classic ones do. It has to say so itself.
+pub fn takes_letters(field: HWND) -> bool {
+    let wanted = DLGC_WANTCHARS | DLGC_HASSETSEL;
+    let says = ask(field, WM_GETDLGCODE, super::uia::ANSWER);
+    says.is_some_and(|it| it as u32 & wanted == wanted)
+}
+
+/// Gives a half of a letter to the field itself. It gets there or nowhere, whatever comes to the front, and is there when this
+/// comes back.
+pub fn hand_over(field: HWND, unit: u16, limit: Duration) -> Result<(), Trouble> {
+    // SAFETY: the message carries the letter and how often it was typed. If it leads to a question, the field answers this only
+    // after that, so nobody waits for the answer.
+    unsafe { SendNotifyMessageW(field, WM_CHAR, WPARAM(unit.into()), LPARAM(1)) }
+        .map_err(|_| Trouble::Gone)?;
+    // An app takes what it is sent in order.
+    has_kept_up(field, limit)
+        .then_some(())
+        .ok_or(Trouble::Unclear)
 }
 
 pub fn pointer() -> Option<(i32, i32)> {

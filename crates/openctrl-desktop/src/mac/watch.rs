@@ -90,6 +90,19 @@ impl Watch {
         Some(watch)
     }
 
+    /// Whether something changes, at most this long from now on. Whoever listens later still gets to know of it.
+    pub fn hears(&self, limit: Duration) -> bool {
+        let count = || self.heard.borrow().len();
+        let (before, end) = (count(), Instant::now() + limit);
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            listen(left);
+            if count() > before || left.is_zero() {
+                return count() > before;
+            }
+        }
+    }
+
     /// Waits for the next change, and at most this long. Gives back everything since the last call.
     pub fn listen(&self, limit: Duration) -> Vec<(Instant, Source)> {
         listen(limit);

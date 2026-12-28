@@ -11,6 +11,9 @@ publish.workspace = true
 [features]
 # Recognizes speech. Every build for people has it. It needs files that crates/openctrl-speech/Cargo.toml tells how to get.
 engine = ["openctrl-speech/engine"]
+# Lets a program answer the questions of openctrl, so that the benchmark can run. No build for people may have it, see
+# docs/benchmarks/README.md. scripts/test-release.sh looks after that.
+benchmark = []
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 futures = "0.3"
@@ -26,6 +29,10 @@ serde_json = "1"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
+
+# Its runner reads what the build for the benchmark says, so that both fit together.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
+openctrl-bench = { path = "../openctrl-bench" }
 
 # The same one that the UI library uses.
 [target.'cfg(target_os = "windows")'.build-dependencies]

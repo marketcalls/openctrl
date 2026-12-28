@@ -13,22 +13,31 @@ impl Events {
         Events { enabled }
     }
 
+    /// With the version, so that every report can say what was measured.
+    pub fn started(self) {
+        self.send_more(
+            "started",
+            concat!(r#""version":""#, env!("CARGO_PKG_VERSION"), '"'),
+        );
+    }
+
     pub fn send(self, event: &str) {
-        self.write(event, None);
+        self.send_more(event, "");
     }
 
     pub fn send_chars(self, event: &str, chars: usize) {
-        self.write(event, Some(chars));
+        self.send_more(event, &format!(r#""chars":{chars}"#));
     }
 
-    fn write(self, event: &str, chars: Option<usize>) {
+    /// `more` is the rest of a JSON object, such as `"number":3`. Never what was typed, shown or said.
+    pub fn send_more(self, event: &str, more: &str) {
         if !self.enabled {
             return;
         }
         let ticks = ticks();
         let mut out = std::io::stdout().lock();
         // Nobody listening is no reason to stop.
-        let _ = writeln!(out, "{}", line(event, ticks, chars));
+        let _ = writeln!(out, "{}", line(event, ticks, more));
         let _ = out.flush();
     }
 }
@@ -49,9 +58,9 @@ fn ticks() -> u64 {
     ticks as u64
 }
 
-fn line(event: &str, ticks: u64, chars: Option<usize>) -> String {
-    let chars = chars.map_or(String::new(), |count| format!(r#","chars":{count}"#));
-    format!(r#"{{"event":"{event}","ticks":{ticks}{chars}}}"#)
+fn line(event: &str, ticks: u64, more: &str) -> String {
+    let comma = if more.is_empty() { "" } else { "," };
+    format!(r#"{{"event":"{event}","ticks":{ticks}{comma}{more}}}"#)
 }
 
 #[cfg(test)]
@@ -60,9 +69,9 @@ mod tests {
 
     #[test]
     fn an_event_is_one_json_line() {
-        assert_eq!(line("ready", 42, None), r#"{"event":"ready","ticks":42}"#);
+        assert_eq!(line("ready", 42, ""), r#"{"event":"ready","ticks":42}"#);
         assert_eq!(
-            line("submitted", 42, Some(5)),
+            line("submitted", 42, r#""chars":5"#),
             r#"{"event":"submitted","ticks":42,"chars":5}"#
         );
     }

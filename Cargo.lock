@@ -4275,6 +4275,7 @@ dependencies = [
  "jiff 0.2.46",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "openctrl-bench",
  "openctrl-core",
  "openctrl-desktop",
  "openctrl-drivers",

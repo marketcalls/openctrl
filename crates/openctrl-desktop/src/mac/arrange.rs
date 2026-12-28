@@ -1,6 +1,6 @@
 //! Where a window goes when it is put on one half of the display.
 
-use super::read::overlap;
+use super::page::overlap;
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;

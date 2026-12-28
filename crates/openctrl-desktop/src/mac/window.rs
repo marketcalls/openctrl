@@ -3,7 +3,7 @@
 use super::ax::{ANSWER, Element, Failed, Names, Value, is_late};
 use super::kind::{Part, kind};
 use super::page;
-use super::read::{Limits, Reading, pages, place, read};
+use super::read::{Limits, Reading, place, read};
 use super::system::{app_of, program, running, windows};
 use openctrl_core::screen::{Running, Unreadable, Window, WindowId};
 use std::path::PathBuf;
@@ -77,7 +77,7 @@ impl Windows {
 
     pub fn address(&mut self, app: &Running, read: &Reading) -> Option<Result<String, Unreadable>> {
         let browser = self.is_browser(app.pid);
-        page::address(&pages(&read.nodes), browser)
+        page::address(&page::pages(&read.nodes), browser)
     }
 
     fn is_browser(&mut self, pid: u32) -> bool {
@@ -149,7 +149,7 @@ impl Windows {
         };
         let found = read(window, None, &limits);
         Some(found.map_or(Err(Unreadable), |read| {
-            page::address(&pages(&read.nodes), true).unwrap_or(Err(Unreadable))
+            page::address(&page::pages(&read.nodes), true).unwrap_or(Err(Unreadable))
         }))
     }
 }

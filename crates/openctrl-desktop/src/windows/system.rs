@@ -7,7 +7,9 @@ use openctrl_core::screen::Running;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{
+    CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, PROPERTYKEY, RECT, WIN32_ERROR,
+};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
 };
@@ -21,7 +23,9 @@ use windows::Win32::Security::{
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::Storage::Packaging::Appx::{
+    GetApplicationUserModelId, GetPackageFamilyName, GetPackageFullName, GetPackagePathByFullName,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RRF_RT_REG_SZ,
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
@@ -35,6 +39,7 @@ use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{
     ASSOCF_NONE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
     AssocQueryStringW,
@@ -45,7 +50,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
-use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
 /// What the safety rules know openctrl by, on every system. They let nothing touch it.
 const OWN: &str = "io.github.marketcalls.openctrl";
@@ -242,16 +247,47 @@ pub fn program(pid: u32) -> Option<String> {
     Some(String::from_utf16_lossy(path.get(..length as usize)?))
 }
 
-/// The id of an app from the store.
+/// The id of an app from the store, if this process is really a program of its package.
 fn store_id(pid: u32) -> Option<String> {
     let process = open(pid)?;
-    let mut id = [0; 256];
-    let mut length = id.len() as u32;
-    // SAFETY: the place is valid for `length` characters.
-    let error =
-        unsafe { GetApplicationUserModelId(process.0, &mut length, Some(PWSTR(id.as_mut_ptr()))) };
-    let end = id.iter().position(|it| *it == 0)?;
-    (error.is_ok() && end > 0).then(|| String::from_utf16_lossy(&id[..end]))
+    // SAFETY: each place is valid for the length that is given with it.
+    let (id, family, package) = unsafe {
+        (
+            long_text(|length, place| GetApplicationUserModelId(process.0, length, Some(place)))?,
+            long_text(|length, place| GetPackageFamilyName(process.0, length, Some(place)))?,
+            long_text(|length, place| GetPackageFullName(process.0, length, Some(place)))?,
+        )
+    };
+    // SAFETY: as above.
+    let folder = long_text(|length, place| unsafe {
+        GetPackagePathByFullName(&HSTRING::from(&package), length, Some(place))
+    })?;
+    let of_family = id.split('!').next()?.eq_ignore_ascii_case(&family);
+    let is_it = of_family && names::is_in_package(&program(pid)?, &folder, &package);
+    (is_it && names::is_from_store(&id)).then_some(id)
+}
+
+/// Lets a function of the system fill a text. Nothing if it fails or if there is none.
+fn long_text(fill: impl Fn(&mut u32, PWSTR) -> WIN32_ERROR) -> Option<String> {
+    let mut text = [0; 1024];
+    let mut length = text.len() as u32;
+    let error = fill(&mut length, PWSTR(text.as_mut_ptr()));
+    let end = text.iter().position(|it| *it == 0)?;
+    (error.is_ok() && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+/// What the frame around an app from the store says about it. The app itself can be asleep, and then nothing of it is inside.
+fn framed_id(frame: HWND) -> Option<String> {
+    const ID: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+        pid: 5,
+    };
+    // SAFETY: only asks. The text is copied before the value is given back.
+    let id = unsafe {
+        let about: IPropertyStore = SHGetPropertyStoreForWindow(frame).ok()?;
+        about.GetValue(&ID).ok()?.to_string()
+    };
+    Some(id).filter(|it| names::is_from_store(it))
 }
 
 /// When this process began. Another one can get the same number later.
@@ -324,6 +360,29 @@ pub struct Programs {
 }
 
 impl Programs {
+    /// The app that shows this window. An empty id means that nobody knows, and then the safety rules ask.
+    pub fn of(&mut self, window: HWND) -> Running {
+        let app = self.running(app_of(window));
+        match class(window).as_str() {
+            // Windows says that such a window belongs to the program inside, which can be any.
+            CONSOLE if !is_own(app.pid) => Running {
+                id: "conhost.exe".into(),
+                ..app
+            },
+            FRAME if app.id.is_empty() => Running {
+                id: framed_id(window).unwrap_or_default().to_lowercase(),
+                name: title(window),
+                ..app
+            },
+            _ => app,
+        }
+    }
+
+    /// Whether the app with this id has made this window. Not for a judgement: a console also counts as the program inside.
+    pub fn shows(&mut self, window: HWND, id: &str) -> bool {
+        self.of(window).id == id || self.running(app_of(window)).id == id
+    }
+
     pub fn running(&mut self, pid: u32) -> Running {
         let path = program(pid).unwrap_or_default();
         let id = match store_id(pid) {
@@ -331,6 +390,9 @@ impl Programs {
             Some(id) => id.to_lowercase(),
             None => program_id(&path),
         };
+        // It only draws the frame around other apps and never is the app itself.
+        let id = Some(id).filter(|it| it != "applicationframehost.exe");
+        let id = id.unwrap_or_default();
         let name = self
             .names
             .entry(path)
@@ -392,6 +454,8 @@ pub fn app_of(window: HWND) -> u32 {
 
 /// A window of the system around an app from the store.
 pub const FRAME: &str = "ApplicationFrameWindow";
+/// A window of the system around a program that writes only lines of text.
+pub const CONSOLE: &str = "ConsoleWindowClass";
 
 /// What a person calls the windows of the apps, from the front to the back.
 pub fn app_windows() -> Vec<HWND> {
@@ -408,9 +472,11 @@ pub fn called(programs: &mut Programs, name: &str) -> Vec<(Running, HWND)> {
         if is_own(pid) || found.iter().any(|(app, _)| app.pid == pid) {
             continue;
         }
-        let app = programs.running(pid);
+        let app = programs.of(window);
         let is_it = |it: &str| !it.is_empty() && it.to_lowercase() == name.trim().to_lowercase();
-        if is_it(&app.name) || is_it(&names::program_name(&app.id)) {
+        let file = program(pid).unwrap_or_default();
+        let called = [app.id.as_str(), file.as_str()].map(names::program_name);
+        if is_it(&app.name) || called.iter().any(|it| is_it(it)) {
             found.push((app, window));
         }
     }
@@ -442,7 +508,12 @@ fn for_pages(what: ASSOCSTR) -> Option<String> {
 /// The browser that the person chose, without a process.
 pub fn chosen_browser() -> Running {
     let program = for_pages(ASSOCSTR_EXECUTABLE);
-    let from_store = for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it));
+    // An app from the store is started by Windows. A program that is started itself can call itself anything.
+    let starts_itself = |it: &String| program_id(it) != "launchwinapp.exe";
+    let from_store = match program.as_ref().is_some_and(starts_itself) {
+        true => None,
+        false => for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it)),
+    };
     let id = from_store.map(|it| it.to_lowercase());
     let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME);
     Running {

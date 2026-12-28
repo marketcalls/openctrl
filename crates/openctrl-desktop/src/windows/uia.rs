@@ -5,7 +5,9 @@
 use super::points::Area;
 use openctrl_core::screen::Trouble;
 use std::time::Duration;
-use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, POINT, RECT, RPC_E_DISCONNECTED};
+use windows::Win32::Foundation::{
+    E_ACCESSDENIED, E_NOTIMPL, HWND, POINT, RECT, RPC_E_DISCONNECTED,
+};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{
     VARIANT, VT_BOOL, VT_BSTR, VT_I4, VT_R8, VariantToInt32Array,
@@ -33,6 +35,13 @@ pub enum Failed {
     Other(i32),
 }
 
+impl Failed {
+    /// Whether it did answer: it has no such thing.
+    pub fn is_nothing(self) -> bool {
+        self == Failed::Unknown
+    }
+}
+
 impl From<windows::core::Error> for Failed {
     fn from(error: windows::core::Error) -> Failed {
         const CALL_CANCELLED: i32 = 0x8001_0002_u32.cast_signed();
@@ -49,6 +58,7 @@ impl From<windows::core::Error> for Failed {
             _ if is(UIA_E_TIMEOUT) => Failed::NoAnswer,
             _ if is(UIA_E_ELEMENTNOTENABLED) => Failed::SwitchedOff,
             _ if is(UIA_E_NOTSUPPORTED) || is(UIA_E_INVALIDOPERATION) => Failed::Unknown,
+            _ if code == E_NOTIMPL => Failed::Unknown,
             _ if code == E_ACCESSDENIED => Failed::NotPermitted,
             number => Failed::Other(number),
         }
@@ -70,7 +80,7 @@ impl From<Failed> for Trouble {
 }
 
 /// Read with one question. The value is not among them, because it is not known yet whether this is a password field.
-const FIRST: [UIA_PROPERTY_ID; 27] = [
+const FIRST: [UIA_PROPERTY_ID; 30] = [
     UIA_RuntimeIdPropertyId,
     UIA_ControlTypePropertyId,
     UIA_NamePropertyId,
@@ -98,6 +108,9 @@ const FIRST: [UIA_PROPERTY_ID; 27] = [
     UIA_SelectionItemIsSelectedPropertyId,
     UIA_RangeValueValuePropertyId,
     UIA_LegacyIAccessibleStatePropertyId,
+    UIA_SizeOfSetPropertyId,
+    UIA_PositionInSetPropertyId,
+    UIA_IsVirtualizedItemPatternAvailablePropertyId,
 ];
 
 /// The connection to UI Automation.
@@ -189,6 +202,20 @@ impl Uia {
         raw.ok().map(Element::new)
     }
 
+    /// The same for when it matters that the answer is missing. Nothing for the first one of all.
+    pub fn above(&self, element: &Element) -> Result<Option<Element>, Failed> {
+        // SAFETY: only asks.
+        let raw = unsafe {
+            self.walker
+                .GetParentElementBuildCache(&element.raw, &self.alone)
+        };
+        match raw {
+            Ok(raw) => Ok(Some(Element::new(raw))),
+            Err(error) if error.code().is_ok() => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// What is directly in it, each with what is directly in that.
     pub fn inside(&self, element: &Element) -> Result<Vec<Element>, Failed> {
         // SAFETY: only asks.
@@ -198,7 +225,7 @@ impl Uia {
                 .FindAllBuildCache(TreeScope_Children, &self.everything, &self.with_children)
         };
         match found {
-            Ok(found) => Ok(list(&found, true)),
+            Ok(found) => Ok(list_of(&found, true)),
             // Empty for some apps.
             Err(error) if error.code().is_ok() => Ok(Vec::new()),
             Err(error) => Err(error.into()),
@@ -221,6 +248,25 @@ impl Uia {
         Ok(Element::new(raw))
     }
 
+    /// What a list says is selected in it.
+    pub fn selected(&self, list: &Element) -> Result<Vec<Element>, Failed> {
+        let pattern: IUIAutomationSelectionPattern = list.pattern(UIA_SelectionPatternId)?;
+        // SAFETY: only asks.
+        let found = match unsafe { pattern.GetCurrentSelection() } {
+            Ok(found) => found,
+            Err(error) if error.code().is_ok() => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(list_of(&found, false))
+    }
+
+    /// The same with everything that is read of an element at once.
+    pub fn known(&self, element: &Element) -> Result<Element, Failed> {
+        // SAFETY: only asks.
+        let raw = unsafe { element.raw.BuildUpdatedCache(&self.alone) }?;
+        Ok(Element::new(raw))
+    }
+
     /// Whether `inner` is this one or somewhere inside it.
     pub fn is_inside(&self, inner: &Element, outer: &Element) -> bool {
         let mut next = Some(inner.clone());
@@ -235,7 +281,7 @@ impl Uia {
     }
 }
 
-fn list(found: &IUIAutomationElementArray, knows_children: bool) -> Vec<Element> {
+fn list_of(found: &IUIAutomationElementArray, knows_children: bool) -> Vec<Element> {
     // SAFETY: only reads what has already arrived.
     let count = unsafe { found.Length() }.unwrap_or(0);
     let all = (0..count).filter_map(|it| unsafe { found.GetElement(it) }.ok());
@@ -276,7 +322,7 @@ impl Element {
         }
         // SAFETY: only reads what has already arrived.
         match unsafe { self.raw.GetCachedChildren() } {
-            Ok(found) => Some(list(&found, false)),
+            Ok(found) => Some(list_of(&found, false)),
             // It was read, and there is nothing inside.
             Err(error) if error.code().is_ok() => Some(Vec::new()),
             Err(_) => None,
