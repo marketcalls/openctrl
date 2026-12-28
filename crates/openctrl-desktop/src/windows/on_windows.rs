@@ -8,12 +8,17 @@ use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, window};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId};
+use std::io::{stderr, stdout};
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{
+    HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, SetHandleInformation,
+};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetWindowTextW, WM_CLOSE};
 use windows::core::w;
@@ -21,7 +26,7 @@ use windows::core::w;
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A window that was not there before. It closes again at the end.
-struct Opened(HWND);
+struct Opened(HWND, #[expect(dead_code)] Sender<()>);
 
 impl Drop for Opened {
     fn drop(&mut self) {
@@ -39,6 +44,32 @@ impl Drop for Opened {
 }
 
 struct Program(Child);
+
+impl Program {
+    /// Whoever reads what this test prints waits until nobody can print there any more. So these programs must not be able to.
+    fn start(command: &mut Command) -> Program {
+        for handle in [stdout().as_raw_handle(), stderr().as_raw_handle()] {
+            // SAFETY: the handle belongs to this program and stays open.
+            let _ = unsafe {
+                SetHandleInformation(HANDLE(handle), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0))
+            };
+        }
+        let command = command.stdin(Stdio::null()).stdout(Stdio::null());
+        Program(command.stderr(Stdio::null()).spawn().unwrap())
+    }
+}
+
+/// A test that waits for a window of another program must not wait for ever.
+fn limit() -> Sender<()> {
+    let (end, ended) = channel();
+    thread::spawn(move || {
+        if ended.recv_timeout(PATIENCE * 5) == Err(RecvTimeoutError::Timeout) {
+            eprintln!("this test hangs");
+            std::process::abort();
+        }
+    });
+    end
+}
 
 impl Drop for Program {
     fn drop(&mut self) {
@@ -63,6 +94,7 @@ const ANY: &str = "";
 
 /// Does this and waits for a window of this kind.
 fn open(kind: &str, start: impl FnOnce()) -> Opened {
+    let limit = limit();
     count_in_pixels();
     let before = system::windows();
     start();
@@ -72,14 +104,18 @@ fn open(kind: &str, start: impl FnOnce()) -> Opened {
     };
     let is_new = |it: &HWND| !before.contains(it) && is_wanted(*it);
     let found = wait_for(|| system::windows().into_iter().find(is_new));
-    let opened = Opened(found.unwrap_or_else(|| panic!("no window of the kind {kind}")));
+    let opened = Opened(
+        found.unwrap_or_else(|| panic!("no window of the kind {kind}")),
+        limit,
+    );
     assert_eq!(bring(opened.0, &Signal::default()), Ok(()));
     opened
 }
 
 fn explorer(what: &str) {
     // It hands this over to the one that already runs, and says nothing useful at the end.
-    let _ = Command::new("explorer.exe").arg(what).status();
+    let mut started = Program::start(Command::new("explorer.exe").arg(what));
+    wait_for(|| started.0.try_wait().ok().flatten());
 }
 
 fn describe(window: HWND) -> Window {
@@ -132,11 +168,7 @@ fn a_program_in_a_console_is_reported_as_the_console() {
         // Not the terminal that Windows would choose.
         let mut console = Command::new("conhost.exe");
         console.args(["cmd.exe", "/k", "title openctrl"]);
-        inside = console
-            .creation_flags(OWN_CONSOLE)
-            .spawn()
-            .ok()
-            .map(Program);
+        inside = Some(Program::start(console.creation_flags(OWN_CONSOLE)));
     });
     let window = describe(opened.0);
     println!("{window:?}");
@@ -153,16 +185,17 @@ fn a_program_in_a_console_is_reported_as_the_console() {
 fn a_program_in_a_terminal_is_reported_as_the_terminal() {
     const OWN_CONSOLE: u32 = 0x10;
     let mut inside = None;
+    let limit = limit();
     count_in_pixels();
     let mut shell = Command::new("cmd.exe");
     shell
         .args(["/k", "title openctrl"])
         .creation_flags(OWN_CONSOLE);
     let before = system::app_windows();
-    inside.replace(Program(shell.spawn().unwrap()));
+    inside.replace(Program::start(&mut shell));
     let is_new = |it: &HWND| !before.contains(it);
     let found = wait_for(|| system::app_windows().into_iter().find(is_new));
-    let opened = Opened(found.expect("no terminal"));
+    let opened = Opened(found.expect("no terminal"), limit);
     let window = describe(opened.0);
     println!("{window:?}");
     let known = ["conhost.exe", "microsoft.windowsterminal_8wekyb3d8bbwe!app"];
@@ -301,7 +334,7 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
             "--user-data-dir={}",
             folder.0.join("profile").display()
         ));
-        child = command.arg(&page).spawn().ok().map(Program);
+        child = Some(Program::start(command.arg(&page)));
     });
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();

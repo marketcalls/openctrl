@@ -181,7 +181,9 @@ impl Desk {
         let end = Instant::now() + WAKING;
         loop {
             match self.uia.window(window) {
-                Err(Failed::NoAnswer) if !self.awake.contains(&pid) && Instant::now() < end => {}
+                Err(Failed::NoAnswer) if !self.awake.contains(&pid) && Instant::now() < end => {
+                    listen(Duration::from_millis(15));
+                }
                 answer => return Ok(answer?),
             }
         }
