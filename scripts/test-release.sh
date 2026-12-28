@@ -119,14 +119,6 @@ only_for_a_tag() {
   [ "$(grep -c 'contents: write' "$1")" = 1 ] || { echo "not only one job may publish"; return 1; }
   job "$1" publish | grep -q 'contents: write'
 }
-workflow=.github/workflows/release.yml
-passes "a try can neither sign nor publish" only_for_a_tag "$workflow"
-# And this check can fail.
-for name in sign publish; do
-  awk -v job="$name" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
-  stops "a workflow in which a try could reach the job $name" "$name could run in a try" only_for_a_tag "$work/open.yml"
-done
-
 # What a try does more than a release loads a large model and listens to a computer voice. Neither may hold up a release.
 only_for_a_try() {
   local name
@@ -141,11 +133,18 @@ only_for_a_try() {
     fi
   done
 }
+workflow=.github/workflows/release.yml
 passes "a release does not wait for what only a try does" only_for_a_try "$workflow"
 awk '/^  [a-z]+:$/ { inside = ($1 == "speech:") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
 stops "a workflow in which a release would try speech, too" "speech would run in a release" only_for_a_try "$work/open.yml"
 sed 's/^    needs: \[ready, build\]$/    needs: [ready, build, speech]/' "$workflow" > "$work/open.yml"
 stops "a workflow in which a release waits for speech" "sign waits for speech" only_for_a_try "$work/open.yml"
+passes "a try can neither sign nor publish" only_for_a_tag "$workflow"
+# And this check can fail.
+for name in sign publish; do
+  awk -v job="$name" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
+  stops "a workflow in which a try could reach the job $name" "$name could run in a try" only_for_a_tag "$work/open.yml"
+done
 
 [ "$wrong" = 0 ] && echo "Everything that has to stop a release stops it."
 exit "$wrong"
