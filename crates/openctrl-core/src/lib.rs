@@ -7,6 +7,7 @@ pub mod ai;
 mod command;
 pub mod dictation;
 pub mod hold;
+mod indian;
 pub mod learned;
 pub mod local;
 pub mod privacy;

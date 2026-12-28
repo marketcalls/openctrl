@@ -47,7 +47,8 @@ so this says nothing yet about real people in a real room.
 4. **The cloud service as a choice.** The key goes into the system's key store. No sound leaves while the field is one that openctrl
    may not type into. Before the first use the settings say what the service keeps, and how to object.
    - Needs from the owner: an account and a key of their own, entered by them.
-   - Built, with "stop" in eleven languages from part 3. Those words need a look by people who speak them. How it works stands in
-     [speech.md](../design/speech.md).
+   - Built, with "stop" in eleven languages from part 3, and with commands such as "Calculator open பண்ணு" and "Chrome खोलो", which
+     need no AI. Those words stand in `crates/openctrl-core/src/indian.rs` and need a look by people who speak them.
+   - How it works stands in [speech.md](../design/speech.md).
 
 **Not in this plan:** the windows of openctrl in other languages, and spoken replies.

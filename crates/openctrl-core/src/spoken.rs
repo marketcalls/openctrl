@@ -1,6 +1,7 @@
 //! Spoken commands as a person would have typed them. Addresses in English only, "stop" also in Indian languages.
 
 use crate::address::Address;
+use crate::indian;
 
 /// They are never part of a name, so it begins after them.
 const BEFORE: [&str; 20] = [
@@ -30,48 +31,6 @@ const UNFINISHED: [&str; 27] = [
     "dot", "slash",
 ];
 
-/// The same in Indian languages: "and", "then", "or", and "having done" as in "Chrome open பண்ணி". The words so far come in Latin
-/// letters.
-const UNFINISHED_IN_INDIA: [&str; 37] = [
-    "aur",
-    "phir",
-    "karke",
-    "और",
-    "फिर",
-    "या",
-    "करके",
-    "matrum",
-    "appuram",
-    "panni",
-    "மற்றும்",
-    "அப்புறம்",
-    "பிறகு",
-    "அல்லது",
-    "பண்ணி",
-    "mariyu",
-    "tarvata",
-    "chesi",
-    "మరియు",
-    "తర్వాత",
-    "లేదా",
-    "చేసి",
-    "mattu",
-    "ಮತ್ತು",
-    "ನಂತರ",
-    "ಅಥವಾ",
-    "pinne",
-    "പിന്നെ",
-    "അല്ലെങ്കിൽ",
-    "tarpor",
-    "আর",
-    "এবং",
-    "তারপর",
-    "आणि",
-    "किंवा",
-    "અને",
-    "ਅਤੇ",
-];
-
 /// Whether the person will probably go on after a breath.
 pub fn is_unfinished(spoken: &str) -> bool {
     // The model sets a full stop after every pause, so it says nothing.
@@ -82,72 +41,12 @@ pub fn is_unfinished(spoken: &str) -> bool {
     let last = words.next();
     let ends_an_address = words.next().is_some_and(|before| before == "dot");
     let goes_on = |last: String| {
-        UNFINISHED.contains(&last.as_str()) || UNFINISHED_IN_INDIA.contains(&last.as_str())
+        UNFINISHED.contains(&last.as_str()) || indian::GOES_ON.contains(&last.as_str())
     };
     last.is_some_and(goes_on) && !ends_an_address
 }
 
 const STOP: [&str; 2] = ["stop", "cancel"];
-/// The same, by language. "बंद" and its like need "do" after them. Whoever says only that may also mean "close it", and that asks
-/// for an end, too.
-const STOP_IN_INDIA: [&str; 46] = [
-    // Hindi, Marathi and Nepali
-    "रुको",
-    "रुकिए",
-    "रुक",
-    "रोको",
-    "रोकिए",
-    "रोक",
-    "बंद",
-    "स्टॉप",
-    "थांबा",
-    "थांब",
-    "थांबवा",
-    // Tamil
-    "நிறுத்து",
-    "நிறுத்துங்க",
-    "நிறுத்துங்கள்",
-    "ஸ்டாப்",
-    // Telugu
-    "ఆపు",
-    "ఆపండి",
-    "ఆగు",
-    "ఆగండి",
-    "స్టాప్",
-    // Kannada
-    "ನಿಲ್ಲಿಸು",
-    "ನಿಲ್ಲಿಸಿ",
-    "ನಿಲ್ಲು",
-    "ಸ್ಟಾಪ್",
-    // Malayalam, whose "r" can be written in two ways
-    "നിർത്തൂ",
-    "നിര്\u{200d}ത്തൂ",
-    "നിർത്തുക",
-    "നിര്\u{200d}ത്തുക",
-    "സ്റ്റോപ്പ്",
-    // Bengali and Assamese
-    "থামো",
-    "থামুন",
-    "থামাও",
-    "থামান",
-    "বন্ধ",
-    "স্টপ",
-    // Gujarati
-    "રોકો",
-    "થોભો",
-    "અટકો",
-    "બંધ",
-    // Punjabi
-    "ਰੁਕੋ",
-    "ਰੋਕੋ",
-    "ਬੰਦ",
-    // Odia
-    "ବନ୍ଦ",
-    // Urdu
-    "رکو",
-    "روکو",
-    "بند",
-];
 /// They change nothing about it.
 const AROUND_STOP: [&str; 9] = [
     "it",
@@ -159,39 +58,6 @@ const AROUND_STOP: [&str; 9] = [
     "ok",
     "okay",
     "everything",
-];
-
-/// "Do", "please" and "now" in these languages.
-const AROUND_STOP_IN_INDIA: [&str; 29] = [
-    "करो",
-    "करें",
-    "करा",
-    "कर",
-    "दो",
-    "जाओ",
-    "कृपया",
-    "अभी",
-    "பண்ணு",
-    "பண்ணுங்க",
-    "பண்ணுங்கள்",
-    "செய்",
-    "இப்போ",
-    "చెయ్",
-    "చెయ్యి",
-    "చేయండి",
-    "ಮಾಡು",
-    "ಮಾಡಿ",
-    "ചെയ്യൂ",
-    "ചെയ്യുക",
-    "করো",
-    "করুন",
-    "কর",
-    "কৰক",
-    "કરો",
-    "ਕਰੋ",
-    "କର",
-    "କରନ୍ତୁ",
-    "کرو",
 ];
 
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
@@ -223,10 +89,15 @@ pub fn written(spoken: &str) -> String {
 pub fn stops(spoken: &str) -> bool {
     let words = spoken.split_whitespace().map(|word| without_mark(word).0);
     let words: Vec<_> = words.map(str::to_lowercase).collect();
-    let is_any = |of: [&[&str]; 2], word: &str| of.iter().any(|of| of.contains(&word));
-    let is_stop = |word: &String| is_any([&STOP, &STOP_IN_INDIA], word);
-    let is_around = |word: &String| is_any([&AROUND_STOP, &AROUND_STOP_IN_INDIA], word);
-    words.iter().any(is_stop) && words.iter().all(|word| is_stop(word) || is_around(word))
+    let is_any = |of: &[&[&str]]| {
+        let is = |word: &&String| of.iter().any(|of| of.contains(&word.as_str()));
+        words.iter().filter(is).count()
+    };
+    let stops = is_any(&[&STOP, indian::STOP]);
+    let closed = is_any(&[indian::CLOSED]);
+    let does = is_any(&[indian::DO]);
+    let around = is_any(&[&AROUND_STOP, indian::POLITE]);
+    (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
 }
 
 struct Found {
@@ -414,6 +285,8 @@ mod tests {
             "மியூசிக்கை நிறுத்து.",
             "பண்ணு",
             "TV বন্ধ করো",
+            // "Closed" in Hindi, and something else in English.
+            "band",
         ] {
             assert!(!stops(words), "{words}");
         }
