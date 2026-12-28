@@ -175,6 +175,7 @@ impl Windows {
         if let Some(window) = self.settings
             && window.update(cx, front).is_ok()
         {
+            self.overlay.update(cx, Overlay::settings_are_in_front);
             return;
         }
         let options = gpui::WindowOptions {
@@ -193,9 +194,12 @@ impl Windows {
         });
         cx.spawn(async move |this, cx| {
             let opened = opened.await;
-            let _ = this.update(cx, |this, _| match opened {
-                Ok(window) => this.settings = Some(window),
-                Err(error) => eprintln!("openctrl could not open its settings: {error}"),
+            let _ = this.update(cx, |this, cx| {
+                match opened {
+                    Ok(window) => this.settings = Some(window),
+                    Err(error) => eprintln!("openctrl could not open its settings: {error}"),
+                }
+                this.overlay.update(cx, Overlay::settings_are_in_front);
             });
         })
         .detach();

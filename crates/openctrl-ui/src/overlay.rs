@@ -72,9 +72,10 @@ pub struct Overlay {
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
     first_words: Option<String>,
+    asked_for_settings: bool,
 }
 
-/// The person wants to change something, perhaps something certain.
+/// The person wants to change something, perhaps something certain. Whoever shows it calls `settings_are_in_front` then.
 pub struct WantsSettings(pub Option<Part>);
 
 impl EventEmitter<WantsSettings> for Overlay {}
@@ -103,6 +104,7 @@ impl Overlay {
             moved: None,
             leaving: None,
             first_words: None,
+            asked_for_settings: false,
         };
         overlay.follow(cx);
         if let Some(visits) = overlay.engine.visits() {
@@ -126,9 +128,25 @@ impl Overlay {
         }
     }
 
+    /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them.
+    pub fn settings_are_in_front(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.asked_for_settings) {
+            self.leave(cx);
+        }
+    }
+
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        if !self.is_busy(cx) {
+            self.want(State::Hidden, cx);
+        }
+    }
+
     pub fn open_with(&mut self, words: String, cx: &mut Context<Self>) {
+        if self.is_busy(cx) {
+            return;
+        }
         self.first_words = Some(words);
-        self.open(cx);
+        self.type_again(cx);
     }
 
     /// A task runs or waits for the person.
@@ -156,11 +174,7 @@ impl Overlay {
 
     fn bar_says(&mut self, event: &BarEvent, cx: &mut Context<Self>) {
         match event {
-            BarEvent::Dismissed => {
-                if !self.is_busy(cx) {
-                    self.want(State::Hidden, cx);
-                }
-            }
+            BarEvent::Dismissed => self.leave(cx),
             BarEvent::SceneChanged => {
                 let needs_answer = self.scene(cx, |scene| {
                     matches!(
@@ -176,16 +190,9 @@ impl Overlay {
                     && self.scene(cx, |scene| matches!(scene, Scene::Done { .. }));
                 self.leaving = leaves.then(|| self.leave_soon(cx));
             }
-            BarEvent::WantsKeyboard => {
-                if let Slot::Open { now, .. } = &mut self.slot
-                    && *now == State::Typing
-                {
-                    *now = State::Watching; // so that it starts typing again
-                }
-                self.want(State::Typing, cx);
-            }
+            BarEvent::WantsKeyboard => self.type_again(cx),
             BarEvent::WantsSettings(part) => {
-                self.want(State::Hidden, cx);
+                self.asked_for_settings = true;
                 cx.emit(WantsSettings(*part));
             }
             BarEvent::KeyboardLost => {
@@ -198,6 +205,16 @@ impl Overlay {
             }
             BarEvent::Resized => self.place_again(cx),
         }
+    }
+
+    /// Takes the keyboard, also if the bar believes that it has it.
+    fn type_again(&mut self, cx: &mut Context<Self>) {
+        if let Slot::Open { now, .. } = &mut self.slot
+            && *now == State::Typing
+        {
+            *now = State::Watching;
+        }
+        self.want(State::Typing, cx);
     }
 
     fn leave_soon(&self, cx: &mut Context<Self>) -> Task<()> {
@@ -262,9 +279,9 @@ impl Overlay {
                         let panel = window.update(cx, |bar, window, cx| {
                             if keyboard {
                                 bar.type_now(window, cx);
-                                if let Ok(Some(words)) = words {
-                                    bar.write(&words, cx);
-                                }
+                            }
+                            if let Ok(Some(words)) = words {
+                                bar.write(&words, cx);
                             }
                             (Panel::of(window), bar.size())
                         });
@@ -533,6 +550,16 @@ mod tests {
         })
     }
 
+    fn question() -> Scene {
+        Scene::Question {
+            progress: Progress::default(),
+            title: "Which one?".into(),
+            about: String::new(),
+            choices: vec![],
+            write: false,
+        }
+    }
+
     fn done() -> Scene {
         Scene::Done {
             progress: Progress::default(),
@@ -593,6 +620,39 @@ mod tests {
         desk.press(1, cx);
         desk.keys("x enter", cx);
         assert_eq!(desk.engine.submitted.borrow()[1..], ["x"], "only once");
+    }
+
+    #[gpui::test]
+    fn settings_from_the_menu_leave_a_question_where_it_is(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(question(), cx);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
+        assert_ne!(desk.state(cx), State::Hidden);
+    }
+
+    #[gpui::test]
+    fn words_to_try_never_come_later_as_a_surprise(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let try_out = |cx: &mut TestAppContext| {
+            desk.overlay.update(cx, |overlay, cx| {
+                overlay.open_with("open calculator".into(), cx);
+            });
+            cx.run_until_parked();
+        };
+        // The bar is open already.
+        desk.press(1, cx);
+        try_out(cx);
+        desk.keys("up enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open calculator"]);
+        // A task runs, so the bar does not open.
+        desk.show(working(), cx);
+        try_out(cx);
+        desk.show(done(), cx);
+        desk.press(1, cx);
+        desk.keys("x enter", cx);
+        assert_eq!(desk.engine.submitted.borrow()[1..], ["x"]);
     }
 
     #[gpui::test]
@@ -721,6 +781,10 @@ mod tests {
         view.simulate_click(button.center(), gpui::Modifiers::none());
         view.run_until_parked();
         assert!(asked.get());
+        // If the bar left first, the app from before would get in front of the settings.
+        assert_eq!(desk.state(cx), State::Watching);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
         assert_eq!(desk.state(cx), State::Hidden);
     }
 
