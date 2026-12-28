@@ -16,12 +16,13 @@ pub enum Pressed {
     Action(Action),
     /// Puts the answer on the clipboard.
     Copy,
-    /// Back to typing.
-    AskMore,
     Close,
     /// Opens or closes the list of steps.
     Steps,
 }
+
+/// So many characters fit next to the check mark.
+const LONGEST_LINE: usize = 44;
 
 type Press = Rc<dyn Fn(Pressed, &mut Window, &mut App)>;
 
@@ -290,11 +291,67 @@ impl SceneView {
         )
     }
 
+    /// Only to be read. Nothing here waits for the person.
+    fn answer(&self, title: &str, body: &str) -> Div {
+        let title = (!title.is_empty()).then(|| {
+            div()
+                .text_size(px(16.0))
+                .line_height(px(22.0))
+                .font_weight(HEADING)
+                .child(title.to_string())
+        });
+        let body = (!body.is_empty()).then(|| long_text(body));
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .pt(px(4.0))
+            .children(title)
+            .children(body);
+        surface(&self.theme).child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(8.0))
+                .pl(px(15.0))
+                .pr(px(7.0))
+                .pt(px(8.0))
+                .pb(px(13.0))
+                .child(words)
+                .child(self.small(Icon::Copy, "Copy", Pressed::Copy))
+                .child(self.small(Icon::Close, "Close", Pressed::Close)),
+        )
+    }
+
+    /// A button that is only there for those who look for it.
+    fn small(&self, icon: Icon, label: &'static str, pressed: Pressed) -> impl IntoElement {
+        let press = self.press.clone();
+        let quiet = self.theme.quiet;
+        pressable(label, label)
+            .debug_selector(|| label.into())
+            .on_click(move |_, window, cx| press(pressed, window, cx))
+            .size(px(28.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .hover(move |style| style.bg(quiet))
+            .active(|style| style.opacity(0.85))
+            .child(icon.draw(icon::SIZE, self.theme.muted))
+    }
+
     fn done(&self, what: &str, undo: Option<&str>) -> Div {
         let undo = undo.map(|undo| {
             self.button(undo, Kind::Quiet, Pressed::Action(Action::Undo))
                 .icon(Icon::Undo)
         });
+        if what.contains('\n') || what.chars().count() > LONGEST_LINE {
+            // Cut off, it could hide what is missing.
+            return self.answer("", what).children(undo);
+        }
         surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
     }
 
@@ -337,15 +394,7 @@ impl RenderOnce for SceneView {
                 progress.finished(),
                 self.question(title, about, choices, field),
             ),
-            Scene::Answer { title, text: body } => {
-                let buttons = vec![
-                    self.button("Copy", Kind::Quiet, Pressed::Copy)
-                        .icon(Icon::Copy),
-                    self.button("Ask more", Kind::Quiet, Pressed::AskMore),
-                ];
-                let body = long_text(body).into_any_element();
-                (0, self.card(None, title, Some(body), buttons))
-            }
+            Scene::Answer { title, text } => (0, self.answer(title, text)),
             Scene::Done {
                 progress,
                 text,

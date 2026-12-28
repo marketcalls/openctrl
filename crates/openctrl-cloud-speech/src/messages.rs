@@ -64,13 +64,20 @@ pub enum Answer {
     /// It listens.
     Ready,
     SoFar(String),
-    Final(String),
+    Final {
+        words: String,
+        /// As a code, if the service noticed it by itself and is sure enough.
+        language: Option<String>,
+    },
     /// Everything has been said.
     Over,
     Lost(Lost),
     /// Nothing that matters here.
     Other,
 }
+
+/// One short word such as "stop" sounds alike in several languages.
+const SURE: f64 = 0.8;
 
 pub fn read(text: &str) -> Answer {
     let Ok(message) = serde_json::from_str::<Value>(text) else {
@@ -80,7 +87,14 @@ pub fn read(text: &str) -> Answer {
     match message["event"].as_str().unwrap_or_default() {
         "session.begin" => Answer::Ready,
         "transcript.partial" => Answer::SoFar(words()),
-        "transcript.final" => Answer::Final(words()),
+        "transcript.final" => {
+            let is_sure = message["language_confidence"].as_f64() >= Some(SURE);
+            let language = message["language"].as_str().filter(|_| is_sure);
+            Answer::Final {
+                words: words(),
+                language: language.map(str::to_owned),
+            }
+        }
         "session.end" => Answer::Over,
         // The others are only warnings.
         "error" if message["is_fatal"].as_bool() != Some(false) => Answer::Lost(why(&message)),

@@ -103,9 +103,10 @@ fn listen(
         return;
     };
     let wishes = ears.clone();
-    cx.subscribe(overlay, move |_, Listens(on): &Listens, _| match on {
-        true => wishes.listen(),
-        false => wishes.rest(),
+    cx.subscribe(overlay, move |_, wish: &Listens, _| match wish {
+        Listens::WithTheBar => wishes.listen(false),
+        Listens::Asked => wishes.listen(true),
+        Listens::Not => wishes.rest(),
     })
     .detach();
     let (preferences, overlay) = (preferences.clone(), overlay.clone());

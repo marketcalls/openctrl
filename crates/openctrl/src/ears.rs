@@ -8,7 +8,7 @@ use crate::speech_service;
 use crate::tools;
 use crate::voice::{Body, Microphone, Recognizer, listen, listen_on, no_sound, problem};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openctrl_cloud_speech::Service;
+use openctrl_cloud_speech::{Before, Service};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
 use openctrl_core::safety::Rules;
@@ -48,8 +48,12 @@ enum Order {
         changes: Receiver<Change>,
         since: Instant,
     },
-    /// Without a key, for the bar that has just opened.
-    HandsFree(Receiver<Change>),
+    /// Without a key, for the bar.
+    HandsFree {
+        /// Otherwise it is only because the bar has opened.
+        asked: bool,
+        changes: Receiver<Change>,
+    },
     /// The settings or the models have changed.
     Look,
     /// Someone wants to delete the model that is in use. Dropping the sender says that it is free.
@@ -87,7 +91,10 @@ impl RealEars {
         };
         let mine = orders.clone();
         let run = move || {
+            let before = speech_service::language_before(&folder);
             let listener = Listener {
+                known_language: before.language(),
+                before,
                 folder,
                 models,
                 router,
@@ -111,8 +118,8 @@ impl Ears for RealEars {
         self.moments.borrow_mut().take()
     }
 
-    fn listen(&self) {
-        if let Some(order) = self.router.hands_free() {
+    fn listen(&self, asked: bool) {
+        if let Some(order) = self.router.hands_free(asked) {
             let _ = self.orders.send(order); // without the thread there is nobody to listen anyway
         }
     }
@@ -134,6 +141,9 @@ struct Listener {
     show: UnboundedSender<(Aim, Moment)>,
     /// Ends its helper by itself when nobody has spoken for a while.
     speech: Option<Speech>,
+    /// The language that the service heard last, and what the file for the next start says about it.
+    before: Before,
+    known_language: Option<String>,
     /// Those that should be watched.
     keys: Vec<HoldKey>,
     watch: Option<HoldWatch>,
@@ -152,8 +162,10 @@ impl Listener {
             match orders.recv_timeout(limit) {
                 Ok(Order::Begin { since, .. }) if since.elapsed() > STALE => {}
                 Ok(Order::Begin { key, changes, .. }) => self.listen(Some(key), &changes),
-                Ok(Order::HandsFree(changes)) => {
-                    self.listen(None, &changes);
+                Ok(Order::HandsFree { asked, changes }) => {
+                    if asked || self.understands() {
+                        self.listen(None, &changes);
+                    }
                     self.router.is_done();
                 }
                 Ok(Order::LetGo(done)) => {
@@ -166,15 +178,17 @@ impl Listener {
         }
     }
 
+    /// Whether the person has set up something that understands speech.
+    fn understands(&self) -> bool {
+        home::look(&self.folder).is_some_and(|settings| match settings.speech.by {
+            SpeechBy::ThisComputer => cfg!(feature = "engine") && self.models.any(),
+            SpeechBy::Sarvam => speech_service::chosen(&settings.speech, &Store).is_some(),
+        })
+    }
+
     fn watch_keys(&mut self) {
+        let understands = self.understands();
         let settings = home::look(&self.folder);
-        let understands = settings.as_ref().is_some_and(|settings| {
-            let set = &settings.speech;
-            match set.by {
-                SpeechBy::ThisComputer => cfg!(feature = "engine") && self.models.any(),
-                SpeechBy::Sarvam => speech_service::chosen(set, &Store).is_some(),
-            }
-        });
         let keys = settings.map_or(vec![], |settings| wanted(&settings, understands));
         let watches = self.watch.as_ref().is_some_and(HoldWatch::is_watching);
         if watches && self.keys == keys {
@@ -209,8 +223,10 @@ impl Listener {
         };
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
+        let service = set.and_then(|set| speech_service::chosen(set, &Store));
+        let before = self.before.clone();
         let mut body = ThisComputer {
-            service: set.and_then(|set| speech_service::chosen(set, &Store)),
+            service: service.map(|service| Service { before, ..service }),
             installed: language.and_then(|language| self.models.ready_for(language)),
             language,
             settings,
@@ -226,6 +242,7 @@ impl Listener {
             Some(_) => listen(&mut body, aim, changes, &mut show),
             None => listen_on(&mut body, changes, TAP, &mut show),
         }
+        speech_service::keep_language(&self.folder, &self.before, &mut self.known_language);
     }
 }
 
@@ -413,7 +430,7 @@ impl Router {
     }
 
     /// Nothing if someone holds a key right now, or it listens already.
-    fn hands_free(&self) -> Option<Order> {
+    fn hands_free(&self, asked: bool) -> Option<Order> {
         let mut current = self.current();
         if current.is_some() {
             return None;
@@ -423,7 +440,7 @@ impl Router {
             key: None,
             changes: send,
         });
-        Some(Order::HandsFree(changes))
+        Some(Order::HandsFree { asked, changes })
     }
 
     /// Ends it only if it is hands-free.
@@ -618,20 +635,44 @@ mod tests {
         assert!(router.pass_on(BAR, Change::End(End::Released)).is_none());
     }
 
+    /// Many people only type. They must not read about speech each time that the bar opens.
+    #[test]
+    fn a_bar_that_opens_does_not_complain_that_speech_is_not_set_up() {
+        let folder =
+            std::env::temp_dir().join(format!("openctrl-test-{}-ears", std::process::id()));
+        let store = openctrl_speech::Store::new(folder.join("speech"), "http://127.0.0.1:9");
+        let (ears, _orders) = RealEars::start(folder, Models::new(store));
+        let mut moments = ears.moments().unwrap();
+        ears.listen(false);
+        thread::sleep(2 * TAP);
+        assert!(moments.try_recv().is_err());
+        // Whoever clicks on the microphone wants to know why nothing happens.
+        let end = Instant::now() + Duration::from_secs(10);
+        ears.listen(true);
+        let why = loop {
+            assert!(Instant::now() < end, "nobody said why");
+            match moments.try_recv() {
+                Ok((Aim::Bar, Moment::Closed { why })) => break why,
+                _ => thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        assert!(!why.is_empty());
+    }
+
     #[test]
     fn hands_free_makes_room_for_a_key_that_is_held() {
         let router = Router::default();
-        let begin = |router: &Router| match router.hands_free() {
-            Some(Order::HandsFree(changes)) => changes,
+        let begin = |router: &Router| match router.hands_free(true) {
+            Some(Order::HandsFree { changes, .. }) => changes,
             _ => panic!("nothing begins"),
         };
         let first = begin(&router);
-        assert!(router.hands_free().is_none(), "it listens already");
+        assert!(router.hands_free(true).is_none(), "it listens already");
         let (_, held) = begun(router.pass_on(BAR, Change::Begin));
         assert_eq!(first.iter().collect::<Vec<_>>(), [CLOSE]);
         // Closing the bar must not end the dictation into another app.
         router.rest();
-        assert!(router.hands_free().is_none());
+        assert!(router.hands_free(true).is_none());
         let released = Change::End(End::Released);
         assert!(router.pass_on(BAR, released).is_none());
         assert_eq!(held.iter().collect::<Vec<_>>(), [released]);

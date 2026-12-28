@@ -14,7 +14,8 @@ after 0.1.
 | Simple commands, such as opening a site, run at once | Yes, on the computer, without AI | done |
 | Can be corrected while it works | Yes, with the keys or hands-free | done |
 | "Stop" works by voice | Yes, in English, and always with Esc twice or the button | done |
-| Listens without a key being held, for as long as the person wants | Yes, after turning it on | done |
+| Listens without a key being held, for as long as the person wants | Yes, as soon as the bar opens | done |
+| Stays out of the way when it is done | Yes. Answers and results leave by themselves, without a button to press | done |
 | Only a small sign on the screen while it works | Nearly. The bar can be smaller | 3 |
 | Shows where it is about to press, with a pointer of its own | No | 3 |
 | Writes and draws on the screen to explain something | No | 3 |
@@ -26,7 +27,8 @@ after 0.1.
   as soon as it arrives. That works with any model, and should cost far less than video. Both are claims until they are measured.
 - **Speech stays on the computer.** Only the words go to the AI, never the sound.
 - **A yes to sending, paying or deleting is never given by voice.** A video that plays in the room could say it, too.
-- **Hands-free is something the person turns on,** and they can always see that it listens.
+- **It listens only while the bar is open,** after the person has set up speech, and they can always see that it listens. The owner
+  decided on 2026-12-29 that nobody has to turn this on.
 
 ## Parts
 
@@ -43,8 +45,8 @@ Each part is useful without the next one, and goes to the owner to try.
      still work.
    - Typing, closing the bar or holding the keys ends it.
    - In silence nothing is computed. After a minute of silence it stops listening, and the memory comes back a minute later.
-   - With a switch under Speech it listens as soon as the bar opens. The switch is only there after the person has loaded what
-     speech needs. Without that, a click on the microphone leads to the settings.
+   - It listens as soon as the bar opens, unless a switch under Speech is off. The switch is only there after the person has loaded
+     what speech needs. Without that, the bar says nothing about it, and a click on the microphone leads to the settings.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.
    - Measured on 2026-12-29 with 14 recordings of computer voices and the real recognition, on a Mac: all 14 were cut in the right
      place, and each command started about 1.2 s after its last word. Still open: real people, and the processor in silence.

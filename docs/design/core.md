@@ -371,7 +371,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 **The look: one small bar with an echo.** The owner chose this direction from three mockups and approved the finished
 screens. [Decided]
 
-- The bar is 420 px wide and stays where the user puts it. It grows into a card only to ask or to answer.
+- The bar is 420 px wide and stays where the user puts it. It grows into a card only to ask or to answer. An
+  answer has no button that has to be pressed. It leaves by itself when there was time to read it.
 - Finished steps stay behind its top left corner as thin lines, like the steps in the logo.
 - Near-neutral greys. One filled button per surface, in aubergine or in the accent colour the user set in the system. Pink marks
   only the pointer and the control it is about.

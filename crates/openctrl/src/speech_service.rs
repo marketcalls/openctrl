@@ -1,10 +1,12 @@
 //! The service that a person can choose for speech, and its key.
 
 use crate::services::Keys;
-use openctrl_cloud_speech::{LANGUAGES, Service};
+use openctrl_cloud_speech::{Before, LANGUAGES, Service};
 use openctrl_core::settings::{Speech, SpeechBy};
 use openctrl_speech::Lost;
 use openctrl_ui::{Choice, SpeechService};
+use std::fs;
+use std::path::Path;
 
 /// Every key is kept under the address of its service.
 const WHOSE: &str = "https://api.sarvam.ai";
@@ -16,6 +18,27 @@ pub fn chosen(set: &Speech, keys: &dyn Keys) -> Option<Service> {
     }
     let key = keys.read(WHOSE).ok().flatten()?;
     Some(Service::new(key, set.service_language.clone()))
+}
+
+/// Holds only a code such as "ta-IN", for the letters of the first sentence after a start.
+const LANGUAGE_FILE: &str = "last-spoken-language";
+
+pub fn language_before(folder: &Path) -> Before {
+    let known = fs::read_to_string(folder.join(LANGUAGE_FILE)).ok();
+    Before::new(known.map(|code| code.trim().into()))
+}
+
+/// `known` is what the file says already.
+pub fn keep_language(folder: &Path, before: &Before, known: &mut Option<String>) {
+    let now = before.language();
+    if now != *known {
+        // Without it the next start only begins in Latin letters.
+        let _ = fs::write(
+            folder.join(LANGUAGE_FILE),
+            now.as_deref().unwrap_or_default(),
+        );
+        *known = now;
+    }
 }
 
 /// For the settings window.
@@ -69,6 +92,22 @@ mod tests {
     #[test]
     fn the_key_is_kept_where_the_service_is() {
         assert!(ADDRESS.starts_with(&format!("{WHOSE}/")));
+    }
+
+    #[test]
+    fn the_language_is_known_again_after_a_start() {
+        let folder =
+            std::env::temp_dir().join(format!("openctrl-test-{}-spoken", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(language_before(&folder).language(), None);
+        let mut known = None;
+        for language in [Some("ta-IN"), Some("te-IN"), None] {
+            let before = Before::new(language.map(str::to_owned));
+            keep_language(&folder, &before, &mut known);
+            assert_eq!(language_before(&folder).language().as_deref(), language);
+            assert_eq!(known.as_deref(), language);
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

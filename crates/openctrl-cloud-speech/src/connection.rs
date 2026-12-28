@@ -125,11 +125,14 @@ async fn listen(
                 match answer {
                     Answer::SoFar(now) => tell(Heard::SoFar(now)),
                     // One sentence, unless it cut a long one.
-                    Answer::Final(now) => {
+                    Answer::Final { words: now, language } => {
                         if !words.is_empty() && !now.is_empty() {
                             words.push(' ');
                         }
                         words.push_str(&now);
+                        if let Some(language) = language {
+                            service.before.heard(&language);
+                        }
                     }
                     Answer::Over => return Ok(Some(Heard::Final(words))),
                     Answer::Lost(why) => return Err(why),

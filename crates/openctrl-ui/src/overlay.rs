@@ -21,6 +21,11 @@ use std::time::Duration;
 
 /// How long a person can read what was done, and undo it.
 const DONE_STAYS: Duration = Duration::from_secs(6);
+/// So many characters are read by then, and so many more in every second after that.
+const READ_AT_ONCE: usize = 40;
+const READ_IN_A_SECOND: usize = 15;
+/// Nobody waits longer than that, also for a whole page.
+const LONGEST_STAY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -85,8 +90,14 @@ pub struct WantsSettings(pub Option<Part>);
 impl EventEmitter<WantsSettings> for Overlay {}
 
 /// Whether to listen hands-free from now on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Listens(pub bool);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listens {
+    /// The bar has opened. Whoever cannot listen yet says nothing about it, because the person may only want to type.
+    WithTheBar,
+    /// The person clicked on the microphone.
+    Asked,
+    Not,
+}
 
 impl EventEmitter<Listens> for Overlay {}
 
@@ -135,7 +146,7 @@ impl Overlay {
             State::Typing if self.asks(cx) => self.want(State::Watching, cx),
             State::Typing => self.want(State::Hidden, cx),
             // The bar stays for the task, so the same keys end the listening.
-            _ if self.is_busy(cx) && self.is_open(cx) => cx.emit(Listens(false)),
+            _ if self.is_busy(cx) && self.is_open(cx) => cx.emit(Listens::Not),
             State::Hidden | State::Watching => self.open(cx),
         }
     }
@@ -143,7 +154,7 @@ impl Overlay {
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.come(cx);
         if self.preferences.read(cx).settings().speech.hands_free {
-            cx.emit(Listens(true));
+            cx.emit(Listens::WithTheBar);
         }
     }
 
@@ -260,18 +271,15 @@ impl Overlay {
             BarEvent::Update(now) => cx.emit(Update(*now)),
             BarEvent::SceneChanged => {
                 let needs_answer = self.scene(cx, |scene| {
-                    matches!(
-                        scene,
-                        Scene::Question { .. } | Scene::Answer { .. } | Scene::Problem { .. }
-                    )
+                    matches!(scene, Scene::Question { .. } | Scene::Problem { .. })
                 });
                 // The keyboard is never taken for it, only kept.
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
-                let leaves = !self.preferences.read(cx).settings().keep_visible
-                    && self.scene(cx, |scene| matches!(scene, Scene::Done { .. }));
-                self.leaving = leaves.then(|| self.leave_soon(cx));
+                let stays = self.stays(cx);
+                let stays = stays.filter(|_| !self.preferences.read(cx).settings().keep_visible);
+                self.leaving = stays.map(|time| self.leave_after(time, cx));
             }
             BarEvent::WantsKeyboard => self.type_again(cx),
             BarEvent::WantsSettings(part) => {
@@ -287,8 +295,8 @@ impl Overlay {
                 }
             }
             BarEvent::Resized => self.place_again(cx),
-            BarEvent::Listen(on) => cx.emit(Listens(*on)),
-            BarEvent::Typed => cx.emit(Listens(false)),
+            BarEvent::Listen(true) => cx.emit(Listens::Asked),
+            BarEvent::Listen(false) | BarEvent::Typed => cx.emit(Listens::Not),
         }
     }
 
@@ -302,9 +310,23 @@ impl Overlay {
         self.want(State::Typing, cx);
     }
 
-    fn leave_soon(&self, cx: &mut Context<Self>) -> Task<()> {
+    /// For how long the person needs what is shown, if it only wants to be read.
+    fn stays(&self, cx: &App) -> Option<Duration> {
+        let Slot::Open { window, .. } = self.slot else {
+            return None;
+        };
+        let length = match window.read(cx).ok()?.scene()? {
+            Scene::Done { text, .. } => text.chars().count(),
+            Scene::Answer { title, text } => title.chars().count() + text.chars().count(),
+            _ => return None,
+        };
+        let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;
+        Some(LONGEST_STAY.min(DONE_STAYS + Duration::from_secs(more as u64)))
+    }
+
+    fn leave_after(&self, time: Duration, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let mut wait = DONE_STAYS;
+            let mut wait = time;
             loop {
                 cx.background_executor().timer(wait).await;
                 wait = Duration::from_secs(1);
@@ -416,7 +438,7 @@ impl Overlay {
                         }
                         let _ = this.update(cx, |this, cx| {
                             this.events.send("hidden");
-                            cx.emit(Listens(false));
+                            cx.emit(Listens::Not);
                         });
                     }
                 }
@@ -761,22 +783,26 @@ mod tests {
         assert_eq!(submitted.last().unwrap(), "now the attic");
     }
 
+    const ON: Listens = Listens::WithTheBar;
+    const OFF: Listens = Listens::Not;
+
     /// What the overlay wanted from the ears.
-    fn wishes(desk: &Desk, cx: &mut TestAppContext) -> Rc<std::cell::RefCell<Vec<bool>>> {
+    fn wishes(desk: &Desk, cx: &mut TestAppContext) -> Rc<std::cell::RefCell<Vec<Listens>>> {
         let wishes = Rc::new(std::cell::RefCell::new(Vec::new()));
         let seen = wishes.clone();
         cx.update(|cx| {
-            cx.subscribe(&desk.overlay, move |_, Listens(on): &Listens, _| {
-                seen.borrow_mut().push(*on);
+            cx.subscribe(&desk.overlay, move |_, wish: &Listens, _| {
+                seen.borrow_mut().push(*wish);
             })
             .detach();
         });
         wishes
     }
 
-    fn hands_free() -> Settings {
+    /// Listens only after a click on the microphone.
+    fn by_click() -> Settings {
         let mut settings = Settings::default();
-        settings.speech.hands_free = true;
+        settings.speech.hands_free = false;
         settings
     }
 
@@ -799,18 +825,54 @@ mod tests {
     }
 
     #[gpui::test]
-    fn nobody_listens_before_the_person_turned_that_on(cx: &mut TestAppContext) {
-        let desk = Desk::new(Ok(()), cx);
+    fn nobody_listens_if_the_person_turned_that_off(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
         let wanted = wishes(&desk, cx);
         desk.press(1, cx);
         desk.press(1, cx);
-        assert!(!wanted.borrow().contains(&true));
+        assert_eq!(*wanted.borrow(), [Listens::Not]);
+    }
+
+    /// An answer is there to be read. It must not stand in the way of the next command.
+    fn an_answer_leaves(words: usize, stays: u64, leaves: u64, cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let scene = Scene::Answer {
+            title: "It is on".into(),
+            text: "word ".repeat(words),
+        };
+        desk.show(scene, cx);
+        let state = desk.state(cx);
+        assert_eq!(state, State::Watching, "the app has its keyboard back");
+        cx.executor().advance_clock(Duration::from_secs(stays));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+        let rest = Duration::from_secs(leaves - stays);
+        cx.executor().advance_clock(rest);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    #[gpui::test]
+    fn a_short_answer_leaves_soon(cx: &mut TestAppContext) {
+        an_answer_leaves(5, 5, 10, cx);
+    }
+
+    #[gpui::test]
+    fn a_long_answer_stays_until_it_can_have_been_read(cx: &mut TestAppContext) {
+        an_answer_leaves(100, 30, 60, cx);
+    }
+
+    /// Nobody waits an hour for the text of a whole page.
+    #[gpui::test]
+    fn no_answer_stays_for_longer_than_a_minute(cx: &mut TestAppContext) {
+        an_answer_leaves(3000, 55, 65, cx);
     }
 
     /// The switch in the settings is only about listening from the start.
     #[gpui::test]
     fn a_click_on_the_microphone_needs_no_switch(cx: &mut TestAppContext) {
-        let desk = Desk::new(Ok(()), cx);
+        let desk = Desk::with(by_click(), Ok(()), cx);
         let wanted = wishes(&desk, cx);
         desk.press(1, cx);
         wanted.borrow_mut().clear();
@@ -821,27 +883,27 @@ mod tests {
         };
         desk.window(cx).update(cx, click(true)).unwrap();
         cx.run_until_parked();
-        assert_eq!(*wanted.borrow(), [true]);
+        assert_eq!(*wanted.borrow(), [Listens::Asked]);
         assert!(hear(&desk, open(), cx));
         desk.window(cx).update(cx, click(false)).unwrap();
         cx.run_until_parked();
-        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(*wanted.borrow(), [Listens::Asked, Listens::Not]);
         assert_eq!(desk.state(cx), State::Typing, "they can go on typing");
     }
 
     #[gpui::test]
     fn the_bar_listens_from_opening_to_closing(cx: &mut TestAppContext) {
-        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let desk = Desk::new(Ok(()), cx);
         let wanted = wishes(&desk, cx);
         desk.press(1, cx);
-        assert_eq!(*wanted.borrow(), [true]);
+        assert_eq!(*wanted.borrow(), [ON]);
         assert!(hear(&desk, open(), cx));
         desk.press(1, cx);
-        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(*wanted.borrow(), [ON, OFF]);
         assert!(!hear(&desk, open(), cx), "nobody can see it");
         desk.press(1, cx);
         desk.keys("escape", cx);
-        assert_eq!(*wanted.borrow(), [true, false, true, false]);
+        assert_eq!(*wanted.borrow(), [ON, OFF, ON, OFF]);
         // Holding the keys is something else, and needs the microphone for itself.
         assert!(hear(&desk, Moment::Starting, cx));
         assert_eq!(wanted.borrow().len(), 4);
@@ -849,7 +911,7 @@ mod tests {
 
     #[gpui::test]
     fn the_bar_stays_for_the_next_sentence_until_it_is_quiet(cx: &mut TestAppContext) {
-        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let desk = Desk::new(Ok(()), cx);
         desk.press(1, cx);
         hear(&desk, open(), cx);
         hear(&desk, says("open"), cx);
@@ -877,7 +939,7 @@ mod tests {
 
     #[gpui::test]
     fn the_keys_turn_listening_on_and_off_while_a_task_runs(cx: &mut TestAppContext) {
-        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let desk = Desk::new(Ok(()), cx);
         let wanted = wishes(&desk, cx);
         desk.press(1, cx);
         desk.submit(cx);
@@ -885,17 +947,17 @@ mod tests {
         desk.show(working(), cx);
         wanted.borrow_mut().clear();
         desk.press(1, cx);
-        assert_eq!(*wanted.borrow(), [true]);
+        assert_eq!(*wanted.borrow(), [ON]);
         hear(&desk, open(), cx);
         desk.press(1, cx);
-        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(*wanted.borrow(), [ON, OFF]);
         assert_eq!(desk.state(cx), State::Watching, "the task keeps its place");
     }
 
     /// A video that plays in the room could say it, too. But it goes on listening, or the next correction would be lost.
     #[gpui::test]
     fn a_yes_that_is_spoken_answers_no_question(cx: &mut TestAppContext) {
-        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let desk = Desk::new(Ok(()), cx);
         desk.press(1, cx);
         desk.submit(cx);
         desk.engine.works.set(true);
@@ -919,12 +981,12 @@ mod tests {
 
     #[gpui::test]
     fn typing_turns_listening_off(cx: &mut TestAppContext) {
-        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let desk = Desk::new(Ok(()), cx);
         let wanted = wishes(&desk, cx);
         desk.press(1, cx);
         hear(&desk, open(), cx);
         desk.keys("x", cx);
-        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(*wanted.borrow(), [ON, OFF]);
         assert_eq!(desk.state(cx), State::Typing);
     }
 

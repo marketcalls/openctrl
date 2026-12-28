@@ -106,6 +106,22 @@ fn scenes() -> Vec<(Scene, bool)> {
             false,
         ),
         (
+            Scene::Answer {
+                title: String::new(),
+                text: "இந்தப் பக்கத்தில் மூன்று கட்டுரைகள் உள்ளன. முதலாவது நேற்று எழுதப்பட்டது, மற்ற இரண்டும் போன வாரம்."
+                    .into(),
+            },
+            false,
+        ),
+        (
+            Scene::Done {
+                progress: Progress::default(),
+                text: "The calculator and the page are open. The page was still loading when I looked at it last.".into(),
+                undo: None,
+            },
+            false,
+        ),
+        (
             Scene::Done {
                 progress: finished,
                 text: "Sent, and in your calendar".into(),

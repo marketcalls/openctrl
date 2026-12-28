@@ -854,6 +854,30 @@ fn an_answer_is_not_lost_when_the_task_ends() {
     assert_eq!(stage.play("when is it").outcome, done_with(all));
 }
 
+/// Some models tell what they are about to do. Half a task would look finished.
+#[test]
+fn a_comment_after_a_step_does_not_end_the_task() {
+    let comment = step(Step::Say("Now I turn the page.".into()));
+    let replies = [
+        says([press("Light"), comment]),
+        says([press("Next"), done("The page is turned.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    let report = stage.play("light, next");
+    assert_eq!(report.outcome, done_with("The page is turned."));
+    assert_eq!(stage.inputs().len(), 2);
+    contains(&stage.told_ai(1), "not that the task is done");
+}
+
+/// It only insists on an answer, and nothing is wrong with that.
+#[test]
+fn an_answer_that_is_given_again_ends_the_task_without_a_warning() {
+    let say = || step(Step::Say("It is on.".into()));
+    let mut stage = stage(page(), [says([press("Light"), say()]), says([say()])]);
+    let report = stage.play("is it on after you press it");
+    assert_eq!(report.outcome, Outcome::Said("It is on.".into()));
+}
+
 #[test]
 fn words_that_the_person_adds_go_into_the_next_turn() {
     let replies = [

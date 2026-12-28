@@ -616,11 +616,16 @@ impl Bar {
             }
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
-                if let Some(Scene::Answer { text, .. }) = &self.scene {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                }
+                let words = match &self.scene {
+                    Some(Scene::Answer { title, text }) => format!("{title}\n{text}"),
+                    Some(Scene::Done { text, .. }) => text.clone(),
+                    _ => return,
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(words.trim().into()));
             }
-            Pressed::AskMore => cx.emit(BarEvent::WantsKeyboard),
+            Pressed::Close if !matches!(self.scene, Some(Scene::Problem { .. })) => {
+                cx.emit(BarEvent::Dismissed);
+            }
             Pressed::Close => {
                 // Back to the words, so that a typing mistake is easy to correct.
                 let text = std::mem::take(&mut self.submitted);

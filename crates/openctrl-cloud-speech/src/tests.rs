@@ -37,6 +37,8 @@ enum Way {
     /// Hangs up in the middle.
     Breaks,
     Says(&'static str),
+    /// Someone speaks Tamil. As the real one, it shows that in Latin letters until the end, unless it knows the language.
+    Tamil,
 }
 
 fn service(way: Way) -> (Service, Receiver<Got>) {
@@ -50,10 +52,11 @@ fn service(way: Way) -> (Service, Receiver<Got>) {
                 .send(listener.local_addr().unwrap().port())
                 .unwrap();
             while let Ok((stream, _)) = listener.accept().await {
-                let got = answer(stream, way).await;
-                if tell.send(got).is_err() {
-                    return;
-                }
+                let tell = tell.clone();
+                // Two at the same time, one of them for the words that appear at once.
+                tokio::spawn(async move {
+                    let _ = tell.send(answer(stream, way).await); // the test may be over
+                });
             }
         });
     });
@@ -66,6 +69,7 @@ fn service(way: Way) -> (Service, Receiver<Got>) {
         address,
         key: "a key of a person".into(),
         language: None,
+        before: Before::default(),
         limits,
     };
     (service, got)
@@ -124,6 +128,18 @@ async fn answer(stream: TcpStream, way: Way) -> Got {
             }
             (Way::Friendly, "speech_end") => {
                 let text = r#"{"event":"transcript.final","text":"Chrome open\n பண்ணு."}"#;
+                say(&mut socket, text).await;
+            }
+            (Way::Tamil, "audio_input") => {
+                let words = match got.query.contains("language_code=ta-IN") {
+                    true => "மேப்பை திற",
+                    false => "mappai thira",
+                };
+                let text = serde_json::json!({"event": "transcript.partial", "text": words});
+                say(&mut socket, &text.to_string()).await;
+            }
+            (Way::Tamil, "speech_end") if got.query.contains("language_code=auto") => {
+                let text = r#"{"event":"transcript.final","text":"Map-ஐ திற.","language":"ta-IN","language_confidence":0.97}"#;
                 say(&mut socket, text).await;
             }
             (Way::Breaks, "audio_input") => return got,
@@ -218,6 +234,51 @@ fn the_address_holds_no_secret() {
     );
 }
 
+/// Nobody has to choose a language to see their own letters.
+#[test]
+fn the_words_appear_in_the_letters_of_the_language_that_was_spoken_last() {
+    let (service, got) = service(Way::Tamil);
+    let latin = Heard::SoFar("mappai thira".into());
+    let first = hear(&service);
+    assert!(first.contains(&latin), "it cannot know better yet");
+    assert_eq!(service.before.language().as_deref(), Some("ta-IN"));
+    assert!(got.recv_timeout(SOON).unwrap().query.contains("=auto"));
+    assert!(got.try_recv().is_err(), "it costs only once");
+
+    let (tell, heard) = channel();
+    let recording = service.listen(move |now| {
+        let _ = tell.send(now);
+    });
+    recording.hear(&[0.5; 100]);
+    let tamil = Heard::SoFar("மேப்பை திற".into());
+    let mut second = Vec::new();
+    while second.last() != Some(&tamil) {
+        second.push(heard.recv_timeout(SOON).unwrap());
+    }
+    recording.finish();
+    second.extend(heard.iter());
+    assert_eq!(second.first(), Some(&Heard::Ready));
+    assert_eq!(second.last(), Some(&Heard::Final("Map-ஐ திற.".into())));
+    let ends = |now: &&Heard| matches!(now, Heard::Final(_) | Heard::Lost(_));
+    assert_eq!(second.iter().filter(ends).count(), 1);
+    let sounds = [(); 2].map(|()| got.recv_timeout(SOON).unwrap().sound.len());
+    assert_eq!(sounds, [200, 200], "both hear all of it");
+}
+
+#[test]
+fn a_language_that_the_person_chose_costs_only_once() {
+    let (mut service, got) = service(Way::Tamil);
+    service.before = Before::new(Some("hi-IN".into()));
+    service.language = Some("ta-IN".into());
+    let recording = service.listen(|_| {});
+    recording.hear(&[0.5]);
+    drop(recording);
+    let query = got.recv_timeout(SOON).unwrap().query;
+    assert!(query.contains("language_code=ta-IN"), "{query}");
+    let another = got.recv_timeout(Duration::from_millis(200));
+    assert!(another.is_err());
+}
+
 #[test]
 fn a_refusal_says_what_the_person_can_do() {
     for (status, why) in [
@@ -294,5 +355,11 @@ fn what_nobody_expected_does_no_harm() {
         assert_eq!(read(text), Answer::Other, "{text}");
     }
     let empty = read(r#"{"event":"transcript.final"}"#);
-    assert_eq!(empty, Answer::Final(String::new()));
+    let nothing = Answer::Final {
+        words: String::new(),
+        language: None,
+    };
+    assert_eq!(empty, nothing);
+    let unsure = r#"{"event":"transcript.final","language":"mr-IN","language_confidence":0.4}"#;
+    assert_eq!(read(unsure), nothing);
 }

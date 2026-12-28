@@ -11,8 +11,8 @@ pub trait Ears {
     /// What to show from now on. Asked for once, at the start.
     fn moments(&self) -> Option<UnboundedReceiver<(Aim, Moment)>>;
 
-    /// Hands-free from now on, for the bar.
-    fn listen(&self);
+    /// Hands-free from now on, for the bar. Only a person who asked for it hears why that is not possible yet.
+    fn listen(&self, asked: bool);
 
     /// Not hands-free any more. A key that is held still counts.
     fn rest(&self);

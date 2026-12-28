@@ -33,8 +33,9 @@ it exactly as you got it, letter by letter, and only where the person wants that
 
 Talking to the person
 - Write in the language of the person, short and in plain words, without numbers of controls.
-- Answer: only when the person wants to know something. Give the answer itself. Do not use it to say what you did or are about \
-to do. If the person wanted something done, end with Done.
+- Answer: only when the person wants to know something. Give the answer itself. Never use it to say what you did or are about \
+to do: the person sees every step already. If they wanted something done, end with Done.
 - Ask: only for something that you cannot find out on the screen and that only the person knows. Offer answers where you can.
 - Done: after the last step, once nothing is left to do. If you are not sure that a step does what the person wants, end your \
-reply after it and look first. Say in one sentence what is different now. If you could not do all of it, say what is missing.";
+reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If you \
+could not do all of it, say what is missing.";

@@ -131,6 +131,20 @@ fn microphones(now: &SpeechNow, set: &Speech) -> Options<Option<String>> {
         .collect()
 }
 
+/// Nobody should find out from the bill.
+fn about_language(by: SpeechBy, set: &Speech) -> &'static str {
+    match (by, &set.service_language) {
+        (SpeechBy::ThisComputer, _) => "",
+        (SpeechBy::Sarvam, None) => {
+            "openctrl notices it, also when you mix it with English. To show your letters while you speak, it sends what you \
+             say twice, except for English. That costs double. If you choose your language here, it does not."
+        }
+        (SpeechBy::Sarvam, Some(_)) => {
+            "Mixing it with English works, too. Other languages may come out wrong."
+        }
+    }
+}
+
 fn languages(now: &SpeechNow, by: SpeechBy) -> Options<Option<String>> {
     if by == SpeechBy::Sarvam {
         let any = ("Whatever you speak".into(), None);
@@ -291,20 +305,20 @@ impl SettingsWindow {
             const NAME: &str = "Listen while the bar is open";
             row(
                 NAME,
-                "Without a click on the microphone. A pause starts what you said. It stops when you close the bar, type, or \
-                 say nothing for a minute.",
+                "Just talk, and a pause starts what you said. It stops when you close the bar, type, or say nothing for a \
+                 minute.",
                 theme,
                 switch(NAME, hands_free, theme, change_hands_free),
             )
         });
-        let mut list = vec![row(
-            "Give a command",
-            "Hold the keys, speak and let go.",
-            theme,
-            key_cap(shortcut::short_name(shortcut).into(), false, theme),
-        )];
-        list.extend(listens);
+        let mut list: Vec<_> = listens.into_iter().collect();
         list.extend([
+            row(
+                "Give a command",
+                "Hold the keys, speak and let go.",
+                theme,
+                key_cap(shortcut::short_name(shortcut).into(), false, theme),
+            ),
             row(
                 "Start when you let go",
                 "Otherwise your words wait in the bar for Return.",
@@ -318,7 +332,12 @@ impl SettingsWindow {
                 self.speech.key.clone(),
             ),
             row("Microphone", "", theme, self.speech.microphone.clone()),
-            row("Language", "", theme, self.speech.language.clone()),
+            row(
+                "Language",
+                about_language(by, &settings.speech),
+                theme,
+                self.speech.language.clone(),
+            ),
         ]);
         const WHEN: &str = "only while you hold the key or the bar shows that it listens";
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);

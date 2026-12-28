@@ -92,10 +92,14 @@ static OFFERS: [Offer; 23] = [
         "Asks what only the person knows. Put it last.",
         &["question", "choices?"],
     ),
-    ("say", "Tells the person something.", &["text"]),
+    (
+        "say",
+        "Answers a question of the person. Never for what you did or are about to do.",
+        &["text"],
+    ),
     (
         "done",
-        "Everything is done. Say so in a few words.",
+        "Everything is done. Say what is different now in at most eight words.",
         &["text"],
     ),
 ];

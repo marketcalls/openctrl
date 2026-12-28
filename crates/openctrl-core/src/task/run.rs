@@ -347,7 +347,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Decides whether a reply that has ended was the end of the task.
     fn weigh(&mut self, reply: Reply) -> Result<(), Outcome> {
-        let heard = std::mem::take(&mut self.reply);
+        let mut heard = std::mem::take(&mut self.reply);
         let memory = &mut self.memory;
         memory.broken.clear();
         if !reply.text.is_empty() {
@@ -355,10 +355,19 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         let had_answers = !heard.answers.is_empty();
         memory.talk.extend(heard.answers);
+        // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
+        let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();
+        if is_comment {
+            heard.said.pop();
+        }
         for text in heard.said {
             if !memory.said.contains(&text) {
                 memory.said.push(text);
             }
+        }
+        if is_comment {
+            self.note(ONLY_A_COMMENT.into());
+            return Ok(());
         }
         if heard.done.is_none() && !heard.ends_with_answer {
             if memory.notes.is_empty() && !had_answers {
@@ -560,5 +569,7 @@ const NO_PICTURE: &str =
     "There is no picture. openctrl cannot show pictures yet, so work with the list of controls.";
 const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
     missing, say again that it is done.";
+const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \
+    what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.";
 const BROKE_OFF: &str = "Your reply broke off here. The steps above have run. Send only what is left. If your next reply \
     begins with the same steps again, they are passed over.";

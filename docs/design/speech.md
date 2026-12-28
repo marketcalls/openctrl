@@ -116,9 +116,9 @@ All of this is a [Call].
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
   with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl waits and asks to hear
   it again. An answer to a safety question is never taken from speech.
-- **Hands-free, with a click on the microphone.** The bar listens until the next click, and a pause starts each command. A switch
-  in the settings saves the click. In silence
-  only the loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
+- **Hands-free from the start.** [Decided] Once speech is set up, the bar listens as soon as it opens, and a pause starts each
+  command. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
+  loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
   While the computer plays sound, nothing that is heard counts, see [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
@@ -137,7 +137,10 @@ A person can choose Sarvam instead of the model on this computer, under Settings
   Silence, and sound while the computer plays something, start no connection. Password fields and hidden apps are left out as before.
 - **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
 - **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
-- **The first words look odd.** They come in Latin letters, and the right ones come at the end. Only those are used.
+- **The words appear in the person's own letters.** Without knowing the language, the service writes Latin letters until the end of
+  the sentence. So openctrl sends the sound a second time, in the language of the sentence before, only to show the words. That
+  costs double, and Settings says so. It does not happen in English, or if the person chose one language. The very first
+  sentence, and one in another language than before, still look odd until they end. What counts is always the end result.
 - **Tried** on 2026-12-29 with computer voices: the text was there 0.11 to 0.13 s after the last sound, in 6 recordings. The word for
   "stop" was understood in Hindi, Tamil, Telugu, Kannada and Bengali, 11 of 11. **No real person has been measured yet.**
 

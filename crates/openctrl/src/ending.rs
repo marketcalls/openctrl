@@ -43,7 +43,7 @@ pub fn scene(outcome: Outcome, progress: Progress, more: &str) -> Scene {
 }
 
 fn answer(text: &str) -> Scene {
-    let (title, rest) = title(text).unwrap_or(("Here is what I found", text));
+    let (title, rest) = title(text).unwrap_or(("", text));
     Scene::Answer {
         title: title.into(),
         text: rest.into(),
@@ -184,7 +184,7 @@ mod tests {
         let Scene::Answer { title, text } = end(Outcome::Said(long.clone())) else {
             panic!("an answer")
         };
-        assert_eq!((title.as_str(), text), ("Here is what I found", long));
+        assert_eq!((title.as_str(), text), ("", long));
     }
 
     #[test]
