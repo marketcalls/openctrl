@@ -4,6 +4,7 @@ use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
+use super::opening::types;
 use super::places;
 use super::question::has_ending;
 use crate::action::Keys;
@@ -228,7 +229,19 @@ impl Judge<'_> {
     fn enter(&self, control: &Control, text: &str) -> Decision {
         let button = self.target.pressed_by_key.as_ref();
         let pressed = button.map_or(Decision::Go, |button| self.press(Some(button)));
-        pressed.and(|| match control.role {
+        let opens = || match control.role {
+            Role::Row
+            | Role::Cell
+            | Role::List
+            | Role::Table
+            | Role::Text
+            | Role::Heading
+            | Role::Image
+            | Role::Group
+            | Role::Other => self.opens(Some(control)),
+            _ => Decision::Go,
+        };
+        pressed.and(opens).and(|| match control.role {
             Role::TextField | Role::TextArea | Role::Group | Role::Other => {
                 self.enter_in_field(control, text)
             }
@@ -247,7 +260,7 @@ impl Judge<'_> {
                 if self.in_launcher() || (dialog && button.is_none()) {
                     self.nameless("Press Return?")
                 } else {
-                    self.start_program(Some(control))
+                    Decision::Go
                 }
             }
             Role::Image | Role::Dialog if button.is_some() => Decision::Go,
@@ -471,10 +484,7 @@ impl Judge<'_> {
         } else {
             self.menu(menu)
         };
-        let writes = matches!(
-            control.role,
-            Role::TextField | Role::TextArea | Role::PasswordField
-        );
+        let writes = types(control.role);
         let dialog = self.in_dialog();
         by_menu.and(|| match key.as_str() {
             "return" => self.press_return(control, keys),
@@ -589,7 +599,8 @@ impl Judge<'_> {
             _ if dialog && !edits => self.unknown_keys(&named(keys)),
             "main w" | "main q" | "alt f4" => self.close(),
             // Opens what is selected
-            "main o" | "main down" => self.start_program(Some(control)),
+            "main o" | "main down" if types(control.role) => Decision::Go,
+            "main o" | "main down" => self.opens(Some(control)),
             _ if !self.target.menu_item.is_empty() => Decision::Go,
             _ if HARMLESS.contains(&name) => Decision::Go,
             _ => self.unknown_keys(&named(keys)),

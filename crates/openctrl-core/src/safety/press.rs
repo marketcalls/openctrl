@@ -4,6 +4,7 @@ use super::decision::{Decision, ask};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, Meaning, Risk};
 use super::names::{self, Name, shown};
+use super::opening::types;
 use super::places;
 use crate::screen::{Control, Role};
 
@@ -18,6 +19,10 @@ impl Judge<'_> {
         let Some(control) = control else {
             return self.nameless("Click here?");
         };
+        self.opened_by(control).and(|| self.pressed(control))
+    }
+
+    fn pressed(&self, control: &Control) -> Decision {
         let name = names::read(&control.name);
         let meaning = meaning::of(&name);
         let words = name.words.len();
@@ -25,11 +30,7 @@ impl Judge<'_> {
             .row
             .as_ref()
             .is_some_and(|row| !row.trim().is_empty());
-        let types = matches!(
-            control.role,
-            Role::TextField | Role::TextArea | Role::PasswordField
-        );
-        if self.in_launcher() && !types {
+        if self.in_launcher() && !types(control.role) {
             return self.unknown(control);
         }
         let calculates = CALCULATORS
@@ -165,6 +166,11 @@ impl Judge<'_> {
     }
 
     pub fn menu(&self, path: &[String]) -> Decision {
+        let focus = self.target.control.as_ref();
+        self.opened_by_menu(path, focus).and(|| self.chosen(path))
+    }
+
+    fn chosen(&self, path: &[String]) -> Decision {
         let names: Vec<_> = path.iter().map(|name| names::read(name)).collect();
         let Some((last, name)) = names.last().zip(path.last()) else {
             return self.nameless("Choose a menu item without a name?");
@@ -227,6 +233,10 @@ impl Judge<'_> {
             };
             return self.does(risk.kind, Some(&named));
         }
+        let started = self.dropped_on(onto);
+        if !matches!(started, Decision::Go) {
+            return started;
+        }
         // What was read there may have asked for it as well, but there it stays among the same things.
         let elsewhere = !self.reaches_only(|place| !self.told.read_elsewhere(place));
         let led = self.told.read_foreign_text && elsewhere && !self.told.names(&onto.name);
@@ -259,62 +269,6 @@ impl Judge<'_> {
             role if in_a_list(role) => Decision::Go,
             _ => self.unknown(onto),
         }
-    }
-
-    /// Opening a file can start a program.
-    pub fn start_program(&self, control: Option<&Control>) -> Decision {
-        const PROGRAMS: [&str; 30] = [
-            "app",
-            "command",
-            "tool",
-            "sh",
-            "bash",
-            "zsh",
-            "csh",
-            "fish",
-            "scpt",
-            "scptd",
-            "applescript",
-            "workflow",
-            "action",
-            "pkg",
-            "mpkg",
-            "terminal",
-            "jar",
-            "py",
-            "rb",
-            "pl",
-            "mobileconfig",
-            "prefpane",
-            "inetloc",
-            "fileloc",
-            "exe",
-            "msi",
-            "bat",
-            "cmd",
-            "ps1",
-            "vbs",
-        ];
-        let texts = control
-            .into_iter()
-            .flat_map(|control| [Some(&control.name), control.row.as_ref()]);
-        let file = texts
-            .flatten()
-            .flat_map(|text| text.split_whitespace())
-            .find(|word| {
-                let end = word
-                    .trim_end_matches(|c: char| !c.is_alphanumeric())
-                    .rsplit_once('.');
-                end.is_some_and(|(_, end)| PROGRAMS.contains(&end.to_lowercase().as_str()))
-            });
-        file.map_or(Decision::Go, |file| {
-            ask(
-                format!("Open \u{201c}{}\u{201d}?", shown(file, 40)),
-                "This can start a program.".into(),
-                "Open",
-                true,
-            )
-        })
     }
 
     /// Closing a window or quitting an app

@@ -8,6 +8,7 @@ mod meaning;
 mod names;
 #[cfg(test)]
 mod needless;
+mod opening;
 mod places;
 mod press;
 mod question;
@@ -234,6 +235,7 @@ mod tests {
             include_str!("safety/judge.rs"),
             include_str!("safety/meaning.rs"),
             include_str!("safety/names.rs"),
+            include_str!("safety/opening.rs"),
             include_str!("safety/places.rs"),
             include_str!("safety/press.rs"),
             include_str!("safety/question.rs"),

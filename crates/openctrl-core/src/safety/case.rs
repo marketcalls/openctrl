@@ -65,6 +65,10 @@ pub fn press(role: Role, name: &str) -> Case {
     case(Action::Press(ID)).with(control(role, name))
 }
 
+pub fn double_click(role: Role, name: &str) -> Case {
+    case(Action::DoubleClick(ID)).with(control(role, name))
+}
+
 pub fn button(name: &str) -> Case {
     press(Role::Button, name)
 }
@@ -223,6 +227,12 @@ impl Case {
 
     pub fn selected(mut self, names: &[&str]) -> Case {
         self.target.selected = names.iter().map(|&name| name.into()).collect();
+        self
+    }
+
+    /// The system says whether opening the control would run something.
+    pub fn runs(mut self, runs: bool) -> Case {
+        self.target.runs = Some(runs);
         self
     }
 

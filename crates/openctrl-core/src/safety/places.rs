@@ -149,13 +149,37 @@ fn windows_app(id: &str) -> Option<Place> {
 }
 
 /// What a file has behind its name when it was downloaded or unpacked by hand.
-fn is_version(part: &str) -> bool {
+pub(super) fn is_version(part: &str) -> bool {
     let words = [
         "portable", "personal", "beta", "preview", "win", "win32", "win64", "windows", "x64",
         "x86", "arm64", "amd64",
     ];
     let number = part.strip_prefix('v').unwrap_or(part);
     number.starts_with(|c: char| c.is_ascii_digit()) || words.contains(&part)
+}
+
+/// Whether an app is called like one where commands are run, in a menu or on its picture. There is no id there.
+pub(super) fn is_called_commands(name: &[String]) -> bool {
+    const NAMES: [&str; 3] = ["commandprompt", "windowscommandprocessor", "scripteditor"];
+    let known = |name: &str| {
+        let plain = |id: &str| -> String { id.chars().filter(char::is_ascii_alphabetic).collect() };
+        let mac = lists().apps.iter();
+        let mac = mac.map(|(id, place)| (id.rsplit('.').next().unwrap_or_default(), place));
+        let windows = lists().windows.iter();
+        let windows = windows.filter_map(|(id, place)| Some((id.strip_suffix(".exe")?, place)));
+        let mut ids = mac
+            .chain(windows)
+            .filter(|(_, place)| **place == Place::Commands);
+        ids.any(|(id, _)| plain(id) == name)
+    };
+    let name: Vec<_> = name
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !["app", "default", "exe"].contains(word) && !is_version(word))
+        .collect();
+    let whole = name.concat();
+    let brief = whole.trim_start_matches("windows");
+    !whole.is_empty() && (NAMES.contains(&whole.as_str()) || known(&whole) || known(brief))
 }
 
 /// Whatever is typed into the "Run" window of Windows gets started. It belongs to the same app as the folders and the desktop.

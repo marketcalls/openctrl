@@ -35,7 +35,7 @@ impl Judge<'_> {
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) | Action::ClickAt { .. } => self.press(control),
-            Action::DoubleClick(_) => self.start_program(control).and(|| self.press(control)),
+            Action::DoubleClick(_) => self.opens(control).and(|| self.press(control)),
             Action::RightClick(_) if control.is_none() => self.nameless("Click here?"),
             Action::RightClick(_) => Decision::Go,
             Action::Menu(path) => {
