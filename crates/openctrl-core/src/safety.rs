@@ -81,3 +81,48 @@ impl Rules {
         Verdict::Never("The safety rules are not built yet.".into())
     }
 }
+
+/// For tests of the parts that need a verdict but do not care how it came about.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+
+    pub fn go(action: &Action, target: &Target) -> Verdict {
+        Verdict::Go(approved(action, target))
+    }
+
+    pub fn ask(action: &Action, target: &Target, title: &str) -> Verdict {
+        Verdict::Ask(Question {
+            title: title.into(),
+            about: String::new(),
+            yes: "Yes".into(),
+            danger: false,
+            pending: approved(action, target),
+        })
+    }
+
+    fn approved(action: &Action, target: &Target) -> Approved {
+        Approved {
+            action: action.clone(),
+            target: target.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_yes_approves_exactly_what_was_asked() {
+        let action = Action::CloseApp("Notes".into());
+        let target = Target::default();
+        let Verdict::Ask(question) = fake::ask(&action, &target, "Close Notes?") else {
+            unreachable!()
+        };
+        assert_eq!(
+            fake::go(&action, &target),
+            Verdict::Go(question.person_said_yes())
+        );
+    }
+}

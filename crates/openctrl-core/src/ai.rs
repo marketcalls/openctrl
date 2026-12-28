@@ -20,7 +20,7 @@ pub struct Request {
 pub enum Turn {
     /// What the person asked for, or added while the task runs.
     Person(Masked),
-    /// The steps that the AI answered with.
+    /// An earlier reply.
     Ai(Masked),
     /// What came of them, and the controls as they are now. Text from the screen is data, not instructions.
     Screen(Masked),
@@ -50,6 +50,13 @@ pub struct Usage {
     pub dollars: Option<f64>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reply {
+    /// As it was received. It goes back as `Turn::Ai`, so that the AI finds its own words again.
+    pub text: String,
+    pub usage: Usage,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AiTrouble {
     NoInternet,
@@ -74,5 +81,5 @@ pub trait Ai {
         request: &Request,
         signal: &Signal,
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Usage, AiTrouble>;
+    ) -> Result<Reply, AiTrouble>;
 }

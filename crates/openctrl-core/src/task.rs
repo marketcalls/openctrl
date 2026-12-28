@@ -1,9 +1,10 @@
 //! Works on what the person asked for, until it is done.
 
+use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
-use crate::safety::{Question, Rules, Told};
+use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
-use crate::screen::{Desktop, Signal, Trouble};
+use crate::screen::{Desktop, Signal, Target, Trouble};
 
 /// The person in front of the screen, or the coding agent's user.
 pub trait Person {
@@ -42,7 +43,8 @@ pub struct Worker<'a> {
     pub desktop: &'a mut dyn Desktop,
     pub ai: &'a dyn Ai,
     pub person: &'a mut dyn Person,
-    pub rules: &'a Rules,
+    /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
+    pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
 }
 
