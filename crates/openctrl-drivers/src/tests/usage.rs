@@ -121,6 +121,50 @@ fn after_enough_no_step_is_handed_over_although_the_rest_is_read() {
     }
 }
 
+/// It leaves out the oldest part, and that is what the person asked for.
+#[test]
+fn a_model_server_that_reads_only_a_part_is_noticed() {
+    let speaks = Speaks::Common;
+    let reads = |tokens: u64| {
+        let events = steps(speaks, &[DONE, "]}"], End::Finished).into_iter();
+        let told = format!("\"prompt_tokens\":{tokens}");
+        let events = events.map(|event| event.replace("\"prompt_tokens\":1300", &told));
+        Answer::stream(&events.collect::<Vec<_>>())
+    };
+    let long = |letters: &str| {
+        let mut request = request();
+        let more = letters.repeat(30_000 / letters.chars().count());
+        request.turns.push(Turn::Screen(Masked::fixed(more.leak())));
+        request
+    };
+    for (tokens, letters, is_cut) in [
+        (4096, "word ", true),
+        (2048, "word ", true),
+        (6_500, "word ", false),
+        (9_500, "word ", false),
+        // Three bytes each, and still only one letter.
+        (9_500, "नमस्ते ", false),
+        // Such a server counts only what is new to it.
+        (300, "word ", false),
+    ] {
+        let server = Server::new([reads(tokens)]);
+        let connection = connection(speaks, &server);
+        let each = &mut |_| ControlFlow::Continue(());
+        let end = connection.ask(&long(letters), &Signal::default(), each);
+        match end {
+            Err(AiTrouble::TooLong(why)) => {
+                assert!(is_cut, "{tokens}, {letters}: {why}");
+                let read = if tokens == 4096 { "4,000" } else { "2,000" };
+                assert!(
+                    why.contains(read) && why.contains("context length"),
+                    "{why}"
+                );
+            }
+            end => assert!(!is_cut && end.is_ok(), "{tokens}, {letters}: {end:?}"),
+        }
+    }
+}
+
 #[test]
 fn a_reply_that_fails_in_the_middle_is_counted() {
     for speaks in ALL {
@@ -287,7 +331,7 @@ fn a_picture_is_not_estimated_by_its_letters() {
         let events = untold(steps(speaks, &[DONE, "]}"], End::Finished), false);
         let server = Server::new([Answer::stream(&events)]);
         let connection = connection(speaks, &server);
-        let request = talk::with_picture(&request(), Some(&picture), speaks).unwrap();
+        let request = talk::with_picture(&request(), Some(&picture), speaks, false).unwrap();
         let (signal, mut so_far) = (Signal::default(), SoFar::default());
         let mut each = |_| ControlFlow::Continue(());
         let end = connection.once(request, &signal, &mut each, &mut so_far);

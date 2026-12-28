@@ -28,7 +28,8 @@ fn second_round() -> Request {
 
 fn sent(speaks: Speaks, request: &Request, picture: Option<&[u8]>) -> Value {
     let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
-    let request = talk::with_picture(request, picture, speaks).unwrap();
+    let in_turn = speaks == Speaks::Common;
+    let request = talk::with_picture(request, picture, speaks, in_turn).unwrap();
     let mut each = |_| ControlFlow::Continue(());
     connection(speaks, &server)
         .once(
@@ -114,9 +115,9 @@ fn after_the_steps(speaks: Speaks, body: &Value) -> Vec<String> {
             after.iter().flat_map(output).collect()
         }
         _ => {
-            let messages = body["messages"].as_array().unwrap();
-            messages[3..]
-                .iter()
+            let messages = body["messages"].as_array().unwrap()[3..].iter();
+            messages
+                .filter(|message| message["role"] != "assistant")
                 .flat_map(|message| texts(&message["content"]))
                 .collect()
         }
@@ -145,6 +146,71 @@ fn what_the_person_says_in_between_does_not_hide_what_came_of_the_steps() {
         let expected = ["What came of it was not recorded.", said[0], said[1]];
         assert_eq!(after, expected, "{speaks:?}");
     }
+}
+
+/// Otherwise one service and the templates of some local models refuse every request from then on.
+#[test]
+fn in_the_common_format_the_ai_has_a_word_after_what_came_of_its_steps() {
+    let person = || Turn::Person(Masked::fixed("And close it."));
+    let screen = || Turn::Screen(Masked::fixed("Done: 1."));
+    for (more, picture, expected) in [
+        // The person added something, or answered a question.
+        (vec![screen(), person()], None, vec!["And close it."]),
+        (vec![person(), screen()], None, vec!["And close it."]),
+        (vec![person()], None, vec!["And close it."]),
+        // Nobody could use the reply in between.
+        (vec![screen(), screen()], None, vec!["Done: 1."]),
+        (vec![screen()], Some(PICTURE), vec!["YSBwaWN0dXJl"]),
+        (vec![screen()], None, vec![]),
+    ] {
+        let mut request = second_round();
+        request.turns.truncate(3);
+        request.turns.extend(more);
+        let server = Server::new([Answer::stream(&words(
+            Speaks::Common,
+            &["Yes."],
+            End::Finished,
+        ))]);
+        let connection = connection(Speaks::Common, &server);
+        let body = match picture {
+            Some(_) => sent(Speaks::Common, &request, picture),
+            None => {
+                let each = &mut |_| ControlFlow::Continue(());
+                connection.ask(&request, &Signal::default(), each).unwrap();
+                server.seen()[0].json()
+            }
+        };
+        let messages = body["messages"].as_array().unwrap();
+        let roles = messages[3..].iter().map(|message| &message["role"]);
+        let roles: Vec<_> = roles.collect();
+        match expected.as_slice() {
+            [] => assert_eq!(roles, ["tool"]),
+            [last] => {
+                assert_eq!(roles, ["tool", "assistant", "user"]);
+                assert!(messages[5]["content"].to_string().contains(last), "{body}");
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+/// Such a service refuses a reply without what the AI thought, and nobody thought this one.
+#[test]
+fn who_takes_back_what_the_ai_thought_gets_no_word_that_it_never_wrote() {
+    let speaks = Speaks::Common;
+    let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
+    let connection = connection(speaks, &server).that_wants_thinking();
+    let each = &mut |_| ControlFlow::Continue(());
+    connection
+        .ask(&second_round(), &Signal::default(), each)
+        .unwrap();
+    let body = server.seen()[0].json();
+    let messages = body["messages"].as_array().unwrap();
+    let roles: Vec<_> = messages[3..]
+        .iter()
+        .map(|message| &message["role"])
+        .collect();
+    assert_eq!(roles, ["tool", "user"]);
 }
 
 #[test]

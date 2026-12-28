@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Fewer than in most texts, because an estimate should rather be too high.
 const LETTERS_IN_A_TOKEN: usize = 3;
+/// More than in any text. In English it is about 4, and in other languages it is less.
+const MOST_LETTERS_IN_A_TOKEN: u64 = 7;
+/// The smallest room that is usual is 2,048. Whoever says much less counts only what is new to it.
+const FEWEST_TOKENS: u64 = 1_500;
 /// A little more than Anthropic counts for the largest picture. The number of its letters says nothing here.
 const TOKENS_IN_A_PICTURE: usize = 5_000;
 
@@ -21,6 +25,8 @@ struct Entry {
     picture_letters: usize,
     /// In tokens. Nothing for as long as the request has not left.
     sent: usize,
+    /// All that was sent but the picture. A letter counts once, however many bytes it has.
+    letters: u64,
     received_letters: usize,
     told: Told,
     /// The service has told everything that it will ever tell.
@@ -36,10 +42,13 @@ impl Bill {
         self.entry().picture_letters = picture_letters(request);
     }
 
-    /// The request leaves now, with so many letters.
-    pub(crate) fn sent(&self, letters: usize) {
+    /// The request leaves now.
+    pub(crate) fn sent(&self, body: &[u8]) {
         let mut entry = self.entry();
-        let words = letters.saturating_sub(entry.picture_letters);
+        let words = body.len().saturating_sub(entry.picture_letters);
+        let begins_a_letter = |byte: &&u8| **byte & 0b1100_0000 != 0b1000_0000;
+        let letters = body.iter().filter(begins_a_letter).count();
+        entry.letters = letters.saturating_sub(entry.picture_letters) as u64;
         let picture = match entry.picture_letters {
             0 => 0,
             _ => TOKENS_IN_A_PICTURE,
@@ -50,6 +59,15 @@ impl Bill {
     /// It never got there, or the service did not take it.
     pub(crate) fn nothing(&self) {
         *self.entry() = Entry::default();
+    }
+
+    /// How many tokens the service read, if that cannot have been everything. Some model servers leave out what they have no
+    /// room for, and say nothing.
+    pub(crate) fn cut_at(&self) -> Option<u64> {
+        let entry = self.entry();
+        let read = entry.told.input_tokens?;
+        let is_cut = read >= FEWEST_TOKENS && entry.letters > read * MOST_LETTERS_IN_A_TOKEN;
+        is_cut.then_some(read)
     }
 
     pub(crate) fn take(&self, piece: &Relayed) {

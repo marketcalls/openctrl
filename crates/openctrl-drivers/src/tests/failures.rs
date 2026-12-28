@@ -4,7 +4,8 @@ use super::server::{Answer, Play};
 use super::wire::{ALL, End, failed, steps, words};
 use super::*;
 use crate::network::LineTrouble;
-use crate::trouble::{no_answer, refusal};
+use crate::trouble::{no_answer, refusal, understand};
+use rig_core::{ErrorKind, ErrorReport};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
@@ -222,6 +223,18 @@ fn a_pause_is_told_apart_from_an_empty_account() {
             );
         }
     }
+    // It speaks of money, but nobody has to wait for a new day.
+    for says in [
+        "You exceeded your quota of 10 requests per minute. Check your plan and billing.",
+        "Quota exceeded: free-tier-requests-per-min.",
+    ] {
+        let answer = error(Speaks::Common, 429, "rate_limit_error", says);
+        let (trouble, _) = trouble(Speaks::Common, [answer]);
+        assert_eq!(trouble, wait(15, says));
+    }
+    let says = "Limit: 5 requests per minute and 200 per day.";
+    let answer = error(Speaks::Common, 429, "rate_limit_error", says);
+    assert_eq!(trouble(Speaks::Common, [answer]).0, limit(0, says));
     let says = "You exceeded your current quota.";
     let empty = error(Speaks::OpenAi, 429, "insufficient_quota", says).with("retry-after", "8");
     assert_eq!(
@@ -383,6 +396,101 @@ fn a_model_that_does_not_work_there_is_a_wrong_choice() {
             "{says}: {trouble:?}"
         );
         assert_eq!(requests, 1, "{says}");
+    }
+}
+
+/// Not every service has a number of its own for that. The words are from its documentation or from reports of others.
+#[test]
+fn a_model_that_is_gone_is_a_wrong_choice_whatever_the_number() {
+    for (status, kind, says, tools) in [
+        (400, "invalid_request_error", "Model Not Exist", false),
+        (
+            400,
+            "model_decommissioned",
+            "The model `old` has been decommissioned and is no longer supported.",
+            false,
+        ),
+        (400, "1500", "Invalid model: old", false),
+        (400, "model_not_found", "invalid model ID", false),
+        (400, "", "maker/old is not a valid model ID", false),
+        (410, "", "The model old was retired.", false),
+        (
+            400,
+            "model_terms_required",
+            "The model `new` requires terms acceptance.",
+            false,
+        ),
+        (
+            400,
+            "invalid_request_error",
+            "The model `voice` does not support chat completions",
+            false,
+        ),
+        (
+            400,
+            "invalid_request_error",
+            "`tool calling` is not supported with this model",
+            true,
+        ),
+        (
+            400,
+            "3051",
+            "Function calling is not enabled for this model",
+            true,
+        ),
+    ] {
+        for speaks in ALL {
+            let (trouble, requests) = trouble(speaks, [error(speaks, status, kind, says)]);
+            let AiTrouble::WrongChoice(words) = trouble else {
+                panic!("{speaks:?}, {says}: {trouble:?}")
+            };
+            assert!(words.contains(says), "{words}");
+            assert_eq!(words.contains("cannot use tools"), tools, "{words}");
+            assert_eq!(requests, 1, "{says}");
+        }
+    }
+    // What is wrong here is the request.
+    for says in [
+        "Not so.",
+        "Invalid value for `steps`.",
+        "Tool results are missing.",
+    ] {
+        let (trouble, _) = trouble(Speaks::Common, [error(Speaks::Common, 400, "", says)]);
+        assert!(
+            matches!(trouble, AiTrouble::Other(_)),
+            "{says}: {trouble:?}"
+        );
+    }
+}
+
+/// Some services read the steps before openctrl does. The AI can write them again, like every other reply that is of no use.
+#[test]
+fn steps_that_the_service_could_not_read_are_written_again() {
+    let speaks = Speaks::Common;
+    let says = "Failed to call a function. Please adjust your prompt. See 'failed_generation' for more details.";
+    let body = |code: serde_json::Value| {
+        serde_json::json!({"error": {"message": says, "type": "invalid_request_error", "code": code,
+            "failed_generation": "<function=do_steps{\"steps\": [", "status_code": 400}})
+        .to_string()
+    };
+    let at_once = Answer::refusal(400, &body("tool_use_failed".into()));
+    let without_code = Answer::refusal(400, &body(serde_json::Value::Null));
+    let in_the_middle = |code: &str| {
+        let mut events = steps(speaks, &["{\"steps\":["], End::Finished);
+        events.truncate(3);
+        events.push(format!("data: {}\n\n", body(code.into())));
+        Answer::stream(&events)
+    };
+    for answer in [at_once, without_code, in_the_middle("tool_use_failed")] {
+        let (trouble, requests) = trouble(speaks, [answer]);
+        let AiTrouble::UselessReply(why) = trouble else {
+            panic!("{trouble:?}")
+        };
+        assert!(
+            why.contains("do_steps") && why.contains("nothing from there on"),
+            "{why}"
+        );
+        assert_eq!(requests, 1);
     }
 }
 
@@ -728,6 +836,27 @@ fn a_service_that_falls_silent_is_not_waited_for_forever() {
         );
         assert!(begin.elapsed() < short * 5, "{speaks:?}");
     }
+}
+
+/// It was reached, but perhaps the wireless network was gone before it could answer. The task waits as for a lost connection.
+#[test]
+fn a_silent_service_gets_the_patience_of_a_lost_connection() {
+    let silent = ErrorReport::new(ErrorKind::Timeout, "nothing came");
+    let silence = |provider: &Provider, began| understand(&silent, None, provider, KEY, began);
+    for name in ["OpenRouter", "Mistral"] {
+        let provider = Provider::known(name).unwrap();
+        let failure = silence(&provider, false);
+        let AiTrouble::Unreachable(words) = &failure.trouble else {
+            panic!("{failure:?}")
+        };
+        assert!(words.contains("in time"), "{words}");
+        assert!(failure.again.is_none(), "the task shows the pause");
+        let half = silence(&provider, true);
+        assert_eq!(half.trouble, AiTrouble::BrokenReply);
+    }
+    // On this computer it had five minutes, and there is no line that could be lost.
+    let here = Provider::known("Ollama").unwrap();
+    assert!(silence(&here, false).trouble.is_final());
 }
 
 #[test]

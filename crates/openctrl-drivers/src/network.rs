@@ -196,7 +196,7 @@ impl HttpClientExt for Line {
         &self,
         request: http_client::Request<Bytes>,
     ) -> http_client::Result<StreamingResponse> {
-        self.bill.sent(request.body().len());
+        self.bill.sent(request.body());
         let answer = self.client.send_streaming(request).await;
         if let Err(error) = &answer {
             self.note(error);

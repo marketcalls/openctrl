@@ -14,6 +14,17 @@ const PATIENCE: Duration = Duration::from_secs(15);
 /// The longest list today has one million letters.
 const LONGEST: usize = 20_000_000;
 const MILLION: f64 = 1_000_000.0;
+/// Models that nobody can talk to. Every service has its own names for the others, so only these are left out.
+const OTHER_KINDS: [&str; 8] = [
+    "image",
+    "audio",
+    "video",
+    "embedding",
+    "moderation",
+    "rerank",
+    "transcribe",
+    "transcription",
+];
 
 /// A model, as far as the service describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +73,8 @@ impl Provider {
         let Some(list) = self.get(path, key)? else {
             return Ok(None);
         };
-        let list = list["data"].as_array();
+        // Some send the list without anything around it.
+        let list = list["data"].as_array().or(list.as_array());
         let list = list.ok_or_else(|| trouble::no_service(self))?;
         let offers = list.iter().filter_map(|model| self.offer(model));
         Ok(Some(offers.collect()))
@@ -74,7 +86,12 @@ impl Provider {
             let list = model.pointer(place)?.as_array()?;
             Some(list.iter().any(|entry| entry == what))
         };
-        if lists("/architecture/output_modalities", "text") == Some(false) {
+        let can = |what: &str| model["capabilities"][what].as_bool();
+        let kind = model["type"].as_str().unwrap_or_default();
+        if lists("/architecture/output_modalities", "text") == Some(false)
+            || can("completion_chat") == Some(false)
+            || OTHER_KINDS.contains(&kind)
+        {
             return None;
         }
         let id = text("/id")?;
@@ -89,10 +106,11 @@ impl Provider {
             id,
             sees: sees
                 .and_then(Value::as_bool)
-                .or_else(|| lists("/architecture/input_modalities", "image")),
+                .or_else(|| lists("/architecture/input_modalities", "image"))
+                .or_else(|| can("vision")),
             uses_tools: match self.speaks {
                 Speaks::Anthropic => Some(true),
-                _ => lists("/supported_parameters", "tools"),
+                _ => lists("/supported_parameters", "tools").or_else(|| can("function_calling")),
             },
             price: price("/pricing/prompt").zip(price("/pricing/completion")),
         })

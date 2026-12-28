@@ -108,6 +108,46 @@ fn of_a_router_come_prices_and_only_models_that_write_text() {
     assert_eq!(server.seen()[1].path, "/base/models");
 }
 
+/// As its documentation shows it, and with models that nobody can talk to.
+#[test]
+fn a_list_without_anything_around_it_is_a_list_too() {
+    let models = json!([
+        {"id": "maker/small", "object": "model", "type": "chat", "display_name": "Small"},
+        {"id": "maker/draws", "object": "model", "type": "image"},
+        {"id": "maker/finds", "object": "model", "type": "embedding"},
+    ]);
+    let server = Server::new([list(&models)]);
+    assert_eq!(
+        provider(Speaks::Common, &server).offers(KEY).unwrap(),
+        [offer("maker/small", "Small", None, None)]
+    );
+    // But not everything is one.
+    for odd in [json!({"models": 3}), json!("maker/small"), json!(null)] {
+        let server = Server::new([list(&odd)]);
+        let answer = provider(Speaks::Common, &server).offers(KEY);
+        assert!(answer.is_err(), "{answer:?}");
+    }
+}
+
+/// `type` says something else at every service.
+#[test]
+fn a_service_can_say_what_its_models_are_able_to_do() {
+    let able = |chat, tools, sees| json!({"completion_chat": chat, "function_calling": tools, "vision": sees});
+    let models = json!({"object": "list", "data": [
+        {"id": "large", "type": "base", "capabilities": able(true, true, true)},
+        {"id": "mine", "type": "fine-tuned", "capabilities": able(true, false, false)},
+        {"id": "finds", "type": "base", "capabilities": able(false, false, false)},
+    ]});
+    let server = Server::new([list(&models)]);
+    assert_eq!(
+        provider(Speaks::Common, &server).offers(KEY).unwrap(),
+        [
+            offer("large", "large", Some(true), Some(true)),
+            offer("mine", "mine", Some(false), Some(false))
+        ]
+    );
+}
+
 #[test]
 fn a_wrong_key_is_noticed_and_never_repeated() {
     let body =

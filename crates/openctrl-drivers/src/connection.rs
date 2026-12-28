@@ -216,8 +216,12 @@ impl Connection {
         signal: &Signal,
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Reply, Failure> {
-        let speaks = self.provider().speaks;
-        let plain = talk::request(request, speaks)
+        let provider = self.provider();
+        let speaks = provider.speaks;
+        // One service and the templates of some local models insist on it, and the others with this format do not mind. Whoever
+        // takes back what the AI thought would miss it in a reply that it never wrote.
+        let in_turn = speaks == Speaks::Common && !self.wants_thinking;
+        let plain = talk::request(request, speaks, in_turn)
             .ok_or_else(|| Failure::last(AiTrouble::Other("Nothing was asked.".into())))?;
         self.check_key().map_err(Failure::last)?;
         let mut ready = plain.clone();
@@ -234,6 +238,10 @@ impl Connection {
             bills.push(so_far.aside.bill);
             match end {
                 Ok(text) => {
+                    let last = bills.last().filter(|_| provider.is_local());
+                    if let Some(tokens) = last.and_then(Bill::cut_at) {
+                        return Err(Failure::cut(tokens));
+                    }
                     self.originals()
                         .add(plain.chat_history, &text, so_far.aside.original);
                     let usage = bill::sum(&bills, self.prices());
