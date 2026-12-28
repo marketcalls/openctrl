@@ -110,13 +110,13 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
 | Say or type what to change in a message before it goes out | 1 |
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |
-| Password managers, authenticators, crypto wallets, encrypted mail and messaging apps, blocked apps and password fields kept out | 1 |
+| Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them | 1 |
 | Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
 | Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch | 1 |
 | Keys only in the system's own key store | 1 |
-| Ignores orders hidden in pages, messages and files; after reading them, asks before anything the user did not request | 1 |
-| A question highlights the button it is about and can be answered with fixed keys | 1 |
+| Ignores orders hidden in pages, messages and files; after reading them, asks before opening a site, sending, sharing, changing settings or typing elsewhere, unless the user named it | 1 |
+| A question highlights the button it is about and can be answered with fixed keys while it has the focus, never by a program | 1 |
 | Ask about a permission question before answering; the answer appears below it while it waits | 1 |
 | A no skips only that step; a second no or "stop" ends the task | 1 |
 | Extra warning when a message holds private details or will be public | 1 |

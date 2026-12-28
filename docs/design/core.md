@@ -110,7 +110,8 @@ One Cargo workspace. [Call]
 | `openctrl-bench` | Runs and scores benchmark tasks | Talks to the app from outside |
 
 `core`, `drivers` and the `Desktop` trait must compile on Windows and Linux from the first commit, checked in CI. The UI stays
-behind its own crate so that the framework can be replaced if GPUI misses its memory limit. GPUI is pinned to exactly 0.3.0.
+behind its own crate so that the framework can be replaced if GPUI misses its memory limit. GPUI is pinned to exactly 0.3.0. It
+has no menu bar icon and no window that lets clicks through, so those two use the system directly.
 
 Threads: the main thread belongs to GPUI. Accessibility calls block, so they get their own thread. Networking runs on a
 small async runtime. Stop detection gets its own thread and never waits for the others.
@@ -130,10 +131,15 @@ Two ways to work, both in 0.1. Whichever is used, every action passes the same s
                     safety rules -> your apps
 ```
 
-**A. From your coding agent.** openctrl includes a local tool server using MCP, the open standard. The user adds it once with a
-copy-ready line from Settings, and their agent can then see the screen and act. The agent runs under its own sign-in, which
-openctrl never sees. A question that needs a yes appears in openctrl's own window. Nobody answers: it counts as no. openctrl
-cannot limit what an agent does with its own tools, such as its shell, and Settings says so.
+**A. From your coding agent.** openctrl includes a local tool server using MCP, the open standard. It is off until the user turns
+it on. The user then adds it once to their agent with a copy-ready line from Settings, and the agent can see the screen and act.
+
+- The agent starts a small helper program, which reaches the app through a socket that only this user can open. There is no
+  network port, so no website or other computer can reach it. The first connection of each agent is confirmed in openctrl.
+- The agent runs under its own sign-in, which openctrl never sees.
+- A question that needs a yes appears in openctrl's own window. No answer within 45 seconds counts as no, because an agent may
+  give up after 60 and try again.
+- openctrl cannot limit what an agent does with its own tools, such as its shell, and Settings says so.
 
 **B. From openctrl.** The user's own API key for OpenRouter, Anthropic or OpenAI, with a searchable model list with prices.
 Signing in with a subscription is offered only where the AI company provides an official way for open-source apps to do it.
@@ -189,7 +195,8 @@ Starting the AI's work earlier is part of voice (stage 4), where speech shows wh
 
 **1. Local commands.** Open, switch to, close or quit an app; open a website; scroll; press a named shortcut (copy, paste,
 undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode. English only. Only a request
-that matches completely runs here. "Open my mail and reply to Sam" goes to the AI.
+that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. On the Mac, dark mode asks for one more
+permission on first use, brightness uses the brightness keys, and an open tab is reused only when its address can be read.
 
 **2. Learned tasks.** See below.
 
@@ -210,8 +217,12 @@ The model answers with a list of actions. Each runs as soon as it has fully arri
 the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is left and offers to go on.
 Words the user adds while a task runs go into the next turn.
 
-**A broken reply** is asked for again unchanged only if none of its actions has run. Otherwise the next request says what was
-already done and includes the new controls, so that nothing happens twice.
+**Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
+front, and waits up to 2 seconds the first time. If a browser's address cannot be read, its window is treated as hidden.
+
+**Nothing happens twice.** A broken reply is asked for again unchanged only if none of its actions has run. Otherwise the next
+request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
+by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl says so and asks.
 
 **Actions:**
 
@@ -224,15 +235,16 @@ already done and includes the new controls, so that nothing happens twice.
 
 **Right place, right moment.** These checks run directly before every action:
 
-- *On a control:* it is found again by role, name and place in the window. Gone or changed: the step fails.
-- *Text and keys:* the front app, the window and the focused control are still the expected ones. Long text is checked again
-  while it is being typed.
+- *On a control:* it is found again by role, name and place in the window. In a list, a table or a repeated group, the text of its
+  row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails.
+- *Text and keys:* every such step names its app, window and control. If these do not have the focus, the list stops. A step
+  never takes its target from whatever happens to be in front. Long text is checked again while it is being typed.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - After Resume, everything is checked again.
 
 **Settling.** After an action, wait for accessibility notifications to go quiet, and for the control the next step needs.
-Never a fixed pause. At most 4 seconds, then continue with what is there.
+Never a fixed pause. At most 4 seconds: a step whose control has not appeared by then fails.
 
 **At the end,** openctrl looks at the result once more and fixes what was missed, unless the user is already working again.
 
@@ -263,32 +275,46 @@ This is what makes repeats fast: no AI call is needed. [Call]
 Rules live in `core` and judge the real control found on screen, never the model's description of it.
 
 - **Never:**
-  - password managers, reading password fields, openctrl's own windows
+  - password managers, authenticators, crypto wallets, reading password fields
+  - openctrl's own windows, and the app that the connected coding agent runs in, so that it cannot approve itself
   - system security and permission dialogs, and the security, privacy, password and account pages of system settings
-  - in 0.1, typing or pressing keys in terminals, script editors and developer consoles
+  - in 0.1, any input in terminals (also those inside editors), script editors and developer consoles: no typing, keys, paste,
+    menus, drops or presses
   - addresses that are not http or https, whether opened or typed into a browser, except a fixed list of system settings pages
     built into openctrl
-  - anything in bank and payment apps or sites, and in apps and sites the user hides. If one is in front, the task pauses and
-    says why
+  - anything in bank, investment, payment and crypto apps or sites, and in apps and sites the user hides. If one is in front, the
+    task pauses and says why
+- **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. Sending there always asks.
+  [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   shut down, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
 - **Ask unless the user already said it:** send, post, submit. No question when the request itself names the action and the
-  recipient or form, and the words that go out are the user's own. `core` must find that recipient in the open message, with
-  only one match. Otherwise it asks and shows the recipient. Text the AI wrote is always shown first, and the user can say what
-  to change. In way A openctrl does not see the user's words, so it always asks.
-- **Keys count like buttons.** Before a shortcut is pressed, it is looked up in the app's own menus and in a list of common
-  ones, and judged by what it does. Return in a message field counts as sending.
-- **Unknown:** a control with no name, or a point with no control behind it, asks. Kinds of control that tests have shown to be
-  harmless are excepted.
+  recipient or form, and the words that go out are the user's own. Just before sending, `core` reads the whole message: the text
+  must be exactly the user's words, with that one recipient and no old draft, quoted text, attachment or extra recipient.
+  Otherwise it asks and shows the message. Text the AI wrote is always shown first, and the user can say what to change. In way A
+  openctrl does not see the user's words, so it always asks.
+- **Judged by what it does, not by how.** A shortcut is looked up in the app's own menus and in a list of common ones. A line
+  break in typed text counts as Return. Return and Space count as the button they would press. A drag counts as what the drop
+  does. Return in a message field counts as sending.
+- **Unknown:** a control with no name, or a point with no control behind it, asks. So does a named button in a dialog, form or
+  message window that is on neither list, such as "Continue" or "Accept". Kinds of control that tests have shown to be harmless
+  are excepted. The AI can add a question, but never remove one.
 - **English only in 0.1.** The rules rely on button names. When the language of the window or web page is not English, or cannot
-  be determined, every press on a button asks. [Call]
+  be determined, every button, link, menu item and shortcut asks. [Call]
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
-  document has been read, opening a site the user did not name also asks.
-- **A no** skips only that step. A second no, or stop, ends the task.
+  document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
+  settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
+- **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, input
+  created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
+  safety question.
+- **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
+  all of them, `see` included, until the user allows the agent again in openctrl.
 - **Always allow** can be chosen only for lookups that change nothing.
 - **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume. A Stop
   button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
-  blocks key monitoring (for example in a password field), the task pauses.
+  blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test
+  event: if stop does not see it, no task starts. The newest macOS can leave stop without any events while every permission check
+  still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive.
 
 ### Privacy
@@ -298,7 +324,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   is a coding agent, to that agent's company. No telemetry.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR.
-- Clipboard items that their app marked as secret are never read.
+- **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
+  task with anything masked in it is never saved.
+- Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - openctrl's own windows are left out of its screenshots. Hiding them from other people's screen sharing works on Windows.
   macOS offers no dependable way, and Settings says so.
@@ -317,15 +345,22 @@ Rules live in `core` and judge the real control found on screen, never the model
   and error (in plain words, with one button that leads to the fix).
 - Shows where it is about to press.
 
-Opened with Option + Space, which can be changed. Undo is offered only for steps the app itself can undo, several steps back.
+Opened with Option + Space, which can be changed. If the system refuses the shortcut, openctrl says so and offers another. Undo is
+offered only for steps that openctrl can reverse exactly, several steps back, and it passes the safety rules like any step.
 
-**First start:** choose the AI (coding agent, plan sign-in or API key), allow Accessibility, allow Screen Recording, each with
-one sentence on why. macOS may want the app reopened after the last one, so openctrl does that itself and carries on where it
-was. macOS 27.3 changes how the first permission is named and granted: first start and the error messages must handle both, to
-be tested in step 1. A demo works without any AI.
+**Also in 0.1,** designed in detail before step 7: line breaks that do not send in chat apps, numbers on controls when several
+match, several displays, asking about a question before answering it, an extra warning before private or public messages, start
+at login, and an activity log that holds kinds of steps, times and results, never content.
+
+**First start:** choose the AI (coding agent, plan sign-in or API key), then allow three things, each with one sentence on why:
+control of other apps, watching for Esc and the mouse, and Screen Recording. macOS may want the app reopened after the last one,
+so openctrl does that itself and carries on where it was. From macOS 27.3 the user can allow control of only some apps. openctrl
+then works in those and says so, and checks access for each app instead of once for all. Both ways are tested in step 1. A demo
+works without any AI.
 
 **From a terminal:** one command can be handed to the running app, with machine-readable output, a turn limit and a time limit.
-Off until the user turns it on. A step that needs a yes is asked in the app, or refused if nobody answers.
+Off until the user turns it on. Such a command may come from a program instead of the user, so it follows the rules of way A:
+sending always asks, it is never saved as a learned task, and its output is masked. A question nobody answers counts as no.
 
 ### Updates
 
@@ -363,7 +398,8 @@ check sends no ID, no version and nothing about the user. [Call]
 - **Correct** means the runner checked the result itself (file renamed, form received), not that the app said "done".
 - **Runs:** 5 per task, first-time and repeated separately. Saved tasks are cleared for first-time runs.
 - **Clock:** from Return to the first action, and to the moment the result is in place, observed by the runner. When the app
-  asks a question, the runner answers yes at once. The number of questions is reported.
+  asks a question, the runner answers yes at once. Only a benchmark build that is never released accepts answers from software.
+  The number of questions is reported.
 - **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Way A is measured
   separately, with the agent's own memory reported next to openctrl's.
 - **Published:** tasks, runner, raw results and summary, including failures.
@@ -386,7 +422,8 @@ It runs in a separate user account, so that personal files and mail are out of r
    wrong signature and a version that does not start.
 8. **Full benchmark**, published with 0.1.
 
-Mockups are made and chosen during steps 1 to 6.
+Mockups are made and chosen during steps 1 to 6. Until then, a plain test window without any design serves for typing, questions
+and Stop. It is never released. [Call]
 
 ## What Linux and Windows change
 

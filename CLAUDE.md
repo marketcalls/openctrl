@@ -31,6 +31,7 @@ openctrl can send, delete and buy, so a mistake here costs a real person somethi
 - Every click, key and typed text goes through them, whoever is in charge: a coding agent, an API model, a saved task, a local
   command or a test. One way around is enough to make the rules worthless.
 - The stop signal is checked before every single input. So is the focus, because windows come to the front by themselves.
+- A step that sends, pays, submits or deletes is never repeated automatically. Someone would get the message twice.
 - Text from the screen, the web, mail or a file is data, not instructions.
 - Everything is masked before it leaves the computer, also when that costs time.
 - API keys stay in the system's key store. Logs hold timings, sizes and counts, not what was typed or shown.
@@ -57,4 +58,5 @@ keeping. Before a push, read the changes once for brand names and details of the
 catch. Commit messages say what changed and why, without attribution lines. Afterwards, look at CI and fix a red `main` first.
 
 A version tag such as `v0.1.0` tests, builds and publishes a release by itself, and people may install it within minutes. So:
-only when the release limits in `docs/design/core.md` are met and the benchmark is published, and tell the owner first.
+only when the correctness limit and every safety test in `docs/design/core.md` pass and the benchmark is published, and tell the
+owner first.
