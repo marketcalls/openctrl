@@ -14,7 +14,9 @@ import sys
 import tarfile
 import tempfile
 
+import numpy
 import onnx
+import onnxruntime
 import torch
 import yaml
 from onnx.external_data_helper import set_external_data
@@ -130,6 +132,20 @@ Made by AI4Bharat, MIT license, see LICENSE. The maker's own page: https://githu
     )
 
 
+def try_out(folder, order):
+    """Loads the finished file and lets it hear noise: it has to name a language that is allowed, and only that one."""
+    (path,) = folder.glob("model*.onnx")
+    heard = {"audio_signal": numpy.random.default_rng(1).normal(size=(1, 80, 333)).astype("float32"), "length": numpy.array([333])}
+    for at in (0, len(order) - 1):
+        (folder / "languages.bin").write_bytes(bytes(one == at for one in range(len(order))))
+        session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        found, _ = session.run(None, heard)
+        block = found[0][:, :-1].max(0).reshape(len(order), PIECES).max(1)
+        if found[0][0].argmax() != at * PIECES or (numpy.delete(block, at) > Recognizer.NEVER).any():
+            sys.exit(f"error: only {order[at]} was allowed, and the model took something else")
+    (folder / "languages.bin").write_bytes(b"\1" * len(order))
+
+
 def digest(path):
     with open(path, "rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -160,6 +176,7 @@ def main():
         onnx.save(done, given.folder / "model.int8.onnx")
         del done
         write_texts(given.folder, order, labels, given.source)
+        try_out(given.folder, order)
         if given.exact:
             exact = given.folder.parent / "exact"
             exact.mkdir()
@@ -169,6 +186,7 @@ def main():
             finish(done, len(order), factor)
             onnx.save(done, exact / "model.onnx")
             write_texts(exact, order, labels, given.source)
+            try_out(exact, order)
     files = {path.name: {"bytes": path.stat().st_size, "sha256": digest(path)} for path in sorted(given.folder.iterdir())}
     (given.folder / "files.json").write_text(json.dumps(files, indent=1), encoding="utf-8")
     print(json.dumps(files, indent=1))

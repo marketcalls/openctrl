@@ -164,10 +164,10 @@ class Recognizer(nn.Module):
         nothing = numbers[:, -1:].unsqueeze(1).expand(-1, self.languages, 1)
         sure = torch.log_softmax(torch.cat([pieces, nothing], dim=-1), dim=-1)
         fits = self.fits(sure).masked_fill(~allowed, -float("inf"))
-        taken = functional.one_hot(fits.argmax(), self.languages)
+        taken = torch.arange(self.languages) == fits.argmax(0, keepdim=True)
         # One row of the chosen language, then the row that names it goes in front.
         chosen = (sure * taken.view(1, -1, 1)).sum(1)
-        table = taken.bool().view(1, -1, 1).expand(-1, -1, self.PIECES)
+        table = taken.view(1, -1, 1).expand(-1, -1, self.PIECES)
         heard = chosen[:, 1 : self.PIECES].unsqueeze(1).expand(-1, self.languages, -1)
         heard = functional.pad(heard, (1, 0), value=self.NEVER).masked_fill(~table, self.NEVER).flatten(1)
         heard = torch.cat([heard, chosen[:, self.PIECES :]], dim=-1)
