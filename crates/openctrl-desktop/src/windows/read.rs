@@ -1,6 +1,6 @@
 //! Reads what a window holds, within a limit of time and number, because an app that hangs must not hang openctrl.
 
-use super::habits::{leave_out_frames, looks_like_an_address};
+use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
 pub use super::reading::{Limits, read_steadily};
@@ -32,7 +32,7 @@ const MOST_WAITS: usize = 2;
 const MOST_STEPS: usize = 200;
 /// Rows of a list that are scrolled out of view. A longer list would take too much time in every step.
 const MOST_HIDDEN: usize = 200;
-/// More than the longest value that is shown, so that it still says that it was cut.
+/// More than the longest value that is shown.
 const LONGEST: usize = 2100;
 
 const STATE_READ_ONLY: i32 = 0x40;
@@ -483,7 +483,7 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
 fn value_of(element: &Element, role: Role, told: &Told) -> Result<Option<String>, Failed> {
     let set = |on: bool| if on { "on" } else { "off" }.to_string();
     if takes_text(role) {
-        return element.content(LONGEST).map(Some);
+        return element.content(LONGEST).map(|it| Some(up_to(it, LONGEST)));
     }
     if told.toggles {
         return Ok(element

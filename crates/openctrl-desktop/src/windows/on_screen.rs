@@ -510,6 +510,25 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
 }
 
 /// It was judged as a text for this field. The next one can be the one that sends or pays.
+/// The rules compare a new text with the old one, and have to know that this is not all of it.
+#[test]
+#[ignore = "needs a screen"]
+fn a_text_that_is_too_long_for_the_list_never_looks_complete() {
+    let mut bench = Bench::with("silent");
+    for text in ["word ".repeat(1000), "👍".repeat(1100)] {
+        let look = bench.look();
+        let message = id(&look, Role::TextArea, "Message");
+        let set = Action::SetValue(message, text.clone());
+        assert_eq!(bench.run(&look, set), Ok(None));
+        let look = bench.look();
+        let message = control(&look, Role::TextArea, "Message");
+        let value = message.value.as_deref().unwrap();
+        assert!(value.ends_with('…'), "{} characters", value.chars().count());
+        let read = Action::ReadText(message.id);
+        assert_eq!(bench.run(&look, read), Ok(Some(text)));
+    }
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_text_with_a_tab_does_not_go_on_in_the_next_field() {

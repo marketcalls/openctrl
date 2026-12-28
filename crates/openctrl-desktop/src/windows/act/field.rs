@@ -9,8 +9,8 @@ use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW};
 use windows::core::Result as Answer;
 
-/// No text is read further than this.
-const MOST: usize = LONGEST_TEXT * 2;
+/// No text is read further than this. Windows counts an emoji as two, and one more character shows that there is more.
+const MOST: usize = (LONGEST_TEXT + 1) * 2;
 /// Windows tells no more than this as the value of a classic field, without saying that there is more. Measured.
 const CUT: usize = 4096;
 

@@ -3,8 +3,7 @@
 
 use super::act::bring;
 use super::find::Found;
-use super::habits::is_ready;
-use super::kind::cut;
+use super::habits::{is_ready, up_to};
 use super::known;
 use super::matching::{self, Note};
 use super::picture::{self, Shot};
@@ -435,6 +434,6 @@ fn selection(front: &Front) -> Option<String> {
     if is_secret(focus, front.scale) {
         return None;
     }
-    let text = focus.selected_text(LONGEST_SELECTION + 1)?;
-    (!text.is_empty()).then(|| cut(&text, LONGEST_SELECTION))
+    let text = focus.selected_text(LONGEST_SELECTION)?;
+    (!text.is_empty()).then(|| up_to(text, LONGEST_SELECTION))
 }

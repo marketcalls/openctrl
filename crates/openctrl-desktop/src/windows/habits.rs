@@ -161,6 +161,18 @@ pub fn is_all(text: &str, selected: &str) -> bool {
     letters(selected) == letters(text)
 }
 
+/// A text that Windows was asked for with a limit of `most`, with the sign for "cut" if there can be more of it. Without that sign
+/// the rules and the AI take it for all of the text, and what comes after it could get lost without a question.
+///
+/// Windows counts in halves of characters and says nothing of what it leaves out. An emoji has two halves.
+pub fn up_to(text: String, most: usize) -> String {
+    // Some apps leave out an emoji of which only one half has room.
+    if text.encode_utf16().count() + 1 < most {
+        return text;
+    }
+    format!("{}\u{2026}", text.trim_end_matches('\u{fffd}'))
+}
+
 /// Words that stand on buttons and in menus only in English. "File", "Home", "Help", "Options" and "OK" are used in other
 /// languages too.
 const ENGLISH: &str = "add apply back browse cancel clear close copy cut delete edit find forward insert more new next open \
@@ -182,6 +194,7 @@ mod tests {
     use super::super::page::inner_pages;
     use super::super::tree::tests::tree;
     use super::*;
+    use crate::seen::words::cut;
     use openctrl_core::screen::Unreadable;
 
     #[test]
@@ -219,6 +232,19 @@ mod tests {
         for part in ["", "Dear", "Sam", "Dear Sam and Kim"] {
             assert!(!is_all("Dear Sam", part), "{part}");
         }
+    }
+
+    #[test]
+    fn a_text_that_windows_has_cut_never_looks_complete() {
+        assert_eq!(up_to("Dear Sam".into(), 20), "Dear Sam");
+        assert_eq!(up_to("Dear Sam".into(), 8), "Dear Sam…");
+        // Half of an emoji is none.
+        assert_eq!(up_to("Hi 👍👍".into(), 8), "Hi 👍👍…");
+        assert_eq!(up_to("Hi 👍\u{fffd}".into(), 6), "Hi 👍…");
+        // Far below the number of characters at which a value is cut for the list.
+        let many = up_to("👍".repeat(1050), 2100);
+        assert!(many.ends_with('…'));
+        assert_eq!(cut(&many, 2000), many);
     }
 
     /// A wrong yes would let a button pass whose name the safety rules cannot read.
