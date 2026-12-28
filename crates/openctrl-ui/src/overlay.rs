@@ -11,18 +11,8 @@ use gpui::{
     WindowKind, WindowOptions,
 };
 
-/// What happens to the window when it closes. Both ways are measured, and the better one stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HideBy {
-    /// It stays in memory and is only taken off the screen.
-    Keep,
-    /// It is removed, and the next opening builds a new one.
-    Close,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    pub hide_by: HideBy,
     /// Reports what happens as JSON lines on standard output, for tests. Never what was typed.
     pub events: bool,
 }
@@ -80,8 +70,9 @@ enum Step {
     Hide(WindowHandle<CommandWindow>),
 }
 
+/// The window is built once, hidden, and stays in memory. A new one each time would open slower and save next to nothing, see
+/// `docs/benchmarks/step-1-memory.md`.
 struct Overlay {
-    hide_by: HideBy,
     events: Events,
     shortcut: Result<(), ShortcutError>,
     /// What the person asked for last. `slot` follows it.
@@ -96,7 +87,6 @@ impl Overlay {
             Err(_) => Visibility::Shown, // or nobody would ever learn why nothing opens
         };
         let overlay = Overlay {
-            hide_by: options.hide_by,
             events: Events::new(options.events),
             shortcut,
             visibility,
@@ -143,13 +133,13 @@ impl Overlay {
                     }
                 }
                 Some(Step::Hide(window)) => {
-                    let _ = this
-                        .update(cx, |this, cx| this.hide(window, cx))
-                        .map(|panel| {
-                            if let Some(panel) = panel {
-                                panel.hide();
-                            }
-                        });
+                    let panel = window.update(cx, |view, window, _| {
+                        view.hidden();
+                        Panel::of(window)
+                    });
+                    if let Ok(Some(panel)) = panel {
+                        panel.hide();
+                    }
                     let _ = this.update(cx, |this, _| this.events.send("hidden"));
                 }
                 None => {}
@@ -162,11 +152,8 @@ impl Overlay {
         match &mut self.slot {
             Slot::Opening => None,
             Slot::Empty => {
-                let wanted = self.visibility == Visibility::Shown || self.hide_by == HideBy::Keep;
-                wanted.then(|| {
-                    self.slot = Slot::Opening;
-                    Step::Open
-                })
+                self.slot = Slot::Opening;
+                Some(Step::Open)
             }
             Slot::Open { visibility, .. } if *visibility == self.visibility => None,
             Slot::Open { window, visibility } => {
@@ -174,12 +161,7 @@ impl Overlay {
                 let window = *window;
                 Some(match self.visibility {
                     Visibility::Shown => Step::Show(window),
-                    Visibility::Hidden => {
-                        if self.hide_by == HideBy::Close {
-                            self.slot = Slot::Empty;
-                        }
-                        Step::Hide(window)
-                    }
+                    Visibility::Hidden => Step::Hide(window),
                 })
             }
         }
@@ -196,11 +178,6 @@ impl Overlay {
                     window,
                     visibility: Visibility::Hidden,
                 };
-                if self.hide_by == HideBy::Close && self.visibility == Visibility::Hidden {
-                    // Closed again before it was there.
-                    self.slot = Slot::Empty;
-                    let _ = window.update(cx, |_, window, _| window.remove_window());
-                }
                 if let Ok(view) = window.entity(cx) {
                     cx.subscribe(&view, |this, _, _: &Dismissed, cx| this.dismiss(cx))
                         .detach();
@@ -213,22 +190,6 @@ impl Overlay {
                 self.visibility = Visibility::Hidden;
             }
         }
-    }
-
-    /// Returns the panel if it only has to be taken off the screen.
-    fn hide(&self, window: WindowHandle<CommandWindow>, cx: &mut Context<Self>) -> Option<Panel> {
-        let hide_by = self.hide_by;
-        let panel = window.update(cx, |view, window, _| {
-            view.hidden();
-            match hide_by {
-                HideBy::Keep => Panel::of(window),
-                HideBy::Close => {
-                    window.remove_window();
-                    None
-                }
-            }
-        });
-        panel.ok().flatten()
     }
 
     #[cfg(test)]
@@ -258,78 +219,71 @@ fn hidden_window() -> WindowOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext, Entity, TestAppContext};
+    use gpui::{Entity, TestAppContext};
 
-    fn start(
-        hide_by: HideBy,
-        shortcut: Result<(), ShortcutError>,
-        cx: &mut TestAppContext,
-    ) -> Entity<Overlay> {
-        let options = Options {
-            hide_by,
-            events: false,
-        };
+    fn start(shortcut: Result<(), ShortcutError>, cx: &mut TestAppContext) -> Entity<Overlay> {
+        let options = Options { events: false };
         let overlay = cx.update(|cx| cx.new(|cx| Overlay::new(&options, shortcut, cx)));
         cx.run_until_parked();
         overlay
     }
 
-    fn visibility(overlay: &Entity<Overlay>, cx: &TestAppContext) -> Visibility {
-        overlay.read_with(cx, |overlay, _| overlay.visibility)
+    fn press(overlay: &Entity<Overlay>, times: usize, cx: &mut TestAppContext) {
+        overlay.update(cx, |overlay, cx| {
+            for _ in 0..times {
+                overlay.press(cx);
+            }
+        });
+        cx.run_until_parked();
     }
+
+    /// What the person asked for, and what the one window does.
+    fn state(overlay: &Entity<Overlay>, cx: &TestAppContext) -> (Visibility, Visibility) {
+        assert_eq!(cx.windows().len(), 1);
+        overlay.read_with(cx, |overlay, _| match overlay.slot {
+            Slot::Open { visibility, .. } => (overlay.visibility, visibility),
+            _ => panic!("the window is not there"),
+        })
+    }
+
+    const SHOWN: (Visibility, Visibility) = (Visibility::Shown, Visibility::Shown);
+    const HIDDEN: (Visibility, Visibility) = (Visibility::Hidden, Visibility::Hidden);
 
     #[gpui::test]
     fn two_quick_presses_open_and_close_one_window(cx: &mut TestAppContext) {
-        for (hide_by, windows_while_hidden) in [(HideBy::Keep, 1), (HideBy::Close, 0)] {
-            let before = cx.windows().len();
-            let overlay = start(hide_by, Ok(()), cx);
-            overlay.update(cx, |overlay, cx| {
-                overlay.press(cx);
-                overlay.press(cx);
-            });
-            cx.run_until_parked();
-            assert_eq!(visibility(&overlay, cx), Visibility::Hidden);
-            assert_eq!(cx.windows().len() - before, windows_while_hidden);
-        }
+        let overlay = start(Ok(()), cx);
+        assert_eq!(state(&overlay, cx), HIDDEN);
+        press(&overlay, 2, cx);
+        assert_eq!(state(&overlay, cx), HIDDEN);
+        press(&overlay, 3, cx);
+        assert_eq!(state(&overlay, cx), SHOWN);
     }
 
     #[gpui::test]
-    fn three_quick_presses_leave_one_window_open(cx: &mut TestAppContext) {
-        for hide_by in [HideBy::Keep, HideBy::Close] {
-            let before = cx.windows().len();
-            let overlay = start(hide_by, Ok(()), cx);
-            overlay.update(cx, |overlay, cx| {
-                overlay.press(cx);
-                overlay.press(cx);
-                overlay.press(cx);
-            });
-            cx.run_until_parked();
-            assert_eq!(visibility(&overlay, cx), Visibility::Shown);
-            assert_eq!(cx.windows().len() - before, 1);
-        }
+    fn presses_before_the_window_is_there_count_later(cx: &mut TestAppContext) {
+        let options = Options { events: false };
+        let overlay = cx.update(|cx| cx.new(|cx| Overlay::new(&options, Ok(()), cx)));
+        press(&overlay, 3, cx);
+        assert_eq!(state(&overlay, cx), SHOWN);
     }
 
     #[gpui::test]
     fn escape_closes_and_the_next_press_opens_again(cx: &mut TestAppContext) {
-        for hide_by in [HideBy::Keep, HideBy::Close] {
-            let overlay = start(hide_by, Ok(()), cx);
-            overlay.update(cx, |overlay, cx| overlay.press(cx));
-            cx.run_until_parked();
-            let window = overlay
-                .read_with(cx, |overlay, _| overlay.window())
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "escape");
-            assert_eq!(visibility(&overlay, cx), Visibility::Hidden);
-            overlay.update(cx, |overlay, cx| overlay.press(cx));
-            assert_eq!(visibility(&overlay, cx), Visibility::Shown);
-        }
+        let overlay = start(Ok(()), cx);
+        press(&overlay, 1, cx);
+        let window = overlay
+            .read_with(cx, |overlay, _| overlay.window())
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "escape");
+        assert_eq!(state(&overlay, cx), HIDDEN);
+        press(&overlay, 1, cx);
+        assert_eq!(state(&overlay, cx), SHOWN);
     }
 
     #[gpui::test]
     fn a_refused_shortcut_is_shown_and_the_app_keeps_running(cx: &mut TestAppContext) {
-        let refused = ShortcutError::Refused("in use".into());
-        let overlay = start(HideBy::Keep, Err(refused), cx);
-        assert_eq!(visibility(&overlay, cx), Visibility::Shown);
+        let overlay = start(Err(ShortcutError::Refused("in use".into())), cx);
+        assert_eq!(state(&overlay, cx), SHOWN);
 
         let window = overlay
             .read_with(cx, |overlay, _| overlay.window())

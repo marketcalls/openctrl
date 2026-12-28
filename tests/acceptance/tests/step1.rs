@@ -132,11 +132,8 @@ impl Desk {
         static ALONE: Mutex<()> = Mutex::new(());
         let alone = ALONE.lock().unwrap_or_else(|failed| failed.into_inner());
 
-        // `OPENCTRL_HIDE_BY=close` tries the other way to hide the window.
-        let hide_by = env::var("OPENCTRL_HIDE_BY").unwrap_or_else(|_| "keep".into());
         let programs = programs();
-        let args = ["--events", "--hide-by", &hide_by];
-        let mut openctrl = App::start(&programs.join("openctrl"), &args).unwrap();
+        let mut openctrl = App::start(&programs.join("openctrl"), &["--events"]).unwrap();
         let started = openctrl.wait_for("started", PATIENCE);
         assert!(started.is_some(), "openctrl did not start");
 
@@ -223,9 +220,14 @@ fn programs() -> PathBuf {
             build.arg("--release");
         }
         assert!(build.status().unwrap().success(), "the apps do not build");
-        // This test runs from `target/<profile>/deps`.
+        // This test runs from somewhere below that folder. How deep depends on the version of Cargo.
         let test = env::current_exe().unwrap();
-        test.ancestors().nth(2).unwrap().to_path_buf()
+        let folder = test
+            .ancestors()
+            .find(|folder| folder.join("openctrl").is_file());
+        folder
+            .expect("the apps were built somewhere else")
+            .to_path_buf()
     });
     folder.clone()
 }

@@ -124,7 +124,7 @@ which is the same clock in every process.
       is in front, so that nothing is ever typed into the owner's own windows.
 - [x] Run `cargo test -p openctrl-acceptance --release -- --ignored --test-threads=1`. Expected: 5 failed, because the app does not
       start yet.
-- [ ] Commit: "Say what done means for step 1". The owner closes the lock.
+- [x] Commit: "Say what done means for step 1". The owner closes the lock.
 
 ## Task 3: The window opens and closes
 
@@ -163,9 +163,9 @@ impl CommandWindow {
     system calls back into GPUI at once. `Close` uses `remove_window`.
   - `ready` is sent in `on_next_frame`, after the first picture with the focus in the text field. Not earlier: it has to mean that a
     person can type.
-- [ ] Run the tests, then the two acceptance tests on speed and full screen. Expected: passed. If speed fails, note the number and go
+- [x] Run the tests, then the two acceptance tests on speed and full screen. Expected: passed. If speed fails, note the number and go
       on: Task 6 decides.
-- [ ] Commit: "Open and close a test window with a shortcut".
+- [x] Commit: "Open and close a test window with a shortcut".
 
 ## Task 4: Typing, and giving the focus back
 
@@ -178,8 +178,8 @@ impl CommandWindow {
   - `return_submits_and_clears`: sends `submitted` with the number of characters a person sees, and the field is empty.
 - [x] Implement `EntityInputHandler` with `unicode-segmentation`. Only typing, Backspace, Return and Escape. Selection, copy and
       paste come with the real design in step 7.
-- [ ] Run the tests, then the acceptance tests on typing and Escape. Expected: passed.
-- [ ] Commit: "Type into the test window and give the focus back".
+- [x] Run the tests, then the acceptance tests on typing and Escape. Expected: passed.
+- [x] Commit: "Type into the test window and give the focus back".
 
 ## Task 5: Permissions, and proof that stop works
 
@@ -240,7 +240,7 @@ impl StopWatch {
   | Still above | **Stop.** Bring the numbers to the owner, with the alternatives from the design. No step 2 |
   | Only speed misses its limit | Not a blocker by the design. Write the real number down and claim nothing |
 
-- [ ] Remove the way that lost, with its option.
+- [x] Remove the way that lost, with its option.
 - [ ] Write `docs/benchmarks/step-1-memory.md`: hardware class, system version, commit, every run, what was not tested, the decision.
 - [ ] Link it from the README, still as "test window, not the app". Commit, push, look at CI, and tell the owner the result.
 

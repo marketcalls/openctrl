@@ -8,13 +8,13 @@ fn main() -> std::io::Result<()> {
 
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let ["step1", openctrl, test_app, way, seconds] = words[..] else {
-        eprintln!("Use: openctrl-bench step1 OPENCTRL TEST_APP keep|close SECONDS_TO_MEASURE");
+    let ["step1", openctrl, test_app, seconds] = words[..] else {
+        eprintln!("Use: openctrl-bench step1 OPENCTRL TEST_APP SECONDS_TO_MEASURE");
         std::process::exit(2);
     };
     let seconds = seconds.parse().map_err(std::io::Error::other)?;
     let sample = Duration::from_secs(seconds);
-    let run = measure(Path::new(openctrl), Path::new(test_app), way, sample)?;
+    let run = measure(Path::new(openctrl), Path::new(test_app), sample)?;
     println!("{HEADER}\n{run}");
     Ok(())
 }

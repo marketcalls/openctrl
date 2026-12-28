@@ -9,4 +9,4 @@ mod panel;
 mod place;
 mod shortcut;
 
-pub use overlay::{HideBy, Options, run};
+pub use overlay::{Options, run};

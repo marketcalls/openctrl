@@ -11,12 +11,11 @@ use std::time::Duration;
 const PATIENCE: Duration = Duration::from_secs(5);
 
 pub const HEADER: &str = "\
-| Way | Memory, hidden | Processor, hidden | Memory, open | Opening after the rest | Half within | 95 of 100 within | Slowest |
-|---|---|---|---|---|---|---|---|";
+| Memory, hidden | Processor, hidden | Memory, open | Opening after the rest | Half within | 95 of 100 within | Slowest |
+|---|---|---|---|---|---|---|";
 
 /// One row of the report. Memory is the highest value seen, never an average.
 pub struct Run {
-    way: String,
     idle: Idle,
     open_mb: f64,
     after_rest: Duration,
@@ -28,8 +27,7 @@ impl fmt::Display for Run {
         let within = |percent| percentile(&self.openings, percent).as_millis();
         write!(
             f,
-            "| {} | {:.1} MB | {:.3}% | {:.1} MB | {} ms | {} ms | {} ms | {} ms |",
-            self.way,
+            "| {:.1} MB | {:.3}% | {:.1} MB | {} ms | {} ms | {} ms | {} ms |",
             self.idle.max_footprint_mb,
             self.idle.cpu_percent,
             self.open_mb,
@@ -43,8 +41,8 @@ impl fmt::Display for Run {
 
 /// Opens and closes the window 20 times, lets it rest hidden for 30 seconds, measures it for as long as `sample`, and then times
 /// one opening after that rest and 50 more.
-pub fn measure(openctrl: &Path, test_app: &Path, way: &str, sample: Duration) -> Result<Run> {
-    let mut openctrl = App::start(openctrl, &["--events", "--hide-by", way])?;
+pub fn measure(openctrl: &Path, test_app: &Path, sample: Duration) -> Result<Run> {
+    let mut openctrl = App::start(openctrl, &["--events"])?;
     said(&mut openctrl, "started")?;
     let mut test_app = App::start(test_app, &[])?;
     said(&mut test_app, "focused")?;
@@ -69,7 +67,6 @@ pub fn measure(openctrl: &Path, test_app: &Path, way: &str, sample: Duration) ->
     let after_rest = open_and_close()?;
     let openings = (0..50).map(|_| open_and_close()).collect::<Result<_>>()?;
     Ok(Run {
-        way: way.into(),
         idle,
         open_mb,
         after_rest,
@@ -102,7 +99,6 @@ mod tests {
     #[test]
     fn a_run_is_one_row_with_the_worst_numbers_visible() {
         let run = Run {
-            way: "keep".into(),
             idle: Idle {
                 max_footprint_mb: 23.24,
                 cpu_percent: 0.0042,
@@ -113,7 +109,7 @@ mod tests {
         };
         assert_eq!(
             run.to_string(),
-            "| keep | 23.2 MB | 0.004% | 73.0 MB | 31 ms | 25 ms | 48 ms | 50 ms |"
+            "| 23.2 MB | 0.004% | 73.0 MB | 31 ms | 25 ms | 48 ms | 50 ms |"
         );
         let columns = |line: &str| line.matches('|').count();
         assert!(
