@@ -189,11 +189,34 @@ fn is_in_the_same_place(then: &Target, now: &Target) -> bool {
     (x - now_x).abs() < 2.0 && (y - now_y).abs() < 2.0
 }
 
-/// Such as "2 min ago" or "Sam is typing…". A phone number has more digits, and may be the name of a chat.
+/// Such as "2 min ago", "Sam is typing…" or "Delivered". A phone number has more digits, and may be the name of a chat.
 fn changes_by_itself(text: &str) -> bool {
     let digits = text.chars().filter(char::is_ascii_digit).count();
     let text = text.trim_end();
-    (1..=6).contains(&digits) || text.ends_with('\u{2026}') || text.ends_with("...")
+    let is_moving = text.ends_with('\u{2026}') || text.ends_with("...");
+    (1..=6).contains(&digits) || is_moving || is_state(text)
+}
+
+/// Whether it says only how a person or a message is. With anything else beside it, it may say who gets the words.
+fn is_state(text: &str) -> bool {
+    const STATES: [&str; 14] = [
+        "online",
+        "offline",
+        "away",
+        "busy",
+        "available",
+        "active",
+        "active now",
+        "last seen recently",
+        "typing",
+        "sending",
+        "sent",
+        "delivered",
+        "read",
+        "seen",
+    ];
+    let text = text.trim_matches(|c: char| !c.is_alphanumeric());
+    STATES.contains(&text.to_lowercase().as_str())
 }
 
 /// The only field with the caret. Elsewhere letters are shortcuts, or choose something in a list.
@@ -573,6 +596,45 @@ mod tests {
         screen.around.truncate(4);
         screen.around.push("Bring the tickets".into());
         assert_eq!(write(&mut screen, field, "Yes", None), Ending::Typed);
+    }
+
+    /// The other person comes, writes and reads while the words are spoken.
+    #[test]
+    fn a_state_that_changes_does_not_hold_up_the_words() {
+        for (then, now) in [
+            (["online", "Delivered"], ["typing\u{2026}", "Read"]),
+            (["Offline", "Sending\u{2026}"], ["Online", "Sent"]),
+            (["typing\u{2026}", "Sent"], ["last seen recently", "Seen"]),
+            (
+                ["Active now", "\u{2713} Sent"],
+                ["Away", "\u{2713}\u{2713} Read"],
+            ),
+        ] {
+            let mut screen = chat();
+            let before = screen.around.clone();
+            screen.around.extend(then.map(String::from));
+            let field = field(&mut screen, &Rules::default()).unwrap();
+            screen.around = before;
+            screen.around.extend(now.map(String::from));
+            let ending = write(&mut screen, field, "Yes", None);
+            assert_eq!(ending, Ending::Typed, "{then:?}");
+        }
+    }
+
+    /// Whoever gets the words is never only a state, also if there is one of them in the name.
+    #[test]
+    fn another_name_beside_a_state_still_gets_nothing() {
+        for (then, now) in [
+            ("Sam", "Ana"),
+            ("Sam, online", "Ana, online"),
+            ("Read club", "Ana"),
+        ] {
+            let mut screen = chat();
+            screen.around = vec![then.into(), "online".into()];
+            kept(screen, |screen| {
+                screen.around = vec![now.into(), "typing\u{2026}".into()]
+            });
+        }
     }
 
     #[test]
