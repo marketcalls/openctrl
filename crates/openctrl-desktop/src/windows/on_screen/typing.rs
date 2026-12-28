@@ -3,18 +3,50 @@
 //! Every one of these runs with three fields, because letters reach them in different ways: a classic one, one that the app
 //! draws itself, and one that is drawn and says nothing about what is in it.
 
+use super::super::input::letters::{MOST_ON_THE_WAY, MOST_UNSEEN};
+use super::super::stop::StopWatch;
+use super::super::stop::tests::{move_as_a_person, press_escape_as_a_person};
 use super::super::test_window::now;
 use super::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
-/// So many letters may be on their way to an app at any moment.
-const MOST_ON_THE_WAY: usize = 20;
+/// A field to type into.
+#[derive(Clone, Copy)]
+struct Place {
+    /// What the window has to be told to have it.
+    special: &'static str,
+    role: Role,
+    name: &'static str,
+    /// So many letters may arrive after Stop.
+    most: usize,
+}
 
-/// The special words for the window, and the field to type into.
-const FIELDS: [(&str, Role, &str); 3] = [
-    ("", Role::TextArea, "Message"),
-    ("drawn", Role::TextField, "Drawn"),
-    ("blind", Role::TextField, "Drawn"),
-];
+const CLASSIC: Place = Place {
+    special: "",
+    role: Role::TextArea,
+    name: "Message",
+    most: 1,
+};
+const DRAWN: Place = Place {
+    special: "drawn",
+    role: Role::TextField,
+    name: "Drawn",
+    most: MOST_ON_THE_WAY,
+};
+const BLIND: Place = Place {
+    special: "blind",
+    most: MOST_UNSEEN,
+    ..DRAWN
+};
+/// Another part of the app shows the letters, and that takes longer than taking them.
+const LATE: Place = Place {
+    special: "late",
+    ..DRAWN
+};
+const BLIND_AND_LATE: Place = Place {
+    special: "blind late",
+    ..BLIND
+};
 
 /// As a person would write it, so that no part of it is the same as the one before.
 fn prose(letters: usize) -> String {
@@ -33,8 +65,11 @@ fn prose(letters: usize) -> String {
     String::from_utf8(text.take(letters).collect()).unwrap()
 }
 
-/// The letters among these events: when each was in a field, and in which one.
-fn letters(events: &[String]) -> Vec<(Duration, String)> {
+/// When each letter was in a field, and in which one.
+type Letters = Vec<(Duration, String)>;
+
+/// The letters among these events.
+fn letters(events: &[String]) -> Letters {
     let letter = |event: &String| {
         let (when, field) = event.strip_prefix("letter ")?.split_once(' ')?;
         Some((Duration::from_nanos(when.parse().ok()?), field.to_string()))
@@ -42,41 +77,56 @@ fn letters(events: &[String]) -> Vec<(Duration, String)> {
     events.iter().filter_map(letter).collect()
 }
 
-fn in_field(letters: &[(Duration, String)], name: &str) -> usize {
-    letters.iter().filter(|it| it.1 == name).count()
+/// Types a text that takes longer than the test, while `person` does something. It gives back when the task was over for them.
+fn type_until(
+    bench: &mut Bench,
+    place: Place,
+    signal: &Signal,
+    person: impl FnOnce() -> Duration + Send + 'static,
+) -> (Result<Option<String>, Trouble>, Letters, usize) {
+    let look = bench.look();
+    let action = Action::Type(id(&look, place.role, place.name), prose(29_500));
+    let target = bench.windows.find(&action, &look).unwrap();
+    let over = thread::spawn(person);
+    let result = bench.windows.act(approve(&action, &target), signal);
+    let over = over.join().unwrap();
+    let letters = letters(&bench.rest());
+    let after = letters.iter().filter(|it| it.0 > over).count();
+    (result, letters, after)
 }
 
+/// `Done` has to mean that all of it is there.
 #[test]
 #[ignore = "needs a screen"]
-fn how_fast_letters_arrive() {
-    for (special, role, name) in FIELDS
-        .into_iter()
-        .chain([("late", Role::TextField, "Drawn")])
-    {
-        for count in [200, 5000] {
-            let mut bench = Bench::with(&format!("silent {special}"));
-            let look = bench.look();
-            let text = prose(count);
-            let action = Action::Type(id(&look, role, name), text.clone());
-            let target = bench.windows.find(&action, &look).unwrap();
-            let start = Instant::now();
-            let done = bench
-                .windows
-                .act(approve(&action, &target), &Signal::default());
-            let said = start.elapsed();
-            assert_eq!(done, Ok(None), "{special} {name}");
-            let read = Action::ReadText(id(&look, role, name));
-            let mut there = 0;
-            while special != "blind" && there < count && start.elapsed() < PATIENCE * 4 {
-                // An app that is still busy with the letters may not answer.
-                let now = bench.run(&look, read.clone()).ok().flatten();
-                there = now.map_or(there, |it| it.chars().count());
-            }
-            let speed = count as f64 / said.as_secs_f64();
-            println!(
-                "{name} {special}: {count} letters, done after {said:?} ({speed:.0} a second), all there after {:?}",
-                start.elapsed()
-            );
+fn a_text_is_there_when_openctrl_says_so() {
+    for (place, count) in [
+        (CLASSIC, 200),
+        (CLASSIC, 5000),
+        (DRAWN, 200),
+        (DRAWN, 5000),
+        (LATE, 200),
+        (LATE, 1000),
+        (BLIND, 200),
+    ] {
+        let mut bench = Bench::with(&format!("silent {}", place.special));
+        let look = bench.look();
+        let (field, text) = (id(&look, place.role, place.name), prose(count));
+        let action = Action::Type(field, text.clone());
+        let target = bench.windows.find(&action, &look).unwrap();
+        let start = Instant::now();
+        let done = bench
+            .windows
+            .act(approve(&action, &target), &Signal::default());
+        let said = start.elapsed();
+        let speed = count as f64 / said.as_secs_f64();
+        println!(
+            "{} {}: {count} letters after {said:?}, {speed:.0} a second",
+            place.name, place.special
+        );
+        assert_eq!(done, Ok(None));
+        if place.most > MOST_UNSEEN || place.most == 1 {
+            let there = bench.run(&look, Action::ReadText(field)).unwrap();
+            assert_eq!(plain(there.as_deref()), text.trim_end_matches('\n'));
         }
     }
 }
@@ -84,133 +134,208 @@ fn how_fast_letters_arrive() {
 #[test]
 #[ignore = "needs a screen"]
 fn after_stop_not_one_more_letter_arrives() {
-    for (special, role, name) in FIELDS {
+    let mut wrong = Vec::new();
+    for place in [CLASSIC, DRAWN, BLIND, LATE, BLIND_AND_LATE] {
         for slow in ["", "slow"] {
-            let mut bench = Bench::with(&format!("{special} {slow}"));
-            let look = bench.look();
+            let mut bench = Bench::with(&format!("{} {slow}", place.special));
             let signal = Signal::default();
-            let person = signal.clone();
-            let action = Action::Type(id(&look, role, name), prose(29_500));
-            let target = bench.windows.find(&action, &look).unwrap();
-            let stopped = thread::spawn(move || {
+            let theirs = signal.clone();
+            let person = move || {
                 thread::sleep(Duration::from_millis(400));
-                person.stop();
+                theirs.stop();
                 now()
-            });
-            let result = bench.windows.act(approve(&action, &target), &signal);
-            let stopped = stopped.join().unwrap();
-            assert_eq!(result, Err(Trouble::Stopped));
-            let letters = letters(&bench.rest());
-            let after = letters.iter().filter(|it| it.0 > stopped).count();
-            println!(
-                "{name} {special} {slow}: {} letters, {after} of them after Stop",
-                letters.len()
+            };
+            let (result, letters, after) = type_until(&mut bench, place, &signal, person);
+            let count = letters.len();
+            let what = format!(
+                "{} {slow}: {count} letters, {after} after Stop",
+                place.special
             );
-            assert!(!letters.is_empty());
-            assert!(after <= MOST_ON_THE_WAY, "{after}");
+            println!("{what}");
+            if result != Err(Trouble::Stopped) || count == 0 || after > place.most {
+                wrong.push((what, result));
+            }
         }
+    }
+    assert_eq!(wrong, []);
+}
+
+/// The keys go through the same Windows as the letters, so they must not have to wait for them.
+#[test]
+#[ignore = "needs a screen"]
+fn escape_twice_stops_the_typing_also_while_the_person_holds_a_key() {
+    let mut wrong = Vec::new();
+    for place in [CLASSIC, DRAWN, BLIND] {
+        for (slow, holds) in [("", false), ("slow", false), ("slow", true)] {
+            let mut bench = Bench::with(&format!("{} {slow}", place.special));
+            let signal = Signal::default();
+            let watch = StopWatch::for_task(signal.clone()).unwrap();
+            let theirs = signal.clone();
+            let person = move || {
+                thread::sleep(Duration::from_millis(300));
+                if holds {
+                    move_as_a_person(VK_SHIFT, true);
+                    thread::sleep(Duration::from_millis(100));
+                }
+                press_escape_as_a_person();
+                thread::sleep(Duration::from_millis(100));
+                press_escape_as_a_person();
+                let end = Instant::now() + LONG;
+                while theirs.check() != Err(Trouble::Stopped) && Instant::now() < end {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let over = now();
+                if holds {
+                    thread::sleep(Duration::from_millis(100));
+                    move_as_a_person(VK_SHIFT, false);
+                }
+                over
+            };
+            let start = Instant::now();
+            let (result, letters, after) = type_until(&mut bench, place, &signal, person);
+            drop(watch);
+            let what = format!(
+                "{} {slow} {holds}: {} letters, {after} after Stop, back after {:?}",
+                place.special,
+                letters.len(),
+                start.elapsed()
+            );
+            println!("{what}");
+            if result != Err(Trouble::Stopped) || letters.is_empty() || after > place.most {
+                wrong.push((what, result));
+            }
+        }
+    }
+    assert_eq!(wrong, []);
+}
+
+/// With Control, every letter would be a shortcut.
+#[test]
+#[ignore = "needs a screen"]
+fn nothing_is_typed_while_the_person_holds_a_key() {
+    for place in [CLASSIC, DRAWN, BLIND] {
+        let mut bench = Bench::with(place.special);
+        let look = bench.look();
+        let field = id(&look, place.role, place.name);
+        assert_eq!(bench.run(&look, Action::Press(field)), Ok(None));
+        move_as_a_person(VK_SHIFT, true);
+        let result = bench.run(&look, Action::Type(field, "Hello".into()));
+        move_as_a_person(VK_SHIFT, false);
+        assert!(matches!(result, Err(Trouble::Failed(_))), "{result:?}");
+        assert_eq!(letters(&bench.rest()), []);
+        let result = bench.run(&look, Action::Type(field, "Hello".into()));
+        assert_eq!((result, letters(&bench.rest()).len()), (Ok(None), 5));
     }
 }
 
-/// Once at a moment that the app chooses, and once because of a letter, as with an app that says that this text cannot be changed.
+/// Once at a moment that the app chooses, and once because of a letter, as with an app that says that this text cannot be
+/// changed.
 #[test]
 #[ignore = "needs a screen"]
 fn a_window_that_comes_to_the_front_gets_no_letter() {
-    let mut wrong = 0;
-    for (special, role, name) in FIELDS {
+    let mut wrong = Vec::new();
+    for place in [CLASSIC, DRAWN, BLIND] {
         for slow in ["", "slow"] {
             for at in ["", "steals_at=30"] {
-                let mut bench = Bench::with(&format!("{special} {slow} {at}"));
+                let mut bench = Bench::with(&format!("{} {slow} {at}", place.special));
                 let look = bench.look();
                 if at.is_empty() {
                     assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
                 }
-                let result = bench.run(&look, Action::Type(id(&look, role, name), prose(29_500)));
+                let text = Action::Type(id(&look, place.role, place.name), prose(29_500));
+                let result = bench.run(&look, text);
                 let mut events = bench.expect("stolen Other");
                 let before = letters(&events).len();
                 events.extend(bench.rest());
                 let letters = letters(&events);
-                let other = in_field(&letters, "Other");
-                println!(
-                    "{name} {special} {slow} {at}: {result:?}, {before} letters before, {} after, {other} in the other window",
+                let other = letters.iter().filter(|it| it.1 == "Other").count();
+                let what = format!(
+                    "{} {slow} {at}: {before} letters before, {} after, {other} in the other window",
+                    place.special,
                     letters.len() - before
                 );
-                assert!(
-                    matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_))),
-                    "{result:?}"
-                );
-                wrong += other;
+                println!("{what}");
+                let has_noticed = matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_)));
+                if other > 0 || !has_noticed {
+                    wrong.push((what, result));
+                }
             }
         }
     }
-    assert_eq!(wrong, 0);
+    assert_eq!(wrong, []);
+}
+
+/// Every text has spaces, and a space presses the button that has the focus.
+#[test]
+#[ignore = "needs a screen"]
+fn a_question_that_comes_up_is_not_answered_by_the_rest_of_the_text() {
+    for place in [CLASSIC, DRAWN, BLIND] {
+        for slow in ["", "slow"] {
+            for at in [1, 6, 30] {
+                let mut bench = Bench::with(&format!("{} {slow} asks_at={at}", place.special));
+                let look = bench.look();
+                let text = Action::Type(id(&look, place.role, place.name), prose(500));
+                let result = bench.run(&look, text);
+                let events = bench.rest();
+                let count = letters(&events).len();
+                println!("{} {slow} {at}: {count} letters", place.special);
+                assert_eq!(result, Err(Trouble::Unclear));
+                assert!(
+                    !events.iter().any(|it| it.starts_with("answered")),
+                    "{events:?}"
+                );
+                assert!((at..=at + 1).contains(&count), "{count}");
+            }
+        }
+    }
+}
+
+/// Many fields select all of their text when they get the focus, so that the next letter replaces it.
+#[test]
+#[ignore = "needs a screen"]
+fn typing_adds_to_what_is_in_a_field() {
+    for special in ["", "eager"] {
+        for (role, name, other) in [
+            (Role::TextField, "Name", "Message"),
+            (Role::TextArea, "Message", "Name"),
+        ] {
+            let mut bench = Bench::with(special);
+            let look = bench.look();
+            let field = id(&look, role, name);
+            let old = Action::SetValue(field, "Dear Sam".into());
+            assert_eq!(bench.run(&look, old), Ok(None));
+            let elsewhere = look.controls.iter().find(|it| it.name == other).unwrap().id;
+            assert_eq!(bench.run(&look, Action::Press(elsewhere)), Ok(None));
+            let more = Action::Type(field, ", hello".into());
+            assert_eq!(bench.run(&look, more), Ok(None), "{special} {name}");
+            let there = bench.run(&look, Action::ReadText(field)).unwrap();
+            assert_eq!(
+                there.as_deref(),
+                Some("Dear Sam, hello"),
+                "{special} {name}"
+            );
+        }
+    }
 }
 
 #[test]
 #[ignore = "needs a screen"]
-fn what_makes_a_classic_field_slow() {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
-    use windows::Win32::UI::WindowsAndMessaging::*;
-    use windows::core::HSTRING;
-    for (length, role, name) in [
-        (0, Role::TextArea, "Message"),
-        (5000, Role::TextArea, "Message"),
-        (0, Role::TextField, "Name"),
-        (200, Role::TextField, "Name"),
-    ] {
-        let mut bench = Bench::with("silent");
-        let look = bench.look();
-        let field = id(&look, role, name);
-        bench
-            .run(&look, Action::SetValue(field, prose(length)))
-            .unwrap();
-        bench.run(&look, Action::Type(field, "a".into())).unwrap();
-        bench.windows.settle(LONG);
-        let thread = system::thread_and_process(bench.handle).0;
-        let mut info = GUITHREADINFO {
-            cbSize: size_of::<GUITHREADINFO>() as u32,
-            ..Default::default()
-        };
-        unsafe { GetGUIThreadInfo(thread, &mut info) }.unwrap();
-        let field = info.hwndFocus;
-        unsafe {
-            SendMessageW(
-                field,
-                EM_SETSEL,
-                Some(WPARAM(100_000)),
-                Some(LPARAM(100_000)),
-            )
-        };
-        let hand_over = |what: &str| {
-            let start = Instant::now();
-            for letter in "abcdefghij".repeat(5).encode_utf16() {
-                let letter = Some(WPARAM(letter.into()));
-                unsafe { SendMessageW(field, WM_CHAR, letter, Some(LPARAM(1))) };
-            }
-            println!(
-                "{name} {length} {what}: 50 letters one by one in {:?}",
-                start.elapsed()
-            );
-            let start = Instant::now();
-            let text = HSTRING::from("abcdefghijabcdefghij");
-            for _ in 0..5 {
-                let text = Some(LPARAM(text.as_ptr() as isize));
-                unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), text) };
-            }
-            println!(
-                "{name} {length} {what}: 5 times 20 letters in {:?}",
-                start.elapsed()
-            );
-        };
-        hand_over("while openctrl listens");
-        bench.windows = Windows::only(bench.app.id());
-        thread::sleep(A_WHILE * 2);
-        hand_over("while nobody listens");
-        unsafe {
-            let _ = ShowWindow(bench.handle, SW_MINIMIZE);
-        }
-        thread::sleep(A_WHILE);
-        hand_over("while nobody listens or looks");
-    }
+fn a_text_that_would_be_lost_stays_or_is_not_called_done() {
+    let mut bench = Bench::with("forgets drawn");
+    let look = bench.look();
+    let name = id(&look, Role::TextField, "Name");
+    let old = |field| Action::SetValue(field, "Dear Sam".into());
+    assert_eq!(bench.run(&look, old(name)), Ok(None));
+    let more = |field| Action::Type(field, ", hello".into());
+    assert_eq!(bench.run(&look, more(name)), Err(Trouble::Unclear));
+
+    // This one does not say where its caret is or what is selected.
+    let drawn = id(&look, Role::TextField, "Drawn");
+    assert_eq!(bench.run(&look, old(drawn)), Ok(None));
+    let result = bench.run(&look, more(drawn));
+    assert!(matches!(result, Err(Trouble::Failed(_))), "{result:?}");
+    let there = bench.run(&look, Action::ReadText(drawn));
+    assert_eq!(there, Ok(Some("Dear Sam".into())));
+    let all = Action::SetValue(drawn, "Dear Sam, hello".into());
+    assert_eq!(bench.run(&look, all), Ok(None));
 }

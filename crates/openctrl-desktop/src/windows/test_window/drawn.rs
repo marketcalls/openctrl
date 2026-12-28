@@ -1,5 +1,5 @@
-//! A field that the app draws itself, as browsers and many apps of today do. To Windows it is an empty window that gets keys, and
-//! it tells others only what it wants to.
+//! A field that the app draws itself, as browsers and many apps of today do. To Windows it is an empty window that gets keys,
+//! and it tells others only what it wants to.
 
 use super::{Special, name, think, took};
 use std::sync::mpsc::{Sender, channel};

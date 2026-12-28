@@ -305,13 +305,13 @@ fn secure_input() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::input::key;
     use super::super::post::post;
     use super::*;
     use openctrl_core::screen::Trouble;
     use std::cell::Cell;
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{KEYBD_EVENT_FLAGS, VK_ESCAPE};
 
     #[test]
     fn no_event_within_the_limit_means_no_events() {
@@ -381,21 +381,29 @@ mod tests {
         assert_eq!(signal.check(), Ok(()));
     }
 
-    /// Without the marker.
-    fn press_escape_as_a_person() {
-        for flags in [Default::default(), KEYEVENTF_KEYUP] {
-            let event = INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VK_ESCAPE,
-                        dwFlags: flags,
-                        ..KEYBDINPUT::default()
-                    },
-                },
-            };
-            // SAFETY: the list is valid, and the size is that of one of its entries.
-            assert_eq!(unsafe { SendInput(&[event], size_of::<INPUT>() as i32) }, 1);
+    pub fn press_escape_as_a_person() {
+        for down in [true, false] {
+            move_as_a_person(VK_ESCAPE, down);
         }
+    }
+
+    /// Without the marker.
+    pub fn move_as_a_person(key: VIRTUAL_KEY, down: bool) {
+        let event = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    dwFlags: if down {
+                        KEYBD_EVENT_FLAGS(0)
+                    } else {
+                        KEYEVENTF_KEYUP
+                    },
+                    ..KEYBDINPUT::default()
+                },
+            },
+        };
+        // SAFETY: the list is valid, and the size is that of one of its entries.
+        assert_eq!(unsafe { SendInput(&[event], size_of::<INPUT>() as i32) }, 1);
     }
 }

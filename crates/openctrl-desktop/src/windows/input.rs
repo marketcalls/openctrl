@@ -3,6 +3,8 @@
 //! Windows gives an input to whatever is in front at that moment. So everything is checked again directly before each one, and
 //! an input is short enough that nobody can get in between.
 
+pub mod letters;
+
 use super::keys::{ESCAPE, Piece, RETURN, TAB, is_extended};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Signal, Trouble};
@@ -80,18 +82,24 @@ pub fn chord(keys: &Keys, code: u16, needs_shift: bool) -> Input {
     input
 }
 
+/// Every letter is an input of its own, because all that goes out at once ends up in the same place.
 pub fn typing(pieces: &[Piece]) -> Vec<Input> {
-    let inputs = pieces.iter().map(|piece| match piece {
-        Piece::Text(text) => {
-            let letters = text.encode_utf16();
-            let letters =
-                letters.flat_map(|unit| [true, false].map(|down| Event::Letter { unit, down }));
-            letters.collect()
+    let mut inputs = Vec::new();
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => inputs.extend(text.chars().map(letter)),
+            Piece::Return => inputs.push(key(RETURN)),
+            Piece::Tab => inputs.push(key(TAB)),
         }
-        Piece::Return => key(RETURN),
-        Piece::Tab => key(TAB),
-    });
-    inputs.collect()
+    }
+    inputs
+}
+
+fn letter(letter: char) -> Input {
+    let mut halves = [0; 2];
+    let halves = letter.encode_utf16(&mut halves).iter();
+    let events = halves.flat_map(|&unit| [true, false].map(|down| Event::Letter { unit, down }));
+    events.collect()
 }
 
 /// All of it is one input, because two clicks that are too far apart are no double click.
@@ -141,6 +149,31 @@ pub fn undo_drag((x, y): (i32, i32)) -> Vec<Input> {
     vec![key(ESCAPE), vec![Event::Move { x, y }, up]]
 }
 
+/// Lets go of everything that is down after these events, the last one first.
+pub fn left_down(events: &[Event]) -> Vec<Event> {
+    let mut down: Vec<Event> = Vec::new();
+    for event in events {
+        let up = match *event {
+            Event::Key { code, extended, .. } => Event::Key {
+                code,
+                extended,
+                down: false,
+            },
+            Event::Letter { unit, .. } => Event::Letter { unit, down: false },
+            Event::Mouse { button, .. } => Event::Mouse {
+                button,
+                down: false,
+            },
+            Event::Move { .. } | Event::Wheel { .. } => continue,
+        };
+        down.retain(|it| *it != up);
+        if up != *event {
+            down.insert(0, up);
+        }
+    }
+    down
+}
+
 /// Whether the focus may be somewhere else after this. A message is sent with Return, and Tab goes on to the next field.
 pub fn can_move_focus(input: &Input) -> bool {
     let moves = |event: &Event| {
@@ -168,12 +201,18 @@ pub fn send(
         let allowed = signal.check().and_then(|()| check());
         let allowed = allowed.and_then(|()| signal.check());
         let done = allowed.and_then(|()| post(input));
-        if let Err(trouble) = done {
-            let half_done = sent > 0 && trouble != Trouble::Stopped;
-            return Err(if half_done { Trouble::Unclear } else { trouble });
-        }
+        done.map_err(|trouble| half_done(sent > 0, trouble))?;
     }
     Ok(())
+}
+
+/// Once a part of it is there, trying again would do that part twice.
+fn half_done(begun: bool, trouble: Trouble) -> Trouble {
+    if begun && trouble != Trouble::Stopped {
+        Trouble::Unclear
+    } else {
+        trouble
+    }
 }
 
 /// Every event of openctrl carries this, so that the watcher for the stop keys can tell it from a person's. Different for every
@@ -275,7 +314,8 @@ mod tests {
             .iter()
             .map(can_move_focus)
             .collect();
-        assert_eq!(moves, [false, true, false, true]);
+        let wanted = [false, false, true, false, false, false, true];
+        assert_eq!(moves, wanted);
     }
 
     #[test]
@@ -284,7 +324,7 @@ mod tests {
         let (result, out) = interrupted(3, &Signal::default(), lost);
         // Half of it is there. Trying again would type it twice.
         assert_eq!(result, Err(Trouble::Unclear));
-        assert_eq!(typed(&out), &LONG[..40]);
+        assert_eq!(typed(&out), &LONG[..2]);
     }
 
     #[test]
@@ -296,14 +336,14 @@ mod tests {
             Ok(())
         });
         assert_eq!(result, Err(Trouble::Stopped));
-        assert_eq!(typed(&out), &LONG[..20]);
+        assert_eq!(typed(&out), &LONG[..1]);
         assert!(all_up(&out));
     }
 
     #[test]
     fn a_pause_before_the_first_input_can_be_tried_again_but_not_one_in_the_middle() {
         let signal = Signal::default();
-        for (at, wanted, sent) in [(1, Trouble::Paused, 0), (2, Trouble::Unclear, 20)] {
+        for (at, wanted, sent) in [(1, Trouble::Paused, 0), (2, Trouble::Unclear, 1)] {
             let (result, out) = interrupted(at, &signal, || {
                 signal.pause();
                 Ok(())
@@ -359,6 +399,22 @@ mod tests {
         assert_eq!(order, wanted);
         // Asked for Shift only once, although both the person's words and the keyboard want it.
         assert_eq!(chord(&keys("shift+?"), 0xdb, true).len(), 4);
+    }
+
+    #[test]
+    fn no_key_stays_down_if_windows_took_only_a_part() {
+        let input = chord(&keys("main+shift+s"), 0x53, false);
+        for taken in 0..=input.len() {
+            let mut out = input[..taken].to_vec();
+            let release = left_down(&out);
+            assert_eq!(release.is_empty(), all_up(&out), "{taken}");
+            out.extend(release);
+            assert!(all_up(&out), "{taken}");
+        }
+        // The key first, and then what is held.
+        let codes = left_down(&input[..3]);
+        assert!(matches!(codes[0], Event::Key { code: 0x53, .. }));
+        assert_eq!(left_down(&clicks(Button::Left, (5, 6), 1)[..2]).len(), 1);
     }
 
     #[test]

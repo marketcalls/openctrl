@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, CreateFontIndirectW, HBRUSH, HFONT};
+use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -178,16 +179,23 @@ struct Special {
     blind: bool,
     /// Such a field that shows the letters some time after the app has got them.
     late: bool,
+    /// Its fields select all of their text when they get the focus.
+    eager: bool,
+    /// Its fields lose their old text when somebody types.
+    forgets: bool,
     /// The letter at which another window of this app comes to the front.
     steals_at: Option<usize>,
+    /// The letter at which the app asks a question.
+    asks_at: Option<usize>,
 }
 
 impl Special {
     fn read(words: &str) -> Special {
         let has = |word: &str| words.split(' ').any(|it| it == word);
-        let steals_at = words
-            .split(' ')
-            .find_map(|it| it.strip_prefix("steals_at="));
+        let number = |name: &str| {
+            let number = words.split(' ').find_map(|it| it.strip_prefix(name));
+            number.map(|it| it.parse().unwrap())
+        };
         Special {
             ticking: has("ticking"),
             slow: has("slow"),
@@ -195,7 +203,10 @@ impl Special {
             drawn: has("drawn") || has("blind") || has("late"),
             blind: has("blind"),
             late: has("late"),
-            steals_at: steals_at.map(|it| it.parse().unwrap()),
+            eager: has("eager"),
+            forgets: has("forgets"),
+            steals_at: number("steals_at="),
+            asks_at: number("asks_at="),
         }
     }
 
@@ -237,8 +248,12 @@ fn took(number: usize) {
         let when = now().as_nanos().to_string();
         say("letter", &format!("{when} {}", name(number)));
     }
-    if special.steals_at == Some(LETTERS.fetch_add(1, Ordering::SeqCst) + 1) {
+    let count = Some(LETTERS.fetch_add(1, Ordering::SeqCst) + 1);
+    if special.steals_at == count {
         come();
+    }
+    if special.asks_at == count {
+        ask();
     }
 }
 
@@ -393,13 +408,22 @@ unsafe extern "system" fn on_letter(
 ) -> LRESULT {
     let itself = FIELD_ITSELF.load(Ordering::SeqCst);
     let is_letter = message == WM_CHAR && first.0 >= 0x20;
+    let special = Special::of_this_window();
     if is_letter {
         think();
     }
-    // SAFETY: Windows gave this function when it was asked for it, and gets exactly what came in.
+    // SAFETY: Windows gave this function when it was asked for it, and gets exactly what came in. The rest is about a window of
+    // this thread.
     let answer = unsafe {
+        if is_letter && special.forgets {
+            let _ = SetWindowTextW(field, w!(""));
+        }
         let itself = std::mem::transmute::<usize, WNDPROC>(itself);
-        CallWindowProcW(itself, field, message, first, second)
+        let answer = CallWindowProcW(itself, field, message, first, second);
+        if message == WM_SETFOCUS && special.eager {
+            SendMessageW(field, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+        }
+        answer
     };
     if is_letter {
         // SAFETY: only reads a number.
@@ -509,11 +533,7 @@ unsafe fn pressed(main: HWND, number: usize) {
     // SAFETY: every call is about windows of this thread.
     unsafe {
         match number {
-            ASK => {
-                let question = w!("Delete 3 files?\nThis cannot be undone.");
-                let answer = MessageBoxW(Some(main), question, w!("Question"), MB_OKCANCEL);
-                say("answered", if answer == IDOK { "OK" } else { "Cancel" });
-            }
+            ASK => ask(),
             HANG => thread::sleep(Duration::from_millis(1500)),
             REMOVE => {
                 SendMessageW(part(main, LINES), LB_DELETESTRING, None, None);
@@ -550,6 +570,17 @@ unsafe fn on_time(main: HWND, clock: usize) {
             _ => {}
         }
     }
+}
+
+/// Comes back when somebody has answered. A space presses the button that has the focus.
+fn ask() {
+    let (question, title) = (
+        w!("Delete 3 files?\nThis cannot be undone."),
+        w!("Question"),
+    );
+    // SAFETY: the texts are constants, and the window is one of this thread.
+    let answer = unsafe { MessageBoxW(Some(WINDOW.get().main), question, title, MB_OKCANCEL) };
+    say("answered", if answer == IDOK { "OK" } else { "Cancel" });
 }
 
 /// Another window of the same app comes to the front, with a field that has the focus.
