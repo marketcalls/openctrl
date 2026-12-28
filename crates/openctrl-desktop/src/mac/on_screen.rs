@@ -712,6 +712,28 @@ fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
 
 #[test]
 #[ignore = "needs a screen"]
+fn something_is_pointed_at_and_moved_and_the_pointer_stays() {
+    let mut desk = Desk::new(&[]);
+    let pointer = || objc2_app_kit::NSEvent::mouseLocation();
+    let before = pointer();
+    let look = desk.look();
+    let canvas = id(&look, Role::Image, "Canvas");
+    assert_eq!(desk.run(&look, Action::Hover(canvas)), Ok(None));
+    desk.expect("hovered", "Canvas");
+    let action = Action::Drag {
+        from: canvas,
+        to: id(&look, Role::Text, "Waiting"),
+    };
+    assert_eq!(desk.run(&look, action), Ok(None));
+    for event in ["clicked", "dragged", "released"] {
+        desk.expect(event, "Canvas");
+    }
+    let after = pointer();
+    assert_eq!((before.x, before.y), (after.x, after.y));
+}
+
+#[test]
+#[ignore = "needs a screen"]
 fn a_picture_of_one_app_shows_its_window_and_nothing_around_it() {
     let mut desk = Desk::new(&[]);
     let window = desk.look().window.unwrap();

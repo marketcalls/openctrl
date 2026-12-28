@@ -41,8 +41,11 @@ pub enum Aim {
     Menu(Vec<String>, Here),
     /// Whatever the window shows.
     Front(Here),
+    /// Whatever is in front now. Only for what sends nothing, so that it cannot go to the wrong place.
+    Now,
     Point(f32, f32, Here),
-    Control(Box<Remembered>, Here),
+    /// The second one is where something is dropped.
+    Control(Box<Remembered>, Option<Box<Remembered>>, Here),
 }
 
 /// The app and the window of the look. Anything else in front is a reason to stop.
@@ -60,6 +63,8 @@ pub struct Found {
     pub app: Element,
     pub window: Option<Element>,
     pub element: Option<Element>,
+    /// Where something is dropped.
+    pub drop: Option<Element>,
     /// Of the app that opens.
     pub path: Option<PathBuf>,
     /// The texts around, with more about them than the rules need.
@@ -78,12 +83,7 @@ impl Mac {
             pid: look.front.pid,
             window: look.window.as_ref().map(|it| it.id),
         };
-        let remembered = |id: &ControlId| {
-            Ok(Aim::Control(
-                Box::new(self.remember(*id, look)?),
-                here.clone(),
-            ))
-        };
+        let remembered = |id: &ControlId| self.remember(*id, look).map(Box::new);
         match action {
             Action::OpenApp(name) => self.installed(name).map(Aim::App),
             Action::CloseApp(name) | Action::Photograph(name) => Ok(Aim::Running(name.clone())),
@@ -91,7 +91,9 @@ impl Mac {
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
-            Action::Scroll { control: None, .. } | Action::WaitFor(..) => Ok(Aim::Front(here)),
+            Action::Scroll { control: None, .. } => Ok(Aim::Front(here)),
+            // The step before it may have opened just that.
+            Action::WaitFor(..) => Ok(Aim::Now),
             Action::ClickAt { x, y } => Ok(Aim::Point(*x, *y, here)),
             Action::Press(id)
             | Action::DoubleClick(id)
@@ -101,16 +103,13 @@ impl Mac {
             | Action::Key(id, _)
             | Action::Draw(id, _)
             | Action::ReadText(id)
+            | Action::Hover(id)
             | Action::Scroll {
                 control: Some(id), ..
-            } => remembered(id),
-            // Both need the real pointer, which belongs to the person. An event for one app alone does not do it.
-            Action::Hover(_) => Err(Trouble::Failed(
-                "openctrl cannot rest the pointer on something on this Mac yet.".into(),
-            )),
-            Action::Drag { .. } => Err(Trouble::Failed(
-                "openctrl cannot drag on this Mac yet.".into(),
-            )),
+            } => Ok(Aim::Control(remembered(id)?, None, here)),
+            Action::Drag { from, to } => {
+                Ok(Aim::Control(remembered(from)?, Some(remembered(to)?), here))
+            }
         }
     }
 
@@ -145,7 +144,7 @@ impl Mac {
             }
             Aim::Computer => Ok(without_window(action, aim, Target::default(), None)),
             Aim::Running(name) => {
-                let mut apps = system::running_apps(name);
+                let mut apps = self.running(&name.clone());
                 apps.retain(|it| {
                     it.pid != std::process::id() && self.only.is_none_or(|only| only == it.pid)
                 });
@@ -182,7 +181,13 @@ impl Mac {
             Aim::Front(here) => {
                 let front = self.expect(here)?;
                 let mut found = self.whole_window(action, aim, &front)?;
-                // Waiting and scrolling do nothing to it.
+                // Scrolling does nothing to it.
+                found.focus = None;
+                Ok(found)
+            }
+            Aim::Now => {
+                let front = self.front()?;
+                let mut found = self.whole_window(action, aim, &front)?;
                 found.focus = None;
                 Ok(found)
             }
@@ -190,9 +195,10 @@ impl Mac {
                 let (x, y, front) = (*x, *y, self.expect(here)?);
                 self.point(action, aim, &front, x, y)
             }
-            Aim::Control(remembered, here) => {
-                let (remembered, front) = (remembered.clone(), self.expect(here)?);
-                self.control(action, aim, &front, &remembered)
+            Aim::Control(remembered, drop, here) => {
+                let (remembered, drop) = (remembered.clone(), drop.clone());
+                let front = self.expect(here)?;
+                self.control(action, aim, &front, &remembered, drop.as_deref())
             }
         }
     }
@@ -209,6 +215,27 @@ impl Mac {
             return Err(Trouble::LostFocus(title));
         }
         Ok(front)
+    }
+
+    /// By the name that it gives itself, or else by the one that its file has. That is how the person knows it.
+    fn running(&mut self, name: &str) -> Vec<Running> {
+        let found = system::running_apps(name);
+        if !found.is_empty() {
+            return found;
+        }
+        let is_it = |app: &&App| app.name.to_lowercase() == name.to_lowercase();
+        if !self.apps.iter().any(|it| is_it(&it)) {
+            self.apps = crate::apps::installed();
+        }
+        let apps = self.apps.iter().filter(is_it);
+        let running = apps.flat_map(|app| {
+            let named = |it| Running {
+                name: app.name.clone(),
+                ..it
+            };
+            system::running_from(&app.path).into_iter().map(named)
+        });
+        running.collect()
     }
 
     fn installed(&mut self, name: &str) -> Result<App, Trouble> {
@@ -233,7 +260,9 @@ impl Mac {
         let app = system::running(pid);
         let mut window = self.windows.describe(&element, &app)?;
         let end = Instant::now() + ADDRESS;
-        window.address = self.windows.address_from_outside(&element, &app, end);
+        window.address = self
+            .windows
+            .address_from_outside(&element, &window, &app, end);
         Ok(Found {
             action: action.clone(),
             aim,
@@ -245,6 +274,7 @@ impl Mac {
             app: Element::app(pid),
             window: Some(element),
             element: None,
+            drop: None,
             path: None,
             said: Vec::new(),
             content: None,
@@ -260,7 +290,8 @@ impl Mac {
             element,
             control: None,
         });
-        if let Some((element, window)) = &front.window {
+        if let Some(shown) = &front.window {
+            let (element, window) = shown;
             let read = Mac::read(element, front)?;
             let focus = front.focus.clone().and_then(|it| position(&read, it));
             found.surround(&read, focus.unwrap_or(0), window)?;
@@ -269,7 +300,7 @@ impl Mac {
                 focus.control = Some(control(&read.nodes, index, ControlId(0)));
             }
             found.target.window = Some(Window {
-                address: self.windows.address(&front.app, &read),
+                address: self.windows.address(&front.app, shown, &read),
                 ..window.clone()
             });
         }
@@ -285,7 +316,8 @@ impl Mac {
         y: f32,
     ) -> Result<Found, Trouble> {
         let mut found = empty(action, aim, front);
-        let (element, window) = front.window.as_ref().ok_or(Trouble::Gone)?;
+        let shown = front.window.as_ref().ok_or(Trouble::Gone)?;
+        let (element, window) = shown;
         let dot = Place {
             x,
             y,
@@ -309,7 +341,7 @@ impl Mac {
             is_usable(role) || role == Role::Row
         });
         found.target.control = usable.map(|it| control(&read.nodes, it, ControlId(0)));
-        self.fill(&mut found, front, &read, usable.unwrap_or(index), window)?;
+        self.fill(&mut found, front, &read, usable.unwrap_or(index), shown)?;
         if hit.is_none() {
             // Nobody knows what is there, but it may well belong to these.
             found.target.inner_pages = inner_pages_at(&read.nodes, dot);
@@ -318,16 +350,13 @@ impl Mac {
         Ok(found)
     }
 
-    fn control(
-        &mut self,
-        action: &Action,
-        aim: Aim,
-        front: &Front,
+    /// Where a control of a look is by now.
+    fn again(
+        &self,
+        read: &Reading,
+        window: Place,
         remembered: &Remembered,
-    ) -> Result<Found, Trouble> {
-        let mut found = empty(action, aim, front);
-        let (element, window) = front.window.as_ref().ok_or(Trouble::Gone)?;
-        let read = Mac::read(element, front)?;
+    ) -> Result<usize, Trouble> {
         let same = read
             .elements
             .iter()
@@ -340,20 +369,47 @@ impl Mac {
             is_sure: true,
         };
         // It is looked for in what the window would be without the steps since then, and judged by what is there now.
-        self.typed.note(&read.elements, &read.nodes);
         let before = self
             .typed
             .undone(&read.elements, &read.nodes, remembered.look);
-        let index = matching::find(
-            before.as_ref().unwrap_or(&read.nodes),
-            window.place,
-            &wanted,
-        )?;
+        matching::find(before.as_ref().unwrap_or(&read.nodes), window, &wanted)
+    }
+
+    fn control(
+        &mut self,
+        action: &Action,
+        aim: Aim,
+        front: &Front,
+        remembered: &Remembered,
+        drop: Option<&Remembered>,
+    ) -> Result<Found, Trouble> {
+        let mut found = empty(action, aim, front);
+        let shown = front.window.as_ref().ok_or(Trouble::Gone)?;
+        let (element, window) = shown;
+        let read = Mac::read(element, front)?;
+        self.typed.note(&read.elements, &read.nodes);
+        let index = self.again(&read, window.place, remembered)?;
         let id = remembered.control.id;
         found.target.control = Some(control(&read.nodes, index, id));
         found.element = Some(read.elements[index].clone());
         found.content = read.nodes[index].value.clone();
-        self.fill(&mut found, front, &read, index, window)?;
+        self.fill(&mut found, front, &read, index, shown)?;
+        if let Some(drop) = drop {
+            let index = self.again(&read, window.place, drop)?;
+            found.target.drop = Some(control(&read.nodes, index, drop.control.id));
+            found.drop = Some(read.elements[index].clone());
+            // It can be on another page than what is dropped there, and the rules have to know both.
+            let pages = pages_around(&read.nodes, index);
+            let addresses = pages.map(|it| read.nodes[it].address.clone().ok_or(Unreadable));
+            for address in addresses {
+                let window = found.target.window.as_ref();
+                let is_known = window.is_some_and(|it| it.address.as_ref() == Some(&address))
+                    || found.target.inner_pages.contains(&address);
+                if !is_known {
+                    found.target.inner_pages.push(address);
+                }
+            }
+        }
         if let Action::Draw(_, drawing) = action {
             let now = found.target.control.as_ref().and_then(|it| it.free);
             let now = now.ok_or_else(no_sheet)?;
@@ -392,8 +448,9 @@ impl Mac {
         front: &Front,
         read: &Reading,
         index: usize,
-        window: &Window,
+        shown: &(Element, Window),
     ) -> Result<(), Trouble> {
+        let window = &shown.1;
         found.surround(read, index, window)?;
         let nodes = &read.nodes;
         // Which page this is can be another one than the first in the window.
@@ -409,7 +466,7 @@ impl Mac {
                     let address = &nodes[outer].address;
                     Some(address.clone().ok_or(Unreadable))
                 }
-                None => self.windows.address(&front.app, read),
+                None => self.windows.address(&front.app, shown, read),
             },
             ..window.clone()
         });
@@ -451,6 +508,7 @@ fn empty(action: &Action, aim: Aim, front: &Front) -> Found {
         app: front.element.clone(),
         window: front.window.as_ref().map(|it| it.0.clone()),
         element: None,
+        drop: None,
         path: None,
         said: Vec::new(),
         content: None,
@@ -467,6 +525,7 @@ fn without_window(action: &Action, aim: Aim, target: Target, path: Option<PathBu
         target,
         window: None,
         element: None,
+        drop: None,
         path,
         said: Vec::new(),
         content: None,

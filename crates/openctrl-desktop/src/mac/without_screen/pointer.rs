@@ -1,0 +1,233 @@
+//! Pointing at something, and moving something with the mouse.
+
+use super::*;
+
+const BOARD: &str = "
+AXList Open
+  AXGroup
+    AXStaticText =Call Sam
+AXList Finished
+AXButton Delete";
+
+/// A card at 50 50, a list to its right with its middle at 450 200, and a button below.
+fn board() -> (Desk, Vec<Element>) {
+    let (desk, drawn) = Desk::new(BOARD);
+    lay_out(&drawn);
+    (desk, drawn)
+}
+
+fn lay_out(drawn: &[Element]) {
+    lay(&drawn[0], (0.0, 0.0), (200.0, 400.0));
+    lay(&drawn[1], (20.0, 40.0), (60.0, 20.0));
+    lay(&drawn[2], (20.0, 40.0), (60.0, 20.0));
+    lay(&drawn[3], (350.0, 0.0), (200.0, 400.0));
+    lay(&drawn[4], (0.0, 500.0), (100.0, 40.0));
+}
+
+fn lay(element: &Element, (x, y): (f64, f64), (width, height): (f64, f64)) {
+    fake::set(element, "AXPosition", Value::Point(x, y));
+    fake::set(element, "AXSize", Value::Size(width, height));
+}
+
+/// Something new that lies over the rest.
+fn cover(window: &Element, drawn: &[Element], place: (f64, f64)) {
+    let buy = fake::draw(window, "AXButton Buy");
+    lay_out(drawn);
+    lay(&buy[0], place, (40.0, 30.0));
+}
+
+fn to_finished(look: &Look) -> Action {
+    Action::Drag {
+        from: id(look, "Call Sam"),
+        to: id(look, "Finished"),
+    }
+}
+
+/// Everything about the button and the last place.
+fn ends(sent: &[String]) -> Vec<&str> {
+    let is_end = |it: &&String| !it.starts_with("drag");
+    sent.iter().filter(is_end).map(String::as_str).collect()
+}
+
+#[test]
+fn a_card_is_moved_to_another_list_in_small_parts() {
+    let (mut desk, _) = board();
+    let look = desk.look();
+    let action = to_finished(&look);
+    let target = desk.mac.find(&action, &look).unwrap();
+    // The rules judge where it goes as well.
+    assert_eq!(target.control.as_ref().unwrap().name, "Call Sam");
+    assert_eq!(target.drop.as_ref().unwrap().name, "Finished");
+    assert_eq!(desk.run(&look, action), Ok(None));
+    let sent = desk.sent();
+    assert_eq!(ends(&sent), ["down 50 50", "up 450 200"]);
+    assert!(sent.len() > 20, "{sent:?}");
+    let places: Vec<(f32, f32)> = sent.iter().map(|it| place(it)).collect();
+    let steps = places.windows(2).map(|it| (it[1].0 - it[0].0).abs());
+    assert!(steps.fold(0.0, f32::max) <= 20.0, "{sent:?}");
+}
+
+fn place(sent: &str) -> (f32, f32) {
+    let mut words = sent.split(' ').skip(1).map(|it| it.parse().unwrap());
+    (words.next().unwrap(), words.next().unwrap())
+}
+
+#[test]
+fn a_card_or_a_list_that_something_else_covers_is_left_alone() {
+    // Over the card, and over the list.
+    for over in [(40.0, 40.0), (440.0, 190.0)] {
+        let (mut desk, drawn) = board();
+        let look = desk.look();
+        let action = to_finished(&look);
+        let target = desk.mac.find(&action, &look).unwrap();
+        cover(&desk.app.window, &drawn, over);
+        let done = desk.mac.act(approve(&action, &target), &Signal::default());
+        assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+        assert_eq!(desk.sent(), [""; 0]);
+    }
+}
+
+#[test]
+fn nothing_is_moved_to_a_list_that_is_another_one_by_now() {
+    let (mut desk, drawn) = board();
+    let look = desk.look();
+    let action = to_finished(&look);
+    let target = desk.mac.find(&action, &look).unwrap();
+    fake::set(&drawn[3], "AXTitle", fake::text("Delete for ever"));
+    let done = desk.mac.act(approve(&action, &target), &Signal::default());
+    assert_eq!(done, Err(Trouble::Gone));
+    assert_eq!(desk.mac.find(&action, &look), Err(Trouble::Gone));
+    assert_eq!(desk.sent(), [""; 0]);
+}
+
+/// Then it lies where it was, and not in some list on the way.
+#[test]
+fn stop_brings_it_back_and_lets_go_of_the_button() {
+    let (mut desk, _) = board();
+    let look = desk.look();
+    let action = to_finished(&look);
+    let target = desk.mac.find(&action, &look).unwrap();
+    let signal = Signal::default();
+    let person = signal.clone();
+    fake::when_sent(5, move || person.stop());
+    let done = desk.mac.act(approve(&action, &target), &signal);
+    assert_eq!(done, Err(Trouble::Stopped));
+    let sent = desk.sent();
+    assert_eq!(ends(&sent), ["down 50 50", "up 50 50"]);
+    // The five, and the one that brings it back.
+    assert_eq!(sent.len(), 2 + 6, "{sent:?}");
+}
+
+#[test]
+fn another_window_in_front_ends_it_where_it_began() {
+    let (mut desk, _) = board();
+    let look = desk.look();
+    let action = to_finished(&look);
+    let target = desk.mac.find(&action, &look).unwrap();
+    fake::when_sent(3, || drop(fake::window("Buy this")));
+    let done = desk.mac.act(approve(&action, &target), &Signal::default());
+    assert_eq!(done, Err(Trouble::Unclear));
+    let sent = desk.sent();
+    assert_eq!(ends(&sent), ["down 50 50", "up 50 50"]);
+    assert_eq!(sent.len(), 2 + 4, "{sent:?}");
+}
+
+/// The system takes over then, and it knows only the pointer of the person. It would let go wherever that is.
+#[test]
+fn what_the_system_drags_itself_is_given_up_at_once() {
+    let (mut desk, _) = board();
+    let look = desk.look();
+    let action = to_finished(&look);
+    let target = desk.mac.find(&action, &look).unwrap();
+    fake::when_sent(2, fake::begins_to_drag);
+    let done = desk.mac.act(approve(&action, &target), &Signal::default());
+    let Err(Trouble::Failed(why)) = done else {
+        panic!("{done:?}")
+    };
+    assert!(why.contains("pointer"), "{why}");
+    // Escape before the button, or it would be let go somewhere.
+    let sent = desk.sent();
+    assert_eq!(sent[3..], ["key 53", "drag 50 50", "up 50 50"]);
+}
+
+/// Each frame of a page can belong to somebody else.
+#[test]
+fn the_page_that_something_is_dropped_on_is_judged_as_well() {
+    let (mut desk, drawn) = Desk::new(
+        "
+AXWebArea
+  AXImage Photo
+  AXWebArea
+    AXGroup Album",
+    );
+    for (page, address) in [(0, "https://example.com/"), (2, "https://bank.example/")] {
+        fake::set(&drawn[page], "AXURL", fake::text(address));
+    }
+    lay(&drawn[0], (0.0, 0.0), (600.0, 600.0));
+    lay(&drawn[1], (20.0, 40.0), (60.0, 20.0));
+    lay(&drawn[2], (300.0, 0.0), (200.0, 400.0));
+    lay(&drawn[3], (300.0, 0.0), (200.0, 400.0));
+    let look = desk.look();
+    let action = Action::Drag {
+        from: id(&look, "Photo"),
+        to: id(&look, "Album"),
+    };
+    let target = desk.mac.find(&action, &look).unwrap();
+    assert_eq!(target.inner_pages, [Ok("https://bank.example/".into())]);
+}
+
+/// Down and up at one place is a click, and nobody has judged that.
+#[test]
+fn moving_something_onto_itself_is_no_click() {
+    let (mut desk, _) = board();
+    let look = desk.look();
+    let delete = id(&look, "Delete");
+    let action = Action::Drag {
+        from: delete,
+        to: delete,
+    };
+    let done = desk.run(&look, action);
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+    assert_eq!(desk.sent(), [""; 0]);
+}
+
+#[test]
+fn a_control_that_is_switched_off_is_not_moved() {
+    let (mut desk, drawn) = board();
+    fake::set(&drawn[2], "AXEnabled", Value::Flag(false));
+    let look = desk.look();
+    let done = desk.run(&look, to_finished(&look));
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+    assert_eq!(desk.sent(), [""; 0]);
+}
+
+#[test]
+fn the_pointer_rests_in_the_middle_of_what_can_be_seen() {
+    let (mut desk, drawn) = board();
+    // Half of it is out of the window.
+    lay(&drawn[4], (860.0, 500.0), (80.0, 40.0));
+    let look = desk.look();
+    let point = Action::Hover(id(&look, "Delete"));
+    assert_eq!(desk.run(&look, point), Ok(None));
+    // Nothing is pressed.
+    assert_eq!(desk.sent(), ["move 880 520"]);
+}
+
+#[test]
+fn the_pointer_does_not_go_to_something_else_that_lies_there() {
+    let (mut desk, drawn) = board();
+    let look = desk.look();
+    let point = Action::Hover(id(&look, "Delete"));
+    let target = desk.mac.find(&point, &look).unwrap();
+    cover(&desk.app.window, &drawn, (40.0, 510.0));
+    let done = desk.mac.act(approve(&point, &target), &Signal::default());
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+
+    let target = desk.mac.find(&Action::Hover(id(&look, "Finished")), &look);
+    let signal = Signal::default();
+    signal.stop();
+    let point = Action::Hover(id(&look, "Finished"));
+    let done = desk.mac.act(approve(&point, &target.unwrap()), &signal);
+    assert_eq!(done, Err(Trouble::Stopped));
+    assert_eq!(desk.sent(), [""; 0]);
+}

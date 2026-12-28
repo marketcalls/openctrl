@@ -2,7 +2,7 @@
 
 use super::input::marker;
 use super::picture;
-use super::system::{self, Listed};
+use super::system::{self, Listed, SMALLEST};
 use crate::permissions::{Permission, granted};
 use crate::screenshot;
 use libc::{RTLD_LAZY, c_void, dlopen, dlsym};
@@ -93,9 +93,8 @@ pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
     save(&[picture])
 }
 
-/// The list begins with the one in front. Bars and other things that are no window of their own are small or in another layer.
+/// The list begins with the one in front. Bars and other things that are no window of their own can also be in another layer.
 fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
-    const SMALLEST: f32 = 60.0;
     let is_one = |it: &&Listed| {
         let place = it.place;
         it.pid == pid && it.layer == 0 && place.width >= SMALLEST && place.height >= SMALLEST

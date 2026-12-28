@@ -4,16 +4,21 @@ use super::ax::{ANSWER, Element, Failed, Names, Value, is_late};
 use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, place, read};
-use super::system::{app_of, program, running, windows};
-use openctrl_core::screen::{Running, Unreadable, Window, WindowId};
+use super::system::{Listed, app_of, program, running, windows};
+use openctrl_core::screen::{Place, Running, Unreadable, Window, WindowId};
 use std::path::PathBuf;
 use std::process;
 use std::time::{Duration, Instant};
 
 /// For the titles of all other windows together.
 const OTHERS: Duration = Duration::from_millis(250);
+/// For the page behind a question.
+const BEHIND: Duration = Duration::from_millis(500);
 /// Enough to come from a window to the page in it.
 const WAY_TO_PAGE: usize = 300;
+
+/// Of what a browser shows. Nothing for what is no page.
+type Address = Option<Result<String, Unreadable>>;
 
 #[derive(Default)]
 pub struct Windows {
@@ -75,9 +80,18 @@ impl Windows {
         })
     }
 
-    pub fn address(&mut self, app: &Running, read: &Reading) -> Option<Result<String, Unreadable>> {
-        let browser = self.is_browser(app.pid);
-        page::address(&page::pages(&read.nodes), browser)
+    /// `read` is what this window shows.
+    pub fn address(
+        &mut self,
+        app: &Running,
+        (element, window): &(Element, Window),
+        read: &Reading,
+    ) -> Address {
+        let (browser, pages) = (self.is_browser(app.pid), page::pages(&read.nodes));
+        if browser && window.dialog && pages.is_empty() {
+            return address_behind(element, app, Instant::now() + BEHIND);
+        }
+        page::address(&pages, browser)
     }
 
     fn is_browser(&mut self, pid: u32) -> bool {
@@ -91,26 +105,32 @@ impl Windows {
         let end = Instant::now() + OTHERS;
         let mut asked = vec![process::id()];
         let mut found = Vec::new();
-        let listed = windows().into_iter().filter(|it| it.layer == 0);
-        for listed in listed.filter(|it| only.is_none_or(|only| it.pid == only)) {
-            if asked.contains(&listed.pid) || Instant::now() + ANSWER / 2 > end {
+        let mut listed = windows();
+        listed.retain(|it| it.layer == 0 && only.is_none_or(|only| it.pid == only));
+        for one in &listed {
+            if asked.contains(&one.pid) || Instant::now() + ANSWER / 2 > end {
                 continue;
             }
-            asked.push(listed.pid);
-            let app = running(listed.pid);
-            let element = Element::app(listed.pid);
-            for window in element.many("AXWindows") {
-                if Some(&window) == front || window.flag("AXMinimized") == Some(true) {
-                    continue;
+            asked.push(one.pid);
+            let app = running(one.pid);
+            let mut shown = Element::app(one.pid).many("AXWindows");
+            shown.retain(|it| it.flag("AXMinimized") != Some(true));
+            let described = shown.into_iter().filter_map(|window| {
+                let described = self.describe(&window, &app).ok()?;
+                Some((window, described))
+            });
+            let described: Vec<_> = described.collect();
+            let places: Vec<_> = described.iter().map(|it| it.1.place).collect();
+            let depths = depths(&places, one.pid, &listed);
+            for ((window, mut described), depth) in described.into_iter().zip(depths) {
+                if Some(&window) != front {
+                    described.address = self.address_from_outside(&window, &described, &app, end);
+                    found.push((depth, described));
                 }
-                let Ok(mut described) = self.describe(&window, &app) else {
-                    continue;
-                };
-                described.address = self.address_from_outside(&window, &app, end);
-                found.push(described);
             }
         }
-        found
+        found.sort_by_key(|it| it.0);
+        found.into_iter().map(|it| it.1).collect()
     }
 
     /// Whether the page in this window is still on its way.
@@ -135,23 +155,63 @@ impl Windows {
 
     pub fn address_from_outside(
         &mut self,
-        window: &Element,
+        element: &Element,
+        window: &Window,
         app: &Running,
         end: Instant,
-    ) -> Option<Result<String, Unreadable>> {
+    ) -> Address {
         if !self.is_browser(app.pid) {
             return None;
         }
-        let limits = Limits {
-            until: end,
-            most: WAY_TO_PAGE,
-            all: false,
-        };
-        let found = read(window, None, &limits);
-        Some(found.map_or(Err(Unreadable), |read| {
-            page::address(&page::pages(&read.nodes), true).unwrap_or(Err(Unreadable))
-        }))
+        match pages_in(element, end) {
+            Ok(pages) if window.dialog && pages.is_empty() => address_behind(element, app, end),
+            Ok(pages) => page::address(&pages, true),
+            Err(_) => Some(Err(Unreadable)),
+        }
     }
+}
+
+/// The pages in a window of a browser that is not in front.
+fn pages_in(window: &Element, end: Instant) -> Result<Vec<Option<String>>, Failed> {
+    let limits = Limits {
+        until: end,
+        most: WAY_TO_PAGE,
+        all: false,
+    };
+    Ok(page::pages(&read(window, None, &limits)?.nodes))
+}
+
+/// For a question of the browser or the system that holds no page itself, such as where to save a file. It is about the page
+/// behind it, so the rules for that page count. Nothing if there is no window behind it.
+fn address_behind(question: &Element, app: &Running, end: Instant) -> Address {
+    let app = Element::app(app.pid);
+    let parent = question.one("AXParent");
+    let parent = parent.filter(|it| it.text("AXRole").as_deref() == Some("AXWindow"));
+    let main = || app.one("AXMainWindow").filter(|it| it != question);
+    let other = || app.many("AXWindows").into_iter().find(|it| it != question);
+    let behind = parent.or_else(main).or_else(other)?;
+    let pages = pages_in(&behind, end).unwrap_or_default();
+    page::address(&pages, true)
+}
+
+/// How far behind the front each of these windows of one app is. The app knows its windows and the system knows which one lies
+/// over which, and only the place tells that both mean the same one.
+fn depths(places: &[Place], pid: u32, listed: &[Listed]) -> Vec<usize> {
+    let all = listed.iter().enumerate();
+    let mut left: Vec<_> = all.filter(|(_, it)| it.pid == pid).collect();
+    let near = |a: Place, b: Place| {
+        let ways = [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height];
+        ways.iter().all(|way| way.abs() <= 2.0)
+    };
+    let mut found = vec![None; places.len()];
+    for (place, found) in places.iter().zip(&mut found) {
+        let same = left.iter().position(|(_, it)| near(it.place, *place));
+        *found = same.map(|it| left.remove(it).0);
+    }
+    // The app and the system do not always agree about the edge of a window.
+    let mut left = left.into_iter().map(|it| it.0);
+    let depths = found.into_iter().map(|it| it.or_else(|| left.next()));
+    depths.map(|it| it.unwrap_or(listed.len())).collect()
 }
 
 #[cfg(test)]

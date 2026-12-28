@@ -9,6 +9,8 @@ use super::system::Listed;
 use openctrl_core::screen::{Place, Running};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// No process ever has such a number. The things in the app get the numbers after it.
 pub const APP: u32 = 2_000_000_000;
@@ -17,14 +19,37 @@ const RETURN: u16 = 36;
 #[derive(Default)]
 struct Screen {
     things: HashMap<Element, HashMap<String, Answer>>,
+    /// What belongs to another app than the one in front.
+    owners: HashMap<Element, u32>,
     traps: Vec<Trap>,
     done: Vec<(String, Element)>,
     made: u32,
     keys: Keys,
-    /// The app that it plays, if that matters.
-    id: Option<String>,
+    /// What the system knows about the apps, if that matters.
+    apps: HashMap<u32, Playing>,
+    /// The windows of the whole screen, from the front to the back. Without them there is only the one with the focus.
+    listed: Option<Vec<Listed>>,
     /// Fields that take a text without showing it.
     quiet: Vec<Element>,
+    /// Controls that never have the focus.
+    unfocused: Vec<Element>,
+    /// How long a window takes to get to its new place, and what is on its way.
+    slow: Duration,
+    narrowest: f64,
+    coming: Vec<(Instant, Element, String, Value)>,
+    /// How often an app has begun to drag something with the help of the system.
+    drags: isize,
+    /// What the app does when it is asked to quit.
+    quits: Option<Spring>,
+}
+
+#[derive(Clone, Default)]
+struct Playing {
+    name: String,
+    id: String,
+    program: Option<PathBuf>,
+    ended: bool,
+    browser: bool,
 }
 
 /// The keys of an app that is slower than openctrl. It still answers questions, and takes a key now and then.
@@ -93,7 +118,14 @@ impl Fake {
 
     /// From now on it plays the app with this id.
     pub fn is_app(&self, id: &str) {
-        screen(|it| it.id = Some(id.into()));
+        playing(APP, |it| (it.name, it.id) = ("Things".into(), id.into()));
+    }
+
+    /// From now on it plays a browser.
+    pub fn is_browser(&self) {
+        self.is_app("com.example.browser");
+        runs(APP, "/Applications/Browser.app/Contents/MacOS/Browser");
+        playing(APP, |it| it.browser = true);
     }
 
     pub fn focus(&self, element: &Element) {
@@ -137,17 +169,90 @@ pub fn text(text: &str) -> Value {
 
 /// A new window that comes to the front at once.
 pub fn window(title: &str) -> Element {
-    let window = thing("AXWindow", None);
-    set(&window, "AXSubrole", text("AXStandardWindow"));
-    set(&window, "AXTitle", text(title));
-    set(&window, "AXPosition", Value::Point(0.0, 0.0));
-    set(&window, "AXSize", Value::Size(900.0, 900.0));
+    let window = window_behind(APP, title);
     set(
         &Element::app(APP),
         "AXFocusedWindow",
         Value::One(window.clone()),
     );
     window
+}
+
+/// One of this app that stays where it is.
+pub fn window_behind(pid: u32, title: &str) -> Element {
+    let window = thing("AXWindow", None);
+    set(&window, "AXSubrole", text("AXStandardWindow"));
+    set(&window, "AXTitle", text(title));
+    set(&window, "AXPosition", Value::Point(0.0, 0.0));
+    set(&window, "AXSize", Value::Size(900.0, 900.0));
+    screen(|it| it.owners.insert(window.clone(), pid));
+    window
+}
+
+/// Another app, which is not in front.
+pub fn other_app(pid: u32, name: &str) -> Element {
+    let app = Element::app(pid);
+    screen(|it| {
+        it.things.insert(app.clone(), HashMap::new());
+        it.owners.insert(app.clone(), pid);
+    });
+    set(&app, "AXRole", text("AXApplication"));
+    set(&app, "AXFrontmost", Value::Flag(false));
+    playing(pid, |it| {
+        (it.name, it.id) = (name.into(), format!("com.example.{pid}"));
+    });
+    app
+}
+
+fn playing(pid: u32, change: impl FnOnce(&mut Playing)) {
+    screen(|it| change(it.apps.entry(pid).or_default()));
+}
+
+/// The file that this app runs.
+pub fn runs(pid: u32, program: impl Into<PathBuf>) {
+    playing(pid, |it| it.program = Some(program.into()));
+}
+
+pub fn has_ended(pid: u32) {
+    playing(pid, |it| it.ended = true);
+}
+
+/// All windows of the screen, from the front to the back.
+pub fn lists(windows: &[(u32, Place)]) {
+    let listed = windows
+        .iter()
+        .zip(1..)
+        .map(|((pid, place), number)| Listed {
+            number,
+            pid: *pid,
+            layer: 0,
+            place: *place,
+        });
+    screen(|it| it.listed = Some(listed.collect()));
+}
+
+pub fn never_has_the_focus(element: &Element) {
+    screen(|it| it.unfocused.push(element.clone()));
+}
+
+/// From now on windows need so long to get to a new place.
+pub fn moves_slowly(time: Duration) {
+    screen(|it| it.slow = time);
+}
+
+/// No window gets narrower than that.
+pub fn stays_as_wide_as(width: f64) {
+    screen(|it| it.narrowest = width);
+}
+
+/// An app begins to drag something with the help of the system, as from one window to another.
+pub fn begins_to_drag() {
+    screen(|it| it.drags += 1);
+}
+
+/// Does this when the app is asked to quit.
+pub fn when_asked_to_quit(spring: impl FnOnce() + 'static) {
+    screen(|it| it.quits = Some(Box::new(spring)));
 }
 
 fn thing(role: &str, inside: Option<&Element>) -> Element {
@@ -314,28 +419,100 @@ pub fn get(element: &Element, name: &str) -> Option<Answer> {
     if let Some(trap) = trap {
         (trap.spring)();
     }
+    arrive();
     screen(|it| match it.things.get(element) {
         Some(known) => known.get(name).cloned().unwrap_or(Err(Failed::Unknown)),
         None => Err(Failed::Gone),
     })
 }
 
+/// Everything that has been on its way for long enough.
+fn arrive() {
+    let now = Instant::now();
+    let there = screen(|it| {
+        let (there, left) = std::mem::take(&mut it.coming)
+            .into_iter()
+            .partition(|coming| coming.0 <= now);
+        it.coming = left;
+        there
+    });
+    let there: Vec<(Instant, Element, String, Value)> = there.unwrap_or_default();
+    for (_, element, name, value) in there {
+        set(&element, &name, value);
+    }
+}
+
+fn app(pid: u32) -> Option<Playing> {
+    screen(|it| it.apps.get(&pid).cloned())?
+}
+
 pub fn running(pid: u32) -> Option<Running> {
-    let id = screen(|it| it.id.clone())??;
+    let app = app(pid).filter(|it| !it.id.is_empty())?;
     Some(Running {
-        name: "Things".into(),
-        id,
+        name: app.name,
+        id: app.id,
         pid,
     })
+}
+
+/// The numbers of all apps.
+pub fn pids() -> Option<Vec<u32>> {
+    let mut pids: Vec<u32> = screen(|it| it.apps.keys().copied().collect())?;
+    pids.sort_unstable();
+    Some(pids)
+}
+
+pub fn program(pid: u32) -> Option<PathBuf> {
+    app(pid)?.program
+}
+
+pub fn started(pid: u32) -> Option<Option<u64>> {
+    screen(|_| ())?;
+    Some(app(pid).filter(|it| !it.ended).map(|_| 1))
+}
+
+/// The folders of all browsers.
+pub fn browsers() -> Option<Vec<PathBuf>> {
+    let apps: Vec<_> = screen(|it| it.apps.values().cloned().collect())?;
+    let programs = apps.into_iter().filter(|it| it.browser);
+    let folders = programs.filter_map(|it| super::system::app_of(&it.program?));
+    Some(folders.collect())
+}
+
+pub fn displays() -> Option<Vec<Place>> {
+    screen(|_| ())?;
+    Some(vec![Place {
+        x: 0.0,
+        y: 30.0,
+        width: 1000.0,
+        height: 700.0,
+    }])
+}
+
+pub fn drags() -> Option<isize> {
+    screen(|it| it.drags)
+}
+
+pub fn quit(pid: u32) -> Option<bool> {
+    let spring = screen(|it| {
+        it.done.push(("quit".into(), Element::app(pid)));
+        it.quits.take()
+    })?;
+    if let Some(spring) = spring {
+        spring();
+    }
+    Some(true)
 }
 
 fn place_of(element: &Element) -> Place {
     place(own(element, "AXPosition"), own(element, "AXSize"))
 }
 
-/// The window that has the focus.
+/// The window that has the focus, if the test does not say more.
 pub fn windows() -> Option<Vec<Listed>> {
-    screen(|_| ())?;
+    if let Some(listed) = screen(|it| it.listed.clone())? {
+        return Some(listed);
+    }
     let window = Element::app(APP).one("AXFocusedWindow");
     let listed = |window: Element| Listed {
         number: 1,
@@ -369,7 +546,12 @@ pub fn at(x: f32, y: f32) -> Option<Result<Element, Failed>> {
 }
 
 pub fn pid(element: &Element) -> Option<Option<u32>> {
-    screen(|it| it.things.contains_key(element).then_some(APP))
+    screen(|it| {
+        let owner = it.owners.get(element).copied();
+        it.things
+            .contains_key(element)
+            .then(|| owner.unwrap_or(APP))
+    })
 }
 
 pub fn actions(element: &Element) -> Option<Vec<String>> {
@@ -396,6 +578,9 @@ pub fn can_set(element: &Element, name: &str) -> Option<bool> {
 pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Failed>> {
     let role = get(element, "AXRole")?.ok().and_then(Value::text);
     if name == "AXFocused" {
+        if screen(|it| it.unfocused.contains(element))? {
+            return Some(Err(Failed::Unknown));
+        }
         set(
             &Element::app(APP),
             "AXFocusedUIElement",
@@ -415,6 +600,21 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
         return Some(Ok(()));
     }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
+    let (slow, narrowest) = screen(|it| (it.slow, it.narrowest))?;
+    let value = &match value {
+        Value::Size(width, height) => Value::Size(width.max(narrowest), *height),
+        value => value.clone(),
+    };
+    if matches!(name, "AXPosition" | "AXSize") && !slow.is_zero() {
+        let coming = (
+            Instant::now() + slow,
+            element.clone(),
+            name.into(),
+            value.clone(),
+        );
+        screen(|it| it.coming.push(coming));
+        return Some(Ok(()));
+    }
     let is_quiet = name == "AXValue" && screen(|it| it.quiet.contains(element))?;
     if !is_quiet {
         set(element, name, value.clone());
@@ -506,6 +706,7 @@ fn take(event: &Event) -> Option<()> {
             format!("{way} {x} {y}")
         }
         Event::Drag { x, y } => format!("drag {x} {y}"),
+        Event::Move { x, y } => format!("move {x} {y}"),
         _ => return Some(()),
     };
     let to = focus.unwrap_or_else(|| Element::app(APP));

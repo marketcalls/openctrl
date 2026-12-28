@@ -44,6 +44,10 @@ pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Pla
 
 /// The part of every display that windows can use, the first display first.
 pub fn displays() -> Vec<Place> {
+    #[cfg(test)]
+    if let Some(displays) = super::fake::displays() {
+        return displays;
+    }
     if let Some(main) = MainThreadMarker::new() {
         return areas(main);
     }

@@ -2,7 +2,7 @@
 
 use super::ax::Element;
 use libc::{PROC_PIDTBSDINFO, c_int, proc_bsdinfo, proc_pidinfo, proc_pidpath};
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{NSPasteboard, NSPasteboardNameDrag, NSRunningApplication, NSWorkspace};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
@@ -23,28 +23,56 @@ pub struct Listed {
     pub place: Place,
 }
 
+/// Bars and other things that are no window of their own are smaller.
+pub const SMALLEST: f32 = 60.0;
+
 /// The app that has the keyboard. openctrl itself never counts, because its bar only floats above the app in front.
 pub fn front_pid() -> Option<u32> {
     let us = process::id();
     // A dialog of the system belongs to a process that never becomes the front app but takes the keys.
-    let keyboard = Element::whole_system()
-        .one("AXFocusedApplication")
-        .and_then(|app| app.pid());
-    if let Some(pid) = keyboard.filter(|pid| *pid != us) {
+    if let Some(pid) = keyboard_pid().filter(|pid| *pid != us) {
         return Some(pid);
     }
     // This answer can be old if no event loop runs, so the app has to confirm it.
-    let shown = NSWorkspace::sharedWorkspace()
-        .frontmostApplication()
-        .map(|app| app.processIdentifier().cast_unsigned());
+    let shown = active_pid();
     let mut asked = Vec::new();
-    let listed = windows().into_iter().filter(|it| it.layer == 0);
-    let mut others = shown.into_iter().chain(listed.map(|it| it.pid));
-    others.find(|pid| {
+    let listed: Vec<_> = windows().into_iter().filter(|it| it.layer == 0).collect();
+    let mut others = shown.into_iter().chain(listed.iter().map(|it| it.pid));
+    let front = others.find(|pid| {
         let new = *pid != us && !asked.contains(pid);
         asked.push(*pid);
         new && is_front(*pid)
-    })
+    });
+    // While a window of openctrl itself is the active one, no app is in front. Then the person means the next one behind it.
+    let is_window = |it: &&Listed| it.place.width >= SMALLEST && it.place.height >= SMALLEST;
+    let mut next = listed.iter().filter(is_window).map(|it| it.pid);
+    front.or_else(|| next.find(|pid| *pid != us).filter(|_| are_we_active()))
+}
+
+fn keyboard_pid() -> Option<u32> {
+    let app = Element::whole_system().one("AXFocusedApplication");
+    app.and_then(|it| it.pid())
+}
+
+/// Whether a window of openctrl itself has the keyboard. With its settings no other app is in front then, but with its bar
+/// one still is.
+fn are_we_active() -> bool {
+    keyboard_pid().or_else(active_pid) == Some(process::id())
+}
+
+/// Whether that keeps this app from being the one in front.
+pub fn is_behind_us(pid: u32) -> bool {
+    !is_front(pid) && are_we_active()
+}
+
+/// The app that the system calls the active one.
+fn active_pid() -> Option<u32> {
+    #[cfg(test)]
+    if super::fake::is_on() {
+        return None;
+    }
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(app.processIdentifier().cast_unsigned())
 }
 
 pub fn is_front(pid: u32) -> bool {
@@ -134,6 +162,10 @@ pub fn describe(app: &Path) -> (Option<String>, Option<String>) {
 
 /// The file that this process runs.
 pub fn program(pid: u32) -> Option<PathBuf> {
+    #[cfg(test)]
+    if super::fake::is_on() {
+        return super::fake::program(pid);
+    }
     let mut buffer = [0u8; 4096];
     // SAFETY: the pointer and the length describe the same buffer.
     let length = unsafe {
@@ -154,8 +186,23 @@ pub fn app_of(program: &Path) -> Option<PathBuf> {
     apps.last().map(Path::to_path_buf)
 }
 
+/// The innermost one. A helper can be an app of its own inside of another one.
+fn own_app_of(program: &Path) -> Option<&Path> {
+    let mut folders = program.ancestors().skip(1);
+    folders.find(|it| it.extension().is_some_and(|end| end == "app"))
+}
+
+/// Where an app really is. The folder of apps can hold a link to it, and a program that runs only tells the real place.
+pub fn real_place(app: &Path) -> PathBuf {
+    app.canonicalize().unwrap_or_else(|_| app.into())
+}
+
 /// When the process began. A number of a process is used again later, but not with the same start.
 pub fn started(pid: u32) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(started) = super::fake::started(pid) {
+        return started;
+    }
     // SAFETY: only numbers, for which zero is a valid value.
     let mut info: proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = size_of::<proc_bsdinfo>() as c_int;
@@ -174,6 +221,10 @@ pub fn started(pid: u32) -> Option<u64> {
 
 /// All apps that say they can open web pages, by folder.
 pub fn browsers() -> Vec<PathBuf> {
+    #[cfg(test)]
+    if let Some(browsers) = super::fake::browsers() {
+        return browsers;
+    }
     let Some(page) = NSURL::URLWithString(&NSString::from_str("https://example.com")) else {
         return Vec::new();
     };
@@ -190,8 +241,32 @@ pub fn chosen_browser() -> Option<PathBuf> {
     Some(PathBuf::from(app.path()?.to_string()))
 }
 
-/// All running apps with this name, whatever the case of its letters.
-pub fn running_apps(name: &str) -> Vec<Running> {
+/// Another number as soon as any app begins to drag something that can go to other windows and apps.
+pub fn drags() -> isize {
+    #[cfg(test)]
+    if let Some(drags) = super::fake::drags() {
+        return drags;
+    }
+    // SAFETY: a constant of the system.
+    NSPasteboard::pasteboardWithName(unsafe { NSPasteboardNameDrag }).changeCount()
+}
+
+/// Asks the app to quit, as its own menu does. Gives back whether it took the request.
+pub fn quit(pid: u32) -> Option<bool> {
+    #[cfg(test)]
+    if let Some(quit) = super::fake::quit(pid) {
+        return Some(quit);
+    }
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed())?;
+    Some(app.terminate())
+}
+
+/// Of everything that runs as an app or shows a window.
+fn pids() -> Vec<u32> {
+    #[cfg(test)]
+    if let Some(pids) = super::fake::pids() {
+        return pids;
+    }
     let mut pids: Vec<u32> = NSWorkspace::sharedWorkspace()
         .runningApplications()
         .iter()
@@ -202,9 +277,26 @@ pub fn running_apps(name: &str) -> Vec<Running> {
             pids.push(window.pid);
         }
     }
-    let apps = pids.into_iter().map(running);
+    pids
+}
+
+/// All running apps with this name, whatever the case of its letters.
+pub fn running_apps(name: &str) -> Vec<Running> {
+    let apps = pids().into_iter().map(running);
     apps.filter(|app| app.name.to_lowercase() == name.to_lowercase())
         .collect()
+}
+
+/// The same for the app at this place, because it can call itself something else when it runs.
+pub fn running_from(app: &Path) -> Vec<Running> {
+    let (place, pids) = (real_place(app), pids());
+    let is_it = |pid: &u32| program(*pid).is_some_and(|it| own_app_of(&it) == Some(&place));
+    let found: Vec<_> = pids.iter().copied().filter(is_it).map(running).collect();
+    let id = describe(app).1.filter(|_| found.is_empty());
+    let Some(id) = id else { return found };
+    // Another copy of it.
+    let apps = pids.into_iter().map(running);
+    apps.filter(|it| it.id == id).collect()
 }
 
 #[cfg(test)]

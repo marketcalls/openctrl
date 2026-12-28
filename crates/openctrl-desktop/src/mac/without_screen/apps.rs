@@ -1,0 +1,246 @@
+//! Which app is meant, and what comes of opening and closing one.
+
+use super::*;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+
+const OTHER: u32 = fake::APP + 1_000_000;
+
+/// An empty folder of its own for each test.
+fn folder(name: &str) -> PathBuf {
+    let name = format!("openctrl-{name}-{}", std::process::id());
+    let folder = env::temp_dir().join(name);
+    fs::create_dir_all(&folder).unwrap();
+    folder.canonicalize().unwrap()
+}
+
+fn installed(name: &str, path: impl Into<PathBuf>) -> App {
+    App {
+        name: name.into(),
+        path: path.into(),
+    }
+}
+
+#[test]
+fn an_app_that_was_opened_through_a_link_is_known_once_it_is_in_front() {
+    let folder = folder("link");
+    let (real, link) = (
+        folder.join("Real/Page Reader.app"),
+        folder.join("Page Reader.app"),
+    );
+    fs::create_dir_all(real.join("Contents/MacOS")).unwrap();
+    symlink(&real, &link).unwrap();
+    let (desk, _) = Desk::new("");
+    fake::runs(fake::APP, real.join("Contents/MacOS/Page Reader"));
+    for path in [&real, &link] {
+        let start = Instant::now();
+        let there = desk.mac.until_in_front(path, &Signal::default());
+        assert_eq!(there, Ok(()));
+        assert!(start.elapsed() < Duration::from_secs(1), "{path:?}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn an_app_that_calls_itself_something_else_when_it_runs_is_found() {
+    let (mut desk, _) = Desk::new("");
+    desk.mac.only = None;
+    desk.mac.apps = vec![
+        installed(
+            "Example Code Editor",
+            "/Applications/Example Code Editor.app",
+        ),
+        installed("Notes", "/Applications/Notes.app"),
+    ];
+    fake::other_app(OTHER, "Code");
+    let program = "/Applications/Example Code Editor.app/Contents/MacOS/Electric";
+    fake::runs(OTHER, program);
+    let look = desk.look();
+    for action in [
+        Action::CloseApp("Example Code Editor".into()),
+        Action::Photograph("example code editor".into()),
+        Action::CloseApp("Code".into()),
+    ] {
+        let target = desk.mac.find(&action, &look);
+        assert_eq!(target.map(|it| it.app.pid), Ok(OTHER), "{action:?}");
+    }
+    // The rules ask if the app that was found has another name than the one that was said.
+    let close = Action::CloseApp("Example Code Editor".into());
+    let target = desk.mac.find(&close, &look).unwrap();
+    assert_eq!(target.app.name, "Example Code Editor");
+    let not_running = Err(Trouble::Failed("This app is not running.".into()));
+    let notes = desk.mac.find(&Action::CloseApp("Notes".into()), &look);
+    assert_eq!(notes, not_running);
+}
+
+/// A part of an app can be an app of its own, with a name of its own.
+#[test]
+fn a_helper_is_not_taken_for_its_app() {
+    let (mut desk, _) = Desk::new("");
+    desk.mac.only = None;
+    let path = "/Applications/Example Code Editor.app";
+    desk.mac.apps = vec![installed("Example Code Editor", path)];
+    fake::other_app(OTHER, "Code");
+    fake::runs(OTHER, format!("{path}/Contents/MacOS/Electric"));
+    fake::other_app(OTHER + 1_000_000, "Code Helper");
+    let helper = "Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper";
+    fake::runs(OTHER + 1_000_000, format!("{path}/{helper}"));
+    let look = desk.look();
+    let close = Action::CloseApp("Example Code Editor".into());
+    let target = desk.mac.find(&close, &look);
+    assert_eq!(target.map(|it| it.app.pid), Ok(OTHER));
+}
+
+/// Two of them, and nobody knows which one is meant.
+#[test]
+fn an_app_that_runs_twice_is_not_closed_at_random() {
+    let (mut desk, _) = Desk::new("");
+    desk.mac.only = None;
+    let path = "/Applications/Example Code Editor.app";
+    desk.mac.apps = vec![installed("Example Code Editor", path)];
+    for pid in [OTHER, OTHER + 1_000_000] {
+        fake::other_app(pid, "Code");
+        fake::runs(pid, format!("{path}/Contents/MacOS/Electric"));
+    }
+    let look = desk.look();
+    let close = Action::CloseApp("Example Code Editor".into());
+    assert_eq!(desk.mac.find(&close, &look), Err(Trouble::Several));
+}
+
+// Closing an app
+
+fn close(desk: &mut Desk, name: &str) -> Result<Option<String>, Trouble> {
+    let look = desk.look();
+    desk.run(&look, Action::CloseApp(name.into()))
+}
+
+fn things() -> Desk {
+    let (desk, _) = Desk::new("AXTextArea =Not saved");
+    desk.app.is_app("com.example.things");
+    desk
+}
+
+/// A question about this window that the app shows from now on.
+fn asks(window: &Element) -> Element {
+    let sheet = fake::draw(window, "AXSheet\n  AXButton Save").remove(0);
+    let app = Element::app(fake::APP);
+    fake::set(&app, "AXFocusedWindow", Value::One(sheet.clone()));
+    sheet
+}
+
+#[test]
+fn an_app_that_has_ended_is_closed() {
+    let mut desk = things();
+    fake::when_asked_to_quit(|| fake::has_ended(fake::APP));
+    assert_eq!(close(&mut desk, "Things"), Ok(None));
+    assert_eq!(desk.sent(), ["quit"]);
+}
+
+#[test]
+fn an_app_that_asks_whether_to_save_is_not_closed() {
+    let mut desk = things();
+    let window = desk.app.window.clone();
+    fake::when_asked_to_quit(move || drop(asks(&window)));
+    assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
+
+    let mut desk = things();
+    fake::when_asked_to_quit(|| {
+        fake::set(&fake::window("Things"), "AXModal", Value::Flag(true));
+    });
+    assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
+
+    // The question can be a window of its own that only says that it is a dialog.
+    let mut desk = things();
+    fake::when_asked_to_quit(|| {
+        fake::set(&fake::window("Things"), "AXSubrole", fake::text("AXDialog"));
+    });
+    assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
+}
+
+#[test]
+fn a_question_from_before_says_nothing_about_quitting() {
+    let mut desk = things();
+    asks(&desk.app.window);
+    assert_eq!(close(&mut desk, "Things"), Err(Trouble::Unclear));
+
+    let mut desk = things();
+    asks(&desk.app.window);
+    fake::when_asked_to_quit(|| fake::has_ended(fake::APP));
+    assert_eq!(close(&mut desk, "Things"), Ok(None));
+}
+
+/// The file manager with these windows, and its desktop, which is no window.
+fn file_manager(titles: &[&str]) -> (Desk, Vec<Element>) {
+    let (desk, _) = Desk::new("");
+    desk.app.is_app(files::FILE_MANAGER);
+    let desktop = fake::draw(&desk.app.app, "AXScrollArea Desktop").remove(0);
+    let windows = titles.iter().map(|title| {
+        let window = fake::window_behind(fake::APP, title);
+        let button = fake::draw(&window, "AXButton").remove(0);
+        fake::set(&window, "AXCloseButton", Value::One(button));
+        window
+    });
+    let windows: Vec<_> = windows.collect();
+    let app = &desk.app.app;
+    fake::set(app, "AXWindows", Value::Many(windows.clone()));
+    fake::set(app, "AXFocusedWindow", Value::One(desktop));
+    (desk, windows)
+}
+
+/// The windows that are left once somebody looks again.
+fn soon_left(windows: &[Element]) {
+    let (app, left) = (Element::app(fake::APP), Value::Many(windows.to_vec()));
+    let again = app.clone();
+    // It is asked for the windows first, and then whether they are gone.
+    fake::when_asked(&app, "AXWindows", move || {
+        let asked = again.clone();
+        fake::when_asked(&again, "AXWindows", move || {
+            fake::set(&asked, "AXWindows", left);
+        });
+    });
+}
+
+#[test]
+fn closing_the_file_manager_closes_its_windows_and_nothing_else() {
+    let (mut desk, windows) = file_manager(&["Letters", "Pictures"]);
+    let look = desk.look();
+    let action = Action::CloseApp("Things".into());
+    let target = desk.mac.find(&action, &look).unwrap();
+    soon_left(&[]);
+    let done = desk.mac.act(approve(&action, &target), &Signal::default());
+    assert_eq!(done, Ok(None));
+    let buttons = windows.iter().map(|it| it.one("AXCloseButton").unwrap());
+    let pressed: Vec<_> = buttons.map(|it| ("AXPress".to_string(), it)).collect();
+    assert_eq!(desk.app.done(), pressed);
+}
+
+#[test]
+fn a_file_manager_without_a_window_goes_on_and_says_so() {
+    let (mut desk, _) = file_manager(&[]);
+    let none = Err(Trouble::Failed("It has no window open.".into()));
+    assert_eq!(close(&mut desk, "Things"), none);
+    assert_eq!(desk.sent(), [""; 0]);
+}
+
+/// Such as one that is still copying.
+#[test]
+fn a_window_of_the_file_manager_that_stays_is_not_called_closed() {
+    let (mut desk, _) = file_manager(&["Copy"]);
+    assert_eq!(close(&mut desk, "Things"), Err(Trouble::Unclear));
+    assert_eq!(desk.sent(), ["AXPress"]);
+}
+
+#[test]
+fn stop_counts_before_each_window() {
+    let (mut desk, windows) = file_manager(&["Letters", "Pictures"]);
+    let look = desk.look();
+    let action = Action::CloseApp("Things".into());
+    let target = desk.mac.find(&action, &look).unwrap();
+    let signal = Signal::default();
+    let person = signal.clone();
+    fake::when_asked(&windows[1], "AXCloseButton", move || person.stop());
+    let done = desk.mac.act(approve(&action, &target), &signal);
+    assert_eq!(done, Err(Trouble::Stopped));
+    assert!(desk.sent().len() < 2, "{:?}", desk.sent());
+}

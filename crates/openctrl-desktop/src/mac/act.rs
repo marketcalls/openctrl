@@ -1,14 +1,16 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
-use super::drawing::{PAUSE, covers, fits, strokes};
+use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
 use super::keys::{Piece, code, pieces};
+use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
+use super::pointer::{drag, draw, hover, middle, send_mouse, spot_on};
 use super::read::{Limits, place, read};
-use super::system::{self, Listed, is_front, running, windows};
+use super::system::{self, is_front, running};
 use super::tree::takes_text;
 use super::typed::holds;
 use super::watch::{Watch, listen};
@@ -18,10 +20,9 @@ use super::{
 };
 use crate::apps;
 use crate::seen::shown::{Wanted, settle, until_shown};
-use objc2_app_kit::NSRunningApplication;
 use openctrl_core::action::{Action, Direction, Keys, Position};
-use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ const WHEEL_STEP: f32 = 400.0;
 /// Around a point that is clicked, in points.
 const REACH: f32 = 24.0;
 
-type Done = Result<Option<String>, Trouble>;
+pub(super) type Done = Result<Option<String>, Trouble>;
 
 impl Mac {
     pub(super) fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
@@ -47,7 +48,11 @@ impl Mac {
                 signal.check()?;
                 let (send, answer) = channel();
                 apps::visit(address, move |outcome| drop(send.send(outcome)));
-                opened(&answer, signal)
+                opened(&answer, signal)?;
+                // The next step looks at what is in front.
+                let browser = system::chosen_browser();
+                browser.map_or(Ok(()), |it| self.until_in_front(&it, signal))?;
+                Ok(None)
             }
             Action::CloseApp(_) => close_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),
@@ -72,9 +77,8 @@ impl Mac {
                 direction, pages, ..
             } => scroll(found, *direction, *pages, signal),
             Action::Draw(_, drawing) => draw(found, drawing, signal),
-            Action::Hover(_) | Action::Drag { .. } => {
-                Err(Trouble::Failed("Not on this Mac yet.".into()))
-            }
+            Action::Hover(_) => hover(found, signal),
+            Action::Drag { .. } => drag(found, signal),
         }
     }
 
@@ -84,17 +88,22 @@ impl Mac {
         let (send, answer) = channel();
         apps::open(path, move |outcome| drop(send.send(outcome)));
         opened(&answer, signal)?;
-        // The system says that it is open a little before it is in front.
-        let is_here = |mac: &Mac| {
-            let front = mac.front_pid().ok().and_then(system::program);
-            front.is_some_and(|it| it.starts_with(path))
+        self.until_in_front(path, signal).map(|()| None)
+    }
+
+    /// The system says that an app is open a little before it is in front.
+    pub(super) fn until_in_front(&self, app: &Path, signal: &Signal) -> Result<(), Trouble> {
+        let app = system::real_place(app);
+        let is_here = || {
+            let front = self.front_pid().ok().and_then(system::program);
+            front.is_some_and(|it| it.starts_with(&app))
         };
         let end = Instant::now() + SIGN * 3;
-        while !is_here(self) && Instant::now() < end {
+        while !is_here() && Instant::now() < end {
             signal.check()?;
             listen(Duration::from_millis(50));
         }
-        Ok(None)
+        Ok(())
     }
 
     fn focus_window(&mut self, found: &Found, signal: &Signal) -> Done {
@@ -122,17 +131,22 @@ impl Mac {
         }
     }
 
-    /// Until these words are somewhere in the window, or in another one of the same app that has come to the front.
+    /// Until these words are somewhere in the window, or in another one of the same app that has come to the front. An app that
+    /// has just started may have no window yet.
     fn wait_for(&mut self, found: &Found, words: &str, limit: Duration, signal: &Signal) -> Done {
-        let window = found.window.as_ref().ok_or(Trouble::Gone)?;
         let words = kind::tidy(words, usize::MAX).to_lowercase();
         let end = Instant::now() + limit;
         loop {
             signal.check()?;
-            let front = front_window(&found.app);
-            let is_there = front.and_then(|front| match front.filter(|it| it != window) {
-                Some(front) if shows(&front, &words)? => Ok(true),
-                _ => shows(window, &words),
+            let is_there = front_window(&found.app).and_then(|front| {
+                let judged = found.window.as_ref();
+                let other = front.as_ref().filter(|it| Some(*it) != judged);
+                for window in other.into_iter().chain(judged) {
+                    if shows(window, &words)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             });
             match is_there {
                 Ok(true) => return Ok(None),
@@ -171,17 +185,36 @@ impl Mac {
     }
 }
 
+/// A window of openctrl itself can be the active one, such as its settings. Then the app comes to the front first, but only for
+/// what goes to a window.
+pub(super) fn give_way(found: &Found, signal: &Signal) -> Result<(), Trouble> {
+    let is_sent = matches!(
+        found.aim,
+        Aim::Control(..) | Aim::Point(..) | Aim::Menu(..) | Aim::Front(_)
+    );
+    let pid = found.target.app.pid;
+    if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_behind_us(pid) {
+        return Ok(());
+    }
+    signal.check()?;
+    let _ = found.app.set("AXFrontmost", &Value::Flag(true));
+    if wait_until(SIGN * 2, || is_front(pid) || signal.check().is_err()) {
+        return signal.check();
+    }
+    Err(Trouble::LostFocus(running(std::process::id()).name))
+}
+
 impl Found {
-    fn element(&self) -> Result<&Element, Trouble> {
+    pub(super) fn element(&self) -> Result<&Element, Trouble> {
         self.element.as_ref().ok_or(Trouble::Gone)
     }
 
-    fn control(&self) -> Result<&Control, Trouble> {
+    pub(super) fn control(&self) -> Result<&Control, Trouble> {
         self.target.control.as_ref().ok_or(Trouble::Gone)
     }
 
     /// Whether the app and the window that were judged are still the ones in front.
-    fn is_in_front(&self) -> Result<(), Trouble> {
+    pub(super) fn is_in_front(&self) -> Result<(), Trouble> {
         let pid = self.target.app.pid;
         let keyboard = Element::whole_system().one("AXFocusedApplication");
         let holder = keyboard.and_then(|it| it.pid());
@@ -251,7 +284,13 @@ impl Found {
                 return Ok(true);
             }
         }
-        self.has_keys(false).map(|()| true)
+        match self.has_keys(false) {
+            // Nothing came to the front, and whoever hears that tries the same control again.
+            Err(Trouble::LostFocus(other)) if self.is_in_front().is_ok() => {
+                Err(no_focus(&self.control()?.name, &other))
+            }
+            keys => keys.map(|()| true),
+        }
     }
 
     /// The same, but whatever is typed next adds to what is in the field. A field with one line selects all of its text when it
@@ -289,7 +328,7 @@ impl Found {
     }
 
     /// The process that has to take in what is sent to the control.
-    fn owner(&self) -> Element {
+    pub(super) fn owner(&self) -> Element {
         Element::app(self.key_pid())
     }
 
@@ -358,6 +397,18 @@ impl Found {
     }
 }
 
+/// Only names, and never what is in a field.
+fn no_focus(name: &str, other: &str) -> Trouble {
+    let quoted = |name: &str| match name.trim() {
+        "" => "A control without a name".into(),
+        name => format!("\u{201c}{name}\u{201d}"),
+    };
+    let (name, other) = (quoted(name), quoted(other));
+    Trouble::Failed(format!(
+        "{name} cannot have the keyboard. {other} has it. Name that one instead."
+    ))
+}
+
 /// Until the app says that something has changed, and at most this long.
 fn hears(watch: Option<&Watch>, limit: Duration) -> bool {
     let Some(watch) = watch else {
@@ -421,28 +472,61 @@ fn opened(answer: &Receiver<apps::Outcome>, signal: &Signal) -> Done {
     }
 }
 
-/// Asks the app to quit, as its own menu does. It can still ask what to do with unsaved work.
+/// What `close_app` gives back if the app is still there and wants to know something first, such as what to do with unsaved work.
+const ASKS: &str = "asks";
+
+/// Asks the app to quit, as its own menu does.
 fn close_app(found: &Found, signal: &Signal) -> Done {
+    if found.target.app.id == FILE_MANAGER {
+        return close_windows(found, signal);
+    }
     let pid = found.target.app.pid;
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed());
-    let app = app.ok_or(Trouble::Gone)?;
     let started = system::started(pid);
+    // One that has been there all along is no answer.
+    let before = question(&found.app);
     signal.check()?;
-    if !app.terminate() {
+    if !system::quit(pid).ok_or(Trouble::Gone)? {
         return Err(Trouble::Failed("The app did not take the request.".into()));
     }
-    let asks = || {
-        let window = found.app.one("AXFocusedWindow");
-        window.is_some_and(|it| {
-            it.text("AXRole").as_deref() == Some("AXSheet") || it.flag("AXModal") == Some(true)
-        })
-    };
-    let has_reacted = || system::started(pid) != started || asks();
-    if wait_until(BUSY, has_reacted) {
-        Ok(None)
-    } else {
-        Err(Trouble::Unclear)
+    let has_ended = || system::started(pid) != started;
+    let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
+    if !wait_until(BUSY, || has_ended() || asks()) {
+        return Err(Trouble::Unclear);
     }
+    Ok((!has_ended()).then(|| ASKS.into()))
+}
+
+/// The window of the app that has to be answered before anything else, if there is one.
+fn question(app: &Element) -> Option<Element> {
+    let window = app.one("AXFocusedWindow")?;
+    let text = |name| window.text(name).unwrap_or_default();
+    let part = kind::kind(&text("AXRole"), &text("AXSubrole"), "").1;
+    let is_one = part == Part::Dialog || window.flag("AXModal") == Some(true);
+    is_one.then_some(window)
+}
+
+/// The file manager also shows what lies on the desktop, so it has to go on. Whoever closes it means its windows.
+fn close_windows(found: &Found, signal: &Signal) -> Done {
+    // The desktop is no window.
+    let is_window = |it: &Element| it.text("AXRole").as_deref() == Some("AXWindow");
+    let mut windows = found.app.sure_many("AXWindows")?;
+    windows.retain(is_window);
+    if windows.is_empty() {
+        return Err(Trouble::Failed("It has no window open.".into()));
+    }
+    for window in &windows {
+        let button = window.one("AXCloseButton");
+        if let Some(button) = button.filter(|it| it.flag("AXEnabled") != Some(false)) {
+            signal.check()?;
+            after_sending(button.perform("AXPress"), &found.app)?;
+        }
+    }
+    let are_gone = || {
+        let left = found.app.sure_many("AXWindows");
+        left.is_ok_and(|left| !windows.iter().any(|it| left.contains(it)))
+    };
+    let closed = wait_until(SIGN * 2, are_gone);
+    closed.then_some(None).ok_or(Trouble::Unclear)
 }
 
 fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
@@ -461,7 +545,7 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
             Err(Trouble::Unclear)
         };
     }
-    let now = || place(window.get("AXPosition").ok(), window.get("AXSize").ok());
+    let now = || place_of(window);
     let before = now();
     let no_display = || Trouble::Failed("There is no display for this window.".into());
     let goal = places::goal(before, &places::displays(), position).ok_or_else(no_display)?;
@@ -471,16 +555,47 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
     let _ = window.set("AXSize", &size);
     let _ = window.set("AXPosition", &corner(goal.x));
     let _ = window.set("AXSize", &size);
-    let wide = now().width - goal.width;
-    if position == Position::Right && wide > 1.0 {
+    let after = at_rest(now, before, goal);
+    let wide = after.width - goal.width;
+    let x = match position {
         // It cannot get this narrow. Then it reaches over the middle and not over the edge.
-        let _ = window.set("AXPosition", &corner(goal.x - wide));
-    }
-    let (after, near) = (now(), |a: f32, b: f32| (a - b).abs() < 2.0);
-    if after == before && !(near(before.x, goal.x) && near(before.width, goal.width)) {
+        Position::Right if wide > 1.0 => goal.x - wide,
+        _ => goal.x,
+    };
+    if after == before && !is_near(before, goal) {
         return Err(Trouble::Failed("This window cannot be moved.".into()));
     }
+    if (after.x - x).abs() >= NEAR {
+        let _ = window.set("AXPosition", &corner(x));
+        at_rest(now, after, Place { x, ..after });
+    }
     Ok(None)
+}
+
+/// What is a little off, because a window can only grow in steps, is as good as there.
+const NEAR: f32 = 2.0;
+
+fn is_near(a: Place, b: Place) -> bool {
+    (a.x - b.x).abs() < NEAR && (a.width - b.width).abs() < NEAR
+}
+
+/// The place of a window that was moved, once it is at the goal or moves no more. Some apps let it glide there, and until it
+/// begins they tell the old place.
+fn at_rest(now: impl Fn() -> Place, before: Place, goal: Place) -> Place {
+    const RESTS: Duration = Duration::from_millis(150);
+    let end = Instant::now() + SIGN;
+    let (mut last, mut since) = (now(), Instant::now());
+    while !is_near(last, goal) && Instant::now() < end {
+        if last != before && since.elapsed() > RESTS {
+            break;
+        }
+        listen(Duration::from_millis(20));
+        let next = now();
+        if next != last {
+            (last, since) = (next, Instant::now());
+        }
+    }
+    last
 }
 
 fn press(found: &Found, signal: &Signal) -> Done {
@@ -515,113 +630,18 @@ fn right_click(found: &Found, signal: &Signal) -> Done {
     click(found, Button::Right, 1, signal)
 }
 
-/// In the middle of the part of the control that can be seen.
 fn click(found: &Found, button: Button, times: u8, signal: &Signal) -> Done {
-    let (element, control) = (found.element()?, found.control()?);
+    let control = found.control()?;
     if !control.enabled {
         return Err(switched_off());
     }
-    let window = found.target.window.as_ref().ok_or(Trouble::Gone)?;
-    let seen = overlap(control.place, window.place);
-    let (x, y) = middle(seen.ok_or_else(|| Trouble::Failed("It is out of view.".into()))?);
-    let hit = found.owner().at(x, y)?;
-    if !is_inside(&hit, element) && !is_inside(element, &hit) {
-        return Err(Trouble::Failed("Something else covers it.".into()));
-    }
+    let (x, y) = spot_on(found, found.element()?, control)?;
     send_clicks(found, button, x, y, times, signal)
 }
 
 fn send_clicks(found: &Found, button: Button, x: f32, y: f32, times: u8, signal: &Signal) -> Done {
     let clicks = input::clicks(button, x, y, times);
     send_mouse(found, &clicks, x, y, signal).map(|()| None)
-}
-
-/// As with a mouse: down, along the line, and up again. The movements go to the app alone, so the person keeps their pointer.
-fn draw(found: &Found, drawing: &Drawing, signal: &Signal) -> Done {
-    let Aim::Control(seen, _) = &found.aim else {
-        return Err(Trouble::Gone);
-    };
-    let free = fits(drawing, seen.control.free)?;
-    let window = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
-    let moved = (window.x - seen.window.x, window.y - seen.window.y);
-    for (done, line) in strokes(drawing, free, moved).iter().enumerate() {
-        draw_line(found, line, signal).map_err(|trouble| half_done(done > 0, trouble))?;
-    }
-    Ok(None)
-}
-
-fn draw_line(found: &Found, line: &[Spot], signal: &Signal) -> Result<(), Trouble> {
-    let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
-        return Ok(());
-    };
-    let sheet = found.element()?;
-    for (x, y) in [first, last] {
-        let hit = found.owner().at(x, y)?;
-        let is_layer = || covers(place_of(&hit), place_of(sheet));
-        if !is_inside(&hit, sheet) && !is_inside(sheet, &hit) && !is_layer() {
-            return Err(Trouble::Failed("Something else covers it.".into()));
-        }
-    }
-    let (pid, window) = under_mouse(found, first.0, first.1)?;
-    let mut at = None;
-    let post = |event: &Event| input::post(event, pid, Some(&window));
-    let check = || found.is_in_front();
-    let sent = input::send(&input::stroke(line), signal, check, |event| {
-        post(event)?;
-        at = match *event {
-            Event::Mouse { down: false, .. } => None,
-            Event::Mouse { x, y, .. } | Event::Drag { x, y } => Some((x, y)),
-            _ => at,
-        };
-        let next = Instant::now() + PAUSE;
-        while let Some(left) = next.checked_duration_since(Instant::now()) {
-            listen(left);
-        }
-        Ok(())
-    });
-    if let Some((x, y)) = at {
-        // Whatever ended it. Otherwise the app would go on drawing.
-        let _ = post(&input::up(x, y));
-    }
-    sent
-}
-
-fn send_mouse(
-    found: &Found,
-    inputs: &[Input],
-    x: f32,
-    y: f32,
-    signal: &Signal,
-) -> Result<(), Trouble> {
-    let (pid, window) = under_mouse(found, x, y)?;
-    let check = || found.is_in_front();
-    input::send(inputs, signal, check, |event| {
-        input::post(event, pid, Some(&window))
-    })
-}
-
-/// The process and the window that get what the mouse does at this point.
-fn under_mouse(found: &Found, x: f32, y: f32) -> Result<(u32, Listed), Trouble> {
-    let pid = found.window.as_ref().and_then(Element::pid);
-    let pid = pid.unwrap_or(found.target.app.pid);
-    let window = window_at(pid, x, y).ok_or(Trouble::Gone)?;
-    Ok((pid, window))
-}
-
-/// The front window of this process at a point.
-fn window_at(pid: u32, x: f32, y: f32) -> Option<Listed> {
-    let dot = Place {
-        x,
-        y,
-        width: 1.0,
-        height: 1.0,
-    };
-    let mut windows = windows().into_iter().filter(|it| it.pid == pid);
-    windows.find(|it| overlap(it.place, dot).is_some())
-}
-
-fn middle(place: Place) -> (f32, f32) {
-    (place.x + place.width / 2.0, place.y + place.height / 2.0)
 }
 
 fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
@@ -909,7 +929,7 @@ fn scroll(found: &Found, direction: Direction, pages: f32, signal: &Signal) -> D
     send_mouse(found, &inputs, x, y, signal).map(|()| None)
 }
 
-fn place_of(element: &Element) -> Place {
+pub(super) fn place_of(element: &Element) -> Place {
     place(element.get("AXPosition").ok(), element.get("AXSize").ok())
 }
 

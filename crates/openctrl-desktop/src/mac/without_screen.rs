@@ -11,7 +11,13 @@ use std::cell::Cell;
 use std::env;
 use std::rc::Rc;
 
+mod apps;
+mod browser;
 mod drawing;
+mod focus;
+mod pointer;
+mod waiting;
+mod windows;
 
 struct Desk {
     app: Fake,

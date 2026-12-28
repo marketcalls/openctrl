@@ -21,6 +21,7 @@ mod menu;
 mod on_screen;
 mod picture;
 mod pixels;
+mod pointer;
 mod read;
 mod selected;
 mod system;
@@ -32,8 +33,9 @@ mod without_screen;
 
 use crate::permissions::{Permission, granted};
 use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
+use act::give_way;
 use ax::{ANSWER, Element, Failed, Value, sure};
-use find::Found;
+use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
@@ -198,6 +200,19 @@ impl Mac {
     }
 }
 
+impl Mac {
+    /// The person may have taken a while to say yes.
+    fn still_there(&mut self, approved: &Approved, judged: &Found) -> Result<Found, Trouble> {
+        let now = self.search(approved.action(), judged.aim.clone())?;
+        if !matching::still_counts(judged.seen(), now.seen())
+            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
+        {
+            return Err(Trouble::Gone);
+        }
+        Ok(now)
+    }
+}
+
 impl Desktop for Mac {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         let front = self.front()?;
@@ -216,8 +231,8 @@ impl Desktop for Mac {
             ..Look::default()
         };
         let mut elements = Vec::new();
-        if let Some((element, mut window)) = front.window.clone() {
-            let read = Mac::read(&element, &front)?;
+        if let Some(shown) = &front.window {
+            let read = Mac::read(&shown.0, &front)?;
             let (chosen, cut) = tree::choose(&read.nodes, MOST_CONTROLS);
             let notes = matching::notes(&read.nodes, &chosen);
             let controls = chosen
@@ -225,8 +240,10 @@ impl Desktop for Mac {
                 .map(|(index, _)| read.elements[*index].clone());
             elements = controls.zip(notes).collect();
             self.typed.note(&read.elements, &read.nodes);
-            window.address = self.windows.address(&front.app, &read);
-            look.window = Some(window);
+            look.window = Some(Window {
+                address: self.windows.address(&front.app, shown, &read),
+                ..shown.1.clone()
+            });
             look.controls = chosen.into_iter().map(|(_, control)| control).collect();
             look.cut = cut || read.cut;
         }
@@ -254,18 +271,16 @@ impl Desktop for Mac {
         if judged.action != *approved.action() || judged.target != *approved.target() {
             return Err(Trouble::Gone);
         }
-        // The person may have taken a while to say yes.
-        let now = self.search(approved.action(), judged.aim.clone())?;
-        if !matching::still_counts(judged.seen(), now.seen())
-            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
-        {
-            return Err(Trouble::Gone);
-        }
+        let now = match judged.aim {
+            // What openctrl waits for changes the window, so it is not the same any more. And nothing is sent to it.
+            Aim::Now => judged,
+            _ => self.still_there(&approved, &judged)?,
+        };
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
         self.acted = Some((Instant::now(), sources.collect()));
-        let done = self.carry_out(&now, signal);
+        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);

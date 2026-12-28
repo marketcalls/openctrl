@@ -52,7 +52,9 @@ pub enum Event {
         count: u8,
         down: bool,
     },
-    /// To this point, with the left button held down.
+    /// To this point, with no button held down.
+    Move { x: f32, y: f32 },
+    /// The same with the left button held down.
     Drag { x: f32, y: f32 },
     /// How far the content moves, in points.
     Wheel {
@@ -213,6 +215,10 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
             };
             mouse_event(kind, *x, *y, *count, window)
         }),
+        Event::Move { x, y } => {
+            let kind = NSEventType::MouseMoved;
+            window.and_then(|window| mouse_event(kind, *x, *y, 0, window))
+        }
         Event::Drag { x, y } => {
             let kind = NSEventType::LeftMouseDragged;
             window.and_then(|window| mouse_event(kind, *x, *y, 1, window))

@@ -277,8 +277,10 @@ fn understand(
     let is_plain_field =
         role == "AXTextField" && role_here == Role::TextField && part == Part::Plain;
     let holds_more = is_plain_field && value.as_deref().is_none_or(kind::stands_for_more);
-    let children = if matches!(role_here, Role::PasswordField | Role::TextField) && !holds_more {
-        // On a page this is the same text once more, also for a password.
+    let is_field = matches!(role_here, Role::PasswordField | Role::TextField);
+    let children = if is_field && !holds_more || !is_known {
+        // In a field on a page this is the same text once more, also for a password. And what does not say what it is may be a
+        // page, whose address nobody would know.
         Vec::new()
     } else {
         let children = children.map_or(Vec::new(), Value::many);
