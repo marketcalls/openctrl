@@ -1,0 +1,8 @@
+# Files that decide what passes, what is safe and what gets released
+/.github/ @marketcalls
+/.claude/ @marketcalls
+/scripts/ @marketcalls
+/tests/acceptance/ @marketcalls
+/docs/design/ @marketcalls
+/CLAUDE.md @marketcalls
+/REVIEW.md @marketcalls

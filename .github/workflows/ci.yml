@@ -17,27 +17,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  repository:
-    name: Repository check
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      rust: ${{ steps.find.outputs.rust }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: No keys, addresses, personal paths or broken links
-        run: scripts/check-repo.sh
-      - name: Is there Rust code yet?
-        id: find
-        run: |
-          if [ -f Cargo.toml ]; then echo "rust=true"; else echo "rust=false"; fi >> "$GITHUB_OUTPUT"
-
-  rust:
-    name: Rust (${{ matrix.os }})
-    needs: repository
-    if: needs.repository.outputs.rust == 'true'
+  # No condition on this job: a skipped job would count as passed.
+  check:
+    name: Check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Keep downloaded and built dependencies
+        if: hashFiles('Cargo.lock') != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -58,9 +41,6 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: ${{ matrix.os }}-
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lints
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Tests
-        run: cargo test --workspace --locked
+      - name: All checks
+        shell: bash
+        run: bash scripts/check.sh

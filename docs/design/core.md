@@ -139,6 +139,15 @@ Signing in with a subscription is offered only where the AI company provides an 
 openctrl never reads, copies or passes on another app's sign-in, and never starts an agent on a subscription unless that
 company allows it. [Call: the terms of the AI companies differ, and breaking them could cost users their account]
 
+As read in December 2026, and to be read again before each release:
+
+| | Way A, from the agent | Way B, from openctrl |
+|---|---|---|
+| Claude | Claude Code, under the user's own sign-in | API key. Anthropic does not allow other apps to use its subscriptions |
+| ChatGPT and Codex | Codex, under the user's own sign-in | API key, or Sign in with ChatGPT, which OpenAI offers to open-source apps that run on the user's computer |
+
+OpenAI's sample code for that sign-in may not be used commercially, so openctrl builds it from the public documentation.
+
 The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
 those hosts. If none is available, openctrl says so instead of quietly using another.
 
@@ -150,6 +159,8 @@ offers few tools, and the main one takes a list of steps:
 | `see` | Front app, windows and controls as text; a masked screenshot when asked for |
 | `do_steps` | Runs a list of actions in order, stops at the first failure, returns what happened and the new controls |
 | `ask_user` | Shows a question in openctrl's window |
+
+A picture is returned as an image only, without a structured copy beside it, because one of the agents then drops the picture.
 
 ### How a command runs
 
@@ -365,12 +376,16 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
 - **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible.
 - **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
   mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
-  floating window without focus exists only on some desktops. Openctrl says all this before the first use there.
+  floating window without focus exists only on some desktops. openctrl says all this before the first use there.
 - **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing.
 - The `Desktop` trait therefore reports what a system can do, and the safety rules get stricter where something is missing.
 
 ## Testing
 
+- Each step of the order of work starts with acceptance tests that say what done means. The owner reviews them before the code
+  is written, and they stay fixed after that.
+- The safety rules and the matching of learned tasks are also tested with large numbers of generated inputs, to find the case
+  nobody thought of.
 - `core` runs against a fake desktop and recorded model replies: no network, no screen.
 - Every safety rule has tests for what it must stop and what it must let through. Way A and way B run the same tests.
 - The Mac desktop part is tested against a small test app with known controls.
