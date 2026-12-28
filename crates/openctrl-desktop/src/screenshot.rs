@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub const NO_WINDOW: &str =
     "This app has no open window that I could take a picture of. Open it first.";
 
