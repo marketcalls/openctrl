@@ -5,7 +5,7 @@
 
 use super::quiet::Source;
 use super::uia::{Element, Uia};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -30,8 +30,6 @@ const MOST_KEPT: usize = 10_000;
 thread_local! {
     /// Windows gives the function below nothing to know its watch by, but always calls it on the thread that asked.
     static LISTENER: RefCell<Option<Sender<News>>> = const { RefCell::new(None) };
-    /// A window or a menu is about to open, or the focus has moved.
-    static COMES_UP: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Ends when it is dropped. Belongs to the thread that made it, which has to [`listen`] now and then.
@@ -124,13 +122,6 @@ impl Watch {
         self.pid == pid && self.window == window
     }
 
-    /// Whether something has begun to open since this was asked last, or the focus has moved. An app needs some milliseconds to
-    /// make a window, and until it is in front every key still seems to go to the old one.
-    pub fn comes_up(&self) -> bool {
-        listen(Duration::ZERO);
-        COMES_UP.take()
-    }
-
     /// The changes until now, and at most one after waiting so long.
     pub fn listen(&self, wait: Duration) -> Vec<News> {
         let mut news = self.kept.take();
@@ -207,11 +198,6 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
-    let is_window =
-        object == OBJID_WINDOW.0 && matches!(event, EVENT_OBJECT_CREATE | EVENT_OBJECT_SHOW);
-    if is_window || event == EVENT_OBJECT_FOCUS || event <= EVENT_SYSTEM_DIALOGEND {
-        COMES_UP.set(true);
-    }
     let is_caret = object == OBJID_CARET.0;
     let is_place = event == EVENT_OBJECT_LOCATIONCHANGE;
     // A caret comes and goes with the focus, and the pointer belongs to the person.

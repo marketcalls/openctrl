@@ -240,41 +240,61 @@ fn nothing_is_typed_while_the_person_holds_a_key() {
     }
 }
 
-/// Once at a moment that the app chooses, and once because of a letter, as with an app that says that this text cannot be
-/// changed.
+/// Types while another window of the app comes to the front. Gives back what happened if more letters than this got there.
+fn type_while_a_window_comes(place: Place, special: &str, most: usize) -> Option<String> {
+    let mut bench = Bench::with(&format!("{} {special}", place.special));
+    let look = bench.look();
+    if !special.contains("steals_at") {
+        assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
+    }
+    let text = Action::Type(id(&look, place.role, place.name), prose(29_500));
+    let result = bench.run(&look, text);
+    let mut events = bench.expect("stolen Other");
+    let before = letters(&events).len();
+    events.extend(bench.rest());
+    let letters = letters(&events);
+    let after = letters.len() - before;
+    let other = letters.iter().filter(|it| it.1 == "Other").count();
+    let what = format!(
+        "{} {special}: {result:?}, {before} letters before, {after} after, {other} in the other window",
+        place.special
+    );
+    println!("{what}");
+    let has_noticed = matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_)));
+    (other > most || !has_noticed).then_some(what)
+}
+
+/// Once because of a letter, as with an app that says that this text cannot be changed. And where letters go to the field
+/// itself, also at a moment that the app chooses.
 #[test]
 #[ignore = "needs a screen"]
 fn a_window_that_comes_to_the_front_gets_no_letter() {
     let mut wrong = Vec::new();
-    for place in [CLASSIC, DRAWN, BLIND] {
+    for slow in ["", "slow"] {
+        wrong.extend(type_while_a_window_comes(CLASSIC, slow, 0));
+        for place in [CLASSIC, DRAWN, BLIND] {
+            let special = format!("{slow} steals_at=30");
+            wrong.extend(type_while_a_window_comes(place, &special, 0));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// Other fields get their letters through the keyboard, and Windows gives a key to whatever has the focus when the app takes
+/// it. So a window that comes up by itself in exactly that moment gets this one letter. Measured: 6 and 10 times of 60, in a
+/// field that takes a letter in less than a millisecond.
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_comes_up_by_itself_gets_at_most_the_one_letter_that_was_on_its_way() {
+    let mut wrong = Vec::new();
+    for place in [DRAWN, BLIND] {
         for slow in ["", "slow"] {
-            for at in ["", "steals_at=30"] {
-                let mut bench = Bench::with(&format!("{} {slow} {at}", place.special));
-                let look = bench.look();
-                if at.is_empty() {
-                    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
-                }
-                let text = Action::Type(id(&look, place.role, place.name), prose(29_500));
-                let result = bench.run(&look, text);
-                let mut events = bench.expect("stolen Other");
-                let before = letters(&events).len();
-                events.extend(bench.rest());
-                let letters = letters(&events);
-                let other = letters.iter().filter(|it| it.1 == "Other").count();
-                let what = format!(
-                    "{} {slow} {at}: {before} letters before, {} after, {other} in the other window",
-                    place.special,
-                    letters.len() - before
-                );
-                println!("{what}");
-                let has_noticed = matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_)));
-                if other > 0 || !has_noticed {
-                    wrong.push((what, result));
-                }
+            for _ in 0..3 {
+                wrong.extend(type_while_a_window_comes(place, slow, 1));
             }
         }
     }
-    assert_eq!(wrong, []);
+    assert_eq!(wrong, Vec::<String>::new());
 }
 
 /// Yes and No can be chosen with their first letter.
@@ -286,7 +306,8 @@ fn a_question_that_comes_up_is_not_answered_by_the_rest_of_the_text() {
             for at in [1, 6, 30] {
                 let mut bench = Bench::with(&format!("{} {slow} asks_at={at}", place.special));
                 let look = bench.look();
-                let text = Action::Type(id(&look, place.role, place.name), prose(500));
+                let text = (0..50).map(|it| format!("no yes {it} ")).collect();
+                let text = Action::Type(id(&look, place.role, place.name), text);
                 let result = bench.run(&look, text);
                 let events = bench.rest();
                 let count = letters(&events).len();

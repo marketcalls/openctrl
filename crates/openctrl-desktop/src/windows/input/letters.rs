@@ -13,9 +13,9 @@ use std::time::Duration;
 
 /// So many letters may be on their way to a field at any moment. After Stop no more than these arrive.
 ///
-/// The window that gets the keys never has more than one waiting. But some apps hand each letter on to another part of theirs,
-/// as browsers do, and that part can be behind without the window being so. So after this many letters openctrl waits until the
-/// field shows them.
+/// The window that gets the keys never has more than one waiting. Only that one can still go astray, if another window of the
+/// app comes to the front before the app takes it. But some apps hand each letter on to another part of theirs, as browsers do,
+/// and that part can be behind without the window being so. So after this many letters openctrl waits until the field shows them.
 pub const MOST_ON_THE_WAY: usize = 20;
 /// The same for a field that does not say what is in it, where openctrl can only wait for a change of any kind.
 pub const MOST_UNSEEN: usize = 4;

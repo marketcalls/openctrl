@@ -49,20 +49,6 @@ impl Keyboard<'_> {
         Ok(())
     }
 
-    fn comes_up(&self) -> bool {
-        let watch = self.desk.watch.as_ref();
-        watch.is_some_and(|it| it.comes_up())
-    }
-
-    /// Whether a key would still go where it would have gone when the app was asked last.
-    fn is_the_same(&self) -> Result<(), Trouble> {
-        if NextKey::now() == self.next.get() {
-            return Ok(());
-        }
-        let front = system::front_window().map(system::title);
-        Err(Trouble::LostFocus(front.unwrap_or_default()))
-    }
-
     /// The window that takes the keys. In some apps it belongs to another thread than the one around it.
     fn taker(&self) -> HWND {
         let focus = self.next.get().focus;
@@ -76,30 +62,24 @@ impl Keyboard<'_> {
 
 impl Field for Keyboard<'_> {
     fn has_keys(&self) -> Result<(), Trouble> {
-        self.nobody_holds()?;
-        for _ in 0..3 {
-            if !has_kept_up(self.window, SIGN) {
-                return Err(Trouble::NoAnswer);
-            }
-            // What changed until now says nothing about the letters that come next.
-            self.wait(Duration::ZERO);
-            self.comes_up();
-            self.next.set(NextKey::now());
-            self.desk.has_keys(self.found, self.anywhere)?;
-            if !self.comes_up() {
-                break;
-            }
+        if !has_kept_up(self.window, SIGN) {
+            return Err(Trouble::NoAnswer);
         }
+        // What changed until now says nothing about the letters that come next.
+        self.wait(Duration::ZERO);
+        self.next.set(NextKey::now());
+        self.desk.has_keys(self.found, self.anywhere)?;
         // That has taken a moment.
-        self.is_the_same()
+        self.still_has_keys()
     }
 
     fn still_has_keys(&self) -> Result<(), Trouble> {
         self.nobody_holds()?;
-        if self.comes_up() {
-            return self.has_keys();
+        if NextKey::now() == self.next.get() {
+            return Ok(());
         }
-        self.is_the_same()
+        let front = system::front_window().map(system::title);
+        Err(Trouble::LostFocus(front.unwrap_or_default()))
     }
 
     fn send(&self, input: &Input) -> Result<(), Trouble> {
