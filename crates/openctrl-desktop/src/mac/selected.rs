@@ -12,6 +12,12 @@ const WAY_UP: usize = 30;
 
 /// Their names. An empty one stands for something that is selected but does not say what it is, or for all that are too many.
 pub fn selected(focus: &Element, until: Instant) -> Result<Vec<String>, Trouble> {
+    let (rows, all_known) = selected_rows(focus)?;
+    Ok(names(&rows, all_known, |it| name(it, until)))
+}
+
+/// The rows themselves, and whether the list told all of them.
+pub fn selected_rows(focus: &Element) -> Result<(Vec<Element>, bool), Trouble> {
     let mut next = Some(focus.clone());
     for _ in 0..WAY_UP {
         let Some(element) = next else { break };
@@ -19,12 +25,12 @@ pub fn selected(focus: &Element, until: Instant) -> Result<Vec<String>, Trouble>
         if is_list(role.as_deref().unwrap_or_default()) {
             let (rows, all_known) = rows(&element)?;
             if !rows.is_empty() || !all_known {
-                return Ok(names(&rows, all_known, |it| name(it, until)));
+                return Ok((rows, all_known));
             }
         }
         next = element.ask("AXParent")?.and_then(Value::one);
     }
-    Ok(Vec::new())
+    Ok((Vec::new(), true))
 }
 
 fn is_list(role: &str) -> bool {

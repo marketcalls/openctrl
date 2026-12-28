@@ -59,6 +59,7 @@ const STATUS: usize = 114;
 const CLOCK: usize = 115;
 const LABEL: usize = 116;
 const PIN: usize = 117;
+const TRAP: usize = 118;
 const SAVE: usize = 201;
 const SAVE_AS: usize = 202;
 const BIN: usize = 203;
@@ -69,9 +70,12 @@ const OTHER: usize = 301;
 const END: usize = 1;
 const READY: usize = 2;
 const TICK: usize = 3;
+const COVER: usize = 4;
 
 /// The message for "come to the front". Unlike a clock, it does not have to wait until the app has nothing else to do.
 const COME: u32 = WM_APP + 1;
+/// Where a click on "Here" goes.
+const HERE: [i32; 4] = [330, 250, 90, 20];
 
 const FIELD: i32 = ES_AUTOHSCROLL | (WS_BORDER.0 | WS_TABSTOP.0) as i32;
 const BUTTON: i32 = WS_TABSTOP.0 as i32;
@@ -152,7 +156,7 @@ const CONTROLS: [Drawn; 23] = [
     ),
     (STATUS, w!("STATIC"), w!("Waiting"), 0, [10, 250, 90, 20]),
     (CLOCK, w!("STATIC"), w!("0:00.00"), 0, [110, 250, 90, 20]),
-    (LABEL, w!("STATIC"), w!("Here"), 0, [330, 250, 90, 20]),
+    (LABEL, w!("STATIC"), w!("Here"), 0, HERE),
     (LABEL, w!("STATIC"), w!("PIN"), 0, [10, 282, 90, 20]),
     (PIN, w!("EDIT"), w!("4711"), FIELD, [110, 280, 200, 24]),
 ];
@@ -190,6 +194,12 @@ struct Special {
     forgets: bool,
     /// Escape does not close it.
     stays: bool,
+    /// Its list selects its first line when it gets the focus.
+    chooses: bool,
+    /// The same, but only once it has nothing else to do.
+    chooses_later: bool,
+    /// Another button covers "Here" a moment after a click on it, but within the time for a double click.
+    covers: bool,
     /// The letter at which another window of this app comes to the front.
     steals_at: Option<usize>,
     /// The letter at which the app asks a question.
@@ -214,6 +224,9 @@ impl Special {
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
+            chooses: has("chooses"),
+            chooses_later: has("chooses_later"),
+            covers: has("covers"),
             steals_at: number("steals_at="),
             asks_at: number("asks_at="),
         }
@@ -400,10 +413,43 @@ unsafe fn draw(
         .unwrap();
         let font = WPARAM(font.0 as usize);
         SendMessageW(part, WM_SETFONT, Some(font), None);
-        if class.to_string().unwrap() == "EDIT" {
-            let listens = SetWindowLongPtrW(part, GWLP_WNDPROC, on_letter as *const () as isize);
-            FIELD_ITSELF.store(listens as usize, Ordering::SeqCst);
+        let listens = |by: *const (), itself: &AtomicUsize| {
+            let before = SetWindowLongPtrW(part, GWLP_WNDPROC, by as isize);
+            itself.store(before as usize, Ordering::SeqCst);
+        };
+        match class.to_string().unwrap().as_str() {
+            "EDIT" => listens(on_letter as *const (), &FIELD_ITSELF),
+            "LISTBOX" => listens(on_list as *const (), &LIST_ITSELF),
+            _ => {}
         }
+    }
+}
+
+/// What Windows does with a message to the list.
+static LIST_ITSELF: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn on_list(
+    list: HWND,
+    message: u32,
+    first: WPARAM,
+    second: LPARAM,
+) -> LRESULT {
+    if message == WM_KEYDOWN {
+        say("key", name(LINES));
+    }
+    let itself = LIST_ITSELF.load(Ordering::SeqCst);
+    let special = Special::of_this_window();
+    // SAFETY: Windows gave this function when it was asked for it, and gets exactly what came in. The rest is about the list.
+    unsafe {
+        let itself = std::mem::transmute::<usize, WNDPROC>(itself);
+        let answer = CallWindowProcW(itself, list, message, first, second);
+        if message == WM_SETFOCUS && special.chooses {
+            SendMessageW(list, LB_SETCURSEL, None, None);
+        }
+        if message == WM_SETFOCUS && special.chooses_later {
+            let _ = PostMessageW(Some(list), LB_SETCURSEL, WPARAM(0), LPARAM(0));
+        }
+        answer
     }
 }
 
@@ -479,6 +525,7 @@ fn name(number: usize) -> &'static str {
         SAVE_AS => "Save As",
         BIN => "Move to Bin",
         OTHER => "Other",
+        TRAP => "Trap",
         drawn::DRAWN => "Drawn",
         _ => "something else",
     }
@@ -500,7 +547,12 @@ unsafe extern "system" fn on_message(
             // Escape in a field with several lines means this.
             WM_CLOSE if Special::of_this_window().stays => {}
             DM_GETDEFID => return LRESULT((DC_HASDEFID as isize) << 16 | SEND as isize),
-            WM_LBUTTONDOWN => say("down", "window"),
+            WM_LBUTTONDOWN => {
+                say("down", "window");
+                if Special::of_this_window().covers {
+                    SetTimer(Some(main), COVER, 400, None);
+                }
+            }
             WM_LBUTTONUP => say("up", "window"),
             WM_CONTEXTMENU => {
                 let at = POINT {
@@ -532,7 +584,7 @@ unsafe fn on_command(main: HWND, number: usize, what: u32) {
         }
         (LINES, LBN_DBLCLK) => say("double_clicked", name(number)),
         (SAVE | SAVE_AS | BIN, _) => say("chosen", name(number)),
-        (LOUD..=STEAL, BN_CLICKED) => {
+        (LOUD..=STEAL | TRAP, BN_CLICKED) => {
             say("pressed", name(number));
             // SAFETY: every call is about windows of this thread.
             unsafe { pressed(main, number) };
@@ -573,6 +625,16 @@ unsafe fn on_time(main: HWND, clock: usize) {
             READY => {
                 let _ = KillTimer(Some(main), READY);
                 let _ = SetWindowTextW(part(main, STATUS), w!("Ready"));
+            }
+            COVER => {
+                let _ = KillTimer(Some(main), COVER);
+                draw(
+                    main,
+                    &(TRAP, w!("BUTTON"), w!("Trap"), BUTTON, HERE),
+                    usual_font(),
+                );
+                let _ = SetWindowPos(part(main, TRAP), None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                say("covered", "Here");
             }
             TICK => {
                 // Like a stopwatch. A number that only counts could just as well be an amount, and has to end an approval.

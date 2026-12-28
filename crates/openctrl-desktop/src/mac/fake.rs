@@ -3,6 +3,7 @@
 
 use super::ax::{Answer, Element, Failed, Value};
 use super::input::Event;
+use openctrl_core::screen::Running;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
@@ -17,6 +18,10 @@ struct Screen {
     done: Vec<(String, Element)>,
     made: u32,
     keys: Keys,
+    /// The app that it plays, if that matters.
+    id: Option<String>,
+    /// Fields that take a text without showing it.
+    quiet: Vec<Element>,
 }
 
 /// The keys of an app that is slower than openctrl. It still answers questions, and takes a key now and then.
@@ -81,6 +86,11 @@ impl Fake {
         let bar = thing("AXMenuBar", None);
         set(&self.app, "AXMenuBar", Value::One(bar.clone()));
         draw(&bar, drawing)
+    }
+
+    /// From now on it plays the app with this id.
+    pub fn is_app(&self, id: &str) {
+        screen(|it| it.id = Some(id.into()));
     }
 
     pub fn focus(&self, element: &Element) {
@@ -236,6 +246,11 @@ pub fn answer(element: &Element, name: &str, answer: Answer) {
     });
 }
 
+/// From now on this field says that it takes a text, and does not show it.
+pub fn takes_quietly(field: &Element) {
+    screen(|it| it.quiet.push(field.clone()));
+}
+
 /// Does this directly before the next answer to this question.
 pub fn when_asked(element: &Element, name: &str, spring: impl FnOnce() + 'static) {
     let trap = Trap {
@@ -302,6 +317,15 @@ pub fn get(element: &Element, name: &str) -> Option<Answer> {
     })
 }
 
+pub fn running(pid: u32) -> Option<Running> {
+    let id = screen(|it| it.id.clone())??;
+    Some(Running {
+        name: "Things".into(),
+        id,
+        pid,
+    })
+}
+
 pub fn pid(element: &Element) -> Option<Option<u32>> {
     screen(|it| it.things.contains_key(element).then_some(APP))
 }
@@ -349,7 +373,10 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
         return Some(Ok(()));
     }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
-    set(element, name, value.clone());
+    let is_quiet = name == "AXValue" && screen(|it| it.quiet.contains(element))?;
+    if !is_quiet {
+        set(element, name, value.clone());
+    }
     Some(Ok(()))
 }
 

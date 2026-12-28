@@ -534,6 +534,65 @@ fn a_command_names_the_files_that_are_selected_and_counts_only_for_them() {
     );
 }
 
+/// Whether each of these runs something: a double click on a file, Return with files selected, and a menu command for them.
+#[test]
+fn an_app_in_the_file_manager_is_known_although_its_ending_is_hidden() {
+    let files = "
+AXOutline Files
+  AXRow
+    AXCell
+      AXTextField =Letter
+  AXRow
+    AXCell
+      AXTextField =Setup
+  AXRow
+    AXCell
+      AXTextField =Other";
+    let (mut desk, all) = Desk::new(files);
+    let [letter, setup, other] = [1, 4, 7];
+    let say = |row: usize, name: &str, what: &str| {
+        fake::set(&all[row + 2], name, fake::text(what));
+    };
+    say(letter, "AXURL", "file:///Volumes/Disk/Letter.txt");
+    say(setup, "AXURL", "file:///Volumes/Disk/Setup.app/");
+    // Without an address nobody knows, unless the name shows that it is a program.
+    say(other, "AXFilename", "Other.txt");
+    desk.app.focus(&all[0]);
+    desk.app.is_app("com.apple.finder");
+    let look = desk.look();
+    let runs = |desk: &mut Desk, action: &Action| desk.mac.find(action, &look).unwrap().runs;
+
+    for (name, wanted) in [
+        ("Letter", Some(false)),
+        ("Setup", Some(true)),
+        ("Other", None),
+    ] {
+        let open = Action::DoubleClick(id(&look, name));
+        assert_eq!(runs(&mut desk, &open), wanted, "{name}");
+    }
+    for (rows, wanted) in [
+        (vec![], None),
+        (vec![letter], Some(false)),
+        (vec![letter, setup], Some(true)),
+        (vec![letter, other], None),
+    ] {
+        let chosen = rows.iter().map(|&it| all[it].clone()).collect();
+        fake::set(&all[0], "AXSelectedRows", Value::Many(chosen));
+        // What is selected counts, and not the row that the key is meant for.
+        let open = Action::Key(id(&look, "Letter"), keys("return", false));
+        assert_eq!(runs(&mut desk, &open), wanted, "{rows:?}");
+        assert_eq!(runs(&mut desk, &to_the_trash()), wanted, "{rows:?}");
+    }
+    say(other, "AXFilename", "Other.command");
+    let open = Action::DoubleClick(id(&look, "Other"));
+    assert_eq!(runs(&mut desk, &open), Some(true));
+
+    // In every other app a double click opens a message or a row.
+    desk.app.is_app("com.example.mail");
+    let open = Action::DoubleClick(id(&look, "Setup"));
+    assert_eq!(runs(&mut desk, &open), None);
+}
+
 #[test]
 fn something_selected_without_a_readable_name_is_not_left_out() {
     let (mut desk, files) = Desk::new(FILES);
@@ -794,6 +853,125 @@ fn a_text_that_was_lost_while_typing_is_not_called_a_success() {
         (result, content(&mail[0])),
         (Err(Trouble::Unclear), "new".into())
     );
+}
+
+/// How often it was typed.
+fn typed(desk: &Desk) -> usize {
+    let sent = desk.sent();
+    sent.iter().filter(|it| it.starts_with("typed")).count()
+}
+
+#[test]
+fn a_field_that_shows_its_new_text_late_does_not_get_it_twice() {
+    let (mut desk, all) = Desk::new("AXTextField Greeting=");
+    let look = desk.look();
+    fake::takes_quietly(&all[0]);
+    let greet = Action::SetValue(id(&look, "Greeting"), "hall".into());
+    let target = desk.mac.find(&greet, &look).unwrap();
+    let approved = approve(&greet, &target);
+    // openctrl has given up waiting for a sign and asks for the caret.
+    let field = all[0].clone();
+    fake::when_asked(&all[0], "AXSelectedTextRange", move || {
+        fake::set(&field, "AXValue", fake::text("hall"));
+    });
+    let done = desk.mac.act(approved, &Signal::default());
+    assert_eq!((done, content(&all[0])), (Ok(None), "hall".into()));
+    assert_eq!(typed(&desk), 0);
+}
+
+#[test]
+fn a_field_that_never_says_what_is_in_it_gets_a_text_only_once() {
+    let (mut desk, all) = Desk::new("AXTextField Greeting");
+    let look = desk.look();
+    fake::takes_quietly(&all[0]);
+    let greet = Action::SetValue(id(&look, "Greeting"), "hall".into());
+    assert_eq!(desk.run(&look, greet), Err(Trouble::Unclear));
+    assert_eq!(desk.sent(), ["set AXValue"]);
+}
+
+#[test]
+fn all_that_is_in_a_field_by_now_makes_room_for_the_new_text() {
+    let (mut desk, all) = Desk::new("AXTextField City=Rome");
+    let look = desk.look();
+    fake::takes_quietly(&all[0]);
+    let write = Action::SetValue(id(&look, "City"), "Oslo".into());
+    let target = desk.mac.find(&write, &look).unwrap();
+    let approved = approve(&write, &target);
+    // The page fills in something of its own while openctrl waits.
+    let (app, field) = (desk.app.app.clone(), all[0].clone());
+    fake::when_asked(&app, "AXFocusedUIElement", || ());
+    fake::when_asked(&app, "AXFocusedUIElement", move || {
+        fake::set(&field, "AXValue", fake::text("Rome, Italy"));
+    });
+    let done = desk.mac.act(approved, &Signal::default());
+    assert_eq!((done, content(&all[0])), (Ok(None), "Oslo".into()));
+}
+
+// Waiting for a text
+
+/// Looks for this action, lets something happen, and does it.
+fn wait_while(desk: &mut Desk, words: &str, limit: Duration, then: impl FnOnce(&Desk)) -> bool {
+    let look = desk.look();
+    let wait = Action::WaitFor(words.into(), limit);
+    let aim = desk.mac.aim(&wait, &look).unwrap();
+    let found = desk.mac.search(&wait, aim).unwrap();
+    then(desk);
+    let start = Instant::now();
+    let done = desk.mac.carry_out(&found, &Signal::default());
+    assert!(start.elapsed() < limit + Duration::from_secs(1));
+    match done {
+        Ok(None) => true,
+        Err(Trouble::Failed(why)) if why.contains("in time") => false,
+        other => panic!("{other:?}"),
+    }
+}
+
+const SHORT: Duration = Duration::from_millis(600);
+
+#[test]
+fn an_app_that_is_busy_with_what_openctrl_waits_for_is_asked_again() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working");
+    let is_there = wait_while(&mut desk, "Done", SHORT, |desk| {
+        let window = desk.app.window.clone();
+        fake::answer(&window, "AXRole", Err(Failed::NoAnswer));
+        fake::when_asked(&desk.app.window, "AXRole", move || {
+            let again = window.clone();
+            fake::when_asked(&window, "AXRole", move || {
+                fake::set(&again, "AXRole", fake::text("AXWindow"));
+                fake::draw(&again, "AXStaticText =Done");
+            });
+        });
+    });
+    assert!(is_there);
+}
+
+#[test]
+fn a_text_in_another_window_of_the_same_app_is_what_openctrl_waits_for() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working");
+    let is_there = wait_while(&mut desk, "Done", SHORT, |_| {
+        fake::draw(&fake::window("Export"), "AXStaticText =Done");
+    });
+    assert!(is_there);
+}
+
+#[test]
+fn a_text_in_the_window_behind_another_one_is_still_seen() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working");
+    let is_there = wait_while(&mut desk, "Done", SHORT, |desk| {
+        fake::draw(&desk.app.window, "AXStaticText =Done");
+        fake::draw(&fake::window("Something else"), "AXStaticText =Hello");
+    });
+    assert!(is_there);
+}
+
+#[test]
+fn waiting_ends_also_if_the_app_never_answers_again() {
+    let (mut desk, _) = Desk::new("AXStaticText =Working");
+    let is_there = wait_while(&mut desk, "Done", SHORT, |desk| {
+        fake::answer(&desk.app.window, "AXRole", Err(Failed::NoAnswer));
+        fake::answer(&desk.app.app, "AXFocusedWindow", Err(Failed::NoAnswer));
+    });
+    assert!(!is_there);
 }
 
 // Keys that wait, because the app is slower than openctrl

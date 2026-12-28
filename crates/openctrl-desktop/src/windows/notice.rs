@@ -1,6 +1,7 @@
 //! What the watcher of the stop keys makes of a key or a movement.
 
 use super::keys::ESCAPE;
+use crate::press::Press;
 use std::time::Duration;
 
 /// F24, which no keyboard sold today has, so no app reacts to it.
@@ -15,6 +16,8 @@ pub enum Event {
     Up(u32),
     /// By how many points.
     Moved(f32),
+    /// Of the mouse, down or up.
+    Button,
     Other,
 }
 
@@ -40,7 +43,7 @@ impl Held {
             Event::Up(key) if ours && key == u32::from(TEST_KEY) => Seen::Test,
             _ if ours => Seen::Nothing,
             Event::Moved(way) => Seen::Mouse(way),
-            Event::Other => Seen::Nothing,
+            Event::Button | Event::Other => Seen::Nothing,
             Event::Up(key) => {
                 self.0.retain(|it| it.0 != key);
                 Seen::Nothing
@@ -57,6 +60,20 @@ impl Held {
                 }
             }
         }
+    }
+}
+
+/// Whether something is pressed with this event, and by whom. `seen` is what [`Held::read`] made of it, and `made` whether a
+/// program made it.
+///
+/// A mouse button counts also when it is let go, because a click does something only then.
+pub fn press(event: &Event, seen: &Seen, made: bool) -> Option<Press> {
+    match event {
+        Event::Down(_) | Event::Button if made => Some(Press::Program),
+        Event::Button => Some(Press::Person),
+        // A key that the person has held since before says nothing about now.
+        Event::Down(_) => matches!(seen, Seen::Key { .. }).then_some(Press::Person),
+        Event::Up(_) | Event::Moved(_) | Event::Other => None,
     }
 }
 
@@ -107,6 +124,24 @@ mod tests {
             held.read(&Event::Moved(7.5), false, at(2)),
             Seen::Mouse(7.5)
         );
+    }
+
+    #[test]
+    fn a_press_of_a_program_is_told_from_one_of_a_device() {
+        let mut held = Held::default();
+        let mut pressed = |event: &Event, made| {
+            let seen = held.read(event, false, at(0));
+            press(event, &seen, made)
+        };
+        assert_eq!(pressed(&Event::Button, false), Some(Press::Person));
+        assert_eq!(pressed(&Event::Button, true), Some(Press::Program));
+        assert_eq!(pressed(&ESCAPE, false), Some(Press::Person));
+        assert_eq!(pressed(&ESCAPE, false), None, "held since before");
+        assert_eq!(pressed(&ESCAPE, true), Some(Press::Program));
+        for event in [LET_GO, Event::Moved(7.5), Event::Other] {
+            assert_eq!(pressed(&event, false), None);
+            assert_eq!(pressed(&event, true), None);
+        }
     }
 
     /// Otherwise openctrl would stop itself as soon as it presses Escape twice, and pause itself when it moves the pointer.

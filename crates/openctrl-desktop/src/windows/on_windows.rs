@@ -4,12 +4,13 @@
 //! `on_screen`. They read these windows. Apart from selecting a file of their own, they send nothing except that they close.
 
 use super::act::bring;
+use super::files::{self, Which};
 use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, window};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
-    Control, Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId,
+    Control, ControlId, Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId,
 };
 use std::io::{stderr, stdout};
 use std::os::windows::io::AsRawHandle;
@@ -318,6 +319,150 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     let bin = look.controls.iter().find(is_bin).expect("no button").id;
     let target = windows.find(&Action::Press(bin), &look).unwrap();
     assert_eq!(target.selected, ["letter-02"], "{target:?}");
+}
+
+/// Windows hides the endings of files, so on the screen a program is called like a document. None of these is opened.
+const FILES: [(&str, &str, Option<bool>); 9] = [
+    ("letter.txt", "letter", Some(false)),
+    ("photo.jpg", "photo", Some(false)),
+    ("setup.exe", "setup", Some(true)),
+    ("invoice.js", "invoice", Some(true)),
+    ("change.reg", "change", Some(true)),
+    ("start.lnk", "start", Some(true)),
+    ("mystery", "mystery", None),
+    // On the screen both have the same name.
+    ("same.txt", "same", Some(true)),
+    ("same.exe", "same", Some(true)),
+];
+
+fn row(look: &Look, name: &str) -> ControlId {
+    let is_it = |it: &&Control| it.role == Role::Row && it.name.contains(name);
+    let row = look.controls.iter().find(is_it);
+    row.unwrap_or_else(|| panic!("no {name} in {look:#?}")).id
+}
+
+fn key(key: &str, main: bool) -> Keys {
+    Keys {
+        key: key.into(),
+        main,
+        ..Keys::default()
+    }
+}
+
+#[test]
+#[ignore = "opens a folder"]
+fn a_program_in_a_folder_is_known_although_windows_hides_its_ending() {
+    let folder = Folder::new("programs");
+    for (name, _, _) in FILES {
+        folder.write(name, "not a program");
+    }
+    fs::create_dir(folder.0.join("inside")).unwrap();
+    let opened = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let is_there = |it: &Look| {
+        let rows = it.controls.iter().filter(|it| it.role == Role::Row);
+        rows.filter(|it| FILES.iter().any(|file| it.name.contains(file.1)))
+            .count()
+            == FILES.len()
+    };
+    let look = look_until(&mut windows, is_there);
+    let runs = |windows: &mut Windows, action: &Action, look: &Look| {
+        let start = Instant::now();
+        let target = windows.find(action, look).unwrap();
+        println!(
+            "{action:?} runs {:?} after {:?}",
+            target.runs,
+            start.elapsed()
+        );
+        (target.runs, target.selected)
+    };
+    let mut wrong = Vec::new();
+    for (_, name, wanted) in FILES.into_iter().chain([("", "inside", Some(false))]) {
+        let open = Action::DoubleClick(row(&look, name));
+        let (told, _) = runs(&mut windows, &open, &look);
+        if told != wanted {
+            wrong.push(format!("double click on {name}: {told:?}"));
+        }
+    }
+    // The list on the left holds folders.
+    let place = look.controls.iter().find(|it| {
+        it.role == Role::Row && ["Desktop", "Downloads", "This PC"].contains(&it.name.as_str())
+    });
+    let open = Action::DoubleClick(place.expect("no list on the left").id);
+    if runs(&mut windows, &open, &look).0 != Some(false) {
+        wrong.push(format!("double click on {:?}", place.unwrap().name));
+    }
+
+    for (name, wanted) in [("letter", Some(false)), ("setup", Some(true))] {
+        let select = Action::Press(row(&look, name));
+        let target = windows.find(&select, &look).unwrap();
+        let done = windows.act(approve(&select, &target), &Signal::default());
+        assert_eq!(done, Ok(None));
+        // The key is meant for another row, but it opens what is selected.
+        let open = Action::Key(row(&look, "photo"), key("return", false));
+        let is_selected = wait_for(|| {
+            let target = windows.find(&open, &look).ok()?;
+            (target.selected == [name]).then_some(())
+        });
+        assert!(is_selected.is_some(), "{name} is not selected");
+        let now = windows.look(false).unwrap();
+        let share = |it: &&Control| it.role == Role::Button && it.name == "Copy";
+        let button = now.controls.iter().find(share).expect("no button").id;
+        for (what, action) in [
+            ("return", open),
+            (
+                "a shortcut",
+                Action::Key(row(&now, "photo"), key("o", true)),
+            ),
+            ("a button", Action::Press(button)),
+        ] {
+            let told = runs(&mut windows, &action, &now);
+            if told != (wanted, vec![name.to_string()]) {
+                wrong.push(format!("{what} with {name} selected: {told:?}"));
+            }
+        }
+        let menu = Action::RightClick(row(&now, name));
+        let target = windows.find(&menu, &now).unwrap();
+        let done = windows.act(approve(&menu, &target), &Signal::default());
+        assert_eq!(done, Ok(None));
+        let is_open =
+            |it: &&Control| it.role == Role::MenuItem && it.name.split('\t').next() == Some("Open");
+        let with_menu = look_until(&mut windows, |it| it.controls.iter().any(|it| is_open(&it)));
+        let item = with_menu.controls.iter().find(is_open).unwrap().id;
+        let told = runs(&mut windows, &Action::Press(item), &with_menu);
+        if told.0 != wanted {
+            wrong.push(format!("the menu for {name}: {told:?}"));
+        }
+        super::stop::tests::press_escape_as_a_person();
+        look_until(&mut windows, |it| {
+            !it.controls.iter().any(|it| is_open(&it))
+        });
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+#[ignore = "puts a file on the desktop"]
+fn a_program_on_the_desktop_is_known_too() {
+    let desktop = PathBuf::from(env::var("USERPROFILE").unwrap()).join("Desktop");
+    let name = format!("openctrl-{}", std::process::id());
+    let file = desktop.join(format!("{name}.exe"));
+    fs::write(&file, "not a program").unwrap();
+    let window = system::windows()
+        .into_iter()
+        .find(|it| class(*it) == "Progman");
+    let which = Which::Called(name);
+    // The desktop shows a new file only after a moment.
+    let told = wait_for(|| {
+        let start = Instant::now();
+        let told = files::runs_something(window?, which.clone());
+        println!("{told:?} after {:?}", start.elapsed());
+        told
+    });
+    fs::remove_file(&file).unwrap();
+    assert_eq!(told, Some(true));
 }
 
 /// Where Windows notes the files of programs.

@@ -118,26 +118,23 @@ impl Mac {
         }
     }
 
-    /// Until these words are somewhere in the window.
+    /// Until these words are somewhere in the window, or in another one of the same app that has come to the front.
     fn wait_for(&mut self, found: &Found, words: &str, limit: Duration, signal: &Signal) -> Done {
         let window = found.window.as_ref().ok_or(Trouble::Gone)?;
         let words = kind::tidy(words, usize::MAX).to_lowercase();
         let end = Instant::now() + limit;
         loop {
             signal.check()?;
-            let limits = Limits {
-                until: Instant::now() + LOOK,
-                most: MOST_NODES,
-                all: false,
-            };
-            let nodes = read(window, None, &limits)?.nodes;
-            let has_them =
-                |text: &str| kind::tidy(text, usize::MAX).to_lowercase().contains(&words);
-            let mut texts = nodes
-                .iter()
-                .flat_map(|it| [Some(&it.name), it.value.as_ref()]);
-            if texts.any(|it| it.is_some_and(|it| has_them(it))) {
-                return Ok(None);
+            let front = front_window(&found.app);
+            let is_there = front.and_then(|front| match front.filter(|it| it != window) {
+                Some(front) if shows(&front, &words)? => Ok(true),
+                _ => shows(window, &words),
+            });
+            match is_there {
+                Ok(true) => return Ok(None),
+                // Busy with exactly what the person waits for.
+                Ok(false) | Err(Failed::NoAnswer | Failed::Gone) => {}
+                Err(failed) => return Err(failed.into()),
             }
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -605,6 +602,21 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
     }
 }
 
+/// Whether these words are somewhere in the window.
+fn shows(window: &Element, words: &str) -> Result<bool, Failed> {
+    let limits = Limits {
+        until: Instant::now() + LOOK,
+        most: MOST_NODES,
+        all: false,
+    };
+    let nodes = read(window, None, &limits)?.nodes;
+    let has_them = |text: &String| kind::tidy(text, usize::MAX).to_lowercase().contains(words);
+    let mut texts = nodes
+        .iter()
+        .flat_map(|it| [Some(&it.name), it.value.as_ref()]);
+    Ok(texts.any(|it| it.is_some_and(has_them)))
+}
+
 fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
     match wanted.trim().to_lowercase().as_str() {
         "on" | "true" | "yes" | "1" | "checked" | "selected" => Ok("on"),
@@ -644,6 +656,7 @@ fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Sig
     if element.can_set("AXValue") {
         found.ready(signal)?;
         let set = element.set("AXValue", &Value::Text(wanted.into()));
+        let is_taken = set.is_ok();
         if set == Err(Failed::NoAnswer) {
             after_sending(set, &found.owner())?;
         }
@@ -656,26 +669,21 @@ fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Sig
         if wait_until(SIGN, has_changed) {
             return Ok(None);
         }
+        // Typing it as well could write it twice, and nobody would see that.
+        if is_taken && before.is_none() {
+            return Err(Trouble::Unclear);
+        }
     }
     // The field did not take it that way, so type over what is there.
     found.take_focus(false, signal)?;
-    let length = length(before.as_deref().unwrap_or_default());
-    found.has_keys(false)?;
-    signal.check()?;
-    element
-        .set("AXSelectedTextRange", &Value::Range(0, length))
-        .map_err(|_| Trouble::Failed("This field does not let itself be filled in.".into()))?;
-    let selected = Ok(Value::Range(0, length));
-    if !wait_until(SIGN, || element.get("AXSelectedTextRange") == selected) {
-        return Err(Trouble::Failed(
-            "The old text could not be selected.".into(),
-        ));
-    }
+    let Some(before) = select_all(found, wanted, signal)? else {
+        return Ok(None);
+    };
     if wanted.is_empty() {
         let delete = key(BACKSPACE, input::Held::default(), None);
         found.send_key(delete, false, watch, signal)?;
     } else {
-        let replaced = before.map_or(0, |it| it.chars().count());
+        let replaced = before.chars().count();
         found.send_text(&pieces(wanted), false, replaced, watch, signal)?;
     }
     if wait_until(SIGN, is_there) {
@@ -683,6 +691,38 @@ fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Sig
     } else {
         Err(Trouble::Unclear)
     }
+}
+
+/// Selects all that is in the field by now, and gives it back. Nothing if that is the wanted text, because some fields take a
+/// text at once and show it late.
+fn select_all(found: &Found, wanted: &str, signal: &Signal) -> Result<Option<String>, Trouble> {
+    let element = found.element()?;
+    let mut now = content(element)?;
+    // What comes in while it is being selected is not selected. More than a few times is a field that never rests.
+    for _ in 0..3 {
+        if now.as_ref().is_some_and(|it| is_same_text(it, wanted)) {
+            return Ok(None);
+        }
+        let all = Value::Range(0, length(now.as_deref().unwrap_or_default()));
+        found.has_keys(false)?;
+        signal.check()?;
+        element
+            .set("AXSelectedTextRange", &all)
+            .map_err(|_| Trouble::Failed("This field does not let itself be filled in.".into()))?;
+        let is_selected = wait_until(SIGN, || {
+            element.get("AXSelectedTextRange").as_ref() == Ok(&all)
+        });
+        let before = std::mem::replace(&mut now, content(element)?);
+        if now == before {
+            if is_selected {
+                return Ok(Some(now.unwrap_or_default()));
+            }
+            break;
+        }
+    }
+    Err(Trouble::Failed(
+        "The old text could not be selected.".into(),
+    ))
 }
 
 const BACKSPACE: u16 = 51;
