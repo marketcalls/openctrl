@@ -1,6 +1,6 @@
 //! The rules together, as the rest of openctrl uses them.
 
-mod tables;
+pub(super) mod tables;
 
 use super::*;
 use std::time::{Duration, Instant};

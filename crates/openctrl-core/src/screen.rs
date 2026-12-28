@@ -132,6 +132,14 @@ pub struct Picture {
     pub place: Place,
 }
 
+/// A word that was recognized in a picture. Some of its letters can be wrong.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub text: String,
+    /// On the screen, in points. The same way of counting as in the picture's own place.
+    pub place: Place,
+}
+
 /// What an action would really reach, looked up in the system directly before it. Only this counts for the safety rules, never
 /// what the AI said about it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -206,6 +214,12 @@ pub enum Settled {
 pub trait Desktop {
     /// Reads the front window. `picture` asks for a picture that was taken at the same moment.
     fn look(&mut self, picture: bool) -> Result<Look, Trouble>;
+
+    /// The words in a picture, line by line, recognized on this computer. An error if nobody can say what is in it. That is
+    /// something else than a picture without words.
+    fn words(&mut self, _picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        Err(Trouble::Failed("Nobody can read pictures here.".into()))
+    }
 
     /// What this action would reach right now. Finds the control of the look again by role, name, place and row.
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble>;

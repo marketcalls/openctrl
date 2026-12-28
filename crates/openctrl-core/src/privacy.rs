@@ -1,6 +1,7 @@
 //! Nothing leaves this computer before it went through here.
 
 mod find;
+mod in_picture;
 mod keys;
 mod labels;
 mod link;
