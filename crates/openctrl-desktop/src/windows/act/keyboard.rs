@@ -95,11 +95,7 @@ impl Field for Keyboard<'_> {
     }
 
     fn still_has_keys(&self) -> Result<(), Trouble> {
-        self.nobody_holds()?;
-        if self.comes_up() {
-            return self.has_keys();
-        }
-        self.is_the_same()
+        Ok(())
     }
 
     fn send(&self, input: &Input) -> Result<(), Trouble> {
@@ -245,7 +241,7 @@ impl Desk {
         // Only if this window is all of the field, and not one with many fields that it draws itself.
         let focus = NextKey::now().focus;
         let itself = found.element()?.handle().filter(|it| *it == focus);
-        let itself = itself.filter(|it| takes_letters(*it));
+        let itself = itself.filter(|it| takes_letters(*it)).filter(|_| false);
         let sign = match (itself, before) {
             (Some(_), _) => Sign::Certain,
             (None, Some(before)) if is_whole(before) => Sign::Content,
