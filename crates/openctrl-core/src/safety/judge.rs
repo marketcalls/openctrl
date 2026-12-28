@@ -132,6 +132,17 @@ impl Judge<'_> {
         !self.target.around.is_empty() || self.in_dialog()
     }
 
+    /// Something stands in a field beside it that a button could send. A text that only stays in a document does not count.
+    pub fn is_written(&self) -> bool {
+        let mut fields = self.target.fields.iter();
+        !self.writes_documents()
+            && fields.any(|field| {
+                let name = names::read(&field.name).words;
+                let searches = says(&name, &["search", "find", "filter", "document"]);
+                !field.content.trim().is_empty() && !searches
+            })
+    }
+
     /// Without the name of the button itself, and without what somebody wrote into a field: that is no warning.
     pub fn texts_around(&self, control: &Control) -> Vec<&str> {
         let window = self

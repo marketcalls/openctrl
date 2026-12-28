@@ -315,8 +315,8 @@ impl Judge<'_> {
         Decision::Go
     }
 
-    /// Return only begins a new line there.
-    fn is_for_writing(&self, words: &[String]) -> bool {
+    /// An app whose texts stay on this computer until somebody sends them.
+    pub fn writes_documents(&self) -> bool {
         const APPS: [&str; 13] = [
             "com.apple.notes",
             "com.apple.textedit",
@@ -332,6 +332,15 @@ impl Judge<'_> {
             "powerpnt.exe",
             "onenote.exe",
         ];
+        let app = &self.target.app.id;
+        let is = |entry: &&str| {
+            places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
+        };
+        self.in_editor() || APPS.iter().any(is)
+    }
+
+    /// Return only begins a new line there.
+    fn is_for_writing(&self, words: &[String]) -> bool {
         const FIELDS: [&str; 14] = [
             "description",
             "notes",
@@ -348,17 +357,11 @@ impl Judge<'_> {
             "additional information",
             "details",
         ];
-        let app = &self.target.app.id;
         let is_mail = self.shows_around(&["subject"]);
-        self.in_editor()
-            || is_mail
-            || APPS.iter().any(|entry| {
-                places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
-            })
-            || FIELDS.contains(&words.join(" ").as_str())
+        self.writes_documents() || is_mail || FIELDS.contains(&words.join(" ").as_str())
     }
 
-    fn shows_around(&self, phrases: &[&str]) -> bool {
+    pub fn shows_around(&self, phrases: &[&str]) -> bool {
         let mut around = self.target.around.iter();
         around.any(|text| says(&names::read(text).words, phrases))
     }

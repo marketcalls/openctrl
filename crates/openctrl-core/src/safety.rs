@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod case;
 mod decision;
+mod families;
 mod judge;
 mod meaning;
 mod names;
@@ -232,6 +233,7 @@ mod tests {
     fn only_this_file_makes_an_approval() {
         for source in [
             include_str!("safety/decision.rs"),
+            include_str!("safety/families.rs"),
             include_str!("safety/judge.rs"),
             include_str!("safety/meaning.rs"),
             include_str!("safety/names.rs"),

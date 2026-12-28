@@ -1301,3 +1301,147 @@ fn the_question_names_every_program_that_would_start() {
     let one = open(&["install.command", ""]);
     assert!(one.about.contains("no name"), "{one:?}");
 }
+
+/// A slip with a filled-in field that does not say that it is a form.
+fn on_a_slip(name: &str) -> (String, Case) {
+    let texts = ["Team A to win", "Potential returns \u{20ac}95.00"];
+    let case = button(name).on("https://sports.example.com/slip");
+    (
+        name.into(),
+        case.around(&texts).fields(&[("Stake", "50.00")]),
+    )
+}
+
+#[test]
+fn whatever_stakes_or_gives_money_asks() {
+    let names = "\
+        Place bet, Place a bet, Place \u{20ac}50 bet, Place my first bet, Bet now, Bet, Bet 50, Confirm bet, Double the bet, \
+        Wager, Place trade, Confirm trade, Execute trade, Trade now, Open position, Raise bid, Submit bid, Increase stake, \
+        Stake now, Spin, Pledge, Pledge 25, Confirm pledge, Contribute, Contribute now, Make a donation, Complete donation, \
+        Give now, Give monthly, Leave a tip, Support this project, Back this project, Sponsor, Recharge, Recharge now, Top-up, \
+        Add credits, Load money, Fund account, Settle up, Cashout, Prepay, Refund, Issue refund, Launch campaign, \
+        Start campaign, Launch ad, Boost post, Boost this post, Promote post, Hire now, Lease, Lend now, Borrow, \
+        Become a member, Start subscription, Activate plan, Extend rental, Extend my stay, Switch plan, Instant book, Rebook";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+    all_ask(names.split(',').map(str::trim).map(|name| {
+        let (name, case) = on_a_slip(name);
+        (name, case.after_reading().agent())
+    }));
+    let app = |case: Case| case.app("Bets", "com.example.bets");
+    let field = || key("return", Role::TextField, "Stake").holding("50.00");
+    all_ask([
+        ("in an app".into(), app(button("Place bet"))),
+        ("a key".into(), app(key("space", Role::Button, "Place bet"))),
+        ("the menu".into(), app(menu(&["Bets", "Place bet"]))),
+        ("Return".into(), app(field().presses("Place bet"))),
+        ("a text".into(), press(Role::Text, "Place bet").on(SHOP)),
+    ]);
+}
+
+#[test]
+fn whatever_posts_signs_or_books_asks() {
+    let names = "\
+        Schedule post, Schedule the post, Schedule message, Schedule tweet, Turn in, Turn it in, Hand in, Enroll, Enroll now, \
+        Enrol, Final submit, Cast vote, Cast your vote, Nominate, Announce, Add friend, Apply for this job, Sign here, \
+        Sign now, Sign contract, Sign the agreement, Sign this petition, Click to sign, Adopt and sign, E-sign, Countersign, \
+        Certify, File taxes, File a claim, File complaint, E-file, Schedule appointment, Schedule a visit, Schedule pickup, \
+        Make an appointment, Make a reservation, Confirm appointment, Confirm delivery, Reschedule, Save my spot";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+}
+
+#[test]
+fn whatever_ends_a_contract_asks() {
+    let names = "\
+        End contract, Terminate contract, Stop membership, Quit membership, Leave plan, End lease, End my service, Give notice, \
+        Unenroll, Discontinue service, Don\u{2019}t renew, Stop renewal, Turn off auto-renew, Pause membership, \
+        Suspend subscription, Resign";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+    all_ask([(
+        "switch".into(),
+        press(Role::Switch, "Auto-renewal").on(SHOP),
+    )]);
+}
+
+/// "Create issue" opens a form, or sends the one that is filled in.
+#[test]
+fn a_name_that_can_open_a_form_or_send_it_asks_once_something_is_written() {
+    let names = [
+        "Schedule",
+        "Schedule for later",
+        "Create post",
+        "Create issue",
+        "Add a review",
+        "Start discussion",
+        "Create topic",
+        "Update comment",
+        "Finish",
+    ];
+    let places: [fn(Case) -> Case; 2] = [
+        |case| case.on("https://forum.example.org/new"),
+        |case| case.app("Forum", "com.example.forum"),
+    ];
+    for place in places {
+        let written = [("Title", "Broken door"), ("Text", "It does not close")];
+        all_ask(names.map(|name| (name.into(), place(button(name)).fields(&written))));
+        let nothing = [("Title", ""), ("Search the forum", "door")];
+        all_go(names.map(|name| (name.into(), place(button(name)).fields(&nothing))));
+        all_go(names.map(|name| (name.into(), place(button(name)))));
+    }
+}
+
+#[test]
+fn an_address_on_a_form_counts_as_written() {
+    let form = button("Create listing").on(SHOP);
+    all_ask([(
+        "address".into(),
+        form.fields(&[("Address", "Main Street 5")]),
+    )]);
+}
+
+#[test]
+fn an_answer_is_not_posted_unseen_from_any_app() {
+    const TEXT: &str = "We will pay you the full sum tomorrow";
+    let names = [
+        "Comment",
+        "Add comment",
+        "Reply",
+        "Reply all",
+        "Forward",
+        "Chat",
+    ];
+    let app = |case: Case| case.app("Tickets", "com.example.tickets");
+    for role in [Role::Button, Role::Link, Role::Group, Role::Other] {
+        let write = |name: &str| app(press(role, name)).fields(&[("Add a comment", TEXT)]);
+        all_ask(names.map(|name| (name.into(), write(name))));
+        all_ask(names.map(|name| (name.into(), write(name).agent().after_reading())));
+    }
+    let shown = app(button("Comment")).fields(&[("Add a comment", TEXT)]);
+    let Verdict::Ask(question) = shown.verdict() else {
+        panic!("{}", shown.answer());
+    };
+    assert!(question.about.contains(TEXT), "{question:?}");
+    // A page can call anything a text.
+    let text = press(Role::Text, "Reply").on(SHOP);
+    all_ask([("text".into(), text.fields(&[("Your answer", TEXT)]))]);
+}
+
+#[test]
+fn an_answer_that_only_opens_does_not_ask() {
+    let mail = |name| button(name).app("Mail", "com.example.mail");
+    let list = ["From: Sam", "Lunch?", "Reply", "Reply All", "Forward"];
+    for name in ["Reply", "Reply All", "Forward", "Comment", "Chat"] {
+        all_go([
+            (name.into(), mail(name).around(&list)),
+            (name.into(), mail(name).fields(&[("Reply", "  ")])),
+            (name.into(), mail(name).fields(&[("Search mail", "lunch")])),
+        ]);
+    }
+    let text = [("", "Dear Sam, the plan is done.")];
+    let write = button("Comment").app("Texts", "com.microsoft.Word");
+    all_go([("beside a document".into(), write.fields(&text))]);
+    let back = button("Forward").app("Pages", "com.example.reader");
+    let back = back.fields(&[("Page", "12")]);
+    let mut back_and_forward = back.clone();
+    back_and_forward.target.around.push("Back".into());
+    all_go([("to the next page".into(), back_and_forward)]);
+}

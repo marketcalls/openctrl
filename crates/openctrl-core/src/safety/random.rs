@@ -30,7 +30,7 @@ impl Dice {
 
 const ROUNDS: usize = 3_000;
 
-const RISKY: [&str; 34] = [
+const RISKY: [&str; 42] = [
     "Delete",
     "Delete 3 files",
     "Move to Trash",
@@ -65,9 +65,17 @@ const RISKY: [&str; 34] = [
     "Cancel subscription",
     "Yes, delete it",
     "Confirm and pay",
+    "Place bet",
+    "Confirm the trade",
+    "Launch campaign",
+    "Extend my rental",
+    "End contract",
+    "Sign here",
+    "File a claim",
+    "Enroll",
 ];
 
-const PLAIN: [&str; 24] = [
+const PLAIN: [&str; 27] = [
     "OK",
     "Cancel",
     "Next",
@@ -92,6 +100,9 @@ const PLAIN: [&str; 24] = [
     "Wi-Fi",
     "Volume",
     "budget.command",
+    "Create issue",
+    "Schedule",
+    "Comment",
 ];
 
 const ODD: [&str; 16] = [

@@ -398,7 +398,7 @@ impl Judge<'_> {
         let named: Vec<_> = named.iter().map(|name| words(name)).collect();
         let app = |name: &Vec<String>| {
             let with = name.iter().position(|word| word == "with");
-            let open = Some(0).filter(|_| name.first().is_some_and(|word| word == "open"));
+            let open = name.first().is_some_and(|word| word == "open").then_some(0);
             places::is_called_commands(&name[with.or(open).map_or(0, |at| at + 1)..])
         };
         let opens_with = named.iter().any(|name| says(name, &["open with"]));

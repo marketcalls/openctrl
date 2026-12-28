@@ -49,6 +49,9 @@ impl Judge<'_> {
         if costs {
             return self.does(Kind::Buy, Some(control));
         }
+        if self.sends_what_is_written(control, &name, meaning) {
+            return self.does(Kind::Send, Some(control));
+        }
         match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField => return Decision::Go,
             Role::Slider => return self.setting(control),
@@ -78,6 +81,23 @@ impl Judge<'_> {
             };
         }
         self.press_named(control, &name, meaning)
+    }
+
+    /// "Reply" and "Create issue" open a form, or send the one that is filled in.
+    fn sends_what_is_written(&self, control: &Control, name: &Name, meaning: Meaning) -> bool {
+        let presses = match control.role {
+            Role::Button
+            | Role::Link
+            | Role::MenuItem
+            | Role::Image
+            | Role::Group
+            | Role::Other => true,
+            Role::Text | Role::Cell => self.in_browser(),
+            _ => false,
+        };
+        let turns_pages = name.words == ["forward"] && self.shows_around(&["back"]);
+        let may_send = meaning == Meaning::Replies || meaning::may_send(name);
+        presses && may_send && !turns_pages && self.is_written()
     }
 
     /// Something that usually only opens or shows. In a window that warns, it may be the button for yes.
