@@ -14,6 +14,7 @@ use super::system::{self, is_front, running};
 use super::tree::takes_text;
 use super::typed::holds;
 use super::watch::{Watch, listen};
+use super::window::is_window;
 use super::{
     LOOK, MOST_NODES, Mac, around, arrange as places, dials, focus, front_window, kind, layout,
     picture,
@@ -118,9 +119,12 @@ impl Mac {
         let end = Instant::now() + SIGN * 2;
         loop {
             let front = self.front_pid();
-            if front == Ok(found.target.app.pid)
-                && found.app.one("AXFocusedWindow").as_ref() == Some(window)
-            {
+            // With a question on it, the question has the focus.
+            let has_focus = || {
+                let focused = found.app.one("AXFocusedWindow");
+                focused.is_some_and(|it| is_inside(&it, window))
+            };
+            if front == Ok(found.target.app.pid) && has_focus() {
                 return Ok(None);
             }
             if Instant::now() > end {
@@ -515,8 +519,6 @@ fn question(app: &Element) -> Option<Element> {
 
 /// The file manager also shows what lies on the desktop, so it has to go on. Whoever closes it means its windows.
 fn close_windows(found: &Found, signal: &Signal) -> Done {
-    // The desktop is no window.
-    let is_window = |it: &Element| it.text("AXRole").as_deref() == Some("AXWindow");
     let mut windows = found.app.sure_many("AXWindows")?;
     windows.retain(is_window);
     if windows.is_empty() {
@@ -552,6 +554,10 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
         } else {
             Err(Trouble::Unclear)
         };
+    }
+    if window.flag("AXMinimized") == Some(true) {
+        after_sending(window.set("AXMinimized", &Value::Flag(false)), &found.app)?;
+        wait_until(SIGN, || window.flag("AXMinimized") == Some(false));
     }
     let now = || place_of(window);
     let before = now();

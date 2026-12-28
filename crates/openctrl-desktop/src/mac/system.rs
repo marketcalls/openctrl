@@ -2,7 +2,10 @@
 
 use super::ax::Element;
 use libc::{PROC_PIDTBSDINFO, c_int, proc_bsdinfo, proc_pidinfo, proc_pidpath};
-use objc2_app_kit::{NSPasteboard, NSPasteboardNameDrag, NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSPasteboard, NSPasteboardNameDrag, NSRunningApplication,
+    NSWorkspace,
+};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
@@ -278,6 +281,21 @@ fn pids() -> Vec<u32> {
         }
     }
     pids
+}
+
+/// The apps that a person can switch to, also those that show no window right now.
+pub fn apps() -> Vec<u32> {
+    #[cfg(test)]
+    if let Some(pids) = super::fake::pids() {
+        return pids;
+    }
+    let mut apps = NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .to_vec();
+    apps.retain(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular);
+    apps.iter()
+        .map(|app| app.processIdentifier().cast_unsigned())
+        .collect()
 }
 
 /// All running apps with this name, whatever the case of its letters.

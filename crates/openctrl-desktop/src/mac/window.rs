@@ -4,7 +4,7 @@ use super::ax::{ANSWER, Element, Failed, Names, Value, is_late};
 use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, place, read};
-use super::system::{Listed, app_of, program, running, windows};
+use super::system::{Listed, app_of, apps, program, running, windows};
 use openctrl_core::screen::{Place, Running, Unreadable, Window, WindowId};
 use std::path::PathBuf;
 use std::process;
@@ -101,37 +101,59 @@ impl Windows {
         app.is_some_and(|it| browsers.contains(&it))
     }
 
-    /// All others on the screen, from the front to the back. `only` is for tests, which must not read a person's windows.
+    /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not
+    /// read a person's windows.
     pub fn others(&mut self, front: Option<&Element>, only: Option<u32>) -> Vec<Window> {
         let end = Instant::now() + OTHERS;
-        let mut asked = vec![process::id()];
-        let mut found = Vec::new();
         let mut listed = windows();
-        listed.retain(|it| it.layer == 0 && only.is_none_or(|only| it.pid == only));
-        for one in &listed {
-            if asked.contains(&one.pid) || Instant::now() + ANSWER / 2 > end {
+        listed.retain(|it| it.layer == 0);
+        let mut pids: Vec<_> = listed.iter().map(|it| it.pid).collect();
+        // An app whose windows are all minimized has none on the screen.
+        pids.extend(apps());
+        let mut asked = vec![process::id()];
+        let (mut found, mut away) = (Vec::new(), Vec::new());
+        for pid in pids {
+            let is_mine = only.is_none_or(|only| pid == only);
+            if !is_mine || asked.contains(&pid) || Instant::now() + ANSWER / 2 > end {
                 continue;
             }
-            asked.push(one.pid);
-            let app = running(one.pid);
-            let mut shown = Element::app(one.pid).many("AXWindows");
-            shown.retain(|it| it.flag("AXMinimized") != Some(true));
+            asked.push(pid);
+            let mut shown = Element::app(pid).many("AXWindows");
+            shown.retain(is_window);
+            let is_away = |it: &Element| it.flag("AXMinimized") == Some(true);
+            let (minimized, mut shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(is_away);
+            if !listed.iter().any(|it| it.pid == pid) {
+                shown.clear(); // hidden, or on another desktop
+            }
+            if minimized.is_empty() && shown.is_empty() {
+                continue;
+            }
+            let app = running(pid);
             let described = shown.into_iter().filter_map(|window| {
                 let described = self.describe(&window, &app).ok()?;
                 Some((window, described))
             });
             let described: Vec<_> = described.collect();
             let places: Vec<_> = described.iter().map(|it| it.1.place).collect();
-            let depths = depths(&places, one.pid, &listed);
+            let depths = depths(&places, pid, &listed);
             for ((window, mut described), depth) in described.into_iter().zip(depths) {
                 if Some(&window) != front {
                     described.address = self.address_from_outside(&window, &described, &app, end);
                     found.push((depth, described));
                 }
             }
+            away.extend(minimized.into_iter().map(|it| (it, app.clone())));
         }
         found.sort_by_key(|it| it.0);
-        found.into_iter().map(|it| it.1).collect()
+        let found = found.into_iter().map(|it| it.1);
+        // After all others, so that they take no time from those.
+        let away = away.into_iter().filter_map(|(window, app)| {
+            let mut described = self.describe(&window, &app).ok()?;
+            described.address = self.address_from_outside(&window, &described, &app, end);
+            described.minimized = true;
+            Some(described)
+        });
+        found.chain(away).collect()
     }
 
     /// Whether the page in this window is still on its way.
@@ -170,6 +192,11 @@ impl Windows {
             Err(_) => Some(Err(Unreadable)),
         }
     }
+}
+
+/// The file manager also names the desktop among its windows.
+pub fn is_window(element: &Element) -> bool {
+    element.text("AXRole").as_deref() == Some("AXWindow")
 }
 
 /// The pages in a window of a browser that is not in front.

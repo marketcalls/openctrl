@@ -4,6 +4,7 @@ use super::*;
 use openctrl_core::action::Position;
 
 const NOTES: u32 = fake::APP + 1_000_000;
+const OTHER: u32 = fake::APP + 2_000_000;
 const PLACE: Place = Place {
     x: 100.0,
     y: 100.0,
@@ -84,11 +85,78 @@ fn windows_at_the_same_place_keep_the_order_of_their_app() {
 fn a_window_with_an_unknown_place_is_not_lost() {
     let mut desk = screen();
     window(NOTES, "N", at(200.0, 150.0));
-    let away = window(NOTES, "Away", at(0.0, 0.0));
-    fake::set(&away, "AXMinimized", Value::Flag(true));
+    put_away(&window(NOTES, "Away", at(0.0, 0.0)));
     window(NOTES, "Elsewhere", at(900.0, 900.0));
     fake::lists(&[(fake::APP, PLACE), (NOTES, at(190.0, 140.0))]);
-    assert_eq!(others(&mut desk), ["N", "Elsewhere"]);
+    assert_eq!(others(&mut desk), ["N", "Elsewhere", "Away"]);
+}
+
+fn put_away(window: &Element) {
+    fake::set(window, "AXMinimized", Value::Flag(true));
+}
+
+/// Whoever minimized a window by voice brings it back by voice.
+#[test]
+fn a_minimized_window_comes_last_and_can_come_back() {
+    let mut desk = screen();
+    // The only window of its app. Then the system lists none of that app.
+    fake::other_app(OTHER, "Letters");
+    put_away(&window(OTHER, "Letter", PLACE));
+    put_away(&window(fake::APP, "B", PLACE));
+    window(NOTES, "N", at(200.0, 150.0));
+    fake::other_app(OTHER + 1, "Hidden");
+    window(OTHER + 1, "Nobody sees it", PLACE);
+    fake::lists(&[(fake::APP, PLACE), (NOTES, at(200.0, 150.0))]);
+    let look = desk.look();
+    let told = look
+        .others
+        .iter()
+        .map(|it| (it.title.as_str(), it.minimized));
+    let told: Vec<_> = told.collect();
+    assert_eq!(told, [("N", false), ("B", true), ("Letter", true)]);
+    let b = look.others[1].id;
+    let front = desk.app.app.clone();
+    let element = desk.mac.windows.element(b).unwrap().clone();
+    let back = Action::FocusWindow(b);
+    let target = desk.mac.find(&back, &look).unwrap();
+    fake::set(&front, "AXFocusedWindow", Value::One(element.clone()));
+    let done = desk.mac.act(approve(&back, &target), &Signal::default());
+    assert_eq!(done, Ok(None));
+    assert_eq!(element.flag("AXMinimized"), Some(false));
+}
+
+/// The file manager names it among its windows. "Side by side" would move it.
+#[test]
+fn the_desktop_is_no_window() {
+    let mut desk = screen();
+    desk.app.is_app(files::FILE_MANAGER);
+    let app = desk.app.app.clone();
+    let desktop = fake::draw(&app, "AXScrollArea Desktop").remove(0);
+    let windows = app.many("AXWindows").into_iter().chain([desktop]);
+    fake::set(&app, "AXWindows", Value::Many(windows.collect()));
+    assert_eq!(others(&mut desk), [""; 0]);
+}
+
+/// Such as "Do you want to save?". The focus goes to the question, and the window that was asked for is in front all the same.
+#[test]
+fn a_window_with_a_question_on_it_can_come_to_the_front() {
+    let mut desk = screen();
+    let behind = window(fake::APP, "Letter", PLACE);
+    let look = desk.look();
+    let letter = Action::FocusWindow(look.others[0].id);
+    let app = desk.app.app.clone();
+    let drawn = fake::draw(&behind, "AXSheet\n  AXButton Save\n  AXButton Cancel");
+    fake::set(&app, "AXFocusedWindow", Value::One(drawn[0].clone()));
+    let start = Instant::now();
+    assert_eq!(desk.run(&look, letter.clone()), Ok(None));
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(desk.look().window.unwrap().dialog);
+    // A question on another window is something else in front.
+    let other = window(fake::APP, "Other", PLACE);
+    let drawn = fake::draw(&other, "AXSheet\n  AXButton Save");
+    fake::set(&app, "AXFocusedWindow", Value::One(drawn[0].clone()));
+    let lost = Err(Trouble::LostFocus("Things".into()));
+    assert_eq!(desk.run(&look, letter), lost);
 }
 
 /// The front window with this size, put on the right half. The display is 1000 wide and begins at 0 30.
@@ -106,6 +174,17 @@ fn put_right(narrowest: f64, slow: Duration) -> Place {
     // Whatever is still on its way.
     thread::sleep(slow * 2);
     read::place(window.get("AXPosition").ok(), window.get("AXSize").ok())
+}
+
+#[test]
+fn a_minimized_window_that_goes_to_one_half_is_shown_there() {
+    let mut desk = screen();
+    let away = window(fake::APP, "B", PLACE);
+    put_away(&away);
+    let look = desk.look();
+    let right = Action::Arrange(look.others[0].id, Position::Right);
+    assert_eq!(desk.run(&look, right), Ok(None));
+    assert_eq!(away.flag("AXMinimized"), Some(false));
 }
 
 #[test]
