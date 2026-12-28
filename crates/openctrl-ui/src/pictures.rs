@@ -196,6 +196,9 @@ fn typing() {
             "",
             "cal",
             "Reply to Priya that Thursday at 3 works, and add it to my calendar",
+            "அம்மாவுக்கு நான் 6 மணிக்கு வருவேன்னு message எழுது",
+            "Chrome open करके कल का weather search करो",
+            "Calculator తెరువు, ಕನ್ನಡ, മലയാളം, বাংলা, ગુજરાતી, ਪੰਜਾਬੀ, ଓଡ଼ିଆ, اردو",
         ];
         let home = preferences(Rc::default(), cx);
         let news = [
@@ -218,7 +221,7 @@ fn typing() {
         let bars = bars.collect();
         cx.new(|_| Typing(bars))
     };
-    let window = cx.open_window(size(px(520.0), px(1100.0)), board).unwrap();
+    let window = cx.open_window(size(px(520.0), px(1600.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), "typing.png");
 }
