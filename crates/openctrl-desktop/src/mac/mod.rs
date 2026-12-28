@@ -25,6 +25,7 @@ mod pointer;
 mod read;
 mod selected;
 mod system;
+mod text;
 mod wake;
 mod watch;
 mod window;
@@ -41,7 +42,8 @@ use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, Look, Place, Running, Settled, Signal, Target, Trouble, Window,
+    Control, ControlId, Desktop, Look, Picture, Place, Running, Settled, Signal, Target, Trouble,
+    Window, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -254,6 +256,10 @@ impl Desktop for Mac {
         look.others = self.windows.others(front_window, self.only);
         self.keep(&look, elements, shot);
         Ok(look)
+    }
+
+    fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        text::lines(picture)
     }
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {

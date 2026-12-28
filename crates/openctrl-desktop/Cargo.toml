@@ -39,6 +39,15 @@ objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
 objc2-foundation = "0.3.2"
 objc2-service-management = "0.3.2"
+objc2-vision = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "VNObservation",
+    "VNRecognizeTextRequest",
+    "VNRequest",
+    "VNRequestHandler",
+    "VNTypes",
+] }
 security-framework = "3.7"
 
 # Only pictures of the front app's own windows. The media parts are left out.

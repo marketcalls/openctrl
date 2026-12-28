@@ -77,7 +77,7 @@ mod desktop {
     use super::worker::{Silence, Worker};
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
-    use openctrl_core::screen::{Desktop, Look, Settled, Signal, Target, Trouble};
+    use openctrl_core::screen::{Desktop, Look, Picture, Settled, Signal, Target, Trouble, Word};
     use std::path::Path;
     use std::time::Duration;
 
@@ -111,6 +111,11 @@ mod desktop {
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
             self.worker
                 .ask(Some(LIMIT), None, move |desk| desk.look(picture))?
+        }
+
+        /// Not on the thread of the desk, because it needs nothing from there and can take a second.
+        fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+            super::text::lines(picture)
         }
 
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {

@@ -29,24 +29,30 @@ impl Masker {
         lines: &[Vec<Word>],
         private: &[Place],
     ) -> Option<MaskedPicture> {
-        let seen = |word: &Word| Seen {
-            text: visible(&word.text),
-            place: word.place,
-            is_covered: false,
-        };
-        let mut lines: Vec<Vec<Seen>> = lines
-            .iter()
-            .map(|line| line.iter().map(seen).collect())
-            .collect();
-        // First by the rules, because they need all words around it.
-        self.cover_words(&mut lines)?;
-        for line in &mut lines {
-            for at in long_numbers(line) {
-                line[at].is_covered = true;
+        let mut words = Vec::new();
+        let mut found = Vec::new();
+        for line in lines {
+            let first = words.len();
+            words.extend(line.iter().map(|word| Seen {
+                text: visible(&word.text),
+                place: word.place,
+                is_covered: false,
+            }));
+            found.push((first..words.len()).collect::<Vec<_>>());
+        }
+        // As they were found, and as a person reads them. What says that a number is a code stands beside it or above it.
+        let rows = rows(&words, &found);
+        let pairs = below(&words, &found);
+        for lines in [&found, &rows, &pairs] {
+            self.cover_words(&mut words, lines)?;
+        }
+        for row in &rows {
+            for at in long_numbers(&words, row) {
+                words[at].is_covered = true;
             }
         }
-        let words = lines.iter().flatten().filter(|word| word.is_covered);
-        let mut places: Vec<Place> = words.map(|word| word.place).collect();
+        let covered = words.iter().filter(|word| word.is_covered);
+        let mut places: Vec<Place> = covered.map(|word| word.place).collect();
         for place in private {
             // In a long text only the words count, but then they have to be there.
             if place.height <= LINES || !places.iter().any(|word| is_inside(word, place)) {
@@ -57,18 +63,18 @@ impl Masker {
     }
 
     /// Again and again, because something hidden can show that there is more. Nothing if that never ends.
-    fn cover_words(&mut self, lines: &mut [Vec<Seen>]) -> Option<()> {
+    fn cover_words(&mut self, words: &mut [Seen], lines: &[Vec<usize>]) -> Option<()> {
         for _ in 0..ROUNDS {
             let mut text = String::new();
             let mut parts = Vec::new();
-            for (row, line) in lines.iter().enumerate() {
-                for (at, word) in line.iter().enumerate() {
-                    if at > 0 {
+            for line in lines {
+                for (place, at) in line.iter().enumerate() {
+                    if place > 0 {
                         text.push(' ');
                     }
                     let from = text.len();
-                    text += &word.text;
-                    parts.push((from..text.len(), row, at));
+                    text += &words[*at].text;
+                    parts.push((from..text.len(), *at));
                 }
                 text.push('\n');
             }
@@ -81,8 +87,8 @@ impl Masker {
             for Found { place, kind } in found {
                 let written = plain.as_written(&place);
                 let mut instead = Some(self.placeholder(kind, &plain.text()[place], None));
-                for (part, row, at) in &parts {
-                    let word = &mut lines[*row][*at];
+                for (part, at) in &parts {
+                    let word = &mut words[*at];
                     let is_hit = part.start < written.end && written.start < part.end;
                     if is_hit && !word.is_covered {
                         word.is_covered = true;
@@ -100,16 +106,66 @@ impl Masker {
     }
 }
 
+/// The lines that stand beside each other as one, from the left to the right, and the rows from the top to the bottom.
+fn rows(words: &[Seen], lines: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let middle = |line: &[usize]| {
+        let place = words[line[0]].place;
+        place.y + place.height / 2.0
+    };
+    let mut lines: Vec<&Vec<usize>> = lines.iter().filter(|line| !line.is_empty()).collect();
+    lines.sort_by(|one, other| middle(one).total_cmp(&middle(other)));
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for line in lines {
+        let beside = rows.last_mut().filter(|row| {
+            let first = words[row[0]].place;
+            (first.y..first.y + first.height).contains(&middle(line))
+        });
+        match beside {
+            Some(row) => row.extend(line),
+            None => rows.push(line.clone()),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|one, other| words[*one].place.x.total_cmp(&words[*other].place.x));
+    }
+    rows
+}
+
+/// Every line with the nearest one below it, and then an empty one.
+fn below(words: &[Seen], lines: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let place = |line: &Vec<usize>| {
+        let (first, last) = (words[*line.first()?].place, words[*line.last()?].place);
+        let width = last.x + last.width - first.x;
+        Some(Place { width, ..first })
+    };
+    let mut pairs = Vec::new();
+    for line in lines {
+        let Some(above) = place(line) else { continue };
+        let is_below = |it: &Place| {
+            let down = it.y - (above.y + above.height / 2.0);
+            let is_near = down > 0.0 && down < above.height.max(it.height) * 3.0;
+            is_near && it.x < above.x + above.width && above.x < it.x + it.width
+        };
+        let others = lines.iter().filter_map(|line| Some((line, place(line)?)));
+        let others = others.filter(|(_, place)| is_below(place));
+        if let Some((next, _)) = others.min_by(|one, other| one.1.y.total_cmp(&other.1.y)) {
+            pairs.extend([line.clone(), next.clone(), Vec::new()]);
+        }
+    }
+    pairs
+}
+
 /// Which words are a long number together. One digit that was read wrong is enough that the check digit no longer fits, so here
 /// only the length counts. The numbers of a table stand further apart.
-fn long_numbers(line: &[Seen]) -> Vec<usize> {
+fn long_numbers(words: &[Seen], row: &[usize]) -> Vec<usize> {
     let mut all = Vec::new();
     let mut from = 0;
-    while from < line.len() {
+    while from < row.len() {
         let mut to = from;
         let (mut letters, mut digits) = (0, 0);
-        while let Some((more, real)) = line.get(to).and_then(|word| number(&word.text)) {
-            if to > from && gap(&line[to - 1].place, &line[to].place) > line[to].place.height {
+        while let Some((more, real)) = row.get(to).and_then(|at| number(&words[*at].text)) {
+            let place = &words[row[to]].place;
+            if to > from && gap(&words[row[to - 1]].place, place) > place.height {
                 break;
             }
             letters += more;
@@ -117,7 +173,7 @@ fn long_numbers(line: &[Seen]) -> Vec<usize> {
             to += 1;
         }
         if letters >= LONG && digits >= DIGITS {
-            all.extend(from..to);
+            all.extend(&row[from..to]);
         }
         from = to.max(from + 1);
     }
@@ -220,6 +276,22 @@ mod tests {
         lines.iter().enumerate().map(line).collect()
     }
 
+    /// The words that are black.
+    fn black(lines: &[Vec<Word>], private: &[Place], size: (u32, u32)) -> Vec<String> {
+        let picture = white(size.0, size.1);
+        let masked = Masker::new(None).cover(&picture, lines, private).unwrap();
+        let mut reader = Decoder::new(Cursor::new(masked.png())).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        let middle = |place: &Place| {
+            let row = (place.y + place.height / 2.0) as usize;
+            row * size.0 as usize + (place.x + place.width / 2.0) as usize
+        };
+        let words = lines.iter().flatten();
+        let black = words.filter(|word| pixels[middle(&word.place)] == 0);
+        black.map(|word| word.text.clone()).collect()
+    }
+
     #[test]
     fn what_would_be_hidden_in_a_text_is_black_in_the_picture() {
         assert_eq!(
@@ -299,6 +371,48 @@ mod tests {
             covered(&lines, &[field]),
             ["Name Sam", "Word ##################"]
         );
+    }
+
+    /// The recognizer finds what stands beside each other as two lines, in any order.
+    #[test]
+    fn words_beside_each_other_belong_together() {
+        let apart = |texts: &[(&str, f32, f32)]| {
+            let line = |(text, x, y): &(&str, f32, f32)| {
+                let mut line = page(&[text]).remove(0);
+                line.iter_mut().for_each(|word| {
+                    word.place.x += x;
+                    word.place.y += y;
+                });
+                line
+            };
+            texts.iter().map(line).collect::<Vec<_>>()
+        };
+        let lines = apart(&[
+            ("tulip77garden", 20.0, 2.0),
+            ("Notes", 0.0, 6.0),
+            ("Password:", 2.0, 2.4),
+        ]);
+        let words = black(&lines, &[], (60, 10));
+        assert_eq!(words, ["tulip77garden"]);
+        // One below the other, with something else beside each of them.
+        let lines = apart(&[
+            ("Verification code", 0.0, 0.0),
+            ("Phone", 30.0, 0.0),
+            ("482913", 0.0, 2.0),
+            ("Home", 30.0, 2.0),
+        ]);
+        assert_eq!(black(&lines, &[], (60, 10)), ["482913"]);
+        // A box for each digit, and another column beside them.
+        let mut boxes = vec![("Verification code", 0.0, 0.0)];
+        let digits = ["4", "8", "2", "9", "1", "3"];
+        boxes.extend(
+            digits
+                .iter()
+                .zip(1..)
+                .map(|(it, row)| (*it, 0.0, row as f32 * 2.0)),
+        );
+        boxes.extend((0..7).map(|row| ("Home", 30.0, row as f32 * 2.0)));
+        assert_eq!(black(&apart(&boxes), &[], (60, 14)), digits);
     }
 
     /// A page with one card number in it does not turn black, unless nobody found where the number is.

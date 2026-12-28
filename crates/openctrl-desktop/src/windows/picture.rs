@@ -27,8 +27,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-/// Bigger ones cost more and AI services make them smaller anyway.
-const LONGEST_SIDE: usize = 1568;
 const LIMIT: Duration = Duration::from_millis(1500);
 
 /// A picture, and its points to compare with later ones.
@@ -85,7 +83,8 @@ fn shot(window: HWND, menus: &[HWND], scale: Scale, area: Option<Area>) -> Optio
     if pixels.is_blank() {
         return None;
     }
-    let pixels = pixels.at_most(LONGEST_SIDE);
+    let longest = Picture::longest_side(width as f32, height as f32);
+    let pixels = pixels.at_most(longest);
     let place: Place = scale.place(area);
     let png = pixels.to_png()?.into();
     Some(Shot {

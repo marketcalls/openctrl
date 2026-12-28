@@ -20,8 +20,6 @@ use std::process;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
-/// Bigger ones cost more and AI services make them smaller anyway.
-const LONGEST_SIDE: f32 = 1568.0;
 const LIMIT: Duration = Duration::from_millis(1500);
 
 /// A picture, and its points to compare with later ones.
@@ -83,7 +81,8 @@ fn take(content: &SCShareableContent, pids: &[u32], place: Place, send: Sender<S
     if apps.is_empty() {
         return;
     }
-    let scale = (LONGEST_SIDE / place.width.max(place.height)).min(2.0);
+    let longest = Picture::longest_side(place.width, place.height) as f32;
+    let scale = (longest / place.width.max(place.height)).min(2.0);
     let source = CGRect::new(
         CGPoint::new(f64::from(place.x - whole.x), f64::from(place.y - whole.y)),
         CGSize::new(f64::from(place.width), f64::from(place.height)),

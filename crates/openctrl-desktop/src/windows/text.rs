@@ -1,7 +1,7 @@
 //! Finds the words in a picture with the recognizer that is part of Windows. Nothing leaves the computer for it.
 
 use super::pixels::Pixels;
-use openctrl_core::screen::{Picture, Place, Trouble};
+use openctrl_core::screen::{Picture, Place, Trouble, Word};
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
@@ -12,13 +12,6 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 
 /// A person waits for it.
 const LIMIT: Duration = Duration::from_secs(5);
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Word {
-    pub text: String,
-    /// On the screen, in points. The same way of counting as in the picture's own place.
-    pub place: Place,
-}
 
 /// The words of each line, from the top to the bottom. An error if this computer cannot read pictures: then nobody knows what
 /// is in it, which is something else than no words at all.

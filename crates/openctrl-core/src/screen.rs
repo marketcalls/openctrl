@@ -132,6 +132,27 @@ pub struct Picture {
     pub place: Place,
 }
 
+impl Picture {
+    /// How many pixels the longer side of a picture of this part may have. An AI service makes a larger one smaller by itself, and
+    /// then says where things are in a picture that nobody here has seen. So every click would miss.
+    pub fn longest_side(width: f32, height: f32) -> usize {
+        /// The smallest limits of the services that publish theirs. A picture costs as many tokens as it has squares.
+        const LONGEST: f32 = 1568.0;
+        const SQUARE: f32 = 28.0;
+        const SQUARES: f32 = 1568.0;
+        let (long, short) = (width.max(height), width.min(height));
+        let fits = |side: f32| {
+            let other = (side * short / long).ceil();
+            (side / SQUARE).ceil() * (other / SQUARE).ceil() <= SQUARES
+        };
+        let mut side = LONGEST;
+        while side > SQUARE && !fits(side) {
+            side -= 1.0;
+        }
+        side as usize
+    }
+}
+
 /// A word that was recognized in a picture. Some of its letters can be wrong.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
@@ -275,6 +296,21 @@ impl Signal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The numbers are those that the service itself gives for these shapes.
+    #[test]
+    fn a_picture_is_never_so_large_that_a_service_makes_it_smaller() {
+        for (width, height, longest) in [(1920.0, 1080.0, 1456), (1075.0, 1520.0, 1307)] {
+            let side = Picture::longest_side(width, height);
+            assert!(
+                (longest - 2..=longest).contains(&side),
+                "{width} {height}: {side}"
+            );
+        }
+        // Long and narrow. Here the side alone decides.
+        assert_eq!(Picture::longest_side(4000.0, 400.0), 1568);
+        assert!(Picture::longest_side(0.0, 0.0) > 0);
+    }
 
     #[test]
     fn stop_is_final() {
