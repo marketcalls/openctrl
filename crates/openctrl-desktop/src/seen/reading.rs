@@ -1,0 +1,84 @@
+//! What was read of a window, and how much of it is missing.
+
+use super::tree::{Node, in_reading_order, name_by_content};
+use std::time::{Duration, Instant};
+
+/// What was read, in reading order. `E` is how the system names a thing in a window.
+pub struct Reading<E> {
+    pub nodes: Vec<Node>,
+    /// The same positions as in `nodes`.
+    pub elements: Vec<E>,
+    /// Everything that was asked for has been read. No text is missing.
+    pub complete: bool,
+    /// Something went away while it was read, so what came in its place may be missing. Another try can help.
+    pub changed: bool,
+    /// The app took too long, or there was too much of it. So a large part can be missing.
+    pub cut: bool,
+}
+
+impl<E> Reading<E> {
+    /// From any order in which the parent comes before its children.
+    pub fn new(nodes: Vec<Node>, elements: Vec<E>) -> Reading<E> {
+        let (mut nodes, from) = in_reading_order(nodes);
+        name_by_content(&mut nodes);
+        let mut elements: Vec<_> = elements.into_iter().map(Some).collect();
+        Reading {
+            elements: from.iter().filter_map(|&it| elements[it].take()).collect(),
+            nodes,
+            complete: true,
+            changed: false,
+            cut: false,
+        }
+    }
+}
+
+pub struct Limits {
+    pub until: Instant,
+    pub most: usize,
+    /// Also what is scrolled out of view.
+    pub all: bool,
+}
+
+impl Limits {
+    pub fn new(time: Duration, most: usize, all: bool) -> Limits {
+        Limits {
+            until: Instant::now() + time,
+            most,
+            all,
+        }
+    }
+}
+
+/// Once more if something went away in the meantime, because what came in its place may have been missed.
+pub fn read_steadily<E, F>(
+    mut read: impl FnMut() -> Result<Reading<E>, F>,
+) -> Result<Reading<E>, F> {
+    let first = read()?;
+    if first.complete || !first.changed {
+        return Ok(first);
+    }
+    read()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tree::tests::tree;
+    use super::*;
+
+    #[test]
+    fn a_window_that_changed_while_it_was_read_is_read_once_more() {
+        for (complete, changed, times) in [(true, false, 1), (false, false, 1), (false, true, 2)] {
+            let mut tries = 0;
+            let read = read_steadily(|| {
+                tries += 1;
+                Ok::<_, ()>(Reading {
+                    complete,
+                    changed,
+                    ..Reading::new(tree("group"), vec![0])
+                })
+            });
+            // Not for ever, because some windows never stand still.
+            assert!(read.is_ok() && tries == times, "{complete} {changed}");
+        }
+    }
+}

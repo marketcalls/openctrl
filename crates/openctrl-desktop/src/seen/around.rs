@@ -1,8 +1,10 @@
 //! What a control belongs to: the dialog, the form, the message. The safety rules read all of it.
 
-use super::kind::{self, Part};
-use super::tree::{Node, above, takes_text, told_by};
+use super::clock::is_the_same_but_for_clocks;
+use super::tree::{Node, above, is_secret, is_usable, takes_text, told_by};
+use super::words::{self, Part};
 use openctrl_core::screen::{Field, Role};
+use std::time::Duration;
 
 /// The dialog, form or message around a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,13 +74,20 @@ pub struct Said {
     pub plain: bool,
 }
 
-/// All texts, names and contents in it, but nothing of a password field except its name.
+/// All texts, names and contents in it, but nothing of a field for something secret except its name.
 pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
     // The text inside a button is its name, which stands there already.
     let is_told = |index| told_by(nodes, index).any(|it| it >= root);
     let mut all = Vec::new();
+    let mut secret_until = 0;
     for index in root..nodes[root].end {
         let node = &nodes[index];
+        if index < secret_until {
+            continue;
+        }
+        if is_secret(node) {
+            secret_until = node.end;
+        }
         let is_field = takes_text(node.role);
         // The text on such a button is its value, and a text of a kind that openctrl does not know may be anything.
         let shows_value = is_field || matches!(node.role, Role::PopUpButton | Role::Other);
@@ -113,13 +122,7 @@ fn row(nodes: &[Node], index: usize, root: usize) -> Option<(usize, usize)> {
     Some((nodes[row].parent?, row))
 }
 
-fn is_secret(node: &Node) -> bool {
-    let named =
-        takes_text(node.role) && (kind::is_secret(&node.name) || kind::is_secret(&node.hint));
-    node.role == Role::PasswordField || named
-}
-
-/// What can be filled in there, and what is in it. The content of a password field stays empty.
+/// What can be filled in there, and what is in it. The content of a field for something secret stays empty.
 pub fn fields(nodes: &[Node], root: usize) -> Vec<Field> {
     let all = (root..nodes[root].end).filter(|&it| takes_text(nodes[it].role));
     let field = |index: usize| {
@@ -144,18 +147,18 @@ fn content(nodes: &[Node], index: usize) -> String {
         .iter()
         .filter(|it| matches!(it.role, Role::Button | Role::PopUpButton | Role::Link));
     let mut parts: Vec<&str> = inside.map(|it| it.name.trim()).collect();
-    if parts.is_empty() || !kind::stands_for_more(text) {
+    if parts.is_empty() || !words::stands_for_more(text) {
         return text.into();
     }
-    let typed = text.split([kind::STAND_IN, ',', ';']).map(str::trim);
+    let typed = text.split([words::STAND_IN, ',', ';']).map(str::trim);
     parts.extend(typed);
     parts.retain(|it| !it.is_empty());
     parts.join(", ")
 }
 
 /// Whether the only change is that a chat has gone on: new lines below the others and above the message, and perhaps the oldest
-/// ones have left the list. The message itself, whoever gets it and everything else is as it was.
-pub fn is_the_same_chat(before: &[Said], now: &[Said]) -> bool {
+/// ones have left the list. The message itself, whoever gets it and everything else is as it was. `passed` is for clocks.
+pub fn is_the_same_chat(before: &[Said], now: &[Said], passed: Duration) -> bool {
     let (Some(before), Some(now)) = (Chat::new(before), Chat::new(now)) else {
         return false;
     };
@@ -184,14 +187,14 @@ pub fn is_the_same_chat(before: &[Said], now: &[Said]) -> bool {
             None => list.is_none() && it.plain,
             list => it.row.map(|it| it.0) == list,
         };
-        texts(old).eq(left.iter().map(|it| it.text.as_str()))
-            && is_same(rest, after)
+        is_the_same(left.iter().copied(), old, passed)
+            && is_the_same(after, rest, passed)
             && new.iter().all(is_line)
     };
     // One old line has to be left, or it is another chat.
     let mut gone = 0..rows.len().max(1);
-    is_same(before.top, now.top)
-        && is_same(before.message, now.message)
+    is_the_same(before.top, now.top, passed)
+        && is_the_same(before.message, now.message, passed)
         && gone.any(|gone| only_lines_are_new(&rows[..gone]))
 }
 
@@ -201,12 +204,23 @@ fn is_about_who_gets_it(said: &Said) -> bool {
     said.row.is_none() && matches!(label.as_str(), "to" | "cc" | "bcc" | "recipients")
 }
 
-fn texts(said: &[Said]) -> impl Iterator<Item = &str> {
-    said.iter().map(|it| it.text.as_str())
-}
-
-fn is_same(a: &[Said], b: &[Said]) -> bool {
-    texts(a).eq(texts(b))
+/// Whether nothing has changed in all these texts but clocks, by as much time as has passed. A clock is something to read, and
+/// not what a person fills in, chooses or presses. In a list the time belongs to what the row is about.
+pub fn is_the_same<'a>(
+    before: impl IntoIterator<Item = &'a Said>,
+    now: &'a [Said],
+    passed: Duration,
+) -> bool {
+    let may_be_clock = |it: &Said| it.plain && it.row.is_none() && it.field.is_none();
+    let mut now = now.iter();
+    let is_same = |before: &Said, now: &Said| {
+        before.text == now.text
+            || may_be_clock(before)
+                && may_be_clock(now)
+                && is_the_same_but_for_clocks(&before.text, &now.text, passed)
+    };
+    let mut before = before.into_iter();
+    before.all(|before| now.next().is_some_and(|now| is_same(before, now))) && now.next().is_none()
 }
 
 /// What stands around a message, from the top down.
@@ -236,15 +250,25 @@ impl Chat<'_> {
     }
 }
 
-/// The button that Return presses if this control has the focus. `default` is the one that the window names for that.
-pub fn pressed_by_return(nodes: &[Node], index: usize, default: Option<usize>) -> Option<usize> {
+/// The button that Return presses if this control has the focus. `default` is the one that the window names for that. On
+/// Windows a button with the focus wins over it, and on the Mac it does not.
+pub fn pressed_by_return(
+    nodes: &[Node],
+    index: usize,
+    default: Option<usize>,
+    focus_wins: bool,
+) -> Option<usize> {
     let role = nodes[index].role;
     let itself = matches!(role, Role::Button | Role::Link).then_some(index);
     if role == Role::TextArea {
         return None;
     }
     if page(nodes, index).is_none() {
-        return default.or(itself);
+        return if focus_wins {
+            itself.or(default)
+        } else {
+            default.or(itself)
+        };
     }
     if itself.is_some() || !takes_text(role) {
         return itself;
@@ -253,6 +277,12 @@ pub fn pressed_by_return(nodes: &[Node], index: usize, default: Option<usize>) -
     let mut buttons = (form..nodes[form].end).filter(|&it| nodes[it].role == Role::Button);
     let only = buttons.next();
     only.filter(|_| buttons.next().is_none())
+}
+
+/// The button that Space presses if this control has the focus.
+pub fn pressed_by_space(nodes: &[Node], index: usize) -> Option<usize> {
+    let role = nodes[index].role;
+    (is_usable(role) && !takes_text(role)).then_some(index)
 }
 
 /// The language that an app or a page says it is in, if its texts do not say otherwise. Only the part before the first dash.
@@ -264,14 +294,6 @@ pub fn language<'a>(said: &str, texts: impl Iterator<Item = &'a str>) -> Option<
     // Only English is judged by its words, so only a wrong "English" could do harm.
     let is_wrong = said == "en" && others.len() * 5 > latin.len() + others.len();
     (!said.is_empty() && !is_wrong).then_some(said)
-}
-
-/// Whether these names in the menu bar are English ones. One alone proves nothing: other languages say "File" or "Help" too.
-pub fn is_english(menus: &[String]) -> bool {
-    let has = |name: &str| menus.iter().any(|it| it == name);
-    let sure = ["View", "Window", "Format", "Go"];
-    let common = ["File", "Edit", "Help"];
-    sure.iter().any(|it| has(it)) && common.iter().any(|it| has(it))
 }
 
 #[cfg(test)]
@@ -457,7 +479,11 @@ group
     }
 
     fn goes_on(before: &str, now: &str) -> bool {
-        is_the_same_chat(&said(&tree(before), 0), &said(&tree(now), 0))
+        is_the_same_chat(
+            &said(&tree(before), 0),
+            &said(&tree(now), 0),
+            Duration::ZERO,
+        )
     }
 
     /// Who it is with, the lines, and the message with a button before and after it.
@@ -563,41 +589,41 @@ group
     #[test]
     fn return_presses_the_default_button_but_not_from_a_text_with_several_lines() {
         let nodes = tree("dialog\n  field Name\n  area Notes\n  button Cancel\n  button Save");
-        let save = Some(at(&nodes, "Save"));
-        assert_eq!(pressed_by_return(&nodes, at(&nodes, "Name"), save), save);
-        assert_eq!(pressed_by_return(&nodes, at(&nodes, "Notes"), save), None);
-        // In a window the default button wins, also over the one with the focus.
-        assert_eq!(pressed_by_return(&nodes, at(&nodes, "Cancel"), save), save);
+        let (save, cancel) = (Some(at(&nodes, "Save")), Some(at(&nodes, "Cancel")));
+        let pressed =
+            |name, focus_wins| pressed_by_return(&nodes, at(&nodes, name), save, focus_wins);
+        for focus_wins in [false, true] {
+            assert_eq!(pressed("Name", focus_wins), save);
+            // There it starts a new line.
+            assert_eq!(pressed("Notes", focus_wins), None);
+        }
+        // On the Mac the default button wins, also over the one with the focus. On Windows it does not.
+        assert_eq!(pressed("Cancel", false), save);
+        assert_eq!(pressed("Cancel", true), cancel);
     }
 
     #[test]
     fn return_on_a_page_presses_what_has_the_focus_or_sends_the_form() {
-        let nodes = tree("page\n  link Terms\n  form\n    field Card number\n    button Pay now");
-        let pay = Some(at(&nodes, "Pay now"));
-        let terms = at(&nodes, "Terms");
-        assert_eq!(pressed_by_return(&nodes, terms, None), Some(terms));
-        assert_eq!(
-            pressed_by_return(&nodes, at(&nodes, "Card number"), None),
-            pay
-        );
-        // With two buttons nobody can say which one it is.
-        let nodes = tree("page\n  form\n    field Card\n    button Pay\n    button Back");
-        assert_eq!(pressed_by_return(&nodes, at(&nodes, "Card"), None), None);
+        for focus_wins in [false, true] {
+            let pressed =
+                |nodes: &[Node], name| pressed_by_return(nodes, at(nodes, name), None, focus_wins);
+            let nodes =
+                tree("page\n  link Terms\n  form\n    field Card number\n    button Pay now");
+            let (terms, pay) = (at(&nodes, "Terms"), at(&nodes, "Pay now"));
+            assert_eq!(pressed(&nodes, "Terms"), Some(terms));
+            assert_eq!(pressed(&nodes, "Card number"), Some(pay));
+            // With two buttons nobody can say which one it is.
+            let nodes = tree("page\n  form\n    field Card\n    button Pay\n    button Back");
+            assert_eq!(pressed(&nodes, "Card"), None);
+        }
     }
 
     #[test]
-    fn the_menu_bar_shows_whether_an_app_is_in_english() {
-        let english = |names: &str| {
-            let names: Vec<_> = names.split(' ').map(String::from).collect();
-            is_english(&names)
-        };
-        assert!(english("Notes File Edit Format View Window Help"));
-        assert!(!english(
-            "Notizen Ablage Bearbeiten Darstellung Fenster Hilfe"
-        ));
-        assert!(!english("Notes File Edit Lihat Jendela Bantuan"));
-        assert!(!english("Notities Archief Wijzig Weergave Venster Help"));
-        assert!(!english(""));
+    fn space_presses_a_button_and_writes_in_a_field() {
+        let nodes = tree("group\n  button Pay\n  field Name");
+        assert_eq!(pressed_by_space(&nodes, 1), Some(1));
+        assert_eq!(pressed_by_space(&nodes, 2), None);
+        assert_eq!(pressed_by_space(&nodes, 0), None);
     }
 
     #[test]
@@ -608,5 +634,30 @@ group
         assert_eq!(language("en", ["Удалить", "Отмена"].into_iter()), None);
         assert_eq!(language("", english.into_iter()), None);
         assert_eq!(language("en", std::iter::empty()), Some("en".into()));
+    }
+
+    #[test]
+    fn a_code_for_one_time_is_not_among_the_words_in_any_way() {
+        let nodes = tree(
+            "
+dialog
+  list
+    row
+      field PIN=4711
+  area One-time code=123456
+    text 123456
+    group
+      text 123456 or so
+  button Send",
+        );
+        let all = words(&nodes, 0);
+        assert!(
+            all.iter()
+                .all(|it| !it.contains("4711") && !it.contains("123456")),
+            "{all:?}"
+        );
+        assert!(all.contains(&"PIN".into()) && all.contains(&"One-time code".into()));
+        let all: String = fields(&nodes, 0).into_iter().map(|it| it.content).collect();
+        assert_eq!(all, "");
     }
 }

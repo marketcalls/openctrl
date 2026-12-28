@@ -1,14 +1,12 @@
 //! What openctrl typed itself. The AI plans several steps from one look, and the rows and fields that it named then are still
 //! the same ones after that, although they hold something else.
 
-use super::ax::Element;
-use super::find::Found;
 use super::tree::{Node, name_by_content};
 use openctrl_core::action::Action;
 use openctrl_core::screen::Role;
 
-struct Typed {
-    element: Element,
+struct Typed<E> {
+    element: E,
     /// The newest look when this was typed.
     look: u64,
     before: Option<String>,
@@ -19,7 +17,7 @@ struct Typed {
     after: Option<String>,
 }
 
-impl Typed {
+impl<E> Typed<E> {
     /// Whether this came of it. Anything else in the field was put there by somebody else.
     fn explains(&self, content: &str) -> bool {
         if !self.text.contains(char::is_alphanumeric) {
@@ -30,33 +28,36 @@ impl Typed {
     }
 }
 
-#[derive(Default)]
-pub struct History(Vec<Typed>);
+/// `E` is how the system names a field.
+pub struct History<E>(Vec<Typed<E>>);
 
-impl History {
-    /// `look` is the newest one, and `found` what this was done to.
-    pub fn add(&mut self, found: &Found, look: u64) {
-        let (text, replaces) = match &found.action {
+impl<E> Default for History<E> {
+    fn default() -> History<E> {
+        History(Vec::new())
+    }
+}
+
+impl<E: Clone + PartialEq> History<E> {
+    /// `look` is the newest one. `field` is what this was done to, with what was in it before.
+    pub fn add(
+        &mut self,
+        action: &Action,
+        role: Option<Role>,
+        field: Option<(&E, Option<String>)>,
+        look: u64,
+    ) {
+        let (text, replaces) = match action {
             Action::Type(_, text) => (text, false),
             Action::SetValue(_, text) => (text, true),
             _ => return,
         };
-        let role = found.target.control.as_ref().map(|it| it.role);
         // A password is not kept anywhere.
-        if let (Some(Role::TextField | Role::TextArea), Some(element)) = (role, &found.element) {
-            let before = found.content.clone();
+        if let (Some(Role::TextField | Role::TextArea), Some((element, before))) = (role, field) {
             self.put(element.clone(), look, before, text, replaces);
         }
     }
 
-    fn put(
-        &mut self,
-        element: Element,
-        look: u64,
-        before: Option<String>,
-        text: &str,
-        replaces: bool,
-    ) {
+    fn put(&mut self, element: E, look: u64, before: Option<String>, text: &str, replaces: bool) {
         self.0.push(Typed {
             element,
             look,
@@ -73,7 +74,7 @@ impl History {
     }
 
     /// Notes what the fields made of the text.
-    pub fn note(&mut self, elements: &[Element], nodes: &[Node]) {
+    pub fn note(&mut self, elements: &[E], nodes: &[Node]) {
         for typed in self.0.iter_mut().filter(|it| it.after.is_none()) {
             let position = elements.iter().position(|it| *it == typed.element);
             let content = position.and_then(|it| nodes[it].value.as_ref());
@@ -82,7 +83,7 @@ impl History {
     }
 
     /// The window as it would be if openctrl had typed nothing since this look. Nothing if that makes no difference.
-    pub fn undone(&self, elements: &[Element], nodes: &[Node], look: u64) -> Option<Vec<Node>> {
+    pub fn undone(&self, elements: &[E], nodes: &[Node], look: u64) -> Option<Vec<Node>> {
         let mut undone: Option<Vec<Node>> = None;
         for typed in self.0.iter().rev().filter(|it| it.look >= look) {
             let Some(position) = elements.iter().position(|it| *it == typed.element) else {
@@ -117,8 +118,8 @@ mod tests {
     use super::super::tree::tests::tree;
     use super::*;
 
-    fn elements(nodes: &[Node]) -> Vec<Element> {
-        (1..=nodes.len() as u32).map(Element::app).collect()
+    fn elements(nodes: &[Node]) -> Vec<usize> {
+        (1..=nodes.len()).collect()
     }
 
     fn row(content: &str) -> Vec<Node> {
@@ -132,9 +133,9 @@ mod tests {
         let (first, second, third) = (row(""), row("a"), row("a, b"));
         let elements = elements(&first);
         let mut history = History::default();
-        history.put(elements[3].clone(), 1, Some("".into()), "a", false);
+        history.put(elements[3], 1, Some("".into()), "a", false);
         history.note(&elements, &second);
-        history.put(elements[3].clone(), 2, Some("a".into()), "b", false);
+        history.put(elements[3], 2, Some("a".into()), "b", false);
         history.note(&elements, &third);
         // Also the name that the row and the cell got from it.
         assert_eq!(history.undone(&elements, &third, 1), Some(first));
@@ -148,13 +149,7 @@ mod tests {
     fn what_somebody_else_wrote_is_not_taken_back() {
         let elements = elements(&row(""));
         let mut history = History::default();
-        history.put(
-            elements[3].clone(),
-            1,
-            Some("letter.txt".into()),
-            "note",
-            true,
-        );
+        history.put(elements[3], 1, Some("letter.txt".into()), "note", true);
         // The app shows another file there.
         history.note(&elements, &row("photo.png"));
         assert_eq!(history.undone(&elements, &row("photo.png"), 1), None);
@@ -164,13 +159,7 @@ mod tests {
         // A text that says next to nothing, or that was added to another one.
         for (text, content) in [("!", "photo.png"), ("", "photo.png"), ("p", "photo.png")] {
             let mut history = History::default();
-            history.put(
-                elements[3].clone(),
-                1,
-                Some("letter.txt".into()),
-                text,
-                false,
-            );
+            history.put(elements[3], 1, Some("letter.txt".into()), text, false);
             history.note(&elements, &row(content));
             assert_eq!(history.undone(&elements, &row(content), 1), None, "{text}");
         }

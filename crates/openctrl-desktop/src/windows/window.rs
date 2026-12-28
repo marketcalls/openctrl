@@ -1,6 +1,7 @@
 //! The windows, each with a number that stays the same for as long as it exists.
 
 use super::kind::Part;
+use super::known;
 use super::names::{self, DIALOG, is_popup};
 use super::page::{self, pages};
 use super::read::{Limits, Reading, Roots, is_busy, read};
@@ -67,14 +68,33 @@ impl Windows {
             title = owner.map(system::title).unwrap_or_default();
         }
         let seen = system::seen(window).unwrap_or_default();
+        let app = self.programs.of(window);
+        if known::is_run(window, &app.id) {
+            title = "Run".into();
+        }
         Window {
             id: self.id(window),
-            app: self.programs.running(system::app_of(window)),
+            app,
             title,
             dialog,
             place: system::scale(window).place(seen),
             address: None,
         }
+    }
+
+    /// The title of a window that is not in front, with the page of the settings that is open in it.
+    pub fn title_from_outside(
+        &self,
+        uia: &Uia,
+        window: HWND,
+        about: &Window,
+        end: Instant,
+    ) -> String {
+        if !known::is_settings(&about.app.id) {
+            return about.title.clone();
+        }
+        let read = way_to_page(uia, window, end);
+        read.map_or(about.title.clone(), |read| known::title(about, &read))
     }
 
     pub fn address(&mut self, pid: u32, read: &Reading) -> Option<Result<String, Unreadable>> {

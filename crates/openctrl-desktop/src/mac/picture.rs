@@ -1,8 +1,8 @@
 //! Pictures of the app in front. Only its own windows are in them, so nothing else on the screen can get out by accident, and
 //! neither can openctrl's own windows.
 
+use super::page::overlap;
 use super::pixels::Pixels;
-use super::read::overlap;
 use crate::permissions::{Permission, granted};
 use block2::RcBlock;
 use objc2::AnyThread;

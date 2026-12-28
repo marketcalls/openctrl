@@ -1,6 +1,6 @@
 //! What a window holds, and which of it openctrl shows. Everything here only computes, so it is tested without a screen.
 
-use super::kind::{Part, cut, tidy};
+use super::words::{self, Part, cut, tidy};
 use openctrl_core::screen::{Control, ControlId, Place, Role};
 
 /// One thing in a window. A list of them is in reading order: what is inside something comes directly after it.
@@ -101,6 +101,13 @@ pub fn takes_text(role: Role) -> bool {
     matches!(role, Role::TextField | Role::TextArea | Role::PasswordField)
 }
 
+/// Whether nobody else may see what is in this field, such as a password or a code that counts once.
+pub fn is_secret(node: &Node) -> bool {
+    let named = |text: &str| words::is_secret(text);
+    let by_name = takes_text(node.role) && (named(&node.name) || named(&node.hint));
+    node.role == Role::PasswordField || by_name
+}
+
 /// Which fields count when a text is made from what is in something.
 #[derive(Clone, Copy, PartialEq)]
 enum Fields {
@@ -153,9 +160,9 @@ fn texts_with(nodes: &[Node], inside: usize, without: Option<usize>, fields: Fie
         let counts = match fields {
             Fields::Nameless => node.role == Role::TextField && node.name.is_empty(),
             Fields::Short => node.role == Role::TextField,
-            Fields::All => node.role != Role::PasswordField,
+            Fields::All => true,
         };
-        if skipped && counts && Some(index) != without {
+        if skipped && counts && Some(index) != without && !is_secret(node) {
             found.extend(node.value.as_deref().filter(|it| !it.trim().is_empty()));
         }
         // The name says it all.
@@ -364,16 +371,24 @@ pub mod tests {
             node(Some(0), "right"),
             node(Some(1), "left button"),
             node(Some(2), "right button"),
+            node(None, "menu"),
         ]);
         let names: Vec<_> = nodes.iter().map(|it| it.name.as_str()).collect();
         assert_eq!(
             names,
-            ["window", "left", "left button", "right", "right button"]
+            [
+                "window",
+                "left",
+                "left button",
+                "right",
+                "right button",
+                "menu"
+            ]
         );
-        assert_eq!(from, [0, 1, 3, 2, 4]);
+        assert_eq!(from, [0, 1, 3, 2, 4, 5]);
         assert_eq!(nodes[4].parent, Some(3));
         let ends: Vec<_> = nodes.iter().map(|it| it.end).collect();
-        assert_eq!(ends, [5, 3, 3, 5, 5]);
+        assert_eq!(ends, [5, 3, 3, 5, 5, 6]);
     }
 
     #[test]
@@ -602,5 +617,27 @@ page
         let nodes = tree(&format!("group\n  area Text={}", "a".repeat(5000)));
         let value = control(&nodes, 1, ControlId(1)).value.unwrap();
         assert!(value.ends_with('…') && value.chars().count() < 5000);
+    }
+
+    #[test]
+    fn a_code_for_one_time_never_becomes_the_name_of_a_row() {
+        let nodes = tree(
+            "
+list
+  row
+    text Card
+    field CVV=123
+    button Pay
+  row
+    field PIN=4711
+    button Check",
+        );
+        for node in 0..nodes.len() {
+            let shown = control(&nodes, node, ControlId(1));
+            let all = format!("{} {}", shown.name, shown.row.unwrap_or_default());
+            assert!(!all.contains("123") && !all.contains("4711"), "{all}");
+            let all = everything(&nodes, 0, node);
+            assert!(!all.contains("123") && !all.contains("4711"), "{all}");
+        }
     }
 }

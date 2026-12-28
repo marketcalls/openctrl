@@ -1,22 +1,21 @@
 //! Windows, as the task loop sees it.
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
-//! only computes, so its tests run on every system: `kind`, `tree`, `matching`, `around`, `page`, `keys`, `input`, `points`,
-//! `pixels`, `quiet`, `names`, `notice`. The rest talks to the system.
+//! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `kind`, `habits`,
+//! `keys`, `input`, `points`, `pixels`, `names`, `notice`. The rest talks to the system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
-mod around;
+mod habits;
 mod input;
 mod keys;
 mod kind;
-mod matching;
 mod names;
 mod notice;
-mod page;
 mod pixels;
 mod points;
-mod quiet;
-mod tree;
+
+#[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
+use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
 
 #[cfg(target_os = "windows")]
 mod act;
@@ -29,9 +28,13 @@ mod dials;
 #[cfg(target_os = "windows")]
 mod find;
 #[cfg(target_os = "windows")]
+mod known;
+#[cfg(target_os = "windows")]
 mod menu;
 #[cfg(all(test, target_os = "windows"))]
 mod on_screen;
+#[cfg(all(test, target_os = "windows"))]
+mod on_windows;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
@@ -40,6 +43,8 @@ mod picture;
 mod post;
 #[cfg(target_os = "windows")]
 mod read;
+#[cfg(target_os = "windows")]
+mod selected;
 #[cfg(target_os = "windows")]
 pub mod stop;
 #[cfg(target_os = "windows")]
@@ -58,10 +63,10 @@ mod window;
 mod worker;
 
 #[cfg(target_os = "windows")]
-pub use on_windows::Windows;
+pub use desktop::Windows;
 
 #[cfg(target_os = "windows")]
-mod on_windows {
+mod desktop {
     use super::worker::{Silence, Worker};
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;

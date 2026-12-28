@@ -1,18 +1,22 @@
 //! Everything that openctrl keeps about the screen between two calls. Lives on one thread, because UI Automation, the listeners
 //! and the way of counting pixels belong to a thread.
 
+use super::act::bring;
 use super::find::Found;
+use super::habits::is_ready;
 use super::kind::cut;
-use super::matching;
+use super::known;
+use super::matching::{self, Note};
 use super::picture::{self, Shot};
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
 use super::post::has_kept_up;
 use super::quiet::{Quiet, Source};
-use super::read::{Limits, Reading, Roots, is_secret, read};
+use super::read::{Limits, Reading, Roots, is_secret, read, read_steadily};
 use super::system;
-use super::tree::{self, is_ready};
-use super::uia::{ABOVE_US, ANSWER, Element, Uia};
+use super::tree;
+use super::typed::History;
+use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
 use openctrl_core::App;
@@ -24,6 +28,7 @@ use openctrl_core::screen::{
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::UIA_ProcessIdPropertyId;
 
 /// As many as the AI gets at once.
 const MOST_CONTROLS: usize = 150;
@@ -33,8 +38,8 @@ pub const LOOK: Duration = Duration::from_secs(1);
 pub const AROUND: Duration = Duration::from_secs(1);
 pub const MOST_NODES: usize = 3000;
 const LONGEST_SELECTION: usize = 4000;
-/// An AI may still name a control from a few looks ago.
-const LOOKS_KEPT: usize = 4;
+/// An AI plans many steps from one look, and after each of them comes another look.
+const LOOKS_KEPT: usize = 64;
 /// Browsers, and apps that are made of web pages, get their page ready for others only from the first question on.
 const WAKING: Duration = Duration::from_millis(1500);
 /// While one window closes and the next one comes, there is none in front.
@@ -57,6 +62,8 @@ pub struct Desk {
     awake: Vec<u32>,
     /// Two clicks at one place must not become a double click.
     pub clicked: Option<(Instant, (i32, i32))>,
+    /// What openctrl wrote into fields itself.
+    pub typed: History<Element>,
     /// Tests see and touch no other app than this one.
     pub only: Option<u32>,
 }
@@ -65,8 +72,8 @@ pub struct Desk {
 pub struct Kept {
     number: u64,
     window: Place,
-    /// Of each control, in the order of the look: the element, and whether no other one was called the same.
-    controls: Vec<(Element, bool)>,
+    /// Of each control, in the order of the look.
+    controls: Vec<(Element, Note)>,
     /// Of the newest look only, because it is large.
     pub pixels: Option<(Pixels, Area)>,
 }
@@ -91,9 +98,11 @@ pub struct Front {
 #[derive(Clone)]
 pub struct Remembered {
     pub control: Control,
+    /// The number of the look.
+    pub look: u64,
     pub window: Place,
-    pub alone: bool,
-    pub element: Option<Element>,
+    pub element: Element,
+    pub note: Note,
 }
 
 impl Desk {
@@ -111,6 +120,7 @@ impl Desk {
             english: Vec::new(),
             awake: Vec::new(),
             clicked: None,
+            typed: History::default(),
             only,
         })
     }
@@ -148,7 +158,7 @@ impl Desk {
         if system::is_above_us(pid) {
             return Err(Trouble::NotPermitted(ABOVE_US.into()));
         }
-        let root = self.uia.window(handle)?;
+        let root = self.first_answer(handle, pid)?;
         let window = self.windows.describe(handle, Some(&root));
         let popups = popups(handle);
         let menus = popups.iter().filter_map(|it| self.uia.window(*it).ok());
@@ -158,7 +168,7 @@ impl Desk {
             area: system::seen(handle).unwrap_or_default(),
             scale: system::scale(handle),
             browser: self.windows.is_browser(pid),
-            focus: self.uia.focus().ok(),
+            focus: self.focus(pid)?,
             menus: menus.collect(),
             popups,
             root,
@@ -166,12 +176,52 @@ impl Desk {
         })
     }
 
-    pub fn read(&self, front: &Front) -> Result<Reading, Trouble> {
-        let limits = Limits {
-            until: Instant::now() + LOOK,
-            most: MOST_NODES,
-            all: false,
+    /// An app that nobody has asked before first has to load what answers.
+    fn first_answer(&self, window: HWND, pid: u32) -> Result<Element, Trouble> {
+        let end = Instant::now() + WAKING;
+        loop {
+            match self.uia.window(window) {
+                Err(Failed::NoAnswer) if !self.awake.contains(&pid) && Instant::now() < end => {
+                    listen(Duration::from_millis(15));
+                }
+                answer => return Ok(answer?),
+            }
+        }
+    }
+
+    /// Where a key would arrive. Nothing if nobody knows, as while a window of openctrl itself has the focus.
+    fn focus(&self, pid: u32) -> Result<Option<Element>, Trouble> {
+        let focus = match self.uia.focus() {
+            Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
+            focus => focus.ok(),
         };
+        let is_ours = |it: &Element| {
+            let process = it.now(UIA_ProcessIdPropertyId).ok();
+            process.as_ref().and_then(number) == i32::try_from(std::process::id()).ok()
+        };
+        Ok(focus.filter(|it| system::is_own(pid) || !is_ours(it)))
+    }
+
+    /// A window of openctrl itself can be in front, such as after the person has said yes there. Then the one that was judged
+    /// comes back first, because only it can say what has the focus in it.
+    fn give_back(&self, window: HWND, signal: &Signal) -> Result<(), Trouble> {
+        let ours = |it: HWND| system::is_own(system::app_of(it));
+        if ours(window) || !system::front_window().is_some_and(ours) {
+            return Ok(());
+        }
+        if !system::exists(window) {
+            return Err(Trouble::Gone);
+        }
+        bring(window, signal)?;
+        let end = Instant::now() + CHANGE;
+        while self.focus(system::app_of(window))?.is_none() && Instant::now() < end {
+            listen(Duration::from_millis(15));
+        }
+        Ok(())
+    }
+
+    pub fn read(&self, front: &Front) -> Result<Reading, Trouble> {
+        let limits = || Limits::new(LOOK, MOST_NODES, false);
         let roots = Roots {
             first: &front.root,
             menus: &front.menus,
@@ -179,7 +229,7 @@ impl Desk {
             scale: front.scale,
             browser: front.browser,
         };
-        Ok(read(&self.uia, &roots, &limits)?)
+        Ok(read_steadily(|| read(&self.uia, &roots, &limits()))?)
     }
 
     /// Reads, and gives an app that was never asked before the time to get ready.
@@ -216,10 +266,12 @@ impl Desk {
         let shot = picture.then(|| picture::take(front.handle, &front.popups, front.scale, None));
         let read = self.read_awake(&front)?;
         let (chosen, cut) = tree::choose(&read.nodes, MOST_CONTROLS);
-        let alone = matching::alone(&read.nodes, &chosen);
-        let elements = chosen.iter().zip(alone);
-        let elements = elements.map(|((index, _), alone)| (read.elements[*index].clone(), alone));
-        let elements = elements.collect();
+        let notes = matching::notes(&read.nodes, &chosen);
+        let elements = chosen
+            .iter()
+            .map(|(index, _)| read.elements[*index].clone());
+        let elements = elements.zip(notes).collect();
+        self.typed.note(&read.elements, &read.nodes);
         self.number += 1;
         let shot = shot.and_then(picture::Coming::wait);
         let look = Look {
@@ -227,11 +279,12 @@ impl Desk {
             front: front.app.clone(),
             window: Some(Window {
                 address: self.windows.address(front.app.pid, &read),
+                title: known::title(&front.window, &read),
                 ..front.window.clone()
             }),
             others: self.windows.others(&self.uia, front.handle, self.only),
             controls: chosen.into_iter().map(|(_, control)| control).collect(),
-            cut: cut || !read.complete,
+            cut: cut || read.cut,
             selection: selection(&front),
             picture: shot.as_ref().map(|it| it.picture.clone()),
         };
@@ -239,7 +292,7 @@ impl Desk {
         Ok(look)
     }
 
-    fn keep(&mut self, look: &Look, controls: Vec<(Element, bool)>, shot: Option<Shot>) {
+    fn keep(&mut self, look: &Look, controls: Vec<(Element, Note)>, shot: Option<Shot>) {
         for old in &mut self.kept {
             old.pixels = None;
         }
@@ -252,19 +305,23 @@ impl Desk {
         if self.kept.len() > LOOKS_KEPT {
             self.kept.pop_front();
         }
+        self.typed
+            .forget(self.kept.front().map_or(0, |it| it.number));
     }
 
     pub fn remember(&self, id: ControlId, look: &Look) -> Result<Remembered, Trouble> {
         let position = look.controls.iter().position(|it| it.id == id);
         let position = position.ok_or(Trouble::Gone)?;
+        // Without these notes nothing makes sure that it is the same one.
         let kept = self.kept.iter().find(|it| it.number == look.number);
-        let known = kept.and_then(|it| it.controls.get(position));
-        let window = || look.window.as_ref().map_or(Place::default(), |it| it.place);
+        let kept = kept.ok_or(Trouble::Gone)?;
+        let (element, note) = kept.controls.get(position).cloned().ok_or(Trouble::Gone)?;
         Ok(Remembered {
             control: look.controls[position].clone(),
-            window: kept.map_or_else(window, |it| it.window),
-            alone: known.is_some_and(|it| it.1),
-            element: known.map(|it| it.0.clone()),
+            look: look.number,
+            window: kept.window,
+            element,
+            note,
         })
     }
 
@@ -283,9 +340,14 @@ impl Desk {
         if judged.action != *approved.action() || judged.target != *approved.target() {
             return Err(Trouble::Gone);
         }
+        if let Some(window) = judged.window {
+            self.give_back(window, signal)?;
+        }
         // The person may have taken a while to say yes.
-        let now = self.search(approved.action(), judged.aim)?;
-        if !matching::still_counts(approved.target(), &now.target) {
+        let now = self.search(approved.action(), judged.aim.clone())?;
+        if !matching::still_counts(judged.seen(), now.seen())
+            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
+        {
             return Err(Trouble::Gone);
         }
         if let Some(window) = now.window {
@@ -294,7 +356,11 @@ impl Desk {
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
         self.acted = Some((Instant::now(), sources.collect()));
-        self.carry_out(&now, signal)
+        let done = self.carry_out(&now, signal);
+        let role = now.target.control.as_ref().map(|it| it.role);
+        let field = now.element.as_ref().map(|it| (it, now.content.clone()));
+        self.typed.add(&now.action, role, field, self.number);
+        done
     }
 
     pub fn settle(&mut self, limit: Duration) -> Settled {
