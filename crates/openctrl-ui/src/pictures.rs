@@ -17,7 +17,7 @@ use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
-use crate::voice::{Listening, Moment};
+use crate::voice::{Listening, Moment, Open};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
     Render, Rgba, Styled, Window, div, px, rgb, size,
@@ -262,8 +262,27 @@ fn listening() {
             fix: Some(("Open the settings".into(), Part::Speech)),
         },
     ];
-    for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
-        let moments = moments.clone();
+    let why = "Speech has to be loaded once. The settings do that.".to_string();
+    let hands_free = [
+        Moment::Quiet,
+        Moment::Open(Open::default()),
+        Moment::Open(Open {
+            level: 0.7,
+            ..Open::default()
+        }),
+        Moment::Open(Open {
+            plays: true,
+            ..Open::default()
+        }),
+        Moment::Closed { why },
+    ];
+    let looks = [("light", Appearance::Light), ("dark", Appearance::Dark)];
+    let looks = looks.into_iter().flat_map(|(look, appearance)| {
+        let hands_free = (format!("hands-free-{look}.png"), hands_free.to_vec());
+        let held = (format!("listening-{look}.png"), moments.to_vec());
+        [hands_free, held].map(|(name, moments)| (name, appearance, moments))
+    });
+    for (name, appearance, moments) in looks {
         let board = move |window: &mut Window, cx: &mut gpui::App| {
             let home = FakeHome {
                 first: Settings {
@@ -296,7 +315,7 @@ fn listening() {
         };
         let window = cx.open_window(size(px(1000.0), px(1500.0)), board).unwrap();
         cx.run_until_parked();
-        save(&mut cx, window.into(), &format!("listening-{look}.png"));
+        save(&mut cx, window.into(), &name);
     }
 }
 

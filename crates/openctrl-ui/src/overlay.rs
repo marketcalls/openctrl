@@ -287,6 +287,7 @@ impl Overlay {
                 }
             }
             BarEvent::Resized => self.place_again(cx),
+            BarEvent::Listen(on) => cx.emit(Listens(*on)),
             BarEvent::Typed => cx.emit(Listens(false)),
         }
     }
@@ -804,6 +805,28 @@ mod tests {
         desk.press(1, cx);
         desk.press(1, cx);
         assert!(!wanted.borrow().contains(&true));
+    }
+
+    /// The switch in the settings is only about listening from the start.
+    #[gpui::test]
+    fn a_click_on_the_microphone_needs_no_switch(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.press(1, cx);
+        wanted.borrow_mut().clear();
+        let click = |on| {
+            move |_: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                cx.emit(BarEvent::Listen(on));
+            }
+        };
+        desk.window(cx).update(cx, click(true)).unwrap();
+        cx.run_until_parked();
+        assert_eq!(*wanted.borrow(), [true]);
+        assert!(hear(&desk, open(), cx));
+        desk.window(cx).update(cx, click(false)).unwrap();
+        cx.run_until_parked();
+        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(desk.state(cx), State::Typing, "they can go on typing");
     }
 
     #[gpui::test]

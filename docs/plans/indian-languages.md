@@ -10,6 +10,7 @@ service should do the regional ones.
 - **Hindi works in principle.** The model for many languages knows it. Nobody has tried it in openctrl with a real voice.
 - **The other Indian languages do not work.** Neither of our two models knows Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada,
   Malayalam, Punjabi, Odia, Assamese or Urdu. The Mac's own recognition offers only Hindi and English, too.
+- **Nobody has to choose a language.** The owner wants openctrl to notice it by itself.
 - **Typing in these languages** goes to the AI as it is. That needs a test, not a new part.
 
 ## Recommendation: both, and the person chooses
@@ -22,10 +23,16 @@ service should do the regional ones.
 | Where the voice goes | Nowhere | To the service. By default it keeps recordings for 30 days and trains with them, unless the person objects |
 | Without internet | Works | Does not work |
 | Words while one speaks | Only by recognizing the sentence again and again, because the model takes whole sentences | Yes |
-| Mixed with English | Has to be tried | Has a mode for it |
+| Mixed with English | Has to be tried | Yes, tried |
+| Notices the language by itself | Has to be built and measured | Yes, tried |
 
 **On the computer comes first and stays the standard.** It is free, private and needs no account. The service is a choice in the
 settings for people who want fewer mistakes, and the settings say first where the voice goes.
+
+**First try of the service** on 2026-12-29, with 11 short sentences of the Mac's computer voices in Tamil, Hindi, Telugu, Kannada,
+Bengali and English: all words right, also "Chrome" and "weather" within Tamil and Hindi sentences. Each answer took about 0.2 s. It
+noticed the right language 10 times and took one short Telugu sentence for Kannada, a language close to it. Computer voices are easy,
+so this says nothing yet about real people in a real room.
 
 ## Parts
 

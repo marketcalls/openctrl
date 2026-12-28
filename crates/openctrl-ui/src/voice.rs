@@ -104,7 +104,7 @@ impl fmt::Debug for Moment {
 
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
-pub const PLAYS: &str = "Your computer plays sound, so hold the keys while you speak.";
+pub const PLAYS: &str = "Your computer plays sound. Pause it, or hold the keys while you speak.";
 pub const SOON_OVER: &str = "10 seconds are left.";
 
 /// Bars that grow with the voice, as wide as an icon.

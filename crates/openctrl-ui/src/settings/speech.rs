@@ -183,8 +183,8 @@ impl SettingsWindow {
             const NAME: &str = "Listen while the bar is open";
             row(
                 NAME,
-                "Press the keys once and talk. A pause starts what you said. It stops when you close the bar, type, or say \
-                 nothing for a minute.",
+                "Without a click on the microphone. A pause starts what you said. It stops when you close the bar, type, or \
+                 say nothing for a minute.",
                 theme,
                 switch(NAME, hands_free, theme, change_hands_free),
             )

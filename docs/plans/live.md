@@ -37,13 +37,14 @@ Each part is useful without the next one, and goes to the owner to try.
    - "Stop", "stop it" or "cancel", and nothing else in the sentence, stops at once and without the AI.
    - A question that takes words is answered by voice. A question about safety is not.
    - Done when: tests with a fake desktop show that no step of the old plan runs after the new words.
-2. **Hands-free.** A tap on the keys opens the bar, and it listens until the person closes it.
+2. **Hands-free.** A click on the microphone in the bar, and it listens until the next click or until the bar closes.
    - A pause of 0.9 s ends a sentence, and 2 s after a word like "and". Too short cuts people off, too long feels slow.
    - Nothing that is said counts while the computer plays sound itself. A video would give commands. The bar says so, and the keys
      still work.
    - Typing, closing the bar or holding the keys ends it.
    - In silence nothing is computed. After a minute of silence it stops listening, and the memory comes back a minute later.
-   - A switch under Speech turns it on. It is only there after the person has loaded what speech needs.
+   - With a switch under Speech it listens as soon as the bar opens. The switch is only there after the person has loaded what
+     speech needs. Without that, a click on the microphone leads to the settings.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.
    - Measured on 2026-12-29 with 14 recordings of computer voices and the real recognition, on a Mac: all 14 were cut in the right
      place, and each command started about 1.2 s after its last word. Still open: real people, and the processor in silence.

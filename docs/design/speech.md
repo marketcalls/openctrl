@@ -115,7 +115,8 @@ All of this is a [Call].
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
   with their words. "Stop" alone ends it, in English only. Half a sentence is never passed on: openctrl waits and asks to hear
   it again. An answer to a safety question is never taken from speech.
-- **Hands-free, if the person turns it on.** The bar listens from opening to closing, and a pause starts each command. In silence
+- **Hands-free, with a click on the microphone.** The bar listens until the next click, and a pause starts each command. A switch
+  in the settings saves the click. In silence
   only the loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
   While the computer plays sound, nothing that is heard counts, see [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
