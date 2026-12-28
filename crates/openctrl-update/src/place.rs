@@ -25,6 +25,9 @@ const INSIDE: (&str, &str) = ("openctrl", "openctrl.exe");
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const INSIDE: (&str, &str) = ("openctrl", "openctrl");
 
+/// So many updates can go by while a program from before the first one still runs.
+const MOST_WORKS: usize = 9;
+
 /// The openctrl that is installed on this computer.
 #[derive(Clone, Debug)]
 pub struct Installed {
@@ -50,9 +53,15 @@ impl Installed {
         &self.place
     }
 
-    /// Both versions have to be on the same disk, so this is right next to the app.
-    fn work(&self) -> PathBuf {
-        system::work(&self.place)
+    /// Both versions have to be on the same disk, so these are right next to the app. The first one is enough, unless something
+    /// in it cannot be deleted yet.
+    fn works(&self) -> impl Iterator<Item = PathBuf> {
+        let first = system::work(&self.place);
+        let name = first.file_name().unwrap_or_default().to_string_lossy();
+        let more: Vec<_> = (2..=MOST_WORKS)
+            .map(|number| first.with_file_name(format!("{name}-{number}")))
+            .collect();
+        std::iter::once(first).chain(more)
     }
 
     pub fn replace(&self, new: &Genuine) -> Result<Previous, Trouble> {
@@ -60,13 +69,12 @@ impl Installed {
     }
 
     pub(crate) fn replace_with(&self, packed: &[u8]) -> Result<Previous, Trouble> {
-        let work = self.work();
+        // On Windows, a program that still runs cannot be deleted, such as the helper that a coding agent started before the
+        // last update.
+        let work = self.works().find(|work| remove(work).is_ok());
+        let work = work.ok_or(Trouble::CannotReplace)?;
         let new = work.join("new");
-        let start = || {
-            remove(&work)?;
-            fs::create_dir_all(&new)
-        };
-        start().map_err(|_| Trouble::CannotReplace)?;
+        fs::create_dir_all(&new).map_err(|_| Trouble::CannotReplace)?;
         let replaced = self.put_in(packed, &new, &work);
         if replaced.is_err() {
             let _ = remove(&work);
@@ -91,7 +99,9 @@ impl Installed {
 
     /// Clears away what an earlier update left. On Windows the old program cannot do that itself while it runs.
     pub fn tidy(&self) {
-        let _ = remove(&self.work());
+        for work in self.works() {
+            let _ = remove(&work);
+        }
     }
 }
 
@@ -221,13 +231,33 @@ pub(crate) mod tests {
     #[test]
     fn what_an_earlier_try_left_is_no_obstacle() {
         let (_folder, installed) = computer();
-        fs::create_dir_all(installed.work().join("old/deep")).unwrap();
-        fs::write(installed.work().join("junk"), "junk").unwrap();
+        fs::create_dir_all(system::work(&installed.place).join("old/deep")).unwrap();
+        fs::write(system::work(&installed.place).join("junk"), "junk").unwrap();
         installed
             .replace_with(&new_version(b"new"))
             .unwrap()
             .forget();
         assert_eq!(running(&installed), "new");
+    }
+
+    /// On Windows, a helper that a coding agent started before the last update still runs there.
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_deleted_yet_does_not_stop_the_next_update() {
+        use std::os::unix::fs::PermissionsExt;
+        let (folder, installed) = computer();
+        let old = system::work(&installed.place).join("old");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("helper"), "runs").unwrap();
+        let rights = |mode| fs::set_permissions(&old, fs::Permissions::from_mode(mode)).unwrap();
+        rights(0o555);
+        let replaced = installed.replace_with(&new_version(b"new"));
+        assert!(old.join("helper").exists());
+        rights(0o755);
+        replaced.unwrap().forget();
+        assert_eq!(running(&installed), "new");
+        installed.tidy();
+        assert_eq!(names(folder.path()), [INSIDE.0]);
     }
 
     #[test]

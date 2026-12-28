@@ -10,6 +10,7 @@ mod ax;
 mod dials;
 #[cfg(test)]
 mod fake;
+mod files;
 mod find;
 mod input;
 mod keys;

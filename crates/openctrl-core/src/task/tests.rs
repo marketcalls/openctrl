@@ -866,6 +866,56 @@ fn words_that_the_person_adds_go_into_the_next_turn() {
     contains(&stage.told_ai(1), "PERSON and turn the page");
 }
 
+/// Someone who speaks holds a key, and openctrl waits as long as they do.
+#[test]
+fn after_a_correction_no_step_of_the_old_plan_runs() {
+    let mut corrected = 0;
+    for moment in MOMENTS {
+        for times in 0..6 {
+            let plan = [
+                press("Light"),
+                fill("Name", "hall"),
+                types("Body", "for you"),
+                done("Hall."),
+            ];
+            let mut stage = stage(page(), [says(plan)]);
+            stage.ai.otherwise = Some(Box::new(|_| says([fill("Name", "attic"), done("Attic.")])));
+            stage.person.in_pause = ["no, the attic".into()].into();
+            let inputs = Rc::new(RefCell::new(None));
+            let then = inputs.clone();
+            stage.after(times, moment, move |w| {
+                w.signal.pause();
+                *then.borrow_mut() = Some(w.inputs.len());
+            });
+            let report = stage.play("light");
+            let Some(before) = *inputs.borrow() else {
+                continue;
+            };
+            if stage.told_ai(0).contains("no, the attic") {
+                continue; // before there was any plan
+            }
+            corrected += 1;
+            let place = format!("{moment:?} {times}");
+            assert_eq!(report.outcome, done_with("Attic."), "{place}");
+            assert_eq!(stage.inputs()[before..], ["Fill Name in First"], "{place}");
+            contains(&stage.told_ai(1), "PERSON no, the attic");
+        }
+    }
+    assert!(corrected > 15, "{corrected}");
+}
+
+#[test]
+fn a_correction_holds_back_the_next_step_whatever_it_is() {
+    let plan = [press("Light"), opens("Calculator"), done("Open.")];
+    let new = [fill("Name", "attic"), done("Attic.")];
+    let mut stage = stage(page(), [says(plan), says(new)]);
+    stage.person.adds = [vec![], vec![], vec!["no, the attic".into()]].into();
+    assert_eq!(stage.play("light").outcome, done_with("Attic."));
+    let inputs = ["Press Light in First", "Fill Name in First"];
+    assert_eq!(stage.inputs(), inputs);
+    contains(&stage.told_ai(1), "has just added something");
+}
+
 // When it goes wrong
 
 #[test]

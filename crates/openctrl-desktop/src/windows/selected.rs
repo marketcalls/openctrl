@@ -44,7 +44,8 @@ pub fn selected(
     Ok(Vec::new())
 }
 
-fn name(uia: &Uia, row: &Element, like: &Roots, until: Instant) -> String {
+/// Of one row. Empty if it does not say.
+pub fn name(uia: &Uia, row: &Element, like: &Roots, until: Instant) -> String {
     let limits = Limits {
         until,
         most: MOST_NODES,

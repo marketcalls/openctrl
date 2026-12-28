@@ -12,8 +12,8 @@ use super::menu::{self, How};
 use super::names::is_app_window;
 use super::picture;
 use super::pixels::same_around;
-use super::points::{self, arranged, is_a_distance, is_arranged, scrolled};
-use super::post::{has_kept_up, has_taken, post, take_part};
+use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
+use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
 use super::read::{Limits, Roots, read};
 use super::system::{self, app_of, front_window};
 use super::tree::{above, takes_text};
@@ -71,9 +71,11 @@ impl Desk {
             Action::DoubleClick(_) => self.click(found, Button::Left, 2, signal),
             Action::RightClick(_) => self.click(found, Button::Right, 1, signal),
             Action::Hover(_) => {
-                let (x, y) = self.middle_of(found, found.element()?)?;
+                let element = found.element()?;
+                let (x, y) = self.middle_of(found, element)?;
+                let is_there = || self.reaches(element, (x, y));
                 found
-                    .send(&[vec![Event::Move { x, y }]], signal)
+                    .send(&[vec![Event::Move { x, y }]], is_there, signal)
                     .map(|()| None)
             }
             Action::Drag { .. } => self.drag(found, signal),
@@ -174,31 +176,48 @@ impl Desk {
     }
 
     fn click_at(&mut self, found: &Found, x: f32, y: f32, signal: &Signal) -> Done {
-        let no_picture = || Trouble::Failed("There is no picture of this place.".into());
         let window = found.window()?;
         let scale = system::scale(window);
+        let place = scale.pixel(x, y);
+        self.end_last_click(place, signal)?;
+        // A picture does not show everything that lies over something else.
+        let is_the_same = || {
+            let hit = found.hit.as_ref();
+            hit.map_or(Ok(()), |it| self.reaches(it, place))?;
+            self.looks_the_same(window, scale, place)
+        };
+        found.send(&[clicks(Button::Left, place, 1)], is_the_same, signal)?;
+        self.clicked = Some((Instant::now(), place));
+        Ok(None)
+    }
+
+    /// Whether the window still looks like in the last picture around this pixel.
+    fn looks_the_same(
+        &self,
+        window: HWND,
+        scale: Scale,
+        (column, row): (i32, i32),
+    ) -> Result<(), Trouble> {
+        let no_picture = || Trouble::Failed("There is no picture of this place.".into());
         let newest = self.kept.back().ok_or_else(no_picture)?;
         let (before, area) = newest.pixels.as_ref().ok_or_else(no_picture)?;
-        let menus = super::window::popups(window);
-        let now = picture::take(window, &menus, scale, Some(*area));
-        let now = now.wait().ok_or_else(no_picture)?;
-        let (column, row) = scale.pixel(x, y);
         if !area.holds((column, row)) {
             return Err(no_picture());
         }
+        let menus = super::window::popups(window);
+        let now = picture::take(window, &menus, scale, Some(*area));
+        let now = now.wait().ok_or_else(no_picture)?;
         let smaller = before.width as f32 / area.width().max(1) as f32;
         let at = |it: i32, from: i32| ((it - from) as f32 * smaller) as usize;
         let reach = (REACH * scale.factor * smaller) as usize;
-        if !same_around(
+        let is_same = same_around(
             before,
             &now.pixels,
             at(column, area.left),
             at(row, area.top),
             reach,
-        ) {
-            return Err(Trouble::Gone);
-        }
-        self.send_clicks(found, Button::Left, (column, row), 1, signal)
+        );
+        is_same.then_some(()).ok_or(Trouble::Gone)
     }
 
     /// From the menu bar down.
@@ -306,29 +325,31 @@ impl Desk {
     fn middle_of(&self, found: &Found, element: &Element) -> Result<(i32, i32), Trouble> {
         let window = system::seen(found.window()?).ok_or(Trouble::Gone)?;
         let middle = visible(element, window)?.middle();
-        let hit = self.uia.at(middle)?;
-        if !self.uia.is_inside(&hit, element) && !self.uia.is_inside(element, &hit) {
-            return Err(covered());
-        }
-        Ok(middle)
+        self.reaches(element, middle).map(|()| middle)
+    }
+
+    /// Whether a click at this pixel would go to it.
+    fn reaches(&self, element: &Element, at: (i32, i32)) -> Result<(), Trouble> {
+        let hit = self.uia.at(at)?;
+        let is_it = self.uia.is_inside(&hit, element) || self.uia.is_inside(element, &hit);
+        is_it.then_some(()).ok_or_else(covered)
     }
 
     fn click(&mut self, found: &Found, button: Button, times: usize, signal: &Signal) -> Done {
         if !found.control()?.enabled {
             return Err(switched_off());
         }
-        let middle = self.middle_of(found, found.element()?)?;
-        self.send_clicks(found, button, middle, times, signal)
+        let element = found.element()?;
+        let middle = self.middle_of(found, element)?;
+        self.end_last_click(middle, signal)?;
+        let is_there = || self.reaches(element, middle);
+        found.send(&[clicks(button, middle, times)], is_there, signal)?;
+        self.clicked = Some((Instant::now(), middle));
+        Ok(None)
     }
 
-    fn send_clicks(
-        &mut self,
-        found: &Found,
-        button: Button,
-        at: (i32, i32),
-        times: usize,
-        signal: &Signal,
-    ) -> Done {
+    /// Waits until a click there is no second one of a double click. What is at that place can be something else afterwards.
+    fn end_last_click(&mut self, at: (i32, i32), signal: &Signal) -> Result<(), Trouble> {
         // SAFETY: takes nothing and only reads a setting.
         let together = Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }));
         if let Some((last, place)) = self.clicked.take()
@@ -345,27 +366,27 @@ impl Desk {
                 );
             }
         }
-        found.send(&[clicks(button, at, times)], signal)?;
-        self.clicked = Some((Instant::now(), at));
-        Ok(None)
+        Ok(())
     }
 
     fn drag(&mut self, found: &Found, signal: &Signal) -> Done {
         if !found.control()?.enabled {
             return Err(switched_off());
         }
-        let from = self.middle_of(found, found.element()?)?;
-        let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
-        let inputs = drag(from, to);
         let window = found.window()?;
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
+        nobody_holds(signal)?;
+        // Only now, because both of that can take a while.
+        let from = self.middle_of(found, found.element()?)?;
+        let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
+        let inputs = drag(from, to);
         let mut sent = 0;
         let done = input::send(
             &inputs,
             signal,
-            || found.is_in_front(),
+            || nobody_holds(signal).and_then(|()| found.is_in_front()),
             |input| {
                 if sent > 0 {
                     // Apps that see all of the way at once notice no movement. Nothing tells when they have.
@@ -472,14 +493,16 @@ impl Desk {
             turns.ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
         let (x, y) = middle;
         // The wheel turns whatever is under the pointer.
-        if system::at(middle).is_none_or(|it| app_of(it) != found.target.app.pid) {
-            return Err(covered());
-        }
+        let is_there = || {
+            let is_it = system::at(middle).is_some_and(|it| app_of(it) == found.target.app.pid);
+            is_it.then_some(()).ok_or_else(covered)
+        };
+        is_there()?;
         let turns = turns
             .into_iter()
             .map(|(down, right)| vec![Event::Move { x, y }, Event::Wheel { down, right }]);
         found
-            .send(&turns.collect::<Vec<_>>(), signal)
+            .send(&turns.collect::<Vec<_>>(), is_there, signal)
             .map(|()| None)
     }
 
@@ -605,11 +628,22 @@ impl Found {
 
     /// For the mouse, which reaches whatever is in front. An app that is behind would get it later, when something else can be
     /// at that place, so it has to be done with one before it gets the next.
-    fn send(&self, inputs: &[Input], signal: &Signal) -> Result<(), Trouble> {
+    ///
+    /// `is_there` asks what is at that place. It comes after everything that can take a while.
+    fn send(
+        &self,
+        inputs: &[Input],
+        is_there: impl Fn() -> Result<(), Trouble>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
         let window = self.window()?;
-        let check = || match has_kept_up(window, SIGN) {
-            true => self.is_in_front(),
-            false => Err(Trouble::NoAnswer),
+        let check = || {
+            if !has_kept_up(window, SIGN) {
+                return Err(Trouble::NoAnswer);
+            }
+            nobody_holds(signal)?;
+            is_there()?;
+            self.is_in_front()
         };
         input::send(inputs, signal, check, |input| {
             post(input)?;
@@ -715,6 +749,16 @@ fn after_sending(sent: Result<(), Failed>, window: HWND) -> Done {
         },
         Err(_) => Err(Trouble::Unclear),
     }
+}
+
+/// Waits while the person holds a key that would make a shortcut of a letter, or something else of a click.
+fn nobody_holds(signal: &Signal) -> Result<(), Trouble> {
+    let is_stopped = || signal.check() == Err(Trouble::Stopped);
+    if is_person_holding() && !wait_until(SIGN, || is_stopped() || !is_person_holding()) {
+        let why = "Someone holds a key on the keyboard.";
+        return Err(Trouble::Failed(why.into()));
+    }
+    Ok(())
 }
 
 fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {

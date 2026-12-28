@@ -43,7 +43,7 @@ Name: "{userprograms}\openctrl"; Filename: "{app}\openctrl.exe"
 
 [InstallDelete]
 ; What an update from inside the app left behind.
-Type: filesandordirs; Name: "{app}\.update"
+Type: filesandordirs; Name: "{app}\.update*"
 
 [Registry]
 ; openctrl writes this itself when it should start with Windows.

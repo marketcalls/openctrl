@@ -26,6 +26,8 @@ mod desk;
 #[cfg(target_os = "windows")]
 mod dials;
 #[cfg(target_os = "windows")]
+mod files;
+#[cfg(target_os = "windows")]
 mod find;
 #[cfg(target_os = "windows")]
 mod known;

@@ -13,6 +13,8 @@ pub struct FakePerson {
     pub yes: VecDeque<bool>,
     pub answers: VecDeque<String>,
     pub adds: VecDeque<Vec<String>>,
+    /// What the person says while openctrl waits for them, one for every time.
+    pub in_pause: VecDeque<String>,
     pub scenes: Vec<Scene>,
     pub questions: Vec<String>,
 }
@@ -47,6 +49,9 @@ impl Person for FakePerson {
         let mut world = self.world.borrow_mut();
         world.old = true;
         world.now(Moment::Pause);
+        if let Some(words) = self.in_pause.pop_front() {
+            self.adds.push_front(vec![words]);
+        }
         signal.resume();
     }
 

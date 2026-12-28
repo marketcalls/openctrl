@@ -2,11 +2,12 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
+use super::files::{self, FILE_MANAGER};
 use super::matching::{self, Focus, Seen, Wanted};
 use super::near::near;
 use super::page::{inner_pages, inner_pages_at, is_for_selection, overlap, pages_around};
 use super::read::{Limits, Reading, read};
-use super::selected::selected;
+use super::selected::{selected, selected_rows};
 use super::tree::{above, control, is_usable};
 use super::{Front, MOST_NODES, Mac, Remembered, keys, layout, menu, system};
 use openctrl_core::action::{Action, Keys};
@@ -173,6 +174,7 @@ impl Mac {
                 found.target.menu_item = item.path;
                 found.element = Some(item.element);
                 found.target.selected = in_focus(&front)?;
+                see_what_runs(&mut found, &front, None);
                 Ok(found)
             }
             Aim::Front(here) => {
@@ -310,6 +312,7 @@ impl Mac {
             // Nobody knows what is there, but it may well belong to these.
             found.target.inner_pages = inner_pages_at(&read.nodes, dot);
         }
+        see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
     }
 
@@ -366,6 +369,7 @@ impl Mac {
         if matches!(action, Action::Key(..)) {
             found.target.selected = found.selected_now(front.focus.as_ref())?;
         }
+        see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
     }
 
@@ -492,6 +496,35 @@ impl Found {
         let element = self.element.as_ref().ok_or(Trouble::Gone)?;
         let from = focus.filter(|it| is_inside(it, element)).unwrap_or(element);
         selected(from, Instant::now() + SELECTED)
+    }
+}
+
+/// Whether opening the item, or else what is selected, runs something. Only the file manager opens files, and it can hide their
+/// endings. `at` is the control that was found.
+fn see_what_runs(found: &mut Found, front: &Front, at: Option<(&Reading, usize)>) {
+    if front.app.id != FILE_MANAGER {
+        return;
+    }
+    let until = Instant::now() + SELECTED;
+    let is_key = matches!(found.action, Action::Key(..));
+    match at {
+        Some((read, index)) if !is_key && !is_for_selection(&read.nodes, index) => {
+            let mut near = std::iter::once(index).chain(above(&read.nodes, index));
+            let row = near.find(|&it| read.nodes[it].role == Role::Row);
+            let item = &read.elements[row.unwrap_or(index)];
+            found.target.runs = files::runs_something(std::slice::from_ref(item), until);
+        }
+        _ => {
+            let focus = front.focus.as_ref();
+            // As in `selected_now`. The element of a command is a button or an item in a menu.
+            let list = found.element.as_ref().filter(|_| is_key);
+            let is_in_list = |it: &&Element| list.is_none_or(|list| is_inside(it, list));
+            let from = focus.filter(is_in_list).or(list);
+            let rows = from.and_then(|it| selected_rows(it).ok());
+            // Without all of them nobody knows.
+            let rows = rows.filter(|it| it.1).map(|it| it.0);
+            found.target.runs = files::runs_something(&rows.unwrap_or_default(), until);
+        }
     }
 }
 

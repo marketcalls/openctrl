@@ -270,6 +270,14 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
+    fn wait(&self) {
+        self.engine.wait();
+    }
+
+    fn add(&self, words: &str) -> bool {
+        self.engine.add(words)
+    }
+
     fn answer(&self, text: &str) {
         self.observer.now().asked = None;
         self.engine.answer(text);
@@ -323,6 +331,10 @@ impl<T: Tools> Measured<T> {
 }
 
 impl<T: Tools> Tools for Measured<T> {
+    fn last_press(&self) -> openctrl_desktop::Press {
+        self.tools.last_press()
+    }
+
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
         self.tools.watch(signal)
     }

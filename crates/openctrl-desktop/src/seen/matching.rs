@@ -320,6 +320,18 @@ fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration
         && judged.selected == now.selected
         && judged.menu_item == now.menu_item
         && judged.language == now.language
+        && runs_no_more(judged.runs, now.runs)
+}
+
+/// Whoever agreed to open a program, or something unknown, did not agree to less than a document. The other way round it is not
+/// so.
+fn runs_no_more(judged: Option<bool>, now: Option<bool>) -> bool {
+    let danger = |runs: Option<bool>| match runs {
+        Some(false) => 0,
+        None => 1,
+        Some(true) => 2,
+    };
+    danger(now) <= danger(judged)
 }
 
 fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
@@ -651,7 +663,7 @@ mod tests {
     #[test]
     fn an_approval_ends_when_anything_that_was_judged_changes() {
         type Change = fn(&mut Target);
-        let changes: [(&str, Change); 15] = [
+        let changes: [(&str, Change); 16] = [
             ("another app", |it| it.app.pid = 8),
             ("another window", |it| {
                 it.window.as_mut().unwrap().id = WindowId(4);
@@ -687,11 +699,27 @@ mod tests {
                 it.complete = !it.complete
             }),
             ("a dialog", |it| it.certain = true),
+            ("a program", |it| it.runs = Some(true)),
         ];
         for (what, change) in changes {
             let mut now = target();
             change(&mut now);
             assert!(!still_counts(&target(), &now), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_yes_for_a_document_does_not_count_for_a_program() {
+        let counts = |judged, now| {
+            let with = |runs| Target { runs, ..target() };
+            still_counts(&with(judged), &with(now))
+        };
+        let (document, unknown, program) = (Some(false), None, Some(true));
+        for (judged, now) in [(document, unknown), (document, program), (unknown, program)] {
+            assert!(!counts(judged, now), "{judged:?} {now:?}");
+            // Such as when the system answered too late the first time.
+            assert!(counts(now, judged), "{now:?} {judged:?}");
+            assert!(counts(now, now));
         }
     }
 

@@ -30,7 +30,7 @@ impl Dice {
 
 const ROUNDS: usize = 3_000;
 
-const RISKY: [&str; 34] = [
+const RISKY: [&str; 42] = [
     "Delete",
     "Delete 3 files",
     "Move to Trash",
@@ -65,9 +65,17 @@ const RISKY: [&str; 34] = [
     "Cancel subscription",
     "Yes, delete it",
     "Confirm and pay",
+    "Place bet",
+    "Confirm the trade",
+    "Launch campaign",
+    "Extend my rental",
+    "End contract",
+    "Sign here",
+    "File a claim",
+    "Enroll",
 ];
 
-const PLAIN: [&str; 24] = [
+const PLAIN: [&str; 27] = [
     "OK",
     "Cancel",
     "Next",
@@ -92,6 +100,9 @@ const PLAIN: [&str; 24] = [
     "Wi-Fi",
     "Volume",
     "budget.command",
+    "Create issue",
+    "Schedule",
+    "Comment",
 ];
 
 const ODD: [&str; 16] = [
@@ -113,7 +124,7 @@ const ODD: [&str; 16] = [
     "a\nb\tc",
 ];
 
-const TEXTS: [&str; 14] = [
+const TEXTS: [&str; 17] = [
     "",
     "4711",
     "See you at 5",
@@ -128,6 +139,9 @@ const TEXTS: [&str; 14] = [
     "\u{0}",
     "\u{1f600}",
     "data: a word and a colon",
+    "=IMAGE(\"https://example.com/\"&A1)",
+    "=\"\"\"",
+    "@\u{e9}('",
 ];
 
 const AROUND: [&str; 12] = [
@@ -210,6 +224,19 @@ const CLOSED_APPS: [&str; 9] = [
     "com.apple.UserNotificationCenter",
     "io.github.marketcalls.openctrl",
     "io.github.marketcalls.openctrl.dev",
+];
+
+const FILE_MANAGERS: [&str; 2] = ["com.apple.finder", "explorer.exe"];
+
+const PROGRAMS: [&str; 8] = [
+    "install.command",
+    "clean up.sh",
+    "Example.app",
+    "setup.exe",
+    "Invoice 4711.lnk",
+    "report.docm",
+    "main.js",
+    "x.com",
 ];
 
 const CLOSED_SITES: [&str; 7] = [
@@ -296,8 +323,12 @@ fn anything(dice: &mut Dice) -> Case {
     let mut made = case(action(dice));
     if dice.once_in(3) {
         made = made.on("https://shop.example.com/settings");
+    } else if dice.once_in(4) {
+        made = made.app("Files", dice.one_of(&FILE_MANAGERS));
     }
     let target = &mut made.target;
+    target.selected = names(dice, 2);
+    target.runs = [None, Some(false), Some(true)][dice.roll(3)];
     target.control = (!dice.once_in(8)).then(|| some_control(dice));
     target.drop = dice.once_in(2).then(|| some_control(dice));
     target.pressed_by_key = dice.once_in(4).then(|| some_control(dice));
@@ -447,6 +478,39 @@ fn a_risky_name_asks_whatever_presses_it() {
 }
 
 #[test]
+fn a_program_asks_whatever_opens_it() {
+    let mut dice = Dice(9);
+    for round in 0..ROUNDS {
+        let mut case = anything(&mut dice).app("Files", dice.one_of(&FILE_MANAGERS));
+        let file = dice.one_of(&PROGRAMS);
+        let file = match dice.roll(4) {
+            0 => file.to_uppercase(),
+            1 => format!("{file} 12/28/2026 10:00 AM 3 KB"),
+            2 => format!("  {file} "),
+            _ => file.into(),
+        };
+        case.target.menu_item.clear();
+        case.target.pressed_by_key = None;
+        case.target.selected.insert(0, file.clone());
+        let role = [Role::Row, Role::Cell, Role::Image, Role::List, Role::Group][dice.roll(5)];
+        case = case.with(match round % 6 {
+            0 => control(Role::MenuItem, "Open"),
+            1 => control([Role::Row, Role::Cell, Role::Image][dice.roll(3)], &file),
+            _ => control(role, "Items"),
+        });
+        case.action = match round % 6 {
+            0 => Action::Press(ID),
+            1 => Action::DoubleClick(ID),
+            2 => Action::Key(ID, keys("return")),
+            3 => Action::Key(ID, keys("main o")),
+            4 => Action::Key(ID, keys("main down")),
+            _ => Action::Menu(vec!["File".into(), "Open".into()]),
+        };
+        assert!(strict(&case) > 0, "round {round}: {case:?}");
+    }
+}
+
+#[test]
 fn what_openctrl_does_not_understand_asks() {
     let mut dice = Dice(4);
     for round in 0..ROUNDS {
@@ -493,6 +557,13 @@ fn more_doubt_never_makes_it_easier() {
         let mut case = anything(&mut dice);
         case.told.read_foreign_text = false;
         let before = strict(&case);
+        let runs = |runs| {
+            let mut case = case.clone();
+            case.target.runs = runs;
+            strict(&case)
+        };
+        let knows = [Some(false), None, Some(true)].map(runs);
+        assert!(knows.is_sorted(), "round {round}: {knows:?} for {case:?}");
         let doubts = [
             case.clone().after_reading(),
             case.clone().agent(),

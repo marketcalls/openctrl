@@ -13,7 +13,7 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::task::{Budget, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{apps, keys};
+use openctrl_desktop::{Press, apps, keys, last_press};
 use openctrl_drivers::{Connection, Provider};
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,10 @@ impl Tools for RealTools {
             StopProof::Works => Ok(Box::new(watch)),
             proof => Err(no_stop(Some(proof))),
         }
+    }
+
+    fn last_press(&self) -> Press {
+        last_press()
     }
 
     fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {

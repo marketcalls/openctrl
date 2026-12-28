@@ -36,9 +36,12 @@ pub fn unpack(packed: &[u8], folder: &Path) -> io::Result<()> {
                     options.mode(if starts { 0o755 } else { 0o644 });
                 }
                 let size = entry.size();
-                if io::copy(&mut entry, &mut options.open(place)?)? != size {
+                let mut file = options.open(place)?;
+                if io::copy(&mut entry, &mut file)? != size {
                     return Err(io::ErrorKind::UnexpectedEof.into());
                 }
+                // The old version is deleted soon, and a power cut must not leave a file without its content.
+                file.sync_all()?;
             }
             _ => return Err(io::ErrorKind::InvalidData.into()),
         }

@@ -4,7 +4,7 @@ use super::{Rules, Told, Verdict};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::screen::{
-    Control, ControlId, Field, Role, Running, Target, Unreadable, Window, WindowId,
+    Control, ControlId, Field, Look, Role, Running, Target, Unreadable, Window, WindowId,
 };
 use std::time::Duration;
 
@@ -63,6 +63,10 @@ pub fn case(action: Action) -> Case {
 
 pub fn press(role: Role, name: &str) -> Case {
     case(Action::Press(ID)).with(control(role, name))
+}
+
+pub fn double_click(role: Role, name: &str) -> Case {
+    case(Action::DoubleClick(ID)).with(control(role, name))
 }
 
 pub fn button(name: &str) -> Case {
@@ -226,6 +230,12 @@ impl Case {
         self
     }
 
+    /// The system says whether opening the control would run something.
+    pub fn runs(mut self, runs: bool) -> Case {
+        self.target.runs = Some(runs);
+        self
+    }
+
     /// The text holds something that the AI never saw.
     pub fn secret(mut self) -> Case {
         self.told.fills_in_secret = true;
@@ -282,6 +292,21 @@ impl Case {
     /// The person said yes to opening this site before.
     pub fn agreed(mut self, host: &str) -> Case {
         self.told.agreed_sites.push(host.into());
+        self
+    }
+
+    /// The browser showed this page with these links before.
+    pub fn links(mut self, address: &str, names: &[&str]) -> Case {
+        let page = Window {
+            address: Some(Ok(address.into())),
+            ..Window::default()
+        };
+        let links = names.iter().map(|name| control(Role::Link, name));
+        self.told.visited.see(&Look {
+            window: Some(page),
+            controls: links.collect(),
+            ..Look::default()
+        });
         self
     }
 

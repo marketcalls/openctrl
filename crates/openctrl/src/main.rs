@@ -28,6 +28,8 @@ mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod purse;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod running;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod services;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_page;
@@ -44,6 +46,8 @@ mod voice;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_desktop::link::{Listener, Place};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use running::Begin;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
@@ -57,12 +61,18 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     match Start::read(std::env::args().skip(1)) {
-        Ok(Start::App(options)) => run(options, false, || {}),
-        Ok(Start::UpdateFailed(options)) => run(options, true, || {}),
+        // This is how tests start it, next to the openctrl that the person uses.
+        Ok(Start::App(options)) if options.events => run(options, None, false, || {}),
+        Ok(Start::App(options)) => match Place::usual().map(|place| running::begin(&place)) {
+            Ok(Begin::Shown) => {}
+            Ok(Begin::Alone(line)) => run(options, Some(line), false, || {}),
+            Ok(Begin::Unknown) | Err(_) => run(options, None, false, || {}),
+        },
+        Ok(Start::UpdateFailed(options)) => run(options, None, true, || {}),
         Ok(Start::Updated(options, folder)) => {
             // Without its sign, the old version takes its place again. So this is not worth more than a line in the log.
             let signs = openctrl_update::Signs::begin(&folder);
-            run(options, false, || {
+            run(options, None, false, || {
                 if let Err(error) = signs.and_then(openctrl_update::Signs::ready) {
                     eprintln!("openctrl could not tell the old version that it runs: {error}");
                 }
@@ -83,21 +93,33 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() + 'static) {
+fn run(
+    options: openctrl_ui::Options,
+    line: Option<Listener>,
+    update_failed: bool,
+    ready: impl FnOnce() + 'static,
+) {
     let folder = system::settings_folder();
     let engine =
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
     let last_agent = services::LastAgent::default();
     let (home, ears) = home_and_ears(folder, last_agent.clone());
-    let agents = engine.agents(last_agent);
-    std::thread::spawn(
-        move || match Place::usual().and_then(|place| Listener::open(&place)) {
-            Ok(listener) => agents.serve(&listener),
+    let (start_again, started_again) = futures::channel::mpsc::unbounded();
+    let agents = engine.agents(last_agent, move || {
+        let _ = start_again.unbounded_send(()); // the app is about to end
+    });
+    std::thread::spawn(move || {
+        let line = line.map_or_else(
+            || Place::usual().map(|place| running::wait_for_line(&place)),
+            Ok,
+        );
+        match line {
+            Ok(line) => agents.serve(&line),
             Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
-        },
-    );
-    openctrl_ui::run(options, engine, home, updater, ears, ready);
+        }
+    });
+    openctrl_ui::run(options, engine, home, updater, ears, started_again, ready);
 }
 
 /// The settings load and delete the models that the ears use.

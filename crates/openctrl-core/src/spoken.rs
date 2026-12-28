@@ -23,6 +23,20 @@ const WORDS: [&str; 14] = [
 /// In one part of an address. More of them are a sentence.
 const MOST: usize = 4;
 
+const STOP: [&str; 2] = ["stop", "cancel"];
+/// They change nothing about it.
+const AROUND_STOP: [&str; 9] = [
+    "it",
+    "that",
+    "this",
+    "now",
+    "please",
+    "no",
+    "ok",
+    "okay",
+    "everything",
+];
+
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
 pub fn written(spoken: &str) -> String {
     let words: Vec<_> = spoken.split_whitespace().collect();
@@ -46,6 +60,17 @@ pub fn written(spoken: &str) -> String {
     }
     all.extend(words[rest..].iter().map(|word| (*word).into()));
     all.join(" ")
+}
+
+/// Whether these words only ask to stop. With anything else among them, they mean something that only the AI can weigh.
+pub fn stops(spoken: &str) -> bool {
+    let words = spoken.split_whitespace().map(|word| without_mark(word).0);
+    let words: Vec<_> = words.map(str::to_lowercase).collect();
+    let is_any = |of: &[&str], word: &String| of.contains(&word.as_str());
+    words.iter().any(|word| is_any(&STOP, word))
+        && words
+            .iter()
+            .all(|word| is_any(&STOP, word) || is_any(&AROUND_STOP, word))
 }
 
 struct Found {
@@ -130,6 +155,40 @@ fn without_mark(word: &str) -> (&str, &str) {
 mod tests {
     use super::*;
     use crate::{Meaning, understand};
+
+    #[test]
+    fn only_a_plain_stop_stops() {
+        for words in [
+            "Stop.",
+            "stop",
+            "Stop stop!",
+            "stop it",
+            "Stop that.",
+            "stop now",
+            "Please stop.",
+            "No, stop!",
+            "Okay, stop it please.",
+            "Cancel.",
+            "cancel that",
+        ] {
+            assert!(stops(words), "{words}");
+        }
+        for words in [
+            "",
+            "please",
+            "no",
+            "it",
+            "Stop the music.",
+            "Stop at the second page.",
+            "Do not stop.",
+            "Don't stop.",
+            "Cancel my subscription.",
+            "Open the bus stop.",
+            "Non-stop.",
+        ] {
+            assert!(!stops(words), "{words}");
+        }
+    }
 
     #[test]
     fn a_spoken_address_becomes_a_written_one() {

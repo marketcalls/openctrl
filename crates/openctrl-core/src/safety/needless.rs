@@ -223,3 +223,80 @@ fn a_yes_to_deleting_counts_for_the_same_question_of_the_app() {
         dialog("Delete", question).just_agreed_to_delete("club.example.org", "of"),
     ]);
 }
+
+/// Each has a word from the lists of what costs money, posts, signs, books or ends something, and does none of that.
+#[test]
+fn words_that_only_sound_like_it_do_not_ask() {
+    let names = "\
+        Bet history, Bet slip, Bet builder, My bets, View bets, Trade history, Trade ideas, Open trades, Bid history, \
+        Pledge details, Pledges, Contributors, Contribution graph, Recharge history, Sponsors, Hired, Refund policy, \
+        Campaigns, View campaign, Launch, Launch app, Boost bass, Promotions, Exchange rates, Support, Back, \
+        Back to page 1, Background, Tips, Tip of the day, Gift ideas, \
+        Schedule view, View schedule, Scheduled, Posts, View post, New post, Edit post, Turn on, Turn page, Hand tool, \
+        Sign in, Signature, Sign language, Certificate, File, File name, File info, Open file, Announcements, \
+        Make a copy, Make bold, Place image, Placeholder, Confirm selection, Increase font size, Increase indent, Raise hand, \
+        Double space, Double-sided, Complete, Completed, Accept changes, Extend selection, Activate window, Start timer, \
+        Start slideshow, End of page, Stop playing, Pause, Leave full screen, Switch view, Switch camera, Change color, \
+        Plan view, Memberships, Add credit card, Give feedback, Load more, Load image, Fund details, Settle, Lease terms, \
+        Appointments, Reservation details, Delivery options, Change delivery address, \
+        Loan calculator, Release notes, Release date, Convert, Convert to PDF, Currency converter, Exchange, All inboxes, \
+        Raised, Double click, Back to project, Funds, Sponsorship, Contract details, Tip jar, Play, Play all, Real estate";
+    // Beside something that somebody wrote, as in any document or search.
+    let places: [fn(Case) -> Case; 3] = [
+        |case| case.on("https://sports.example.com/"),
+        |case| {
+            case.on("https://sports.example.com/")
+                .fields(&[("Stake", "50.00")])
+        },
+        |case| {
+            case.app("Plans", "com.example.plans")
+                .fields(&[("Text", "Ten more days")])
+        },
+    ];
+    let mut asked = Vec::new();
+    for (number, place) in places.into_iter().enumerate() {
+        for name in names.split(',').map(str::trim) {
+            let case = place(button(name));
+            if !matches!(case.verdict(), Verdict::Go(_)) {
+                asked.push(format!("{number} {name}: {}", case.answer()));
+            }
+        }
+    }
+    assert!(asked.is_empty(), "\n{}", asked.join("\n"));
+}
+
+#[test]
+fn a_sign_for_and_alone_is_no_reason_to_ask() {
+    let names = [
+        "Find & Replace",
+        "Search & replace",
+        "Drag & drop",
+        "Merge & center",
+        "Search & filter",
+        "Copy & paste",
+        "Save & close",
+        "Save & exit",
+        "Backup & restore",
+        "Pickup & drop-off",
+        "Terms & conditions",
+        "Help & support",
+        "Q&A",
+        "Rock & Roll",
+        "Language & region",
+        "Bluetooth & devices",
+        "Tabs + Windows",
+        "C++ reports",
+        "+ New post",
+        "Notes+",
+        "A+",
+        "1 + 1",
+    ];
+    for name in names {
+        go([
+            button(name).app("Plans", "com.example.plans"),
+            button(name).on("https://club.example.org/").after_reading(),
+            press(Role::Link, name).on("https://club.example.org/"),
+            press(Role::Row, name).app("Plans", "com.example.plans"),
+        ]);
+    }
+}

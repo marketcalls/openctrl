@@ -134,6 +134,9 @@ impl Stream {
         u32::try_from(peer.pid).ok()
     }
 
+    /// Every app may come to the front by itself here.
+    pub fn let_it_come_to_the_front(&self) {}
+
     pub fn is_ready(&self, limit: Duration) -> io::Result<bool> {
         let since = Instant::now();
         loop {

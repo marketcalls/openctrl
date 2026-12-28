@@ -163,7 +163,7 @@ impl Overlay {
         };
         let takes_words = |scene: &Scene| !matches!(scene, Scene::Question { write: true, .. });
         let takes_none = self.asks(cx) && self.scene(cx, takes_words);
-        let is_visible = self.wanted != State::Hidden && !self.is_busy(cx) && !takes_none;
+        let is_visible = self.wanted != State::Hidden && !takes_none;
         let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
             bar.hear(moment, window, cx);
         };
@@ -276,11 +276,14 @@ impl Overlay {
                         return true;
                     };
                     // The system knows where the pointer is now. The window only knows where it saw it last.
-                    let under_pointer = window.update(cx, |bar, window, _| {
+                    let in_use = window.update(cx, |bar, window, _| {
+                        if bar.is_listening() {
+                            return Some(true);
+                        }
                         let corner = Panel::of(window)?.corner()?;
                         Some(Bounds::new(corner, bar.size()).contains(&panel::pointer()))
                     });
-                    if under_pointer.ok().flatten().unwrap_or(false) {
+                    if in_use.ok().flatten().unwrap_or(false) {
                         return false;
                     }
                     this.wanted = State::Hidden;
@@ -684,7 +687,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn nobody_listens_while_a_task_runs_or_after_the_bar_was_closed(cx: &mut TestAppContext) {
+    fn nobody_listens_after_the_bar_was_closed_but_a_running_task_does(cx: &mut TestAppContext) {
         let desk = Desk::new(Ok(()), cx);
         let hear = |moment, cx: &mut TestAppContext| {
             let seen = desk
@@ -698,8 +701,24 @@ mod tests {
         desk.keys("escape", cx);
         assert!(!hear(Moment::Listening(Default::default()), cx));
         desk.submit(cx);
+        desk.engine.works.set(true);
         desk.show(working(), cx);
-        assert!(!hear(Moment::Starting, cx));
+        assert!(hear(Moment::Starting, cx));
+        assert_eq!(
+            desk.state(cx),
+            State::Watching,
+            "the app keeps the keyboard"
+        );
+        // The person still speaks when it is done, so the bar stays.
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        cx.executor().advance_clock(Duration::from_secs(20));
+        cx.run_until_parked();
+        assert!(hear(Moment::Listening(Default::default()), cx));
+        let words = "now the attic".to_string();
+        assert!(hear(Moment::Over { words }, cx));
+        let submitted = desk.engine.submitted.borrow();
+        assert_eq!(submitted.last().unwrap(), "now the attic");
     }
 
     /// From the first start. Return is left to the person.

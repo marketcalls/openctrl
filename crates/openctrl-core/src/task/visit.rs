@@ -116,10 +116,17 @@ impl Run<'_, '_> {
         if let Some(outcome) = self.reply.end.take() {
             return Err(outcome);
         }
+        let mut said = std::mem::take(&mut self.reply.answers);
+        said.extend(self.take_added());
+        for words in said {
+            if let Turn::Person(words) = words {
+                self.note(format!("The person said: {}", words.as_str()));
+            }
+        }
         let seen = self.look()?;
         self.tell(&seen);
         self.shown = seen.clone();
-        self.memory.newest = seen;
+        self.memory.is_shown(seen);
         Ok(worked)
     }
 
@@ -198,8 +205,9 @@ impl Ai for Nobody {
 mod tests {
     use super::*;
     use crate::address::Address;
+    use crate::safety::Rules;
     use crate::scene::Scene;
-    use crate::screen::ControlId;
+    use crate::screen::{ControlId, Role};
     use crate::task::fake::*;
     use crate::task::stage::{Stage, stage};
 
@@ -287,6 +295,31 @@ mod tests {
     }
 
     #[test]
+    fn what_the_person_says_meanwhile_reaches_the_agent() {
+        let mut agent = Agent::new(page());
+        agent.stage.person.in_pause = ["not the light".into()].into();
+        agent.stage.after(0, Moment::Find, |w| w.signal.pause());
+        let name = Action::SetValue(agent.number("Name"), "hall".into());
+        let heard = agent.asks(vec![agent.press("Light"), name]);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+        assert!(agent.screen.contains("The person said: not the light"));
+        // It was told, and does not hold back anything any more.
+        assert!(!agent.asks(vec![agent.press("Next")]).failed);
+        assert!(!agent.screen.contains("not the light"));
+    }
+
+    #[test]
+    fn words_after_the_last_step_reach_the_agent_too() {
+        let mut agent = Agent::new(page());
+        agent.stage.person.adds = [vec![], vec!["now the attic".into()]].into();
+        let heard = agent.asks(vec![agent.press("Light")]);
+        assert!(!heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        assert!(agent.screen.contains("The person said: now the attic"));
+    }
+
+    #[test]
     fn the_first_step_that_fails_ends_the_list() {
         let mut agent = Agent::new(page());
         let steps = vec![Action::Press(ControlId(9)), agent.press("Light")];
@@ -330,6 +363,60 @@ mod tests {
         assert_eq!(agent.stage.person.questions.len(), 1);
         assert!(agent.asks(vec![site("https://example.com/")]).failed);
         assert_eq!(agent.stage.person.questions.len(), 2);
+    }
+
+    fn site(path: &str) -> Action {
+        let address = Address::read(&format!("https://example.org{path}"));
+        Action::OpenUrl(address.unwrap().unwrap())
+    }
+
+    /// How many of these asked, with the real rules and a yes to each.
+    fn questions(agent: &mut Agent, paths: &[&str]) -> usize {
+        agent.stage.world.borrow_mut().rules = Some(Rules::default());
+        let before = agent.stage.person.questions.len();
+        for path in paths {
+            agent.stage.person.yes = [true].into();
+            assert!(!agent.asks(vec![site(path)]).failed, "{path}");
+        }
+        agent.stage.person.questions.len() - before
+    }
+
+    #[test]
+    fn a_text_does_not_leave_through_the_path_of_an_address() {
+        let mut agent = Agent::new(page());
+        assert_eq!(
+            questions(&mut agent, &["/", "/news", "/news/garden", "/contact"]),
+            1
+        );
+        let secret = "/Anna-moves-on-Friday-door-code-4711";
+        assert_eq!(questions(&mut agent, &[secret]), 1);
+        // The person has seen it now.
+        assert_eq!(questions(&mut agent, &[secret]), 0);
+        // Bit by bit it is the same.
+        let bits = [
+            "/",
+            "/anna",
+            "/moves/friday",
+            "/door/code",
+            "/seven/stairs",
+            "/hall/left",
+            "/up/twice",
+        ];
+        assert_eq!(questions(&mut Agent::new(page()), &bits), 2);
+    }
+
+    #[test]
+    fn a_link_that_stood_on_the_site_opens_without_a_question() {
+        let link = thing(
+            Role::Link,
+            "How to prune old roses in spring",
+            Effect::Nothing,
+        );
+        let mut start = pane(2, "Browser", "Garden", vec![link]);
+        start.window.address = Some(Ok("https://example.org/".into()));
+        let guide = "/guides/how-to-prune-old-roses-in-spring";
+        assert_eq!(questions(&mut Agent::new(vec![start]), &["/", guide]), 1);
+        assert_eq!(questions(&mut Agent::new(page()), &["/", guide]), 2);
     }
 
     #[test]

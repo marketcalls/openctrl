@@ -6,14 +6,15 @@ use super::super::input::letters::{Field, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, key};
 use super::super::keys::{Piece, code, pieces};
 use super::super::post::{
-    NextKey, hand_over, has_kept_up, has_taken, is_person_holding, on_keyboard, post, takes_letters,
+    NextKey, hand_over, has_kept_up, has_taken, on_keyboard, post, takes_letters,
 };
+use super::super::read::Roots;
 use super::super::system;
 use super::super::tree::takes_text;
 use super::super::uia::{Failed, flag};
 use super::super::watch::{Watch, listen};
 use super::field::{Selected, content, is_at_end, is_whole, select};
-use super::{BUSY, Done, SIGN, after_sending, is_same_text, wait_until};
+use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
 use crate::seen::typed::holds;
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Role, Signal, Trouble};
@@ -40,14 +41,19 @@ struct Keyboard<'a> {
 }
 
 impl Keyboard<'_> {
-    /// Waits while the person holds a key that would turn letters into shortcuts.
-    fn nobody_holds(&self) -> Result<(), Trouble> {
-        let is_stopped = || self.signal.check() == Err(Trouble::Stopped);
-        if is_person_holding() && !wait_until(SIGN, || is_stopped() || !is_person_holding()) {
-            let why = "Someone holds a key on the keyboard.";
-            return Err(Trouble::Failed(why.into()));
-        }
-        Ok(())
+    /// `also` has to be true besides, and may take a moment.
+    fn send_key(
+        &self,
+        input: &Input,
+        also: impl Fn() -> Result<(), Trouble>,
+    ) -> Result<(), Trouble> {
+        let check = || {
+            self.has_keys()?;
+            also()?;
+            self.still_has_keys()
+        };
+        let inputs = std::slice::from_ref(input);
+        input::send(inputs, self.signal, check, |it| self.send(it))
     }
 
     /// The window that takes the keys. In some apps it belongs to another thread than the one around it.
@@ -75,7 +81,7 @@ impl Field for Keyboard<'_> {
     }
 
     fn still_has_keys(&self) -> Result<(), Trouble> {
-        self.nobody_holds()?;
+        nobody_holds(self.signal)?;
         if NextKey::now() == self.next.get() {
             return Ok(());
         }
@@ -298,7 +304,10 @@ impl Desk {
             return Err(cannot_select());
         }
         match wanted {
-            "" => self.send_key(found, &key(BACKSPACE), false, signal)?,
+            "" => {
+                let keyboard = self.keyboard(found, false, signal)?;
+                keyboard.send_key(&key(BACKSPACE), || Ok(()))?;
+            }
             _ => self.send_text(found, &pieces(wanted), Some(old), old, signal)?,
         }
         if wait_until(SIGN, is_there) {
@@ -351,29 +360,36 @@ impl Desk {
     }
 
     pub fn press_keys(&mut self, found: &Found, keys: &Keys, signal: &Signal) -> Done {
-        let (thread, _) = system::thread_and_process(found.window()?);
+        let window = found.window()?;
+        let (thread, _) = system::thread_and_process(window);
         let (code, needs_shift) = code(&keys.key, on_keyboard(thread))
             .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
         match keys.key.to_lowercase().as_str() {
             "return" | "tab" | "escape" => drop(self.take_focus(found, true, signal)?),
             _ => self.take_focus_at_end(found, true, signal)?,
         }
-        let input = chord(keys, code, needs_shift);
-        self.send_key(found, &input, true, signal).map(|()| None)
-    }
-
-    fn send_key(
-        &self,
-        found: &Found,
-        input: &Input,
-        anywhere: bool,
-        signal: &Signal,
-    ) -> Result<(), Trouble> {
-        let keyboard = self.keyboard(found, anywhere, signal)?;
-        let check = || keyboard.has_keys();
-        input::send(std::slice::from_ref(input), signal, check, |it| {
-            keyboard.send(it)
-        })
+        // A list may select something when it gets the focus, and some do that only after everything else.
+        if !has_taken(window, 1, SIGN) {
+            return Err(Trouble::NoAnswer);
+        }
+        let element = found.element()?;
+        let like = Roots {
+            first: element,
+            menus: &[],
+            focus: None,
+            scale: system::scale(window),
+            browser: self.windows.is_browser(found.target.app.pid),
+        };
+        let selects_the_same = || {
+            let focus = self.uia.focus().ok();
+            let selected = self.selected_for(element, focus.as_ref(), &like)?;
+            // Nobody has judged anything else.
+            let is_same = selected == found.target.selected;
+            is_same.then_some(()).ok_or(Trouble::Gone)
+        };
+        let keyboard = self.keyboard(found, true, signal)?;
+        keyboard.send_key(&chord(keys, code, needs_shift), selects_the_same)?;
+        Ok(None)
     }
 }
 

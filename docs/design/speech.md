@@ -11,7 +11,8 @@ The numbers are **preliminary**: one Mac, busy with other work, and small sets o
 - Hold a key and speak. The words appear while you speak, in the bar or in the field you are typing in. They are recognized on
   your own computer, on macOS and on Windows. [Decided]
 - Our code is all Rust, the app stays small, and 60 MB while idle stays the goal, so the model must leave the memory. [Decided]
-- Not in 0.1: wake word, noticing when a sentence ends, commands while you still speak, removing fillers. [Decided]
+- Not in 0.1: wake word, commands while you still speak, removing fillers. [Decided] Noticing when a sentence ends has moved
+  forward, see [live.md](../plans/live.md).
 
 ## Recommendation
 
@@ -109,8 +110,11 @@ All of this is a [Call].
   the bubble, not yet in the field, because letters typed while Command or Ctrl is held could act as shortcuts. It is
   `Action::Type` for the field that had the caret at the start, through the same rules as every action, and only if that field
   still has the focus. Otherwise they stay in the bubble, with "Copy".
-- **A spoken command waits for Return.** The words stand in the line of the bar like typed ones, so the person can read and
-  correct them before anything happens. A misheard word could otherwise send or delete something.
+- **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and sending or
+  deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
+- **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
+  with their words. "Stop" alone ends it, in English only. Half a sentence is never passed on: openctrl waits and asks to hear
+  it again. An answer to a safety question is never taken from speech.
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
 - **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved or sent. Logs hold

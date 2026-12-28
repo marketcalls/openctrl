@@ -33,6 +33,8 @@ pub struct SceneView {
     has_keyboard: bool,
     /// Where the person types their answer.
     field: Option<AnyElement>,
+    /// What stands above Resume.
+    your_turn: Option<String>,
     theme: Theme,
     press: Press,
 }
@@ -48,6 +50,7 @@ impl SceneView {
             steps_open: false,
             has_keyboard: false,
             field: None,
+            your_turn: None,
             theme: *theme,
             press: Rc::new(press),
         }
@@ -60,6 +63,11 @@ impl SceneView {
 
     pub fn has_keyboard(mut self, has_keyboard: bool) -> SceneView {
         self.has_keyboard = has_keyboard;
+        self
+    }
+
+    pub fn your_turn(mut self, says: Option<String>) -> SceneView {
+        self.your_turn = says;
         self
     }
 
@@ -303,8 +311,9 @@ impl RenderOnce for SceneView {
         let (finished, ground) = match &self.scene {
             Scene::Working(progress) => (progress.finished(), self.working(progress)),
             Scene::Paused(progress) => {
+                let says = self.your_turn.as_deref().unwrap_or("Your turn");
                 let bar = self
-                    .bar(Icon::Pause, "Your turn")
+                    .bar(Icon::Pause, says)
                     .child(self.button("Resume", Kind::Main, Pressed::Action(Action::Resume)))
                     .child(self.button("Stop", Kind::Quiet, Pressed::Action(Action::Stop)));
                 (progress.finished(), surface(&self.theme).child(bar))

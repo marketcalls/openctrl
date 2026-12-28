@@ -4,6 +4,7 @@ use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::Person;
 use openctrl_core::{Action, Choice, Progress, Scene, Weight};
+use openctrl_desktop::Press;
 use openctrl_ui::Show;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -12,6 +13,10 @@ use std::time::{Duration, Instant};
 pub const PATIENCE: Duration = Duration::from_secs(10 * 60);
 /// Stop can also come from the keyboard, and that wakes nobody here.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+/// Whoever watches the keys can hear of a press a little later than the button.
+const LATE: Duration = Duration::from_millis(400);
+const NO_PERSON: &str = "A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can \
+                         say yes to what a coding agent wants.";
 
 /// The side of the task.
 pub struct Face {
@@ -21,6 +26,8 @@ pub struct Face {
     /// What was under way when the question came.
     progress: Progress,
     patience: Duration,
+    /// Tells who pressed last, if only a person may say yes.
+    who: Option<Box<dyn Fn() -> Press + Send>>,
 }
 
 /// The side of the bar.
@@ -28,6 +35,8 @@ pub struct Face {
 pub struct Buttons {
     signal: Signal,
     shared: Arc<Shared>,
+    /// Whether anyone asks for words that the person adds.
+    pub hears: bool,
 }
 
 #[derive(Default)]
@@ -41,6 +50,8 @@ struct Now {
     /// Only then an answer counts.
     asking: bool,
     answer: Option<Answer>,
+    /// What the person said meanwhile, until the task asks for it.
+    added: Vec<String>,
 }
 
 enum Answer {
@@ -53,6 +64,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
     let buttons = Buttons {
         signal: signal.clone(),
         shared: shared.clone(),
+        hears: true,
     };
     let face = Face {
         show,
@@ -60,6 +72,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         shared,
         progress: Progress::default(),
         patience,
+        who: None,
     };
     (face, buttons)
 }
@@ -73,6 +86,24 @@ impl Buttons {
             Action::Undo | Action::Fix => return, // only after the task
         }
         self.shared.answered.notify_all();
+    }
+
+    /// The person speaks, and may want something else than what comes next.
+    pub fn wait(&self) {
+        if self.hears {
+            self.signal.pause();
+        }
+    }
+
+    /// Returns whether the task can hear it.
+    pub fn add(&self, words: &str) -> bool {
+        if self.hears {
+            // Before the task goes on, or it would take one more step without them.
+            self.shared.now().added.push(words.into());
+            self.signal.resume();
+            self.shared.answered.notify_all();
+        }
+        self.hears
     }
 
     pub fn answer(&self, text: &str) {
@@ -128,7 +159,45 @@ impl Face {
             .map(|answer| matches!(answer, Answer::Choice(0)))
     }
 
-    fn ask(&mut self, question: Asked, signal: &Signal) -> Option<Answer> {
+    /// For someone who could press the buttons of openctrl as well, because they run on the same computer.
+    pub fn only_from_a_person(mut self, who: impl Fn() -> Press + Send + 'static) -> Face {
+        self.who = Some(Box::new(who));
+        self
+    }
+
+    fn ask(&mut self, mut question: Asked, signal: &Signal) -> Option<Answer> {
+        let about = question.about.clone();
+        loop {
+            let answer = self.ask_once(question.clone(), signal)?;
+            let is_no = match answer {
+                Answer::Choice(number) => {
+                    let choice = question.choices.get(number);
+                    choice.is_none_or(|choice| choice.weight == Weight::No)
+                }
+                Answer::Words(_) => true, // they are never a yes
+            };
+            if is_no || self.is_from_a_person() {
+                return Some(answer);
+            }
+            question.about = format!("{NO_PERSON}\n\n{about}");
+        }
+    }
+
+    fn is_from_a_person(&self) -> bool {
+        let Some(who) = &self.who else {
+            return true;
+        };
+        let until = Instant::now() + LATE;
+        while who() != Press::Person {
+            if Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(LOOK_AGAIN);
+        }
+        true
+    }
+
+    fn ask_once(&mut self, question: Asked, signal: &Signal) -> Option<Answer> {
         {
             let mut now = self.shared.now();
             now.answer = None;
@@ -161,6 +230,7 @@ impl Face {
     }
 }
 
+#[derive(Clone)]
 struct Asked {
     title: String,
     about: String,
@@ -225,7 +295,7 @@ impl Person for Face {
     }
 
     fn added(&mut self) -> Vec<String> {
-        Vec::new() // the bar has no place yet where the person could add any
+        std::mem::take(&mut self.shared.now().added)
     }
 }
 
@@ -381,6 +451,61 @@ mod tests {
         assert!(!desk.face.allows(&question(), &signal), "words are no yes");
     }
 
+    /// The coding agent runs on the same computer, and could press the button itself.
+    #[test]
+    fn only_a_person_can_say_yes_to_what_an_agent_wants() {
+        let mut desk = Desk::new(PATIENCE);
+        let person = Arc::new(Mutex::new(false));
+        let by = person.clone();
+        desk.face = desk
+            .face
+            .only_from_a_person(move || match *by.lock().unwrap() {
+                true => Press::Person,
+                false => Press::Program,
+            });
+        let (_, unused) = Show::new();
+        let mut scenes = std::mem::replace(&mut desk.scenes, unused);
+        let (buttons, ends) = (desk.buttons.clone(), Ends(desk.signal.clone()));
+        thread::spawn(move || {
+            let mut next = || block_on(scenes.next()).expect("a question");
+            let Scene::Question { about: first, .. } = next() else {
+                panic!("no question");
+            };
+            buttons.press(Action::Choose(0));
+            let Scene::Question { about, choices, .. } = next() else {
+                panic!("no second question");
+            };
+            assert!(about.starts_with(NO_PERSON) && about.ends_with(&first));
+            assert_eq!(choices.len(), 2);
+            *person.lock().unwrap() = true;
+            buttons.press(Action::Choose(0));
+            std::mem::forget(ends);
+            block_on(async { while scenes.next().await.is_some() {} });
+        });
+        let signal = desk.signal.clone();
+        assert!(desk.face.allows(&question(), &signal));
+    }
+
+    #[test]
+    fn a_no_counts_whoever_says_it_and_a_late_watcher_is_waited_for() {
+        for (choice, late, yes) in [(1, 99, false), (0, 3, true)] {
+            let mut desk = Desk::new(PATIENCE);
+            let asked = Mutex::new(0);
+            desk.face = desk.face.only_from_a_person(move || {
+                let mut asked = asked.lock().unwrap();
+                *asked += 1;
+                if *asked > late {
+                    Press::Person
+                } else {
+                    Press::Unknown
+                }
+            });
+            desk.then(move |buttons, _| buttons.press(Action::Choose(choice)));
+            let signal = desk.signal.clone();
+            assert_eq!(desk.face.allows(&question(), &signal), yes);
+        }
+    }
+
     #[test]
     fn an_answer_from_before_the_question_does_not_count() {
         let mut desk = Desk::new(Duration::from_millis(80));
@@ -400,6 +525,23 @@ mod tests {
         let signal = desk.signal.clone();
         assert!(desk.face.allows(&question(), &signal));
         assert_eq!(signal.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_task_waits_for_what_the_person_says_and_hears_it_once() {
+        let mut desk = Desk::new(PATIENCE);
+        let signal = desk.signal.clone();
+        desk.buttons.wait();
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        let buttons = desk.buttons.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            buttons.add("no, the attic");
+        });
+        desk.face.wait_for_resume(&signal);
+        assert_eq!(signal.check(), Ok(()));
+        assert_eq!(desk.face.added(), ["no, the attic"]);
+        assert_eq!(desk.face.added(), [""; 0]);
     }
 
     #[test]

@@ -19,6 +19,12 @@ pub trait Engine {
     /// The person answered the question that is shown in their own words.
     fn answer(&self, text: &str);
 
+    /// The person speaks to the task that runs, so it waits, until `add` or Resume.
+    fn wait(&self);
+
+    /// The task goes on with what they said. Returns whether there was one that could still hear it.
+    fn add(&self, words: &str) -> bool;
+
     /// What others ask for, such as a coding agent. Each entry holds the scenes of one of them. Asked for once, at the start.
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         None

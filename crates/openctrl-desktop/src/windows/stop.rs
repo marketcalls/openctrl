@@ -5,9 +5,10 @@
 //! whether the watcher sees it. While a task runs, the watcher puts itself back every second.
 
 use super::input::marker;
-use super::notice::{Event, Held, Seen, TEST_KEY};
+use super::notice::{Event, Held, Seen, TEST_KEY, press};
 use super::post::pointer;
 use super::system::count_in_pixels;
+use crate::press::Watching;
 use openctrl_core::screen::Signal;
 use openctrl_core::takeover::Takeover;
 use std::cell::RefCell;
@@ -28,10 +29,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+    LLKHF_LOWER_IL_INJECTED, LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED, MSG, MSLLHOOKSTRUCT,
     PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE, WM_QUIT,
-    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 /// How often the watcher puts itself back.
@@ -73,6 +76,8 @@ struct Watcher {
     since: Instant,
     /// Only while a task runs.
     takeover: Option<Takeover>,
+    /// The same.
+    presses: Option<Watching>,
     held: Held,
 }
 
@@ -151,6 +156,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
         seen,
         since: Instant::now(),
         takeover: task.map(|signal| Takeover::new(signal, Duration::ZERO)),
+        presses: is_task.then_some(Watching),
         held: Held::default(),
     }));
     let mut message = MSG::default();
@@ -218,7 +224,8 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, event: LPARAM) -> L
             WM_KEYUP | WM_SYSKEYUP => Event::Up(key.vkCode),
             _ => Event::Other,
         };
-        tell(&event, key.dwExtraInfo);
+        let made = key.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED);
+        tell(&event, key.dwExtraInfo, made.0 != 0);
     }
     // SAFETY: passes on exactly what came in.
     unsafe { CallNextHookEx(None, code, message, event) }
@@ -230,9 +237,12 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
         let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
         let event = match message.0 as u32 {
             WM_MOUSEMOVE => Event::Moved(way_to(mouse.pt)),
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
+            | WM_MBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP => Event::Button,
             _ => Event::Other,
         };
-        tell(&event, mouse.dwExtraInfo);
+        let made = mouse.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED);
+        tell(&event, mouse.dwExtraInfo, made != 0);
     }
     // SAFETY: passes on exactly what came in.
     unsafe { CallNextHookEx(None, code, message, event) }
@@ -256,11 +266,17 @@ fn way_to(point: POINT) -> f32 {
     pixels as f32 / factor
 }
 
-fn tell(event: &Event, marked: usize) {
+/// `made` is whether Windows says that a program made it. No program can take that back.
+fn tell(event: &Event, marked: usize, made: bool) {
     WATCHER.with_borrow_mut(|watcher| {
         let Some(watcher) = watcher else { return };
         let now = watcher.since.elapsed();
         let seen = watcher.held.read(event, marked == marker(), now);
+        if let Some(presses) = &watcher.presses
+            && let Some(press) = press(event, &seen, made)
+        {
+            presses.note(press);
+        }
         match (seen, &mut watcher.takeover) {
             (Seen::Test, _) => {
                 let _ = watcher.seen.send(());
@@ -309,9 +325,13 @@ pub mod tests {
     use super::super::input::key;
     use super::super::post::post;
     use super::*;
+    use crate::{Press, last_press};
     use openctrl_core::screen::Trouble;
     use std::cell::Cell;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{KEYBD_EVENT_FLAGS, VK_ESCAPE};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT_MOUSE, KEYBD_EVENT_FLAGS, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEINPUT,
+        VK_ESCAPE,
+    };
 
     #[test]
     fn no_event_within_the_limit_means_no_events() {
@@ -379,6 +399,55 @@ pub mod tests {
         // The watcher sees everything in order, so after this it has seen the keys above.
         assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
         assert_eq!(signal.check(), Ok(()));
+    }
+
+    /// What a device presses cannot be tried here, only what a program does. See `notice` for the difference.
+    #[test]
+    #[ignore = "sends keys and clicks, so only while nobody uses the computer"]
+    fn a_press_from_a_program_is_not_taken_for_a_person() {
+        let becomes = |wanted: Press, limit: u64| {
+            let end = Instant::now() + Duration::from_millis(limit);
+            while last_press() != wanted && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(last_press(), wanted);
+        };
+        // The middle button does nothing on an empty place, and little anywhere else.
+        let click = || {
+            for flags in [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP] {
+                let event = INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dwFlags: flags,
+                            ..MOUSEINPUT::default()
+                        },
+                    },
+                };
+                // SAFETY: the list is valid, and the size is that of one of its entries.
+                assert_eq!(unsafe { SendInput(&[event], size_of::<INPUT>() as i32) }, 1);
+            }
+        };
+        let watch = StopWatch::for_task(Signal::default()).unwrap();
+        assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+        assert_eq!(last_press(), Press::Unknown, "the proof is no press");
+        let ways: [&dyn Fn(); 3] = [
+            &press_escape_as_a_person,
+            &|| post(&key(VK_ESCAPE.0)).unwrap(),
+            &click,
+        ];
+        for way in ways {
+            way();
+            becomes(Press::Program, 500);
+            becomes(Press::Unknown, 1500);
+        }
+        press_escape_as_a_person();
+        becomes(Press::Program, 500);
+        drop(watch);
+        assert_eq!(last_press(), Press::Unknown);
+        press_escape_as_a_person();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(last_press(), Press::Unknown, "nobody watches");
     }
 
     pub fn press_escape_as_a_person() {

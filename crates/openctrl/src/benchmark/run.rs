@@ -31,7 +31,8 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         BufReader::new(stdin()),
     );
     let (home, ears) = home_and_ears(folder, LastAgent::default());
-    openctrl_ui::run(options, engine, home, ThisVersion, ears, || {});
+    let (_, never) = futures::channel::mpsc::unbounded();
+    openctrl_ui::run(options, engine, home, ThisVersion, ears, never, || {});
     ExitCode::SUCCESS
 }
 

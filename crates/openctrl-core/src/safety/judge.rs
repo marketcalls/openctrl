@@ -35,7 +35,7 @@ impl Judge<'_> {
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) | Action::ClickAt { .. } => self.press(control),
-            Action::DoubleClick(_) => self.start_program(control).and(|| self.press(control)),
+            Action::DoubleClick(_) => self.opens(control).and(|| self.press(control)),
             Action::RightClick(_) if control.is_none() => self.nameless("Click here?"),
             Action::RightClick(_) => Decision::Go,
             Action::Menu(path) => {
@@ -81,7 +81,11 @@ impl Judge<'_> {
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed_sites.iter().any(|site| site == host);
-        if agreed && !carries_data(url) && !self.told.fills_in_secret {
+        let tells = || {
+            let named = |part: &str| self.told.has_words(part);
+            carries_data(url) || self.told.visited.tells(address, named)
+        };
+        if agreed && !self.told.fills_in_secret && !tells() {
             return site;
         }
         if self.told.fills_in_secret && !named {
@@ -130,6 +134,17 @@ impl Judge<'_> {
     /// In a dialog, a form or a message window
     pub fn in_context(&self) -> bool {
         !self.target.around.is_empty() || self.in_dialog()
+    }
+
+    /// Something stands in a field beside it that a button could send. A text that only stays in a document does not count.
+    pub fn is_written(&self) -> bool {
+        let mut fields = self.target.fields.iter();
+        !self.writes_documents()
+            && fields.any(|field| {
+                let name = names::read(&field.name).words;
+                let searches = says(&name, &["search", "find", "filter", "document"]);
+                !field.content.trim().is_empty() && !searches
+            })
     }
 
     /// Without the name of the button itself, and without what somebody wrote into a field: that is no warning.

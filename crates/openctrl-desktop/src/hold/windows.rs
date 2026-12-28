@@ -4,15 +4,15 @@
 use super::{Seen, Watched};
 use openctrl_core::hold::{HoldKey, Now};
 use openctrl_core::settings::Keys;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, WAIT_FAILED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentThread, INFINITE, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    CreateEventW, GetCurrentThread, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
@@ -24,6 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 use windows::core::{PCWSTR, Result};
+
+/// How often the watcher puts itself back. The system takes one off that answered too late, such as after a long sleep, and
+/// says nothing about it.
+const RENEWED: Duration = Duration::from_secs(1);
 
 /// Some laptops have no right Control key. The right Alt key is missing on purpose: many keyboards type letters with it, and
 /// letting go of it opens the menu of many apps, so the field would lose the caret.
@@ -111,6 +115,8 @@ fn code(key: HoldKey) -> VIRTUAL_KEY {
 thread_local! {
     /// The system hands nothing of ours to the hook, but it always calls it on the thread that set it.
     static WATCHED: RefCell<Option<Watched>> = const { RefCell::new(None) };
+    /// The hook of this thread.
+    static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
 }
 
 /// Ends the watcher from another thread.
@@ -129,17 +135,24 @@ pub fn watch(watched: Watched, started: &Sender<Option<Ending>>) {
         let _ = started.send(None);
         return;
     };
+    HOOK.set(Some(hook));
     // Every key on this computer waits for this thread, also while speech is being recognized. And the system removes a hook
     // that answers too late.
     // SAFETY: concerns only this thread.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     if started.send(Some(Ending(over.clone()))).is_ok() {
-        while listen(&over) {
+        let mut renewed = Instant::now();
+        while listen(&over, RENEWED.saturating_sub(renewed.elapsed())) {
+            if renewed.elapsed() >= RENEWED {
+                renew();
+                renewed = Instant::now();
+            }
             check();
         }
     }
-    // SAFETY: set above, and removed only here.
-    let _ = unsafe { UnhookWindowsHookEx(hook) };
+    if let Some(hook) = HOOK.take() {
+        take_off(hook);
+    }
     if let Some(mut watched) = WATCHED.take() {
         watched.give_up();
     }
@@ -162,15 +175,28 @@ fn set_hook() -> Result<HHOOK> {
     }
 }
 
-/// Until something happens or the time is over. False if the watcher has to end.
-fn listen(over: &OwnedHandle) -> bool {
+/// The new one first, so that there is always one. What both see counts once, because the key is held already.
+fn renew() {
+    if let Ok(hook) = set_hook()
+        && let Some(old) = HOOK.replace(Some(hook))
+    {
+        take_off(old);
+    }
+}
+
+fn take_off(hook: HHOOK) {
+    // SAFETY: set by this thread. One that is gone already only gives an error.
+    let _ = unsafe { UnhookWindowsHookEx(hook) };
+}
+
+/// Until something happens or the time is over, at most so long. False if the watcher has to end.
+fn listen(over: &OwnedHandle, most: Duration) -> bool {
     let wait = WATCHED.with_borrow(|watched| {
         let watched = watched.as_ref()?;
         watched.wait(watched.now())
     });
-    let wait = wait.map_or(INFINITE, |wait| {
-        (wait + Duration::from_millis(1)).as_millis() as u32
-    });
+    let wait = wait.map_or(most, |wait| wait.min(most));
+    let wait = (wait + Duration::from_millis(1)).as_millis() as u32;
     let over = HANDLE(over.as_raw_handle());
     // SAFETY: the event lives until after the call.
     let woken = unsafe {
@@ -255,7 +281,12 @@ fn was_clicked() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::HoldWatch;
     use super::*;
+    use crate::windows::stop::tests::move_as_a_person;
+    use openctrl_core::hold::Change;
+    use std::sync::mpsc::channel;
+    use std::thread;
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_C, VK_ESCAPE};
 
     fn event(key: VIRTUAL_KEY, down: bool, held: u8) -> Event {
@@ -301,6 +332,34 @@ mod tests {
         }
         assert_eq!(read(key, event(VK_LSHIFT, true, both)), Seen::OtherKey);
         assert_eq!(read(key, event(VK_C, true, both)), Seen::OtherKey);
+    }
+
+    /// Windows does so with a watcher that answers too late, such as after a long sleep, and tells nobody.
+    #[test]
+    #[ignore = "sends keys, so only while nobody uses the computer"]
+    fn the_key_for_speech_still_works_after_windows_has_taken_the_watcher_off() {
+        let (send, told) = channel();
+        let mut is_first = true;
+        let watch = HoldWatch::start(&[HoldKey::RightControl], move |_, change| {
+            // This runs on the thread of the watcher.
+            if std::mem::take(&mut is_first) {
+                take_off(HOOK.get().unwrap());
+            }
+            let _ = send.send(change);
+        });
+        let watch = watch.unwrap();
+        let hold = || {
+            move_as_a_person(VK_RCONTROL, true);
+            let change = told.recv_timeout(Duration::from_secs(1));
+            move_as_a_person(VK_RCONTROL, false);
+            change
+        };
+        assert_eq!(hold(), Ok(Change::Begin));
+        thread::sleep(Duration::from_millis(1500));
+        while told.try_recv().is_ok() {} // the end of the first time
+        let again = hold();
+        assert!(watch.is_watching());
+        assert_eq!(again, Ok(Change::Begin));
     }
 
     #[test]

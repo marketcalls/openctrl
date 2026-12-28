@@ -68,6 +68,12 @@ impl Line {
         self.stream.process()
     }
 
+    /// A person who starts openctrl once more wants to see the one that runs. Windows lets only the program that they started pass
+    /// on that right.
+    pub fn let_it_come_to_the_front(&self) {
+        self.stream.let_it_come_to_the_front();
+    }
+
     pub fn send(&mut self, text: &str) -> io::Result<()> {
         let length = u32::try_from(text.len()).map_err(|_| ErrorKind::InvalidInput)?;
         if length > LONGEST {

@@ -241,7 +241,8 @@ The model answers with a list of actions. Each runs as soon as it has fully arri
 failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is
 left and offers to go on. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
 openctrl stops and says so.
-Words the user adds while a task runs go into the next turn.
+Words the user adds while a task runs end the plan: no further step of it runs, and the model hears them in the next turn. While
+the user speaks, the task waits. "Stop" alone stops it without the model. A coding agent gets the words with its answer.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
 front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.

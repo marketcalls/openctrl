@@ -10,9 +10,48 @@ pub(super) struct Name {
     pub disguised: bool,
     /// Letters that English does not have.
     pub foreign: bool,
+    /// The same with the word for "&" and "+", if there is one: "Preview & post". Only for finding what is risky, because the
+    /// titles of settings and windows are known without it.
+    pub with_and: Option<Box<Name>>,
 }
 
 pub(super) fn read(text: &str) -> Name {
+    let mut name = read_letters(text);
+    name.with_and = with_and(text).map(|text| Box::new(read_letters(&text)));
+    name
+}
+
+/// A plus stands for the word only between two words, not in "C++" and "+ New".
+fn with_and(text: &str) -> Option<String> {
+    if !text.contains(['&', '\u{ff06}', '\u{fe60}', '+', '\u{ff0b}', '\u{fe62}']) {
+        return None;
+    }
+    let visible: Vec<_> = text.chars().filter(|&c| !is_invisible(c)).collect();
+    let is_word = |c: &char| c.is_alphanumeric();
+    let mut found = false;
+    let mut changed = String::new();
+    for (at, &c) in visible.iter().enumerate() {
+        let (before, after) = (&visible[..at], &visible[at + 1..]);
+        let between = before.iter().any(is_word) && after.iter().any(is_word);
+        let sides = [before.last(), after.first()].map(|c| c.copied().unwrap_or_default());
+        let joins = match c {
+            '&' | '\u{ff06}' | '\u{fe60}' => true,
+            '+' | '\u{ff0b}' | '\u{fe62}' => {
+                sides.iter().all(is_word) || sides.iter().all(|c| c.is_whitespace())
+            }
+            _ => false,
+        };
+        if joins && between {
+            found = true;
+            changed.push_str(" and ");
+        } else {
+            changed.push(c);
+        }
+    }
+    found.then_some(changed)
+}
+
+fn read_letters(text: &str) -> Name {
     let mut name = Name::default();
     let mut plain = String::new();
     let visible: Vec<_> = text.chars().filter(|&c| !is_invisible(c)).collect();
@@ -208,7 +247,7 @@ const ACCENTS: [(char, &str); 22] = [
 ];
 
 /// "btnDeleteAll" becomes "btn", "Delete", "All".
-fn humps(word: &str) -> Vec<&str> {
+pub(super) fn humps(word: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut start = 0;
     let mut before = ' ';

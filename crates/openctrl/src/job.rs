@@ -9,6 +9,7 @@ use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::task::{Budget, Hands, Outcome, Report, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
+use openctrl_desktop::Press;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -22,6 +23,8 @@ pub trait Tools: Send + Sync + 'static {
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     fn rules(&self) -> Rules;
+    /// Who pressed a key or a button last. Known only while the watch is on.
+    fn last_press(&self) -> Press;
     /// Whether the person switched it on that coding agents may ask for something.
     fn agents(&self) -> bool;
     /// The app that a program belongs to, such as the terminal that a coding agent runs in.
@@ -67,6 +70,11 @@ impl Job {
             local: Some((local, told(words))),
             ..Job::new(words)
         }
+    }
+
+    /// Whether it can still take in words. A command that needs no AI is over before anyone has said them.
+    pub fn hears(&self) -> bool {
+        self.local.is_none()
     }
 
     /// What the bar shows until the task itself says more.
@@ -234,6 +242,8 @@ pub mod tests {
         pub no_ai: Mutex<bool>,
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
+        /// Otherwise it is a person.
+        pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
         pub stops: Mutex<bool>,
         /// As many as run at the same moment.
@@ -276,6 +286,13 @@ pub mod tests {
 
         fn rules(&self) -> Rules {
             Rules::default()
+        }
+
+        fn last_press(&self) -> Press {
+            match *self.0.a_program_presses.lock().unwrap() {
+                true => Press::Program,
+                false => Press::Person,
+            }
         }
 
         fn agents(&self) -> bool {

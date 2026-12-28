@@ -25,6 +25,8 @@ enum Fate {
     Refused,
     /// The person took the mouse while it ran.
     Interrupted,
+    /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
+    Corrected,
     /// It may have happened.
     Unclear,
 }
@@ -34,15 +36,11 @@ impl Run<'_, '_> {
         let key = Key::of(&action, &self.shown.look);
         // For the AI in the words of the list that it knows. What `find` sees may be private.
         let known = words::doing(&action, &self.as_shown(&action));
-        if can_commit(&action) && self.memory.told.words.is_some() && self.expected.is_none() {
-            // "Wait, do not send it yet!" Whoever works for a coding agent has no such words, and a saved task listens by itself.
-            let added = self.take_added();
-            if !added.is_empty() {
-                self.reply.answers.extend(added);
-                self.tell_step(&known, ADDED);
-                self.note(NOTHING_AFTER.into());
-                return Ok(ControlFlow::Break(()));
-            }
+        // "Wait, do not send it yet!" A saved task listens by itself.
+        if self.expected.is_none() && self.is_corrected() {
+            self.tell_step(&known, ADDED);
+            self.note(NOTHING_AFTER.into());
+            return Ok(ControlFlow::Break(()));
         }
         self.reply.steps.push(key.clone());
         if self.memory.ran_before(&self.reply.steps) {
@@ -67,6 +65,14 @@ impl Run<'_, '_> {
                 Ok(ControlFlow::Break(()))
             }
         }
+    }
+
+    /// Whether the person has just added something. It goes to the AI with the next turn, and the plan from before is over.
+    fn is_corrected(&mut self) -> bool {
+        let added = self.take_added();
+        let corrected = !added.is_empty();
+        self.reply.answers.extend(added);
+        corrected
     }
 
     fn fate(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
@@ -106,6 +112,7 @@ impl Run<'_, '_> {
                 self.tell_step(known, REFUSED);
             }
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
+            Fate::Corrected => self.tell_step(known, ADDED),
             Fate::Unclear => self.ask_what_came_of_it(&doing, known, key)?,
         }
         self.note(NOTHING_AFTER.into());
@@ -116,7 +123,9 @@ impl Run<'_, '_> {
     fn attempt(&mut self, action: &Action) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
         loop {
-            self.hold()?;
+            if self.hold()? && self.is_corrected() {
+                return Ok(Fate::Corrected);
+            }
             if !self.is_still_expected()? {
                 return Ok(not(Trouble::Gone));
             }
@@ -174,6 +183,9 @@ impl Run<'_, '_> {
                 if !sites.contains(&site) {
                     sites.push(site);
                 }
+            }
+            if let Action::OpenUrl(address) = action {
+                self.memory.told.opens(address, agreed.is_some());
             }
             // For the question of the app itself that may follow.
             if !matches!(action, Action::WaitFor(..)) {

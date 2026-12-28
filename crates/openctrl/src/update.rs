@@ -55,10 +55,9 @@ impl Updater for Releases {
     }
 
     fn look(&self) -> Job<Result<Option<NewVersion>, String>> {
-        let _ = note_look(&self.looked); // or it looks again a bit too early
-        let found = self.found.clone();
+        let (looked, found) = (self.looked.clone(), self.found.clone());
         Box::new(move || {
-            let news = look().map_err(words)?;
+            let news = note_answer(&looked, look()).map_err(words)?;
             let new = news.as_ref().map(|news| NewVersion {
                 version: news.version.to_string(),
                 notes: news.notes.clone(),
@@ -158,6 +157,14 @@ fn looked_within(file: &Path, time: Duration) -> bool {
     modified.ok().and_then(age).is_some_and(|age| age < time)
 }
 
+/// Without internet there was no answer, so it looks again within the hour.
+fn note_answer<T>(file: &Path, answer: Result<T, Trouble>) -> Result<T, Trouble> {
+    if !matches!(answer, Err(Trouble::Offline)) {
+        let _ = note_look(file); // or it looks again a bit too early
+    }
+    answer
+}
+
 fn note_look(file: &Path) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
@@ -186,6 +193,21 @@ mod tests {
             .set_modified(later)
             .unwrap();
         assert!(!looked_within(&file, DAY));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Whoever opens the computer in a train every morning would otherwise never hear of a new version.
+    #[test]
+    fn a_look_without_internet_does_not_count() {
+        let folder = std::env::temp_dir().join(format!("openctrl-offline-{}", std::process::id()));
+        let file = folder.join("looked-for-updates");
+        let _ = note_answer::<()>(&file, Err(Trouble::Offline));
+        assert!(!looked_within(&file, DAY));
+        for answer in [Ok(()), Err(Trouble::NotOurs)] {
+            let _ = fs::remove_file(&file);
+            assert_eq!(note_answer(&file, answer), answer);
+            assert!(looked_within(&file, DAY));
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 

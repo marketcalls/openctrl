@@ -29,6 +29,7 @@ use windows::Win32::System::Pipes::{
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, PWSTR};
 
 const BUFFER: u32 = 64 * 1024;
@@ -223,6 +224,13 @@ impl Stream {
         };
         asked.ok()?;
         Some(id)
+    }
+
+    pub fn let_it_come_to_the_front(&self) {
+        if let Some(process) = self.process() {
+            // SAFETY: takes a number, also of a process that is gone.
+            let _ = unsafe { AllowSetForegroundWindow(process) };
+        }
     }
 
     /// The system has no way to wait for this without taking the text out, so this looks again and again.
