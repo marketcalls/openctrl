@@ -4,7 +4,8 @@ use super::desk::MOST_NODES;
 use super::kind::Part;
 use super::known;
 use super::names::{self, DIALOG, is_popup};
-use super::page::{self, pages};
+use super::page;
+use super::pages::{self, Inside};
 use super::read::{Limits, Reading, Roots, is_busy, read};
 use super::system::{self, Programs};
 use super::uia::{ANSWER, Element, Uia, flag};
@@ -15,10 +16,15 @@ use windows::Win32::UI::Accessibility::{UIA_IsDialogPropertyId, UIA_WindowIsModa
 
 /// For the addresses of all other windows together.
 const OTHERS: Duration = Duration::from_millis(250);
+/// For the page behind a question.
+const BEHIND: Duration = Duration::from_millis(500);
 /// Enough to come from a window to the page in it.
 const WAY_TO_PAGE: usize = 300;
 /// More menus are never open at the same time.
 const MOST_MENUS: usize = 6;
+
+/// Of what a browser shows. Nothing for what is no page.
+type Address = Option<Result<String, Unreadable>>;
 
 #[derive(Default)]
 pub struct Windows {
@@ -99,14 +105,27 @@ impl Windows {
         read.map_or(about.title.clone(), |read| known::title(about, &read))
     }
 
-    pub fn address(&mut self, pid: u32, read: &Reading) -> Option<Result<String, Unreadable>> {
-        page::address(&pages(&read.nodes), self.is_browser(pid))
+    /// `read` is what this window shows.
+    pub fn address(&mut self, uia: &Uia, window: HWND, read: &Reading) -> Address {
+        if !self.is_browser(system::app_of(window)) {
+            return page::address(&page::pages(&read.nodes), false);
+        }
+        let end = Instant::now() + BEHIND;
+        Some(pages::of_window(inside(window, read), |it| {
+            look_inside(uia, it, end)
+        }))
     }
 
     pub fn is_browser(&mut self, pid: u32) -> bool {
         let browsers = self.browsers.get_or_insert_with(system::browsers);
         let program = system::program(pid).map(|it| names::program_id(&it));
         program.is_some_and(|it| browsers.contains(&it))
+    }
+
+    /// From now on the program that runs in this process is the only browser.
+    #[cfg(test)]
+    pub fn take_for_browser(&mut self, pid: u32) {
+        self.browsers = system::program(pid).map(|it| vec![names::program_id(&it)]);
     }
 
     /// All others on the screen, from the front to the back. `only` is for tests, which must not read a person's windows.
@@ -164,15 +183,28 @@ impl Windows {
         window: HWND,
         pid: u32,
         end: Instant,
-    ) -> Option<Result<String, Unreadable>> {
+    ) -> Address {
         if !self.is_browser(pid) {
             return None;
         }
-        let read = way_to_page(uia, window, end);
-        Some(read.map_or(Err(Unreadable), |read| {
-            page::address(&pages(&read.nodes), true).unwrap_or(Err(Unreadable))
-        }))
+        let behind = |it| look_inside(uia, it, end);
+        let first = behind(window);
+        Some(first.map_or(Err(Unreadable), |it| pages::of_window(it, behind)))
     }
+}
+
+/// What this window of a browser shows, as far as its pages go.
+fn inside(window: HWND, read: &Reading) -> Inside<HWND> {
+    Inside {
+        pages: page::pages(&read.nodes),
+        // No browser puts a page into a classic dialog, and one with many files is hardly ever read completely.
+        sure: read.complete || system::class(window) == DIALOG,
+        owner: system::owner(window),
+    }
+}
+
+fn look_inside(uia: &Uia, window: HWND, end: Instant) -> Option<Inside<HWND>> {
+    way_to_page(uia, window, end).map(|read| inside(window, &read))
 }
 
 fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {

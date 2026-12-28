@@ -279,7 +279,7 @@ impl Desk {
             number: self.number,
             front: front.app.clone(),
             window: Some(Window {
-                address: self.windows.address(front.app.pid, &read),
+                address: self.windows.address(&self.uia, front.handle, &read),
                 title: known::title(&front.window, &read),
                 ..front.window.clone()
             }),

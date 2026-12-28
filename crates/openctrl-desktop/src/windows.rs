@@ -2,7 +2,7 @@
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
 //! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `kind`, `habits`,
-//! `keys`, `input`, `points`, `pixels`, `names`, `same`, `notice`. The rest talks to the system.
+//! `keys`, `input`, `points`, `pixels`, `names`, `same`, `notice`, `pages`. The rest talks to the system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod habits;
@@ -11,6 +11,7 @@ mod keys;
 mod kind;
 mod names;
 mod notice;
+mod pages;
 mod pixels;
 mod points;
 mod same;
@@ -108,6 +109,17 @@ mod desktop {
                 worker: Worker::start(Some(process)),
                 session: Session::default(),
             }
+        }
+
+        /// The same, and takes it for a browser.
+        #[cfg(test)]
+        pub fn only_browser(process: u32) -> Windows {
+            let mut windows = Windows::only(process);
+            let known = windows.worker.ask(Some(LIMIT), None, move |desk| {
+                desk.windows.take_for_browser(process);
+            });
+            assert_eq!(known, Ok(()));
+            windows
         }
     }
 

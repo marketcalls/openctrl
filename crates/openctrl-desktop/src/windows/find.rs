@@ -14,6 +14,7 @@ use super::menu::{self, How};
 use super::names::DIALOG;
 use super::near::near;
 use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
+use super::pages::add_pages;
 use super::points::Area;
 use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, read};
@@ -311,7 +312,7 @@ impl Desk {
             found.target.inner_pages = inner_pages(&read.nodes, focus).1;
         }
         found.target.window = Some(Window {
-            address: self.windows.address(front.app.pid, read),
+            address: self.windows.address(&self.uia, front.handle, read),
             title: known::title(&front.window, read),
             ..front.window.clone()
         });
@@ -395,12 +396,16 @@ impl Desk {
         found.target.control = Some(control(&read.nodes, index, remembered.control.id));
         found.element = Some(read.elements[index].clone());
         found.content = read.nodes[index].value.clone();
+        self.fill(&mut found, front, &read, index)?;
         if let Some(drop) = drop {
             let index = self.again(&read, front, drop)?;
             found.target.drop = Some(control(&read.nodes, index, drop.control.id));
             found.drop = Some(read.elements[index].clone());
+            let outer = found.target.window.as_ref();
+            let outer = outer.and_then(|it| it.address.clone());
+            let inner = &mut found.target.inner_pages;
+            add_pages(&read.nodes, index, outer.as_ref(), inner);
         }
-        self.fill(&mut found, front, &read, index)?;
         if let Action::Draw(_, drawing) = action {
             let now = found.target.control.as_ref().and_then(|it| it.free);
             let now = now.ok_or_else(no_sheet)?;
@@ -534,7 +539,7 @@ impl Desk {
         let page = pages_around(nodes, index).next();
         let address = match outer {
             Some(outer) => Some(nodes[outer].address.clone().ok_or(Unreadable)),
-            None => self.windows.address(front.app.pid, read),
+            None => self.windows.address(&self.uia, front.handle, read),
         };
         found.target.window = Some(Window {
             address,
