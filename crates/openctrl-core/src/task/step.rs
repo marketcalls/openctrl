@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Longer than this, the AI should look again instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// So many waits of a task may run out, and the last of them ends it.
+const WAITS: u32 = 10;
 
 enum Fate {
     /// With the text of what was read.
@@ -45,6 +47,7 @@ impl Run<'_, '_> {
         self.reply.steps.push(key.clone());
         if self.memory.ran_before(&self.reply.steps) {
             self.tell_step(&known, RAN_BEFORE);
+            self.reply.passed_over = true;
             return Ok(ControlFlow::Continue(()));
         }
         self.memory.doubted = false;
@@ -57,18 +60,25 @@ impl Run<'_, '_> {
             }
             fate => {
                 self.memory.record.spoil();
-                // After a no, or if there was only something to read, the step before this one was the last.
-                if !matches!(fate, Fate::Refused) && !matches!(action, Action::ReadText(_)) {
+                // After a no, or if there was only something to look at, the step before this one was the last.
+                let was_not_tried = matches!(fate, Fate::Refused | Fate::Corrected);
+                if !was_not_tried && !only_looks(&action) {
                     self.memory.last = Last::Failed;
                 }
-                self.end_the_reply(fate, &known, key)?;
+                // Whatever is waited for may take longer than the longest wait.
+                if matches!(action, Action::WaitFor(..)) && self.memory.waited < WAITS {
+                    self.memory.waited += 1;
+                    self.memory.learned = true;
+                    self.memory.failed.retain(|failed| *failed != key);
+                }
+                self.end_the_reply(&action, fate, &known, key)?;
                 Ok(ControlFlow::Break(()))
             }
         }
     }
 
     /// Whether the person has just added something. It goes to the AI with the next turn, and the plan from before is over.
-    fn is_corrected(&mut self) -> bool {
+    pub(super) fn is_corrected(&mut self) -> bool {
         let added = self.take_added();
         let corrected = !added.is_empty();
         self.reply.answers.extend(added);
@@ -93,7 +103,13 @@ impl Run<'_, '_> {
     }
 
     /// The steps after this one were planned for a world in which it worked.
-    fn end_the_reply(&mut self, fate: Fate, known: &str, key: Key) -> Result<(), Outcome> {
+    fn end_the_reply(
+        &mut self,
+        action: &Action,
+        fate: Fate,
+        known: &str,
+        key: Key,
+    ) -> Result<(), Outcome> {
         let doing = self.memory.progress.now().to_owned();
         self.end_step(State::Failed);
         match fate {
@@ -113,7 +129,10 @@ impl Run<'_, '_> {
             }
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
-            Fate::Unclear => self.ask_what_came_of_it(&doing, known, key)?,
+            Fate::Unclear => {
+                let in_part = matches!(action, Action::Type(..) | Action::Draw(..));
+                self.ask_what_came_of_it(&doing, in_part, known, key)?;
+            }
         }
         self.note(NOTHING_AFTER.into());
         Ok(())
@@ -316,6 +335,7 @@ impl Run<'_, '_> {
         let seen = self.look()?;
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
+            _ if copies_or_saves(action) => Last::Changed,
             Some(Hidden::Unreadable(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn. The system said that it worked.
             _ if is_adjusted || is_drawn => Last::Changed,
@@ -360,15 +380,31 @@ impl Run<'_, '_> {
         self.memory.learned |= self.memory.read.insert(hash.finish());
     }
 
-    fn ask_what_came_of_it(&mut self, doing: &str, known: &str, key: Key) -> Result<(), Outcome> {
+    /// `in_part` is for what openctrl does bit by bit. It ends after the first one that nobody can see.
+    fn ask_what_came_of_it(
+        &mut self,
+        doing: &str,
+        in_part: bool,
+        known: &str,
+        key: Key,
+    ) -> Result<(), Outcome> {
         self.settle()?;
-        let question = format!("{doing}: openctrl cannot tell whether that worked. Did it?");
-        let choices = [WORKED, DID_NOT].map(String::from);
+        let (question, choices, unclear) = if in_part {
+            let question = "openctrl cannot see how much of it is there. Is all of it there?";
+            (question, [ALL_OF_IT, A_PART], UNCLEAR_PART)
+        } else {
+            let question = "openctrl cannot tell whether that worked. Did it?";
+            (question, [WORKED, DID_NOT], UNCLEAR)
+        };
+        let question = format!("{doing}: {question}");
+        let choices = choices.map(String::from);
         let person = &mut self.worker.person;
         let answer = person.answers(&question, &choices, self.worker.signal);
+        let answer = answer.map(|answer| answer.words);
+        self.show();
         self.settle()?;
         self.memory.last = match answer.as_deref() {
-            Some(WORKED) => Last::Changed,
+            Some(WORKED | ALL_OF_IT | A_PART) => Last::Changed,
             Some(DID_NOT) => Last::Failed,
             _ => Last::Unseen,
         };
@@ -376,13 +412,13 @@ impl Run<'_, '_> {
             Some(answer) => {
                 self.memory.learned = true;
                 let answer = visible(&answer);
-                self.tell_step(known, &format!("{UNCLEAR} The person says: {answer}"));
+                self.tell_step(known, &format!("{unclear} The person says: {answer}"));
             }
             None => {
                 self.memory.unsure.push(key);
                 self.tell_step(
                     known,
-                    &format!("{UNCLEAR} The person did not answer. {NOT_AGAIN}"),
+                    &format!("{unclear} The person did not answer. {NOT_AGAIN}"),
                 );
             }
         }
@@ -446,6 +482,10 @@ const REFUSED: &str = "not done. The person said no. Do not try it again, also n
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
 const INTERRUPTED: &str = "the person took the mouse while it ran, so it may have run in part. Look at what is there now.";
 const UNCLEAR: &str = "nobody can tell whether it worked.";
+const ALL_OF_IT: &str = "Yes, all of it";
+const A_PART: &str = "No, only a part";
+const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
+    if you cannot see it either, do not write the beginning again.";
 const NOT_AGAIN: &str = "It will not be done again in this task.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
 const CHANGED: &str =
@@ -501,6 +541,20 @@ fn can_commit(action: &Action) -> bool {
         | Action::Key(..)
         | Action::ClickAt { .. } => true,
     }
+}
+
+/// Whether nothing is different after it, so that nothing is missing if it did not work.
+fn only_looks(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::ReadText(_) | Action::WaitFor(..) | Action::Hover(_)
+    )
+}
+
+/// No window shows what was copied, and few show that something was saved.
+fn copies_or_saves(action: &Action) -> bool {
+    matches!(action, Action::Key(_, keys)
+        if keys.main && !keys.alt && !keys.shift && !keys.other && ["c", "s"].contains(&keys.key.as_str()))
 }
 
 /// Whether an app that hangs may still do it later, all at once.

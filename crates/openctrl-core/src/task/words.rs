@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Dial, Direction};
 use crate::screen::{Control, Target, Trouble, visible};
+use crate::spoken::plain_words;
 
 /// Such as "Pressing Reply". The names come from the control that would really be reached, not from the AI.
 pub(super) fn doing(action: &Action, target: &Target) -> String {
@@ -91,6 +92,41 @@ fn way(direction: Direction) -> &'static str {
         Direction::Left => "left",
         Direction::Right => "right",
     }
+}
+
+/// Whether an AI only says what it is about to do. It never asks more than one request too much, so it may be wrong at times.
+pub(super) fn announces(said: &str) -> bool {
+    const COMES_NEXT: [&str; 12] = [
+        "i will",
+        "ill",
+        "let me",
+        "im going to",
+        "i am going to",
+        "im about to",
+        "now i",
+        "next i",
+        "first i",
+        "then i",
+        "lets",
+        "proceeding to",
+    ];
+    let end = said.trim_end();
+    if end.ends_with([':', '…']) || end.ends_with("...") {
+        return true;
+    }
+    let mut sentences = end.split_inclusive(['.', '!', '?', '\n']);
+    let last = sentences.rfind(|it| !it.trim().is_empty());
+    let words = plain_words(last.unwrap_or_default());
+    let all = words.join(" ");
+    let order = ["now", "next", "first", "then", "so", "ok", "okay"];
+    let rest = words
+        .iter()
+        .skip_while(|word| order.contains(&word.as_str()));
+    let rest = rest.cloned().collect::<Vec<_>>().join(" ");
+    COMES_NEXT.iter().any(|begins| {
+        let begins = format!("{begins} ");
+        all.starts_with(&begins) || rest.starts_with(&begins)
+    })
 }
 
 /// The task in a few words.

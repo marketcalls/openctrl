@@ -1,0 +1,293 @@
+//! Small things that go wrong all the time, with people, with an AI and with a screen. None of them may cost the person their task.
+
+use super::fake::*;
+use super::stage::{Stage, stage};
+use super::*;
+use crate::Wish;
+use crate::action::Keys;
+use crate::ai::Step;
+use crate::screen::ControlId;
+use std::time::Duration;
+
+fn page() -> Vec<Pane> {
+    let next = pane(3, "Notes", "Second", vec![field("Title", "")]);
+    vec![pane(
+        2,
+        "Notes",
+        "First",
+        vec![
+            button("Next", Effect::Open(Box::new(next))),
+            button("Light", Effect::Switch),
+            button("Broken", Effect::Nothing),
+            field("Body", ""),
+        ],
+    )]
+}
+
+fn wait(words: &str) -> Cue {
+    step(Step::Do(Action::WaitFor(
+        words.into(),
+        Duration::from_secs(5),
+    )))
+}
+
+fn say(words: &str) -> Cue {
+    step(Step::Say(words.into()))
+}
+
+fn ask(question: &str, choices: &[&str]) -> Cue {
+    let choices = choices.iter().map(|it| (*it).to_owned()).collect();
+    step(Step::Ask(question.into(), choices))
+}
+
+fn done_with(words: &str) -> Outcome {
+    Outcome::Done(words.into())
+}
+
+fn answered(words: &str) -> Outcome {
+    Outcome::Said(words.into())
+}
+
+fn contains(text: &str, part: &str) {
+    assert!(text.contains(part), "{part:?} is missing in:\n{text}");
+}
+
+// Waiting
+
+/// To wait changes nothing. The message is on its way, and a doubt about it would only invite the AI to send it again.
+#[test]
+fn a_word_that_never_comes_does_not_spoil_what_was_done() {
+    let replies = [
+        says([fill("Message", "hi"), press("Send"), wait("Delivered")]),
+        says([done("Sent.")]),
+    ];
+    let mut stage = stage(vec![chat()], replies);
+    let report = stage.play("send hi to Sam");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!((report.turns, stage.sent().len()), (2, 1));
+}
+
+/// A download takes longer than the longest wait.
+#[test]
+fn an_ai_can_wait_for_the_same_words_again() {
+    let wait = || wait("Download complete");
+    let replies = [
+        says([press("Light"), wait()]),
+        says([wait()]),
+        says([wait()]),
+        says([wait()]),
+        says([wait(), done("It is there.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.after(4, Moment::Think, |w| {
+        w.front_mut().things.push(text("Download complete"));
+    });
+    let report = stage.play("tell me when the download is there");
+    assert_eq!(report.outcome, done_with("It is there."));
+}
+
+#[test]
+fn nobody_waits_forever() {
+    let mut stage = stage(page(), []);
+    stage.ai.otherwise = Some(Box::new(|_| says([wait("Never")])));
+    let report = stage.play("wait for it");
+    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    assert!(report.turns <= 12, "{}", report.turns);
+}
+
+// People say more while the AI thinks
+
+#[test]
+fn nobody_is_asked_what_they_have_just_said() {
+    let replies = [
+        says([ask("Which Sam?", &["Sam Miller", "Sam Jones"])]),
+        says([press("Light"), done("Written.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.person.adds = [vec![], vec!["Sam Miller, I mean".into()]].into();
+    assert_eq!(stage.play("write to Sam").outcome, done_with("Written."));
+    assert!(stage.person.questions.is_empty());
+    let told = stage.told_ai(1);
+    contains(&told, "PERSON Sam Miller, I mean");
+    contains(&told, "Your question was not asked");
+}
+
+#[test]
+fn who_completes_a_question_gets_one_answer() {
+    let replies = [
+        says([say("It is 20 degrees.")]),
+        says([say("In Chennai it will be 31 degrees.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.person.adds = [vec![], vec!["in Chennai, tomorrow".into()]].into();
+    let report = stage.play("how warm is it");
+    assert_eq!(
+        report.outcome,
+        answered("In Chennai it will be 31 degrees.")
+    );
+    contains(&stage.told_ai(1), "The person has not seen your answer");
+}
+
+/// The AI has to know when a name may have been heard wrong, and what a word of another language means.
+#[test]
+fn a_spoken_answer_keeps_its_meaning() {
+    let replies = [
+        says([ask("Who should get it?", &[])]),
+        says([press("Light"), done("Written.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    let answer = Wish {
+        english: Some("My brother".into()),
+        spoken: true,
+        ..Wish::from("என் தம்பி")
+    };
+    stage.person.answers = [answer].into();
+    stage.play("write a letter");
+    let told = stage.told_ai(1);
+    contains(&told, "என் தம்பி");
+    contains(&told, "(In English: My brother)");
+    contains(&told, "(I said this aloud.)");
+}
+
+/// Or they answer it again, and those words are lost.
+#[test]
+fn the_question_leaves_as_soon_as_it_is_answered() {
+    let replies = [
+        says([ask("What should it be called?", &[])]),
+        says([press("Light"), done("Named.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.person.answers = ["Shopping".into()].into();
+    stage.play("make a new list");
+    let next = &stage.person.scenes[stage.person.answered_at];
+    let Scene::Working(progress) = next else {
+        panic!("{next:?}")
+    };
+    assert!(progress.steps.is_empty(), "before the AI thinks");
+}
+
+// What an AI does
+
+/// Some models tell what they are about to do, in a reply of its own.
+#[test]
+fn to_announce_a_step_is_not_to_end() {
+    for announced in [
+        "Now I will turn the page.",
+        "Next, I'll turn the page",
+        "Let me turn the page.",
+        "I'm going to turn the page now.",
+        "Turning the page:",
+    ] {
+        let replies = [
+            says([press("Light")]),
+            says([say(announced)]),
+            says([press("Next"), done("Turned.")]),
+        ];
+        let mut stage = stage(page(), replies);
+        let report = stage.play("light, next");
+        assert_eq!(report.outcome, done_with("Turned."), "{announced}");
+        contains(&stage.told_ai(2), "only said what comes next");
+    }
+    // An answer costs no second request, and whoever insists is believed.
+    let replies = [
+        says([press("Light")]),
+        says([say("They open at nine. Then they will close at five.")]),
+    ];
+    assert_eq!(stage(page(), replies).play("when").turns, 2);
+    let will = || says([say("I will be here.")]);
+    let mut stage = stage(page(), [will(), will()]);
+    assert_eq!(
+        stage.play("say that you will be here").outcome,
+        answered("I will be here.")
+    );
+}
+
+/// The person asked for two things, and one of them was found out.
+#[test]
+fn an_answer_is_shown_also_if_the_rest_goes_wrong() {
+    let meeting = "The meeting is at three.";
+    let replies = [
+        says([say(meeting), press("Light")]),
+        says([press("Broken"), done("Written down.")]),
+        says([done("Written down.")]),
+    ];
+    let report = stage(page(), replies).play("when is it, and write it down");
+    let Outcome::Said(text) = &report.outcome else {
+        panic!("{report:?}")
+    };
+    contains(text, meeting);
+
+    let nowhere = || press("Nowhere");
+    let replies = [
+        says([say(meeting), press("Light")]),
+        says([nowhere()]),
+        says([nowhere()]),
+    ];
+    let report = stage(page(), replies).play("when is it, and write it down");
+    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    assert_eq!(report.so_far.found_out.as_deref(), Some(meeting));
+}
+
+/// "Three guests" are three presses on the same button.
+#[test]
+fn what_was_passed_over_is_not_taken_for_done() {
+    let ha = || types("Body", "ha");
+    let replies = [
+        makes_no_sense([ha()], "Step 2 is not known."),
+        says([ha(), ha(), done("Three times.")]),
+        says([ha(), done("Three times.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    assert_eq!(
+        stage.play("write ha three times").outcome,
+        done_with("Three times.")
+    );
+    assert_eq!(stage.value("Body"), "hahaha");
+    contains(&stage.told_ai(2), "passed over");
+}
+
+/// Each of these replies did something.
+#[test]
+fn a_slip_in_every_reply_does_not_end_a_task_that_moves_on() {
+    let replies = [
+        makes_no_sense([press("Light")], "Step 2 is not known."),
+        makes_no_sense([types("Body", "a")], "Step 2 is not known."),
+        makes_no_sense([types("Body", "b")], "Step 2 is not known."),
+        says([press("Next"), done("Ready.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    assert_eq!(stage.play("all of it").outcome, done_with("Ready."));
+}
+
+/// Some web editors never show their text to other apps, so typing ends after the first few letters.
+#[test]
+fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
+    let replies = [
+        says([types("Body", "a long letter to Sam")]),
+        says([done("Written.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+    stage.play("write a letter to Sam");
+    contains(&stage.person.questions[0], "Is all of it there?");
+    contains(&stage.told_ai(1), "ended after the first part");
+}
+
+/// No window shows what was copied.
+#[test]
+fn to_copy_and_to_save_change_nothing_that_can_be_seen() {
+    let keys = |key: &str| {
+        let key = Keys {
+            key: key.into(),
+            main: true,
+            ..Keys::default()
+        };
+        on("Body", move |id: ControlId| Action::Key(id, key.clone()))
+    };
+    for key in ["c", "s"] {
+        let mut stage: Stage = stage(page(), [says([keys(key), done("Ready.")])]);
+        let report = stage.play("copy this, or save it");
+        assert_eq!(report.outcome, done_with("Ready."), "{key}");
+        assert_eq!(report.turns, 1);
+    }
+}

@@ -17,6 +17,8 @@ use std::time::Duration;
 const PAUSE: Duration = Duration::from_millis(900);
 /// After "and" or "to".
 const BREATH: Duration = Duration::from_secs(2);
+/// So many in a row, and the next one would be lost as well.
+const MOST_LOST: u32 = 3;
 /// Samples without a word, until it asks whether anybody is still there.
 const QUIET: usize = 60 * SAMPLES_A_SECOND;
 
@@ -54,6 +56,7 @@ fn attend<B: Body>(
     let mut shown = None;
     let mut quiet = 0;
     let mut since_look = 0;
+    let mut lost_in_a_row = 0;
     loop {
         if is_over(changes) {
             return None;
@@ -101,7 +104,7 @@ fn attend<B: Body>(
                 since_look = 0;
                 if body.plays() {
                     now.drop_words(show);
-                    now = Now::Ignored;
+                    now = Now::Plays;
                 }
             }
             match (part, &mut now) {
@@ -117,12 +120,24 @@ fn attend<B: Body>(
                     sentence.length += sound.len();
                 }
                 (Part::Ends, Now::Sentence(sentence)) => {
-                    let end = sentence.end(changes, show)?;
+                    match sentence.end(changes)? {
+                        Caught::Lost(why) => {
+                            lost_in_a_row += 1;
+                            if let Some(why) = sentence.got_lost(why, lost_in_a_row, show) {
+                                return Some(why);
+                            }
+                            open.lost = !sentence.has_words();
+                        }
+                        caught => {
+                            if matches!(caught, Caught::Words) {
+                                quiet = 0;
+                            }
+                            sentence.is_over(show);
+                            (open.lost, lost_in_a_row) = (false, 0);
+                        }
+                    }
                     now = Now::Nothing;
                     shown = None;
-                    if end == End::Broken {
-                        return None;
-                    }
                 }
                 (Part::Ends, _) => now = Now::Nothing,
                 _ => {}
@@ -135,14 +150,16 @@ fn attend<B: Body>(
                 Caught::Nothing => {}
                 Caught::Words => quiet = 0,
                 Caught::Lost(why) => {
-                    let words = std::mem::take(&mut sentence.now.words);
-                    if words.is_empty() {
-                        return reason(lost(why));
+                    lost_in_a_row += 1;
+                    if let Some(why) = sentence.got_lost(why, lost_in_a_row, show) {
+                        return Some(why);
                     }
-                    show(rescued(words, why));
-                    return None;
+                    open.lost = !sentence.has_words();
+                    now = Now::Ignored; // the rest of it
                 }
             }
+        }
+        if let Now::Sentence(sentence) = &mut now {
             if is_too_long {
                 let words = std::mem::take(&mut sentence.now.words);
                 show(kept(words, "Two minutes are the most for one time."));
@@ -150,13 +167,13 @@ fn attend<B: Body>(
             }
             sentence.show(show);
         }
-        open.plays = matches!(now, Now::Ignored);
+        open.plays = matches!(now, Now::Plays);
         let has_words = matches!(&now, Now::Sentence(sentence) if sentence.shown.is_some());
         if !has_words && (microphone.hears() || open.muted) && shown != Some(open) {
             show(Moment::Open(open));
             shown = Some(open);
         }
-        if quiet >= QUIET {
+        if quiet >= QUIET && !matches!(now, Now::Sentence(_)) {
             quiet = 0;
             show(Moment::Quiet);
         }
@@ -167,7 +184,9 @@ enum Now {
     /// Nobody speaks.
     Nothing,
     Sentence(Sentence),
-    /// Someone speaks, or the computer itself does.
+    /// Someone speaks, but what the computer itself plays is as loud.
+    Plays,
+    /// Nobody could recognize how this sentence began.
     Ignored,
 }
 
@@ -201,13 +220,6 @@ enum Caught {
     Nothing,
     Words,
     Lost(Lost),
-}
-
-#[derive(PartialEq)]
-enum End {
-    Good,
-    /// The next sentence would end in the same way.
-    Broken,
 }
 
 impl Sentence {
@@ -251,7 +263,7 @@ impl Sentence {
     }
 
     /// Nothing if the person closed the bar meanwhile. The recognizer has its own limits, so an answer always comes.
-    fn end(&mut self, changes: &Receiver<Change>, show: &mut dyn FnMut(Moment)) -> Option<End> {
+    fn end(&mut self, changes: &Receiver<Change>) -> Option<Caught> {
         self.recognizer.finish();
         loop {
             if is_over(changes) {
@@ -259,27 +271,43 @@ impl Sentence {
             }
             match self.heard.recv_timeout(STEP) {
                 Ok(Heard::Final(words)) => {
-                    let wish = Wish::spoken(&words, self.english.as_deref());
-                    self.now.words.clone_from(&wish.words);
-                    self.show(show);
-                    if self.shown.is_some() {
-                        show(Moment::Over(wish));
-                    }
-                    return Some(End::Good);
+                    self.now.words = words;
+                    let is_empty = !self.has_words() && self.shown.is_none();
+                    return Some(if is_empty {
+                        Caught::Nothing
+                    } else {
+                        Caught::Words
+                    });
                 }
                 Ok(Heard::SoFar(words)) => self.now.words = words,
                 Ok(Heard::English(text)) => self.english = Some(text),
                 Ok(Heard::Ready) | Err(RecvTimeoutError::Timeout) => {}
-                Ok(Heard::Lost(why)) => {
-                    show(rescued(self.now.words.clone(), why));
-                    return Some(End::Broken);
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    show(rescued(self.now.words.clone(), Lost::Crashed));
-                    return Some(End::Broken);
-                }
+                Ok(Heard::Lost(why)) => return Some(Caught::Lost(why)),
+                Err(RecvTimeoutError::Disconnected) => return Some(Caught::Lost(Lost::Crashed)),
             }
         }
+    }
+
+    fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
+        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
+        self.now.words.clone_from(&wish.words);
+        self.show(show);
+        if self.shown.is_some() {
+            show(Moment::Over(wish));
+        }
+    }
+
+    /// Says what got lost. Returns why it has to end, if the next sentence would be lost as well.
+    fn got_lost(&self, why: Lost, in_a_row: u32, show: &mut dyn FnMut(Moment)) -> Option<String> {
+        if self.has_words() {
+            show(rescued(self.now.words.clone(), why));
+        }
+        let passes = matches!(why, Lost::Offline | Lost::NoAnswer) && in_a_row < MOST_LOST;
+        (!passes).then(|| reason(lost(why)).unwrap_or_default())
+    }
+
+    fn has_words(&self) -> bool {
+        !self.now.words.trim().is_empty()
     }
 }
 
@@ -504,6 +532,59 @@ mod tests {
         assert_eq!(quiet(&run(world(room(1210).chain([STOP]))).0), 2);
         let next = room(500).chain(sentence("see you")).chain(room(500));
         assert_eq!(quiet(&run(world(next.chain([STOP]))).0), 0);
+    }
+
+    /// Short words often come only at the end of the sentence.
+    #[test]
+    fn the_minute_begins_after_the_last_word_and_never_ends_while_someone_speaks() {
+        let quiet = |shown: &[Moment]| shown.iter().filter(|it| **it == Moment::Quiet).count();
+        let mut short = world(room(550).chain(voice(3)).chain(room(113)).chain([STOP]));
+        short.final_words = "stop";
+        assert_eq!(quiet(&run(short).0), 0);
+        let mut noise = world(room(550).chain(voice(3)).chain(room(113)).chain([STOP]));
+        noise.final_words = "";
+        assert_eq!(quiet(&run(noise).0), 1, "a door is no word");
+        let speaks = room(590).chain(voice(20)).chain([STOP]);
+        assert_eq!(quiet(&run(world(speaks)).0), 0);
+    }
+
+    /// "Please say that again" has to be true.
+    #[test]
+    fn after_a_sentence_that_got_lost_on_the_way_it_goes_on_listening() {
+        for why in [Lost::Offline, Lost::NoAnswer] {
+            let lost = voice(5)
+                .chain([so_far("see you"), Next::Hears(Heard::Lost(why))])
+                .chain(room(13));
+            let (shown, did) = run(world(lost.chain(sentence("see you")).chain([STOP])));
+            let kept = |it: &&Moment| matches!(it, Moment::Kept { words, .. } if words.starts_with("see you"));
+            assert_eq!(shown.iter().filter(kept).count(), 1, "{shown:?}");
+            assert_eq!(commands(&shown), ["see you at five"]);
+            assert_eq!(count(&did, "microphone on"), 1);
+        }
+    }
+
+    /// A door that slams while the service cannot be reached must not pause a task.
+    #[test]
+    fn a_noise_that_got_lost_is_only_mentioned() {
+        let lost = || {
+            let sound = voice(5).chain([Next::Hears(Heard::Lost(Lost::Offline))]);
+            sound.chain(room(13))
+        };
+        let (shown, _) = run(world(lost().chain([STOP])));
+        assert_eq!(shown, [open(), unheard(), closed("")]);
+        let (shown, _) = run(world(lost().chain(sentence("see you")).chain([STOP])));
+        assert_eq!(shown[shown.len() - 2], open(), "it is over: {shown:?}");
+        // It does not go away by itself.
+        let (shown, _) = run(world(lost().chain(lost()).chain(lost())));
+        let why = "I can’t reach Sarvam. Please check your internet connection.";
+        assert_eq!(shown, [open(), unheard(), closed(why)]);
+    }
+
+    fn unheard() -> Moment {
+        Moment::Open(Open {
+            lost: true,
+            ..Open::default()
+        })
     }
 
     #[test]

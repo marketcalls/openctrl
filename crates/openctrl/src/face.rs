@@ -71,7 +71,7 @@ enum Takes {
 
 enum Answer {
     Choice(usize),
-    Words(String),
+    Words(Wish),
     /// The person wants something else than what they were asked about.
     Wish,
 }
@@ -118,7 +118,7 @@ impl Buttons {
         if self.hears {
             let mut now = self.shared.now();
             match now.asking {
-                Some(Takes::Words) => now.end(Answer::Words(wish.words.clone())),
+                Some(Takes::Words) => now.end(Answer::Words(wish.clone())),
                 Some(Takes::Nothing) => {}
                 asking => {
                     // Before the task goes on, or it would take one more step without them.
@@ -135,8 +135,8 @@ impl Buttons {
         self.hears
     }
 
-    pub fn answer(&self, text: &str) {
-        self.shared.answered_with(Answer::Words(text.into()));
+    pub fn answer(&self, wish: &Wish) {
+        self.shared.answered_with(Answer::Words(wish.clone()));
         self.shared.answered.notify_all();
     }
 }
@@ -332,7 +332,7 @@ impl Person for Face {
         }
     }
 
-    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String> {
+    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<Wish> {
         let buttons = choices.iter().map(|label| choice(label, Weight::Quiet));
         let asked = Asked {
             title: question.into(),
@@ -343,7 +343,7 @@ impl Person for Face {
             takes: Takes::Words,
         };
         match self.ask(asked, signal)? {
-            Answer::Choice(number) => choices.get(number).cloned(),
+            Answer::Choice(number) => choices.get(number).map(|label| label.as_str().into()),
             Answer::Words(words) => Some(words),
             Answer::Wish => None,
         }
@@ -544,7 +544,7 @@ mod tests {
             "nobody answered"
         );
         let mut desk = Desk::new(PATIENCE);
-        desk.then(|buttons, _| buttons.answer("yes"));
+        desk.then(|buttons, _| buttons.answer(&"yes".into()));
         let stop = desk.signal.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
@@ -666,7 +666,7 @@ mod tests {
         desk.then(|buttons, _| assert!(buttons.add(&"the blue one".into())));
         let choices = ["Work".to_owned(), "Home".to_owned()];
         let answer = desk.face.answers("Which one?", &choices, &signal);
-        assert_eq!(answer.as_deref(), Some("the blue one"));
+        assert_eq!(answer, Some("the blue one".into()));
         assert!(desk.face.added().is_empty());
         // Whether a program may work here has nothing to do with them.
         let mut desk = Desk::new(PATIENCE);
@@ -719,7 +719,7 @@ mod tests {
             desk.face.answers("Which one?", choices, &signal)
         };
         let second = ask(&choices, |buttons, _| buttons.press(Action::Choose(1)));
-        assert_eq!(second.as_deref(), Some("Home"));
+        assert_eq!(second, Some("Home".into()));
         let skipped = ask(&choices, |buttons, scene| {
             let Scene::Question { choices, .. } = scene else {
                 panic!("{scene:?}");
@@ -730,9 +730,9 @@ mod tests {
         assert_eq!(skipped, None);
         let written = ask(&[], |buttons, scene| {
             assert!(matches!(scene, Scene::Question { write: true, .. }));
-            buttons.answer("Blue folder");
+            buttons.answer(&"Blue folder".into());
         });
-        assert_eq!(written.as_deref(), Some("Blue folder"));
+        assert_eq!(written, Some("Blue folder".into()));
     }
 
     #[test]

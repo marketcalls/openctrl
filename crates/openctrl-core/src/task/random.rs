@@ -201,7 +201,7 @@ fn random_stage(seed: u64) -> Stage {
     stage.person.yes = (0..99).map(|_| chance.percent(agreeable)).collect();
     let answers = ["Yes, it worked", "No, it did not", "The first"];
     let answers = (0..chance.below(9)).filter_map(|_| chance.one(&answers));
-    stage.person.answers = answers.map(|answer| answer.to_string()).collect();
+    stage.person.answers = answers.map(|answer| (*answer).into()).collect();
     let add = |_| match chance.percent(4) {
         true => vec!["also send hi to Kim".into()],
         false => Vec::new(),

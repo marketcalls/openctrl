@@ -1,6 +1,7 @@
 //! What a person asks for.
 
-use crate::spoken::{stops, written};
+use crate::short::{Short, short};
+use crate::spoken::written;
 use std::fmt;
 
 /// The person's own words. If those are in another language, a service for speech may also have said what they mean in English,
@@ -40,9 +41,14 @@ impl Wish {
         self.words.trim().is_empty()
     }
 
-    /// Whether the person only asks to stop.
-    pub fn stops(&self) -> bool {
-        stops(&self.words) || self.english.as_deref().is_some_and(stops)
+    /// If the person said nothing else than one of these.
+    pub fn short(&self) -> Option<Short> {
+        let english = self.english.as_deref().and_then(short);
+        match short(&self.words) {
+            None => english,
+            _ if english == Some(Short::Stop) => english, // it is never missed
+            own => own,
+        }
     }
 }
 
@@ -74,7 +80,7 @@ mod tests {
 
     #[test]
     fn stop_counts_in_any_language_that_was_translated() {
-        let stops = |words, english| Wish::spoken(words, english).stops();
+        let stops = |words, english| Wish::spoken(words, english).short() == Some(Short::Stop);
         assert!(stops("Stop.", None));
         assert!(stops("ଅଟକାଅ", Some("Stop.")));
         assert!(!stops("ଅଟକାଅ", None), "nobody knows that word here");

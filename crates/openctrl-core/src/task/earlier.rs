@@ -28,12 +28,11 @@ pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
         if at >= old && earlier.ago < FRESH {
             continue;
         }
-        if let End::Done(words) | End::Answered(words) = &mut earlier.end {
-            if !words.read_in.is_empty() {
-                *words = Words::default();
-            }
-            words.draws = false;
+        let (End::Done(words) | End::Answered(words) | End::NotDone(words)) = &mut earlier.end;
+        if !words.read_in.is_empty() {
+            *words = Words::default();
         }
+        words.draws = false;
     }
     earlier
 }
@@ -50,8 +49,8 @@ pub enum End {
     /// With what the person was told.
     Done(Words),
     Answered(Words),
-    /// Stopped, or it did not work.
-    NotDone,
+    /// Stopped, or it did not work. With what was done until then.
+    NotDone(Words),
 }
 
 /// What the person was told, and where text from somebody else was read before that, as `Told::read_in` has it. A website could
@@ -83,31 +82,51 @@ impl From<&Report> for End {
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text)),
             Outcome::Said(text) => End::Answered(words(text)),
-            _ => End::NotDone,
+            _ => {
+                let did = report.so_far.did.iter().rev().take(MOST_STEPS).rev();
+                let did = did.chain(&report.so_far.found_out).cloned();
+                End::NotDone(words(&did.collect::<Vec<_>>().join("\n")))
+            }
         }
     }
 }
 
 impl End {
-    fn words(&self) -> Option<&Words> {
-        match self {
-            End::Done(words) | End::Answered(words) => Some(words),
-            End::NotDone => None,
-        }
+    /// Nothing of it was done.
+    pub fn nothing() -> End {
+        End::NotDone(Words::default())
+    }
+
+    fn words(&self) -> &Words {
+        let (End::Done(words) | End::Answered(words) | End::NotDone(words)) = self;
+        words
+    }
+
+    /// Whether the last words were a question to the person.
+    pub fn asks(&self) -> bool {
+        !matches!(self, End::NotDone(_)) && self.words().text.trim_end().ends_with('?')
     }
 
     pub(super) fn draws(&self) -> bool {
-        self.words().is_some_and(|words| words.draws)
+        self.words().draws
     }
 
     /// Where the AI may have got its words from.
     pub(super) fn read_in(&self) -> &[String] {
-        self.words().map_or(&[], |words| &words.read_in)
+        &self.words().read_in
+    }
+
+    /// The names of the steps are from the screen, too.
+    fn is_from_the_screen(&self) -> bool {
+        let words = self.words();
+        let is_foreign = matches!(self, End::NotDone(_)) || !words.read_in.is_empty();
+        is_foreign && !words.text.trim().is_empty()
     }
 }
 
 /// More would only cost time and money.
 const LONGEST: usize = 400;
+const MOST_STEPS: usize = 10;
 
 /// The request, with the earlier ones before it. For the AI only: what a rule asks of the person's words has to be in the new
 /// ones. What may be somebody else's text is missing here, because here it would look like part of the request.
@@ -128,7 +147,10 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
                 format!("your answer was {}", quoted(&words.text))
             }
             End::Answered(_) => "you answered it".into(),
-            End::NotDone => "not finished".into(),
+            End::NotDone(_) if end.is_from_the_screen() => {
+                "not finished, and further down is what was done of it".into()
+            }
+            End::NotDone(_) => "not finished".into(),
         };
         let english = wish.english.as_deref();
         let english = english.map(|it| format!(" (in English: {})", quoted(it)));
@@ -140,22 +162,34 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
         };
         text += &format!("- {}{english}{ago}: {came_of_it}\n", quoted(&wish.words));
     }
+    let last = earlier.last().map(|earlier| &earlier.end);
+    text += match last {
+        Some(End::NotDone(_)) => GOES_ON,
+        Some(end) if end.asks() => ANSWERS,
+        _ => "",
+    };
     format!("{text}\nWhat I want now: {now}")
 }
+
+const GOES_ON: &str = "If what I want now is to go on with the last one, do what is left of it.\n";
+const ANSWERS: &str = "You asked me something at the end. If what I say now answers that, go on with what I had asked for.\n";
 
 /// What is missing there, marked like everything from the screen.
 pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Option<String> {
     let mut text = String::new();
     for Earlier { wish, end, .. } in earlier {
-        if let Some(words) = end.words()
-            && !words.read_in.is_empty()
-            && !words.text.trim().is_empty()
-        {
+        if end.is_from_the_screen() {
             let wish = quote(&wish.words, LONGEST, masker);
-            text += &format!("\n{wish}\n{}", passage(&words.text, LONGEST, masker));
+            let what = match end {
+                End::NotDone(_) => " (this was done before it ended)",
+                _ => "",
+            };
+            let words = passage(&end.words().text, LONGEST, masker);
+            text += &format!("\n{wish}{what}\n{words}");
         }
     }
-    let head = "What you told the person at the end of what they asked for before:";
+    let head =
+        "What you told the person at the end of what they asked for before, or did for them:";
     (!text.is_empty()).then(|| format!("{head}{text}"))
 }
 

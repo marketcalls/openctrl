@@ -76,7 +76,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned off (built) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
-| Stop by voice in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
+| Stop, wait, go on and close the bar by voice, in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
 | Choice of microphone and language for it | 1 |

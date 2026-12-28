@@ -79,13 +79,18 @@ impl Local {
 
     /// Does it, by the same rules as everything else. Blocks, so never on the UI thread.
     pub fn carry_out(&self, told: &Told, hands: &mut Hands) -> Outcome {
-        self.try_to(told, hands).map_or_else(
-            |end| end,
-            |place| Outcome::Done(place.map_or_else(|| self.done(), saved_in)),
-        )
+        match (self, self.try_to(told, hands)) {
+            (_, Err(end)) => end,
+            // It has not closed yet, and the person may not look at it.
+            (Local::Close(app), Ok(Some(_))) => Outcome::Said(format!(
+                "{} asks something before it closes. What should I answer?",
+                app.name
+            )),
+            (_, Ok(place)) => Outcome::Done(place.map_or_else(|| self.done(), saved_in)),
+        }
     }
 
-    /// Gives back where something was saved.
+    /// Gives back where something was saved, or whether something is asked.
     fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let look = if self.needs_look() {
             hands.desktop.look(false).map_err(stuck)?
@@ -538,7 +543,7 @@ mod tests {
             if self.yes { Consent::Yes } else { Consent::No }
         }
 
-        fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<String> {
+        fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
             None
         }
 
@@ -550,6 +555,27 @@ mod tests {
         fn added(&mut self) -> Vec<crate::Wish> {
             vec![]
         }
+    }
+
+    #[test]
+    fn an_app_that_asks_before_it_closes_is_not_closed() {
+        let app = App {
+            name: "Notes".into(),
+            path: "Notes".into(),
+        };
+        let mut desk = Desk {
+            place: Some("asks".into()),
+            ..Desk::default()
+        };
+        let mut hands = Hands {
+            desktop: &mut desk,
+            person: &mut Someone::default(),
+            judge: &|action, target, _| fake::go(action, target),
+            signal: &Signal::default(),
+        };
+        let outcome = Local::Close(app).carry_out(&Told::default(), &mut hands);
+        let asks = "Notes asks something before it closes. What should I answer?";
+        assert_eq!(outcome, Outcome::Said(asks.into()));
     }
 
     fn carry_out(

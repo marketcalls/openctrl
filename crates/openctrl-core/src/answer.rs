@@ -104,13 +104,13 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
             .windows(2)
             .any(|two| matches!(two, ["go", "ahead"] | ["do", "it" | "that"]));
     match (yes, &said[..]) {
+        (ByVoice::Never, _) if means_yes => Said::HandMissing,
         (ByVoice::WithNumber, [said]) if *said == u32::from(number) => Said::Choice(main),
         (ByVoice::WithNumber, [_, ..]) => Said::NumberWrong,
         (_, [_, ..]) => Said::Other,
         _ if !means_yes => Said::Other,
         (ByVoice::Plainly, []) => Said::Choice(main),
-        (ByVoice::WithNumber, []) => Said::NumberMissing,
-        (ByVoice::Never, []) => Said::HandMissing,
+        (ByVoice::WithNumber | ByVoice::Never, []) => Said::NumberMissing,
     }
 }
 
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(answer("delete 47", &delete, ByVoice::WithNumber, 47), YES);
         assert_eq!(
             answer("delete 47", &delete, ByVoice::Never, 47),
-            Said::Other
+            Said::HandMissing
         );
     }
 

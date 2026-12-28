@@ -4,6 +4,7 @@ use super::{Bar, SAY_AGAIN};
 use crate::voice::{Listening, Moment};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
+use openctrl_core::short::Short;
 use openctrl_core::{Action, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -16,7 +17,14 @@ pub(super) struct Asked {
     pub number: u8,
     wrong: u8,
     /// Why the last words were no answer.
-    hint: Option<String>,
+    hint: Option<Hint>,
+}
+
+enum Hint {
+    Words(String),
+    /// Only a hand can say yes.
+    Hand,
+    WrongAgain,
 }
 
 impl Asked {
@@ -26,6 +34,10 @@ impl Asked {
             wrong: 0,
             hint: None,
         }
+    }
+
+    pub fn say_again(&mut self) {
+        self.hint = Some(Hint::Words(SAY_AGAIN.into()));
     }
 
     fn takes(&self, by_voice: ByVoice) -> ByVoice {
@@ -73,11 +85,11 @@ impl Bar {
                 None
             }
             Moment::Kept { .. } => {
-                self.asked.hint = Some(SAY_AGAIN.into());
+                self.asked.say_again();
                 None
             }
             Moment::Problem { title, .. } => {
-                self.asked.hint = Some(title);
+                self.asked.hint = Some(Hint::Words(title));
                 None
             }
             Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => return,
@@ -104,17 +116,19 @@ impl Bar {
         match said {
             Said::Choice(place) => self.engine.press(Action::Choose(place)),
             Said::NumberMissing => {
-                self.asked.hint = Some(format!("Say the number too: {}", self.yes()));
+                let hint = format!("Say the number too: {}", self.yes());
+                self.asked.hint = Some(Hint::Words(hint));
             }
             Said::NumberWrong => {
                 self.asked.wrong += 1;
                 self.asked.number = number(Some(self.asked.number));
                 self.asked.hint = Some(match self.asked.takes(*by_voice) {
-                    ByVoice::Never => WRONG_AGAIN.into(),
-                    _ => format!("That was another number. Now say {}", self.yes()),
+                    ByVoice::Never => Hint::WrongAgain,
+                    _ => Hint::Words(format!("That was another number. Now say {}", self.yes())),
                 });
             }
-            Said::HandMissing => self.asked.hint = Some(HAND.into()),
+            Said::HandMissing => self.asked.hint = Some(Hint::Hand),
+            Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
                 // They want something else than what they were asked about.
                 if !self.engine.add(&wish) {
@@ -125,7 +139,7 @@ impl Bar {
     }
 
     /// Below a question: what can be said to it, or why the last words were no answer.
-    pub(super) fn can_be_said(&self) -> Option<String> {
+    pub(super) fn can_be_said(&self, has_keys: bool) -> Option<String> {
         let Some(Scene::Question {
             choices,
             write,
@@ -141,8 +155,20 @@ impl Bar {
         {
             return Some(now.words.clone());
         }
-        if let Some(hint) = &self.asked.hint {
-            return Some(hint.clone());
+        // What cannot be undone has no key.
+        let is_danger = choices.iter().any(|choice| choice.weight == Weight::Danger);
+        let (needs, please) = if has_keys && !is_danger {
+            ("a click or a key", "click or press a key")
+        } else {
+            ("a click", "click")
+        };
+        match &self.asked.hint {
+            Some(Hint::Words(hint)) => return Some(hint.clone()),
+            Some(Hint::Hand) => return Some(format!("For a yes, please {please}")),
+            Some(Hint::WrongAgain) => {
+                return Some(format!("The number was wrong twice, so please {please}"));
+            }
+            None => {}
         }
         let is_yes_or_no = choices
             .iter()
@@ -152,7 +178,7 @@ impl Bar {
             ByVoice::Plainly if !is_yes_or_no => "Say which one, or something else".into(),
             ByVoice::Plainly => "Say “yes”, “no”, or what to do instead".into(),
             ByVoice::WithNumber => format!("Say {}, “no”, or what to do instead", self.yes()),
-            ByVoice::Never => NO_ONLY.into(),
+            ByVoice::Never => format!("You can say “no”. A yes needs {needs}"),
         })
     }
 
@@ -160,10 +186,6 @@ impl Bar {
         format!("“yes {}”", self.asked.number)
     }
 }
-
-const NO_ONLY: &str = "You can say “no”. A yes needs a click or a key";
-const HAND: &str = "For a yes, please click or press a key";
-const WRONG_AGAIN: &str = "The number was wrong twice, so please click or press a key";
 
 #[cfg(test)]
 mod tests {
@@ -201,7 +223,7 @@ mod tests {
     }
 
     fn line(desk: &Desk, cx: &mut TestAppContext) -> String {
-        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.can_be_said();
+        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.can_be_said(true);
         desk.window.update(cx, read).unwrap().unwrap_or_default()
     }
 
@@ -250,11 +272,14 @@ mod tests {
         assert_ne!(first, second);
         assert!(line(&desk, cx).contains(&second.to_string()));
         say(&desk, "yes 11", cx);
+        assert!(line(&desk, cx).starts_with("The number was wrong twice"));
         let third = number(&desk, cx);
-        say(&desk, &format!("yes {third}"), cx);
-        say(&desk, "yes", cx);
-        assert_eq!(line(&desk, cx), HAND);
+        for words in [&format!("yes {third}")[..], "yes"] {
+            say(&desk, words, cx);
+            assert_eq!(line(&desk, cx), "For a yes, please click or press a key");
+        }
         assert!(desk.engine.pressed.borrow().is_empty());
+        assert!(desk.engine.added.borrow().is_empty(), "it still waits");
         say(&desk, "no", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(1)]);
         // The next question starts anew.
@@ -267,12 +292,41 @@ mod tests {
     #[gpui::test]
     fn what_a_program_asks_takes_no_yes_by_voice(cx: &mut TestAppContext) {
         let desk = asks(ByVoice::Never, cx);
-        assert_eq!(line(&desk, cx), NO_ONLY);
+        assert!(line(&desk, cx).ends_with("A yes needs a click or a key"));
         say(&desk, "yes", cx);
-        assert_eq!(line(&desk, cx), HAND);
+        assert_eq!(line(&desk, cx), "For a yes, please click or press a key");
         assert!(desk.engine.pressed.borrow().is_empty());
         say(&desk, "no", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(1)]);
+    }
+
+    /// Without the keyboard, the key would go to the app in front and could press something there.
+    #[gpui::test]
+    fn a_key_is_only_promised_where_it_counts(cx: &mut TestAppContext) {
+        let danger = [("Delete", Weight::Danger), ("Keep", Weight::No)];
+        for (choices, has_keys) in [(SEND, false), (danger, true)] {
+            let desk = at_work(cx);
+            desk.show(asked(ByVoice::Never, &choices), cx);
+            let line = |cx: &mut TestAppContext| {
+                let read =
+                    |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.can_be_said(has_keys);
+                desk.window.update(cx, read).unwrap().unwrap()
+            };
+            assert_eq!(line(cx), "You can say “no”. A yes needs a click");
+            say(&desk, "yes", cx);
+            assert_eq!(line(cx), "For a yes, please click");
+        }
+    }
+
+    #[gpui::test]
+    fn a_question_stays_while_the_person_thinks(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::Plainly, cx);
+        for words in ["Hmm.", "Wait a second.", "Thanks"] {
+            say(&desk, words, cx);
+            assert!(desk.engine.added.borrow().is_empty(), "{words}");
+        }
+        assert!(desk.engine.pressed.borrow().is_empty());
+        assert!(line(&desk, cx).contains("“yes”"));
     }
 
     /// An address that was heard wrong, for example.

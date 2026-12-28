@@ -68,6 +68,8 @@ pub struct Open {
     /// The computer itself plays something, so nothing that is heard counts.
     pub plays: bool,
     pub muted: bool,
+    /// The last sound could not be recognized, and the next one may be.
+    pub lost: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -102,6 +104,7 @@ impl fmt::Debug for Moment {
 
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
+pub const LOST: &str = "I could not make out the last words. Please say them again.";
 pub const PLAYS: &str = "Your computer plays sound. Pause it, or hold the keys while you speak.";
 pub const SOON_OVER: &str = "10 seconds are left.";
 

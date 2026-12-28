@@ -1,4 +1,4 @@
-//! Spoken commands as a person would have typed them. Addresses in English only, "stop" also in Indian languages.
+//! Spoken commands as a person would have typed them. Addresses in English only.
 
 use crate::address::Address;
 use crate::indian;
@@ -65,20 +65,6 @@ pub fn is_unfinished(spoken: &str) -> bool {
     last.is_some_and(goes_on) && !ends_an_address
 }
 
-const STOP: [&str; 2] = ["stop", "cancel"];
-/// They change nothing about it.
-const AROUND_STOP: [&str; 9] = [
-    "it",
-    "that",
-    "this",
-    "now",
-    "please",
-    "no",
-    "ok",
-    "okay",
-    "everything",
-];
-
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
 pub fn written(spoken: &str) -> String {
     let words: Vec<_> = spoken.split_whitespace().collect();
@@ -102,48 +88,6 @@ pub fn written(spoken: &str) -> String {
     }
     all.extend(words[rest..].iter().map(|word| (*word).into()));
     all.join(" ")
-}
-
-/// Whether these words only ask to stop. With anything else among them, they mean something that only the AI can weigh.
-pub fn stops(spoken: &str) -> bool {
-    let words = spoken.split_whitespace().map(|word| without_mark(word).0);
-    let words: Vec<_> = words.map(str::to_lowercase).collect();
-    let is_any = |of: &[&[&str]]| {
-        let is = |word: &&String| of.iter().any(|of| of.contains(&word.as_str()));
-        words.iter().filter(is).count()
-    };
-    let stops = is_any(&[&STOP, indian::STOP]);
-    let closed = is_any(&[indian::CLOSED]);
-    let does = is_any(&[indian::DO]);
-    let around = is_any(&[&AROUND_STOP, indian::POLITE]);
-    (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
-}
-
-/// Whether the person wants to begin anew, so that nothing they said before counts.
-pub fn starts_afresh(words: &str) -> bool {
-    const AFRESH: [&[&str]; 14] = [
-        &["forget", "that"],
-        &["forget", "it"],
-        &["forget", "everything"],
-        &["forget", "all", "that"],
-        &["forget", "what", "i", "said"],
-        &["forget", "the", "conversation"],
-        &["start", "over"],
-        &["start", "afresh"],
-        &["start", "fresh"],
-        &["start", "again", "from", "scratch"],
-        &["new", "conversation"],
-        &["new", "chat"],
-        &["start", "a", "new", "conversation"],
-        &["clear", "the", "conversation"],
-    ];
-    let words = plain_words(words);
-    let words: Vec<_> = words
-        .iter()
-        .map(String::as_str)
-        .filter(|word| !["please", "ok", "okay", "now", "and"].contains(word))
-        .collect();
-    AFRESH.contains(&&words[..])
 }
 
 struct Found {
@@ -345,83 +289,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_plain_stop_stops() {
-        for words in [
-            "Stop.",
-            "stop",
-            "Stop stop!",
-            "stop it",
-            "Stop that.",
-            "stop now",
-            "Please stop.",
-            "No, stop!",
-            "Okay, stop it please.",
-            "Cancel.",
-            "cancel that",
-        ] {
-            assert!(stops(words), "{words}");
-        }
-        for words in [
-            "",
-            "please",
-            "no",
-            "it",
-            "Stop the music.",
-            "Stop at the second page.",
-            "Do not stop.",
-            "Don't stop.",
-            "Cancel my subscription.",
-            "Open the bus stop.",
-            "Non-stop.",
-        ] {
-            assert!(!stops(words), "{words}");
-        }
-    }
-
-    /// Nobody can wait for a translation while something goes wrong.
-    #[test]
-    fn a_plain_stop_stops_in_indian_languages_too() {
-        for words in [
-            "रुको।",
-            "रुक जाओ",
-            "कृपया रुकिए।",
-            "बंद करो।",
-            "stop करो",
-            "நிறுத்து.",
-            "நிறுத்துங்க",
-            "stop பண்ணு.",
-            "ఆపు.",
-            "ఆపండి",
-            "ನಿಲ್ಲಿಸು.",
-            "ನಿಲ್ಲಿಸಿ",
-            "നിർത്തൂ.",
-            "നിര്‍ത്തൂ",
-            "থামো।",
-            "বন্ধ করো",
-            "थांबा.",
-            "રોકો",
-            "ਰੁਕੋ।",
-            "ବନ୍ଦ କର।",
-            "رکو۔",
-            "بند کرو",
-        ] {
-            assert!(stops(words), "{words}");
-        }
-        for words in [
-            "Chrome बंद करो।",
-            "गाना बंद करो",
-            "करो",
-            "மியூசிக்கை நிறுத்து.",
-            "பண்ணு",
-            "TV বন্ধ করো",
-            // "Closed" in Hindi, and something else in English.
-            "band",
-        ] {
-            assert!(!stops(words), "{words}");
-        }
-    }
-
     /// The words so far come in Latin letters from the service, and in their own ones at the end.
     #[test]
     fn a_breath_is_no_end_in_indian_languages_either() {
@@ -590,27 +457,6 @@ mod tests {
             ("Open chrome field dot com", "Open chromefield.com"),
         ] {
             assert_eq!(written(spoken), expected);
-        }
-    }
-
-    #[test]
-    fn a_new_beginning_is_only_that() {
-        for words in [
-            "Forget that.",
-            "Okay, forget it",
-            "Start over please",
-            "New conversation",
-        ] {
-            assert!(starts_afresh(words), "{words}");
-        }
-        for words in [
-            "",
-            "forget",
-            "Forget that meeting",
-            "Start over the video",
-            "new chat with Sam",
-        ] {
-            assert!(!starts_afresh(words), "{words}");
         }
     }
 

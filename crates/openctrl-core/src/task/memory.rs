@@ -8,7 +8,7 @@ use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::Masker;
 use crate::safety::{Told, place_of};
-use crate::scene::Progress;
+use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
 use std::collections::HashSet;
 use std::fmt;
@@ -44,6 +44,10 @@ pub struct Rest {
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
     pub(super) useless: u32,
+    /// Waits that ran out.
+    pub(super) waited: u32,
+    /// The AI has heard that it only announced a step.
+    pub(super) announced: bool,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
     /// Texts that were read before, as hashes.
@@ -130,11 +134,29 @@ impl Rest {
             doubted: false,
             idle: 0,
             useless: 0,
+            waited: 0,
+            announced: false,
             learned: false,
             read: HashSet::new(),
             before: None,
             newest: Seen::default(),
             today: String::new(),
+        }
+    }
+
+    /// The steps that worked, in the words of the bar.
+    pub(super) fn did(&self) -> Vec<String> {
+        let steps = self.progress.steps.iter();
+        let done = steps.filter(|step| matches!(step.state, State::Done(_)));
+        done.map(|step| step.text.clone()).collect()
+    }
+
+    /// Answers for the person that they see at the end.
+    pub(super) fn remember(&mut self, said: Vec<String>) {
+        for text in said {
+            if !self.said.contains(&text) {
+                self.said.push(text);
+            }
         }
     }
 

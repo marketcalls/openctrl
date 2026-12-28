@@ -27,6 +27,8 @@ const READ_AT_ONCE: usize = 40;
 const READ_IN_A_SECOND: usize = 15;
 /// Nobody waits longer than that, also for a whole page.
 const LONGEST_STAY: Duration = Duration::from_secs(60);
+/// Nobody had to say anything before, so the time without a word begins here.
+const STILL_READS: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -198,8 +200,11 @@ impl Overlay {
                 let _ = window.update(cx, |bar, window, cx| bar.hear(moment, window, cx));
                 return true;
             }
-            // During a long task the person may still want to say something.
-            Moment::Quiet => return self.is_working(),
+            // During a long task the person may still want to say something, and after it they read first.
+            Moment::Quiet => {
+                let is_new = |bar: &Bar| bar.shown_for(cx) < STILL_READS;
+                return self.is_working() || window.read(cx).is_ok_and(is_new);
+            }
             Moment::Open(_) => self.wanted != State::Hidden,
             _ => self.wanted != State::Hidden,
         };
@@ -1054,6 +1059,11 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(30));
         cx.run_until_parked();
         assert_ne!(desk.state(cx), State::Hidden);
+        assert!(
+            hear(&desk, Moment::Quiet, cx),
+            "nobody spoke while the task ran, and they are still reading"
+        );
+        cx.executor().advance_clock(Duration::from_secs(60));
         assert!(!hear(&desk, Moment::Quiet, cx));
         let why = String::new();
         assert!(hear(&desk, Moment::Closed { why }, cx));
@@ -1164,6 +1174,40 @@ mod tests {
         desk.overlay.update(cx, Overlay::settings_are_in_front);
         cx.run_until_parked();
         assert_ne!(desk.state(cx), State::Hidden);
+    }
+
+    /// Goes to the settings from a problem, comes back and presses Return.
+    fn after_a_repair(unfinished: bool, cx: &mut TestAppContext) -> Vec<Action> {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.engine.unfinished.set(unfinished);
+        let refused = Scene::Problem {
+            title: "Your AI service did not accept the key".into(),
+            text: String::new(),
+            fix: Some(openctrl_core::Fix {
+                label: "Open the settings".into(),
+                way: openctrl_core::Way::Settings(Part::Ai),
+            }),
+        };
+        desk.show(refused, cx);
+        desk.keys("enter", cx);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+        desk.press(1, cx);
+        desk.keys("enter", cx);
+        desk.engine.pressed.borrow().clone()
+    }
+
+    /// Or they would have to say everything again.
+    #[gpui::test]
+    fn who_repaired_something_finds_the_task_again(cx: &mut TestAppContext) {
+        assert_eq!(after_a_repair(true, cx), [Action::Fix]);
+    }
+
+    #[gpui::test]
+    fn nothing_is_offered_where_no_task_waits(cx: &mut TestAppContext) {
+        assert_eq!(after_a_repair(false, cx), []);
     }
 
     #[gpui::test]

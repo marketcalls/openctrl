@@ -1168,7 +1168,8 @@ fn on_the_first_mismatch_the_ai_takes_over_and_repeats_nothing() {
     assert_eq!(stage.inputs(), ["Type Body in First"]);
     // An AI that begins with the whole plan again must not type the text twice.
     let again = [types("Body", "a"), press("Lamp"), done("Ready.")];
-    let report = goes_on(&mut stage, played, [says(again)]);
+    let replies = [says(again), says([done("Ready.")])];
+    let report = goes_on(&mut stage, played, replies);
     assert!(matches!(report.outcome, Outcome::Done(_)), "{report:?}");
     assert_eq!(stage.value("Body"), "a");
     assert_eq!(

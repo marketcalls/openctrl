@@ -18,6 +18,8 @@ pub(crate) mod random;
 #[cfg(test)]
 mod real;
 #[cfg(test)]
+mod slips;
+#[cfg(test)]
 pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,7 @@ use crate::learned::Record;
 use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
+use std::fmt;
 
 pub use computer::{Computer, System};
 pub use earlier::{Earlier, End, Words};
@@ -55,7 +58,7 @@ pub trait Person {
     fn allows(&mut self, question: &Question, signal: &Signal) -> Consent;
 
     /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question.
-    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String>;
+    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<Wish>;
 
     /// The person took the mouse. Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
@@ -122,6 +125,7 @@ pub struct Report {
     pub read_in: Vec<String>,
     /// The person wanted a drawing, as `Told` has it.
     pub draws: bool,
+    pub so_far: SoFar,
     /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,
@@ -129,6 +133,22 @@ pub struct Report {
     pub rest: Option<Rest>,
     /// For `learned::Memory::learn`.
     pub record: Record,
+}
+
+/// What there is of a task, however it ended.
+#[derive(Clone, Default, PartialEq)]
+pub struct SoFar {
+    /// The steps that worked, in the words of the bar.
+    pub did: Vec<String>,
+    /// Answers that the AI had already given when the task ended without being done.
+    pub found_out: Option<String>,
+}
+
+/// Without anything that was typed or shown.
+impl fmt::Debug for SoFar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} steps", self.did.len())
+    }
 }
 
 impl Worker<'_> {

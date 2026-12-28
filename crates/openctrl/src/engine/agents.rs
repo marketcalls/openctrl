@@ -745,7 +745,7 @@ mod tests {
         assert!(
             matches!(desk.next(), Scene::Question { write: true, title, .. } if title == "Which folder?")
         );
-        desk.engine.answer("Invoices");
+        desk.engine.answer(&"Invoices".into());
         let reply = call.join().unwrap();
         assert!(
             !reply.failed && reply.text.contains("Invoices"),

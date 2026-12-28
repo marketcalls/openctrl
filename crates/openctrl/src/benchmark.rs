@@ -278,9 +278,17 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.add(wish)
     }
 
-    fn answer(&self, text: &str) {
+    fn answer(&self, wish: &Wish) {
         self.observer.now().asked = None;
-        self.engine.answer(text);
+        self.engine.answer(wish);
+    }
+
+    fn is_unfinished(&self) -> bool {
+        self.engine.is_unfinished()
+    }
+
+    fn asked_back(&self) -> bool {
+        self.engine.asked_back()
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {

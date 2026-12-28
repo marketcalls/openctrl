@@ -12,13 +12,15 @@ pub struct FakePerson {
     pub world: Shared,
     /// What the person says to safety questions. No, when none is left.
     pub yes: VecDeque<bool>,
-    pub answers: VecDeque<String>,
+    pub answers: VecDeque<Wish>,
     pub adds: VecDeque<Vec<Wish>>,
     /// What the person says while openctrl waits for them, one for every time.
     pub in_pause: VecDeque<String>,
     /// What they say to each safety question instead of a yes or a no, if anything.
     pub in_question: VecDeque<Option<&'static str>>,
     pub scenes: Vec<Scene>,
+    /// So many scenes had been shown when they last answered.
+    pub answered_at: usize,
     pub questions: Vec<String>,
 }
 
@@ -43,12 +45,13 @@ impl Person for FakePerson {
         if yes { Consent::Yes } else { Consent::No }
     }
 
-    fn answers(&mut self, question: &str, _choices: &[String], signal: &Signal) -> Option<String> {
+    fn answers(&mut self, question: &str, _choices: &[String], signal: &Signal) -> Option<Wish> {
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
         self.questions.push(question.into());
         world.old = true;
         world.now(Moment::Answer);
+        self.answered_at = self.scenes.len();
         self.answers.pop_front().filter(|_| !stopped(signal))
     }
 

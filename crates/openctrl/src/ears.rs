@@ -22,6 +22,7 @@ use openctrl_speech::{Heard, Installed, Language, Speech};
 use openctrl_ui::{Aim, Ears, Moment};
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -53,6 +54,7 @@ enum Order {
         /// Otherwise it is only because the bar has opened.
         asked: bool,
         changes: Receiver<Change>,
+        number: u64,
     },
     /// The settings or the models have changed.
     Look,
@@ -162,11 +164,15 @@ impl Listener {
             match orders.recv_timeout(limit) {
                 Ok(Order::Begin { since, .. }) if since.elapsed() > STALE => {}
                 Ok(Order::Begin { key, changes, .. }) => self.listen(Some(key), &changes),
-                Ok(Order::HandsFree { asked, changes }) => {
+                Ok(Order::HandsFree {
+                    asked,
+                    changes,
+                    number,
+                }) => {
                     if asked || self.understands() {
                         self.listen(None, &changes);
                     }
-                    self.router.is_done();
+                    self.router.is_done(number);
                 }
                 Ok(Order::LetGo(done)) => {
                     self.speech = None;
@@ -386,9 +392,14 @@ impl Recognizer for openctrl_cloud_speech::Recording {
 
 /// Passes what happens to a key on to whoever listens at that moment.
 #[derive(Clone, Default)]
-struct Router(Arc<Mutex<Option<Held>>>);
+struct Router {
+    held: Arc<Mutex<Option<Held>>>,
+    /// Counts the times that it listened hands-free.
+    number: Arc<AtomicU64>,
+}
 
 struct Held {
+    number: u64,
     /// Nothing while it listens hands-free.
     key: Option<HoldKey>,
     changes: Sender<Change>,
@@ -418,6 +429,7 @@ impl Router {
         if begins {
             // There is only one microphone, and whoever holds a key wants it now.
             if let Some(before) = current.replace(Held {
+                number: 0,
                 key: Some(key),
                 changes: send,
             }) {
@@ -440,11 +452,17 @@ impl Router {
             return None;
         }
         let (send, changes) = channel();
+        let number = 1 + self.number.fetch_add(1, Ordering::Relaxed);
         *current = Some(Held {
+            number,
             key: None,
             changes: send,
         });
-        Some(Order::HandsFree { asked, changes })
+        Some(Order::HandsFree {
+            asked,
+            changes,
+            number,
+        })
     }
 
     /// Ends it only if it is hands-free.
@@ -455,9 +473,12 @@ impl Router {
         }
     }
 
-    /// It has ended by itself, so that it can begin again.
-    fn is_done(&self) {
-        self.rest();
+    /// This one has ended by itself, so that it can begin again. By now the next one may be there.
+    fn is_done(&self, number: u64) {
+        let held = self.current().take_if(|held| held.number == number);
+        if let Some(held) = held {
+            let _ = held.changes.send(CLOSE);
+        }
     }
 
     fn stop(&self) {
@@ -467,7 +488,7 @@ impl Router {
     }
 
     fn current(&self) -> MutexGuard<'_, Option<Held>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -684,6 +705,26 @@ mod tests {
         router.rest();
         assert_eq!(second.iter().collect::<Vec<_>>(), [CLOSE]);
         drop(begin(&router));
+    }
+
+    /// The thread ends the first one while the order for the second one already waits.
+    #[test]
+    fn a_bar_that_opens_again_quickly_is_not_deaf() {
+        let router = Router::default();
+        let begin = |router: &Router| match router.hands_free(false) {
+            Some(Order::HandsFree {
+                changes, number, ..
+            }) => (changes, number),
+            _ => panic!("nothing begins"),
+        };
+        let (_, first) = begin(&router);
+        router.rest();
+        let (changes, second) = begin(&router);
+        router.is_done(first);
+        assert!(changes.try_recv().is_err(), "it listens");
+        router.is_done(second);
+        assert_eq!(changes.try_recv(), Ok(CLOSE));
+        begin(&router);
     }
 
     fn ready() -> Now {

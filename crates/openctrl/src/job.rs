@@ -24,7 +24,9 @@ fn computer() -> Computer {
         "linux" => Some(System::Linux),
         _ => None,
     };
-    let today = jiff::Zoned::now().strftime("%A, %-d %B %Y").to_string();
+    // Without the name of the time zone, which would tell where the person lives.
+    let now = jiff::Zoned::now().strftime("%A, %-d %B %Y, %H:%M (UTC%:z)");
+    let today = now.to_string();
     Computer { system, today }
 }
 
@@ -73,7 +75,7 @@ impl From<Problem> for Ended {
         Ended {
             scene: problem.into(),
             job: None,
-            end: End::NotDone,
+            end: End::nothing(),
         }
     }
 }
@@ -196,6 +198,11 @@ impl Job {
             computer: computer(),
         };
         let report = worker.go_on(rest);
+        // The day may be far over its limit, and then a little more than the limit would still be nothing.
+        let over_the_limits = |command: f64| {
+            let day = tools.budget().spent_today - first.per_day;
+            day.max(command - first.per_command).max(0.0)
+        };
         let end = End::from(&report);
         meter.count(); // the service may have told more by now
         tools.learn(&report);
@@ -206,13 +213,14 @@ impl Job {
             local: None,
             counted: meter.counted.get(),
             more: match report.outcome {
-                Outcome::TooExpensive => self.more + first.per_command,
+                Outcome::TooExpensive => first.per_command + over_the_limits(meter.counted.get()),
                 _ => self.more,
             },
         });
         let more = format!("${:.2}", first.per_command);
         let progress = face.progress().clone();
         let scene = ending::scene(report.outcome, report.about, progress, &more);
+        let scene = with_what_was_found(scene, report.so_far.found_out);
         Ok(Ended { scene, job, end })
     }
 
@@ -241,7 +249,8 @@ impl Job {
         Ok(Ended {
             end: match &outcome {
                 Outcome::Done(text) => End::Done(text.clone().into()),
-                _ => End::NotDone,
+                Outcome::Said(text) => End::Answered(text.clone().into()),
+                _ => End::nothing(),
             },
             scene: ending::scene(outcome, None, self.progress(), ""),
             job: None,
@@ -298,6 +307,23 @@ impl Ai for Meter<'_> {
 
     fn used(&self) -> Usage {
         self.ai.used()
+    }
+}
+
+/// Answers that the AI gave before the rest went wrong.
+fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
+    match (scene, found_out) {
+        (Scene::Problem { title, text, fix }, Some(found)) => Scene::Problem {
+            title,
+            text: format!("{found}\n\n{text}").trim_end().into(),
+            fix,
+        },
+        (Scene::Done { text, .. }, Some(found)) => Scene::Answer {
+            title: text,
+            text: found,
+            about: None,
+        },
+        (scene, _) => scene,
     }
 }
 
@@ -672,6 +698,51 @@ pub mod tests {
         assert_eq!(*tools.0.asked.lock().unwrap(), 0);
         let (scene, _) = run(job.unwrap(), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+    }
+
+    /// The card says "$1.00 more at most", and one press has to be enough for that.
+    #[test]
+    fn one_press_is_enough_however_far_the_day_is_over_its_limit() {
+        let tools = FakeTools::saying(std::iter::repeat_with(|| vec![press()]).take(9));
+        tools.0.spent.lock().unwrap().push(7.5); // of 5.0
+        *tools.0.price.lock().unwrap() = 0.6;
+        let (_, job) = run(Job::new("make many notes"), &tools);
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+        let (scene, job) = run(job.unwrap(), &tools);
+        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
+        assert_eq!(*tools.0.asked.lock().unwrap(), 2, "then it asks again");
+        run(job.unwrap(), &tools);
+        assert_eq!(*tools.0.asked.lock().unwrap(), 4);
+    }
+
+    /// "Remind me in half an hour."
+    #[test]
+    fn the_ai_knows_what_time_it_is() {
+        let time = |now: &jiff::Zoned| now.strftime("%H:%M (UTC%:z)").to_string();
+        let before = time(&jiff::Zoned::now());
+        let tools = FakeTools::saying([vec![Step::Say("In half an hour.".into())]]);
+        run(Job::new("remind me in half an hour"), &tools);
+        let after = time(&jiff::Zoned::now());
+        let told = tools.0.told.lock().unwrap()[0].clone();
+        assert!(told.contains(&before) || told.contains(&after), "{told}");
+    }
+
+    #[test]
+    fn what_was_found_out_is_shown_even_if_the_rest_fails() {
+        let tools = FakeTools::default();
+        let lost = || Err(AiTrouble::NoInternet);
+        *tools.0.replies.lock().unwrap() = VecDeque::from([
+            Ok(vec![Step::Say("The meeting is at five.".into()), press()]),
+            lost(),
+            lost(),
+        ]);
+        let (scene, _) = run(Job::new("when is the meeting? and make a note"), &tools);
+        let Scene::Problem { title, text, .. } = scene else {
+            panic!("{scene:?}")
+        };
+        assert_eq!(title, "There is no internet connection");
+        assert!(text.starts_with("The meeting is at five."), "{text}");
+        assert!(text.ends_with("I can go on from here."), "{text}");
     }
 
     #[test]

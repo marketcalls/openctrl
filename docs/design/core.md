@@ -242,7 +242,12 @@ failure stops the rest, and the model gets what happened plus the new controls. 
 left and offers to go on. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
 openctrl stops and says so.
 Words the user adds while a task runs end the plan: no further step of it runs, and the model hears them in the next turn. While
-the user speaks, the task waits. "Stop" alone stops it without the model. A coding agent gets the words with its answer.
+the user speaks, the task waits. A coding agent gets the words with its answer.
+
+**Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model: "stop"
+ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit, "forget
+that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If the model
+has just asked something, "yes" is the answer to that.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
 front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.

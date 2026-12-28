@@ -17,7 +17,17 @@ pub trait Engine {
     fn is_working(&self) -> bool;
 
     /// The person answered the question that is shown in their own words.
-    fn answer(&self, text: &str);
+    fn answer(&self, wish: &Wish);
+
+    /// Whether the last task ended early and could still go on.
+    fn is_unfinished(&self) -> bool {
+        false
+    }
+
+    /// Whether the last thing that they were told is a question, so that a "yes" means something.
+    fn asked_back(&self) -> bool {
+        false
+    }
 
     /// The person speaks to the task that runs, so it waits, until `add` or Resume.
     fn wait(&self);

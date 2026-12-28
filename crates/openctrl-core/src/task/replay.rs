@@ -4,7 +4,7 @@
 use super::memory::{Key, Rest};
 use super::page;
 use super::run::{Run, SETTLE};
-use super::{Outcome, Report, Worker, words};
+use super::{Outcome, Report, SoFar, Worker, words};
 use crate::action::Action;
 use crate::ai::{Step, Usage};
 use crate::learned::Expected;
@@ -121,11 +121,16 @@ impl<'w, 'a> Replay<'w, 'a> {
 
     pub(crate) fn end(self, outcome: Outcome) -> Report {
         let stopped = self.run.worker.signal.check() == Err(Trouble::Stopped);
+        let did = self.run.memory.did();
         let mut record = self.run.memory.record;
         if matches!(outcome, Outcome::Done(_) | Outcome::Said(_)) && !stopped {
             record.repeated();
         }
         Report {
+            so_far: SoFar {
+                did,
+                found_out: None,
+            },
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
             about: None,

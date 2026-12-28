@@ -3,7 +3,8 @@
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
-use super::{Outcome, Report, Worker};
+use super::words;
+use super::{Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
@@ -53,6 +54,8 @@ pub(super) struct Heard {
     pub(super) steps: Vec<Key>,
     /// Something was done in this reply.
     pub(super) ran: bool,
+    /// A step was left out, because it looked like one from the reply before.
+    pub(super) passed_over: bool,
     said: Vec<String>,
     /// What the last answer is about.
     about: Option<Place>,
@@ -152,6 +155,11 @@ impl<'w, 'a> Run<'w, 'a> {
             read_in: self.memory.told.read_in.clone(),
             draws: self.memory.told.wants_drawing(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
+            so_far: SoFar {
+                did: self.memory.did(),
+                found_out: Some(self.memory.said.join("\n"))
+                    .filter(|text| !text.is_empty() && outcome != Outcome::Stopped),
+            },
             outcome,
             turns: self.memory.turns,
             usage: self.memory.usage,
@@ -292,13 +300,16 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(_) if self.reply.closed => return self.weigh(Reply::default()),
                 Err(trouble) => trouble,
             };
+            let ran = self.reply.ran;
             self.broke_off();
             match trouble {
                 AiTrouble::KeyMissing | AiTrouble::KeyRefused | AiTrouble::Limit(_) => {
                     return Err(Outcome::AiFailed(trouble));
                 }
                 AiTrouble::UselessReply(why) => {
-                    self.memory.useless += 1;
+                    // Whoever did something is on the way.
+                    let useless = if ran { 0 } else { self.memory.useless + 1 };
+                    self.memory.useless = useless;
                     if self.memory.useless >= USELESS {
                         return Err(Outcome::AiFailed(AiTrouble::UselessReply(why)));
                     }
@@ -348,6 +359,7 @@ impl<'w, 'a> Run<'w, 'a> {
         match step {
             Step::Do(action) => return self.carry_out(action),
             Step::Look => self.note(NO_PICTURE.into()),
+            Step::Ask(..) if self.is_corrected() => self.note(NOT_ASKED.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
                 self.reply.about = None;
@@ -385,12 +397,18 @@ impl<'w, 'a> Run<'w, 'a> {
         let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
         let person = &mut self.worker.person;
         let answer = person.answers(&question, &choices, self.worker.signal);
+        // The question is over, and whatever is said from now on is no answer to it.
+        self.show();
         self.settle()?;
         match answer {
             Some(answer) => {
                 let masker = &mut self.memory.masker;
-                let answer = masker.person_answered(&question, &answer);
-                let text = format!("My answer to your question: {}", answer.as_str());
+                let known = masker.person_answered(&question, &answer.words);
+                // What is private in one language is private in the other.
+                let english = answer.english.as_deref();
+                let english = english.filter(|_| known.as_str() == answer.words);
+                let text = with_remarks(known.as_str(), english, answer.spoken);
+                let text = format!("My answer to your question: {text}");
                 self.reply.answers.push(Turn::Person(masker.mask(&text)));
                 self.memory.learned = true;
             }
@@ -431,40 +449,57 @@ impl<'w, 'a> Run<'w, 'a> {
         if is_comment {
             heard.said.pop();
         }
-        for text in heard.said {
-            if !memory.said.contains(&text) {
-                memory.said.push(text);
-            }
-        }
         if is_comment {
+            memory.remember(heard.said);
             self.note(ONLY_A_COMMENT.into());
             return Ok(());
         }
+        if heard.done.is_some() && heard.passed_over {
+            memory.remember(heard.said);
+            self.note(PASSED_OVER.into());
+            return Ok(());
+        }
         if heard.done.is_none() && !heard.ends_with_answer {
+            memory.remember(heard.said);
             if memory.notes.is_empty() && !had_answers {
                 self.note("Your reply had no steps.".into());
             }
             return Ok(());
         }
         if self.hear_added() {
+            if !heard.said.is_empty() {
+                self.note(NOT_SEEN.into());
+            }
+            return Ok(());
+        }
+        let announces = heard.said.last().is_some_and(|said| words::announces(said));
+        if heard.done.is_none() && announces && !self.memory.announced {
+            self.memory.announced = true;
+            self.note(ONLY_ANNOUNCED.into());
             return Ok(());
         }
         self.about = heard.about;
-        self.finish(heard.done)
+        self.finish(heard.said, heard.done)
     }
 
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
-    fn finish(&mut self, done: Option<String>) -> Result<(), Outcome> {
-        let doubt = self.doubt(done.is_some());
+    fn finish(&mut self, mut said: Vec<String>, done: Option<String>) -> Result<(), Outcome> {
+        let has_said = !said.is_empty() || !self.memory.said.is_empty();
+        let doubt = self.doubt(done.is_some() && !has_said);
         let memory = &mut self.memory;
         if let Some((why, _)) = doubt
             && !memory.doubted
         {
             memory.doubted = true;
-            memory.said.clear();
+            // It says again what it said last. What it found out on the way stays.
+            if done.is_none() {
+                said.pop();
+            }
+            memory.remember(said);
             self.note(format!("{why} {NOT_DONE}"));
             return Ok(());
         }
+        memory.remember(said);
         let is_done = done.is_some() && memory.last == Last::Changed;
         // An AI that only insists does not count as sure.
         memory
@@ -480,12 +515,12 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Why the task may not be finished: for the AI, and for the person if the AI insists.
-    fn doubt(&self, done: bool) -> Option<(&'static str, &'static str)> {
+    fn doubt(&self, only_done: bool) -> Option<(&'static str, &'static str)> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
         match self.memory.last {
-            Last::Nothing if done && self.memory.said.is_empty() => Some((
+            Last::Nothing if only_done => Some((
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",
             )),
@@ -643,5 +678,13 @@ const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is
     missing, say again that it is done.";
 const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \
     what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.";
+const ONLY_ANNOUNCED: &str = "You only said what comes next, and nothing was done. The person did not see it. Do it now with \
+    steps. If that was your answer, give it again.";
+const PASSED_OVER: &str = "A step of your last reply was passed over, because the reply before had begun with the same one. Look \
+    whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.";
+const NOT_ASKED: &str =
+    "Your question was not asked, because the person has just added something. Read it first.";
+const NOT_SEEN: &str = "The person has not seen your answer, because they added something at the same moment. Answer all of it \
+    anew.";
 const BROKE_OFF: &str = "Your reply broke off here. The steps above have run. Send only what is left. If your next reply \
     begins with the same steps again, they are passed over.";

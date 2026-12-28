@@ -39,6 +39,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         in_pause: Default::default(),
         in_question: Default::default(),
         scenes: Vec::new(),
+        answered_at: 0,
         questions: Vec::new(),
     };
     Stage {

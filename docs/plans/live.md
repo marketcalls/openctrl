@@ -48,7 +48,10 @@ Each part is useful without the next one, and goes to the owner to try.
    - Nothing that is said counts while the computer plays sound itself. A video would give commands. The bar says so, and the keys
      still work.
    - Typing, closing the bar or holding the keys ends it.
-   - In silence nothing is computed. After a minute of silence it stops listening, and the memory comes back a minute later.
+   - In silence nothing is computed. After a minute without a word it stops listening, and the memory comes back a minute later.
+     The minute begins again with every word, and when a task ends, so that there is time to read.
+   - If a sentence gets lost on the way to the speech service, the bar says so and goes on listening. After three in a row it stops
+     and says why.
    - It listens as soon as the bar opens, unless a switch under Speech is off. The switch is only there after the person has loaded
      what speech needs. Without that, the bar says nothing about it, and a click on the microphone leads to the settings.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.

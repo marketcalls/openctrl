@@ -194,7 +194,7 @@ fn who_goes_on_with_a_drawing_gets_no_question() {
     }
     let stopped = Earlier {
         wish: "draw a house".into(),
-        end: End::NotDone,
+        end: End::nothing(),
         ago: Duration::ZERO,
     };
     assert!(
