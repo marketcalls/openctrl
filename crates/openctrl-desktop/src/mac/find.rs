@@ -55,6 +55,9 @@ pub struct Here {
     window: Option<WindowId>,
 }
 
+const NOT_MYSELF: &str =
+    "openctrl leaves itself alone. To close it, choose \u{201c}Quit openctrl\u{201d} in its menu.";
+
 /// What was found, and the parts of the system that belong to it.
 pub struct Found {
     pub action: Action,
@@ -147,12 +150,13 @@ impl Mac {
             Aim::Computer => Ok(without_window(action, aim, Target::default(), None)),
             Aim::Running(name) => {
                 let mut apps = self.running(&name.clone());
-                apps.retain(|it| {
-                    it.pid != std::process::id() && self.only.is_none_or(|only| only == it.pid)
-                });
+                let is_me = |it: &Running| it.pid == std::process::id();
+                let was_me = apps.iter().any(is_me);
+                apps.retain(|it| !is_me(it) && self.only.is_none_or(|only| only == it.pid));
                 let app = match (apps.pop(), apps.is_empty()) {
                     (Some(app), true) => app,
                     (Some(_), false) => return Err(Trouble::Several),
+                    (None, _) if was_me => return Err(Trouble::Failed(NOT_MYSELF.into())),
                     (None, _) => return Err(Trouble::Failed("This app is not running.".into())),
                 };
                 let target = Target {

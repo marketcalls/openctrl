@@ -13,14 +13,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How long the first list may take.
-const FIRST_LIST: Duration = Duration::from_secs(2);
 /// Whoever reads something says the next command well before that.
 const REST: Duration = Duration::from_secs(5 * 60);
 
 /// The first is made for programs like this one. The second is what the screen reader of the system uses, and older apps know
 /// only that.
 const SWITCHES: [&str; 2] = ["AXManualAccessibility", "AXEnhancedUserInterface"];
+/// How long the first list may take after each of them. The newest browsers obey the second one only after two seconds.
+const FIRST_LIST: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 
 /// One app that was switched, and how it was before.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ struct Switched {
 pub struct Wake(Arc<Awake>);
 
 /// The apps that are awake, for all commands together. The next one often comes a few seconds later, and to wake a browser again
-/// takes it up to two seconds.
+/// takes it up to four seconds.
 struct Awake {
     /// Holds the list for the case of a crash. Only numbers and the names of switches.
     notes: PathBuf,
@@ -102,7 +102,7 @@ impl Wake {
     /// Gives back whether that is done for as long as the app runs.
     fn wake(&self, pid: u32, started: u64, window: Option<&Element>) -> bool {
         let app = Element::app(pid);
-        for switch in SWITCHES {
+        for (switch, limit) in SWITCHES.into_iter().zip(FIRST_LIST) {
             let switched = Switched {
                 pid,
                 started,
@@ -117,7 +117,7 @@ impl Wake {
                 // Some versions say that they do not know it and do it anyway, so only the page can tell.
                 set(pid, switch, true);
             }
-            if window.is_some_and(|it| wait_for_page(it, FIRST_LIST / 2)) {
+            if window.is_some_and(|it| wait_for_page(it, limit)) {
                 break;
             }
         }
@@ -245,6 +245,12 @@ fn is_web_based(app: &Path) -> bool {
     let frameworks = fs::read_dir(app.join("Contents/Frameworks"));
     let mut frameworks = frameworks.into_iter().flatten().flatten();
     frameworks.any(|it| it.path().join("Resources/icudtl.dat").exists())
+}
+
+/// Whether the pages of this browser can be missing for a moment after somebody asks for its controls. Such a browser also draws
+/// its settings and its start page as pages, so a window without any page tells nothing.
+pub fn shows_pages_late(app: &Path) -> bool {
+    is_web_based(app) || app.join("Contents/MacOS/XUL").exists()
 }
 
 /// Switches everything back, but only in processes that are still the same.

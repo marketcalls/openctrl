@@ -1,6 +1,7 @@
 //! Windows of a browser that hold no page, such as the one to save a file.
 
 use super::*;
+use openctrl_core::action::Position;
 
 const SAVE: &str = "
 AXStaticText =Save this page
@@ -104,12 +105,125 @@ fn a_question_without_any_page_behind_it_is_like_that_of_any_other_app() {
     assert_eq!(address(&mut desk), None);
 }
 
-/// Some browsers show their page only a moment after they were asked for it.
-#[test]
-fn a_window_that_is_no_question_and_shows_no_page_stays_hidden() {
-    let (mut desk, _) = Desk::new("AXButton Reload");
+// Windows that the browser draws itself
+
+const START: &str = "
+AXToolbar
+  AXButton New tab
+  AXTextField Smart search field
+AXGroup
+  AXLink Weather";
+const EMPTY: &str = "about:blank";
+
+/// A browser that shows its pages at once, with this in its window.
+fn drawn_by_the_browser(drawing: &str) -> (Desk, Vec<Element>) {
+    let (desk, drawn) = Desk::new(drawing);
     desk.app.is_browser();
-    assert_eq!(address(&mut desk), Some(Err(Unreadable)));
+    (desk, drawn)
+}
+
+fn verdict(desk: &mut Desk, look: &Look, action: &Action) -> Verdict {
+    let told = Told {
+        words: Some("Please do that.".into()),
+        ..Told::default()
+    };
+    let target = desk.mac.find(action, look).unwrap();
+    Rules::default().judge(action, &target, &told)
+}
+
+#[test]
+fn the_start_page_that_a_browser_draws_itself_is_an_empty_page() {
+    let (mut desk, drawn) = drawn_by_the_browser(START);
+    let look = desk.look();
+    assert_eq!(
+        look.window.as_ref().unwrap().address,
+        Some(Ok(EMPTY.into()))
+    );
+    let (new, field) = (id(&look, "New tab"), id(&look, "Smart search field"));
+    let half = Action::Arrange(look.window.as_ref().unwrap().id, Position::Left);
+    let text = |text: &str| Action::Type(field, text.into());
+    for action in [Action::Press(new), half, text("example.com\n")] {
+        let verdict = verdict(&mut desk, &look, &action);
+        assert!(matches!(verdict, Verdict::Go(_)), "{action:?}: {verdict:?}");
+    }
+    // It is still a browser, so what is typed into this field is still judged as an address.
+    for address in ["javascript:alert(1)\n", "https://example.bank/\n"] {
+        let verdict = verdict(&mut desk, &look, &text(address));
+        assert!(!matches!(verdict, Verdict::Go(_)), "{address}: {verdict:?}");
+    }
+    // Typed, and not sent yet.
+    desk.app.focus(&drawn[2]);
+    fake::set(&drawn[2], "AXValue", fake::text("example.com"));
+    assert_eq!(address(&mut desk), Some(Ok(EMPTY.into())));
+}
+
+/// Its picture would go to the AI, although nobody knows what is on it.
+#[test]
+fn a_page_that_is_only_missing_stays_hidden() {
+    let hidden = Some(Err(Unreadable));
+    // It is on its way, or its process hangs.
+    let (mut desk, drawn) = drawn_by_the_browser(START);
+    assert_eq!(address(&mut desk), Some(Ok(EMPTY.into())));
+    fake::set(&drawn[2], "AXValue", fake::text("example.com"));
+    assert_eq!(address(&mut desk), hidden);
+    // From then on the text no longer comes from an empty page.
+    desk.app.focus(&drawn[2]);
+    assert_eq!(address(&mut desk), hidden);
+
+    let (mut desk, drawn) = drawn_by_the_browser(START);
+    fake::answer(&drawn[3], "AXRole", Err(Failed::NoAnswer));
+    assert_eq!(address(&mut desk), hidden);
+
+    // There the browser hides its own controls.
+    let (mut desk, _) = drawn_by_the_browser("AXGroup\n  AXButton Pause");
+    fake::set(&desk.app.window, "AXFullScreen", Value::Flag(true));
+    assert_eq!(address(&mut desk), hidden);
+}
+
+#[test]
+fn a_window_with_settings_of_a_browser_can_be_moved_and_asks_before_a_change() {
+    let (mut desk, _) = drawn_by_the_browser("AXToolbar\n  AXButton Tabs\nAXCheckBox Show icons");
+    let look = desk.look();
+    let half = Action::Arrange(look.window.as_ref().unwrap().id, Position::Left);
+    assert!(matches!(verdict(&mut desk, &look, &half), Verdict::Go(_)));
+    let change = Action::Press(id(&look, "Show icons"));
+    let asked = verdict(&mut desk, &look, &change);
+    assert!(matches!(asked, Verdict::Ask(_)), "{asked:?}");
+    // What the rules say about such a page counts for such a window too.
+    fake::set(&desk.app.window, "AXTitle", fake::text("Passwords"));
+    let look = desk.look();
+    let change = Action::Press(id(&look, "Show icons"));
+    let refused = verdict(&mut desk, &look, &change);
+    assert!(matches!(refused, Verdict::Never(_)), "{refused:?}");
+}
+
+#[test]
+fn a_question_over_a_window_that_the_browser_draws_itself_belongs_to_that_window() {
+    let (mut desk, _) = drawn_by_the_browser(START);
+    fake::draw(&question("Close all tabs"), "AXButton Cancel");
+    assert_eq!(address(&mut desk), Some(Ok(EMPTY.into())));
+}
+
+/// Some browsers show their page only a moment after they were asked for it. They draw their settings as a page, too.
+#[test]
+fn a_browser_that_shows_its_page_late_and_shows_none_stays_hidden() {
+    for file in [
+        "Frameworks/Some Engine.framework/Resources/icudtl.dat",
+        "MacOS/XUL",
+    ] {
+        let name = format!("openctrl-late-{}", std::process::id());
+        let folder = env::temp_dir().join(name);
+        let app = folder.join("Page Reader.app/Contents");
+        std::fs::create_dir_all(app.join(file).parent().unwrap()).unwrap();
+        std::fs::write(app.join(file), "").unwrap();
+        for drawing in [START, "AXButton Reload"] {
+            let (mut desk, _) = drawn_by_the_browser(drawing);
+            fake::runs(fake::APP, app.join("MacOS/Page Reader"));
+            desk.mac = command(&folder);
+            assert_eq!(address(&mut desk), Some(Err(Unreadable)), "{file}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
 
 // Asking a browser for its controls
@@ -168,5 +282,18 @@ fn a_browser_that_shows_nothing_is_waited_for_only_once() {
     let start = Instant::now();
     desk.look();
     assert!(start.elapsed() < Duration::from_millis(500));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The newest one does not know the first switch, and obeys the second one only after two seconds.
+#[test]
+fn a_browser_that_takes_two_seconds_to_wake_up_is_waited_for() {
+    let (mut desk, folder) = sleeping_browser("slow");
+    let page = desk.app.window.many("AXChildren").remove(0);
+    let children = page.get("AXChildren").unwrap();
+    fake::set(&page, "AXChildren", Value::Many(Vec::new()));
+    fake::set_after(Duration::from_millis(3200), &page, "AXChildren", children);
+    let look = desk.look();
+    assert!(look.controls.iter().any(|it| it.name == "Your list"));
     std::fs::remove_dir_all(folder).unwrap();
 }

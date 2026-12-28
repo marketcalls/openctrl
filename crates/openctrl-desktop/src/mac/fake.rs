@@ -355,6 +355,12 @@ pub fn set(element: &Element, name: &str, value: Value) {
     answer(element, name, Ok(value));
 }
 
+/// The same after some time.
+pub fn set_after(time: Duration, element: &Element, name: &str, value: Value) {
+    let coming = (Instant::now() + time, element.clone(), name.into(), value);
+    screen(|it| it.coming.push(coming));
+}
+
 pub fn answer(element: &Element, name: &str, answer: Answer) {
     screen(|it| {
         let known = it.things.entry(element.clone()).or_default();

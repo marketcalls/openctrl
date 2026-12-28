@@ -5,6 +5,8 @@ use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, place, read};
 use super::system::{Listed, app_of, apps, program, running, windows};
+use super::tree::{Node, above, takes_text};
+use super::wake::shows_pages_late;
 use openctrl_core::screen::{Place, Running, Unreadable, Window, WindowId};
 use std::path::PathBuf;
 use std::process;
@@ -17,6 +19,9 @@ const BEHIND: Duration = Duration::from_millis(500);
 /// Enough to come from a window to the page in it.
 const WAY_TO_PAGE: usize = 300;
 
+/// The address of a page with nothing on it.
+const EMPTY: &str = "about:blank";
+
 /// Of what a browser shows. Nothing for what is no page.
 type Address = Option<Result<String, Unreadable>>;
 
@@ -25,6 +30,8 @@ pub struct Windows {
     known: Vec<(Element, WindowId)>,
     last: u64,
     browsers: Option<Vec<PathBuf>>,
+    /// Those of a browser that showed an empty page at the last look.
+    empty: Vec<WindowId>,
 }
 
 impl Windows {
@@ -88,11 +95,62 @@ impl Windows {
         (element, window): &(Element, Window),
         read: &Reading,
     ) -> Address {
-        let (browser, pages) = (self.is_browser(app.pid), page::pages(&read.nodes));
-        if browser && window.dialog && pages.is_empty() {
-            return address_behind(element, app, Instant::now() + BEHIND);
+        if !self.is_browser(app.pid) {
+            return page::address(&page::pages(&read.nodes), false);
         }
-        page::address(&pages, browser)
+        self.address_in_browser(element, window, app, read, Instant::now() + BEHIND)
+    }
+
+    fn address_in_browser(
+        &mut self,
+        element: &Element,
+        window: &Window,
+        app: &Running,
+        read: &Reading,
+        end: Instant,
+    ) -> Address {
+        if window.dialog && page::pages(&read.nodes).is_empty() {
+            return self.address_behind(element, app, end);
+        }
+        Some(self.address_of_page(element, app, read))
+    }
+
+    fn address_of_page(
+        &mut self,
+        window: &Element,
+        app: &Running,
+        read: &Reading,
+    ) -> Result<String, Unreadable> {
+        let id = self.id(window);
+        let was_empty = self.empty.contains(&id);
+        let pages = page::pages(&read.nodes);
+        let address = match pages.is_empty() {
+            true => address_without_page(window, app, read, was_empty),
+            false => page::address(&pages, true).unwrap_or(Err(Unreadable)),
+        };
+        self.empty.retain(|it| *it != id);
+        if address.as_deref() == Ok(EMPTY) {
+            self.empty.push(id);
+        }
+        address
+    }
+
+    /// For a question of the browser or the system that holds no page itself, such as where to save a file. It is about the
+    /// page behind it, so the rules for that page count. Nothing if there is no window behind it.
+    fn address_behind(&mut self, question: &Element, app: &Running, end: Instant) -> Address {
+        let owner = Element::app(app.pid);
+        let parent = question.one("AXParent");
+        let parent = parent.filter(is_window);
+        let main = || owner.one("AXMainWindow").filter(|it| it != question);
+        let other = || {
+            let windows = owner.many("AXWindows");
+            windows.into_iter().find(|it| it != question)
+        };
+        let behind = parent.or_else(main).or_else(other)?;
+        let read = read_way_to_page(&behind, end);
+        Some(read.map_or(Err(Unreadable), |it| {
+            self.address_of_page(&behind, app, &it)
+        }))
     }
 
     fn is_browser(&mut self, pid: u32) -> bool {
@@ -186,9 +244,8 @@ impl Windows {
         if !self.is_browser(app.pid) {
             return None;
         }
-        match pages_in(element, end) {
-            Ok(pages) if window.dialog && pages.is_empty() => address_behind(element, app, end),
-            Ok(pages) => page::address(&pages, true),
+        match read_way_to_page(element, end) {
+            Ok(read) => self.address_in_browser(element, window, app, &read, end),
             Err(_) => Some(Err(Unreadable)),
         }
     }
@@ -199,27 +256,48 @@ pub fn is_window(element: &Element) -> bool {
     element.text("AXRole").as_deref() == Some("AXWindow")
 }
 
-/// The pages in a window of a browser that is not in front.
-fn pages_in(window: &Element, end: Instant) -> Result<Vec<Option<String>>, Failed> {
+/// Of a window of a browser that is not in front.
+fn read_way_to_page(window: &Element, end: Instant) -> Result<Reading, Failed> {
     let limits = Limits {
         until: end,
         most: WAY_TO_PAGE,
         all: false,
     };
-    Ok(page::pages(&read(window, None, &limits)?.nodes))
+    read(window, None, &limits)
 }
 
-/// For a question of the browser or the system that holds no page itself, such as where to save a file. It is about the page
-/// behind it, so the rules for that page count. Nothing if there is no window behind it.
-fn address_behind(question: &Element, app: &Running, end: Instant) -> Address {
-    let app = Element::app(app.pid);
-    let parent = question.one("AXParent");
-    let parent = parent.filter(|it| it.text("AXRole").as_deref() == Some("AXWindow"));
-    let main = || app.one("AXMainWindow").filter(|it| it != question);
-    let other = || app.many("AXWindows").into_iter().find(|it| it != question);
-    let behind = parent.or_else(main).or_else(other)?;
-    let pages = pages_in(&behind, end).unwrap_or_default();
-    page::address(&pages, true)
+/// Of a window that the browser draws itself, such as its start page or its settings. If the page could only be missing, because
+/// it is on its way or its process hangs, nobody can tell the address. `was_empty` says what the window showed before.
+fn address_without_page(
+    window: &Element,
+    app: &Running,
+    read: &Reading,
+    was_empty: bool,
+) -> Result<String, Unreadable> {
+    let folder = program(app.pid).and_then(|it| app_of(&it));
+    let is_late = folder.is_none_or(|it| shows_pages_late(&it));
+    // In full screen the browser can hide the field with the address.
+    if is_late || !read.complete || read.cut || window.flag("AXFullScreen") == Some(true) {
+        return Err(Unreadable);
+    }
+    let nodes = &read.nodes;
+    let in_a_bar = |it: usize| above(nodes, it).any(|it| nodes[it].part == Part::Toolbar);
+    let fields = (0..nodes.len()).filter(|&it| takes_text(nodes[it].role) && in_a_bar(it));
+    let fields: Vec<_> = fields.map(|it| &nodes[it]).collect();
+    // The text there is the address of a page, unless somebody is typing one over an empty page.
+    let is_page = |it: &&Node| {
+        let has_text = it.value.as_deref().is_some_and(|text| !text.is_empty());
+        has_text && !(it.focused && was_empty)
+    };
+    if fields.iter().any(is_page) {
+        return Err(Unreadable);
+    }
+    if fields.iter().any(|it| it.part != Part::Search) {
+        return Ok(EMPTY.into());
+    }
+    // With its title, because the rules know the names of settings that openctrl stays away from.
+    let title = window.text("AXTitle").unwrap_or_default();
+    Ok(format!("about:window/{title}"))
 }
 
 /// How far behind the front each of these windows of one app is. The app knows its windows and the system knows which one lies

@@ -121,6 +121,17 @@ fn an_app_that_calls_itself_something_else_when_it_runs_is_found() {
     assert_eq!(notes, not_running);
 }
 
+#[test]
+fn whoever_wants_to_close_openctrl_hears_how() {
+    let (mut desk, _) = Desk::new("");
+    desk.mac.only = None;
+    fake::other_app(std::process::id(), "openctrl");
+    let look = desk.look();
+    let close = desk.mac.find(&Action::CloseApp("openctrl".into()), &look);
+    let text = "openctrl leaves itself alone. To close it, choose \u{201c}Quit openctrl\u{201d} in its menu.";
+    assert_eq!(close, Err(Trouble::Failed(text.into())));
+}
+
 /// A part of an app can be an app of its own, with a name of its own.
 #[test]
 fn a_helper_is_not_taken_for_its_app() {
