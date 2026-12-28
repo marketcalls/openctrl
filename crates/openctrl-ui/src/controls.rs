@@ -280,7 +280,6 @@ impl Pick {
         })
     }
 
-    #[cfg(test)]
     pub fn chosen(&self) -> Option<usize> {
         self.chosen
     }

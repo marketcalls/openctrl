@@ -54,6 +54,8 @@ pub struct Told {
     pub read_foreign_text: bool,
     /// By host. The person said yes to opening them during this task.
     pub agreed_sites: Vec<String>,
+    /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
+    pub fills_in_secret: bool,
 }
 
 #[derive(Debug, PartialEq)]

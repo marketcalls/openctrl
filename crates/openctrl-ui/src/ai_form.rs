@@ -332,7 +332,7 @@ impl AiForm {
             .in_window()
     }
 
-    fn service_row(&self) -> Div {
+    fn service_row(&self, cx: &App) -> Div {
         let theme = &self.theme;
         let named = |name: &str| self.services.iter().find(|service| service.name == name);
         let text = match &self.at {
@@ -345,12 +345,10 @@ impl AiForm {
                 _ => "It should work, but nobody tested it with this version yet.",
             },
         };
-        let another = match &self.at {
-            None => self.state == State::Nothing,
-            Some(at) => at.address.is_some(),
-        };
+        let another = self.service.read(cx).chosen() == Some(self.services.len()); // the last one in the list
         let row = row("Service", text, theme, self.service.clone());
-        with(row, another.then(|| field(self.address.clone(), theme)))
+        let address = || field(self.address.clone(), theme).debug_selector(|| "address".into());
+        with(row, another.then(address))
     }
 
     fn key_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
@@ -478,7 +476,7 @@ fn about(model: &Model) -> String {
 
 impl Render for AiForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = vec![self.service_row()];
+        let mut list = vec![self.service_row(cx)];
         if let Some(at) = self.at.clone() {
             list.push(self.key_row(&at, cx));
         }
@@ -676,7 +674,9 @@ mod tests {
         let desk = Desk::new(None, cx);
         let at = "http://localhost:9000/v1";
         desk.answers(at, works(vec![], false));
+        assert!(!desk.shows("address", cx), "nothing is chosen yet");
         desk.choose("Service", ANOTHER_SERVICE, cx);
+        assert!(desk.shows("address", cx));
         assert!(desk.tried().is_empty());
         desk.write(at, cx);
         desk.keys("enter", cx);

@@ -124,12 +124,29 @@ pub struct Target {
     pub drop: Option<Control>,
     /// All texts and button names of the dialog, form or message window around the control.
     pub around: Vec<String>,
+    /// The texts around were read to the end. Without that, nothing is sent without a question.
+    pub complete: bool,
+    /// The app itself says that the texts around belong to a dialog or a form. Otherwise it only looks like one.
+    pub certain: bool,
+    /// The fields among the texts around: what a message says, and who gets it.
+    pub fields: Vec<Field>,
+    /// Of the pages inside the page of the window, if the control is in one, such as the payment page in a shop.
+    pub inner_pages: Vec<Result<String, Unreadable>>,
+    /// For menu commands and keys: the names of the files, messages or rows that they apply to.
+    pub selected: Vec<String>,
     /// For keys: the menu item of the app with this shortcut, with the names of its menus before it.
     pub menu_item: Vec<String>,
     /// For Return and Space: the button that they press here.
     pub pressed_by_key: Option<Control>,
     /// Of the window or the page, such as `en`. Nothing if that is not certain.
     pub language: Option<String>,
+}
+
+/// Never of a password field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Field {
+    pub name: String,
+    pub content: String,
 }
 
 /// Why an action or a look did not happen.
