@@ -572,6 +572,39 @@ fn a_browser_behind_another_window_tells_its_address_the_first_time() {
     assert!(is_there, "{:#?}", look.others);
 }
 
+/// The heading shows what the page itself knows. Such a field is a part of the page that can be written in.
+const CHAT: &str = "<!doctype html><html lang=en><title>Chat</title><h1 id=heard>Nothing</h1>
+<div id=message contenteditable role=textbox aria-label=Message>I will come at five</div>
+<script>message.oninput = () => heard.textContent = 'Heard ' + message.textContent</script>";
+
+#[test]
+#[ignore = "opens a browser"]
+fn a_page_hears_of_a_message_that_was_changed() {
+    let folder = Folder::new("chat");
+    let page = folder.write("chat.html", CHAT);
+    let (opened, _browser) = browse(&folder, &page);
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let is_message = |it: &&Control| it.name == "Message" && it.value.is_some();
+    let look = look_until(&mut windows, |it| {
+        it.controls.iter().any(|it| is_message(&it))
+    });
+    let message = look.controls.iter().find(is_message).unwrap();
+    assert_eq!(message.role, Role::TextArea);
+    for wanted in ["I will come at six", ""] {
+        let change = Action::SetValue(message.id, wanted.into());
+        let target = windows.find(&change, &look).unwrap();
+        let start = Instant::now();
+        let changed = windows.act(approve(&change, &target), &Signal::default());
+        println!("{changed:?} after {:?}", start.elapsed());
+        assert_eq!(changed, Ok(None));
+        let heard = format!("Heard {wanted}");
+        look_until(&mut windows, |it| {
+            let mut headings = it.controls.iter().filter(|it| it.role == Role::Heading);
+            headings.any(|it| it.name.trim() == heard.trim())
+        });
+    }
+}
+
 #[test]
 #[ignore = "opens a browser"]
 fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
