@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, DEFAULT_GUI_FONT, GetStockObject, HBRUSH};
+use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, CreateFontIndirectW, HBRUSH, HFONT};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -198,8 +198,9 @@ fn run(ticking: bool) {
         )
         .unwrap();
         WINDOW.set(Window { main, ticks: 0 });
+        let font = usual_font();
         for drawn in &CONTROLS {
-            draw(main, drawn);
+            draw(main, drawn, font);
         }
         for number in 1..=40 {
             add(main, LINES, LB_ADDSTRING, &format!("Line {number}"));
@@ -251,7 +252,26 @@ unsafe fn menus() -> HMENU {
     }
 }
 
-unsafe fn draw(window: HWND, (number, class, text, style, [x, y, width, height]): &Drawn) {
+/// The one that apps of today use.
+unsafe fn usual_font() -> HFONT {
+    let size = size_of::<NONCLIENTMETRICSW>() as u32;
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: size,
+        ..NONCLIENTMETRICSW::default()
+    };
+    let (what, into) = (SPI_GETNONCLIENTMETRICS, (&raw mut metrics).cast());
+    // SAFETY: `metrics` is large enough and lives until the call is back. The font is used until the process ends.
+    unsafe {
+        SystemParametersInfoW(what, size, Some(into), Default::default()).unwrap();
+        CreateFontIndirectW(&metrics.lfMessageFont)
+    }
+}
+
+unsafe fn draw(
+    window: HWND,
+    (number, class, text, style, [x, y, width, height]): &Drawn,
+    font: HFONT,
+) {
     let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(*style as u32);
     // SAFETY: the texts are constants, and the window belongs to this thread.
     unsafe {
@@ -270,7 +290,7 @@ unsafe fn draw(window: HWND, (number, class, text, style, [x, y, width, height])
             None,
             None,
         );
-        let font = WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize);
+        let font = WPARAM(font.0 as usize);
         SendMessageW(part.unwrap(), WM_SETFONT, Some(font), None);
     }
 }
@@ -428,6 +448,7 @@ unsafe fn on_time(main: HWND, clock: usize) {
                 draw(
                     other,
                     &(OTHER, w!("EDIT"), w!(""), FIELD, [10, 10, 200, 24]),
+                    usual_font(),
                 );
                 let _ = SetForegroundWindow(other);
                 let _ = SetFocus(Some(part(other, OTHER)));

@@ -329,6 +329,8 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
         bench.run(&look, Action::Type(message, text.into())),
         Ok(None)
     );
+    // Like the task loop. The first letters of another script can keep an app busy for a moment.
+    bench.windows.settle(LONG);
     let look = bench.look();
     let there = control(&look, Role::TextArea, "Message");
     assert!(there.focused);
@@ -602,6 +604,34 @@ fn a_picture_shows_this_window_and_its_words_can_be_read() {
         Err(trouble) => return println!("no text recognition here: {trouble:?}"),
     };
     println!("{} lines of text in {:?}", lines.len(), start.elapsed());
+    // TRY
+    let show = |what: &str, lines: &[Vec<text::Word>]| {
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|it| {
+                it.iter()
+                    .map(|it| it.text.clone())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        println!("TRY {what}: {} lines: {lines:?}", lines.len());
+    };
+    show("2x", &lines);
+    let doubled = pixels.doubled().unwrap();
+    for (what, png) in [
+        ("2x again", doubled.to_png()),
+        ("4x", doubled.doubled().unwrap().to_png()),
+    ] {
+        let start = Instant::now();
+        let picture = openctrl_core::screen::Picture {
+            png: png.unwrap().into(),
+            place,
+        };
+        let lines = text::lines(&picture).unwrap();
+        println!("TRY {:?}", start.elapsed());
+        show(what, &lines);
+    }
     let words: Vec<_> = lines.iter().flatten().collect();
     let found = words.iter().find(|it| it.text == "Send");
     let found = found

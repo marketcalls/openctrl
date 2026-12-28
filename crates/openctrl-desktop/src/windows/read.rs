@@ -53,6 +53,9 @@ const EXPANDED: i32 = 1;
 /// The style of a classic field with several lines, and of one that nobody can write in.
 const ES_MULTILINE: u32 = 0x4;
 const ES_READONLY: u32 = 0x800;
+/// The style of a classic list that opens, and the only kind of it without a field to write in.
+const CBS_KIND: u32 = 0x3;
+const CBS_DROPDOWNLIST: u32 = 0x3;
 
 /// Still to be read.
 struct Next {
@@ -196,7 +199,9 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
     let is_free = all || matches!(part, Part::Menu | Part::Dialog);
     let is_leaf = is_usable(role) || matches!(role, Role::Text | Role::Heading | Role::Image);
     let is_outside = !area.is_empty() && next.view.overlap(area).is_none();
-    let is_off = is_leaf && element.flag(UIA_IsOffscreenPropertyId) == Some(true);
+    // A row that is scrolled out of view often says so and has no place at all.
+    let hides = is_leaf || role == Role::Row && area.is_empty();
+    let is_off = hides && element.flag(UIA_IsOffscreenPropertyId) == Some(true);
     if !is_free && next.parent.is_some() && (is_outside || is_off) {
         return None;
     }
@@ -297,6 +302,13 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> (Told, String) {
         .map(system::style);
     if told.writable.is_none() && matches!(told.kind, is::DOCUMENT | is::EDIT) {
         told.writable = classic.map(|it| it & ES_READONLY == 0);
+    }
+    // Windows says of every classic list that its value can be written.
+    let only_picks = |window| system::style(window) & CBS_KIND == CBS_DROPDOWNLIST;
+    let is_classic_list =
+        told.kind == is::COMBO_BOX && told.class.to_lowercase().contains("combobox");
+    if is_classic_list && element.handle().is_some_and(only_picks) {
+        told.writable = Some(false);
     }
     told.several_lines = match classic {
         Some(style) => style & ES_MULTILINE != 0,
