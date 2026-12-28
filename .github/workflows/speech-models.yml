@@ -1,0 +1,152 @@
+name: Speech models
+
+# Turns the maker's files for Indian languages into the form that our engine reads, and measures them with public
+# recordings. See docs/plans/indian-languages.md. It publishes nothing: the models stay here for a week.
+on:
+  workflow_dispatch:
+    inputs:
+      languages:
+        description: Languages to measure, with spaces between them
+        default: ta
+      count:
+        description: Recordings per language
+        default: "10"
+  push:
+    branches: ["try-indian-*"]
+    paths:
+      - scripts/speech-models/**
+      - .github/workflows/speech-models.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speech-models-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # stops at the first error, also inside a pipe
+
+env:
+  LANGUAGES: ${{ inputs.languages || 'ta' }}
+  COUNT: ${{ inputs.count || '10' }}
+  SMALL: ta hi te bn mr ml kn gu pa or # a small model of their own is tried only for these
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.lists.outputs.languages }}
+      models: ${{ steps.lists.outputs.models }}
+    steps:
+      - id: lists
+        run: |
+          list() { tr ' ' '\n' | grep . | jq -Rnc '[inputs]'; }
+          echo "languages=$(echo "$LANGUAGES" | list)" | tee -a "$GITHUB_OUTPUT"
+          small=$(for one in $LANGUAGES; do [[ " $SMALL " != *" $one "* ]] || echo "$one"; done)
+          echo "models=$(echo "multi $small" | list)" | tee -a "$GITHUB_OUTPUT"
+
+  convert:
+    name: Convert (${{ matrix.model }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.models) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/speech-models/convert.txt
+      - name: The maker's file
+        run: scripts/speech-models/load.sh model "$MODEL" "$RUNNER_TEMP/source"
+      - name: Convert
+        run: |
+          exact=(); [[ $MODEL != multi ]] || exact=(--exact) # one model is enough to see what the smaller weights cost
+          /usr/bin/time -v "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/convert.py \
+            "$RUNNER_TEMP"/source/*.nemo "$MODEL" "$RUNNER_TEMP/models/$MODEL" "${exact[@]}"
+          ls -l "$RUNNER_TEMP"/models/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-${{ matrix.model }}
+          path: ${{ runner.temp }}/models/${{ matrix.model }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.model == 'multi'
+        with:
+          name: exact-${{ matrix.model }}
+          path: ${{ runner.temp }}/models/exact
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  measure:
+    name: Measure (${{ matrix.language }})
+    needs: [plan, convert]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }} # one broken model says nothing about the others
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.plan.outputs.languages) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LANGUAGE: ${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/speech-models/measure.txt
+          python3 -I scripts/speech-models/text.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{model-multi,model-${{ matrix.language }}}"
+          path: ${{ runner.temp }}/models
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.language == 'ta'
+        with:
+          name: exact-multi
+          path: ${{ runner.temp }}/models/exact
+      - name: Recordings
+        run: scripts/speech-models/load.sh recordings "$LANGUAGE" "$RUNNER_TEMP/recordings"
+      - name: Measure
+        run: |
+          models=$RUNNER_TEMP/models
+          more=()
+          [ ! -d "$models/model-$LANGUAGE" ] || more+=(--small "$models/model-$LANGUAGE")
+          [ ! -d "$models/exact" ] || more+=(--exact "$models/exact")
+          "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/measure.py \
+            "$LANGUAGE" "$RUNNER_TEMP/recordings" "$COUNT" "$RUNNER_TEMP/heard" --multi "$models/model-multi" "${more[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: heard-${{ matrix.language }}
+          path: ${{ runner.temp }}/heard
+          if-no-files-found: error
+          retention-days: 7
+      - name: Time and memory
+        if: matrix.language == 'ta' # both models on the same computer, or the times could not be compared
+        run: |
+          lscpu; free -m
+          for model in "$RUNNER_TEMP"/models/model-*; do
+            "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/speed.py "$RUNNER_TEMP/recordings" "$model" | tee -a "$RUNNER_TEMP/speed.jsonl"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.language == 'ta'
+        with:
+          name: speed
+          path: ${{ runner.temp }}/speed.jsonl
+          retention-days: 7

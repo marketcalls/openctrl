@@ -1,0 +1,12 @@
+# The maker's files: language, name, size, SHA-256. The maker lists no hashes, so these are the ones of our first download.
+multi	indicconformer_stt_multi_hybrid_rnnt_600m.nemo	2519951360	?
+ta	indicconformer_stt_ta_hybrid_rnnt_large.nemo	523192320	?
+hi	indicconformer_stt_hi_hybrid_rnnt_large.nemo	523192320	?
+te	indicconformer_stt_te_hybrid_rnnt_large.nemo	523192320	?
+bn	indicconformer_stt_bn_hybrid_rnnt_large.nemo	523192320	?
+mr	indicconformer_stt_mr_hybrid_rnnt_large.nemo	523192320	?
+ml	indicconformer_stt_ml_hybrid_rnnt_large.nemo	523192320	?
+kn	indicconformer_stt_kn_hybrid_rnnt_large.nemo	523192320	?
+gu	indicconformer_stt_gu_hybrid_rnnt_large.nemo	523192320	?
+pa	indicconformer_stt_pa_hybrid_rnnt_large.nemo	523192320	?
+or	indicconformer_stt_or_hybrid_rnnt_large.nemo	523192320	?
