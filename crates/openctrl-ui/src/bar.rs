@@ -4,12 +4,13 @@ use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
 use crate::home::{Changed, Preferences};
 use crate::icon::{self, Icon};
-use crate::parts::{pressable, surface};
+use crate::parts::{Button, Kind, SEMIBOLD, pressable, surface};
 use crate::place::SMALLEST;
 use crate::scene_view::{Pressed, SceneView, with_finished_steps};
 use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
+use crate::updates::News;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -43,6 +44,8 @@ pub enum BarEvent {
     /// The person wants to type.
     WantsKeyboard,
     WantsSettings(Option<Part>),
+    /// The answer to the news: whether to install the new version now.
+    Update(bool),
     /// Another window took the keyboard.
     KeyboardLost,
     /// What is shown got higher or lower.
@@ -72,6 +75,8 @@ pub struct Bar {
     size: Size<Pixels>,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
+    /// Below the empty line. Never in the way of what the person wants to do.
+    news: Option<News>,
 }
 
 impl EventEmitter<BarEvent> for Bar {}
@@ -138,7 +143,18 @@ impl Bar {
             task: None,
             size: SMALLEST,
             getting_ready: false,
+            news: None,
         }
+    }
+
+    pub fn set_news(&mut self, news: Option<News>, cx: &mut Context<Self>) {
+        self.news = news;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn news(&self) -> Option<&News> {
+        self.news.as_ref()
     }
 
     pub fn scene(&self) -> Option<&Scene> {
@@ -489,7 +505,79 @@ impl Bar {
                 .border_color(theme.line)
                 .children(rows)
         });
-        surface(theme).child(line).children(list)
+        let news = self.news.as_ref().filter(|_| !has_text);
+        let news = news.map(|news| self.card(news, cx));
+        surface(theme).child(line).children(list).children(news)
+    }
+
+    /// No key presses its buttons, because Return and Escape belong to the line above.
+    fn card(&self, news: &News, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let button = |label: &'static str, kind, now| {
+            let this = cx.weak_entity();
+            Button::new(label, kind, theme, move |_, _, cx| {
+                let _ = this.update(cx, |_, cx| cx.emit(BarEvent::Update(now)));
+            })
+        };
+        let (icon, color) = match news {
+            News::Failed(_) => (Icon::Warning, theme.warning),
+            _ => (Icon::Download, theme.text),
+        };
+        let (title, text, buttons) = match news {
+            News::Ready(version) => (
+                format!("openctrl {version} is ready"),
+                "Takes a moment. Nothing you have set changes.".into(),
+                vec![
+                    button("Update and reopen", Kind::Main, true),
+                    button("Not now", Kind::Quiet, false),
+                ],
+            ),
+            News::Loading(version, percent) => (
+                format!("openctrl {version} is loading"),
+                format!("{percent} % is here. openctrl reopens by itself."),
+                vec![],
+            ),
+            News::Failed(why) => (
+                "openctrl was not updated".into(),
+                why.clone(),
+                vec![button("OK", Kind::Quiet, false)],
+            ),
+        };
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .text_size(px(14.0))
+                    .line_height(px(20.0))
+                    .font_weight(SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .line_height(px(18.0))
+                    .text_color(theme.muted)
+                    .child(text),
+            );
+        let words = if buttons.is_empty() {
+            words
+        } else {
+            words.child(div().pt(px(8.0)).flex().gap(px(8.0)).children(buttons))
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap(px(12.0))
+            .px(px(15.0))
+            .py(px(12.0))
+            .border_t_1()
+            .border_color(theme.line)
+            .child(div().pt(px(2.0)).child(icon.draw(icon::SIZE, color)))
+            .child(words)
     }
 
     /// This is the click that asks for the keyboard.
@@ -751,6 +839,46 @@ pub mod tests {
         desk.write("cal", cx);
         desk.keys("enter", cx);
         assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
+    }
+
+    #[gpui::test]
+    fn news_stand_below_the_empty_line_and_only_a_click_answers_them(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let bounds = |cx: &mut TestAppContext, name: &'static str| {
+            let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+            view.simulate_resize(gpui::size(px(500.0), px(400.0))); // the real one grows by itself
+            view.run_until_parked();
+            view.debug_bounds(name)
+        };
+        assert!(bounds(cx, "Update and reopen").is_none());
+        let tell = |news, cx: &mut TestAppContext| {
+            let tell = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.set_news(Some(news), cx);
+            };
+            desk.window.update(cx, tell).unwrap();
+        };
+        tell(News::Ready("0.1.1".into()), cx);
+        assert!(bounds(cx, "Update and reopen").is_some());
+        // Return belongs to the line.
+        desk.keys("enter", cx);
+        assert!(!desk.has_said(BarEvent::Update(true)));
+        desk.write("cal", cx);
+        assert!(bounds(cx, "Update and reopen").is_none());
+        desk.keys("backspace backspace backspace", cx);
+
+        let click = |name, cx: &mut TestAppContext| {
+            let button = bounds(cx, name).expect(name);
+            let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+            view.simulate_click(button.center(), gpui::Modifiers::none());
+        };
+        click("Not now", cx);
+        assert!(desk.has_said(BarEvent::Update(false)));
+        click("Update and reopen", cx);
+        assert!(desk.has_said(BarEvent::Update(true)));
+        tell(News::Loading("0.1.1".into(), 40), cx);
+        assert!(bounds(cx, "Update and reopen").is_none());
+        tell(News::Failed("It did not start.".into()), cx);
+        assert!(bounds(cx, "OK").is_some());
     }
 
     /// An empty line in between would look as if the words were lost.

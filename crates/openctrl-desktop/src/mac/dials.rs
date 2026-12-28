@@ -117,25 +117,36 @@ fn mute(off: bool) -> Result<(), Trouble> {
     done.then_some(()).ok_or_else(no_switch)
 }
 
+#[cfg(test)]
+fn is_mute() -> Option<bool> {
+    let switch = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput);
+    ask(speaker()?, &switch).map(|it| it != 0)
+}
+
 /// The one that is used now.
 fn speaker() -> Option<AudioObjectID> {
     let which = address(
         kAudioHardwarePropertyDefaultOutputDevice,
         kAudioObjectPropertyScopeGlobal,
     );
-    let (mut speaker, mut size) = (0, size_of::<AudioObjectID>() as u32);
-    // SAFETY: all pointers are to values that live longer than the call, and the size is that of `speaker`.
+    ask(kAudioObjectSystemObject.cast_unsigned(), &which).filter(|speaker| *speaker != 0)
+}
+
+/// Only for what is one number.
+fn ask(object: AudioObjectID, what: &AudioObjectPropertyAddress) -> Option<u32> {
+    let (mut answer, mut size) = (0u32, size_of::<u32>() as u32);
+    // SAFETY: all pointers are to values that live longer than the call, and the system writes at most `size` bytes.
     let error = unsafe {
         AudioObjectGetPropertyData(
-            kAudioObjectSystemObject.cast_unsigned(),
-            NonNull::from(&which),
+            object,
+            NonNull::from(what),
             0,
             ptr::null(),
             NonNull::from(&mut size),
-            NonNull::from(&mut speaker).cast(),
+            NonNull::from(&mut answer).cast(),
         )
     };
-    (error == 0 && speaker != 0).then_some(speaker)
+    (error == 0).then_some(answer)
 }
 
 fn address(
@@ -154,22 +165,23 @@ fn address(
 fn switch_to(dark: bool) -> Result<(), Trouble> {
     let failed = || Trouble::Failed("This macOS does not let openctrl change how it looks.".into());
     let set = function(c"SLSSetAppearanceThemeLegacy").ok_or_else(failed)?;
-    let get = function(c"SLSGetAppearanceThemeLegacy").ok_or_else(failed)?;
-    // SAFETY: the first takes a truth value, the second returns one, and neither does anything else with memory.
-    let (set, get) = unsafe {
-        (
-            std::mem::transmute::<NonNull<c_void>, extern "C" fn(bool)>(set),
-            std::mem::transmute::<NonNull<c_void>, extern "C" fn() -> bool>(get),
-        )
-    };
+    // SAFETY: takes a truth value and nothing else.
+    let set = unsafe { std::mem::transmute::<NonNull<c_void>, extern "C" fn(bool)>(set) };
     set(dark);
     for _ in 0..50 {
-        if get() == dark {
+        if is_dark() == Some(dark) {
             return Ok(());
         }
         thread::sleep(Duration::from_millis(20));
     }
     Err(failed())
+}
+
+fn is_dark() -> Option<bool> {
+    let get = function(c"SLSGetAppearanceThemeLegacy")?;
+    // SAFETY: takes nothing and returns a truth value.
+    let get = unsafe { std::mem::transmute::<NonNull<c_void>, extern "C" fn() -> bool>(get) };
+    Some(get())
 }
 
 fn function(name: &std::ffi::CStr) -> Option<NonNull<c_void>> {
@@ -203,6 +215,28 @@ mod tests {
         assert!(function(c"SLSSetAppearanceThemeLegacy").is_some());
         assert!(function(c"SLSGetAppearanceThemeLegacy").is_some());
         assert!(function(c"SomethingThatIsNotThere").is_none());
+    }
+
+    /// Sets it, looks whether it was set, and puts it back in any case.
+    fn try_out(set: impl Fn(bool) -> Result<(), Trouble>, get: impl Fn() -> Option<bool>) {
+        let before = get().expect("this Mac cannot tell");
+        let results = [set(!before), set(!before)];
+        let changed = get();
+        let back = set(before);
+        assert_eq!((results, changed), ([Ok(()), Ok(())], Some(!before)));
+        assert_eq!((back, get()), (Ok(()), Some(before)));
+    }
+
+    #[test]
+    #[ignore = "changes the look of this Mac for a moment"]
+    fn dark_mode_goes_on_and_off() {
+        try_out(switch_to, is_dark);
+    }
+
+    #[test]
+    #[ignore = "changes the sound of this Mac for a moment"]
+    fn the_sound_goes_off_and_on() {
+        try_out(mute, is_mute);
     }
 
     #[test]

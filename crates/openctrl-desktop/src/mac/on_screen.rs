@@ -7,7 +7,7 @@
 //! Events go only to the process of the test app that a test has started itself, and no other app is read.
 
 use super::*;
-use openctrl_core::action::{Direction, Keys};
+use openctrl_core::action::{Direction, Keys, Position};
 use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::Role;
 use std::env;
@@ -599,4 +599,27 @@ fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
     let close = Action::CloseApp("openctrl-test-app".into());
     assert_eq!(desk.run(&look, close), Ok(None));
     assert!(desk.app.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_goes_to_its_half_and_away_and_comes_back() {
+    let mut desk = Desk::new(&["--movable"]);
+    let window = desk.look().window.unwrap();
+    let displays = arrange::displays();
+    for position in [Position::Left, Position::Right, Position::Full] {
+        let look = desk.look();
+        let action = Action::Arrange(window.id, position);
+        assert_eq!(desk.run(&look, action), Ok(None));
+        let goal = arrange::goal(window.place, &displays, position).unwrap();
+        let now = desk.look().window.unwrap().place;
+        let near = |a: f32, b: f32| (a - b).abs() < 2.0;
+        assert!(near(now.x, goal.x), "{position:?} {now:?} {goal:?}");
+        assert!(near(now.width, goal.width), "{position:?} {now:?} {goal:?}");
+    }
+    let look = desk.look();
+    let away = Action::Arrange(window.id, Position::Minimized);
+    assert_eq!(desk.run(&look, away), Ok(None));
+    assert_eq!(desk.run(&look, Action::FocusWindow(window.id)), Ok(None));
+    assert_eq!(desk.look().window.unwrap().id, window.id);
 }

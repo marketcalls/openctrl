@@ -14,6 +14,7 @@ use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
+use crate::updates::News;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
@@ -194,18 +195,27 @@ fn typing() {
             "Reply to Priya that Thursday at 3 works, and add it to my calendar",
         ];
         let home = preferences(Rc::default(), cx);
-        let bars = words.map(|words| {
+        let news = [
+            News::Ready("0.1.1".into()),
+            News::Loading("0.1.1".into(), 40),
+            News::Failed("The file is not the one we signed, so I kept version 0.1.0.".into()),
+        ];
+        let words = words.into_iter().map(|words| (words, None));
+        let news = news.into_iter().map(|news| ("", Some(news)));
+        let bars = words.chain(news).map(|(words, news)| {
             cx.new(|cx| {
                 let engine = Rc::new(FakeEngine::default());
                 let mut bar =
                     Bar::new(engine, home.clone(), Ok(()), Events::new(false), window, cx);
                 bar.write(words, cx);
+                bar.set_news(news, cx);
                 bar
             })
         });
-        cx.new(|_| Typing(bars.to_vec()))
+        let bars = bars.collect();
+        cx.new(|_| Typing(bars))
     };
-    let window = cx.open_window(size(px(520.0), px(560.0)), board).unwrap();
+    let window = cx.open_window(size(px(520.0), px(1100.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), "typing.png");
 }

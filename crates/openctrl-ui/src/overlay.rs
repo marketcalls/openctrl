@@ -7,6 +7,7 @@ use crate::home::Preferences;
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
+use crate::updates::News;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -73,12 +74,19 @@ pub struct Overlay {
     /// Stands in the bar when it opens next.
     first_words: Option<String>,
     asked_for_settings: bool,
+    /// For a bar that is not there yet.
+    news: Option<News>,
 }
 
 /// The person wants to change something, perhaps something certain. Whoever shows it calls `settings_are_in_front` then.
 pub struct WantsSettings(pub Option<Part>);
 
 impl EventEmitter<WantsSettings> for Overlay {}
+
+/// The person's answer to the news: whether to install the new version now.
+pub struct Update(pub bool);
+
+impl EventEmitter<Update> for Overlay {}
 
 impl Overlay {
     pub fn new(
@@ -105,6 +113,7 @@ impl Overlay {
             leaving: None,
             first_words: None,
             asked_for_settings: false,
+            news: None,
         };
         overlay.follow(cx);
         if let Some(visits) = overlay.engine.visits() {
@@ -138,6 +147,14 @@ impl Overlay {
     fn leave(&mut self, cx: &mut Context<Self>) {
         if !self.is_busy(cx) {
             self.want(State::Hidden, cx);
+        }
+    }
+
+    /// The person sees it when the bar opens the next time.
+    pub fn tell(&mut self, news: Option<News>, cx: &mut Context<Self>) {
+        self.news = news.clone();
+        if let Slot::Open { window, .. } = self.slot {
+            let _ = window.update(cx, |bar, _, cx| bar.set_news(news, cx));
         }
     }
 
@@ -175,6 +192,7 @@ impl Overlay {
     fn bar_says(&mut self, event: &BarEvent, cx: &mut Context<Self>) {
         match event {
             BarEvent::Dismissed => self.leave(cx),
+            BarEvent::Update(now) => cx.emit(Update(*now)),
             BarEvent::SceneChanged => {
                 let needs_answer = self.scene(cx, |scene| {
                     matches!(
@@ -362,6 +380,8 @@ impl Overlay {
                     window,
                     now: State::Hidden,
                 };
+                let news = self.news.clone();
+                let _ = window.update(cx, |bar, _, cx| bar.set_news(news, cx));
                 if let Ok(bar) = window.entity(cx) {
                     cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
@@ -620,6 +640,28 @@ mod tests {
         desk.press(1, cx);
         desk.keys("x enter", cx);
         assert_eq!(desk.engine.submitted.borrow()[1..], ["x"], "only once");
+    }
+
+    #[gpui::test]
+    fn news_reach_the_bar_whether_it_is_there_yet_or_not(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let news = |version: &str| Some(News::Ready(version.into()));
+        desk.overlay
+            .update(cx, |overlay, cx| overlay.tell(news("0.1.1"), cx));
+        cx.run_until_parked();
+        let shown = |cx: &mut TestAppContext| {
+            let window = desk.window(cx);
+            window.update(cx, |bar, _, _| bar.news().cloned()).unwrap()
+        };
+        assert_eq!(shown(cx), news("0.1.1"));
+        desk.overlay
+            .update(cx, |overlay, cx| overlay.tell(news("0.1.2"), cx));
+        assert_eq!(shown(cx), news("0.1.2"));
+        assert_eq!(
+            desk.state(cx),
+            State::Hidden,
+            "nobody is interrupted for it"
+        );
     }
 
     #[gpui::test]

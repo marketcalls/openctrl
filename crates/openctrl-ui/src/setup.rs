@@ -18,12 +18,13 @@ use std::time::Duration;
 /// Nothing tells openctrl what a person allowed in the system or that an agent called, so it looks.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
-pub const SIZE: Size<gpui::Pixels> = size(px(520.0), px(500.0));
+pub const SIZE: Size<gpui::Pixels> = size(px(520.0), px(540.0));
 
 /// Commands that need no AI, first as a person reads them and then as they are typed.
-pub const EXAMPLES: [(&str, &str); 2] = [
+pub const EXAMPLES: [(&str, &str); 3] = [
     ("Open the calculator", "open calculator"),
-    ("Look at a website", "open example.com"),
+    ("Turn on dark mode", "dark mode"),
+    ("Put two windows side by side", "side by side"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -815,6 +816,19 @@ pub mod tests {
         );
         assert!(!desk.is_open(cx));
         assert!(!desk.settings(cx).first_start_done);
+    }
+
+    /// They are for people who have no AI yet.
+    #[test]
+    fn every_example_works_without_an_ai() {
+        let calculator = openctrl_core::App {
+            name: "Calculator".into(),
+            path: "Calculator".into(),
+        };
+        for (_, command) in EXAMPLES {
+            let meaning = openctrl_core::understand(command, std::slice::from_ref(&calculator));
+            assert_ne!(meaning, openctrl_core::Meaning::Unknown, "{command}");
+        }
     }
 
     #[cfg(target_os = "macos")] // only there, pictures are drawn

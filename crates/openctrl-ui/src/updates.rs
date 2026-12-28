@@ -51,12 +51,24 @@ pub enum Known {
     Problem(String),
 }
 
+/// What the bar says about new versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    /// Found, and the person can have it now.
+    Ready(String),
+    Loading(String, u8),
+    /// Not installed, and why.
+    Failed(String),
+}
+
 /// The new version starts in a moment. It needs the keys and the icon that this one still holds.
 pub struct Leaving;
 
 pub struct Updates {
     updater: Rc<dyn Updater>,
     known: Known,
+    /// The problem is about an update that the person wanted, and not only about looking for one.
+    not_installed: bool,
     /// Whether a task runs now.
     busy: Box<dyn Fn(&App) -> bool>,
     work: Task<()>,
@@ -77,13 +89,13 @@ impl Updates {
         busy: impl Fn(&App) -> bool + 'static,
         cx: &mut Context<Self>,
     ) -> Updates {
-        let known = match updater.failed() {
-            Some(problem) => Known::Problem(problem),
-            None => Known::Nothing,
-        };
+        let failed = updater.failed();
+        let not_installed = failed.is_some();
+        let known = failed.map_or(Known::Nothing, Known::Problem);
         Updates {
             updater,
             known,
+            not_installed,
             busy: Box::new(busy),
             work: Task::ready(()),
             _daily: Self::daily(preferences, cx),
@@ -112,6 +124,16 @@ impl Updates {
 
     pub fn known(&self) -> &Known {
         &self.known
+    }
+
+    /// Only what the person should hear without having asked.
+    pub fn news(&self) -> Option<News> {
+        match &self.known {
+            Known::New(new) => Some(News::Ready(new.version.clone())),
+            Known::Loading(new, percent) => Some(News::Loading(new.version.clone(), *percent)),
+            Known::Problem(why) if self.not_installed => Some(News::Failed(why.clone())),
+            _ => None,
+        }
     }
 
     pub fn updater(&self) -> &Rc<dyn Updater> {
@@ -164,7 +186,10 @@ impl Updates {
                 let _ = this.update(cx, |this, cx| this.set(known, cx));
             }
             if let Err(problem) = installed.await {
-                let _ = this.update(cx, |this, cx| this.set(Known::Problem(problem), cx));
+                let _ = this.update(cx, |this, cx| {
+                    this.set(Known::Problem(problem), cx);
+                    this.not_installed = true;
+                });
                 return;
             }
             let _ = this.update(cx, |this, cx| this.set(Known::Waiting(new), cx));
@@ -190,6 +215,7 @@ impl Updates {
 
     fn set(&mut self, known: Known, cx: &mut Context<Self>) {
         self.known = known;
+        self.not_installed = false;
         cx.notify();
     }
 }
@@ -207,6 +233,7 @@ pub mod tests {
         pub finds: Result<Option<NewVersion>, String>,
         pub installs: Result<(), String>,
         pub looked: Cell<bool>,
+        pub failed: Option<String>,
         /// Everything it did, in order.
         pub did: Arc<Mutex<Vec<&'static str>>>,
     }
@@ -217,6 +244,7 @@ pub mod tests {
                 finds: Ok(None),
                 installs: Ok(()),
                 looked: Cell::new(false),
+                failed: None,
                 did: Arc::default(),
             }
         }
@@ -228,7 +256,7 @@ pub mod tests {
         }
 
         fn failed(&self) -> Option<String> {
-            None
+            self.failed.clone()
         }
 
         fn looked_today(&self) -> bool {
@@ -395,6 +423,53 @@ pub mod tests {
         assert_eq!(desk.known(cx), Known::Nothing);
         desk.look(cx);
         assert_eq!(desk.known(cx), Known::Problem("Are you online?".into()));
+    }
+
+    #[gpui::test]
+    fn the_bar_hears_what_the_person_did_not_ask_for(cx: &mut TestAppContext) {
+        let news = |desk: &Desk, cx: &mut TestAppContext| {
+            desk.updates.read_with(cx, |updates, _| updates.news())
+        };
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        assert_eq!(news(&desk, cx), None);
+        desk.wait(FIRST_LOOK, cx);
+        assert_eq!(news(&desk, cx), Some(News::Ready("0.1.1".into())));
+        desk.updates.update(cx, |updates, cx| updates.not_now(cx));
+        assert_eq!(news(&desk, cx), None);
+
+        // Whoever looks in the settings reads there that it did not work.
+        let updater = FakeUpdater {
+            finds: Err("Are you online?".into()),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.look(cx);
+        assert_eq!(news(&desk, cx), None);
+
+        let updater = FakeUpdater {
+            installs: Err("The file is not the one we signed.".into()),
+            ..with_new_version()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.look(cx);
+        desk.install(cx);
+        let failed = Some(News::Failed("The file is not the one we signed.".into()));
+        assert_eq!(news(&desk, cx), failed);
+        desk.look(cx);
+        assert_eq!(news(&desk, cx), Some(News::Ready("0.1.1".into())));
+
+        // At the start after an update that did not work.
+        let updater = FakeUpdater {
+            failed: Some("It did not start.".into()),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        assert_eq!(
+            news(&desk, cx),
+            Some(News::Failed("It did not start.".into()))
+        );
+        desk.updates.update(cx, |updates, cx| updates.not_now(cx));
+        assert_eq!(news(&desk, cx), None);
     }
 
     #[gpui::test]

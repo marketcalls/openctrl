@@ -4,7 +4,7 @@ use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::{Changed, Home, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice};
-use crate::overlay::{Options, Overlay, WantsSettings};
+use crate::overlay::{Options, Overlay, Update, WantsSettings};
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -105,6 +105,24 @@ impl Windows {
                 this.settings(view, cx);
             },
         )
+        .detach();
+        let tell = |overlay: &Entity<Overlay>, updates: &Entity<Updates>, cx: &mut App| {
+            let news = updates.read(cx).news();
+            overlay.update(cx, |overlay, cx| overlay.tell(news, cx));
+        };
+        tell(overlay, &updates, cx);
+        let bar = overlay.clone();
+        cx.observe(&updates, move |_, updates, cx| tell(&bar, &updates, cx))
+            .detach();
+        cx.subscribe(overlay, |this, _, Update(now): &Update, cx| {
+            this.updates.update(cx, |updates, cx| {
+                if *now {
+                    updates.install(cx);
+                } else {
+                    updates.not_now(cx);
+                }
+            });
+        })
         .detach();
         // Two icons, or keys that belong to a version that is about to end, would only confuse.
         cx.subscribe(&updates, |this, _, _: &Leaving, cx| {

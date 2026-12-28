@@ -31,6 +31,8 @@ pub struct Wishes {
     pub many: bool,
     /// A text that changes ten times a second.
     pub ticking: bool,
+    /// A window that can get any size and go away into the Dock.
+    pub movable: bool,
 }
 
 struct Parts {
@@ -450,12 +452,16 @@ impl Delegate {
     }
 
     fn window(&self, title: &str, frame: NSRect) -> Retained<NSWindow> {
+        let mut style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable;
+        if self.ivars().wishes.movable {
+            style |= NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable;
+        }
         // SAFETY: the window is kept in `Things`, and releasing it on close is turned off below.
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(self.mtm()),
                 frame,
-                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                style,
                 NSBackingStoreType::Buffered,
                 false,
             )
