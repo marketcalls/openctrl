@@ -32,8 +32,11 @@ pub enum Said {
         /// A saved task did it, without any AI.
         #[serde(default)]
         from_memory: bool,
+        /// Since when. Most services tell only after a reply what it cost, and openctrl waits for that before it says the end.
+        #[serde(default)]
+        ago_ms: u64,
     },
-    /// Such as `ready` or `hidden`, which this runner does not need here.
+    /// Such as `ready` or `answered`, which this runner does not need here.
     #[serde(other)]
     Other,
 }
@@ -89,6 +92,7 @@ mod tests {
             Some(Said::Finished {
                 outcome: Outcome::Done,
                 from_memory: false,
+                ago_ms: 0,
             })
         );
         assert_eq!(

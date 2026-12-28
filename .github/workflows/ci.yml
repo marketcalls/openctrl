@@ -44,3 +44,15 @@ jobs:
       - name: All checks
         shell: bash
         run: bash scripts/check.sh
+      # What the normal checks leave out, because they also run on the computers of people.
+      - name: The key store of the system
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          cargo test --locked -p openctrl-desktop keys:: -- --ignored
+      - name: The build that only the benchmark uses
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+          cargo test --locked -p openctrl --features benchmark

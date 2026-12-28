@@ -118,5 +118,37 @@ for name in sign publish; do
   stops "a workflow in which a try could reach the job $name" "$name could run in a try" only_for_a_tag "$work/open.yml"
 done
 
+# In a build with the feature "benchmark", a program can say yes for a person. So whatever builds something for people must not
+# even have the word, or it could come in through a variable. And no other feature may bring it along.
+only_a_person_answers() {
+  local manifest=$1 file found
+  shift
+  for file in "$@"; do
+    found=$(sed -E 's/(^| )#.*//' "$file" | grep -wE 'benchmark|all-features' || true)
+    [ -z "$found" ] || { echo "$file could build it: $found"; return 1; }
+  done
+  found=$(sed 's/ *#.*//' "$manifest" | grep -w benchmark || true)
+  [ "$found" = "benchmark = []" ] || { echo "another feature brings it: $found"; return 1; }
+}
+manifest=crates/openctrl/Cargo.toml
+builders=()
+for file in scripts/*.sh scripts/*.ps1 .github/workflows/*.yml; do
+  case "$file" in
+    scripts/check.sh | .github/workflows/ci.yml) ;; # only test
+    scripts/check-release.sh | scripts/test-release.sh) ;; # only look
+    *) builders+=("$file") ;;
+  esac
+done
+passes "nothing that people get lets a program answer for them" only_a_person_answers "$manifest" "${builders[@]}"
+# And this check can fail.
+for more in "cargo build --features benchmark" "features=engine,benchmark" "cargo build --all-features"; do
+  { cat scripts/build-programs.sh; echo "$more"; } > "$work/build.sh"
+  stops "packages with $more" "could build it" only_a_person_answers "$manifest" "$work/build.sh"
+done
+for more in 'default = ["benchmark"]' 'other = ["engine", "benchmark"]'; do
+  awk -v more="$more" '{ print } /^\[features\]$/ { print more }' "$manifest" > "$work/Cargo.toml"
+  stops "a feature with $more" "another feature" only_a_person_answers "$work/Cargo.toml" "${builders[@]}"
+done
+
 [ "$wrong" = 0 ] && echo "Everything that has to stop a release stops it."
 exit "$wrong"

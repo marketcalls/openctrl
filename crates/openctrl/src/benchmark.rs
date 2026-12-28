@@ -1,0 +1,410 @@
+//! Lets the benchmark work openctrl from outside: it hears in events how a task goes, and its answer to a question counts like one
+//! from the person. Only a build with the feature "benchmark" has this, and only after `--benchmark`. No package is built with it,
+//! or any program could say yes for a person. The safety rules are the same as in every other build.
+
+mod costs;
+mod event;
+#[cfg(feature = "benchmark")]
+mod run;
+#[cfg(test)]
+mod tests;
+#[cfg(all(test, target_os = "macos"))]
+mod whole;
+
+use crate::ending::Problem;
+use crate::engine::{LocalEngine, System, Then};
+use crate::home;
+use crate::job::Tools;
+use crate::learned::Learned;
+use costs::Counted;
+pub use event::Event;
+use event::{Tell, outcome};
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::executor::block_on;
+use openctrl_core::ai::Ai;
+use openctrl_core::learned::Task;
+use openctrl_core::safety::{Approved, Rules};
+use openctrl_core::screen::{Desktop, Look, Running, Settled, Signal, Target, Trouble};
+use openctrl_core::settings::Settings;
+use openctrl_core::task::{Budget, Outcome, Report};
+use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, action};
+use openctrl_ui::{Engine, Show, Suggestion};
+#[cfg(feature = "benchmark")]
+pub use run::run;
+use serde_json::Value;
+use std::any::Any;
+use std::io::{self, BufRead};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The engine as always, with the benchmark in the place of the person. `tell` gets the events, and `input` is what the program
+/// says. The settings are in the folder.
+pub fn engine<S: System, T: Tools>(
+    system: S,
+    tools: T,
+    folder: &Path,
+    tell: impl Fn(&Event) + Send + Sync + 'static,
+    input: impl BufRead + Send + 'static,
+) -> Watched<LocalEngine<Opens<S>>> {
+    let observer = Arc::new(Observer {
+        tell: Arc::new(tell),
+        now: Mutex::default(),
+    });
+    let tools = Measured {
+        tools,
+        folder: folder.into(),
+        learned: own_tasks(folder),
+        observer: observer.clone(),
+    };
+    let system = Opens {
+        system,
+        observer: observer.clone(),
+    };
+    let engine = Watched {
+        engine: Arc::new(LocalEngine::new(system, tools)),
+        observer,
+    };
+    engine.listen(input);
+    engine
+}
+
+/// Not those of the person, so that forgetting them costs nobody anything.
+fn own_tasks(folder: &Path) -> Learned {
+    Learned::new(&folder.join("benchmark"))
+}
+
+pub fn forget_tasks(folder: &Path) -> io::Result<()> {
+    own_tasks(folder).forget(None)
+}
+
+/// Follows one task after the other, and knows which question is open.
+struct Observer {
+    tell: Tell,
+    now: Mutex<Now>,
+}
+
+#[derive(Default)]
+struct Now {
+    /// Since the start, so that no number comes twice.
+    questions: u64,
+    asked: Option<Asked>,
+    /// Only a task says how it ended.
+    ended: Option<End>,
+    stopped: bool,
+}
+
+struct Asked {
+    number: u64,
+    /// Nothing if it is no question of the safety rules. Then only the person knows the answer.
+    yes: Option<usize>,
+    no: Action,
+}
+
+struct End {
+    outcome: &'static str,
+    from_memory: bool,
+    at: Instant,
+}
+
+impl Observer {
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn begins(&self) {
+        let mut now = self.now();
+        *now = Now {
+            questions: now.questions,
+            ..Now::default()
+        };
+    }
+
+    /// Whatever is shown next, the question before it is over.
+    fn sees(&self, scene: &Scene) {
+        let mut now = self.now();
+        now.asked = None;
+        let event = match scene {
+            Scene::Working(_) | Scene::Paused(_) => return,
+            Scene::Question { choices, .. } => {
+                now.questions += 1;
+                let asked = Asked::new(now.questions, choices);
+                let (number, safety) = (asked.number, asked.yes.is_some());
+                now.asked = Some(asked);
+                Event::Question { number, safety }
+            }
+            Scene::Answer { .. } | Scene::Done { .. } | Scene::Problem { .. } => {
+                let end = now.ended.take();
+                let end = end.unwrap_or_else(|| End::without_task(scene, now.stopped));
+                Event::Finished {
+                    outcome: end.outcome,
+                    from_memory: end.from_memory,
+                    ago: end.at.elapsed(),
+                }
+            }
+        };
+        drop(now);
+        (self.tell)(&event);
+    }
+
+    /// Presses the button for the program, if this is the question that is open now.
+    fn hears(&self, number: u64, yes: bool, press: impl FnOnce(Action)) {
+        let mut now = self.now();
+        let Some(asked) = now.asked.take_if(|asked| asked.number == number) else {
+            return;
+        };
+        let yes = asked.yes.filter(|_| yes);
+        (self.tell)(&Event::Answered {
+            number,
+            yes: yes.is_some(),
+        });
+        // Nobody else can ask or answer in between, because `now` is still held.
+        press(yes.map_or(asked.no, Action::Choose));
+    }
+
+    /// The person was faster than the program.
+    fn person_pressed(&self, action: Action) {
+        let mut now = self.now();
+        now.asked = None;
+        now.stopped |= action == Action::Stop;
+    }
+}
+
+impl Asked {
+    fn new(number: u64, choices: &[Choice]) -> Asked {
+        let place = |weights: &[Weight]| choices.iter().position(|c| weights.contains(&c.weight));
+        Asked {
+            number,
+            // What the AI wants to know has no such button, and neither has "Which one?".
+            yes: place(&[Weight::Main, Weight::Danger]),
+            no: place(&[Weight::No]).map_or(Action::Stop, Action::Choose),
+        }
+    }
+}
+
+impl End {
+    /// Something was opened, or nothing could begin.
+    fn without_task(scene: &Scene, stopped: bool) -> End {
+        const AI: Way = Way::Settings(Part::Ai);
+        let outcome = match scene {
+            _ if stopped => "stopped",
+            Scene::Answer { .. } => "said",
+            Scene::Done { progress, .. } if progress.finished() == 0 => "refused",
+            Scene::Problem {
+                fix: Some(Fix { way: AI, .. }),
+                ..
+            } => "ai_failed",
+            Scene::Problem { .. } => "stuck",
+            _ => "done",
+        };
+        End {
+            outcome,
+            from_memory: false,
+            at: Instant::now(),
+        }
+    }
+}
+
+/// Watches what the engine shows, and presses a button when the program says so.
+pub struct Watched<E> {
+    engine: Arc<E>,
+    observer: Arc<Observer>,
+}
+
+impl<E: Engine + Send + Sync + 'static> Watched<E> {
+    /// Hears the program on a thread of its own, until it says nothing more.
+    fn listen(&self, input: impl BufRead + Send + 'static) {
+        let (engine, observer) = (self.engine.clone(), self.observer.clone());
+        thread::spawn(move || {
+            for line in input.lines().map_while(Result::ok) {
+                if let Some((number, yes)) = answer(&line) {
+                    observer.hears(number, yes, |action| engine.press(action));
+                }
+            }
+        });
+    }
+}
+
+/// Such as `{"answer":3,"yes":true}`. Anything else is no answer.
+fn answer(line: &str) -> Option<(u64, bool)> {
+    let line: Value = serde_json::from_str(line).ok()?;
+    Some((line.get("answer")?.as_u64()?, line.get("yes")?.as_bool()?))
+}
+
+impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
+    fn suggest(&self, text: &str) -> Vec<Suggestion> {
+        self.engine.suggest(text)
+    }
+
+    fn submit(&self, text: &str, show: Show) {
+        self.observer.begins();
+        let (inside, mut scenes) = Show::new();
+        self.engine.submit(text, inside);
+        // The bar shows at once what is there already, so that must not wait for the thread.
+        let mut early = Vec::new();
+        while let Ok(scene) = scenes.try_recv() {
+            show.scene(scene.clone());
+            early.push(scene);
+        }
+        let observer = self.observer.clone();
+        thread::spawn(move || {
+            early.iter().for_each(|scene| observer.sees(scene));
+            while let Some(scene) = block_on(scenes.next()) {
+                // If nobody looks any more, this ends here, and with it the task.
+                if !show.scene(scene.clone()) {
+                    return;
+                }
+                observer.sees(&scene);
+            }
+        });
+    }
+
+    fn press(&self, action: Action) {
+        self.observer.person_pressed(action);
+        self.engine.press(action);
+    }
+
+    fn answer(&self, text: &str) {
+        self.observer.now().asked = None;
+        self.engine.answer(text);
+    }
+
+    fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
+        self.engine.visits()
+    }
+}
+
+/// The system as always, with a word before something opens.
+pub struct Opens<S> {
+    system: S,
+    observer: Arc<Observer>,
+}
+
+impl<S: System> System for Opens<S> {
+    fn installed(&self) -> Vec<App> {
+        self.system.installed()
+    }
+
+    fn open_app(&self, app: &App, then: Then) {
+        (self.observer.tell)(&Event::Acted);
+        self.system.open_app(app, then);
+    }
+
+    fn open_address(&self, address: &Address, then: Then) {
+        (self.observer.tell)(&Event::Acted);
+        self.system.open_address(address, then);
+    }
+}
+
+/// What a task needs, as always, except that it is told what happens and that the saved tasks are others.
+struct Measured<T> {
+    tools: T,
+    /// With the person's settings.
+    folder: PathBuf,
+    learned: Learned,
+    observer: Arc<Observer>,
+}
+
+impl<T: Tools> Measured<T> {
+    /// Nothing if they cannot be read. Then nothing may be done from memory either, because nobody knows what is hidden.
+    fn settings(&self) -> Option<Settings> {
+        home::look(&self.folder)
+    }
+
+    fn learns(&self) -> bool {
+        self.settings().is_some_and(|settings| settings.learn)
+    }
+}
+
+impl<T: Tools> Tools for Measured<T> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+        self.tools.watch(signal)
+    }
+
+    #[expect(
+        clippy::arc_with_non_send_sync,
+        reason = "tasks want it in this form, and none gives it to another thread"
+    )]
+    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+        let ai = self.tools.ai()?;
+        let model = self.settings().and_then(|settings| settings.ai);
+        let model = model.map(|choice| choice.model).unwrap_or_default();
+        let counted = |ai| Arc::new(Counted::new(ai, model, self.observer.tell.clone()));
+        Ok(ai.map(|ai| counted(ai) as Arc<dyn Ai>))
+    }
+
+    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+        let desktop = self.tools.desktop()?;
+        let tell = self.observer.tell.clone();
+        Ok(Box::new(Acting { desktop, tell }))
+    }
+
+    fn rules(&self) -> Rules {
+        self.tools.rules()
+    }
+
+    /// The program would let them in.
+    fn agents(&self) -> bool {
+        false
+    }
+
+    fn app_of(&self, process: u32) -> Option<Running> {
+        self.tools.app_of(process)
+    }
+
+    fn budget(&self) -> Budget {
+        self.tools.budget()
+    }
+
+    fn spent(&self, dollars: f64) {
+        self.tools.spent(dollars);
+    }
+
+    fn learned(&self, words: &str) -> Option<Task> {
+        self.learns().then(|| self.learned.find(words))?
+    }
+
+    fn learn(&self, report: &Report) {
+        if self.learns() {
+            self.learned.learn(report);
+        }
+    }
+
+    fn ended(&self, how: &Outcome, from_memory: bool) {
+        self.observer.now().ended = Some(End {
+            outcome: outcome(how),
+            from_memory,
+            at: Instant::now(),
+        });
+    }
+}
+
+/// The desktop as always, with a word before it does something.
+struct Acting {
+    desktop: Box<dyn Desktop>,
+    tell: Tell,
+}
+
+impl Desktop for Acting {
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.desktop.look(picture)
+    }
+
+    fn find(&mut self, action: &action::Action, look: &Look) -> Result<Target, Trouble> {
+        self.desktop.find(action, look)
+    }
+
+    fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+        use action::Action::{ReadText, WaitFor};
+        if !matches!(approved.action(), ReadText(_) | WaitFor(..)) {
+            (self.tell)(&Event::Acted);
+        }
+        self.desktop.act(approved, signal)
+    }
+
+    fn settle(&mut self, limit: Duration) -> Settled {
+        self.desktop.settle(limit)
+    }
+}

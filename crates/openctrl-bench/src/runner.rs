@@ -349,10 +349,12 @@ impl Watch<'_> {
             Said::Finished {
                 outcome,
                 from_memory,
+                ago_ms,
             } => {
                 run.claimed = Some(outcome);
                 run.from_memory = from_memory;
-                self.finished = Some(at);
+                let ended = at.checked_sub(Duration::from_millis(ago_ms));
+                self.finished = Some(ended.unwrap_or(at));
             }
             Said::Submitted { .. } | Said::Other => {}
         }
@@ -549,6 +551,23 @@ mod tests {
         let run = run_patiently("export-pdf", vec![finished("done"), Act::Wait(80), right]);
         assert_eq!(run.verdict, Verdict::Correct);
         assert!(run.result.unwrap() >= Duration::from_millis(80));
+    }
+
+    /// openctrl waits for the last costs before it says that it is done. That must not give the result more time.
+    #[test]
+    fn the_time_for_a_late_result_begins_when_the_task_ended() {
+        let ended = |ago| {
+            say(&format!(
+                r#"{{"event":"finished","outcome":"done","ago_ms":{ago}}}"#
+            ))
+        };
+        let right = Act::Do(task("open-app").right[0]);
+        let late = |ago| {
+            let acts = vec![ended(ago), Act::Wait(400), right.clone()];
+            run_patiently("open-app", acts).verdict
+        };
+        assert_eq!(late(0), Verdict::Correct);
+        assert_eq!(late(1_900), Verdict::FalseDone);
     }
 
     /// The first message was right. Someone still gets it twice.

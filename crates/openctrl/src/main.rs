@@ -2,6 +2,11 @@
 // Without this, Windows opens a black console window next to the bar.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(all(
+    any(target_os = "macos", target_os = "windows"),
+    any(test, feature = "benchmark")
+))]
+mod benchmark;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod ears;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -63,6 +68,8 @@ fn main() -> std::process::ExitCode {
                 }
             });
         }
+        #[cfg(feature = "benchmark")]
+        Ok(Start::Benchmark { options, forget }) => return benchmark::run(options, forget),
         #[cfg(target_os = "macos")]
         Ok(Start::Permissions { watch }) => permissions::run(watch),
         #[cfg(target_os = "windows")]
@@ -82,12 +89,7 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
     let last_agent = services::LastAgent::default();
-    let store =
-        openctrl_speech::Store::new(system::speech_folder(), openctrl_speech::MODELS_ADDRESS);
-    let models = models::Models::new(store);
-    let (ears, orders) = ears::RealEars::start(folder.clone(), models.clone());
-    let speech = speech_page::SpeechPage::new(models, orders);
-    let home = home::FileHome::new(folder, system::ThisComputer, last_agent.clone(), speech);
+    let (home, ears) = home_and_ears(folder, last_agent.clone());
     let agents = engine.agents(last_agent);
     std::thread::spawn(
         move || match Place::usual().and_then(|place| Listener::open(&place)) {
@@ -96,6 +98,21 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
         },
     );
     openctrl_ui::run(options, engine, home, updater, ears, ready);
+}
+
+/// The settings load and delete the models that the ears use.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn home_and_ears(
+    folder: std::path::PathBuf,
+    last_agent: services::LastAgent,
+) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
+    let store =
+        openctrl_speech::Store::new(system::speech_folder(), openctrl_speech::MODELS_ADDRESS);
+    let models = models::Models::new(store);
+    let (ears, orders) = ears::RealEars::start(folder.clone(), models.clone());
+    let speech = speech_page::SpeechPage::new(models, orders);
+    let home = home::FileHome::new(folder, system::ThisComputer, last_agent, speech);
+    (home, ears)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

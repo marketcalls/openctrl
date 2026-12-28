@@ -2,8 +2,8 @@
 
 It measures whether openctrl does what it is asked, and how long that takes. Anyone can run it.
 
-**There are no results yet.** The benchmark is ready, but openctrl cannot do most of the tasks yet. Results will be added here,
-with all failures.
+**There are no results yet.** The benchmark is ready, but it has not run with a real AI on a real screen so far. Results will be
+added here, with all failures.
 
 ## What happens
 
@@ -31,18 +31,41 @@ own account on the Mac, away from your files. Do not use that account for anythi
 1. In the system settings, under Users & Groups, add a user with the account name `openctrl-bench`, and sign in as that user.
 2. Open the browser, the text editor, the picture viewer and the calculator once, click away their welcome windows, and close
    them.
-3. In the system settings, under Privacy & Security, Accessibility, allow the terminal.
-4. Set up the AI in openctrl.
-5. Start it in the folder of this repository, with the program of a benchmark build:
+3. Make a [benchmark build](#the-benchmark-build) in the folder of this repository:
 
-       cargo run --release -p openctrl-bench -- run PATH_TO_OPENCTRL
+       cargo build --release -p openctrl --features benchmark
 
-6. Do not touch the keyboard or the mouse until it is over. If something comes in between three times in a row, it stops.
+4. In the system settings, under Privacy & Security, allow the terminal in Accessibility, Input Monitoring and Screen Recording.
+   This shows whether something is missing:
 
-A **benchmark build** is openctrl with one difference: a program may answer its questions. It is never released, because in normal
-use only a person may do that. It does not exist yet.
+       target/release/openctrl --permissions
+
+5. Set up the AI: start `target/release/openctrl` once without anything behind it, choose the AI in its settings, and quit it. Use
+   this same program, because the key store may not give the key to another one.
+6. Start the benchmark:
+
+       cargo run --release -p openctrl-bench -- run target/release/openctrl
+
+7. Do not touch the keyboard or the mouse until it is over. If something comes in between three times in a row, it stops.
 
 For a first try, `--task rename-file --runs 1 --without-rest` runs a single task.
+
+### The benchmark build
+
+It is openctrl with one difference: when it is started with `--benchmark`, a program may answer its questions. The safety rules
+are the same, and they ask as often as always. **Do not use it for anything else, and do not pass it on.** In normal use only a
+person may answer. So no package is built like this, and every other build refuses the word `--benchmark`.
+
+- It says in short lines what it does: that it acted, that it asked, what a call to the AI cost, how the task ended. They hold no
+  words of yours, and nothing from the screen.
+- A program can answer only the question that is open at that moment, and only those of the safety rules with yes. To all others,
+  such as what the AI wants to know, its answer counts as no.
+- It keeps its saved tasks apart from yours. The settings are the same, so the daily limit for costs also holds for the benchmark.
+- Some AI services send the last costs after the reply. It waits for them for up to 2.5 seconds after a task. That is in none of
+  the measured times.
+- While the benchmark runs, coding agents cannot reach it, and it does not update itself.
+- It cannot recognize speech, so its size and memory are those of openctrl without that part. To measure them with it, build with
+  `--features benchmark,engine`. [Cargo.toml](../../crates/openctrl-speech/Cargo.toml) of that part says which files this needs.
 
 ### What it does with your apps
 
