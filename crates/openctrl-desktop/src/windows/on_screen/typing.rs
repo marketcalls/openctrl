@@ -148,122 +148,69 @@ fn a_window_that_comes_to_the_front_gets_no_letter() {
 
 #[test]
 #[ignore = "needs a screen"]
-fn what_a_question_costs() {
-    use super::super::input::{Event, typing};
-    use super::super::keys::pieces;
-    use super::super::post::{has_kept_up, post};
-    use super::super::uia::Uia;
+fn what_makes_a_classic_field_slow() {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
     use windows::Win32::UI::WindowsAndMessaging::*;
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let uia = Uia::new().unwrap();
-    let median = |mut what: Box<dyn FnMut() + '_>| {
-        let mut times: Vec<_> = (0..21)
-            .map(|_| {
-                let start = Instant::now();
-                what();
-                start.elapsed().as_micros()
-            })
-            .collect();
-        times.sort_unstable();
-        (times[10], times[20])
-    };
-    for (special, role, name) in [
-        ("", Role::TextArea, "Message"),
-        ("slow", Role::TextArea, "Message"),
-        ("drawn", Role::TextField, "Drawn"),
-        ("drawn slow", Role::TextField, "Drawn"),
-        ("late", Role::TextField, "Drawn"),
+    use windows::core::HSTRING;
+    for (length, role, name) in [
+        (0, Role::TextArea, "Message"),
+        (5000, Role::TextArea, "Message"),
+        (0, Role::TextField, "Name"),
+        (200, Role::TextField, "Name"),
     ] {
-        let mut bench = Bench::with(&format!("silent {special}"));
+        let mut bench = Bench::with("silent");
         let look = bench.look();
         let field = id(&look, role, name);
-        assert_eq!(
-            bench.run(&look, Action::SetValue(field, prose(5000))),
-            Ok(None)
-        );
-        assert_eq!(bench.run(&look, Action::Type(field, "a".into())), Ok(None));
-        thread::sleep(A_WHILE);
-        println!("--- {name} {special}");
-        let window = bench.handle;
-        let element = uia.focus().unwrap();
-        println!("focus {:?}", median(Box::new(|| drop(uia.focus()))));
-        println!(
-            "content {:?}",
-            median(Box::new(|| drop(element.content(40_000))))
-        );
-        println!(
-            "null {:?}",
-            median(Box::new(|| drop(has_kept_up(window, LONG))))
-        );
-        println!(
-            "front {:?}",
-            median(Box::new(|| drop(system::front_window())))
-        );
-        println!(
-            "held {:?}",
-            median(Box::new(|| drop(unsafe { GetAsyncKeyState(0x10) })))
-        );
-        let thread = system::thread_and_process(window).0;
+        bench
+            .run(&look, Action::SetValue(field, prose(length)))
+            .unwrap();
+        bench.run(&look, Action::Type(field, "a".into())).unwrap();
+        bench.windows.settle(LONG);
+        let thread = system::thread_and_process(bench.handle).0;
         let mut info = GUITHREADINFO {
             cbSize: size_of::<GUITHREADINFO>() as u32,
             ..Default::default()
         };
-        println!(
-            "thread {:?}",
-            median(Box::new(|| drop(unsafe {
-                GetGUIThreadInfo(thread, &mut info)
-            })))
-        );
-        println!(
-            "focus window {:?}, element {:?}, caret {:?} {:?}",
-            info.hwndFocus,
-            element.handle(),
-            info.hwndCaret,
-            info.rcCaret
-        );
-        let code = unsafe { SendMessageW(info.hwndFocus, WM_GETDLGCODE, None, None) };
-        println!("says it wants {:#x}", code.0);
-        for letter in ["b", "c", "d"] {
-            let input: Vec<Event> = typing(&pieces(letter)).concat();
+        unsafe { GetGUIThreadInfo(thread, &mut info) }.unwrap();
+        let field = info.hwndFocus;
+        unsafe {
+            SendMessageW(
+                field,
+                EM_SETSEL,
+                Some(WPARAM(100_000)),
+                Some(LPARAM(100_000)),
+            )
+        };
+        let hand_over = |what: &str| {
             let start = Instant::now();
-            post(&input).unwrap();
-            let sent = start.elapsed().as_micros();
-            let probes: Vec<_> = (0..12)
-                .map(|_| {
-                    let start = Instant::now();
-                    has_kept_up(window, LONG);
-                    start.elapsed().as_micros()
-                })
-                .collect();
-            println!("sent in {sent}, then {probes:?}");
-            thread::sleep(Duration::from_millis(100));
-        }
-        let start = Instant::now();
-        for letter in "abcdefghij".repeat(10).encode_utf16() {
-            unsafe {
-                SendMessageW(
-                    info.hwndFocus,
-                    WM_CHAR,
-                    Some(WPARAM(letter.into())),
-                    Some(LPARAM(1)),
-                )
-            };
-        }
-        println!("100 letters handed over in {:?}", start.elapsed());
-        let start = Instant::now();
-        for letter in "abcdefghij".repeat(5).chars() {
-            post(&typing(&pieces(&letter.to_string())).concat()).unwrap();
-            for _ in 0..8 {
-                has_kept_up(window, LONG);
+            for letter in "abcdefghij".repeat(5).encode_utf16() {
+                let letter = Some(WPARAM(letter.into()));
+                unsafe { SendMessageW(field, WM_CHAR, letter, Some(LPARAM(1))) };
             }
+            println!(
+                "{name} {length} {what}: 50 letters one by one in {:?}",
+                start.elapsed()
+            );
+            let start = Instant::now();
+            let text = HSTRING::from("abcdefghijabcdefghij");
+            for _ in 0..5 {
+                let text = Some(LPARAM(text.as_ptr() as isize));
+                unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), text) };
+            }
+            println!(
+                "{name} {length} {what}: 5 times 20 letters in {:?}",
+                start.elapsed()
+            );
+        };
+        hand_over("while openctrl listens");
+        bench.windows = Windows::only(bench.app.id());
+        thread::sleep(A_WHILE * 2);
+        hand_over("while nobody listens");
+        unsafe {
+            let _ = ShowWindow(bench.handle, SW_MINIMIZE);
         }
-        println!(
-            "50 letters as keys with 8 questions each in {:?}",
-            start.elapsed()
-        );
-        println!("{:?}", bench.windows.settle(LONG));
+        thread::sleep(A_WHILE);
+        hand_over("while nobody listens or looks");
     }
 }
