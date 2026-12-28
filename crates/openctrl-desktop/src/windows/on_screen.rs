@@ -9,6 +9,7 @@
 use super::act::bring;
 use super::pixels::Pixels;
 use super::post::pointer;
+use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, program};
 use super::{Windows, apps, permissions, system, text};
 use openctrl_core::action::{Action, Direction, Keys, Position};
@@ -23,6 +24,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
 
 mod typing;
 
@@ -451,6 +453,147 @@ fn the_row_that_moved_up_is_not_pressed_instead() {
         !lines.iter().any(|it| it.contains("double_clicked")),
         "{lines:?}"
     );
+}
+
+/// Many lists select what gets the focus, or their first line. The question named something else.
+#[test]
+#[ignore = "needs a screen"]
+fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
+    let mut wrong = Vec::new();
+    for special in ["chooses", "chooses_later"] {
+        for chosen in [None, Some("Line 3")] {
+            let mut bench = Bench::with(special);
+            let look = bench.look();
+            if let Some(name) = chosen {
+                let line = id(&look, Role::Row, name);
+                assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
+                let name = id(&look, Role::TextField, "Name");
+                assert_eq!(bench.run(&look, Action::Press(name)), Ok(None));
+                bench.rest();
+            }
+            let delete = Action::Key(id(&look, Role::Row, "Line 2"), keys("delete", false));
+            let named = bench.windows.find(&delete, &look).unwrap().selected;
+            let result = bench.run(&look, delete.clone());
+            let lines = bench.rest();
+            if result != Err(Trouble::Gone) || lines.iter().any(|it| it == "key Lines") {
+                wrong.push(format!("{special} {named:?}: {result:?} {lines:?}"));
+                continue;
+            }
+            // Now that something is selected, the question names it, and then the key goes out.
+            let look = bench.look();
+            let named = bench.windows.find(&delete, &look).unwrap().selected;
+            assert_eq!(named.len(), 1, "{named:?}");
+            assert_eq!(bench.run(&look, delete), Ok(None));
+            bench.expect("key Lines");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_key_goes_to_a_list_that_keeps_what_is_selected() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let line = id(&look, Role::Row, "Line 2");
+    assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
+    let name = id(&look, Role::TextField, "Name");
+    assert_eq!(bench.run(&look, Action::Press(name)), Ok(None));
+    for key in ["delete", "return", "down"] {
+        let look = bench.look();
+        let key = Action::Key(id(&look, Role::Row, "Line 2"), keys(key, false));
+        assert_eq!(bench.run(&look, key.clone()), Ok(None), "{key:?}");
+        bench.expect("key Lines");
+    }
+}
+
+/// openctrl waits until two clicks at one place are no double click. In that time something else can come there.
+#[test]
+#[ignore = "needs a screen"]
+fn a_click_does_not_go_to_what_came_there_while_openctrl_waited() {
+    let mut wrong = Vec::new();
+    for by_point in [false, true] {
+        let mut bench = Bench::with("covers");
+        let look = bench.windows.look(true).unwrap();
+        let here = control(&look, Role::Text, "Here");
+        let (x, y) = (here.place.x + 5.0, here.place.y + 5.0);
+        let click = match by_point {
+            false => Action::Press(here.id),
+            true => Action::ClickAt { x, y },
+        };
+        assert_eq!(bench.run(&look, click.clone()), Ok(None));
+        bench.expect("down window");
+        let result = bench.run(&look, click);
+        let lines = bench.rest();
+        let is_covered = lines.iter().any(|it| it == "covered Here");
+        if !is_covered || result.is_ok() || lines.iter().any(|it| it == "pressed Trap") {
+            wrong.push(format!("by point {by_point}: {result:?} {lines:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn two_clicks_at_one_place_are_two_clicks() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let here = Action::Press(id(&look, Role::Text, "Here"));
+    for _ in 0..2 {
+        assert_eq!(bench.run(&look, here.clone()), Ok(None));
+        bench.expect("down window");
+    }
+}
+
+/// A key that a person holds. It is let go in any case, or every other test would suffer.
+struct Holding(VIRTUAL_KEY);
+
+impl Holding {
+    fn new(key: VIRTUAL_KEY) -> Holding {
+        move_as_a_person(key, true);
+        Holding(key)
+    }
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        move_as_a_person(self.0, false);
+    }
+}
+
+/// With Control, a click opens or selects something else, and a drag makes a copy.
+#[test]
+#[ignore = "needs a screen"]
+fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let line = Action::DoubleClick(id(&look, Role::Row, "Line 2"));
+    let (from, to) = (
+        id(&look, Role::Text, "Waiting"),
+        id(&look, Role::Text, "Here"),
+    );
+    let mut wrong = Vec::new();
+    for action in [line.clone(), Action::Drag { from, to }] {
+        let holding = Holding::new(VK_CONTROL);
+        let result = bench.run(&look, action.clone());
+        drop(holding);
+        let lines = bench.rest();
+        let why = "Someone holds a key on the keyboard.";
+        if result != Err(Trouble::Failed(why.into())) || !lines.is_empty() {
+            wrong.push(format!("{action:?}: {result:?} {lines:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    // One that is let go soon only makes it wait.
+    let holding = Holding::new(VK_CONTROL);
+    let person = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(400));
+        drop(holding);
+    });
+    assert_eq!(bench.run(&look, line), Ok(None));
+    person.join().unwrap();
+    bench.expect("double_clicked Lines");
 }
 
 #[test]
