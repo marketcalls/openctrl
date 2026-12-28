@@ -353,7 +353,16 @@ Rules live in `core` and judge the real control found on screen, never the model
 
 ### What the user sees
 
-**The look is open and belongs to the owner.** It is chosen from mockups. Fixed requirements for every mockup:
+**The look: one small bar with an echo.** The owner chose this direction from three mockups and reviews the finished screens before
+step 7. [Decided]
+
+- The bar is 420 px wide and stays where the user puts it. It grows into a card only to ask or to answer.
+- Finished steps stay behind its top left corner as thin lines, like the steps in the logo.
+- Near-neutral greys. One filled button per surface, in aubergine or in the accent colour the user set in the system. Pink marks
+  only the pointer and the control it is about.
+- Stop is always at the right end while a task runs.
+
+Fixed requirements for every screen:
 
 - Its own identity: it must not look like any existing app of this kind.
 - Native to each system: follows light and dark mode, accent colour, text size, reduced motion and screen readers.
