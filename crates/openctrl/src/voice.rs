@@ -1,5 +1,6 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
+mod aside;
 mod hands_free;
 
 pub use hands_free::listen_on;
@@ -28,6 +29,10 @@ pub trait Body {
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
     fn plays(&mut self) -> bool;
+    /// Whether another program uses a microphone right now, such as for a call. Then the person talks to somebody else.
+    fn in_a_call(&mut self) -> bool;
+    /// Whether openctrl does something right now that a word could stop.
+    fn works(&mut self) -> bool;
 }
 
 /// One that is on.
@@ -299,6 +304,8 @@ pub mod tests {
         Bank,
         /// The computer begins or stops to play something.
         Plays(bool),
+        /// Another program begins or stops to record.
+        Call(bool),
     }
 
     /// What was done, in order. Shared by all pretend parts.
@@ -314,6 +321,8 @@ pub mod tests {
         pub no_microphone: Option<Trouble>,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
+        call: Rc<RefCell<bool>>,
+        pub works: bool,
         ending: Ending,
         pub final_words: &'static str,
         pub final_english: Option<&'static str>,
@@ -333,6 +342,8 @@ pub mod tests {
                 no_microphone: None,
                 bank: Rc::default(),
                 plays: Rc::default(),
+                call: Rc::default(),
+                works: false,
                 ending: Ending::Typed,
                 final_words: "see you at five",
                 final_english: None,
@@ -369,6 +380,7 @@ pub mod tests {
         tell: Tell,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
+        call: Rc<RefCell<bool>>,
         piece: usize,
         heard: bool,
     }
@@ -417,6 +429,7 @@ pub mod tests {
                 tell: self.tell.clone(),
                 bank: self.bank.clone(),
                 plays: self.plays.clone(),
+                call: self.call.clone(),
                 piece: self.piece,
                 heard: false,
             }))
@@ -434,6 +447,14 @@ pub mod tests {
 
         fn plays(&mut self) -> bool {
             *self.plays.borrow()
+        }
+
+        fn in_a_call(&mut self) -> bool {
+            *self.call.borrow()
+        }
+
+        fn works(&mut self) -> bool {
+            self.works
         }
     }
 
@@ -472,6 +493,7 @@ pub mod tests {
                 }
                 Next::Bank => *self.bank.borrow_mut() = true,
                 Next::Plays(plays) => *self.plays.borrow_mut() = plays,
+                Next::Call(call) => *self.call.borrow_mut() = call,
             }
             None
         }
@@ -612,6 +634,14 @@ pub mod tests {
             assert_eq!(matches!(end, Moment::Problem { .. }), problem, "{end:?}");
             assert!(problem || *end == over(""));
         }
+    }
+
+    /// Whoever holds the key speaks to openctrl, and it is the way out if some program always records.
+    #[test]
+    fn a_key_that_is_held_counts_also_during_a_call_and_music() {
+        let sounds = [Next::Call(true), Next::Plays(true), Next::Sound, RELEASED];
+        let (shown, _) = World::new(sounds).run(Aim::Bar);
+        assert_eq!(shown.last(), Some(&asked("see you at five")));
     }
 
     /// The microphone goes off, and the words are gone too.

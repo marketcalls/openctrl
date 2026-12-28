@@ -1,7 +1,7 @@
 //! A question on the screen that the person answers aloud.
 
 use super::{Bar, SAY_AGAIN};
-use crate::voice::{Listening, Moment};
+use crate::voice::{Listening, Moment, PLAYS_BUT_STOP};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
 use openctrl_core::short::Short;
@@ -40,9 +40,11 @@ impl Asked {
         self.hint = Some(Hint::Words(SAY_AGAIN.into()));
     }
 
-    fn takes(&self, by_voice: ByVoice) -> ByVoice {
-        match self.wrong {
-            TRIES.. => ByVoice::Never,
+    /// `beside` a film a plain yes could come from there.
+    fn takes(&self, by_voice: ByVoice, beside: bool) -> ByVoice {
+        match (self.wrong, by_voice) {
+            (TRIES.., _) => ByVoice::Never,
+            (_, ByVoice::Plainly) if beside => ByVoice::WithNumber,
             _ => by_voice,
         }
     }
@@ -92,7 +94,7 @@ impl Bar {
                 self.asked.hint = Some(Hint::Words(title));
                 None
             }
-            Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => return,
+            Moment::Open(_) | Moment::Aside(_) | Moment::Quiet | Moment::Closed { .. } => return,
         };
         cx.notify();
     }
@@ -107,7 +109,7 @@ impl Bar {
         if wish.is_empty() {
             return;
         }
-        let takes = self.asked.takes(*by_voice);
+        let takes = self.asked.takes(*by_voice, false);
         let said = |words: &str| answer(words, choices, takes, self.asked.number);
         let said = match (said(&wish.words), &wish.english) {
             (Said::Other, Some(english)) => said(english),
@@ -119,14 +121,7 @@ impl Bar {
                 let hint = format!("Say the number too: {}", self.yes());
                 self.asked.hint = Some(Hint::Words(hint));
             }
-            Said::NumberWrong => {
-                self.asked.wrong += 1;
-                self.asked.number = number(Some(self.asked.number));
-                self.asked.hint = Some(match self.asked.takes(*by_voice) {
-                    ByVoice::Never => Hint::WrongAgain,
-                    _ => Hint::Words(format!("That was another number. Now say {}", self.yes())),
-                });
-            }
+            Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
@@ -135,6 +130,40 @@ impl Bar {
                     self.submit(wish, window, cx);
                 }
             }
+        }
+    }
+
+    fn number_was_wrong(&mut self) {
+        self.asked.wrong += 1;
+        self.asked.number = number(Some(self.asked.number));
+        self.asked.hint = Some(match self.asked.wrong {
+            TRIES.. => Hint::WrongAgain,
+            _ => Hint::Words(format!("That was another number. Now say {}", self.yes())),
+        });
+    }
+
+    /// A yes with a number, while the computer plays sound. Everything else that it could mean counts for nothing.
+    pub(super) fn answered_beside(&mut self, wish: &Wish) {
+        let Some(Scene::Question {
+            choices,
+            by_voice,
+            write: false,
+            ..
+        }) = &self.scene
+        else {
+            return;
+        };
+        let takes = self.asked.takes(*by_voice, true);
+        let said = |words: &str| answer(words, choices, takes, self.asked.number);
+        let said = match (said(&wish.words), &wish.english) {
+            (Said::Other, Some(english)) => said(english),
+            (said, _) => said,
+        };
+        match said {
+            Said::Choice(place) => self.engine.press(Action::Choose(place)),
+            Said::NumberWrong => self.number_was_wrong(),
+            Said::HandMissing => self.asked.hint = Some(Hint::Hand),
+            Said::NumberMissing | Said::Other => {}
         }
     }
 
@@ -173,7 +202,19 @@ impl Bar {
         let is_yes_or_no = choices
             .iter()
             .any(|choice| matches!(choice.weight, Weight::Main | Weight::Danger));
-        Some(match self.asked.takes(*by_voice) {
+        let beside = self.open.is_some_and(|open| open.plays);
+        let takes = self.asked.takes(*by_voice, beside);
+        if beside {
+            return Some(match takes {
+                ByVoice::Never if !write => format!("{PLAYS_BUT_STOP} A yes needs {needs}."),
+                ByVoice::WithNumber if is_yes_or_no && !write => {
+                    let yes = self.yes();
+                    format!("Your computer plays sound, so I only hear {yes} and “stop”")
+                }
+                _ => PLAYS_BUT_STOP.into(),
+            });
+        }
+        Some(match takes {
             _ if *write => "Say it or type it".into(),
             ByVoice::Plainly if !is_yes_or_no => "Say which one, or something else".into(),
             ByVoice::Plainly => "Say “yes”, “no”, or what to do instead".into(),
@@ -191,6 +232,7 @@ impl Bar {
 mod tests {
     use super::super::tests::*;
     use super::*;
+    use crate::voice::{Aside, Open};
     use gpui::TestAppContext;
     use openctrl_core::{Choice, Progress};
 
@@ -316,6 +358,96 @@ mod tests {
             say(&desk, "yes", cx);
             assert_eq!(line(cx), "For a yes, please click");
         }
+    }
+
+    fn beside(desk: &Desk, aside: Aside, cx: &mut TestAppContext) {
+        let plays = Moment::Open(Open {
+            plays: true,
+            ..Open::default()
+        });
+        hear(desk, [plays, Moment::Aside(aside)], cx);
+    }
+
+    fn yes(number: u8) -> Aside {
+        Aside::Yes(format!("yes {number}").as_str().into())
+    }
+
+    /// Only somebody who sees the bar knows the number, also for a question that takes a plain yes in silence.
+    #[gpui::test]
+    fn beside_a_film_every_yes_needs_the_number(cx: &mut TestAppContext) {
+        for by_voice in [ByVoice::WithNumber, ByVoice::Plainly] {
+            let desk = asks(by_voice, cx);
+            let shown = number(&desk, cx);
+            beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
+            assert!(desk.engine.pressed.borrow().is_empty());
+            let shown = number(&desk, cx);
+            assert!(line(&desk, cx).contains(&format!("“yes {shown}”")));
+            beside(&desk, yes(shown), cx);
+            assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+            assert!(desk.engine.added.borrow().is_empty());
+        }
+        // A film cannot try them all either.
+        let desk = asks(ByVoice::Plainly, cx);
+        for _ in 0..2 {
+            let shown = number(&desk, cx);
+            beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
+        }
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn beside_a_film_only_a_yes_and_a_stop_reach_a_question(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::WithNumber, cx);
+        for aside in [
+            Aside::Wait,
+            Aside::Pause,
+            Aside::Sound("turn up the volume"),
+        ] {
+            beside(&desk, aside, cx);
+        }
+        assert!(desk.engine.added.borrow().is_empty());
+        assert!(desk.engine.pressed.borrow().is_empty());
+        beside(&desk, Aside::Stop, cx);
+        assert_eq!(*desk.engine.added.borrow(), ["stop"]);
+        assert_eq!(submitted(&desk).len(), 1);
+        // What a program asks still needs a hand, and a name is no yes.
+        let desk = asks(ByVoice::Never, cx);
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert!(line(&desk, cx).starts_with("For a yes, please click"));
+        let which = [("Photo Studio", Weight::Quiet), ("Cancel", Weight::No)];
+        desk.show(asked(ByVoice::Plainly, &which), cx);
+        beside(&desk, yes(number(&desk, cx)), cx);
+        let mut name = asked(ByVoice::Plainly, &[]);
+        if let Scene::Question { write, .. } = &mut name {
+            *write = true;
+        }
+        desk.show(name, cx);
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+        assert!(desk.engine.added.borrow().is_empty());
+        assert!(desk.engine.answered.borrow().is_empty());
+    }
+
+    /// The line below a question tells what counts, and that must not be hidden when a video starts.
+    #[gpui::test]
+    fn beside_a_film_the_question_still_shows_its_number(cx: &mut TestAppContext) {
+        let plays = || {
+            Moment::Open(Open {
+                plays: true,
+                ..Open::default()
+            })
+        };
+        let desk = asks(ByVoice::Plainly, cx);
+        hear(&desk, [plays()], cx);
+        let shown = format!("“yes {}”", number(&desk, cx));
+        assert!(line(&desk, cx).contains(&shown) && line(&desk, cx).contains("“stop”"));
+        let trouble = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble();
+        assert_eq!(desk.window.update(cx, trouble).unwrap(), None);
+        let desk = asks(ByVoice::Never, cx);
+        hear(&desk, [plays()], cx);
+        assert!(!line(&desk, cx).contains("“yes"));
+        assert!(line(&desk, cx).contains("A yes needs a click"));
     }
 
     #[gpui::test]

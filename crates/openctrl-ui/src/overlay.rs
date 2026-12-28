@@ -262,6 +262,11 @@ impl Overlay {
         self.engine.is_working()
     }
 
+    /// Whether a "stop" would mean something. The question which app to open comes before any task.
+    pub fn can_stop(&self, cx: &App) -> bool {
+        self.is_working() || self.scene(cx, |scene| matches!(scene, Scene::Question { .. }))
+    }
+
     /// Whether the bar shows a scene like that.
     fn scene(&self, cx: &App, like: impl Fn(&Scene) -> bool) -> bool {
         let Slot::Open { window, .. } = self.slot else {
@@ -1136,6 +1141,24 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(*wanted.borrow(), [Listens::Asked, Listens::Not]);
         assert_eq!(desk.state(cx), State::Typing, "they can go on typing");
+    }
+
+    /// During a call nothing is even recognized if there is nothing to stop.
+    #[gpui::test]
+    fn a_stop_means_something_during_a_task_and_a_question(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let can_stop = |cx: &mut TestAppContext| desk.overlay.read_with(cx, Overlay::can_stop);
+        assert!(!can_stop(cx));
+        desk.submit(cx);
+        desk.show(question(), cx);
+        assert!(
+            can_stop(cx),
+            "the question which app to open comes before any task"
+        );
+        desk.show(done(), cx);
+        assert!(!can_stop(cx));
+        desk.engine.works.set(true);
+        assert!(can_stop(cx));
     }
 
     /// The question that follows can be answered.

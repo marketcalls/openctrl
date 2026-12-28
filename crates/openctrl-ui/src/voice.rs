@@ -19,6 +19,9 @@ pub trait Ears {
 
     /// Nobody can see that it listens, so it must not.
     fn stop(&self);
+
+    /// Whether openctrl does something right now that a word could stop.
+    fn works(&self, works: bool);
 }
 
 /// Where the words go.
@@ -53,6 +56,8 @@ pub enum Moment {
     },
     /// Hands-free. The microphone is on, and nobody has said a word yet.
     Open(Open),
+    /// Hands-free, said alone while the computer plays sound or another app uses the microphone.
+    Aside(Aside),
     /// Hands-free, and nobody has spoken for a minute.
     Quiet,
     /// Hands-free is over. `why` is empty if the person wanted that.
@@ -61,12 +66,29 @@ pub enum Moment {
     },
 }
 
+/// The few words that count although they may come from a loudspeaker. None does harm if nobody meant it, and a yes has a number
+/// that no loudspeaker knows. Whatever else is said then goes nowhere.
+#[derive(Clone, PartialEq)]
+pub enum Aside {
+    Stop,
+    /// For the task that runs.
+    Wait,
+    /// The same, and without a task for the music.
+    Pause,
+    /// About the sound of the computer, in words that mean nothing else.
+    Sound(&'static str),
+    /// A yes with a number. Only the bar knows whether it is the right one.
+    Yes(Wish),
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Open {
     /// From 0 to 1, for the meter. 0 as long as nobody speaks.
     pub level: f32,
-    /// The computer itself plays something, so nothing that is heard counts.
+    /// The computer itself plays something, so of what is heard only an [`Aside`] counts.
     pub plays: bool,
+    /// Another app uses the microphone, so the person may be talking to somebody else. Only a stop counts.
+    pub taken: bool,
     pub muted: bool,
     /// The last sound could not be recognized, and the next one may be.
     pub lost: bool,
@@ -85,6 +107,19 @@ pub struct Listening {
     pub muted: bool,
 }
 
+/// Without the number that was said, like the words of a [`Moment`].
+impl fmt::Debug for Aside {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Aside::Stop => "stop",
+            Aside::Wait => "wait",
+            Aside::Pause => "pause",
+            Aside::Sound(words) => words,
+            Aside::Yes(_) => "yes",
+        })
+    }
+}
+
 /// Never shows what was said, so it cannot get into a log this way.
 impl fmt::Debug for Moment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -96,6 +131,7 @@ impl fmt::Debug for Moment {
             Moment::Kept { words, why } => write!(f, "Kept({} bytes, {why})", words.len()),
             Moment::Problem { title, .. } => write!(f, "Problem({title})"),
             Moment::Open(now) => write!(f, "{now:?}"),
+            Moment::Aside(aside) => write!(f, "Aside({aside:?})"),
             Moment::Quiet => f.write_str("Quiet"),
             Moment::Closed { why } => write!(f, "Closed({why})"),
         }
@@ -105,7 +141,16 @@ impl fmt::Debug for Moment {
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
 pub const LOST: &str = "I could not make out the last words. Please say them again.";
-pub const PLAYS: &str = "Your computer plays sound. Pause it, or hold the keys while you speak.";
+pub const PLAYS: &str = "Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”. Or hold the keys \
+                         while you speak.";
+pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”. Or hold the \
+                                 keys while you speak.";
+pub const PLAYS_BUT_STOP: &str =
+    "Your computer plays sound, so I only hear “stop”. Or hold the keys while you speak.";
+pub const TAKEN: &str =
+    "Another app uses the microphone, so I don’t listen. Hold the keys while you speak.";
+pub const TAKEN_BUT_STOP: &str =
+    "Another app uses the microphone, so I only hear “stop”. Or hold the keys while you speak.";
 pub const SOON_OVER: &str = "10 seconds are left.";
 
 /// Bars that grow with the voice, as wide as an icon.

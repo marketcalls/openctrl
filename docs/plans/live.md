@@ -46,11 +46,21 @@ Each part is useful without the next one, and goes to the owner to try.
    - Done when: tests with a fake desktop show that no step of the old plan runs after the new words.
 2. **Hands-free.** A click on the microphone in the bar, and it listens until the next click or until the bar closes.
    - A pause of 0.9 s ends a sentence, and 2 s after a word like "and". Too short cuts people off, too long feels slow.
-   - Nothing that is said counts while the computer plays sound itself. A video would give commands. The bar says so, and the keys
-     still work.
+   - While the computer plays sound itself, a video could give commands. So only a few words count, and only if nothing else is
+     said: stop, wait, pause, play, louder, quieter, mute, unmute, next, and a yes with the number that the question shows. None of
+     them does harm if the video said it. The bar tells which ones count now, and the keys that are held always work.
+   - After such a "wait" the task goes on with a click on Resume, or with "go on" once it is quiet. A video could say that, too.
+   - Only what is over within four seconds is recognized then, so a song or a film that talks on costs nothing.
+   - While another app uses a microphone, such as for a call, the person talks to somebody else. Then only "stop" counts, and only
+     if a task runs or asks. Otherwise nothing is even recognized. The bar says so. A Mac tells which app records since macOS 14.2.
+   - A tool that always records, for example to remove noise, makes hands-free useless as long as it does. The way out is to hold
+     the keys, or to choose another microphone. The part of macOS that waits for its own wake word does not count.
+   - It does not know headphones yet. Neither system says for certain where the sound goes: a loudspeaker with a cable or with
+     Bluetooth can look like headphones.
    - Typing, closing the bar or holding the keys ends it.
    - In silence nothing is computed. After a minute without a word it stops listening, and the memory comes back a minute later.
-     The minute begins again with every word, and when a task ends, so that there is time to read.
+     The minute begins again with every word, and when a task ends, so that there is time to read. While a video or a call goes on,
+     no minute runs.
    - "That's all" during a task ends the listening with the task, because the task may still ask something. "Stop listening" ends
      it at once.
    - The words on the button of a card that is shown press that button, such as "open the settings".

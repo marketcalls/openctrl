@@ -1,15 +1,19 @@
 //! What only Windows can say about a microphone: its name and how it is connected.
 
 use super::{Kind, Permission};
+use std::path::PathBuf;
 use std::sync::Once;
 use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
-use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender};
+use windows::Win32::Media::Audio::{
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eMultimedia, eRender,
+};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Interface, Result};
 
 pub const SETTINGS: &str = "ms-settings:privacy-microphone";
 
@@ -62,6 +66,48 @@ pub fn computer_plays() -> bool {
     peak.is_ok_and(|peak| peak > SILENT) // without speakers nothing plays
 }
 
+/// The programs that record right now, from any microphone. Windows knows no other name for them.
+pub fn recorders() -> Vec<(u32, Option<String>)> {
+    prepare();
+    let microphones = || -> Result<Vec<IMMDevice>> {
+        // SAFETY: `prepare` made this part of the system ready for every thread.
+        unsafe {
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let all = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            Ok((0..all.GetCount()?)
+                .filter_map(|at| all.Item(at).ok())
+                .collect())
+        }
+    };
+    let microphones = microphones().unwrap_or_default();
+    // One that has just been pulled out must not hide the others.
+    let recorders = microphones
+        .iter()
+        .flat_map(|it| recorders_of(it).unwrap_or_default());
+    recorders.map(|pid| (pid, None)).collect()
+}
+
+fn recorders_of(microphone: &IMMDevice) -> Result<Vec<u32>> {
+    // SAFETY: as above, and it only reads.
+    unsafe {
+        let manager: IAudioSessionManager2 = microphone.Activate(CLSCTX_ALL, None)?;
+        let all = manager.GetSessionEnumerator()?;
+        let recorder = |at| {
+            let session = all.GetSession(at).ok()?;
+            let is_on = session.GetState().ok()? == AudioSessionStateActive;
+            let session = session.cast::<IAudioSessionControl2>().ok()?;
+            session.GetProcessId().ok().filter(|_| is_on)
+        };
+        Ok((0..all.GetCount()?).filter_map(recorder).collect())
+    }
+}
+
+/// The file that this process runs.
+pub fn file(pid: u32) -> Option<PathBuf> {
+    crate::windows::system::program(pid).map(PathBuf::from)
+}
+
 /// `by` is the part of the system that found the device.
 fn kind(by: &str) -> Kind {
     match by.to_ascii_uppercase().as_str() {
@@ -96,6 +142,15 @@ mod tests {
         assert_eq!(kind("USB"), Kind::Cable);
         assert_eq!(kind("ROOT"), Kind::Elsewhere);
         assert_eq!(kind("something new"), Kind::Unknown);
+    }
+
+    /// Only reads, and a server may have no microphone at all.
+    #[test]
+    fn openctrl_does_not_record_by_looking_who_does() {
+        let own = std::process::id();
+        assert!(recorders().iter().all(|(pid, _)| *pid != own));
+        let name = |file: Option<PathBuf>| file?.file_name().map(|name| name.to_ascii_lowercase());
+        assert_eq!(name(file(own)), name(std::env::current_exe().ok()));
     }
 
     #[test]

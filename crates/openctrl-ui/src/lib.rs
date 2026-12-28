@@ -38,4 +38,4 @@ pub use home::{
 };
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};
-pub use voice::{Aim, Ears, Listening, Moment, Open};
+pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

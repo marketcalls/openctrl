@@ -55,7 +55,7 @@ mod show;
 #[cfg(target_os = "windows")]
 pub mod stop;
 #[cfg(target_os = "windows")]
-mod system;
+pub(crate) mod system;
 #[cfg(all(test, target_os = "windows"))]
 mod test_window;
 #[cfg(target_os = "windows")]

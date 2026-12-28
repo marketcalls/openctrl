@@ -119,7 +119,8 @@ All of this is a [Call].
 - **Hands-free from the start.** [Decided] Once speech is set up, the bar listens as soon as it opens, and a pause starts each
   command. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
   loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
-  While the computer plays sound, nothing that is heard counts, see [live.md](../plans/live.md).
+  While the computer plays sound, only a few words such as "stop" and "pause" count, and during a call only "stop", see
+  [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
 - **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved, and
@@ -134,7 +135,9 @@ A person can choose Sarvam instead of the model on this computer, under Settings
 - **The voice leaves the computer,** and nothing in it can be masked. Settings says that before the key is entered, also that the
   service by default keeps recordings for 30 days and trains with them, and where to turn that off.
 - **Only what openctrl listens to is sent.** Without a key being held, that begins when someone speaks, not when the bar opens.
-  Silence, and sound while the computer plays something, start no connection. Password fields and hidden apps are left out as before.
+  Silence starts no connection, and neither does a song or a film that talks on. What is over within four seconds is sent also
+  while the computer plays sound, because it could be a "stop". During a call that happens only while a task runs or asks.
+  Password fields and hidden apps are left out as before.
 - **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
 - **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
 - **The person sees their own words, and openctrl works with their English.** The service also says what a command means in

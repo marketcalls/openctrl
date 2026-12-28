@@ -17,11 +17,13 @@ use objc2_core_audio::{
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyProcessObjectList,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioProcessPropertyBundleID, kAudioProcessPropertyIsRunningInput,
     kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
 };
-use objc2_core_foundation::CFString;
+use objc2_core_foundation::{CFRetained, CFString};
 use objc2_foundation::{NSBundle, ns_string};
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 
 pub const SETTINGS: &str =
@@ -82,6 +84,49 @@ pub fn computer_plays() -> bool {
         property(program, kAudioProcessPropertyIsRunningOutput, None) == Some(1)
             && property(program, kAudioProcessPropertyPID, None) != Some(own)
     })
+}
+
+/// The programs that record right now, with what the system knows them by. None before macOS 14.2, which does not tell.
+pub fn recorders() -> Vec<(u32, Option<String>)> {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let programs = numbers(system, kAudioHardwarePropertyProcessObjectList).unwrap_or_default();
+    let records =
+        |program: &u32| property(*program, kAudioProcessPropertyIsRunningInput, None) == Some(1);
+    let describe = |program| {
+        let pid = property(program, kAudioProcessPropertyPID, None)?;
+        Some((pid, name(program, kAudioProcessPropertyBundleID)))
+    };
+    let recording = programs.into_iter().filter(records);
+    recording.filter_map(describe).collect()
+}
+
+/// The file that this process runs.
+pub fn file(pid: u32) -> Option<PathBuf> {
+    crate::mac::system::program(pid)
+}
+
+fn name(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<String> {
+    let address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut text: *mut CFString = ptr::null_mut();
+    let mut size = size_of_val(&text) as u32;
+    // SAFETY: every pointer is valid during the call, and `size` says how much room there is.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut text).cast(),
+        )
+    };
+    let text = NonNull::new(text).filter(|_| status == kAudioHardwareNoError)?;
+    // SAFETY: the system gives a text that belongs to whoever asked.
+    Some(unsafe { CFRetained::from_raw(text) }.to_string())
 }
 
 /// Nothing if this macOS does not know the property.
@@ -228,6 +273,22 @@ mod tests {
     #[test]
     fn a_microphone_that_is_not_there_has_no_connection() {
         assert_eq!(transport("no such microphone"), None);
+    }
+
+    /// Only reads. What runs on this Mac right now is not for a test to say.
+    #[test]
+    fn the_system_names_the_programs_that_use_sound() {
+        let system = kAudioObjectSystemObject as AudioObjectID;
+        let programs = numbers(system, kAudioHardwarePropertyProcessObjectList).unwrap_or_default();
+        let named = programs.iter().filter(|program| {
+            assert!(property(**program, kAudioProcessPropertyIsRunningInput, None).is_some());
+            name(**program, kAudioProcessPropertyBundleID).is_some()
+        });
+        assert!(programs.is_empty() || named.count() > 0);
+        assert_eq!(name(system, kAudioProcessPropertyBundleID), None);
+        let own = std::process::id();
+        assert!(recorders().iter().all(|(pid, _)| *pid != own));
+        assert_eq!(file(own), std::env::current_exe().ok());
     }
 
     /// Only reads, so nobody is asked.

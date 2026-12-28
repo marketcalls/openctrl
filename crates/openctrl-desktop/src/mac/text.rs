@@ -151,8 +151,16 @@ mod tests {
         }
     }
 
+    /// As the task does it: whoever gets no answer asks again. For a program that the system has not seen yet, getting ready can
+    /// take many seconds.
+    fn read(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        let mut tries = (0..12).map(|_| lines(picture));
+        let answer = tries.find(|it| *it != Err(Trouble::NoAnswer));
+        answer.unwrap_or(Err(Trouble::NoAnswer))
+    }
+
     fn all(picture: &Picture) -> Vec<Word> {
-        lines(picture).unwrap().into_iter().flatten().collect()
+        read(picture).unwrap().into_iter().flatten().collect()
     }
 
     #[test]
@@ -186,12 +194,12 @@ mod tests {
 
     #[test]
     fn no_words_are_something_else_than_no_picture() {
-        assert_eq!(lines(&window(&[], 14.0)), Ok(vec![]));
+        assert_eq!(read(&window(&[], 14.0)), Ok(vec![]));
         let broken = Picture {
             png: b"no picture".as_slice().into(),
             ..window(&[], 14.0)
         };
-        assert!(lines(&broken).is_err());
+        assert!(matches!(read(&broken), Err(Trouble::Failed(_))));
     }
 
     /// The whole way: what is private cannot be read any more in what an AI gets, not even by the same recognizer.
@@ -208,7 +216,7 @@ mod tests {
             14.0,
         );
         let covered = Masker::new(None)
-            .cover(&picture, &lines(&picture).unwrap(), &[])
+            .cover(&picture, &read(&picture).unwrap(), &[])
             .unwrap();
         let after = Picture {
             png: covered.png().into(),

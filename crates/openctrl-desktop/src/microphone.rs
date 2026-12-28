@@ -9,6 +9,7 @@ mod convert;
 mod device;
 #[cfg(target_os = "macos")]
 mod mac;
+mod others;
 mod recording;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -71,6 +72,18 @@ pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
 /// Whether some other program plays sound right now. The microphone hears a video as well, and takes it for the person.
 pub fn computer_plays() -> bool {
     system::computer_plays()
+}
+
+/// Whether some other program uses a microphone right now, such as for a call. Never openctrl itself.
+pub fn others_record() -> bool {
+    let program = |pid| others::Program {
+        pid,
+        file: system::file(pid),
+        id: None,
+    };
+    let own = program(std::process::id());
+    let mut recorders = system::recorders().into_iter();
+    recorders.any(|(pid, id)| others::is_another(&others::Program { id, ..program(pid) }, &own))
 }
 
 /// Why there is no sound, or no more of it.

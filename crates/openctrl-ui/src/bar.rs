@@ -14,7 +14,8 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{
-    LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, SOON_OVER, SPEAK_NOW, meter,
+    Aside, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP,
+    SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, meter,
 };
 use asked::Asked;
 use futures::StreamExt;
@@ -165,16 +166,6 @@ fn says_button(wish: &Wish, label: &str) -> bool {
 /// Half a sentence can mean the opposite, so the task gets nothing of it.
 const SAY_AGAIN: &str = "Please say that again";
 
-/// Why it does not hear anything now.
-fn trouble(open: Open) -> Option<&'static str> {
-    match open {
-        Open { plays: true, .. } => Some(PLAYS),
-        Open { muted: true, .. } => Some(NOTHING_HEARD),
-        Open { lost: true, .. } => Some(LOST),
-        _ => None,
-    }
-}
-
 impl EventEmitter<BarEvent> for Bar {}
 
 impl Bar {
@@ -274,6 +265,7 @@ impl Bar {
                 return;
             }
             Moment::Quiet => return,
+            Moment::Aside(aside) => return self.hears_beside(aside, window, cx),
             Moment::Starting => self.forget_what_was_shown(cx),
             _ => {}
         }
@@ -348,7 +340,7 @@ impl Bar {
                 let fix = fix.map(way);
                 return self.show(Scene::Problem { title, text, fix }, window, cx);
             }
-            Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => return,
+            Moment::Open(_) | Moment::Aside(_) | Moment::Quiet | Moment::Closed { .. } => return,
         };
         if self.input.read(cx).text() != words || english.is_some() {
             self.write(&words, cx);
@@ -369,6 +361,35 @@ impl Bar {
                 }
                 _ => {}
             });
+        }
+        cx.notify();
+    }
+
+    /// One of the few words that count although a film may have said them. Each does what is safe if nobody meant it.
+    fn hears_beside(&mut self, aside: Aside, window: &mut Window, cx: &mut Context<Self>) {
+        let to = self.begins_to_speak.take();
+        let to = to.unwrap_or_else(|| self.who_listens());
+        let asks = matches!(self.scene, Some(Scene::Question { .. }));
+        match (aside, to) {
+            // Whatever is there by now.
+            (Aside::Stop, _) if asks || self.engine.is_working() => {
+                self.engine.add(&Wish::spoken("stop", None));
+            }
+            (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
+            (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
+                // "Go on" could come from the film as well.
+                self.waits("Click Resume to go on");
+            }
+            (Aside::Sound(words), To::Task { paused: false }) => {
+                self.engine.add(&Wish::spoken(words, None));
+            }
+            // A new command would end what works there.
+            (_, To::Bar) if self.engine.is_working() => {}
+            (Aside::Pause, To::Bar) => {
+                self.submit(Wish::spoken("pause the music", None), window, cx);
+            }
+            (Aside::Sound(words), To::Bar) => self.submit(Wish::spoken(words, None), window, cx),
+            _ => {}
         }
         cx.notify();
     }
@@ -411,6 +432,22 @@ impl Bar {
             Some(_) => LISTENS,
             None if self.asked_to_listen => ONE_MOMENT,
             None => WHAT_TO_DO,
+        }
+    }
+
+    /// Why it does not hear everything now.
+    fn trouble(&self) -> Option<&'static str> {
+        match (self.open?, self.who_listens()) {
+            (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
+            (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
+            (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
+            (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
+            (Open { plays: true, .. }, To::Task { .. }) => Some(PLAYS_AT_WORK),
+            // The question says itself what counts then.
+            (Open { plays: true, .. }, To::Question) => None,
+            (Open { muted: true, .. }, _) => Some(NOTHING_HEARD),
+            (Open { lost: true, .. }, _) => Some(LOST),
+            _ => None,
         }
     }
 
@@ -1047,7 +1084,7 @@ impl Bar {
             let about = match (&self.listening, self.open) {
                 (Some(now), _) if now.muted => NOTHING_HEARD,
                 (Some(now), _) if now.soon_over => SOON_OVER,
-                (None, Some(open)) => trouble(open)?,
+                (None, Some(_)) => self.trouble()?,
                 _ => return None,
             };
             Some(about.into())
@@ -1135,7 +1172,7 @@ impl Bar {
             _ => "What should I do next?".into(),
         };
         let says = match self.open {
-            Some(open) => trouble(open).map_or(says, Into::into),
+            Some(_) => self.trouble().map_or(says, Into::into),
             // With the key that they hold.
             None if matches!(scene, Scene::Question { .. }) && self.is_listening() => says,
             None => self.about_words.clone()?.into(),
@@ -1775,7 +1812,7 @@ pub mod tests {
         Moment::Closed { why: why.into() }
     }
 
-    fn submitted(desk: &Desk) -> Vec<String> {
+    pub fn submitted(desk: &Desk) -> Vec<String> {
         desk.engine.submitted.borrow().clone()
     }
 
@@ -2073,6 +2110,117 @@ pub mod tests {
                 assert_eq!(desk.has_said(BarEvent::Update(answer)), expected, "{words}");
             }
             assert_eq!(submitted(&desk).is_empty(), now.is_some(), "{words}");
+        }
+    }
+
+    fn plays() -> Moment {
+        Moment::Open(Open {
+            plays: true,
+            ..Open::default()
+        })
+    }
+
+    fn taken() -> Moment {
+        Moment::Open(Open {
+            taken: true,
+            ..Open::default()
+        })
+    }
+
+    /// A film may have said it as well.
+    #[gpui::test]
+    fn beside_a_film_a_few_words_count_for_the_task(cx: &mut TestAppContext) {
+        let sound = "turn down the volume";
+        for (aside, added, waits) in [
+            (Aside::Stop, vec!["stop"], false),
+            (Aside::Wait, vec![], true),
+            (Aside::Pause, vec![], true),
+            (Aside::Sound(sound), vec![sound], false),
+            (Aside::Yes("yes 47".into()), vec![], false),
+        ] {
+            let what = format!("{aside:?}");
+            let desk = at_work(cx);
+            hear(&desk, [plays(), Moment::Aside(aside), plays()], cx);
+            assert_eq!(*desk.engine.added.borrow(), added, "{what}");
+            assert_eq!(desk.engine.waits.get(), waits, "{what}");
+            assert!(desk.engine.pressed.borrow().is_empty(), "{what}");
+            assert_eq!(submitted(&desk), ["plan it"], "{what}");
+        }
+    }
+
+    /// Nobody wants a film to go on with a task that they have halted.
+    #[gpui::test]
+    fn beside_a_film_a_task_that_waits_only_takes_a_stop(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        desk.show(Scene::Paused(Progress::default()), cx);
+        for aside in [
+            Aside::Wait,
+            Aside::Pause,
+            Aside::Sound("next song"),
+            Aside::Yes("yes 47".into()),
+        ] {
+            hear(&desk, [plays(), Moment::Aside(aside)], cx);
+        }
+        assert!(desk.engine.added.borrow().is_empty());
+        assert!(desk.engine.pressed.borrow().is_empty());
+        hear(&desk, [Moment::Aside(Aside::Stop)], cx);
+        assert_eq!(*desk.engine.added.borrow(), ["stop"]);
+        assert_eq!(submitted(&desk), ["plan it"]);
+    }
+
+    #[gpui::test]
+    fn beside_a_film_and_without_a_task_the_words_are_for_the_sound(cx: &mut TestAppContext) {
+        for (aside, expected) in [
+            (Aside::Pause, vec!["pause the music"]),
+            (Aside::Sound("next song"), vec!["next song"]),
+            (Aside::Stop, vec![]),
+            (Aside::Wait, vec![]),
+            (Aside::Yes("yes 47".into()), vec![]),
+        ] {
+            let what = format!("{aside:?}");
+            let desk = Desk::new(cx);
+            hear(&desk, [plays(), Moment::Aside(aside)], cx);
+            assert_eq!(submitted(&desk), expected, "{what}");
+            assert!(desk.engine.added.borrow().is_empty());
+            assert!(!desk.has_said(BarEvent::Dismissed));
+        }
+        // Something works that the bar does not show. A new command would end it.
+        let desk = Desk::new(cx);
+        desk.engine.works.set(true);
+        let next = Moment::Aside(Aside::Sound("next song"));
+        hear(&desk, [plays(), Moment::Aside(Aside::Pause), next], cx);
+        assert!(submitted(&desk).is_empty());
+        hear(&desk, [Moment::Aside(Aside::Stop)], cx);
+        assert_eq!(*desk.engine.added.borrow(), ["stop"]);
+    }
+
+    #[gpui::test]
+    fn the_bar_says_which_words_count(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let trouble = |desk: &Desk, cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble();
+            desk.window.update(cx, read).unwrap()
+        };
+        hear(&desk, [plays()], cx);
+        assert_eq!(trouble(&desk, cx), Some(PLAYS));
+        hear(&desk, [taken()], cx);
+        assert_eq!(trouble(&desk, cx), Some(TAKEN));
+        let desk = at_work(cx);
+        hear(&desk, [plays()], cx);
+        assert!(shows(&desk, PLAYS_AT_WORK, cx));
+        hear(&desk, [taken()], cx);
+        assert!(shows(&desk, TAKEN_BUT_STOP, cx));
+        desk.show(Scene::Paused(Progress::default()), cx);
+        assert_eq!(trouble(&desk, cx), Some(TAKEN_BUT_STOP));
+        hear(&desk, [plays()], cx);
+        assert_eq!(trouble(&desk, cx), Some(PLAYS_BUT_STOP));
+        hear(&desk, [open()], cx);
+        assert_eq!(trouble(&desk, cx), None);
+        for text in [TAKEN, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN_BUT_STOP] {
+            assert!(
+                text.contains("old the keys while you speak"),
+                "the way out: {text}"
+            );
         }
     }
 

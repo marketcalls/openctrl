@@ -121,7 +121,12 @@ fn listen(
             match aim {
                 Aim::Field => bubbles.update(cx, |bubbles, cx| bubbles.hear(moment, cx)),
                 Aim::Bar => {
-                    if !overlay.update(cx, |overlay, cx| overlay.hear(moment, cx)) {
+                    let hear = |overlay: &mut Overlay, cx: &mut Context<Overlay>| {
+                        (overlay.hear(moment, cx), overlay.can_stop(cx))
+                    };
+                    let (is_seen, works) = overlay.update(cx, hear);
+                    ears.works(works);
+                    if !is_seen {
                         ears.stop();
                     }
                 }

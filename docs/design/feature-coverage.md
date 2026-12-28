@@ -91,7 +91,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, select, insert, capitalize, new line or paragraph | 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
-| While media plays, needs the wake word except for short commands such as pause and volume | 4 |
+| While media plays, only short commands such as stop, pause and volume count, and a yes with its number; during a call only stop (built) | 1 |
+| The same with the wake word for everything else, and with headphones as in silence | 4 |
 | Shortcuts to talk (twice to type), to turn listening fully on or off, and to mute only the microphone | 4 |
 | Hover afterwards to see what was heard | 4 |
 | New actions wait while the user speaks during a task | 4 |

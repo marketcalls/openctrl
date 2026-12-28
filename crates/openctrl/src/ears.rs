@@ -22,7 +22,7 @@ use openctrl_speech::{Heard, Installed, Language, Speech};
 use openctrl_ui::{Aim, Ears, Moment};
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -132,6 +132,10 @@ impl Ears for RealEars {
 
     fn stop(&self) {
         self.router.stop();
+    }
+
+    fn works(&self, works: bool) {
+        self.router.works.store(works, Ordering::Relaxed);
     }
 }
 
@@ -243,6 +247,7 @@ impl Listener {
             speech: self.speech.as_ref(),
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
+            works: &self.router.works,
         };
         let show = &self.show;
         let mut show = |moment| {
@@ -268,6 +273,7 @@ struct ThisComputer<'a> {
     notes: PathBuf,
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
+    works: &'a AtomicBool,
 }
 
 impl ThisComputer<'_> {
@@ -354,6 +360,14 @@ impl Body for ThisComputer<'_> {
     fn plays(&mut self) -> bool {
         microphone::computer_plays()
     }
+
+    fn in_a_call(&mut self) -> bool {
+        microphone::others_record()
+    }
+
+    fn works(&mut self) -> bool {
+        self.works.load(Ordering::Relaxed)
+    }
 }
 
 impl Microphone for microphone::Recording {
@@ -396,6 +410,8 @@ struct Router {
     held: Arc<Mutex<Option<Held>>>,
     /// Counts the times that it listened hands-free.
     number: Arc<AtomicU64>,
+    /// Whether openctrl does something that a word could stop. The bar tells with every moment that it shows.
+    works: Arc<AtomicBool>,
 }
 
 struct Held {

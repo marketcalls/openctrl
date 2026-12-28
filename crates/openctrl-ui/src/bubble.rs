@@ -268,7 +268,11 @@ impl Bubble {
                 self.card(warning(), title, Some(text.clone().into()), buttons)
             }
             // Only the bar listens without a key.
-            Moment::Over(_) | Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => div(),
+            Moment::Over(_)
+            | Moment::Open(_)
+            | Moment::Aside(_)
+            | Moment::Quiet
+            | Moment::Closed { .. } => div(),
         }
     }
 

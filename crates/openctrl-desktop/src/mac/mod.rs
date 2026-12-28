@@ -24,7 +24,7 @@ mod pixels;
 mod pointer;
 mod read;
 mod selected;
-mod system;
+pub(crate) mod system;
 mod text;
 mod wake;
 mod watch;

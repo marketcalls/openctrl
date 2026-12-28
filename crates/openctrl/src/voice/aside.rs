@@ -1,0 +1,228 @@
+//! What else the microphone hears, and the few words that still count then. In a film people say many things, so each word here
+//! does no harm if nobody meant it. A yes does, and so it needs a number that no loudspeaker knows.
+
+use super::{Body, LOOK_AGAIN};
+use openctrl_core::action::Dial;
+use openctrl_core::answer::{ByVoice, Said, answer};
+use openctrl_core::local::Local;
+use openctrl_core::short::Short;
+use openctrl_core::{Choice, Meaning, Weight, Wish, meant};
+use openctrl_speech::SAMPLES_A_SECOND;
+use openctrl_ui::{Aside, Open};
+
+/// The words of the list are short, also with the pause behind them. A song and most of a film are longer, and nobody has to
+/// recognize those.
+pub const LONGEST: usize = 4 * SAMPLES_A_SECOND;
+/// Samples in silence between two looks, so that the bar tells soon why it does not listen.
+const LOOK_AT_REST: usize = 2 * SAMPLES_A_SECOND;
+
+/// Why what is heard may not be for openctrl.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Besides {
+    /// The computer plays sound.
+    Plays,
+    /// Another program records, so the person may be talking to somebody else.
+    Call,
+}
+
+impl Besides {
+    /// In a call less counts, so it stays one until the sentence is over.
+    pub fn with(self, other: Besides) -> Besides {
+        if self == Besides::Call { self } else { other }
+    }
+
+    /// What of it counts.
+    pub fn counts(self, wish: &Wish) -> Option<Aside> {
+        read(wish).filter(|aside| self == Besides::Plays || *aside == Aside::Stop)
+    }
+}
+
+/// Asks the system now and then, because each time takes a few thousandths of a second.
+#[derive(Default)]
+pub struct Around {
+    /// Samples since the last look.
+    since: usize,
+    pub besides: Option<Besides>,
+}
+
+impl Around {
+    pub fn hear(&mut self, samples: &[f32]) {
+        self.since += samples.len();
+    }
+
+    pub fn is_due(&self, speaks: bool, open: &Open) -> bool {
+        let is_soon = speaks || open.plays || open.taken;
+        self.since >= if is_soon { LOOK_AGAIN } else { LOOK_AT_REST }
+    }
+
+    pub fn look(&mut self, body: &mut impl Body, open: &mut Open) {
+        self.since = 0;
+        self.besides = if body.in_a_call() {
+            Some(Besides::Call)
+        } else {
+            body.plays().then_some(Besides::Plays)
+        };
+        open.plays = self.besides == Some(Besides::Plays);
+        open.taken = self.besides == Some(Besides::Call);
+    }
+}
+
+/// Nothing if anything else was said, or anything more.
+fn read(wish: &Wish) -> Option<Aside> {
+    let sound = sound(wish);
+    match wish.short() {
+        Some(Short::Stop) => Some(Aside::Stop),
+        Some(Short::Wait) if sound.is_some() => Some(Aside::Pause),
+        Some(Short::Wait) => Some(Aside::Wait),
+        _ if has_yes_and_number(wish) => Some(Aside::Yes(wish.clone())),
+        _ => sound.map(Aside::Sound),
+    }
+}
+
+/// In words that mean only this. "Play" or "next" alone could be a button for the AI that works on a page.
+fn sound(wish: &Wish) -> Option<&'static str> {
+    let is_next = |text: &str| {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        let mut words =
+            words.filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("please"));
+        words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("next"))
+            && words.next().is_none()
+    };
+    if is_next(wish.in_english()) {
+        return Some("next song");
+    }
+    let Meaning::Do(Local::Adjust(dial)) = meant(wish, &[]) else {
+        return None;
+    };
+    match dial {
+        Dial::PlayOrPause => Some("play or pause the music"),
+        Dial::NextTrack => Some("next song"),
+        Dial::Louder => Some("turn up the volume"),
+        Dial::Quieter => Some("turn down the volume"),
+        Dial::SoundOff => Some("mute the sound"),
+        // Or nobody could take that back.
+        Dial::SoundOn => Some("turn on the sound"),
+        _ => None,
+    }
+}
+
+/// A question shows one from 22 to 98. In a film somebody may say "yes, two", and after two wrong numbers only a hand counts.
+fn has_yes_and_number(wish: &Wish) -> bool {
+    let choices = [Choice {
+        label: String::new(),
+        weight: Weight::Main,
+    }];
+    let is_it = |words: &str| {
+        let with = |number| answer(words, &choices, ByVoice::WithNumber, number);
+        answer(words, &choices, ByVoice::Never, 0) == Said::HandMissing
+            && (20..100).any(|number| with(number) == Said::Choice(0))
+    };
+    is_it(&wish.words) || wish.english.as_deref().is_some_and(is_it)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(words: &str) -> Option<Aside> {
+        read(&Wish::spoken(words, None))
+    }
+
+    #[test]
+    fn a_few_words_count_if_nothing_else_is_said() {
+        let louder = Some(Aside::Sound("turn up the volume"));
+        let quieter = Some(Aside::Sound("turn down the volume"));
+        let play = Some(Aside::Sound("play or pause the music"));
+        for (aside, all) in [
+            (
+                Some(Aside::Stop),
+                &["Stop.", "stop it", "Cancel", "रुको।", "நிறுத்து."][..],
+            ),
+            (
+                Some(Aside::Wait),
+                &["Wait.", "Wait a second", "Hold on", "एक मिनट"],
+            ),
+            (Some(Aside::Pause), &["Pause.", "pause", "Pause, please."]),
+            (play, &["Play.", "Pause the music."]),
+            (
+                louder,
+                &["Louder!", "Louder, please.", "make it louder", "volume up"],
+            ),
+            (quieter, &["Quieter.", "a bit quieter"]),
+            (
+                Some(Aside::Sound("mute the sound")),
+                &["Mute.", "mute the sound"],
+            ),
+            (Some(Aside::Sound("turn on the sound")), &["Unmute."]),
+            (
+                Some(Aside::Sound("next song")),
+                &["Next.", "Next, please.", "Next song"],
+            ),
+        ] {
+            for words in all {
+                assert!(said(words) == aside, "{words}");
+            }
+        }
+    }
+
+    #[test]
+    fn whatever_else_a_film_says_counts_for_nothing() {
+        for words in [
+            "",
+            "Send the report to Sam.",
+            "Yes.",
+            "No.",
+            "Go on.",
+            "Continue.",
+            "Thank you.",
+            "That's all.",
+            "Delete it.",
+            "Open the calculator.",
+            "Close the window.",
+            "Press enter.",
+            "Take a screenshot.",
+            "Brighter.",
+            "Next to the river",
+            "The next one.",
+            "Play the video of the attic",
+            "Stop the car!",
+            "Wait for me.",
+            "Forget everything.",
+            "seven",
+            "Show numbers",
+        ] {
+            assert!(said(words).is_none(), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_yes_counts_only_with_a_number_as_the_question_shows_it() {
+        for words in ["Yes 47.", "yes forty seven", "Yes, 4 7", "yeah 47"] {
+            let wish = Wish::spoken(words, None);
+            assert!(read(&wish) == Some(Aside::Yes(wish)), "{words}");
+        }
+        for words in [
+            "47",
+            "Yes, two.",
+            "yes 1947",
+            "Yes, 47 people came",
+            "No 47",
+            "send 47",
+        ] {
+            assert!(said(words).is_none(), "{words}");
+        }
+    }
+
+    /// If a service listens, it says what the words mean.
+    #[test]
+    fn the_words_count_in_a_language_that_was_translated() {
+        let said = |words, english| read(&Wish::spoken(words, Some(english)));
+        assert!(said("ಜೋರಾಗಿ", "Louder.") == Some(Aside::Sound("turn up the volume")));
+        assert!(said("அடுத்தது", "Next.") == Some(Aside::Sound("next song")));
+        assert!(said("ଅଟକାଅ", "Stop.") == Some(Aside::Stop));
+        assert!(matches!(said("ஆமாம் 47", "Yes, 47."), Some(Aside::Yes(_))));
+        assert!(said("அனுப்பு", "Send it.").is_none());
+    }
+}
