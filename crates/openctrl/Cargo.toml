@@ -11,3 +11,4 @@ publish.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3.2"
 openctrl-desktop = { path = "../openctrl-desktop" }
+openctrl-ui = { path = "../openctrl-ui" }

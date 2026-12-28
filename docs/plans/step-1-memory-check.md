@@ -22,7 +22,7 @@ never released. The three macOS permissions are tried here too, because stop dep
 
 ## Rules for every task
 
-- Exact versions: `gpui =0.3.0`, `gpui_platform =0.3.0`, `global-hotkey =0.11.0`, Rust `1.99.1` in `rust-toolchain.toml`, edition 2024.
+- Exact versions: `gpui =0.3.0`, `gpui_platform =0.3.0`, `global-hotkey =0.11.0`, Rust `1.101.0` in `rust-toolchain.toml`, edition 2024.
 - `openctrl-core` compiles on all three systems. Everything Mac-only sits behind `cfg(target_os = "macos")`, its dependencies too,
   so that CI on Windows and Linux stays green without extra packages.
 - No output or log ever contains what was typed, only how many characters.
@@ -147,15 +147,15 @@ impl CommandWindow {
 
 `openctrl --events` sends events, `openctrl --hide-by keep|close` picks the way. The default is `keep`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - `two_quick_presses_open_and_close_one_window`, with GPUI's `TestAppContext`: after two presses there is at most one window, and it
     is hidden.
   - `a_refused_shortcut_is_shown_and_the_app_keeps_running`: `CommandWindow::new(Err(Refused(..)), cx)` opens by itself, and `notice()`
     is "This shortcut is not available. Choose another one in Settings."
   - `opens_on_the_display_with_the_pointer`: a pure function `place(displays: &[Bounds<Pixels>], pointer: Point<Pixels>) ->
     Bounds<Pixels>`, tested with two displays, and with a pointer outside both, which gives the first.
-- [ ] Run them. Expected: they do not compile.
-- [ ] Implement:
+- [x] Run them. Expected: they do not compile.
+- [x] Implement:
   - `ActivationPolicy::Accessory` (no Dock icon) and `QuitMode::Explicit`.
   - The window: `WindowKind::PopUp`, no title bar, 640 by 64 points, a third from the top of the display. It takes the keyboard
     without activating the app. Never call `cx.activate`.

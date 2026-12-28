@@ -1,18 +1,25 @@
-//! The app. So far it can only show whether macOS allows what openctrl needs.
+//! The app. So far a plain test window, and a look at what macOS allows.
 
 #[cfg(target_os = "macos")]
 mod permissions;
+#[cfg(target_os = "macos")]
+mod start;
 
-fn main() {
-    #[cfg(target_os = "macos")]
-    {
-        let has = |name: &str| std::env::args().any(|arg| arg == name);
-        if has("--permissions") {
-            permissions::run(has("--watch"));
-        } else {
-            eprintln!("Use: openctrl --permissions [--watch]");
+#[cfg(target_os = "macos")]
+fn main() -> std::process::ExitCode {
+    use start::Start;
+    match Start::read(std::env::args().skip(1)) {
+        Ok(Start::App(options)) => openctrl_ui::run(options),
+        Ok(Start::Permissions { watch }) => permissions::run(watch),
+        Err(problem) => {
+            eprintln!("{problem}\n{}", start::HELP);
+            return std::process::ExitCode::FAILURE;
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    std::process::ExitCode::SUCCESS
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
     eprintln!("openctrl runs only on macOS so far.");
 }

@@ -1,0 +1,23 @@
+[package]
+name = "openctrl-ui"
+description = "What a person sees of openctrl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+futures = "0.3"
+global-hotkey = "=0.11.0"
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+mach2 = "0.6"
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
