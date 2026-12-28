@@ -3,7 +3,7 @@
 //! A clock goes on, somebody types, and new mail comes in, all of it while a question waits. If each of them ended the yes, no
 //! question on such a page could ever be answered. Everything else that is different ends it.
 
-use crate::clock::is_the_same_but_for_clocks;
+use crate::clock::{is_only_a_clock, is_the_same_but_for_clocks};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq)]
@@ -19,10 +19,11 @@ enum Line {
 
 /// All of it, in the same order. In a dialog also a number of messages is what the person agreed to.
 pub(super) fn say_the_same(then: &[&str], now: &[&str], dialog: bool, passed: Duration) -> bool {
+    let (then, now) = (with_whole_clocks(then), with_whole_clocks(now));
     if dialog {
-        return then.len() == now.len() && pairs(then, now, passed);
+        return then.len() == now.len() && pairs(&then, &now, passed);
     }
-    let (then, now) = (lines(then), lines(now));
+    let (then, now) = (lines(&then), lines(&now));
     // "Sam, online" can become "Sam is typing", and "Sam is typing" can go away.
     same_who_types(&then, &now)
         && [true, false].into_iter().any(|typing_goes| {
@@ -33,7 +34,8 @@ pub(super) fn say_the_same(then: &[&str], now: &[&str], dialog: bool, passed: Du
 
 /// Everything that was there is still there. New lines of a chat may have come.
 pub(super) fn still_say(then: &[&str], now: &[&str], passed: Duration) -> bool {
-    let (then, now) = (lines(then), lines(now));
+    let (then, now) = (with_whole_clocks(then), with_whole_clocks(now));
+    let (then, now) = (lines(&then), lines(&now));
     let is_left = |line: &&Line| now.iter().any(|it| is_same(line, it, passed));
     same_who_types(&then, &now) && staying(&then, true).iter().all(is_left)
 }
@@ -43,12 +45,40 @@ pub(super) fn is_same_title(then: &str, now: &str, passed: Duration) -> bool {
     is_the_same_but_for_clocks(without_count(then), without_count(now), passed)
 }
 
-fn pairs(then: &[&str], now: &[&str], passed: Duration) -> bool {
+/// Many pages write each number of a countdown, and each ":" between them, as a text of its own.
+fn with_whole_clocks(texts: &[&str]) -> Vec<String> {
+    const MOST: usize = 8;
+    let clock = |texts: &[&str]| {
+        let is_piece = |text: &&str| {
+            let is_number =
+                (1..=2).contains(&text.len()) && text.bytes().all(|it| it.is_ascii_digit());
+            is_number || *text == ":" || text.bytes().all(|it| it.is_ascii_alphabetic())
+        };
+        let pieces = texts.iter().map(|text| text.trim());
+        let whole = pieces.clone().all(|text| is_piece(&text)).then(|| {
+            let whole: Vec<_> = pieces.collect();
+            whole.join(" ").replace(" : ", ":")
+        });
+        whole.filter(|whole| is_only_a_clock(whole))
+    };
+    let mut all = Vec::new();
+    let mut rest = texts;
+    while let Some(text) = rest.first() {
+        let mut counts = (2..=MOST.min(rest.len())).rev();
+        let found = counts.find_map(|count| Some((clock(&rest[..count])?, count)));
+        let (text, count) = found.unwrap_or_else(|| ((*text).to_owned(), 1));
+        all.push(text);
+        rest = &rest[count..];
+    }
+    all
+}
+
+fn pairs(then: &[String], now: &[String], passed: Duration) -> bool {
     let mut both = then.iter().zip(now);
     both.all(|(then, now)| is_the_same_but_for_clocks(then, now, passed))
 }
 
-fn lines(texts: &[&str]) -> Vec<Line> {
+fn lines(texts: &[String]) -> Vec<Line> {
     texts.iter().map(|text| line(text)).collect()
 }
 
@@ -116,7 +146,7 @@ fn line(text: &str) -> Line {
     let text = text.trim();
     let plain = text.to_lowercase();
     let plain = plain.trim_end_matches(['.', '\u{2026}', ' ']);
-    if counts_messages(plain) {
+    if counts_messages(plain) || counts_who_looks(plain) || tells_what_is_saved(plain) {
         return Line::Passes;
     }
     let types = TYPES.iter().find_map(|end| plain.strip_suffix(end));
@@ -142,6 +172,32 @@ fn counts_messages(text: &str) -> bool {
             is_number || is_in(ABOUT, word)
         });
     known && numbers == 1 && text.contains(|it: char| it.is_alphabetic())
+}
+
+/// "12 people are looking at this", which shops write to hurry somebody.
+fn counts_who_looks(text: &str) -> bool {
+    const ABOUT: &str = "people person others other shoppers visitors users customers guests travelers travellers are is \
+                         looking viewing watching at this these item items product page property hotel deal right now \
+                         currently also have has it in their cart carts basket";
+    const LOOKS: &str = "looking viewing watching cart carts basket";
+    let mut words = text.split_whitespace();
+    let is_number = |word: &str| word.len() < 6 && word.bytes().all(|it| it.is_ascii_digit());
+    words.next().is_some_and(is_number)
+        && words.clone().all(|word| is_in(ABOUT, word))
+        && words.any(|word| is_in(LOOKS, word))
+}
+
+/// "Draft saved just now" or "Saving", as the page does it by itself.
+fn tells_what_is_saved(text: &str) -> bool {
+    const ABOUT: &str = "draft all changes just now last automatically at a an ago moment few second seconds sec secs \
+                         minute minutes min mins hour hours am pm";
+    const SAVED: &str = "saved saving autosaved";
+    let words = || text.split_whitespace();
+    let is_time = |word: &str| word.bytes().all(|it| it.is_ascii_digit() || it == b':');
+    let has_number = text.contains(|it: char| it.is_ascii_digit());
+    words().all(|word| is_in(SAVED, word) || is_in(ABOUT, word) || is_time(word))
+        && words().any(|word| is_in(SAVED, word))
+        && (!has_number || text.ends_with(" ago") || text.contains(':'))
 }
 
 /// What stands before "online" or "last seen today at 10:45", if this is one of them.
@@ -286,5 +342,78 @@ mod tests {
             &["Hello", "Sam, offline"],
             SHORT
         ));
+    }
+    /// Each box of a countdown is a text of its own.
+    #[test]
+    fn a_clock_in_pieces_is_one_clock() {
+        let same = |then: &[&str], now: &[&str], dialog| say_the_same(then, now, dialog, SHORT);
+        for dialog in [true, false] {
+            for (then, now) in [
+                (
+                    &["Held for", "07", ":", "31"][..],
+                    &["Held for", "07", ":", "26"][..],
+                ),
+                (&["01", ":", "00", ":", "02"], &["00", ":", "59", ":", "57"]),
+                (
+                    &["07", "Min", "02", "Sec", "Pay"],
+                    &["06", "Min", "57", "Sec", "Pay"],
+                ),
+                (
+                    &["Tickets", "2", "07", ":", "31"],
+                    &["Tickets", "2", "07", ":", "26"],
+                ),
+            ] {
+                assert!(same(then, now, dialog), "{then:?} {now:?}");
+                assert!(still_say(then, now, SHORT), "{then:?} {now:?}");
+            }
+            for (then, now) in [
+                (&["07", ":", "31"][..], &["02", ":", "31"][..]),
+                (&["07", "31"], &["07", "26"]),
+                (&["Tickets", "31"], &["Tickets", "26"]),
+                (
+                    &["Tickets", "2", "07", ":", "31"],
+                    &["Tickets", "3", "07", ":", "26"],
+                ),
+                (&["Tickets", ":", "31"], &["Tickets", ":", "26"]),
+                (&["$", "07", ":", "31", "7"], &["$", "07", ":", "26", "8"]),
+                (&["7", "m", "of cable"], &["6", "m", "of cable"]),
+            ] {
+                assert!(!same(then, now, dialog), "{then:?} {now:?}");
+                assert!(!still_say(then, now, SHORT), "{then:?} {now:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn who_else_looks_and_what_was_saved_decides_nothing() {
+        for passes in [
+            "12 people are looking at this",
+            "3 others are viewing this item right now",
+            "1 person is looking at this page",
+            "5 people have this in their cart",
+            "Draft saved just now",
+            "Draft saved",
+            "Saving\u{2026}",
+            "All changes saved",
+            "Saved at 10:45",
+            "Saved 2 minutes ago",
+        ] {
+            assert_eq!(line(passes), Line::Passes, "{passes}");
+        }
+        for text in [
+            "12 people",
+            "2 people in this room",
+            "3 people will be removed",
+            "12 people are looking at this for $5",
+            "People are looking at this",
+            "Saved 20",
+            "Saved card",
+            "Not saved",
+            "You saved $20",
+            "Changes",
+            "now",
+        ] {
+            assert_eq!(line(text), Line::Text(text.into()), "{text}");
+        }
     }
 }

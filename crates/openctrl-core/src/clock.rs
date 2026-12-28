@@ -4,6 +4,9 @@
 //! safety rules and the person have, so a change counts as a clock only if it looks like one and went on by just as much as
 //! time has passed. A number alone never does: it could be an amount.
 
+mod span;
+
+use span::{Span, begins_with_unit, span};
 use std::time::Duration;
 
 /// What is read is up to so much older or newer than the moment that was noted for it.
@@ -18,6 +21,7 @@ pub fn is_the_same_but_for_clocks(then: &str, now: &str, passed: Duration) -> bo
     let (then, now) = (parts(then), parts(now));
     let went_on = |(then, now): (&Part, &Part)| match (then, now) {
         (Part::Time(then), Part::Time(now)) => now.follows(then, passed.as_secs_f64()),
+        (Part::Span(then), Part::Span(now)) => now.follows(then, passed.as_secs_f64()),
         (then, now) => then == now,
     };
     then.len() == now.len() && then.iter().zip(&now).all(went_on)
@@ -27,6 +31,19 @@ pub fn is_the_same_but_for_clocks(then: &str, now: &str, passed: Duration) -> bo
 enum Part<'a> {
     Text(&'a str),
     Time(Time),
+    Span(Span),
+}
+
+/// Whether there is nothing else in it than one clock.
+pub(crate) fn is_only_a_clock(text: &str) -> bool {
+    matches!(
+        parts(text)[..],
+        [
+            Part::Text(""),
+            Part::Time(_) | Part::Span(_),
+            Part::Text("")
+        ]
+    )
 }
 
 /// Such as `10:45`, `1:02:03`, `0:07.35` or `9:30 PM`.
@@ -96,14 +113,11 @@ fn parts(text: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
     let (mut from, mut at) = (0, 0);
     while let Some(letter) = text[at..].chars().next() {
-        let found = letter
-            .is_ascii_digit()
-            .then(|| time(&text[at..]))
-            .flatten()
-            .filter(|_| text[..at].chars().next_back().is_none_or(may_stand_before));
-        if let Some((time, length)) = found {
+        let begins = text[..at].chars().next_back().is_none_or(may_stand_before);
+        let found = begins.then(|| clock(&text[at..])).flatten();
+        if let Some((clock, length)) = found {
             parts.push(Part::Text(&text[from..at]));
-            parts.push(Part::Time(time));
+            parts.push(clock);
             at += length;
             from = at;
         } else {
@@ -112,6 +126,12 @@ fn parts(text: &str) -> Vec<Part<'_>> {
     }
     parts.push(Part::Text(&text[from..]));
     parts
+}
+
+/// The clock that this begins with, and its length.
+fn clock(text: &str) -> Option<(Part<'static>, usize)> {
+    let time = time(text).map(|(time, length)| (Part::Time(time), length));
+    time.or_else(|| span(text).map(|(span, length)| (Part::Span(span), length)))
 }
 
 /// Not a piece of a longer number, of a name or of an amount.
@@ -160,8 +180,10 @@ fn time(text: &str) -> Option<(Time, usize)> {
     let ends_here = match text[end..].strip_prefix(['.', ',']) {
         // The end of a sentence. Otherwise this is a longer number or the name of a file.
         Some(rest) => !rest.starts_with(char::is_alphanumeric),
-        None => !text[end..]
-            .starts_with(|it: char| it.is_alphanumeric() || matches!(it, ':' | '%' | '_')),
+        None => {
+            let goes_on = |it: char| it.is_alphanumeric() || matches!(it, ':' | '%' | '_');
+            !text[end..].starts_with(goes_on) || begins_with_unit(&text[end..])
+        }
     };
     let time = Time {
         numbers,
@@ -246,6 +268,82 @@ mod tests {
     }
 
     #[test]
+    fn a_time_in_words_goes_on_like_a_clock() {
+        for (then, now, seconds) in [
+            (
+                "Your seats are held for 7m 31s",
+                "Your seats are held for 7m 28s",
+                3.0,
+            ),
+            ("Held for 7m 1s.", "Held for 6m 56s.", 5.0),
+            ("Held for 1h5m30s", "Held for 1h5m20s", 10.0),
+            ("Time left 07:31s", "Time left 07:28s", 3.0),
+            (
+                "Offer ends in 451 seconds",
+                "Offer ends in 446 seconds",
+                5.0,
+            ),
+            ("Send again in 31s", "Send again in 27s", 4.0),
+            (
+                "Session expires in 8 minutes",
+                "Session expires in 7 minutes",
+                5.0,
+            ),
+            (
+                "Ends in 1 hour and 5 minutes",
+                "Ends in 1 hour and 4 minutes",
+                5.0,
+            ),
+            ("Ends in 1 hour", "Ends in 59 minutes", 5.0),
+            ("1 minute left", "55 seconds left", 5.0),
+            (
+                "02 Days 07 Hrs 31 Min 02 Sec",
+                "02 Days 07 Hrs 30 Min 58 Sec",
+                4.0,
+            ),
+            ("Sam, 2 minutes ago", "Sam, 3 minutes ago", 5.0),
+            ("Edited 59 minutes ago", "Edited 1 hour ago", 5.0),
+            ("Draft saved just now", "Draft saved 1 minute ago", 20.0),
+            ("Saved a few seconds ago", "Saved a minute ago", 20.0),
+            (
+                "Held for 7:31, at most 20 minutes",
+                "Held for 7:01, at most 20 minutes",
+                30.0,
+            ),
+            (
+                "Rounds of 90 seconds, 7:31 left",
+                "Rounds of 90 seconds, 7:01 left",
+                30.0,
+            ),
+        ] {
+            assert!(went_on(then, now, seconds), "{then} {now}");
+        }
+        for (then, now, seconds) in [
+            ("Held for 7m 31s", "Held for 7m 11s", 3.0),
+            ("Held for 7m 31s", "Held for 2m 31s", 3.0),
+            ("Ends in 8 minutes", "Ends in 6 minutes", 5.0),
+            ("Ends in 1 hour", "Ends in 5 minutes", 5.0),
+            ("2 minutes ago", "3 minutes left", 5.0),
+            ("5 minutes ago", "2 minutes ago", 5.0),
+            ("just now", "5 minutes ago", 20.0),
+            // Whoever pays by the time has to know how long it is.
+            ("Rent it for 8 minutes", "Rent it for 9 minutes", 5.0),
+            ("Rent it for 2 hours", "Rent it for 3 hours", 5.0),
+            ("Rent it for 3 hours", "Rent it for 2 hours", 5.0),
+            ("Rent it for 2 days", "Rent it for 3 days", 5.0),
+            ("5 m of cable", "4 m of cable", 5.0),
+            ("Sell 5M", "Sell 4M", 1.0),
+            ("Phone 6s", "Phone 5s", 1.0),
+            ("$31 seconds", "$30 seconds", 1.0),
+            ("1,451 seconds", "1,450 seconds", 1.0),
+            ("31 seats", "30 seats", 1.0),
+            ("31 seconds, 5 seats", "30 seconds, 6 seats", 1.0),
+        ] {
+            assert!(!went_on(then, now, seconds), "{then} {now}");
+        }
+    }
+
+    #[test]
     fn a_text_in_any_letters_is_read_without_harm() {
         for text in [
             "",
@@ -256,6 +354,11 @@ mod tests {
             "1:23.é",
             "12:34 é",
             "\u{1f551}10:45",
+            "7m 3é",
+            "7 é",
+            "7m\u{a0}31é",
+            "a é",
+            "10:45é",
         ] {
             assert!(went_on(text, text, 0.0));
             assert!(!went_on(text, "10:45 or so", 0.0));

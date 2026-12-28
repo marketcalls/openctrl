@@ -1824,6 +1824,44 @@ fn a_yes_still_counts_if_only_a_clock_a_status_or_an_unread_number_changed() {
     }
 }
 
+#[test]
+fn a_yes_counts_beside_every_usual_countdown() {
+    let held = |words: &'static str| vec![text(words), button("Pay now", Effect::Nothing)];
+    let boxes = || {
+        let mut things = order();
+        let clock = ["07", ":", "31"].map(text);
+        things.splice(0..1, clock);
+        things
+    };
+    let cases: [(Vec<Thing>, Change, usize); 5] = [
+        (
+            held("Your seats are held for 7m 31s"),
+            Box::new(says_now(0, "Your seats are held for 7m 28s")),
+            1,
+        ),
+        (boxes(), Box::new(says_now(2, "28")), 1),
+        (
+            held("12 people are looking at this"),
+            Box::new(says_now(0, "14 people are looking at this")),
+            1,
+        ),
+        // Nobody can say yes to a new time, or to a number that is no part of a clock.
+        (
+            held("Your seats are held for 7m 31s"),
+            Box::new(says_now(0, "Your seats are held for 2m 31s")),
+            0,
+        ),
+        (held("31"), Box::new(says_now(0, "28")), 0),
+    ];
+    for (number, (things, change, presses)) in cases.into_iter().enumerate() {
+        let stage = buys_while(things, change);
+        assert_eq!(stage.inputs().len(), presses, "{number}");
+        if presses > 0 {
+            assert_eq!(stage.person.questions.len(), 1, "{number}");
+        }
+    }
+}
+
 /// The dangerous neighbours of the test above.
 #[test]
 fn a_yes_ends_with_a_new_price_text_button_or_recipient() {
