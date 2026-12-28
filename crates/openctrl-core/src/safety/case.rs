@@ -3,7 +3,9 @@
 use super::{Rules, Told, Verdict};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
-use crate::screen::{Control, ControlId, Role, Running, Target, Unreadable, Window, WindowId};
+use crate::screen::{
+    Control, ControlId, Field, Role, Running, Target, Unreadable, Window, WindowId,
+};
 use std::time::Duration;
 
 /// Starts in a harmless place: a notes app in English, and the person asked for something else.
@@ -48,6 +50,7 @@ pub fn case(action: Action) -> Case {
             }),
             app: notes,
             language: Some("en".into()),
+            complete: true,
             ..Target::default()
         },
         told: Told {
@@ -186,6 +189,47 @@ impl Case {
 
     pub fn dialog(self, texts: &[&str]) -> Case {
         self.around(texts).window(|window| window.dialog = true)
+    }
+
+    /// The app or the page itself says that this is a form or a dialog.
+    pub fn certain(mut self) -> Case {
+        self.target.certain = true;
+        self
+    }
+
+    /// The fields around, by name and content. They are among the texts around as well.
+    pub fn fields(mut self, fields: &[(&str, &str)]) -> Case {
+        for (name, content) in fields {
+            self.target.around.push((*name).into());
+            self.target.around.push((*content).into());
+            self.target.fields.push(Field {
+                name: (*name).into(),
+                content: (*content).into(),
+            });
+        }
+        self
+    }
+
+    pub fn read_in_part(mut self) -> Case {
+        self.target.complete = false;
+        self
+    }
+
+    /// The control is in a page inside the page of the window.
+    pub fn inside(mut self, address: &str) -> Case {
+        self.target.inner_pages.push(Ok(address.into()));
+        self
+    }
+
+    pub fn selected(mut self, names: &[&str]) -> Case {
+        self.target.selected = names.iter().map(|&name| name.into()).collect();
+        self
+    }
+
+    /// The text holds something that the AI never saw.
+    pub fn secret(mut self) -> Case {
+        self.told.fills_in_secret = true;
+        self
     }
 
     pub fn holding(mut self, value: &str) -> Case {

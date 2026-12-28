@@ -106,6 +106,16 @@ impl Judge<'_> {
             None if self.in_settings() => return self.settings_page(&window.title),
             None => return Decision::Go,
         };
+        let inner = self.target.inner_pages.iter();
+        inner.fold(self.page_at(address), |found, page| {
+            found.and(|| {
+                page.as_deref()
+                    .map_or_else(|_| unreadable(), |page| self.page_at(page))
+            })
+        })
+    }
+
+    fn page_at(&self, address: &str) -> Decision {
         match places::page(address) {
             Page::Web(host) => self.site(&host),
             Page::Plain => Decision::Go,
@@ -161,6 +171,16 @@ impl Judge<'_> {
             .window
             .as_ref()
             .is_some_and(|window| window.address.is_some())
+    }
+
+    /// Of the page and of every page inside it that the control is in.
+    pub fn hosts(&self) -> Vec<String> {
+        let pages = self.target.inner_pages.iter().flatten();
+        let inner = pages.filter_map(|page| match places::page(page) {
+            Page::Web(host) => Some(host),
+            _ => None,
+        });
+        self.host().into_iter().chain(inner).collect()
     }
 
     pub fn host(&self) -> Option<String> {

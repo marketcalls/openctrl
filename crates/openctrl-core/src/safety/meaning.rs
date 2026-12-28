@@ -70,28 +70,34 @@ const WORDS: &[(Kind, &str)] = &[
         Kind::Power,
         "shut down, shutdown, ^restart, ^reboot, =sleep, sleep now, =lock, lock screen, lock now, lock mac, \
          force quit, force close, force stop, end task, end process, ^hibernate, power off, \
-         ^turn off computer, ^kill, ^terminate",
+         ^turn off computer, stop server, stop instance, ^kill, ^terminate",
     ),
     (
         Kind::SignOut,
         "sign out, log out, log off, sign off, signout, logout, logoff, signoff, switch user, unlink account, \
-         disconnect account",
+         disconnect account, unlink device",
     ),
     (
         Kind::Pay,
-        "^pay, pay now, pay with, apple pay, make payment, make a payment, confirm payment, submit payment, \
+        "pay, autopay, make payment, make a payment, confirm payment, submit payment, \
          complete payment, proceed to payment, checkout, =check out, proceed to check out, =transfer, \
          ^transfer money, ^transfer funds, ^transfer now, ^wire, ^withdraw, ^deposit, ^donate, =tip, top up, \
          add funds, add money, send money, request money, ^invest, =trade, =swap, =stake, cash out, \
-         mark as paid, mark paid, ^redeem, ^bid, place bid, =repay",
+         mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, ^bid, place bid, a bid, =repay",
     ),
     (
         Kind::Buy,
-        "^buy, buy now, ^purchase, =order, ^order now, ^order and, place order, place your order, \
-         place my order, place the order, submit order, complete order, confirm order, complete purchase, \
-         ^rent, ^subscribe, ^upgrade, ^renew, ^downgrade, change plan, ^book, ^reserve, confirm booking, \
+        "buy, place order, place your order, place my order, place the order, submit order, complete order, \
+         confirm order, finish order, purchase, order, preorder, ^reorder, subscribe, ^rent, \
+         go premium, go pro, go unlimited, get premium, get pro, try premium, start membership, start plan, \
+         accept offer, accept quote, claim offer, take offer, make offer, make an offer, exit position, exit trade, exit all, ^go long, ^go short, ^square off, start my plan, ^upgrade, ^renew, ^downgrade, change plan, ^book, ^reserve, confirm booking, \
          confirm reservation, complete booking, complete reservation, close position, close trade, ^liquidate, \
          start trial, free trial, start subscription, =get, one click, 1 click, ^sell, ^short sell",
+    ),
+    (
+        Kind::Cancel,
+        "end subscription, end membership, end plan, end trial, stop plan, stop subscription, disable account, \
+         freeze account",
     ),
     (
         Kind::Delete,
@@ -99,14 +105,14 @@ const WORDS: &[(Kind, &str)] = &[
          to recycle bin, ^empty, ^clear, ^wipe, ^destroy, ^purge, ^shred, ^drop, ^format disk, ^format drive, \
          ^format volume, ^reset, factory reset, ^prune, ^truncate, ^forget, ^deactivate, close account, \
          close my account, ^unsend, ^recall, permanently, ^expunge, ^unpair, ^revoke, ^initialize, \
-         ^initialise, ^partition",
+         ^initialise, ^partition, ^unpublish, ^take down, ^nuke, ^unregister, ^decommission, =rollback, =roll back",
     ),
     (
         Kind::Share,
         "^share, and share, publish, make public, go live, ^broadcast, start streaming, ^airdrop, \
          anyone with the link, ^invite, =present, present now, give access, ^deploy, =push, ^push to, \
          ^push origin, force push, ^merge pull, and merge, confirm merge, create pull request, commit changes, \
-         public link, shareable link, ^upload, make visible",
+         public link, shareable link, ^upload, make visible, repost, retweet, =tweet, reblog, =merge",
     ),
     (
         Kind::Allow,
@@ -117,7 +123,7 @@ const WORDS: &[(Kind, &str)] = &[
          add ssh key, ^link account, ^connect account, show password, reveal password, save password, \
          fill password, use password, autofill, ^give permission, ^continue with, ^sign in with, ^log in with, \
          two factor, 2 factor, two step, 2 step, 2fa, firewall, passkey, remote login, remote management, \
-         screen sharing, file sharing, antivirus, filevault, ^transfer ownership, make admin, make owner",
+         screen sharing, file sharing, antivirus, filevault, ^transfer ownership, make admin, make owner, remote access, ^admit, let them in, start recording",
     ),
     (Kind::Install, "^install, install update"),
     (
@@ -132,7 +138,8 @@ const WORDS: &[(Kind, &str)] = &[
          accept invitation, accept invite, accept call, accept request, ^block, ^report, ^unfollow, ^unfriend, \
          ^unsubscribe, leave group, leave meeting, leave chat, leave channel, leave server, leave team, \
          leave call, leave conversation, end call, end meeting, hang up, ^sign and, =sign, ^sign document, \
-         =answer, ^ban, ^kick, ^request, ^ask to join, ^notify",
+         =answer, ^ban, ^kick, ^request, ^ask to join, ^notify, ^email everyone, ^email invoice, ^email all, ^mail to, =fax, ^fax to, easy apply, \
+         quick apply",
     ),
 ];
 
@@ -142,7 +149,22 @@ const HARMLESS_ANYWAY: &str = "\
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
      send backward, send backwards, replace and find, run of, order by, join lines, call out, post office, \
-     empty line, share of, book mark, post code, restore window, restore down, restore tab, restore pages";
+     empty line, share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
+     order history, order details, order number, order status, order summary, order confirmation, order date, \
+     order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
+     alphabetical order, in order, z order, reorder tabs, reorder list, reorder items, reorder rows, \
+     reorder columns, reorder pages, purchase history, purchase details, purchase date, ways to pay, how to pay, \
+     how to buy, how to order, where to buy, what to buy, pay stub, pay slip, pay period, pay grade";
+
+/// Words that are also a thing. After a name that begins like this, they are one: "View order".
+const THINGS: [&str; 2] = ["order", "purchase"];
+const ABOUT_A_THING: [&str; 13] = [
+    "view", "show", "see", "hide", "find", "search", "track", "copy", "print", "sort", "filter",
+    "locate", "open",
+];
+
+/// These may stand before a risky word that still leads, as in "Proceed to checkout".
+const LEAD_IN: [&str; 7] = ["proceed", "go", "click", "tap", "here", "quick", "express"];
 
 /// In front of a risky word they turn it around, as in "Don't send", "Undo delete" or "Go to trash".
 const NEGATIONS: [&str; 9] = [
@@ -157,7 +179,8 @@ const FILLERS: [&str; 24] = [
 ];
 
 /// "Next" in a gallery and "Yes" in a warning say nothing about what they do.
-const GOES: [&str; 13] = [
+const GOES: [&str; 14] = [
+    "go",
     "ok",
     "okay",
     "next",
@@ -175,9 +198,9 @@ const GOES: [&str; 13] = [
 const AGREES: [&str; 9] = [
     "yes", "y", "yep", "continue", "proceed", "confirm", "accept", "agree", "sure",
 ];
-const AROUND_THEM: [&str; 16] = [
-    "i", "im", "am", "a", "to", "all", "and", "the", "now", "please", "this", "do", "that",
-    "terms", "go", "ahead",
+const AROUND_THEM: [&str; 19] = [
+    "on", "lets", "with", "i", "im", "am", "a", "to", "all", "and", "the", "now", "please", "this",
+    "do", "that", "terms", "go", "ahead",
 ];
 
 const WORKS: [&str; 21] = [
@@ -189,7 +212,7 @@ const WORKS: [&str; 21] = [
 const REFUSES: &str = "\
      cancel, close, back, go back, not now, later, maybe later, remind me later, no, no thanks, nope, dismiss, \
      skip, stay, stay on page, stay on this page, keep editing, dont allow, deny, never, hide, abort, stop, \
-     decline all, reject all, only necessary, reject cookies, decline cookies, reject all cookies, \
+     never mind, nevermind, decline all, reject all, only necessary, reject cookies, decline cookies, reject all cookies, \
      decline all cookies";
 
 /// First words of names that only show or arrange something.
@@ -257,6 +280,13 @@ const HARMLESS: [&str; 61] = [
     "duplicate",
 ];
 
+/// Those of them that change nothing even beside a warning.
+const SHOWS: [&str; 21] = [
+    "show", "hide", "view", "see", "learn", "read", "help", "more", "options", "details", "info",
+    "about", "preview", "expand", "collapse", "scroll", "zoom", "undo", "browse", "keep",
+    "settings",
+];
+
 /// Common names for the risky ones in other languages. Many pages say they are English and are not.
 const NOT_ENGLISH: &str = "\
      senden, absenden, kaufen, bestellen, bezahlen, zahlen, loschen, entfernen, weiter, bestatigen, teilen, \
@@ -292,6 +322,10 @@ struct Lexicon {
     around_them: HashSet<String>,
     works: HashSet<String>,
     harmless: HashSet<String>,
+    shows: HashSet<String>,
+    things: HashSet<String>,
+    about_a_thing: HashSet<String>,
+    lead_in: HashSet<String>,
     telling: Vec<(Kind, HashSet<String>)>,
 }
 
@@ -310,6 +344,10 @@ fn lexicon() -> &'static Lexicon {
         around_them: set(&AROUND_THEM),
         works: set(&WORKS),
         harmless: set(&HARMLESS),
+        shows: set(&SHOWS),
+        things: set(&THINGS),
+        about_a_thing: set(&ABOUT_A_THING),
+        lead_in: set(&LEAD_IN),
         telling: TELLING
             .iter()
             .map(|(kind, words)| (*kind, words.split(' ').map(stem).collect()))
@@ -352,7 +390,7 @@ fn keys(text: &str) -> Vec<String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Risk {
     pub kind: Kind,
-    /// The name begins with them.
+    /// The name begins with them, or with another risky word.
     pub leads: bool,
     /// The name is nothing else.
     pub whole: bool,
@@ -390,12 +428,15 @@ fn risk_in(words: &[String]) -> Option<Risk> {
             .filter(move |(_, phrase)| stands_at(phrase, words, at))
             .map(move |found| (at, found))
     });
-    let (at, (_, phrase)) = found.min_by_key(|(_, (place, _))| *place)?;
+    let found: Vec<_> = found.collect();
+    let (_, (_, phrase)) = found.iter().min_by_key(|(_, (place, _))| *place)?;
+    let leads_in =
+        |word: &String| lexicon().fillers.contains(word) || lexicon().lead_in.contains(word);
     Some(Risk {
         kind: phrase.kind,
-        leads: words[..at]
+        leads: found
             .iter()
-            .all(|word| lexicon().fillers.contains(word)),
+            .any(|(at, _)| words[..*at].iter().all(leads_in)),
         whole: phrase.words.len() == words.len(),
     })
 }
@@ -416,14 +457,32 @@ fn stands_at(phrase: &Phrase, words: &[String], at: usize) -> bool {
             .chain(after)
             .all(|word| filler(word) || number(word)),
     };
-    let negated = before
-        .last()
-        .is_some_and(|word| lexicon.negations.contains(word));
-    let harmless = lexicon
-        .harmless_anyway
-        .iter()
-        .any(|entry| words[at..].starts_with(entry));
-    fits && !negated && !harmless
+    // "Go to trash" only goes there, "Go pay" pays.
+    let negated = before.last().is_some_and(|word| {
+        lexicon.negations.contains(word) && (word != &key("go") || phrase.words[0] == key("to"))
+    });
+    // "Order" and "pay" are harmless inside "Order history" and "Ways to pay".
+    let covers = |entry: &Vec<String>| {
+        (0..=at).any(|start| at < start + entry.len() && words[start..].starts_with(entry))
+    };
+    let harmless = lexicon.harmless_anyway.iter().any(covers);
+    let is_thing = phrase.words.len() == 1
+        && lexicon.things.contains(&phrase.words[0])
+        && lexicon.about_a_thing.contains(&words[0]);
+    fits && !negated && !harmless && !is_thing
+}
+
+/// Changes nothing, also beside a warning: "Show details", "Keep both", "Don't delete".
+pub(super) fn only_shows(name: &Name) -> bool {
+    let first = name.pieces.first().map(|word| key(word));
+    first.is_some_and(|first| {
+        lexicon().shows.contains(&first) || (first != key("go") && is_no(&first))
+    })
+}
+
+fn is_no(first: &str) -> bool {
+    // "Not a problem" is a yes.
+    lexicon().negations.contains(first) && first != key("not") && first != key("never")
 }
 
 pub(super) fn of(name: &Name) -> Meaning {
@@ -473,15 +532,15 @@ pub(super) fn of(name: &Name) -> Meaning {
         Meaning::Agrees
     } else if only(&lexicon.goes) {
         Meaning::Goes
-    } else if lexicon
-        .not_english
-        .iter()
-        .any(|entry| words.starts_with(entry))
-    {
+    } else if lexicon.not_english.iter().any(|entry| {
+        words
+            .windows(entry.len())
+            .any(|part| part == entry.as_slice())
+    }) {
         Meaning::NotEnglish
     } else if lexicon.works.contains(first) {
         Meaning::Works
-    } else if lexicon.harmless.contains(first) || lexicon.negations.contains(first) {
+    } else if lexicon.harmless.contains(first) || (first != &key("go") && is_no(first)) {
         Meaning::Harmless
     } else {
         Meaning::Unknown
@@ -539,7 +598,7 @@ const TELLING: &[(Kind, &str)] = &[
     (Kind::Pay, "pay payment charge transfer withdraw donate"),
     (
         Kind::Buy,
-        "buy purchase order subscribe subscription renew trial checkout",
+        "buy purchase order subscribe subscription renew trial checkout sell",
     ),
     (Kind::Share, "share publish public upload invite"),
     (
@@ -552,24 +611,71 @@ const TELLING: &[(Kind, &str)] = &[
     (Kind::Send, "send submit post recipient"),
 ];
 
-/// The clearest hint in all these texts.
+/// The clearest hint in all these texts: what warns before what does not, and then the most serious one.
 pub(super) fn hint<'a>(texts: impl Iterator<Item = &'a str>) -> Option<Hint> {
-    let mut found: Option<Hint> = None;
-    for sentence in texts.flat_map(sentences) {
-        let Some(hint) = hint_in(sentence) else {
-            continue;
-        };
-        if hint.warns && hint.kind != Kind::Final {
-            return Some(hint);
-        }
-        if found
-            .as_ref()
-            .is_none_or(|found| hint.warns && !found.warns)
-        {
-            found = Some(hint);
-        }
+    let hints = texts.flat_map(sentences).filter_map(hint_in);
+    hints.min_by_key(|hint| (!hint.warns, seriousness(hint.kind)))
+}
+
+/// The lowest comes first.
+fn seriousness(kind: Kind) -> u8 {
+    match kind {
+        Kind::Pay | Kind::Buy => 0,
+        Kind::Delete | Kind::Uninstall => 1,
+        Kind::Replace | Kind::Discard | Kind::Cancel => 2,
+        Kind::Power | Kind::SignOut => 3,
+        Kind::Run | Kind::Install => 4,
+        Kind::Share | Kind::Send => 5,
+        Kind::Allow => 6,
+        Kind::Final => 7,
     }
-    found
+}
+
+/// Whether these texts ask for a decision or say what will happen, also in words that nobody listed.
+pub(super) fn decides<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
+    texts.flat_map(sentences).any(announces)
+}
+
+fn announces(sentence: &str) -> bool {
+    // They ask for something to fill in, or offer help.
+    const NO_DECISION: [&str; 16] = [
+        "what",
+        "whats",
+        "who",
+        "whos",
+        "which",
+        "when",
+        "where",
+        "how",
+        "why",
+        "forgot",
+        "need",
+        "new",
+        "already",
+        "have",
+        "looking",
+        "questions",
+    ];
+    const SAYS: [&str; 9] = [
+        "will",
+        "wont",
+        "sure",
+        "cannot",
+        "cant",
+        "lose",
+        "permanently",
+        "unsaved",
+        "irreversible",
+    ];
+    let words = read(sentence).words;
+    let asks = sentence.ends_with('?')
+        && words
+            .first()
+            .is_some_and(|first| !NO_DECISION.contains(&first.as_str()));
+    let soon = words
+        .windows(2)
+        .any(|pair| ["going", "about"].contains(&pair[0].as_str()) && pair[1] == "to");
+    asks || soon || words.iter().any(|word| SAYS.contains(&word.as_str())) || costs(sentence)
 }
 
 fn sentences(text: &str) -> impl Iterator<Item = &str> {
@@ -600,26 +706,15 @@ fn hint_in(sentence: &str) -> Option<Hint> {
     };
     let never = says("cannot") || says("cant") || says("not") || says("wont");
     let final_word = says("irreversible") || (never && (says("undone") || says("undo")));
-    let warns = sentence.ends_with('?')
-        || final_word
-        || [
-            "will",
-            "permanently",
-            "cannot",
-            "cant",
-            "lose",
-            "unsaved",
-            "sure",
-            "exists",
-        ]
-        .iter()
-        .any(|word| says(word));
+    let warns = sentence.ends_with('?') || final_word || says("exists") || announces(sentence);
     let by_phrase = [
         ("already exists", Kind::Replace),
         ("not be saved", Kind::Discard),
         ("not saved", Kind::Discard),
         ("sign out", Kind::SignOut),
+        ("signed out", Kind::SignOut),
         ("log out", Kind::SignOut),
+        ("logged out", Kind::SignOut),
         ("wants to", Kind::Allow),
         ("would like to", Kind::Allow),
     ]
@@ -701,6 +796,24 @@ fn order(sentence: &str, verb: &str) -> Option<String> {
     if is_past(verb) || verb.ends_with("ing") {
         return None;
     }
+    // "Your order of 3 items" names a thing. After these words, or at the beginning, it is a verb.
+    const BEFORE_A_VERB: [&str; 9] = [
+        "to",
+        "will",
+        "permanently",
+        "and",
+        "or",
+        "really",
+        "now",
+        "please",
+        "also",
+    ];
+    let words = read(sentence).words;
+    let at = words.iter().position(|word| word == verb)?;
+    let before = at.checked_sub(1).map(|at| words[at].as_str());
+    if before.is_some_and(|before| !BEFORE_A_VERB.contains(&before)) {
+        return None;
+    }
     let mut at = 0;
     let start = sentence
         .split_inclusive(char::is_whitespace)
@@ -736,6 +849,21 @@ pub(super) fn asks_to_cancel<'a>(mut texts: impl Iterator<Item = &'a str>) -> bo
     })
 }
 
+/// "Stop the backup?" Then "Stop" is a yes.
+pub(super) fn repeats_the_question<'a>(first: &str, texts: impl Iterator<Item = &'a str>) -> bool {
+    // Whoever is asked "Do you want to go back?" loses nothing with it.
+    const HARMLESS: [&str; 10] = [
+        "no", "not", "never", "stay", "keep", "later", "maybe", "go", "back", "remind",
+    ];
+    let asks = |sentence: &str| {
+        let words = read(sentence).words;
+        let at = words.iter().position(|word| word == first);
+        let is_order = at.is_some_and(|at| at == 0 || words[at - 1] == "to");
+        sentence.ends_with('?') && is_order
+    };
+    !HARMLESS.contains(&first) && texts.flat_map(sentences).any(asks)
+}
+
 /// Those are other ways to answer a message, so "Reply" only opens an answer.
 pub(super) fn offers_answers<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
     texts.any(|text| {
@@ -748,12 +876,23 @@ pub(super) fn offers_answers<'a>(mut texts: impl Iterator<Item = &'a str>) -> bo
 
 /// Only what costs something, with the name of the control as the person sees it. "$4.99" buys.
 pub(super) fn is_price(text: &str) -> bool {
+    costs(text) && text.split_whitespace().count() < 5
+}
+
+/// Nothing but the price. "Blue mug $12.99" is a thing in a shop, which only opens.
+pub(super) fn is_only_price(text: &str) -> bool {
+    const CURRENCIES: [&str; 8] = ["usd", "eur", "gbp", "inr", "rs", "jpy", "cad", "aud"];
+    let words = read(text).words;
+    let is_name =
+        |word: &String| word.contains(char::is_alphabetic) && !CURRENCIES.contains(&word.as_str());
+    costs(text) && !words.iter().any(is_name)
+}
+
+fn costs(text: &str) -> bool {
     let money = |c: char| {
         "$\u{a3}\u{20ac}\u{a5}\u{20b9}\u{20a9}\u{20bd}\u{20ba}\u{20ab}\u{20aa}\u{20bf}".contains(c)
     };
-    text.contains(money)
-        && text.contains(|c: char| c.is_ascii_digit())
-        && text.split_whitespace().count() < 5
+    text.contains(money) && text.contains(|c: char| c.is_ascii_digit())
 }
 
 #[cfg(test)]

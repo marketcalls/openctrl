@@ -48,8 +48,8 @@ impl Judge<'_> {
                 Some(control) if is_secret(control) => never("openctrl does not read passwords."),
                 _ => Decision::Go,
             },
-            Action::SetValue(_, text) => self.set(control, text),
-            Action::Type(_, text) => self.type_into(control, Some(text)),
+            Action::SetValue(_, text) => self.fill_in().and(|| self.set(control, text)),
+            Action::Type(_, text) => self.fill_in().and(|| self.type_into(control, Some(text))),
             Action::Key(_, keys) => self.key(control, keys),
         }
     }
@@ -126,7 +126,7 @@ impl Judge<'_> {
         !self.target.around.is_empty() || self.in_dialog()
     }
 
-    /// Without the name of the button itself.
+    /// Without the name of the button itself, and without what somebody wrote into a field: that is no warning.
     pub fn texts_around(&self, control: &Control) -> Vec<&str> {
         let window = self
             .target
@@ -135,8 +135,12 @@ impl Judge<'_> {
             .filter(|window| window.dialog)
             .map(|window| window.title.as_str());
         let texts = self.target.around.iter().map(String::as_str).chain(window);
+        let written = |text: &str| {
+            let mut fields = self.target.fields.iter();
+            fields.any(|field| field.content == text && field.name != text)
+        };
         texts
-            .filter(|text| !text.trim().is_empty() && *text != control.name)
+            .filter(|text| !text.trim().is_empty() && *text != control.name && !written(text))
             .collect()
     }
 }

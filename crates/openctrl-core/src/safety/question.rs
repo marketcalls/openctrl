@@ -2,9 +2,10 @@
 
 use super::decision::{Decision, ask, ask_by_name};
 use super::judge::Judge;
-use super::meaning::{self, Kind, is_price};
+use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
 use super::said::is_furniture;
+use crate::action::Action;
 use crate::screen::{Control, Role};
 
 impl Judge<'_> {
@@ -24,9 +25,35 @@ impl Judge<'_> {
             let title = format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40));
             return ask(title, self.about(), "Change", true);
         }
-        let row = control.and_then(|control| control.row.as_deref());
         let name = name.filter(|name| !name.trim().is_empty());
-        needs_yes(kind, name, row, self.about())
+        if let Some(thing) = self.selected() {
+            let names = self.target.selected.iter();
+            let names: Vec<_> = names
+                .filter(|name| !name.trim().is_empty())
+                .map(String::as_str)
+                .collect();
+            let mut about = names.join("\n");
+            if names.len() < self.target.selected.len() {
+                about.push_str("\nPart of it has no name that openctrl can read.");
+            }
+            return needs_yes(kind, name, Some(thing), self.place(&about));
+        }
+        let row = control.and_then(|control| control.row.as_deref());
+        let thing = row.map(|row| format!(" \u{201c}{}\u{201d}", shown(row, 40)));
+        needs_yes(kind, name, thing, self.about())
+    }
+
+    /// What a menu command or a key would do it to, for a title.
+    fn selected(&self) -> Option<String> {
+        let applies = matches!(self.action, Action::Menu(_) | Action::Key(..));
+        match self.target.selected.as_slice() {
+            _ if !applies => None,
+            [] => None,
+            [only] if !only.trim().is_empty() => {
+                Some(format!(" \u{201c}{}\u{201d}", shown(only, 40)))
+            }
+            several => Some(format!(": {} items", several.len())),
+        }
     }
 
     pub fn does_as_the_dialog_says(&self, hint: meaning::Hint) -> Decision {
@@ -69,8 +96,9 @@ impl Judge<'_> {
             .as_ref()
             .map(|window| window.title.as_str());
         let title = title.unwrap_or_default();
-        if ordinary && !self.in_messenger() && self.in_english() && self.told.sends(&strings, title)
-        {
+        // What could not be read may be another recipient.
+        let known = self.target.complete && self.in_english();
+        if ordinary && known && !self.in_messenger() && self.told.sends(&strings, title) {
             return Decision::Go;
         }
         let verb = match words.as_str() {
@@ -83,14 +111,40 @@ impl Judge<'_> {
         } else {
             "this"
         };
+        if !self.target.fields.is_empty() {
+            strings = self.goes_out(strings.pop());
+        }
         // The person says yes to all of it, so all of it must be there.
         strings.retain(|text| !is_furniture(text));
+        if !self.target.complete {
+            strings.push("openctrl could not read everything in this window.".into());
+        }
         ask(
             format!("{verb} {thing}?"),
             self.place(&strings.join("\n")),
             &verb,
             false,
         )
+    }
+
+    /// The fields and the files. Everything else in a chat was there before, or comes from others while the question is open.
+    fn goes_out(&self, draft: Option<String>) -> Vec<String> {
+        let control = self.target.control.as_ref();
+        let old = control.and_then(|control| control.value.as_deref());
+        let fields = self.target.fields.iter();
+        let filled = fields.filter(|field| {
+            let is_draft = Some(field.content.as_str()) == old && draft.is_some();
+            !field.content.trim().is_empty() && !is_draft
+        });
+        let written: Vec<_> = filled.map(|field| field.content.clone()).collect();
+        let files = self.target.around.iter().filter(|text| {
+            !written.contains(text) && Some(text.as_str()) != old && is_attached(text)
+        });
+        let files: Vec<_> = files.cloned().collect();
+        let draft = draft.filter(|draft| !written.contains(draft));
+        // Without a draft of its own, this is only the last thing around.
+        let draft = draft.filter(|_| old.is_some());
+        written.into_iter().chain(draft).chain(files).collect()
     }
 
     pub fn unknown(&self, control: &Control) -> Decision {
@@ -194,7 +248,7 @@ impl Kind {
 pub(super) fn needs_yes(
     kind: Kind,
     name: Option<&str>,
-    thing: Option<&str>,
+    thing: Option<String>,
     about: String,
 ) -> Decision {
     let (plain, verb, danger) = kind.plainly();
@@ -205,7 +259,7 @@ pub(super) fn needs_yes(
         let from_code =
             !name.contains(' ') && (looks.words.len() > 1 || name.starts_with(char::is_lowercase));
         match () {
-            _ if is_price(&name) => format!("Buy for {name}"),
+            _ if is_only_price(&name) => format!("Buy for {name}"),
             // So that a person sees what it is, not what it is made of.
             _ if looks.disguised || (from_code && looks.pieces.len() > 1) => {
                 capital(&looks.pieces.join(" "))
@@ -215,12 +269,26 @@ pub(super) fn needs_yes(
     });
     let title = match (&name, thing) {
         // "Delete" says less than "Delete 3 files".
-        (Some(name), Some(thing)) if name.split_whitespace().count() < 3 => {
-            format!("{name} \u{201c}{}\u{201d}?", shown(thing, 40))
+        (Some(name), Some(thing)) if name.split_whitespace().count() < 4 => {
+            format!("{name}{thing}?")
         }
         (Some(name), _) if !name.is_empty() => format!("{name}?"),
         _ => plain.into(),
     };
     let yes = name.filter(|name| !name.is_empty() && name.chars().count() < 20);
     ask_by_name(title, about, yes.as_deref().unwrap_or(verb), verb, danger)
+}
+
+/// The name of a file, or a line that counts them.
+fn is_attached(text: &str) -> bool {
+    let text = text.trim();
+    let ending = text.rsplit_once('.').is_some_and(|(name, ending)| {
+        !name.is_empty()
+            && (2..=5).contains(&ending.len())
+            && ending.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    let words = read(text).words;
+    let counts = ["attachment", "attachments", "attached"];
+    (ending && text.chars().count() < 100)
+        || words.iter().any(|word| counts.contains(&word.as_str()))
 }

@@ -16,6 +16,8 @@ mod said;
 #[cfg(test)]
 mod tables;
 mod typing;
+#[cfg(test)]
+mod ways_around;
 
 use crate::action::Action;
 use crate::screen::Target;

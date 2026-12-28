@@ -350,6 +350,7 @@ impl World {
     pub(super) fn target(&self, action: &Action, look: &Look) -> Result<Target, Trouble> {
         let front = self.front();
         let mut target = Target {
+            complete: true,
             app: front.window.app.clone(),
             window: Some(front.window.clone()),
             language: Some("en".into()),

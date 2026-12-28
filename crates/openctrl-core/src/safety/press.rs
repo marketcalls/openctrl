@@ -29,28 +29,31 @@ impl Judge<'_> {
             return self.unknown(control);
         }
         let calculates = places::is_app(&self.target.app.id, CALCULATOR);
-        let risk = meaning::risk(&name).filter(|risk| counts(risk, control, &name));
+        let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
             return self.does(risk.kind, Some(control));
         }
+        // A page can call anything a tab or a text, and make it buy.
+        let costs = match control.role {
+            Role::TextField | Role::TextArea | Role::PasswordField | Role::Slider => false,
+            Role::Button => meaning::is_price(&control.name),
+            _ => self.in_browser() && meaning::is_only_price(&control.name),
+        };
+        if costs {
+            return self.does(Kind::Buy, Some(control));
+        }
         match control.role {
-            Role::TextField
-            | Role::TextArea
-            | Role::PasswordField
-            | Role::Tab
-            | Role::PopUpButton => return Decision::Go,
+            Role::TextField | Role::TextArea | Role::PasswordField => return Decision::Go,
             Role::Slider => return self.setting(control),
+            Role::Tab | Role::PopUpButton => return self.unless_warned(control, &name, meaning),
             Role::Row | Role::Cell | Role::Text | Role::Heading | Role::List | Role::Table => {
                 return match (words, name.disguised) {
                     (0, _) if !has_row => self.nameless("Click here?"),
                     (_, true) => self.unknown(control),
-                    _ => Decision::Go,
+                    _ => self.unless_warned(control, &name, meaning),
                 };
             }
             _ => {}
-        }
-        if control.role == Role::Button && meaning::is_price(&control.name) {
-            return self.does(Kind::Buy, Some(control));
         }
         if !self.in_english() || name.disguised || (name.foreign && control.role != Role::Link) {
             return self.not_english(&control.name);
@@ -70,6 +73,25 @@ impl Judge<'_> {
         self.press_named(control, &name, meaning)
     }
 
+    /// Something that usually only opens or shows. In a window that warns, it may be the button for yes.
+    fn unless_warned(&self, control: &Control, name: &Name, meaning: Meaning) -> Decision {
+        if meaning == Meaning::NotEnglish && self.in_browser() {
+            return self.not_english(&control.name);
+        }
+        let leaves = matches!(meaning, Meaning::Refuses | Meaning::Closes);
+        if !self.asks_something() || leaves || meaning::only_shows(name) {
+            return Decision::Go;
+        }
+        let hint = meaning::hint(self.texts_around(control).into_iter());
+        let hint = hint.filter(|hint| hint.warns);
+        hint.map_or(Decision::Go, |hint| self.does_as_the_dialog_says(hint))
+    }
+
+    /// A dialog, or a form that says it is one. Elsewhere the texts around may belong to something else.
+    fn asks_something(&self) -> bool {
+        self.in_dialog() || self.target.certain
+    }
+
     /// A button, a link or a menu item in English that has none of the risky names.
     fn press_named(&self, control: &Control, name: &Name, meaning: Meaning) -> Decision {
         let around = self.texts_around(control);
@@ -82,7 +104,9 @@ impl Judge<'_> {
             .all(|text| text.trim().is_empty() || *text == control.name);
         let hint = || meaning::hint(texts());
         let by_hint = |hint: meaning::Hint| self.does_as_the_dialog_says(hint);
+        let decides = self.asks_something() && meaning::decides(texts());
         let first = name.words.first().map(String::as_str).unwrap_or_default();
+        let opens = matches!(control.role, Role::Link | Role::MenuItem);
         match meaning {
             Meaning::Nameless => self.nameless("Press a button without a name?"),
             Meaning::NotEnglish => self.not_english(&control.name),
@@ -93,10 +117,15 @@ impl Judge<'_> {
             }
             Meaning::Agrees => hint().map_or_else(|| self.unknown(control), by_hint),
             Meaning::Goes if silent && (dialog || first.starts_with("ok")) => self.unknown(control),
-            Meaning::Goes => hint().map_or(Decision::Go, by_hint),
+            Meaning::Goes => match hint() {
+                Some(hint) => by_hint(hint),
+                None if decides => self.unknown(control),
+                None => Decision::Go,
+            },
             Meaning::Works if first == "paste" => self.type_into(None, None),
             Meaning::Works => match hint().filter(|hint| hint.warns) {
                 Some(hint) => by_hint(hint),
+                None if decides && first != "save" => self.unknown(control),
                 None => self.setting(control),
             },
             Meaning::Closes => self.close(),
@@ -106,15 +135,25 @@ impl Judge<'_> {
             Meaning::Refuses if first == "cancel" && meaning::asks_to_cancel(texts()) => {
                 self.does(Kind::Cancel, None)
             }
-            Meaning::Unknown
-                if self.in_context()
-                    && control.role != Role::Link
-                    && control.role != Role::MenuItem =>
+            Meaning::Refuses
+                if self.asks_something() && meaning::repeats_the_question(first, texts()) =>
             {
-                let hint = hint().filter(|hint| hint.warns);
-                hint.map_or_else(|| self.unknown(control), by_hint)
+                self.unknown(control)
             }
-            Meaning::Unknown => self.setting(control),
+            Meaning::Unknown => match hint().filter(|hint| hint.warns) {
+                Some(hint) if self.asks_something() || !opens => by_hint(hint),
+                _ if decides || (self.asks_something() && !opens) => self.unknown(control),
+                _ => self.setting(control),
+            },
+            Meaning::Harmless if decides && !meaning::only_shows(name) => match hint() {
+                Some(hint) if hint.warns => by_hint(hint),
+                _ => self.unknown(control),
+            },
+            // "Keep Premium for $10 a month?"
+            Meaning::Harmless if first == "keep" => {
+                let hint = hint().filter(|hint| matches!(hint.kind, Kind::Pay | Kind::Buy));
+                hint.map_or(Decision::Go, by_hint)
+            }
             _ => Decision::Go,
         }
     }
@@ -182,6 +221,16 @@ impl Judge<'_> {
             };
             return self.does(risk.kind, Some(&named));
         }
+        let goes_out = self.in_browser() || self.in_messenger() || self.told.read_foreign_text;
+        // From one list into another, such as on a board.
+        let sorts = !self.told.read_foreign_text
+            && !self.in_messenger()
+            && self
+                .target
+                .control
+                .as_ref()
+                .is_some_and(|from| in_a_list(from.role))
+            && in_a_list(onto.role);
         match onto.role {
             Role::Slider => Decision::Go,
             Role::PasswordField => self.type_into(Some(onto), None),
@@ -190,13 +239,15 @@ impl Judge<'_> {
                 self.not_english(&onto.name)
             }
             Role::TextField | Role::TextArea => self.type_into(Some(onto), None),
-            Role::List
-            | Role::Table
-            | Role::Row
-            | Role::Cell
-            | Role::Group
-            | Role::Image
-            | Role::Tab => Decision::Go,
+            _ if goes_out && !sorts => {
+                let title = format!(
+                    "Move \u{201c}{from}\u{201d} to \u{201c}{}\u{201d}?",
+                    shown(&onto.name, 30)
+                );
+                ask(title, self.place(""), "Move", false)
+            }
+            Role::Group | Role::Image | Role::Tab => Decision::Go,
+            role if in_a_list(role) => Decision::Go,
             _ => self.unknown(onto),
         }
     }
@@ -309,41 +360,62 @@ impl Judge<'_> {
             Decision::Go
         }
     }
+
+    /// Whether a risky name means anything on this kind of control.
+    fn counts(&self, risk: &Risk, control: &Control, name: &Name) -> bool {
+        const TELLING: [&str; 7] = ["how", "where", "why", "what", "when", "who", "which"];
+        let words = name.words.len();
+        let first = name.words.first().map(String::as_str).unwrap_or_default();
+        let telling = TELLING.contains(&first);
+        let costly = matches!(risk.kind, Kind::Pay | Kind::Buy | Kind::Send | Kind::Delete);
+        let noun = ["trash", "bin"]
+            .iter()
+            .any(|noun| control.name.trim().eq_ignore_ascii_case(noun));
+        match control.role {
+            Role::TextField | Role::TextArea | Role::PasswordField | Role::Slider => false,
+            // The tabs of the browser itself have the titles of pages.
+            Role::Tab => {
+                let title = [" - ", " | ", " \u{2013} ", " \u{2014} ", " \u{b7} "]
+                    .iter()
+                    .any(|between| control.name.contains(between))
+                    && !meaning::is_price(&control.name);
+                self.in_browser() && !title && (risk.whole || (risk.leads && costly))
+            }
+            Role::PopUpButton => self.in_browser() && costly,
+            Role::Text | Role::Heading if self.in_browser() => {
+                !telling && !noun && (risk.leads || words < 9)
+            }
+            Role::Row | Role::Cell | Role::List | Role::Table if self.in_browser() => {
+                !telling && !noun && (risk.leads || risk.whole)
+            }
+            // The rows of a list have any name. A task "Buy milk" buys nothing.
+            Role::Row | Role::Cell | Role::Text | Role::Heading | Role::List | Role::Table => {
+                let orders = matches!(
+                    risk.kind,
+                    Kind::Delete | Kind::Uninstall | Kind::SignOut | Kind::Power | Kind::Discard
+                );
+                !noun && (risk.whole || (orders && risk.leads && words < 5))
+            }
+            Role::Link => {
+                !telling
+                    && if costly {
+                        risk.leads || words < 6
+                    } else {
+                        risk.leads && words < 6
+                    }
+            }
+            // Counts only once the form is sent.
+            Role::CheckBox | Role::RadioButton => {
+                matches!(
+                    risk.kind,
+                    Kind::Share | Kind::Allow | Kind::Delete | Kind::Power | Kind::Run
+                )
+            }
+            _ => true,
+        }
+    }
 }
 
-/// Whether a risky name means anything on this kind of control.
-fn counts(risk: &Risk, control: &Control, name: &Name) -> bool {
-    let words = name.words.len();
-    match control.role {
-        Role::TextField
-        | Role::TextArea
-        | Role::PasswordField
-        | Role::Tab
-        | Role::PopUpButton
-        | Role::Slider => false,
-        // The rows of a list have any name. A task "Buy milk" buys nothing.
-        Role::Row | Role::Cell | Role::Text | Role::Heading | Role::List | Role::Table => {
-            let orders = matches!(
-                risk.kind,
-                Kind::Delete | Kind::Uninstall | Kind::SignOut | Kind::Power | Kind::Discard
-            );
-            let noun = ["trash", "bin"]
-                .iter()
-                .any(|noun| control.name.trim().eq_ignore_ascii_case(noun));
-            !noun && (risk.whole || (orders && risk.leads && words < 5))
-        }
-        Role::Link => {
-            let first = name.words.first().map(String::as_str);
-            let telling = ["how", "where", "why", "what", "when", "who", "which"];
-            risk.leads && words < 6 && !first.is_some_and(|first| telling.contains(&first))
-        }
-        // Counts only once the form is sent.
-        Role::CheckBox | Role::RadioButton => {
-            matches!(
-                risk.kind,
-                Kind::Share | Kind::Allow | Kind::Delete | Kind::Power | Kind::Run
-            )
-        }
-        _ => true,
-    }
+fn in_a_list(role: Role) -> bool {
+    matches!(role, Role::List | Role::Table | Role::Row | Role::Cell)
 }

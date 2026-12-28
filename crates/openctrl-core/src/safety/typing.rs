@@ -4,6 +4,7 @@ use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
+use super::places;
 use crate::action::Keys;
 use crate::address::Address;
 use crate::screen::{Control, Role};
@@ -53,6 +54,26 @@ impl Judge<'_> {
                 Decision::Go
             }
         })
+    }
+
+    /// A planted text can ask the AI to put a card number somewhere else. So the place must be one that the person named.
+    pub fn fill_in(&self) -> Decision {
+        let hosts = self.hosts();
+        let foreign = hosts.iter().find(|host| !self.told.names_site(host));
+        let named = match hosts.is_empty() {
+            true => self.told.names(&self.target.app.name),
+            false => foreign.is_none(),
+        };
+        if !self.told.fills_in_secret || named {
+            return Decision::Go;
+        }
+        let place = foreign.map_or(shown(&self.target.app.name, 40), |host| shown(host, 60));
+        ask(
+            format!("Fill in your own data in {place}?"),
+            self.place("It is something that openctrl hides from the AI, such as a card number or a password."),
+            "Fill in",
+            true,
+        )
     }
 
     /// `text` is nothing if nobody knows it, as with paste.
@@ -123,6 +144,20 @@ impl Judge<'_> {
             "site", "intitle", "inurl", "intext", "filetype", "ext", "define", "related", "cache",
             "weather", "map", "before", "after",
         ];
+        // In a text, "About:" at the end of a line is a heading. Scripts stay out in any form.
+        let heading = |scheme: &str| {
+            let rest = text.trim_start().get(scheme.len()..).unwrap_or_default();
+            rest.strip_prefix(':')
+                .is_some_and(|rest| rest.starts_with(['\n', '\r']))
+                && !scheme.ends_with("script")
+        };
+        let is_heading = ORDERS.iter().any(|order| {
+            let start = text.trim_start().get(..order.len()).unwrap_or_default();
+            start.eq_ignore_ascii_case(order) && heading(order)
+        });
+        if is_heading && !is_address_field(self, control) {
+            return Decision::Go;
+        }
         // Browsers leave these out themselves.
         let text: String = text
             .chars()
@@ -179,7 +214,9 @@ impl Judge<'_> {
         let button = self.target.pressed_by_key.as_ref();
         let pressed = button.map_or(Decision::Go, |button| self.press(Some(button)));
         pressed.and(|| match control.role {
-            Role::TextField | Role::TextArea => self.enter_in_field(control, text),
+            Role::TextField | Role::TextArea | Role::Group | Role::Other => {
+                self.enter_in_field(control, text)
+            }
             Role::PasswordField if button.is_none() => {
                 ask("Sign in?".into(), self.place(""), "Sign in", false)
             }
@@ -198,9 +235,7 @@ impl Judge<'_> {
                     self.start_program(Some(control))
                 }
             }
-            Role::Group | Role::Other | Role::Image | Role::Dialog if button.is_some() => {
-                Decision::Go
-            }
+            Role::Image | Role::Dialog if button.is_some() => Decision::Go,
             _ => self.press(Some(control)),
         })
     }
@@ -232,25 +267,80 @@ impl Judge<'_> {
         if says(&words, &["search", "find", "filter"]) && !self.in_launcher() {
             return Decision::Go;
         }
-        let several_lines = control.role == Role::TextArea;
+        let several_lines = control.role != Role::TextField;
         let form = self.in_context() && !several_lines && !button;
         if self.in_launcher() || form || (self.in_browser() && words.is_empty()) {
             return self.nameless("Press Return?");
         }
+        if several_lines && !button && !self.is_for_writing(&words) {
+            // Without the text, nobody could say yes to it.
+            return ask(
+                "Press Return?".into(),
+                self.place(&format!("{text}\nIn a chat, this sends the text.")),
+                "Press",
+                false,
+            );
+        }
         Decision::Go
+    }
+
+    /// Return only begins a new line there.
+    fn is_for_writing(&self, words: &[String]) -> bool {
+        const APPS: [&str; 13] = [
+            "com.apple.notes",
+            "com.apple.textedit",
+            "com.apple.iwork.pages",
+            "com.apple.iwork.keynote",
+            "com.microsoft.word",
+            "com.microsoft.powerpoint",
+            "com.microsoft.onenote.mac",
+            "notepad.exe",
+            "microsoft.windowsnotepad_8wekyb3d8bbwe",
+            "wordpad.exe",
+            "winword.exe",
+            "powerpnt.exe",
+            "onenote.exe",
+        ];
+        const FIELDS: [&str; 14] = [
+            "description",
+            "notes",
+            "document",
+            "document content",
+            "page content",
+            "message body",
+            "bio",
+            "biography",
+            "abstract",
+            "summary",
+            "cover letter",
+            "source code",
+            "additional information",
+            "details",
+        ];
+        let app = &self.target.app.id;
+        let is_mail = self.shows_around(&["subject"]);
+        self.in_editor()
+            || is_mail
+            || APPS.iter().any(|entry| {
+                places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
+            })
+            || FIELDS.contains(&words.join(" ").as_str())
+    }
+
+    fn shows_around(&self, phrases: &[&str]) -> bool {
+        let mut around = self.target.around.iter();
+        around.any(|text| says(&names::read(text).words, phrases))
     }
 
     /// Return sends what is in it.
     fn is_message_field(&self, control: &Control) -> bool {
-        let around: Vec<_> = self
-            .target
-            .around
-            .iter()
-            .map(|text| names::read(text).words)
-            .collect();
-        let shows = |phrases: &[&str]| around.iter().any(|text| says(text, phrases));
         let words = names::read(&control.name).words;
-        let mail = shows(&["subject"]) && control.role == Role::TextArea;
+        let several_lines = matches!(control.role, Role::TextArea | Role::Group | Role::Other);
+        let searches = says(&words, &["search", "find", "filter"]);
+        if self.in_messenger() {
+            return !searches;
+        }
+        let mail = self.shows_around(&["subject"]) && several_lines;
         let named = says(
             &words,
             &[
@@ -268,24 +358,18 @@ impl Judge<'_> {
                 "write something",
             ],
         );
-        let unnamed = words.is_empty() && self.in_context();
-        let beside_send = control.role == Role::TextArea && shows(&["send", "post", "reply"]);
+        let writes = self.is_for_writing(&words);
+        let unnamed = words.is_empty() && self.in_context() && !writes;
+        let beside_send = several_lines && self.shows_around(&["send", "post", "reply"]);
         !mail && (named || unnamed || beside_send)
     }
 
     /// After a text from outside was read, it may want to be passed on.
     fn pass_on(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
-        let site = self
-            .target
-            .window
-            .as_ref()
-            .and_then(|window| window.address.as_ref());
-        let named = match site {
-            Some(Ok(address)) => match Address::read(address) {
-                Some(Ok(address)) => self.told.names_site(address.host()),
-                _ => false,
-            },
-            _ => self.told.names(&self.target.app.name),
+        let hosts = self.hosts();
+        let named = match hosts.is_empty() {
+            true => !self.in_browser() && self.told.names(&self.target.app.name),
+            false => hosts.iter().all(|host| self.told.names_site(host)),
         };
         let own_words =
             text.is_some_and(|text| text.trim().is_empty() || self.told.has_words(text));
@@ -361,10 +445,12 @@ impl Judge<'_> {
                 let name = if everything { "Empty trash" } else { "Delete" };
                 let item = Control {
                     name: name.into(),
+                    // Some rows keep their name in a field, where it is only the content.
                     row: control
                         .row
                         .clone()
-                        .or(Some(control.name.clone()))
+                        .or(Some(control.name.clone()).filter(|name| !name.trim().is_empty()))
+                        .or(control.value.clone())
                         .filter(|_| !everything),
                     ..Control::default()
                 };
