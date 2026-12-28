@@ -967,7 +967,8 @@ pub(super) fn is_only_price(text: &str) -> bool {
 pub(super) fn reads_like_a_title(name: &Name, text: &str) -> bool {
     const SHORTEST: usize = 7;
     const BEGINS: &str = "buy book rent sell hire order vote report apply";
-    const TO_A_PERSON: &str = "my your this it now here me us i you everyone yes ok click tap confirm agree accept continue proceed";
+    const TO_A_PERSON: &str = "my your this it now here me us i you everyone yes ok click tap confirm agree accept continue \
+                               proceed";
     let is_order = |word: &String| TO_A_PERSON.split(' ').any(|it| it == word);
     let begins = |word: &String| BEGINS.split(' ').any(|it| it == word);
     let votes = name.words.starts_with(&["vote".into(), "for".into()]);
