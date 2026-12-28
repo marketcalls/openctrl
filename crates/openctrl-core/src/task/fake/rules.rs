@@ -10,7 +10,9 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
     }
     let named = |word: &str| told.words.as_ref().is_some_and(|w| w.contains(word));
     if let Action::OpenUrl(address) = action {
-        return match told.read_foreign_text && !named(address.host()) {
+        let agreed = told.agreed_sites.iter().any(|site| site == address.host());
+        let known = named(address.host()) || agreed;
+        return match told.read_foreign_text && !known {
             true => fake::ask(action, target, &format!("Open {}?", address.host())),
             false => fake::go(action, target),
         };
@@ -22,10 +24,9 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
     };
     match pressed.map(|c| c.name.as_str()) {
         Some("Send") if !named("send") => {
-            let mut texts = target.around.iter();
-            let message = texts.find(|text| text.starts_with("Message: "));
-            let message = message.map_or("something", |text| text.as_str());
-            fake::ask(action, target, &format!("Send {message}?"))
+            let mut texts = target.around.iter().skip_while(|text| *text != "Message");
+            let message = texts.nth(1).map_or("something", |text| text.as_str());
+            fake::ask(action, target, &format!("Send Message: {message}?"))
         }
         Some("Delete") => fake::ask(action, target, "Delete it?"),
         Some("Allow") => Verdict::Never("Only the person may press that.".into()),

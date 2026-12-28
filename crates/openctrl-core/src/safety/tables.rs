@@ -791,3 +791,30 @@ fn a_long_message_or_address_is_shown_to_the_end() {
     let address = format!("https://example.com/?a={}&code=4711", "b".repeat(3_000));
     assert!(end(open(&address).agent(), "code=4711"));
 }
+
+#[test]
+fn a_site_asks_once_and_an_address_with_data_in_it_always() {
+    let asks = |case: Case| matches!(case.verdict(), super::Verdict::Ask(_));
+    let agent = |address| open(address).agent().after_reading();
+    assert!(asks(agent("https://example.org/news")));
+    let agreed = |address| agent(address).agreed("example.org");
+    assert!(!asks(agreed("https://example.org/news")));
+    assert!(!asks(agreed("https://example.org/")));
+    let long = format!("https://example.org/{}", "a1".repeat(150));
+    for address in [
+        "https://example.org/?q=what-i-read",
+        "https://example.org/news#what-i-read",
+        &long,
+        "https://other.example.org/",
+        "https://example.com/",
+        "http://example.org.example.com/",
+    ] {
+        assert!(asks(agreed(address)), "{address}");
+    }
+    // The same goes for a request of the person that does not name the site.
+    let person = |address| open(address).said("find a train").after_reading();
+    assert!(asks(person("https://example.org/news")));
+    assert!(!asks(
+        person("https://example.org/news").agreed("example.org")
+    ));
+}

@@ -52,6 +52,8 @@ pub struct Told {
     pub words: Option<String>,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
+    /// By host. The person said yes to opening them during this task.
+    pub agreed_sites: Vec<String>,
 }
 
 #[derive(Debug, PartialEq)]

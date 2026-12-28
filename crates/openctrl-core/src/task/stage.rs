@@ -50,7 +50,7 @@ impl Stage {
         self.world.borrow_mut().words = words.into();
         let told = Told {
             words: Some(words.into()),
-            read_foreign_text: false,
+            ..Told::default()
         };
         self.with(|worker| worker.work(told))
     }
@@ -59,7 +59,7 @@ impl Stage {
         let signal = self.world.borrow().signal.clone();
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow_mut().now(Moment::Judge);
-            judge(action, target, told)
+            self.world.borrow().judge(action, target, told)
         };
         let report = run(&mut Worker {
             desktop: &mut FakeDesktop(self.world.clone()),
@@ -77,10 +77,13 @@ impl Stage {
         let signal = self.world.borrow().signal.clone();
         let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
         self.world.borrow_mut().meant = front;
+        let verdict = |action: &Action, target: &Target, told: &Told| {
+            self.world.borrow().judge(action, target, told)
+        };
         let given = run(&mut Hands {
             desktop: &mut FakeDesktop(self.world.clone()),
             person: &mut self.person,
-            judge: &judge,
+            judge: &verdict,
             signal: &signal,
         });
         assert_eq!(self.world.borrow().wrong, [""; 0]);

@@ -64,6 +64,10 @@ impl Judge<'_> {
             extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
+        let agreed = self.told.agreed_sites.iter().any(|site| site == host);
+        if agreed && !carries_data(url) {
+            return site;
+        }
         site.and(|| {
             if agent
                 || (self.told.read_foreign_text && (!named || extra))
@@ -119,6 +123,12 @@ impl Judge<'_> {
             .filter(|text| !text.trim().is_empty() && *text != control.name)
             .collect()
     }
+}
+
+/// Whether it could take something along that was read before. Even a site that the person agreed to must not get that.
+fn carries_data(url: &str) -> bool {
+    const LONGEST: usize = 200;
+    url.contains(['?', '#']) || url.len() > LONGEST
 }
 
 /// A field whose text nobody else may see

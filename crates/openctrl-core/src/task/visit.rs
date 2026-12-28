@@ -162,6 +162,7 @@ impl Ai for Nobody {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::address::Address;
     use crate::scene::Scene;
     use crate::screen::ControlId;
     use crate::task::fake::*;
@@ -282,6 +283,18 @@ mod tests {
         assert!(heard.failed && heard.over);
         assert_eq!(agent.stage.person.questions.len(), 3);
         assert_eq!(agent.stage.sent(), ["hi"]);
+    }
+
+    #[test]
+    fn a_site_that_the_person_agreed_to_is_remembered() {
+        let mut agent = Agent::new(page());
+        agent.stage.person.yes = [true].into();
+        let site = |address| Action::OpenUrl(Address::read(address).unwrap().unwrap());
+        assert!(!agent.asks(vec![site("https://example.org/one")]).failed);
+        assert!(!agent.asks(vec![site("https://example.org/two")]).failed);
+        assert_eq!(agent.stage.person.questions.len(), 1);
+        assert!(agent.asks(vec![site("https://example.com/")]).failed);
+        assert_eq!(agent.stage.person.questions.len(), 2);
     }
 
     #[test]

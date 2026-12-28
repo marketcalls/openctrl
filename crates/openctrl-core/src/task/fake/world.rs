@@ -3,7 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
-use crate::safety::{Approved, Told, Verdict};
+use crate::safety::{Approved, Rules, Told, Verdict};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -137,6 +137,8 @@ pub struct World {
     pub panes: Vec<Pane>,
     /// The first window of each app that is not running yet.
     pub apps: Vec<Pane>,
+    /// The real ones, instead of the stand-ins.
+    pub rules: Option<Rules>,
     pub signal: Signal,
     pub sent: Vec<String>,
     /// Every input that really arrived.
@@ -172,6 +174,7 @@ impl World {
         World {
             panes,
             apps: Vec::new(),
+            rules: None,
             signal: Signal::default(),
             sent: Vec::new(),
             inputs: Vec::new(),
@@ -189,6 +192,13 @@ impl World {
             risky: 0,
             meant: None,
             happenings: Vec::new(),
+        }
+    }
+
+    pub fn judge(&self, action: &Action, target: &Target, told: &Told) -> Verdict {
+        match &self.rules {
+            Some(rules) => rules.judge(action, target, told),
+            None => judge(action, target, told),
         }
     }
 
@@ -233,7 +243,7 @@ impl World {
     /// Every risky step needs a yes of its own, for exactly what it does. Only for the first one, the request can be that yes.
     fn needs_a_yes(&mut self, approved: &Approved) {
         let nobody_said = Told::default();
-        let verdict = judge(approved.action(), approved.target(), &nobody_said);
+        let verdict = self.judge(approved.action(), approved.target(), &nobody_said);
         let Verdict::Ask(question) = verdict else {
             return;
         };
@@ -246,9 +256,9 @@ impl World {
         }
         let said = Told {
             words: Some(self.words.clone()),
-            read_foreign_text: false,
+            ..Told::default()
         };
-        let by_words = judge(approved.action(), approved.target(), &said);
+        let by_words = self.judge(approved.action(), approved.target(), &said);
         if !matches!(by_words, Verdict::Go(_)) {
             self.wrong("A risky step without a yes");
         }
@@ -331,9 +341,10 @@ impl World {
     }
 
     fn around(&self) -> Vec<String> {
-        let line = |c: &Control| format!("{}: {}", c.name, c.value.as_deref().unwrap_or("-"));
+        let texts = |c: &Control| [Some(c.name.clone()), c.value.clone()];
         let things = self.front().things.iter();
-        things.map(|t| line(&t.control)).collect()
+        let texts = things.flat_map(|thing| texts(&thing.control)).flatten();
+        texts.collect()
     }
 
     pub(super) fn target(&self, action: &Action, look: &Look) -> Result<Target, Trouble> {
@@ -341,6 +352,7 @@ impl World {
         let mut target = Target {
             app: front.window.app.clone(),
             window: Some(front.window.clone()),
+            language: Some("en".into()),
             ..Target::default()
         };
         match action {

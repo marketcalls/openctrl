@@ -141,6 +141,13 @@ impl Run<'_, '_> {
             if risky && can_commit(action) {
                 self.memory.risky.push(doing);
             }
+            // Whoever is asked about the same site again and again stops reading.
+            if let (Action::OpenUrl(address), Some(_)) = (action, &agreed) {
+                let sites = &mut self.memory.told.agreed_sites;
+                if !sites.iter().any(|site| site == address.host()) {
+                    sites.push(address.host().into());
+                }
+            }
             self.reply.ran = true;
             return match self.worker.desktop.act(approved, self.worker.signal) {
                 Ok(text) => Ok(Fate::Ran(text)),

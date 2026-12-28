@@ -204,7 +204,7 @@ mod tests {
     fn told(words: &str) -> Told {
         Told {
             words: Some(words.into()),
-            read_foreign_text: false,
+            ..Told::default()
         }
     }
 

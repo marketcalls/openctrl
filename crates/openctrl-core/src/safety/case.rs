@@ -52,7 +52,7 @@ pub fn case(action: Action) -> Case {
         },
         told: Told {
             words: Some("tidy up a little".into()),
-            read_foreign_text: false,
+            ..Told::default()
         },
         rules: Rules::default(),
     }
@@ -214,6 +214,12 @@ impl Case {
     /// A coding agent asks.
     pub fn agent(mut self) -> Case {
         self.told.words = None;
+        self
+    }
+
+    /// The person said yes to opening this site before.
+    pub fn agreed(mut self, host: &str) -> Case {
+        self.told.agreed_sites.push(host.into());
         self
     }
 

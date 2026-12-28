@@ -322,6 +322,7 @@ fn anything(dice: &mut Dice) -> Case {
                 .into()
         }),
         read_foreign_text: dice.once_in(3),
+        ..Told::default()
     };
     made
 }

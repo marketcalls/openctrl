@@ -4,6 +4,7 @@ use super::*;
 use crate::action::Keys;
 use crate::address::Address;
 use crate::ai::Step;
+use crate::safety::Rules;
 use crate::scene::{Scene, State};
 use crate::screen::{ControlId, Look, Role, Unreadable};
 use std::cell::RefCell;
@@ -1202,4 +1203,45 @@ fn nothing_of_a_private_value_is_left_where_a_long_text_is_cut() {
         stage.play("what is this");
         contains_not(&stage.told_ai(0), "4111");
     }
+}
+
+// With the real safety rules
+
+#[test]
+fn the_real_rules_let_a_clear_request_through() {
+    let reply = says([fill("Message", "hi"), press("Send"), done("Sent.")]);
+    let mut stage = stage(vec![chat()], [reply]);
+    stage.world.borrow_mut().rules = Some(Rules::default());
+    let report = stage.play("send \"hi\" to Sam");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(stage.sent(), ["hi"]);
+    assert_eq!(stage.person.questions, [""; 0]);
+}
+
+#[test]
+fn the_real_rules_show_a_message_that_the_ai_wrote() {
+    let reply = says([
+        fill("Message", "see you at 3"),
+        press("Send"),
+        done("Sent."),
+    ]);
+    let mut stage = stage(vec![chat()], [reply]);
+    stage.world.borrow_mut().rules = Some(Rules::default());
+    stage.person.yes = [true].into();
+    let report = stage.play("tell Sam when we meet");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(stage.person.questions.len(), 1);
+    assert_eq!(stage.sent(), ["see you at 3"]);
+}
+
+#[test]
+fn the_real_rules_keep_a_password_manager_out_of_every_request() {
+    let mut vault = pane(5, "Passwords", "Bank login", vec![field("User", "sam")]);
+    vault.window.app.id = "com.apple.Passwords".into();
+    let nothing = || says([step(Step::Say("I see nothing.".into()))]);
+    let mut stage = stage(vec![vault], [nothing(), nothing()]);
+    stage.world.borrow_mut().rules = Some(Rules::default());
+    stage.play("what is the login of my bank");
+    contains_not(&stage.told_ai(0), "Bank login");
+    contains_not(&stage.told_ai(0), "\"sam\"");
 }

@@ -7,5 +7,4 @@ mod world;
 
 pub use ai::*;
 pub use person::*;
-pub use rules::judge;
 pub use world::*;
