@@ -1,0 +1,544 @@
+//! Carries out what needs no AI, and says honestly what it cannot do yet.
+
+use openctrl_core::{
+    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
+    understand,
+};
+use openctrl_ui::{Engine, Show, Suggestion};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Why something did not open, in words for the person.
+pub type Outcome = Result<(), String>;
+pub type Then = Box<dyn FnOnce(Outcome) + Send>;
+
+/// What the engine needs from the system. Tests bring their own.
+pub trait System: Send + Sync + 'static {
+    /// Takes a moment, so it never runs on the main thread.
+    fn installed(&self) -> Vec<App>;
+    fn open_app(&self, app: &App, then: Then);
+    fn open_address(&self, address: &Address, then: Then);
+}
+
+pub struct LocalEngine<S> {
+    system: Arc<S>,
+    apps: Arc<Apps>,
+    /// The last command, until it is finished.
+    task: Arc<Mutex<Task>>,
+}
+
+/// The apps on this computer. Looking for them takes a moment, so it happens in the background.
+#[derive(Default)]
+struct Apps {
+    found: Mutex<Option<Found>>,
+    arrived: Condvar,
+}
+
+#[derive(Clone)]
+struct Found {
+    apps: Arc<Vec<App>>,
+    since: Instant,
+}
+
+/// After this time an app may have been added or removed.
+const FOUND_IS_OLD: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Task {
+    /// Counts the commands, so that a late answer does not reach a newer one.
+    number: u64,
+    show: Option<Show>,
+    now: Now,
+}
+
+#[derive(Default)]
+enum Now {
+    #[default]
+    Finished,
+    Opening(Opening),
+    Asking(Vec<App>),
+}
+
+struct Opening {
+    /// The app or the website, as the person knows it.
+    name: String,
+    since: Instant,
+}
+
+impl Opening {
+    fn progress(&self, state: State) -> Progress {
+        Progress {
+            title: format!("Open {}", self.name),
+            steps: vec![Step {
+                text: format!("Opening {}", self.name),
+                state,
+            }],
+        }
+    }
+}
+
+impl Apps {
+    fn get(&self) -> Option<Found> {
+        lock(&self.found).clone()
+    }
+
+    /// Only for a thread that may stand still.
+    fn wait(&self) -> Arc<Vec<App>> {
+        let mut found = lock(&self.found);
+        loop {
+            if let Some(found) = &*found {
+                return found.apps.clone();
+            }
+            let waited = self.arrived.wait(found);
+            found = waited.unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn set(&self, apps: Vec<App>) {
+        *lock(&self.found) = Some(Found {
+            apps: Arc::new(apps),
+            since: Instant::now(),
+        });
+        self.arrived.notify_all();
+    }
+}
+
+impl<S: System> LocalEngine<S> {
+    pub fn new(system: S) -> Self {
+        let engine = LocalEngine {
+            system: Arc::new(system),
+            apps: Arc::default(),
+            task: Arc::default(),
+        };
+        engine.find_apps();
+        engine
+    }
+
+    fn find_apps(&self) {
+        let (system, apps) = (self.system.clone(), self.apps.clone());
+        std::thread::spawn(move || apps.set(system.installed()));
+    }
+
+    /// The apps found last. If that was long ago, it looks again for the next time.
+    fn known_apps(&self) -> Option<Arc<Vec<App>>> {
+        let found = self.apps.get()?;
+        if found.since.elapsed() > FOUND_IS_OLD {
+            self.apps.set(found.apps.to_vec()); // so that the next letter does not start a second search
+            self.find_apps();
+        }
+        Some(found.apps)
+    }
+}
+
+impl<S: System> Engine for LocalEngine<S> {
+    fn suggest(&self, text: &str) -> Vec<Suggestion> {
+        let apps = self.known_apps().unwrap_or_default();
+        if let Meaning::Visit(address) = understand(text, &apps) {
+            return vec![Suggestion {
+                label: format!("Open {}", address.host()),
+                note: "Website".into(),
+                text: text.trim().into(),
+                likely: true,
+            }];
+        }
+        let found = suggest(text, &apps).into_iter();
+        let suggestions = found.map(|(app, likely)| Suggestion {
+            label: format!("Open {}", app.name),
+            note: "App".into(),
+            text: format!("open {}", app.name),
+            likely,
+        });
+        suggestions.collect()
+    }
+
+    fn submit(&self, text: &str, show: Show) {
+        let number = {
+            let mut task = lock(&self.task);
+            task.number += 1;
+            task.show = Some(show);
+            task.now = Now::Finished;
+            task.number
+        };
+        let (system, task, text) = (self.system.clone(), self.task.clone(), text.to_string());
+        match self.known_apps() {
+            Some(apps) => start(&system, &task, number, &text, &apps),
+            None => {
+                let apps = self.apps.clone();
+                std::thread::spawn(move || start(&system, &task, number, &text, &apps.wait()));
+            }
+        }
+    }
+
+    fn press(&self, action: Action) {
+        let mut task = lock(&self.task);
+        let nothing_done = |text: String| Scene::Done {
+            progress: Progress::default(),
+            text,
+            undo: None,
+        };
+        // Whatever comes next, the same button never counts twice.
+        match (std::mem::take(&mut task.now), action) {
+            (Now::Asking(apps), Action::Choose(choice)) => {
+                let number = task.number;
+                match apps.into_iter().nth(choice) {
+                    Some(app) => {
+                        drop(task);
+                        open_app(&self.system, &self.task, number, &app);
+                    }
+                    None => task.show(nothing_done("Nothing was opened".into())),
+                }
+            }
+            (Now::Opening(opening), Action::Stop) => {
+                let name = opening.name;
+                task.show(nothing_done(format!("Stopped. {name} may still open")));
+            }
+            (now, _) => task.now = now,
+        }
+    }
+}
+
+impl Task {
+    fn show(&self, scene: Scene) {
+        if let Some(show) = &self.show {
+            show.scene(scene);
+        }
+    }
+}
+
+/// Finds out what the words mean and does it, as long as there is no newer command.
+fn start<S: System>(
+    system: &Arc<S>,
+    task: &Arc<Mutex<Task>>,
+    number: u64,
+    text: &str,
+    apps: &[App],
+) {
+    let problem = |title: &str, text: &str| Scene::Problem {
+        title: title.into(),
+        text: text.into(),
+        fix: None,
+    };
+    let scene = match understand(text, apps) {
+        Meaning::Open(app) => return open_app(system, task, number, &app),
+        Meaning::Visit(address) => {
+            return open(task, number, address.host(), |then| {
+                system.open_address(&address, then);
+            });
+        }
+        Meaning::Several(apps) => return ask(task, number, text, apps),
+        Meaning::Refused(Refused::HidesItsHost) => problem(
+            "This address hides where it leads",
+            "What stands before the @ looks like the website, but it is not. If you trust the address, type only what comes \
+             after the @.",
+        ),
+        Meaning::Refused(Refused::NotAWebPage) => problem(
+            "I only open web pages",
+            "Their addresses look like example.com, or begin with https.",
+        ),
+        Meaning::Unknown => problem(
+            "I can’t do that yet",
+            "So far I open apps and websites. Try “open calculator” or “open example.com”.",
+        ),
+    };
+    let task = lock(task);
+    if task.number == number {
+        task.show(scene);
+    }
+}
+
+fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
+    apps.truncate(MOST_CHOICES);
+    let choice = |label: &str, weight| Choice {
+        label: label.into(),
+        weight,
+    };
+    let mut choices: Vec<_> = apps
+        .iter()
+        .map(|app| choice(&app.name, Weight::Quiet))
+        .collect();
+    choices.push(choice("Cancel", Weight::No));
+    let mut task = lock(task);
+    if task.number == number {
+        task.now = Now::Asking(apps);
+        task.show(Scene::Question {
+            progress: Progress::default(),
+            title: "Which one?".into(),
+            about: text.into(),
+            choices,
+        });
+    }
+}
+
+/// More would no longer be quicker than typing one more word.
+const MOST_CHOICES: usize = 5;
+
+fn open_app<S: System>(system: &Arc<S>, task: &Arc<Mutex<Task>>, number: u64, app: &App) {
+    open(task, number, &app.name, |then| system.open_app(app, then));
+}
+
+fn open(task: &Arc<Mutex<Task>>, number: u64, name: &str, open: impl FnOnce(Then)) {
+    {
+        let mut task = lock(task);
+        if task.number != number {
+            return;
+        }
+        let opening = Opening {
+            name: name.into(),
+            since: Instant::now(),
+        };
+        task.show(Scene::Working(opening.progress(State::Now)));
+        task.now = Now::Opening(opening);
+    }
+    let task = task.clone();
+    open(Box::new(move |outcome| {
+        let mut task = lock(&task);
+        if task.number != number {
+            return;
+        }
+        let Now::Opening(opening) = std::mem::take(&mut task.now) else {
+            return; // the person pressed Stop
+        };
+        task.show(match outcome {
+            Ok(()) => Scene::Done {
+                progress: opening.progress(State::Done(opening.since.elapsed())),
+                text: format!("Opened {}", opening.name),
+                undo: None,
+            },
+            Err(reason) => Scene::Problem {
+                title: format!("{} did not open", opening.name),
+                text: reason,
+                fix: None,
+            },
+        });
+    }));
+}
+
+/// A thread that panicked leaves nothing half done here, so the others go on.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::channel::mpsc::UnboundedReceiver;
+    use std::path::PathBuf;
+
+    /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
+    #[derive(Default)]
+    struct FakeSystem {
+        opened: Mutex<Vec<String>>,
+        then: Mutex<Option<Then>>,
+        /// While the test holds it, the search for apps does not end.
+        searching: Arc<Mutex<()>>,
+    }
+
+    impl System for FakeSystem {
+        fn installed(&self) -> Vec<App> {
+            drop(self.searching.lock());
+            let names = ["Calculator", "Photo Studio", "Sound Studio"];
+            let app = |name: &str| App {
+                name: name.into(),
+                path: PathBuf::from(name),
+            };
+            names.map(app).to_vec()
+        }
+
+        fn open_app(&self, app: &App, then: Then) {
+            self.opened.lock().unwrap().push(app.name.clone());
+            *self.then.lock().unwrap() = Some(then);
+        }
+
+        fn open_address(&self, address: &Address, then: Then) {
+            self.opened.lock().unwrap().push(address.as_str().into());
+            *self.then.lock().unwrap() = Some(then);
+        }
+    }
+
+    struct Desk {
+        engine: LocalEngine<FakeSystem>,
+        scenes: UnboundedReceiver<Scene>,
+    }
+
+    impl Desk {
+        fn submit(text: &str) -> Desk {
+            let engine = LocalEngine::new(FakeSystem::default());
+            engine.apps.wait();
+            let (show, scenes) = Show::new();
+            engine.submit(text, show);
+            Desk { engine, scenes }
+        }
+
+        fn finish(&self, outcome: Outcome) {
+            let then = self.engine.system.then.lock().unwrap().take();
+            then.unwrap()(outcome);
+        }
+
+        fn opened(&self) -> Vec<String> {
+            self.engine.system.opened.lock().unwrap().clone()
+        }
+
+        /// The scenes so far, in short.
+        fn shown(&mut self) -> Vec<String> {
+            let mut shown = Vec::new();
+            while let Ok(scene) = self.scenes.try_recv() {
+                shown.push(match scene {
+                    Scene::Working(progress) => format!("working: {}", progress.now()),
+                    Scene::Done { progress, text, .. } => {
+                        format!("done after {}: {text}", progress.finished())
+                    }
+                    Scene::Question { title, choices, .. } => {
+                        let labels: Vec<_> = choices.into_iter().map(|c| c.label).collect();
+                        format!("{title} {}", labels.join(" / "))
+                    }
+                    Scene::Problem { title, .. } => format!("problem: {title}"),
+                    other => format!("{other:?}"),
+                });
+            }
+            shown
+        }
+    }
+
+    #[test]
+    fn opens_an_app_and_says_when_it_is_there() {
+        let mut desk = Desk::submit("open calculator");
+        assert_eq!(desk.shown(), ["working: Opening Calculator"]);
+        desk.finish(Ok(()));
+        assert_eq!(desk.shown(), ["done after 1: Opened Calculator"]);
+        assert_eq!(desk.opened(), ["Calculator"]);
+    }
+
+    #[test]
+    fn opens_a_website_and_names_its_host() {
+        let mut desk = Desk::submit("go to example.com/news");
+        desk.finish(Ok(()));
+        assert_eq!(
+            desk.shown(),
+            [
+                "working: Opening example.com",
+                "done after 1: Opened example.com"
+            ]
+        );
+        assert_eq!(desk.opened(), ["https://example.com/news"]);
+    }
+
+    #[test]
+    fn says_what_went_wrong() {
+        let mut desk = Desk::submit("open calculator");
+        desk.finish(Err("It was moved or deleted.".into()));
+        assert_eq!(
+            desk.shown(),
+            [
+                "working: Opening Calculator",
+                "problem: Calculator did not open"
+            ]
+        );
+    }
+
+    #[test]
+    fn asks_which_app_and_opens_the_chosen_one() {
+        let mut desk = Desk::submit("open studio");
+        assert_eq!(
+            desk.shown(),
+            ["Which one? Photo Studio / Sound Studio / Cancel"]
+        );
+        assert!(desk.opened().is_empty());
+        desk.engine.press(Action::Choose(1));
+        assert_eq!(desk.opened(), ["Sound Studio"]);
+        // A second click on the same button opens nothing again.
+        desk.engine.press(Action::Choose(1));
+        assert_eq!(desk.opened().len(), 1);
+    }
+
+    #[test]
+    fn a_command_waits_for_the_first_search_for_apps() {
+        let system = FakeSystem::default();
+        let searching = system.searching.clone();
+        let search = searching.lock().unwrap();
+        let engine = LocalEngine::new(system);
+        let (show, scenes) = Show::new();
+        engine.submit("open calculator", show);
+        let mut desk = Desk { engine, scenes };
+        assert!(desk.shown().is_empty());
+        drop(search);
+        let first = futures::executor::block_on(futures::StreamExt::next(&mut desk.scenes));
+        assert!(matches!(first, Some(Scene::Working(_))), "{first:?}");
+    }
+
+    #[test]
+    fn cancel_opens_nothing() {
+        let mut desk = Desk::submit("open studio");
+        desk.engine.press(Action::Choose(2));
+        assert!(desk.opened().is_empty());
+        assert_eq!(desk.shown()[1..], ["done after 0: Nothing was opened"]);
+    }
+
+    #[test]
+    fn after_stop_nothing_more_is_reported() {
+        let mut desk = Desk::submit("open calculator");
+        desk.engine.press(Action::Stop);
+        desk.finish(Ok(()));
+        assert_eq!(
+            desk.shown(),
+            [
+                "working: Opening Calculator",
+                "done after 0: Stopped. Calculator may still open"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stop_for_an_old_command_does_not_touch_the_new_one() {
+        let mut desk = Desk::submit("open calculator");
+        let first = desk.engine.system.then.lock().unwrap().take().unwrap();
+        let (show, scenes) = Show::new();
+        desk.engine.submit("open example.com", show);
+        desk.scenes = scenes;
+        first(Ok(()));
+        assert_eq!(desk.shown(), ["working: Opening example.com"]);
+    }
+
+    #[test]
+    fn a_dangerous_address_opens_nothing_and_says_why() {
+        for (text, title) in [
+            (
+                "open https://mybank.com@192.0.2.7",
+                "This address hides where it leads",
+            ),
+            ("open file:///etc/hosts", "I only open web pages"),
+        ] {
+            let mut desk = Desk::submit(text);
+            assert_eq!(desk.shown(), [format!("problem: {title}")]);
+            assert!(desk.opened().is_empty());
+        }
+    }
+
+    #[test]
+    fn is_honest_about_what_it_cannot_do_yet() {
+        let mut desk = Desk::submit("reply to Sam");
+        assert_eq!(desk.shown(), ["problem: I can’t do that yet"]);
+    }
+
+    #[test]
+    fn suggests_apps_and_the_website_that_was_typed() {
+        let desk = Desk::submit("open calculator");
+        let suggested = |text: &str| {
+            let found = desk.engine.suggest(text).into_iter();
+            let short = found.map(|s| (s.label, s.note, s.text, s.likely));
+            short.collect::<Vec<_>>()
+        };
+        let app = |name: &str, likely| {
+            let text = format!("open {name}");
+            (format!("Open {name}"), "App".to_string(), text, likely)
+        };
+        assert_eq!(suggested("cal"), [app("Calculator", true)]);
+        assert_eq!(
+            suggested("studio"),
+            [app("Photo Studio", false), app("Sound Studio", false)]
+        );
+        let site = suggested("example.com/a");
+        assert_eq!(site[0].0, "Open example.com");
+        assert_eq!(site[0].2, "example.com/a");
+        assert!(suggested("reply to Sam").is_empty());
+    }
+}

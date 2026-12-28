@@ -1,0 +1,201 @@
+//! Draws every state into pictures, without opening a window, to compare them with the design:
+//!
+//!     cargo test -p openctrl-ui pictures -- --ignored
+//!
+//! They land in `target/pictures/`.
+
+use crate::bar::Bar;
+use crate::bar::tests::FakeEngine;
+use crate::events::Events;
+use crate::scene_view::SceneView;
+use crate::theme::Theme;
+use gpui::{
+    AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
+    Render, Rgba, Styled, Window, div, px, rgb, size,
+};
+use gpui_platform_apple::AppleTextSystem;
+use openctrl_core::{Choice, Progress, Scene, State, Step, Weight};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The examples of the design.
+fn scenes() -> Vec<(Scene, bool)> {
+    let step = |text: &str, state| Step {
+        text: text.into(),
+        state,
+    };
+    let done = State::Done(Duration::from_millis(400));
+    let progress = Progress {
+        title: "Reply to Priya and plan the call".into(),
+        steps: vec![
+            step("Found Priya’s message", done),
+            step("Pressing Reply", State::Now),
+            step("Write the answer", State::Next),
+            step("Add it to the calendar", State::Next),
+        ],
+    };
+    let mut finished = progress.clone();
+    for step in &mut finished.steps {
+        step.state = done;
+    }
+    let choice = |label: &str, weight| Choice {
+        label: label.into(),
+        weight,
+    };
+    vec![
+        (Scene::Working(progress.clone()), false),
+        (Scene::Working(progress.clone()), true),
+        (Scene::Paused(progress.clone()), false),
+        (
+            Scene::Question {
+                progress: progress.clone(),
+                title: "Send this to Priya Nair?".into(),
+                about: "Hi Priya, Thursday at 3 works for me. Half an hour is fine, and yes, please bring last year’s numbers.".into(),
+                choices: vec![
+                    choice("Send", Weight::Main),
+                    choice("Change it", Weight::Quiet),
+                    choice("Don’t send", Weight::No),
+                ],
+            },
+            false,
+        ),
+        (
+            Scene::Question {
+                progress: Progress::default(),
+                title: "Which one?".into(),
+                about: "open studio".into(),
+                choices: vec![
+                    choice("Photo Studio", Weight::Quiet),
+                    choice("Sound Studio", Weight::Quiet),
+                    choice("The Very Long Name Studio Professional", Weight::Quiet),
+                    choice("Cancel", Weight::No),
+                ],
+            },
+            false,
+        ),
+        (
+            Scene::Answer {
+                title: "Yes, until 4:30 pm".into(),
+                text: "The call ends at 3:30, and the next thing on Thursday is the dentist.".into(),
+            },
+            false,
+        ),
+        (
+            Scene::Done {
+                progress: finished,
+                text: "Sent, and in your calendar".into(),
+                undo: Some("Undo calendar".into()),
+            },
+            false,
+        ),
+        (
+            Scene::Problem {
+                title: "I can’t see your screen".into(),
+                text: "Screen Recording is off for openctrl. Turn it on, and I’ll carry on where I was.".into(),
+                fix: Some("Open the setting".into()),
+            },
+            false,
+        ),
+    ]
+}
+
+struct Board {
+    accent: Option<Rgba>,
+}
+
+impl Render for Board {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let side = |dark: bool| {
+            let theme = Theme::new(dark, self.accent);
+            let ground = if dark { 0x0f0b12 } else { 0xf3f2f4 };
+            div()
+                .flex_1()
+                .h_full()
+                .flex()
+                .flex_col()
+                .gap(px(24.0))
+                .p(px(40.0))
+                .bg(rgb(ground))
+                .children(scenes().into_iter().map(|(scene, open)| {
+                    SceneView::new(&scene, &theme, |_, _, _| {})
+                        .steps_open(open)
+                        .has_keyboard(true)
+                }))
+        };
+        div()
+            .size_full()
+            .flex()
+            .child(side(false))
+            .child(side(true))
+    }
+}
+
+fn draw(name: &str, accent: Option<Rgba>) {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let board = |_: &mut Window, cx: &mut gpui::App| cx.new(|_| Board { accent });
+    let window = cx.open_window(size(px(1040.0), px(1500.0)), board).unwrap();
+    cx.run_until_parked();
+    save(&mut cx, window.into(), name);
+}
+
+/// The line to type into: empty, with words, and with suggestions.
+struct Typing(Vec<Entity<Bar>>);
+
+impl Render for Typing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let bars = self.0.iter().cloned();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(24.0))
+            .p(px(40.0))
+            .bg(rgb(0xf3f2f4))
+            .children(bars.map(|bar| div().h(px(150.0)).w_full().child(bar)))
+    }
+}
+
+#[test]
+#[ignore = "draws pictures to look at"]
+fn typing() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let board = |window: &mut Window, cx: &mut gpui::App| {
+        let words = [
+            "",
+            "cal",
+            "Reply to Priya that Thursday at 3 works, and add it to my calendar",
+        ];
+        let bars = words.map(|words| {
+            cx.new(|cx| {
+                let engine = Rc::new(FakeEngine::default());
+                let mut bar = Bar::new(engine, Ok(()), Events::new(false), window, cx);
+                bar.write(words, cx);
+                bar
+            })
+        });
+        cx.new(|_| Typing(bars.to_vec()))
+    };
+    let window = cx.open_window(size(px(520.0), px(560.0)), board).unwrap();
+    cx.run_until_parked();
+    save(&mut cx, window.into(), "typing.png");
+}
+
+fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
+    let picture = cx.capture_screenshot(window).unwrap();
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    picture.save(folder.join(name)).unwrap();
+}
+
+#[test]
+#[ignore = "draws pictures to look at"]
+fn states() {
+    draw("states.png", None);
+    draw("states-accent.png", Some(rgb(0x007aff)));
+}

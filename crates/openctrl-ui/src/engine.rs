@@ -1,0 +1,43 @@
+//! What stands behind the bar. The bar itself only shows and asks.
+
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::{Action, Scene};
+
+pub trait Engine {
+    /// What the person may be about to ask for. Called with every letter, so it has to be quick.
+    fn suggest(&self, text: &str) -> Vec<Suggestion>;
+
+    /// Carries it out, and shows what happens. Returns at once.
+    fn submit(&self, text: &str, show: Show);
+
+    /// The person pressed a button of the scene that is shown.
+    fn press(&self, action: Action);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    pub label: String,
+    /// One word about where it comes from.
+    pub note: String,
+    /// What is submitted if the person takes it.
+    pub text: String,
+    /// So likely meant that Return takes it. The person sees it marked before.
+    pub likely: bool,
+}
+
+/// Where the scenes of one command go.
+#[derive(Clone)]
+pub struct Show(UnboundedSender<Scene>);
+
+impl Show {
+    /// With the other end, where the scenes come out.
+    pub fn new() -> (Show, UnboundedReceiver<Scene>) {
+        let (send, scenes) = unbounded();
+        (Show(send), scenes)
+    }
+
+    /// Returns whether anyone is still looking. After a new command nobody is, and the old one should end.
+    pub fn scene(&self, scene: Scene) -> bool {
+        self.0.unbounded_send(scene).is_ok()
+    }
+}

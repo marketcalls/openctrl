@@ -1854,6 +1854,7 @@ dependencies = [
  "gpui_platform_macos",
  "gpui_platform_web",
  "gpui_platform_windows",
+ "gpui_renderer_wgpu",
 ]
 
 [[package]]
@@ -2064,6 +2065,7 @@ dependencies = [
  "find-msvc-tools",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
@@ -2082,6 +2084,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
@@ -3592,7 +3595,9 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 name = "openctrl"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "objc2-app-kit 0.3.2",
+ "openctrl-core",
  "openctrl-desktop",
  "openctrl-ui",
 ]
@@ -3617,12 +3622,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "openctrl-core"
+version = "0.1.0"
+dependencies = [
+ "url",
+]
+
+[[package]]
 name = "openctrl-desktop"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
  "objc2-application-services",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "openctrl-core",
 ]
 
 [[package]]
@@ -3643,10 +3660,12 @@ dependencies = [
  "global-hotkey",
  "gpui",
  "gpui_platform",
+ "gpui_platform_apple",
  "mach2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "openctrl-core",
  "raw-window-handle",
  "unicode-segmentation",
 ]

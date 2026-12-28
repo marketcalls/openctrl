@@ -6,7 +6,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 "Mac only" or "Windows only" depend on something the others do not have. On Linux, a few rows are limited on Wayland, see
 [the core design](core.md). The list is checked again before each release.
 
-**Stages:** 1 Core on the Mac · 2 Core on Windows · 3 Core on Linux · 4 Voice · 5 Full desktop features · 6 More connections ·
+**Stages:** 1 Core on the Mac · 2 Core on Windows, and with it release 0.1.0 · 3 Core on Linux · 4 Voice · 5 Full desktop features · 6 More connections ·
 7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all three are built together.
 
 ## Asking and answering
@@ -74,18 +74,20 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
 | Stop, confirm and cancel by voice in seven languages; other languages for commands | 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
-| Push-to-talk to command or dictate; voice scrolling, also steady until the user speaks | 4 |
+| Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
+| Choice of microphone and language for it | 1 |
+| Voice scrolling, also steady until the user speaks | 4 |
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
 | Optional cloud transcription, for all speech or only unclear speech; never while a password field is active | 4 |
-| Microphone choice; keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
+| Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
 | Sound cues | 4 |
 | "Show numbers" on everything clickable; press or drag by number | 4 |
-| Dictation into the current or a named field while the user speaks; removes fillers, applies corrections, adds punctuation | 4 |
+| Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, select, insert, capitalize, new line or paragraph | 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
 | While media plays, needs the wake word except for short commands such as pause and volume | 4 |
 | Shortcuts to talk (twice to type), to turn listening fully on or off, and to mute only the microphone | 4 |
-| The user's words appear while they speak; hover afterwards to see what was heard | 4 |
+| Hover afterwards to see what was heard | 4 |
 | New actions wait while the user speaks during a task | 4 |
 
 ## AI models and cost

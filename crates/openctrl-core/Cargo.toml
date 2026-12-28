@@ -1,0 +1,12 @@
+[package]
+name = "openctrl-core"
+description = "What openctrl decides, without knowing anything about the system, the network or the UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+url = "2.5.9"

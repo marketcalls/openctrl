@@ -1,0 +1,335 @@
+//! What a typed command means, as far as that is certain without any AI. English only.
+
+use crate::address::{Address, Refused};
+use std::path::PathBuf;
+
+/// An app on this computer, with the name that the person sees.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Meaning {
+    Open(App),
+    Visit(Address),
+    /// The words fit more than one app. The person chooses.
+    Several(Vec<App>),
+    Refused(Refused),
+    Unknown,
+}
+
+/// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
+pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    let (named, wanted) = split(text);
+    if wanted.is_empty() {
+        return Meaning::Unknown;
+    }
+    let name = plain(&wanted);
+    let called = |app: &&App| {
+        let app = app.name.to_lowercase();
+        name == app || name.strip_suffix(".app") == Some(&app)
+    };
+    if let Some(app) = apps.iter().find(called) {
+        return Meaning::Open(app.clone());
+    }
+    if let [address] = wanted[..]
+        && let Some(address) = Address::read(address)
+    {
+        return address.map_or_else(Meaning::Refused, Meaning::Visit);
+    }
+    if !named {
+        return Meaning::Unknown;
+    }
+    let words: Vec<_> = name.split(' ').collect();
+    let mut found = apps.iter().filter(|app| {
+        let app = app.name.to_lowercase();
+        let app: Vec<_> = app.split_whitespace().collect();
+        app.windows(words.len()).any(|part| part == words)
+    });
+    match (found.next(), found.next()) {
+        (None, _) => Meaning::Unknown,
+        (Some(only), None) => Meaning::Open(only.clone()),
+        (Some(first), Some(second)) => {
+            Meaning::Several([first, second].into_iter().chain(found).cloned().collect())
+        }
+    }
+}
+
+/// Up to three apps that the person may be about to name, and whether their name begins with what was typed.
+pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
+    let begun = plain(&split(text).1);
+    if begun.is_empty() || VERBS.iter().any(|verb| verb.join(" ") == begun) {
+        return Vec::new();
+    }
+    // The smaller the number, the better the match.
+    let rank = |app: &App| {
+        let name = app.name.to_lowercase();
+        if name == begun {
+            Some(0)
+        } else if name.starts_with(&begun) {
+            Some(1)
+        } else {
+            let inside = name.match_indices(' ');
+            let mut later_words = inside.map(|(space, _)| &name[space + 1..]);
+            later_words
+                .any(|word| word.starts_with(&begun))
+                .then_some(2)
+        }
+    };
+    let mut found: Vec<_> = apps
+        .iter()
+        .filter_map(|app| Some((rank(app)?, app)))
+        .collect();
+    found.sort_by_key(|(rank, app)| (*rank, app.name.to_lowercase()));
+    let found = found.into_iter().take(3);
+    found.map(|(rank, app)| (app, rank < 2)).collect()
+}
+
+const VERBS: [&[&str]; 6] = [
+    &["open"],
+    &["start"],
+    &["launch"],
+    &["visit"],
+    &["go", "to"],
+    &["switch", "to"],
+];
+
+/// Whether the person said what to do, and the words that say with what. Those keep their capitals, because the path of an
+/// address needs them.
+fn split(text: &str) -> (bool, Vec<&str>) {
+    let mut words: Vec<_> = text
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .split_whitespace()
+        .collect();
+    if words
+        .first()
+        .is_some_and(|w| w.eq_ignore_ascii_case("please"))
+    {
+        words.remove(0);
+    }
+    let verb = VERBS.iter().find(|verb| {
+        words.len() > verb.len()
+            && verb
+                .iter()
+                .zip(&words)
+                .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    });
+    if let Some(verb) = verb {
+        words.drain(..verb.len());
+        if words.len() > 1 && words[0].eq_ignore_ascii_case("the") {
+            words.remove(0);
+        }
+        if words.len() > 1 && words[words.len() - 1].eq_ignore_ascii_case("app") {
+            words.pop();
+        }
+    }
+    (verb.is_some(), words)
+}
+
+fn plain(words: &[&str]) -> String {
+    words.join(" ").to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apps() -> Vec<App> {
+        [
+            "Calculator",
+            "Calendar",
+            "Mail",
+            "Big Mail",
+            "Photo Studio",
+            "Sound Studio",
+            "Text Editor",
+            "Éditeur",
+            "Go",
+        ]
+        .map(|name| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        })
+        .to_vec()
+    }
+
+    fn understood(text: &str) -> String {
+        match understand(text, &apps()) {
+            Meaning::Open(app) => format!("open {}", app.name),
+            Meaning::Visit(address) => format!("visit {}", address.as_str()),
+            Meaning::Several(apps) => {
+                let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
+                format!("which: {}", names.join(", "))
+            }
+            Meaning::Refused(reason) => format!("{reason:?}"),
+            Meaning::Unknown => "unknown".into(),
+        }
+    }
+
+    fn suggested(text: &str) -> Vec<String> {
+        let apps = apps();
+        let found = suggest(text, &apps);
+        found.iter().map(|(app, _)| app.name.clone()).collect()
+    }
+
+    #[test]
+    fn opens_an_app_by_its_name() {
+        for text in [
+            "open calculator",
+            "Open Calculator",
+            "  please   open the calculator app. ",
+            "launch calculator",
+            "start calculator",
+            "switch to Calculator",
+            "go to calculator",
+            "calculator",
+        ] {
+            assert_eq!(understood(text), "open Calculator", "{text}");
+        }
+        assert_eq!(understood("open éditeur"), "open Éditeur");
+        assert_eq!(understood("open go"), "open Go");
+    }
+
+    #[test]
+    fn a_word_of_the_name_is_enough_if_only_one_app_has_it() {
+        assert_eq!(understood("open editor"), "open Text Editor");
+        // The app that is called exactly that wins.
+        assert_eq!(understood("open mail"), "open Mail");
+        // Without "open", only the whole name counts.
+        assert_eq!(understood("editor"), "unknown");
+        // A piece of a word is not the word.
+        assert_eq!(understood("open edit"), "unknown");
+    }
+
+    #[test]
+    fn never_guesses_between_two_apps() {
+        assert_eq!(
+            understood("open studio"),
+            "which: Photo Studio, Sound Studio"
+        );
+    }
+
+    #[test]
+    fn opens_a_website() {
+        assert_eq!(understood("open example.com"), "visit https://example.com/");
+        assert_eq!(
+            understood("go to Example.com/News."),
+            "visit https://example.com/News"
+        );
+        assert_eq!(
+            understood("visit http://example.com"),
+            "visit http://example.com/"
+        );
+        assert_eq!(understood("example.com"), "visit https://example.com/");
+    }
+
+    #[test]
+    fn a_name_with_app_at_its_end_is_the_app_if_there_is_one() {
+        assert_eq!(understood("open Mail.app"), "open Mail");
+        assert_eq!(understood("open example.app"), "visit https://example.app/");
+    }
+
+    #[test]
+    fn a_dangerous_address_is_refused_with_its_reason() {
+        assert_eq!(
+            understood("open https://mybank.com@192.0.2.7"),
+            "HidesItsHost"
+        );
+        assert_eq!(understood("open file:///etc/hosts"), "NotAWebPage");
+    }
+
+    #[test]
+    fn anything_longer_is_left_to_the_ai() {
+        for text in [
+            "open my mail and reply to Sam",
+            "open mail and calendar",
+            "open example.com and log in",
+            "do not open mail",
+            "open budget.pdf",
+            "open",
+            "please",
+            "go to",
+            "",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+    }
+
+    #[test]
+    fn suggests_apps_while_the_person_types() {
+        assert_eq!(suggested("open cal"), ["Calculator", "Calendar"]);
+        assert_eq!(suggested("CAL"), ["Calculator", "Calendar"]);
+        // A name that begins with it comes before a word inside a name.
+        assert_eq!(suggested("open ma"), ["Mail", "Big Mail"]);
+        assert_eq!(suggested("photo st"), ["Photo Studio"]);
+        // Only the first one is so likely that Return may take it.
+        let apps = apps();
+        let sure: Vec<_> = suggest("ma", &apps).iter().map(|(_, sure)| *sure).collect();
+        assert_eq!(sure, [true, false]);
+    }
+
+    #[test]
+    fn suggests_nothing_that_was_not_begun() {
+        for text in ["", "open", "open ", "please", "open mail for Sam", "tudio"] {
+            assert!(suggested(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn at_most_three_suggestions() {
+        let apps: Vec<_> = (0..9)
+            .map(|number| App {
+                name: format!("Tool {number}"),
+                path: PathBuf::new(),
+            })
+            .collect();
+        assert_eq!(suggest("tool", &apps).len(), 3);
+    }
+
+    /// Whatever a person types or pastes: an answer, never a crash, and never a page that is not on the web.
+    #[test]
+    fn survives_anything() {
+        const PIECES: [&str; 20] = [
+            "open",
+            "go",
+            "to",
+            "please",
+            "the",
+            "app",
+            " ",
+            "  ",
+            ".",
+            "/",
+            ":",
+            "@",
+            "https://",
+            "example.com",
+            "İ",
+            "ß",
+            "👍🏽",
+            "\u{0}",
+            "mail",
+            "%",
+        ];
+        let mut number: u64 = 0x2026_1228;
+        for _ in 0..50_000 {
+            let mut text = String::new();
+            for _ in 0..6 {
+                number ^= number << 13;
+                number ^= number >> 7;
+                number ^= number << 17;
+                text.push_str(PIECES[(number % 20) as usize]);
+            }
+            suggest(&text, &apps());
+            if let Meaning::Visit(address) = understand(&text, &apps()) {
+                let page = address.as_str();
+                assert!(page.starts_with("http://") || page.starts_with("https://"));
+                assert!(!address.host().is_empty(), "{text}");
+                assert!(!page.split('/').nth(2).unwrap().contains('@'), "{text}");
+            }
+        }
+    }
+}

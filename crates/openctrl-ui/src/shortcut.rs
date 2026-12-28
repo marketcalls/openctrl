@@ -1,5 +1,6 @@
 //! Option + Space, from any app.
 
+use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -12,7 +13,7 @@ pub enum ShortcutError {
 
 /// The shortcut works as long as this value lives.
 pub struct Shortcut {
-    pub presses: UnboundedReceiver<()>,
+    presses: UnboundedReceiver<()>,
     _manager: GlobalHotKeyManager,
 }
 
@@ -34,5 +35,10 @@ impl Shortcut {
             presses,
             _manager: manager,
         })
+    }
+
+    /// A method and not the field, so that whoever waits for a press also keeps the shortcut.
+    pub async fn pressed(&mut self) -> Option<()> {
+        self.presses.next().await
     }
 }

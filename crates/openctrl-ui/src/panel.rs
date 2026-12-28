@@ -1,14 +1,16 @@
-//! What GPUI cannot do with a window on macOS: take it off the screen, show it again, and place it on any display.
+//! What GPUI cannot do with a window on macOS: show and hide it, take the keyboard and give it back, and place it anywhere.
 
-use crate::place::place;
-use gpui::{Bounds, Pixels, Window, point, px, size};
+use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, size};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow, NSWindowAnimationBehavior};
-use objc2_foundation::NSPoint;
+use objc2_app_kit::{
+    NSColor, NSColorSpace, NSEvent, NSPanel, NSScreen, NSView, NSWindow, NSWindowAnimationBehavior,
+    NSWindowStyleMask,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSUserDefaults, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-/// Showing and hiding makes the system call back into GPUI at once. So never do it inside an update.
+/// All of these make the system call back into GPUI at once. So never call them inside an update.
 pub struct Panel(Retained<NSWindow>);
 
 impl Panel {
@@ -20,49 +22,110 @@ impl Panel {
         };
         // SAFETY: this is GPUI's own view. It lives as long as `window`, which exists only on the main thread.
         let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-        let window = view.window()?;
-        window.setAnimationBehavior(NSWindowAnimationBehavior::None); // a fade would only cost time
-        Some(Panel(window))
+        view.window().map(Panel)
     }
 
-    /// Shows the window and gives it the keyboard. The app in front stays the active one.
-    pub fn show(&self, at: Bounds<Pixels>) {
-        let Some(first) = first_display_height() else {
-            return;
-        };
-        let left = f64::from(at.origin.x);
-        let top = first - f64::from(at.origin.y);
-        self.0.setFrameTopLeftPoint(NSPoint::new(left, top));
+    /// Call it once.
+    pub fn prepare(&self) {
+        let first = self.0.firstResponder();
+        // Around a window with a title the system draws an edge of its own, also if the title is hidden.
+        let titled = NSWindowStyleMask::Titled | NSWindowStyleMask::FullSizeContentView;
+        self.0.setStyleMask(self.0.styleMask() - titled);
+        self.0.makeFirstResponder(first.as_deref()); // the change made it forget who gets the keys
+        self.0.setHasShadow(true);
+        self.0.setAnimationBehavior(NSWindowAnimationBehavior::None); // a fade would only cost time
+        if let Some(panel) = self.0.downcast_ref::<NSPanel>() {
+            panel.setBecomesKeyOnlyIfNeeded(true); // pressing Stop leaves the keyboard where it is
+        }
+    }
+
+    /// Shows the window in front of the others. The app in front stays the active one either way.
+    pub fn show(&self, at: Bounds<Pixels>, keyboard: bool) {
+        self.place(at);
+        if keyboard {
+            self.0.makeKeyAndOrderFront(None);
+        } else {
+            self.0.orderFrontRegardless();
+        }
+    }
+
+    pub fn take_keyboard(&self) {
         self.0.makeKeyAndOrderFront(None);
+    }
+
+    /// The window stays where it is, and typing goes to the app in front again.
+    pub fn give_keyboard_back(&self) {
+        // Only a window that leaves the screen gives it back. Both happen before the next picture, so nobody sees it.
+        self.0.orderOut(None);
+        self.0.orderFrontRegardless();
     }
 
     pub fn hide(&self) {
         self.0.orderOut(None);
     }
+
+    pub fn place(&self, at: Bounds<Pixels>) {
+        let Some(first) = first_display_height() else {
+            return;
+        };
+        let bottom = first - f64::from(at.bottom());
+        let frame = NSRect::new(
+            NSPoint::new(f64::from(at.left()), bottom),
+            NSSize::new(f64::from(at.size.width), f64::from(at.size.height)),
+        );
+        if frame != self.0.frame() {
+            self.0.setFrame_display(frame, true);
+        }
+    }
+
+    /// The top left corner.
+    pub fn corner(&self) -> Option<Point<Pixels>> {
+        let frame = self.0.frame();
+        let top = first_display_height()? - frame.origin.y - frame.size.height;
+        Some(point(px(frame.origin.x as f32), px(top as f32)))
+    }
+
+    /// The system draws the shadow around what is visible, and does not notice by itself when that changes.
+    pub fn renew_shadow(&self) {
+        self.0.invalidateShadow();
+    }
 }
 
-/// Where the window belongs right now.
-pub fn best_place() -> Bounds<Pixels> {
+/// The parts of all displays that no menu bar or dock covers, the first display first.
+pub fn displays() -> Vec<Bounds<Pixels>> {
     let (Some(main), Some(first)) = (MainThreadMarker::new(), first_display_height()) else {
-        return Bounds::default();
+        return Vec::new();
     };
-    // The system counts from the bottom left of the first display, `place` from its top left.
-    let displays: Vec<_> = NSScreen::screens(main)
-        .iter()
-        .map(|screen| {
-            let frame = screen.frame();
-            let top = first - frame.origin.y - frame.size.height;
-            Bounds::new(
-                point(px(frame.origin.x as f32), px(top as f32)),
-                size(px(frame.size.width as f32), px(frame.size.height as f32)),
-            )
-        })
-        .collect();
+    let screens = NSScreen::screens(main);
+    let areas = screens.iter().map(|screen| {
+        let area = screen.visibleFrame();
+        // The system counts from the bottom left of the first display.
+        let top = first - area.origin.y - area.size.height;
+        Bounds::new(
+            point(px(area.origin.x as f32), px(top as f32)),
+            size(px(area.size.width as f32), px(area.size.height as f32)),
+        )
+    });
+    areas.collect()
+}
+
+pub fn pointer() -> Point<Pixels> {
     let pointer = NSEvent::mouseLocation();
-    place(
-        &displays,
-        point(px(pointer.x as f32), px((first - pointer.y) as f32)),
-    )
+    let first = first_display_height().unwrap_or_default();
+    point(px(pointer.x as f32), px((first - pointer.y) as f32))
+}
+
+/// The accent colour, only if the person chose one.
+pub fn chosen_accent() -> Option<Rgba> {
+    NSUserDefaults::standardUserDefaults().objectForKey(ns_string!("AppleAccentColor"))?;
+    let color = NSColor::controlAccentColor();
+    let color = color.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    Some(Rgba {
+        r: color.redComponent() as f32,
+        g: color.greenComponent() as f32,
+        b: color.blueComponent() as f32,
+        a: 1.0,
+    })
 }
 
 fn first_display_height() -> Option<f64> {

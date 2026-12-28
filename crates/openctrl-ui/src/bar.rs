@@ -1,0 +1,797 @@
+//! The bar: a line to type into, and in its place whatever a task has to show.
+
+use crate::engine::{Engine, Show, Suggestion};
+use crate::events::Events;
+use crate::icon::{self, Icon};
+use crate::panel;
+use crate::parts::{pressable, surface};
+use crate::place::SMALLEST;
+use crate::scene_view::{Pressed, SceneView, with_finished_steps};
+use crate::shortcut::ShortcutError;
+use crate::text_input::{TextEvent, TextInput};
+use crate::theme::Theme;
+use futures::StreamExt;
+use gpui::{
+    AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Size,
+    StatefulInteractiveElement, Styled, Task, Window, WindowAppearance, div, px,
+};
+use openctrl_core::{Action, Scene, Weight};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// An answer this soon was meant for something else: the key or click was already on its way.
+const TOO_SOON: Duration = Duration::from_secs(1);
+
+/// What the window around the bar has to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BarEvent {
+    /// Escape, or the person is done with it.
+    Dismissed,
+    /// A task has something new to show.
+    SceneChanged,
+    /// The person wants to type.
+    WantsKeyboard,
+    /// Another window took the keyboard.
+    KeyboardLost,
+    /// What is shown got higher or lower.
+    Resized,
+}
+
+pub struct Bar {
+    engine: Rc<dyn Engine>,
+    events: Events,
+    theme: Theme,
+    input: Entity<TextInput>,
+    suggestions: Vec<Suggestion>,
+    selected: Option<usize>,
+    /// The command that runs or ran last, for another try. Forgotten when the bar goes away.
+    submitted: String,
+    /// Nothing while the person types.
+    scene: Option<Scene>,
+    shown_since: Instant,
+    steps_open: bool,
+    /// Has the keyboard while a scene is shown.
+    focus: FocusHandle,
+    /// Receives the scenes of the last command. A new command ends it.
+    task: Option<Task<()>>,
+    size: Size<Pixels>,
+    under_pointer: bool,
+    /// Shown, but not yet reported as ready.
+    getting_ready: bool,
+}
+
+impl EventEmitter<BarEvent> for Bar {}
+
+impl Bar {
+    pub fn new(
+        engine: Rc<dyn Engine>,
+        shortcut: Result<(), ShortcutError>,
+        events: Events,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let theme = theme(window);
+        let input = cx.new(|cx| TextInput::new("What should I do?", &theme, cx));
+        cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+            TextEvent::Changed => this.text_changed(cx),
+            TextEvent::Submitted(text) => this.submit(text.clone(), window, cx),
+        })
+        .detach();
+        cx.observe_window_appearance(window, |this, window, cx| this.renew_theme(window, cx))
+            .detach();
+        cx.observe_window_activation(window, |_, window, cx| {
+            if !window.is_window_active() {
+                cx.emit(BarEvent::KeyboardLost);
+            }
+            cx.notify();
+        })
+        .detach();
+        let scene = shortcut
+            .err()
+            .map(|ShortcutError::Refused(_)| Scene::Problem {
+                title: "Option + Space is taken".into(),
+                text: "Another app uses this shortcut. You can open openctrl from the menu bar."
+                    .into(),
+                fix: None,
+            });
+        Bar {
+            engine,
+            events,
+            theme,
+            input,
+            suggestions: Vec::new(),
+            selected: None,
+            submitted: String::new(),
+            scene,
+            shown_since: cx.background_executor().now(),
+            steps_open: false,
+            focus: cx.focus_handle(),
+            task: None,
+            size: SMALLEST,
+            under_pointer: false,
+            getting_ready: false,
+        }
+    }
+
+    pub fn scene(&self) -> Option<&Scene> {
+        self.scene.as_ref()
+    }
+
+    pub fn size(&self) -> Size<Pixels> {
+        self.size
+    }
+
+    pub fn is_under_pointer(&self) -> bool {
+        self.under_pointer
+    }
+
+    /// Call it just before the window gets the keyboard. Words that are already there stay.
+    pub fn type_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.renew_theme(window, cx);
+        self.scene = None;
+        let focus = self.input.read(cx).focus().clone();
+        window.focus(&focus, cx);
+        self.getting_ready = true;
+        cx.notify();
+    }
+
+    /// Call it just before a window that is already shown gets the keyboard. A question stays, so that keys can answer it.
+    pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.scene, Some(Scene::Question { .. })) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        } else {
+            self.type_now(window, cx);
+        }
+    }
+
+    /// Call it when the window is gone. Nothing that was typed stays.
+    pub fn hidden(&mut self, cx: &mut Context<Self>) {
+        self.scene = None;
+        self.submitted.clear();
+        self.steps_open = false;
+        self.getting_ready = false;
+        self.under_pointer = false;
+        self.input.update(cx, |input, cx| input.clear(cx));
+        cx.notify();
+    }
+
+    fn renew_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = theme(window);
+        let theme = self.theme;
+        self.input
+            .update(cx, |input, cx| input.set_theme(&theme, cx));
+        cx.notify();
+    }
+
+    fn text_changed(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text();
+        self.suggestions = if text.trim().is_empty() {
+            Vec::new()
+        } else {
+            self.engine.suggest(text)
+        };
+        let likely = self.suggestions.first().is_some_and(|first| first.likely);
+        self.selected = likely.then_some(0);
+        cx.notify();
+    }
+
+    fn submit(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.events
+            .send_chars("submitted", text.graphemes(true).count());
+        self.steps_open = false;
+        self.input.update(cx, |input, cx| input.clear(cx));
+        window.focus(&self.focus, cx);
+        let (show, mut scenes) = Show::new();
+        self.engine.submit(&text, show);
+        self.submitted = text;
+        // What is there already is shown at once, without a picture of the empty line in between.
+        while let Ok(scene) = scenes.try_recv() {
+            self.show(scene, cx);
+        }
+        self.task = Some(cx.spawn(async move |this, cx| {
+            while let Some(scene) = scenes.next().await {
+                if this.update(cx, |this, cx| this.show(scene, cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn show(&mut self, scene: Scene, cx: &mut Context<Self>) {
+        self.scene = Some(scene);
+        self.shown_since = cx.background_executor().now();
+        cx.emit(BarEvent::SceneChanged);
+        cx.notify();
+    }
+
+    fn submit_suggestion(&mut self, place: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(suggestion) = self.suggestions.get(place) {
+            self.submit(suggestion.text.clone(), window, cx);
+        }
+    }
+
+    fn submit_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = self.selected {
+            return self.submit_suggestion(place, window, cx);
+        }
+        let text = self.input.read(cx).text().to_string();
+        if !text.trim().is_empty() {
+            self.submit(text, window, cx);
+        }
+    }
+
+    fn press(&mut self, pressed: Pressed, cx: &mut Context<Self>) {
+        match pressed {
+            Pressed::Action(Action::Choose(choice)) => {
+                let now = cx.background_executor().now();
+                if now.duration_since(self.shown_since) >= TOO_SOON {
+                    self.engine.press(Action::Choose(choice));
+                }
+            }
+            Pressed::Action(action) => self.engine.press(action),
+            Pressed::Copy => {
+                if let Some(Scene::Answer { text, .. }) = &self.scene {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                }
+            }
+            Pressed::AskMore => cx.emit(BarEvent::WantsKeyboard),
+            Pressed::Close => {
+                // Back to the words, so that a typing mistake is easy to correct.
+                let text = std::mem::take(&mut self.submitted);
+                if text.is_empty() {
+                    cx.emit(BarEvent::Dismissed);
+                } else {
+                    self.input.update(cx, |input, cx| input.set_text(&text, cx));
+                    cx.emit(BarEvent::WantsKeyboard);
+                }
+            }
+            Pressed::Steps => self.steps_open = !self.steps_open,
+        }
+        cx.notify();
+    }
+
+    /// The keys for the suggestions, before the text field gets them.
+    fn key_before_input(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = &event.keystroke;
+        let last = self.suggestions.len().checked_sub(1);
+        let Some(last) = last.filter(|_| self.scene.is_none() && !keys.modifiers.modified()) else {
+            return;
+        };
+        if self.input.read(cx).is_composing() {
+            return;
+        }
+        match (keys.key.as_str(), self.selected) {
+            ("down", None) => self.selected = Some(0),
+            ("down", Some(place)) => self.selected = Some((place + 1).min(last)),
+            ("up", Some(place)) => self.selected = place.checked_sub(1),
+            ("enter", Some(place)) => self.submit_suggestion(place, window, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // A key that is held down was pressed for something before.
+        if event.keystroke.modifiers.modified() || event.is_held {
+            return;
+        }
+        let pressed = match event.keystroke.key.as_str() {
+            "escape" => self.choice(Weight::No),
+            "enter" => self.main_button(),
+            _ => return,
+        };
+        cx.stop_propagation();
+        match pressed {
+            Some(pressed) => self.press(pressed, cx),
+            None if event.keystroke.key == "escape" => cx.emit(BarEvent::Dismissed),
+            None => {}
+        }
+    }
+
+    /// The answer in a question that a key stands for.
+    fn choice(&self, weight: Weight) -> Option<Pressed> {
+        let Some(Scene::Question { choices, .. }) = &self.scene else {
+            return None;
+        };
+        let place = choices.iter().position(|c| c.weight == weight)?;
+        Some(Pressed::Action(Action::Choose(place)))
+    }
+
+    fn main_button(&self) -> Option<Pressed> {
+        match self.scene.as_ref()? {
+            Scene::Question { .. } => self.choice(Weight::Main),
+            Scene::Problem { fix: Some(_), .. } => Some(Pressed::Action(Action::Fix)),
+            Scene::Problem { fix: None, .. } => Some(Pressed::Close),
+            _ => None,
+        }
+    }
+
+    /// Reports `ready` once a picture is on the screen and the window has the keyboard. Only then can a person type.
+    fn report_ready(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.getting_ready {
+            return;
+        }
+        if window.is_window_active() {
+            self.getting_ready = false;
+            self.events.send("ready");
+        } else {
+            self.look_again_after_this_frame(window, cx);
+        }
+    }
+
+    fn look_again_after_this_frame(&self, window: &Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |this, cx| this.report_ready(window, cx));
+        });
+    }
+
+    fn typing(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let has_text = !self.input.read(cx).text().trim().is_empty();
+        let (ground, arrow) = if has_text {
+            (theme.action, theme.on_action)
+        } else {
+            (theme.quiet, theme.muted)
+        };
+        let go = pressable("go", "Do it")
+            .size(px(34.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .bg(ground)
+            .on_click(cx.listener(|this, _, window, cx| this.submit_typed(window, cx)))
+            .child(Icon::Return.draw(icon::SIZE, arrow));
+        let pointer = div()
+            .h(px(34.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .self_start()
+            .child(Icon::Pointer.draw(icon::SIZE, theme.pointer));
+        let line = div()
+            .flex()
+            .items_end()
+            .gap(px(8.0))
+            .pl(px(15.0))
+            .pr(px(7.0))
+            .py(px(7.0))
+            .child(pointer)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl(px(4.0))
+                    .py(px(5.0))
+                    .text_size(px(17.0))
+                    .line_height(px(24.0))
+                    // A click into the text is the one that asks for the keyboard.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_, _, window, cx| {
+                            if !window.is_window_active() {
+                                cx.emit(BarEvent::WantsKeyboard);
+                            }
+                        }),
+                    )
+                    .child(self.input.clone()),
+            )
+            .child(go);
+        let rows = self.suggestions.iter().enumerate();
+        let rows: Vec<_> = rows
+            .map(|(place, suggestion)| self.suggestion(place, suggestion, cx))
+            .collect();
+        let list = (!rows.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .px(px(6.0))
+                .pt(px(6.0))
+                .pb(px(6.0))
+                .border_t_1()
+                .border_color(theme.line)
+                .children(rows)
+        });
+        surface(theme).child(line).children(list)
+    }
+
+    fn suggestion(
+        &self,
+        place: usize,
+        suggestion: &Suggestion,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = &self.theme;
+        let selected = self.selected == Some(place);
+        let row = pressable(format!("suggestion {place}"), suggestion.label.clone())
+            .aria_selected(selected)
+            .h(px(30.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(10.0))
+            .rounded(px(5.0))
+            .text_size(px(14.0))
+            .line_height(px(20.0));
+        let row = if selected { row.bg(theme.quiet) } else { row };
+        row.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+            if *over {
+                this.selected = Some(place);
+                cx.notify();
+            }
+        }))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.submit_suggestion(place, window, cx);
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(suggestion.label.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(13.0))
+                .text_color(theme.muted)
+                .child(suggestion.note.clone()),
+        )
+    }
+
+    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
+        if !window.default_prevented() {
+            window.start_window_move();
+        }
+    }
+}
+
+impl Render for Bar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.getting_ready {
+            self.look_again_after_this_frame(window, cx);
+        }
+        let content = match &self.scene {
+            None => with_finished_steps(0, self.typing(cx), &self.theme),
+            Some(scene) => {
+                let this = cx.weak_entity();
+                let view = SceneView::new(scene, &self.theme, move |pressed, _, cx| {
+                    let _ = this.update(cx, |this, cx| this.press(pressed, cx));
+                });
+                let view = view
+                    .steps_open(self.steps_open)
+                    .has_keyboard(window.is_window_active());
+                div().child(view)
+            }
+        };
+        let this = cx.weak_entity();
+        let content = content
+            .id("bar")
+            .w(SMALLEST.width)
+            .flex_none()
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::key_before_input))
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::drag))
+            .on_hover(cx.listener(|this, over, _, _| this.under_pointer = *over));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_start()
+            .on_children_prepainted(move |children, _, cx| {
+                let size = children.first().map(|bounds| bounds.size);
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(size) = size.filter(|size| *size != this.size) {
+                        this.size = size;
+                        cx.emit(BarEvent::Resized);
+                    }
+                });
+            })
+            .child(content)
+    }
+}
+
+fn theme(window: &Window) -> Theme {
+    let dark = matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    Theme::new(dark, panel::chosen_accent())
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use gpui::{AnyWindowHandle, TestAppContext, WindowHandle};
+    use openctrl_core::{Choice, Progress, State, Step};
+    use std::cell::RefCell;
+
+    impl Bar {
+        pub fn write(&mut self, text: &str, cx: &mut Context<Self>) {
+            self.input.update(cx, |input, cx| input.set_text(text, cx));
+        }
+    }
+
+    /// Knows two apps, and keeps what the bar told it.
+    #[derive(Default)]
+    pub struct FakeEngine {
+        pub submitted: RefCell<Vec<String>>,
+        pub pressed: RefCell<Vec<Action>>,
+        pub show: RefCell<Option<Show>>,
+    }
+
+    impl Engine for FakeEngine {
+        fn suggest(&self, text: &str) -> Vec<Suggestion> {
+            let apps = ["Calculator", "Calendar"];
+            let begun = apps
+                .iter()
+                .filter(|app| app.to_lowercase().starts_with(text));
+            let suggestion = |app: &&str| Suggestion {
+                label: format!("Open {app}"),
+                note: "Instant".into(),
+                text: format!("open {app}"),
+                likely: true,
+            };
+            begun.map(suggestion).collect()
+        }
+
+        fn submit(&self, text: &str, show: Show) {
+            self.submitted.borrow_mut().push(text.into());
+            *self.show.borrow_mut() = Some(show);
+        }
+
+        fn press(&self, action: Action) {
+            self.pressed.borrow_mut().push(action);
+        }
+    }
+
+    struct Desk {
+        engine: Rc<FakeEngine>,
+        window: WindowHandle<Bar>,
+        events: Rc<RefCell<Vec<BarEvent>>>,
+    }
+
+    impl Desk {
+        fn new(cx: &mut TestAppContext) -> Desk {
+            let engine = Rc::new(FakeEngine::default());
+            let for_bar = engine.clone();
+            let window = cx.add_window(|window, cx| {
+                let mut bar = Bar::new(for_bar, Ok(()), Events::new(false), window, cx);
+                bar.type_now(window, cx);
+                bar
+            });
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let (seen, bar) = (events.clone(), window.root(cx).unwrap());
+            cx.update(|cx| {
+                cx.subscribe(&bar, move |_, event: &BarEvent, _| {
+                    seen.borrow_mut().push(event.clone());
+                })
+                .detach();
+            });
+            cx.run_until_parked();
+            Desk {
+                engine,
+                window,
+                events,
+            }
+        }
+
+        fn any(&self) -> AnyWindowHandle {
+            self.window.into()
+        }
+
+        fn write(&self, text: &str, cx: &mut TestAppContext) {
+            cx.simulate_input(self.any(), text);
+        }
+
+        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+            cx.simulate_keystrokes(self.any(), keys);
+        }
+
+        fn show(&self, scene: Scene, cx: &mut TestAppContext) {
+            assert!(self.engine.show.borrow().as_ref().unwrap().scene(scene));
+            cx.run_until_parked();
+        }
+
+        fn text(&self, cx: &mut TestAppContext) -> String {
+            let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.input.read(cx).text().to_string()
+            };
+            self.window.update(cx, read).unwrap()
+        }
+
+        fn has_said(&self, event: BarEvent) -> bool {
+            self.events.borrow().contains(&event)
+        }
+    }
+
+    fn question() -> Scene {
+        let choice = |label: &str, weight| Choice {
+            label: label.into(),
+            weight,
+        };
+        Scene::Question {
+            progress: Progress::default(),
+            title: "Send this to Sam?".into(),
+            about: "Thursday at 3 works.".into(),
+            choices: vec![
+                choice("Send", Weight::Main),
+                choice("Change it", Weight::Quiet),
+                choice("Don’t send", Weight::No),
+            ],
+        }
+    }
+
+    #[gpui::test]
+    fn return_takes_the_marked_suggestion(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("cal", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
+        assert_eq!(desk.text(cx), "");
+    }
+
+    #[gpui::test]
+    fn arrows_choose_a_suggestion_or_the_words_themselves(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("cal", cx);
+        desk.keys("down down enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open Calendar"]);
+
+        let desk = Desk::new(cx);
+        desk.write("cal", cx);
+        desk.keys("up enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["cal"]);
+    }
+
+    #[gpui::test]
+    fn words_without_a_suggestion_are_submitted_as_they_are(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("Tell Sam I am late", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["Tell Sam I am late"]);
+    }
+
+    #[gpui::test]
+    fn an_answer_that_comes_too_soon_does_not_count(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("tell sam", cx);
+        desk.keys("enter", cx);
+        desk.show(question(), cx);
+        desk.keys("enter", cx);
+        desk.keys("escape", cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    #[gpui::test]
+    fn escape_says_no_to_a_question_and_does_not_hide_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("tell sam", cx);
+        desk.keys("enter", cx);
+        desk.show(question(), cx);
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("escape", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(2)]);
+        assert!(!desk.has_said(BarEvent::Dismissed));
+    }
+
+    #[gpui::test]
+    fn return_never_answers_a_question_without_a_main_button(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("empty it", cx);
+        desk.keys("enter", cx);
+        let mut scene = question();
+        if let Scene::Question { choices, .. } = &mut scene {
+            choices[0].weight = Weight::Danger;
+        }
+        desk.show(scene, cx);
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("enter", cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn after_a_problem_the_words_are_there_again(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("open calcultor", cx);
+        desk.keys("enter", cx);
+        desk.show(
+            Scene::Problem {
+                title: "I can’t do that yet".into(),
+                text: String::new(),
+                fix: None,
+            },
+            cx,
+        );
+        desk.keys("enter", cx);
+        assert_eq!(desk.text(cx), "open calcultor");
+        assert!(desk.has_said(BarEvent::WantsKeyboard));
+    }
+
+    #[gpui::test]
+    fn nothing_typed_stays_after_it_was_hidden(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("delete the draft", cx);
+        desk.keys("escape", cx);
+        assert!(desk.has_said(BarEvent::Dismissed));
+        let hide = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+            bar.hidden(cx);
+            bar.type_now(window, cx);
+        };
+        desk.window.update(cx, hide).unwrap();
+        desk.write("open mail", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open mail"]);
+    }
+
+    #[gpui::test]
+    fn a_new_command_ends_the_one_before(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("one", cx);
+        desk.keys("enter", cx);
+        let first = desk.engine.show.borrow().clone().unwrap();
+        desk.window
+            .update(cx, |bar, window, cx| bar.type_now(window, cx))
+            .unwrap();
+        desk.write("two", cx);
+        desk.keys("enter", cx);
+        cx.run_until_parked();
+        assert!(!first.scene(question()), "the first command goes on");
+    }
+
+    #[gpui::test]
+    fn grows_with_what_it_shows_and_stop_never_moves(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let size = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.size();
+            desk.window.update(cx, read).unwrap()
+        };
+        assert_eq!(size(cx), SMALLEST);
+        desk.write("cal", cx);
+        cx.run_until_parked();
+        assert_eq!(size(cx).height, SMALLEST.height + px(1.0 + 12.0 + 60.0));
+        assert!(desk.has_said(BarEvent::Resized));
+
+        desk.write("l the office", cx);
+        desk.keys("enter", cx);
+        let step = |text: &str, state| Step {
+            text: text.into(),
+            state,
+        };
+        let progress = Progress {
+            title: "Call the office".into(),
+            steps: vec![step("Pressing Call", State::Now), step("Wait", State::Next)],
+        };
+        desk.show(Scene::Working(progress), cx);
+        assert_eq!(size(cx), SMALLEST);
+        let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+        let closed = view.debug_bounds("Stop").unwrap();
+        // At the right end of the bar, 8 px from its edge.
+        assert_eq!(closed.right(), SMALLEST.width - px(8.0));
+        desk.window
+            .update(&mut view, |bar, _, cx| bar.press(Pressed::Steps, cx))
+            .unwrap();
+        view.run_until_parked();
+        assert_eq!(view.debug_bounds("Stop").unwrap(), closed);
+        let open = desk
+            .window
+            .update(&mut view, |bar, _, _| bar.size())
+            .unwrap();
+        assert!(open.height > SMALLEST.height);
+    }
+}

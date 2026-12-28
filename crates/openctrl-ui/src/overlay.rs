@@ -1,15 +1,22 @@
-//! Opens and closes the one window.
+//! Shows and hides the one window, and decides who has the keyboard.
 
-use crate::command_window::{CommandWindow, Dismissed};
+use crate::bar::{Bar, BarEvent};
+use crate::engine::Engine;
 use crate::events::Events;
+use crate::menu_bar::{MenuBar, MenuChoice};
 use crate::panel::{self, Panel};
-use crate::place::SIZE;
+use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::{Shortcut, ShortcutError};
-use futures::StreamExt;
 use gpui::{
-    ActivationPolicy, AppContext, Bounds, Context, Point, QuitMode, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions,
+    ActivationPolicy, AppContext, Bounds, Context, Pixels, Point, QuitMode, Task,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
+use openctrl_core::Scene;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// How long a person can read what was done, and undo it.
+const DONE_STAYS: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -18,7 +25,7 @@ pub struct Options {
 }
 
 /// Runs the app until it quits.
-pub fn run(options: Options) {
+pub fn run(options: Options, engine: impl Engine + 'static) {
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
     app.run(move |cx| {
         cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
@@ -26,32 +33,37 @@ pub fn run(options: Options) {
             Ok(shortcut) => (Some(shortcut), Ok(())),
             Err(error) => (None, Err(error)),
         };
-        let overlay = cx.new(|cx| Overlay::new(&options, refused, cx));
+        let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), refused, cx));
+        let mut menu = MenuBar::new();
+        let from_menu = overlay.clone();
         cx.spawn(async move |cx| {
-            let Some(mut shortcut) = shortcut else {
-                // Keeps the window with the message alive.
-                return std::future::pending().await;
-            };
-            Events::new(options.events).send("started");
-            while let Some(()) = shortcut.presses.next().await {
-                overlay.update(cx, |overlay, cx| overlay.press(cx));
+            while let Some(choice) = menu.chosen().await {
+                match choice {
+                    MenuChoice::Open => from_menu.update(cx, |overlay, cx| overlay.open(cx)),
+                    MenuChoice::Quit => cx.update(|cx| cx.quit()),
+                }
             }
         })
         .detach();
+        if let Some(mut shortcut) = shortcut {
+            cx.spawn(async move |cx| {
+                Events::new(options.events).send("started");
+                while let Some(()) = shortcut.pressed().await {
+                    overlay.update(cx, |overlay, cx| overlay.press(cx));
+                }
+            })
+            .detach();
+        }
     });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Visibility {
+enum State {
     Hidden,
-    Shown,
-}
-
-fn toggle(now: Visibility) -> Visibility {
-    match now {
-        Visibility::Hidden => Visibility::Shown,
-        Visibility::Shown => Visibility::Hidden,
-    }
+    /// Shown, with the keyboard.
+    Typing,
+    /// Shown, while the person's own app has the keyboard.
+    Watching,
 }
 
 enum Slot {
@@ -59,90 +71,238 @@ enum Slot {
     /// The system is creating the window. Whatever is pressed meanwhile counts once it is there.
     Opening,
     Open {
-        window: WindowHandle<CommandWindow>,
-        visibility: Visibility,
+        window: WindowHandle<Bar>,
+        now: State,
     },
 }
 
 enum Step {
     Open,
-    Show(WindowHandle<CommandWindow>),
-    Hide(WindowHandle<CommandWindow>),
+    Show(WindowHandle<Bar>, State),
+    TakeKeyboard(WindowHandle<Bar>),
+    GiveKeyboardBack(WindowHandle<Bar>),
+    Hide(WindowHandle<Bar>),
 }
 
 /// The window is built once, hidden, and stays in memory. A new one each time would open slower and save next to nothing, see
 /// `docs/benchmarks/step-1-memory.md`.
 struct Overlay {
     events: Events,
+    engine: Rc<dyn Engine>,
     shortcut: Result<(), ShortcutError>,
-    /// What the person asked for last. `slot` follows it.
-    visibility: Visibility,
+    /// What it should be. `slot` follows it.
+    wanted: State,
     slot: Slot,
+    /// The top left corner that the bar keeps, whatever it shows.
+    corner: Point<Pixels>,
+    /// Where the window was put last. If it is somewhere else now, the person dragged it.
+    placed: Point<Pixels>,
+    moved: Moved,
+    /// Counts down until a finished task goes away.
+    leaving: Option<Task<()>>,
 }
 
 impl Overlay {
-    fn new(options: &Options, shortcut: Result<(), ShortcutError>, cx: &mut Context<Self>) -> Self {
-        let visibility = match shortcut {
-            Ok(()) => Visibility::Hidden,
-            Err(_) => Visibility::Shown, // or nobody would ever learn why nothing opens
+    fn new(
+        options: &Options,
+        engine: Rc<dyn Engine>,
+        shortcut: Result<(), ShortcutError>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let wanted = match shortcut {
+            Ok(()) => State::Hidden,
+            Err(_) => State::Watching, // or nobody would ever learn why nothing opens
         };
         let overlay = Overlay {
             events: Events::new(options.events),
+            engine,
             shortcut,
-            visibility,
+            wanted,
             slot: Slot::Empty,
+            corner: Point::default(),
+            placed: Point::default(),
+            moved: None,
+            leaving: None,
         };
         overlay.follow(cx);
         overlay
     }
 
+    /// The shortcut.
     fn press(&mut self, cx: &mut Context<Self>) {
-        self.visibility = toggle(self.visibility);
+        match self.wanted {
+            State::Typing => self.want(State::Hidden, cx),
+            State::Hidden | State::Watching => self.open(cx),
+        }
+    }
+
+    fn open(&mut self, cx: &mut Context<Self>) {
+        // A running task keeps its place, with its Stop button.
+        if !self.is_busy(cx) {
+            self.want(State::Typing, cx);
+        }
+    }
+
+    fn is_busy(&self, cx: &Context<Self>) -> bool {
+        self.scene(cx, |scene| {
+            matches!(scene, Scene::Working(_) | Scene::Paused(_))
+        })
+    }
+
+    /// Whether the bar shows a scene like that.
+    fn scene(&self, cx: &Context<Self>, like: impl Fn(&Scene) -> bool) -> bool {
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        window
+            .read(cx)
+            .is_ok_and(|bar| bar.scene().is_some_and(like))
+    }
+
+    fn want(&mut self, state: State, cx: &mut Context<Self>) {
+        self.wanted = state;
+        self.leaving = None;
         self.follow(cx);
     }
 
-    fn dismiss(&mut self, cx: &mut Context<Self>) {
-        self.visibility = Visibility::Hidden;
-        self.follow(cx);
+    fn bar_says(&mut self, event: &BarEvent, cx: &mut Context<Self>) {
+        match event {
+            BarEvent::Dismissed => {
+                if !self.is_busy(cx) {
+                    self.want(State::Hidden, cx);
+                }
+            }
+            BarEvent::SceneChanged => {
+                let needs_answer = self.scene(cx, |scene| {
+                    matches!(
+                        scene,
+                        Scene::Question { .. } | Scene::Answer { .. } | Scene::Problem { .. }
+                    )
+                });
+                // The keyboard is never taken for it, only kept.
+                if !needs_answer || self.wanted == State::Hidden {
+                    self.want(State::Watching, cx);
+                }
+                self.leaving = self
+                    .scene(cx, |scene| matches!(scene, Scene::Done { .. }))
+                    .then(|| self.leave_soon(cx));
+            }
+            BarEvent::WantsKeyboard => {
+                if let Slot::Open { now, .. } = &mut self.slot
+                    && *now == State::Typing
+                {
+                    *now = State::Watching; // so that it starts typing again
+                }
+                self.want(State::Typing, cx);
+            }
+            BarEvent::KeyboardLost => {
+                if let Slot::Open { now, .. } = &mut self.slot
+                    && (*now, self.wanted) == (State::Typing, State::Typing)
+                {
+                    *now = State::Watching;
+                    self.wanted = State::Watching;
+                }
+            }
+            BarEvent::Resized => self.place_again(cx),
+        }
     }
 
-    /// Brings the window to what the person asked for last.
+    fn leave_soon(&self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut wait = DONE_STAYS;
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = Duration::from_secs(1);
+                let left = this.update(cx, |this, cx| {
+                    let Slot::Open { window, .. } = this.slot else {
+                        return true;
+                    };
+                    if window.read(cx).is_ok_and(Bar::is_under_pointer) {
+                        return false;
+                    }
+                    this.wanted = State::Hidden;
+                    this.follow(cx);
+                    true
+                });
+                if left.unwrap_or(true) {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Brings the window to what is wanted.
     fn follow(&self, cx: &mut Context<Self>) {
         // Not at once: showing and hiding makes the system call back into GPUI, which must not be busy with an update then.
         cx.spawn(async move |this, cx| {
-            let step = this.update(cx, |this, _| this.next_step());
-            match step.ok().flatten() {
-                Some(Step::Open) => {
-                    let opened = this.update(cx, |this, cx| {
-                        let (shortcut, events) = (this.shortcut.clone(), this.events);
-                        cx.open_window(hidden_window(), move |window, cx| {
-                            cx.new(|cx| CommandWindow::new(shortcut, events, window, cx))
-                        })
-                    });
-                    let Ok(opened) = opened else { return };
-                    let opened = opened.await;
-                    let _ = this.update(cx, |this, cx| this.opened(opened, cx));
-                }
-                Some(Step::Show(window)) => {
-                    let panel = window.update(cx, |view, window, cx| {
-                        view.prepare(window, cx);
-                        Panel::of(window)
-                    });
-                    if let Ok(Some(panel)) = panel {
-                        panel.show(panel::best_place());
+            while let Ok(Some(step)) = this.update(cx, |this, _| this.next_step()) {
+                match step {
+                    Step::Open => {
+                        let opened = this.update(cx, |this, cx| {
+                            let (engine, events) = (this.engine.clone(), this.events);
+                            let shortcut = this.shortcut.clone();
+                            cx.open_window(hidden_window(), move |window, cx| {
+                                cx.new(|cx| Bar::new(engine, shortcut, events, window, cx))
+                            })
+                        });
+                        let Ok(opened) = opened else { return };
+                        let opened = opened.await;
+                        if let Ok(window) = &opened {
+                            let panel = window.update(cx, |_, window, _| Panel::of(window));
+                            if let Ok(Some(panel)) = panel {
+                                panel.prepare();
+                            }
+                        }
+                        let _ = this.update(cx, |this, cx| this.opened(opened, cx));
+                    }
+                    Step::Show(window, state) => {
+                        let keyboard = state == State::Typing;
+                        let panel = window.update(cx, |bar, window, cx| {
+                            if keyboard {
+                                bar.type_now(window, cx);
+                            }
+                            (Panel::of(window), bar.size())
+                        });
+                        if let Ok((Some(panel), size)) = panel {
+                            let displays = panel::displays();
+                            let place = this.update(cx, |this, _| {
+                                this.corner =
+                                    place::open_at(&displays, panel::pointer(), this.moved);
+                                let place = place::fit(&displays, this.corner, size);
+                                this.placed = place.origin;
+                                place
+                            });
+                            let Ok(place) = place else { return };
+                            panel.show(place, keyboard);
+                        }
+                    }
+                    Step::TakeKeyboard(window) => {
+                        let panel = window.update(cx, |bar, window, cx| {
+                            bar.take_keyboard(window, cx);
+                            Panel::of(window)
+                        });
+                        if let Ok(Some(panel)) = panel {
+                            panel.take_keyboard();
+                        }
+                    }
+                    Step::GiveKeyboardBack(window) => {
+                        let panel = window.update(cx, |_, window, _| Panel::of(window));
+                        if let Ok(Some(panel)) = panel {
+                            panel.give_keyboard_back();
+                        }
+                    }
+                    Step::Hide(window) => {
+                        let panel = window.update(cx, |bar, window, cx| {
+                            bar.hidden(cx);
+                            Panel::of(window)
+                        });
+                        if let Ok(Some(panel)) = panel {
+                            let _ = this.update(cx, |this, _| this.notice_drag(&panel));
+                            panel.hide();
+                        }
+                        let _ = this.update(cx, |this, _| this.events.send("hidden"));
                     }
                 }
-                Some(Step::Hide(window)) => {
-                    let panel = window.update(cx, |view, window, _| {
-                        view.hidden();
-                        Panel::of(window)
-                    });
-                    if let Ok(Some(panel)) = panel {
-                        panel.hide();
-                    }
-                    let _ = this.update(cx, |this, _| this.events.send("hidden"));
-                }
-                None => {}
             }
         })
         .detach();
@@ -155,48 +315,72 @@ impl Overlay {
                 self.slot = Slot::Opening;
                 Some(Step::Open)
             }
-            Slot::Open { visibility, .. } if *visibility == self.visibility => None,
-            Slot::Open { window, visibility } => {
-                *visibility = self.visibility;
-                let window = *window;
-                Some(match self.visibility {
-                    Visibility::Shown => Step::Show(window),
-                    Visibility::Hidden => Step::Hide(window),
-                })
+            Slot::Open { window, now } => {
+                let (window, before) = (*window, *now);
+                *now = self.wanted;
+                match (before, self.wanted) {
+                    (before, wanted) if before == wanted => None,
+                    (_, State::Hidden) => Some(Step::Hide(window)),
+                    (State::Hidden, shown) => Some(Step::Show(window, shown)),
+                    (_, State::Typing) => Some(Step::TakeKeyboard(window)),
+                    (_, State::Watching) => Some(Step::GiveKeyboardBack(window)),
+                }
             }
         }
     }
 
-    fn opened(
-        &mut self,
-        window: gpui::Result<WindowHandle<CommandWindow>>,
-        cx: &mut Context<Self>,
-    ) {
+    fn opened(&mut self, window: gpui::Result<WindowHandle<Bar>>, cx: &mut Context<Self>) {
         match window {
             Ok(window) => {
                 self.slot = Slot::Open {
                     window,
-                    visibility: Visibility::Hidden,
+                    now: State::Hidden,
                 };
-                if let Ok(view) = window.entity(cx) {
-                    cx.subscribe(&view, |this, _, _: &Dismissed, cx| this.dismiss(cx))
+                if let Ok(bar) = window.entity(cx) {
+                    cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
                 }
-                self.follow(cx);
             }
             Err(error) => {
                 eprintln!("openctrl could not open its window: {error}");
                 self.slot = Slot::Empty;
-                self.visibility = Visibility::Hidden;
+                self.wanted = State::Hidden;
             }
         }
     }
 
-    #[cfg(test)]
-    fn window(&self) -> Option<WindowHandle<CommandWindow>> {
-        match self.slot {
-            Slot::Open { window, .. } => Some(window),
-            _ => None,
+    /// The bar keeps its corner while what is below it grows and shrinks.
+    fn place_again(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let window = this.update(cx, |this, _| match this.slot {
+                Slot::Open { window, .. } => Some(window),
+                _ => None,
+            });
+            let Ok(Some(window)) = window else { return };
+            let panel = window.update(cx, |bar, window, _| (Panel::of(window), bar.size()));
+            let Ok((Some(panel), size)) = panel else {
+                return;
+            };
+            let place = this.update(cx, |this, _| {
+                this.notice_drag(&panel);
+                let place = place::fit(&panel::displays(), this.corner, size);
+                this.placed = place.origin;
+                place
+            });
+            if let Ok(place) = place {
+                panel.place(place);
+                panel.renew_shadow();
+            }
+        })
+        .detach();
+    }
+
+    fn notice_drag(&mut self, panel: &Panel) {
+        if let Some(corner) = panel.corner()
+            && corner != self.placed
+        {
+            (self.corner, self.placed) = (corner, corner);
+            self.moved = place::moved(&panel::displays(), corner);
         }
     }
 }
@@ -204,7 +388,11 @@ impl Overlay {
 /// A panel that takes the keyboard while the person's app stays the active one. It starts hidden and is placed when it is shown.
 fn hidden_window() -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(Point::default(), SIZE))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Point::default(),
+            SMALLEST,
+        ))),
+        window_background: WindowBackgroundAppearance::Transparent,
         titlebar: None,
         focus: false,
         show: false,
@@ -219,81 +407,214 @@ fn hidden_window() -> WindowOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bar::tests::FakeEngine;
     use gpui::{Entity, TestAppContext};
+    use openctrl_core::{Progress, State as StepState, Step as TaskStep};
 
-    fn start(shortcut: Result<(), ShortcutError>, cx: &mut TestAppContext) -> Entity<Overlay> {
-        let options = Options { events: false };
-        let overlay = cx.update(|cx| cx.new(|cx| Overlay::new(&options, shortcut, cx)));
-        cx.run_until_parked();
-        overlay
+    struct Desk {
+        overlay: Entity<Overlay>,
+        engine: Rc<FakeEngine>,
     }
 
-    fn press(overlay: &Entity<Overlay>, times: usize, cx: &mut TestAppContext) {
-        overlay.update(cx, |overlay, cx| {
-            for _ in 0..times {
-                overlay.press(cx);
-            }
-        });
-        cx.run_until_parked();
+    impl Desk {
+        fn new(shortcut: Result<(), ShortcutError>, cx: &mut TestAppContext) -> Desk {
+            let options = Options { events: false };
+            let engine = Rc::new(FakeEngine::default());
+            let overlay =
+                cx.update(|cx| cx.new(|cx| Overlay::new(&options, engine.clone(), shortcut, cx)));
+            Desk { overlay, engine }
+        }
+
+        fn press(&self, times: usize, cx: &mut TestAppContext) {
+            self.overlay.update(cx, |overlay, cx| {
+                for _ in 0..times {
+                    overlay.press(cx);
+                }
+            });
+            cx.run_until_parked();
+        }
+
+        fn window(&self, cx: &TestAppContext) -> WindowHandle<Bar> {
+            assert_eq!(cx.windows().len(), 1);
+            self.overlay.read_with(cx, |overlay, _| match overlay.slot {
+                Slot::Open { window, .. } => window,
+                _ => panic!("the window is not there"),
+            })
+        }
+
+        /// What is wanted and what the one window does, which has to be the same by now.
+        fn state(&self, cx: &TestAppContext) -> State {
+            self.window(cx);
+            self.overlay.read_with(cx, |overlay, _| match overlay.slot {
+                Slot::Open { now, .. } => {
+                    assert_eq!(now, overlay.wanted);
+                    now
+                }
+                _ => unreachable!(),
+            })
+        }
+
+        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+            cx.simulate_keystrokes(self.window(cx).into(), keys);
+        }
+
+        fn show(&self, scene: Scene, cx: &mut TestAppContext) {
+            assert!(self.engine.show.borrow().as_ref().unwrap().scene(scene));
+            cx.run_until_parked();
+        }
+
+        fn submit(&self, cx: &mut TestAppContext) {
+            self.press(1, cx);
+            self.keys("o p e n enter", cx);
+        }
     }
 
-    /// What the person asked for, and what the one window does.
-    fn state(overlay: &Entity<Overlay>, cx: &TestAppContext) -> (Visibility, Visibility) {
-        assert_eq!(cx.windows().len(), 1);
-        overlay.read_with(cx, |overlay, _| match overlay.slot {
-            Slot::Open { visibility, .. } => (overlay.visibility, visibility),
-            _ => panic!("the window is not there"),
+    fn working() -> Scene {
+        Scene::Working(Progress {
+            title: "Open mail".into(),
+            steps: vec![TaskStep {
+                text: "Opening Mail".into(),
+                state: StepState::Now,
+            }],
         })
     }
 
-    const SHOWN: (Visibility, Visibility) = (Visibility::Shown, Visibility::Shown);
-    const HIDDEN: (Visibility, Visibility) = (Visibility::Hidden, Visibility::Hidden);
+    fn done() -> Scene {
+        Scene::Done {
+            progress: Progress::default(),
+            text: "Mail is open".into(),
+            undo: None,
+        }
+    }
+
+    fn problem() -> Scene {
+        Scene::Problem {
+            title: "I can’t do that yet".into(),
+            text: String::new(),
+            fix: None,
+        }
+    }
 
     #[gpui::test]
     fn two_quick_presses_open_and_close_one_window(cx: &mut TestAppContext) {
-        let overlay = start(Ok(()), cx);
-        assert_eq!(state(&overlay, cx), HIDDEN);
-        press(&overlay, 2, cx);
-        assert_eq!(state(&overlay, cx), HIDDEN);
-        press(&overlay, 3, cx);
-        assert_eq!(state(&overlay, cx), SHOWN);
+        let desk = Desk::new(Ok(()), cx);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+        desk.press(2, cx);
+        assert_eq!(desk.state(cx), State::Hidden);
+        desk.press(3, cx);
+        assert_eq!(desk.state(cx), State::Typing);
     }
 
     #[gpui::test]
     fn presses_before_the_window_is_there_count_later(cx: &mut TestAppContext) {
-        let options = Options { events: false };
-        let overlay = cx.update(|cx| cx.new(|cx| Overlay::new(&options, Ok(()), cx)));
-        press(&overlay, 3, cx);
-        assert_eq!(state(&overlay, cx), SHOWN);
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(3, cx);
+        assert_eq!(desk.state(cx), State::Typing);
     }
 
     #[gpui::test]
     fn escape_closes_and_the_next_press_opens_again(cx: &mut TestAppContext) {
-        let overlay = start(Ok(()), cx);
-        press(&overlay, 1, cx);
-        let window = overlay
-            .read_with(cx, |overlay, _| overlay.window())
-            .unwrap();
-        cx.simulate_keystrokes(window.into(), "escape");
-        assert_eq!(state(&overlay, cx), HIDDEN);
-        press(&overlay, 1, cx);
-        assert_eq!(state(&overlay, cx), SHOWN);
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        desk.keys("escape", cx);
+        assert_eq!(desk.state(cx), State::Hidden);
+        desk.press(1, cx);
+        assert_eq!(desk.state(cx), State::Typing);
     }
 
     #[gpui::test]
-    fn a_refused_shortcut_is_shown_and_the_app_keeps_running(cx: &mut TestAppContext) {
-        let overlay = start(Err(ShortcutError::Refused("in use".into())), cx);
-        assert_eq!(state(&overlay, cx), SHOWN);
+    fn a_refused_shortcut_is_shown_and_the_menu_still_opens_the_bar(cx: &mut TestAppContext) {
+        let refused = ShortcutError::Refused("in use".into());
+        let desk = Desk::new(Err(refused), cx);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+        let title = desk
+            .window(cx)
+            .update(cx, |bar, _, _| match bar.scene() {
+                Some(Scene::Problem { title, .. }) => title.clone(),
+                _ => String::new(),
+            })
+            .unwrap();
+        assert_eq!(title, "Option + Space is taken");
 
-        let window = overlay
-            .read_with(cx, |overlay, _| overlay.window())
-            .unwrap();
-        let notice = window
-            .update(cx, |window, _, _| window.notice().map(String::from))
-            .unwrap();
-        assert_eq!(
-            notice.as_deref(),
-            Some("This shortcut is not available. Choose another one in Settings.")
-        );
+        desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn the_keyboard_goes_back_as_soon_as_a_task_runs(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        assert_eq!(desk.state(cx), State::Typing);
+        desk.show(working(), cx);
+        assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    #[gpui::test]
+    fn a_running_task_cannot_be_hidden_with_its_stop_button(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(working(), cx);
+        desk.press(1, cx);
+        desk.keys("escape", cx);
+        assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    #[gpui::test]
+    fn done_goes_away_by_itself_but_a_problem_stays(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(done(), cx);
+        cx.executor().advance_clock(Duration::from_secs(5));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+
+        desk.submit(cx);
+        desk.show(problem(), cx);
+        cx.executor().advance_clock(Duration::from_secs(600));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn typing_again_stops_the_countdown(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(done(), cx);
+        desk.press(1, cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn after_a_problem_return_leads_back_to_the_words(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(problem(), cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.state(cx), State::Typing);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open", "open"]);
+    }
+
+    #[gpui::test]
+    fn a_window_that_lost_the_keyboard_takes_it_back_with_the_words(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        desk.keys("a b", cx);
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay.bar_says(&BarEvent::KeyboardLost, cx);
+        });
+        assert_eq!(desk.state(cx), State::Watching);
+        desk.press(1, cx);
+        assert_eq!(desk.state(cx), State::Typing);
+        desk.keys("c enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["abc"]);
     }
 }

@@ -1,6 +1,6 @@
 # openctrl 0.1: the core, on the Mac first
 
-Date: 2026-12-28. Status: approved by the owner on 2026-12-28. Nothing has been built yet.
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28. The [plans](../plans/) show what is built.
 
 How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to
 correction. Every number under "Targets" is a goal, not a measurement.
@@ -29,19 +29,21 @@ and a complete feature set. [Decided]
 
 Each stage gets its own design. This document covers the first in full.
 
-1. **Core on the Mac:** typed commands, coding agents, API keys (this document).
-2. **Core on Windows.**
+1. **Core on the Mac:** typed commands, coding agents, API keys, and speech to text (this document).
+2. **Core on Windows,** with speech to text. **0.1.0 is released when stages 1 and 2 are done.** [Decided]
 3. **Core on Linux:** X11 in full, Wayland marked experimental.
-4. **Voice** on all three.
+4. **The rest of voice** on all three: wake word, spoken replies, editing by voice and more.
 5. **Full desktop features:** drawing on screen, watching the screen, skills, files, scripts, calendar and more.
 6. **More connections:** browser extension, local models.
 7. **Launch:** signed installers for all three systems, updates that install by themselves, finished onboarding.
 
-Windows and Linux come before voice so that Mac-only assumptions show up early. [Call]
+Windows and Linux come before the rest of voice so that Mac-only assumptions show up early. [Call]
 
 ## Goals for 0.1
 
-- Ask in openctrl or in your coding agent, and openctrl does it in your Mac apps.
+- Ask in openctrl or in your coding agent, and openctrl does it in your apps, on the Mac and on Windows. [Decided]
+- Hold a key and speak: the words appear in the bar, or in the field you are typing in. They are recognized on your computer.
+  [Decided: speech to text in 0.1 on both systems. How it works is a call.]
 - Common commands run with no AI call.
 - One AI reply carries out many steps.
 - Work starts before Return is pressed, without touching anything on screen.
@@ -51,7 +53,7 @@ Windows and Linux come before voice so that Mac-only assumptions show up early. 
 
 ## Not in 0.1
 
-Everything the coverage list puts in stages 2 to 7. Scripts and shell commands wait for stage 5 on purpose: they carry the
+Everything the coverage list puts in stages 3 to 7. Scripts and shell commands wait for stage 5 on purpose: they carry the
 most risk, so the safety rules have to prove themselves first. [Call]
 
 ## What would make it a failure
@@ -353,8 +355,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 
 ### What the user sees
 
-**The look: one small bar with an echo.** The owner chose this direction from three mockups and reviews the finished screens before
-step 7. [Decided]
+**The look: one small bar with an echo.** The owner chose this direction from three mockups and approved the finished
+screens. [Decided]
 
 - The bar is 420 px wide and stays where the user puts it. It grows into a card only to ask or to answer.
 - Finished steps stay behind its top left corner as thin lines, like the steps in the logo.
@@ -446,10 +448,12 @@ It runs in a separate user account, so that personal files and mail are out of r
 6. **Learned tasks.**
 7. **UI** in the chosen look, settings, first start, and **updates**: tested from one version to the next, with a damaged file, a
    wrong signature and a version that does not start.
-8. **Full benchmark**, published with 0.1.
+8. **Speech to text on the Mac.** It gets its own design first: which model, its size, languages, speed and license.
+9. **Windows:** the same core, acceptance tests and speech to text.
+10. **Full benchmark** on both systems, published with 0.1.
 
-Mockups are made and chosen during steps 1 to 6. Until then, a plain test window without any design serves for typing, questions
-and Stop. It is never released. [Call]
+The owner approved the look during step 1 and asked for it early. So the bar of step 7 and the first local commands of step 5, which
+only open apps and websites, come right after step 1. The rules of step 4 still come before anything that clicks or types. [Decided]
 
 ## What Linux and Windows change
 

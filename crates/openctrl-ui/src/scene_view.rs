@@ -1,0 +1,346 @@
+//! How every state of a task looks: one bar, which grows into a card only to ask or to tell something.
+
+use crate::icon::{self, Icon};
+use crate::parts::{Button, HEADING, Kind, SEMIBOLD, pressable, surface};
+use crate::theme::Theme;
+use gpui::{
+    AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
+use openctrl_core::{Action, Choice, Progress, Scene, State, Step, Weight};
+use std::rc::Rc;
+
+/// What a person did with the buttons of a scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressed {
+    Action(Action),
+    /// Puts the answer on the clipboard.
+    Copy,
+    /// Back to typing.
+    AskMore,
+    Close,
+    /// Opens or closes the list of steps.
+    Steps,
+}
+
+type Press = Rc<dyn Fn(Pressed, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct SceneView {
+    scene: Scene,
+    steps_open: bool,
+    /// Keys are shown on the buttons only while they work.
+    has_keyboard: bool,
+    theme: Theme,
+    press: Press,
+}
+
+impl SceneView {
+    pub fn new(
+        scene: &Scene,
+        theme: &Theme,
+        press: impl Fn(Pressed, &mut Window, &mut App) + 'static,
+    ) -> SceneView {
+        SceneView {
+            scene: scene.clone(),
+            steps_open: false,
+            has_keyboard: false,
+            theme: *theme,
+            press: Rc::new(press),
+        }
+    }
+
+    pub fn steps_open(mut self, open: bool) -> SceneView {
+        self.steps_open = open;
+        self
+    }
+
+    pub fn has_keyboard(mut self, has_keyboard: bool) -> SceneView {
+        self.has_keyboard = has_keyboard;
+        self
+    }
+
+    fn button(&self, label: &str, kind: Kind, pressed: Pressed) -> Button {
+        let press = self.press.clone();
+        Button::new(
+            label.to_string(),
+            kind,
+            &self.theme,
+            move |_, window, cx| {
+                press(pressed, window, cx);
+            },
+        )
+    }
+
+    fn working(&self, progress: &Progress) -> Div {
+        let bar = self.bar(Icon::Pointer, progress.now()).children(
+            progress
+                .position()
+                .map(|position| self.steps_switch(position)),
+        );
+        let stop = self.button("Stop", Kind::Quiet, Pressed::Action(Action::Stop));
+        let ground = surface(&self.theme).child(bar.child(stop.shortcut("esc esc")));
+        if !self.steps_open {
+            return ground;
+        }
+        let steps = progress.steps.iter().map(|step| self.step(step));
+        ground.child(
+            div()
+                .flex()
+                .flex_col()
+                .px(px(15.0))
+                .py(px(8.0))
+                .border_t_1()
+                .border_color(self.theme.line)
+                .children(steps),
+        )
+    }
+
+    /// The one line that is always 50 px high, so that nothing jumps.
+    fn bar(&self, mark: Icon, label: &str) -> Div {
+        let color = match mark {
+            Icon::Pointer => self.theme.pointer,
+            _ => self.theme.text,
+        };
+        div()
+            .h(px(48.0)) // and a border of 1 px above and below
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(15.0))
+            .pr(px(7.0))
+            .child(mark.draw(icon::SIZE, color))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl(px(4.0))
+                    .truncate()
+                    .text_size(px(15.0))
+                    .line_height(px(20.0))
+                    .font_weight(SEMIBOLD)
+                    .child(label.to_string()),
+            )
+    }
+
+    fn steps_switch(&self, position: String) -> impl IntoElement {
+        let press = self.press.clone();
+        let arrow = if self.steps_open {
+            Icon::Up
+        } else {
+            Icon::Down
+        };
+        pressable("steps", format!("Step {position}. Show all steps"))
+            .aria_expanded(self.steps_open)
+            .on_click(move |_, window, cx| press(Pressed::Steps, window, cx))
+            .h(px(34.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .pr(px(6.0))
+            .text_size(px(13.0))
+            .line_height(px(18.0))
+            .text_color(self.theme.muted)
+            .child(position)
+            .child(arrow.draw(px(14.0), self.theme.muted))
+    }
+
+    fn step(&self, step: &Step) -> Div {
+        let theme = &self.theme;
+        let mark = match step.state {
+            State::Done(_) => Icon::Check.draw(icon::SIZE, theme.muted).into_any_element(),
+            State::Now => Icon::Pointer
+                .draw(icon::SIZE, theme.pointer)
+                .into_any_element(),
+            State::Failed => Icon::Warning
+                .draw(icon::SIZE, theme.danger)
+                .into_any_element(),
+            State::Next => dot(theme),
+        };
+        let text = div().flex_1().min_w_0().truncate().child(step.text.clone());
+        let text = match step.state {
+            State::Now | State::Failed => text.font_weight(SEMIBOLD),
+            State::Next => text.text_color(theme.muted),
+            State::Done(_) => text,
+        };
+        let time = match step.state {
+            State::Done(time) => Some(format!("{:.1} s", time.as_secs_f32())),
+            _ => None,
+        };
+        div()
+            .h(px(28.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .text_size(px(14.0))
+            .line_height(px(20.0))
+            .child(mark)
+            .child(text)
+            .children(time.map(|time| {
+                div()
+                    .flex_none()
+                    .text_size(px(13.0))
+                    .text_color(theme.muted)
+                    .child(time)
+            }))
+    }
+
+    fn card(
+        &self,
+        mark: Option<AnyElement>,
+        title: &str,
+        body: Option<Div>,
+        buttons: Vec<Button>,
+    ) -> Div {
+        let heading = div()
+            .flex()
+            .items_start()
+            .gap(px(12.0))
+            .children(mark.map(|mark| div().h(px(22.0)).flex().items_center().child(mark)));
+        let title = div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(16.0))
+            .line_height(px(22.0))
+            .font_weight(HEADING)
+            .child(title.to_string());
+        surface(&self.theme)
+            .gap(px(12.0))
+            .px(px(15.0))
+            .pt(px(14.0))
+            .pb(px(15.0))
+            .child(heading.child(title))
+            .children(body)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .pt(px(2.0))
+                    .children(buttons),
+            )
+    }
+
+    fn question(&self, title: &str, about: &str, choices: &[Choice]) -> Div {
+        let buttons = choices.iter().enumerate().map(|(number, choice)| {
+            let kind = match choice.weight {
+                Weight::Main => Kind::Main,
+                Weight::Quiet | Weight::No => Kind::Quiet,
+                Weight::Danger => Kind::Danger,
+            };
+            let button = self.button(&choice.label, kind, Pressed::Action(Action::Choose(number)));
+            match choice.weight {
+                Weight::Main if self.has_keyboard => button.shortcut("↩"),
+                Weight::No if self.has_keyboard => button.shortcut("esc"),
+                _ => button,
+            }
+        });
+        let about = (!about.is_empty()).then(|| {
+            text(about)
+                .px(px(12.0))
+                .py(px(10.0))
+                .rounded(px(6.0))
+                .bg(self.theme.quiet)
+        });
+        let mark = Icon::Pointer.draw(icon::SIZE, self.theme.pointer);
+        self.card(
+            Some(mark.into_any_element()),
+            title,
+            about,
+            buttons.collect(),
+        )
+    }
+
+    fn done(&self, what: &str, undo: Option<&str>) -> Div {
+        let undo = undo.map(|undo| {
+            self.button(undo, Kind::Quiet, Pressed::Action(Action::Undo))
+                .icon(Icon::Undo)
+        });
+        surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
+    }
+
+    fn problem(&self, title: &str, what: &str, fix: Option<&str>) -> Div {
+        let mark = Icon::Warning.draw(icon::SIZE, self.theme.warning);
+        let button = match fix {
+            Some(fix) => self.button(fix, Kind::Main, Pressed::Action(Action::Fix)),
+            None => self.button("OK", Kind::Quiet, Pressed::Close),
+        };
+        self.card(
+            Some(mark.into_any_element()),
+            title,
+            Some(text(what)),
+            vec![button],
+        )
+    }
+}
+
+impl RenderOnce for SceneView {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let (finished, ground) = match &self.scene {
+            Scene::Working(progress) => (progress.finished(), self.working(progress)),
+            Scene::Paused(progress) => {
+                let bar = self
+                    .bar(Icon::Pause, "Your turn")
+                    .child(self.button("Resume", Kind::Main, Pressed::Action(Action::Resume)))
+                    .child(self.button("Stop", Kind::Quiet, Pressed::Action(Action::Stop)));
+                (progress.finished(), surface(&self.theme).child(bar))
+            }
+            Scene::Question {
+                progress,
+                title,
+                about,
+                choices,
+            } => (progress.finished(), self.question(title, about, choices)),
+            Scene::Answer { title, text: body } => {
+                let buttons = vec![
+                    self.button("Copy", Kind::Quiet, Pressed::Copy)
+                        .icon(Icon::Copy),
+                    self.button("Ask more", Kind::Quiet, Pressed::AskMore),
+                ];
+                (0, self.card(None, title, Some(text(body)), buttons))
+            }
+            Scene::Done {
+                progress,
+                text,
+                undo,
+            } => (progress.finished(), self.done(text, undo.as_deref())),
+            Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_deref())),
+        };
+        with_finished_steps(finished, ground, &self.theme)
+    }
+}
+
+/// How far the lines of finished steps reach out over the top left corner. The room is always there, so that the bar never
+/// moves when they appear.
+pub const ECHO: gpui::Pixels = px(13.0);
+
+pub fn with_finished_steps(finished: usize, ground: impl IntoElement, theme: &Theme) -> Div {
+    let lines = icon::finished_steps(finished, theme.step);
+    div()
+        .relative()
+        .pl(ECHO)
+        .pt(ECHO)
+        .font_family(".SystemUIFont")
+        .children(lines.map(|lines| lines.absolute().left_0().top_0()))
+        .child(ground)
+}
+
+fn text(what: &str) -> Div {
+    div()
+        .text_size(px(14.0))
+        .line_height(px(21.0))
+        .child(SharedString::from(what.to_string()))
+}
+
+fn dot(theme: &Theme) -> AnyElement {
+    let dot = div().size(px(5.0)).rounded(px(3.0)).bg(theme.muted);
+    div()
+        .size(icon::SIZE)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(dot)
+        .into_any_element()
+}
