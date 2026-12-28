@@ -1,11 +1,13 @@
 //! Finding a control again, and saying whether something is still what the safety rules have judged.
 
 use super::around::{self, Said};
-use super::kind::Part;
+use super::clock::is_the_same_but_for_clocks;
 use super::tree::{Node, above, control, everything, takes_text};
+use super::words::Part;
 use openctrl_core::screen::{Control, Place, Role, Target, Trouble};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
 
 /// What tells a control apart from all others of the same moment that have the same role and name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub struct Note {
     /// It is a field, and what is in it says which one it is, such as the name of a file in a list.
     pub by_value: bool,
     pub apart: Apart,
+    /// How many looked just like it, itself included.
+    pub alike: usize,
 }
 
 /// A control as it was, and what is known about it besides.
@@ -36,6 +40,9 @@ pub struct Wanted<'a> {
     pub note: &'a Note,
     /// Where the very same element of the app is now, if it is still there. It may show something else by now.
     pub element: Option<usize>,
+    /// Whether an element stays with what it stands for. Some lists only count their rows, or use the same few elements for
+    /// whatever is in view, so that the next row gets the element of the one that went away.
+    pub is_sure: bool,
 }
 
 /// Its position among what the window holds now.
@@ -70,8 +77,17 @@ pub fn find(nodes: &[Node], window: Place, wanted: &Wanted) -> Result<usize, Tro
     let has_words = !wanted.control.name.is_empty() || wanted.control.row.is_some();
     // Then it was the only one that fits, so one of these is new.
     let has_new = fits.len() > 1 && (note.alone || matches!(note.apart, Apart::By { .. }));
+    // One of those that nothing tells apart has gone or come, and nobody knows which one.
+    let alike = match note.apart {
+        Apart::By { .. } => 1,
+        _ => note.alike,
+    };
+    let may_be_another = !wanted.is_sure && fits.len() != alike;
     match (element, placed.as_slice()) {
-        (Some(it), placed) if placed.contains(&it) => Ok(it),
+        (Some(it), placed) if placed.contains(&it) => match may_be_another {
+            false => Ok(it),
+            true => Err(Trouble::Several),
+        },
         // Another one stands at its place. It is not meant, however much it looks like it.
         (Some(_), [_, ..]) => Err(Trouble::Gone),
         // Everything else on the page may have pushed it away.
@@ -161,10 +177,14 @@ fn notes_of(nodes: &[Node], group: &[usize]) -> Vec<Note> {
                 .zip(apart_from_each_other(nodes, twins)),
         );
     }
-    let note = |(&index, row): (&usize, &Option<String>)| Note {
-        alone: how_often[&(value(index), row)] == 1,
-        by_value: by_value(index),
-        apart: apart[&index].clone(),
+    let note = |(&index, row): (&usize, &Option<String>)| {
+        let alike = how_often[&(value(index), row)];
+        Note {
+            alone: alike == 1,
+            by_value: by_value(index),
+            apart: apart[&index].clone(),
+            alike,
+        }
     };
     group.iter().zip(&rows).map(note).collect()
 }
@@ -235,21 +255,36 @@ pub fn is_called_the_same(a: &Control, b: &Control) -> bool {
     a.role == b.role && a.name == b.name && a.row == b.row
 }
 
-/// Whether an approval for `judged` still counts, now that the screen shows `now`. The focus may have changed, and in a chat
-/// new lines may have come. What is said there is in the two lists, with more about it than the targets tell.
-pub fn still_counts(judged: (&Target, &[Said]), now: (&Target, &[Said])) -> bool {
-    let ((judged, said_then), (now, said_now)) = (judged, now);
-    let is_dialog = |it: &Target| it.certain || it.window.as_ref().is_some_and(|it| it.dialog);
-    is_the_same_but_for_the_texts(judged, now)
-        && (judged.around == now.around
-            || !is_dialog(judged) && around::is_the_same_chat(said_then, said_now))
+/// What was found for an action, with more about the texts around it than the target tells.
+#[derive(Clone, Copy)]
+pub struct Seen<'a> {
+    pub target: &'a Target,
+    pub said: &'a [Said],
+    pub at: Instant,
 }
 
-fn is_the_same_but_for_the_texts(judged: &Target, now: &Target) -> bool {
+/// Whether an approval for `judged` still counts, now that the screen shows `now`. The focus may have changed, clocks may have
+/// gone on, and in a chat new lines may have come.
+pub fn still_counts(judged: Seen, now: Seen) -> bool {
+    let passed = now.at.saturating_duration_since(judged.at);
+    let is_dialog = |it: &Target| it.certain || it.window.as_ref().is_some_and(|it| it.dialog);
+    let is_told = |it: Seen| it.said.len() == it.target.around.len();
+    let texts = || {
+        is_told(judged)
+            && is_told(now)
+            && (around::is_the_same(judged.said, now.said, passed)
+                || !is_dialog(judged.target)
+                    && around::is_the_same_chat(judged.said, now.said, passed))
+    };
+    is_the_same_but_for_the_texts(judged.target, now.target, passed)
+        && (judged.target.around == now.target.around || texts())
+}
+
+fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration) -> bool {
     let windows = match (&judged.window, &now.window) {
         (Some(a), Some(b)) => {
             a.id == b.id
-                && a.title == b.title
+                && is_the_same_but_for_clocks(&a.title, &b.title, passed)
                 && a.address == b.address
                 && a.dialog == b.dialog
                 && a.app == b.app
@@ -299,9 +334,11 @@ mod tests {
         alone: true,
         by_value: false,
         apart: Apart::Single,
+        alike: 1,
     };
     const ONE_OF_SEVERAL: Note = Note {
         alone: false,
+        alike: 2,
         ..ALONE
     };
 
@@ -319,6 +356,7 @@ mod tests {
             window: WINDOW,
             note,
             element,
+            is_sure: true,
         }
     }
 
@@ -342,7 +380,14 @@ mod tests {
     }
 
     fn still_counts(judged: &Target, now: &Target) -> bool {
-        super::still_counts((judged, &[]), (now, &[]))
+        counts_after(0, (judged, &[]), (now, &[]))
+    }
+
+    fn counts_after(seconds: u64, judged: (&Target, &[Said]), now: (&Target, &[Said])) -> bool {
+        let start = Instant::now();
+        let seen = |(target, said), at| Seen { target, said, at };
+        let later = start + Duration::from_secs(seconds);
+        super::still_counts(seen(judged, start), seen(now, later))
     }
 
     fn named(nodes: &[Node], name: &str, count: usize) -> Control {
@@ -654,7 +699,7 @@ mod tests {
     #[test]
     fn a_new_line_in_a_chat_does_not_end_a_yes_but_anything_else_does() {
         let counts = |a: &(Target, Vec<Said>), b: &(Target, Vec<Said>)| {
-            super::still_counts((&a.0, &a.1), (&b.0, &b.1))
+            counts_after(0, (&a.0, &a.1), (&b.0, &b.1))
         };
         let before = chat(&["Hi", "Lunch?"], "At 5");
         let mut later = chat(&["Hi", "Lunch?", "Hello?"], "At 5");
@@ -671,5 +716,90 @@ mod tests {
             it.0.window.as_mut().unwrap().dialog = true;
         }
         assert!(!counts(&dialog, &later));
+    }
+
+    #[test]
+    fn where_elements_only_count_the_rows_a_lookalike_that_moved_up_is_not_taken_for_it() {
+        let row = "\n  row\n    button Delete";
+        let rows = |count: usize| tree(&format!("list{}", row.repeat(count)));
+        let (control, note) = remembered(&rows(2), 2);
+        assert_eq!((note.apart.clone(), note.alike), (Apart::Nothing, 2));
+        let find_in = |nodes: &[Node], is_sure| {
+            let wanted = Wanted {
+                is_sure,
+                ..noted(&control, &note, Some(2))
+            };
+            find(nodes, WINDOW, &wanted)
+        };
+        assert_eq!(find_in(&rows(2), false), Ok(2));
+        // The first one is gone. The second one has its place and its number now.
+        assert_eq!(find_in(&rows(1), false), Err(Trouble::Several));
+        assert_eq!(find_in(&rows(3), false), Err(Trouble::Several));
+        assert_eq!(find_in(&rows(1), true), Ok(2));
+    }
+
+    fn timed(clock: &str, question: &str) -> (Target, Vec<Said>) {
+        let nodes = tree(&format!(
+            "dialog\n  text {clock}\n  text {question}\n  list\n    row\n      text Sam 10:45\n  button OK"
+        ));
+        let said = around::said(&nodes, 0);
+        let target = Target {
+            around: said.iter().map(|it| it.text.clone()).collect(),
+            certain: true,
+            ..target()
+        };
+        (target, said)
+    }
+
+    #[test]
+    fn a_clock_that_ticks_does_not_end_a_yes_and_nothing_else_hides_behind_it() {
+        let counts = |seconds, now: &(Target, Vec<Said>)| {
+            let before = timed("0:07", "Delete 3 files?");
+            counts_after(seconds, (&before.0, &before.1), (&now.0, &now.1))
+        };
+        assert!(counts(5, &timed("0:12", "Delete 3 files?")));
+        assert!(!counts(5, &timed("0:52", "Delete 3 files?")));
+        assert!(!counts(5, &timed("0:12", "Delete 4 files?")));
+        // In a list the time belongs to what the row is about.
+        let (mut target, mut said) = timed("0:12", "Delete 3 files?");
+        let row = said.iter().position(|it| it.text == "Sam 10:45").unwrap();
+        said[row].text = "Sam 10:46".into();
+        target.around[row] = "Sam 10:46".into();
+        assert!(!counts(5, &(target, said)));
+        // The target alone does not say what is a clock.
+        let (target, _) = timed("0:12", "Delete 3 files?");
+        assert!(!counts(5, &(target, Vec::new())));
+    }
+
+    #[test]
+    fn a_window_may_have_the_clock_in_its_title() {
+        let titled = |title: &str| {
+            let mut target = target();
+            target.window.as_mut().unwrap().title = title.into();
+            target
+        };
+        let counts = |now: &str| counts_after(5, (&titled("0:07 Call"), &[]), (&titled(now), &[]));
+        assert!(counts("0:12 Call"));
+        assert!(!counts("0:12 Letter") && !counts("0:47 Call"));
+    }
+
+    #[test]
+    fn a_chat_with_a_clock_may_go_on_as_well() {
+        let chat = |clock: &str, more: &str| {
+            let nodes = tree(&format!(
+                "group\n  text {clock}\n  list\n    row\n      text Hi{more}\n  area Message=At 5\n  button Send"
+            ));
+            let said = around::said(&nodes, 0);
+            let target = Target {
+                around: said.iter().map(|it| it.text.clone()).collect(),
+                ..target()
+            };
+            (target, said)
+        };
+        let (before, now) = (
+            chat("10:45", ""),
+            chat("10:46", "\n    row\n      text Hello?"),
+        );
+        assert!(counts_after(30, (&before.0, &before.1), (&now.0, &now.1)));
     }
 }

@@ -1,24 +1,7 @@
 //! What the words of UI Automation mean for openctrl.
 
+pub use crate::seen::words::{Part, cut, tidy};
 use openctrl_core::screen::Role;
-
-/// What something is for the things inside and around it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Part {
-    /// An open menu.
-    Menu,
-    Dialog,
-    Form,
-    Toolbar,
-    /// A web page, also one inside another.
-    Page,
-    /// Of a list or a table.
-    Row,
-    /// A field that finds things and sends nothing.
-    Search,
-    #[default]
-    Plain,
-}
 
 /// The numbers that UI Automation has for kinds of controls.
 pub mod is {
@@ -198,30 +181,6 @@ pub fn is_window_button(name: &str) -> bool {
     matches!(name, "Close window" | "Minimize window" | "Zoom window")
 }
 
-/// In one line, without signs that a person cannot see, and at most this many characters.
-pub fn tidy(text: &str, most: usize) -> String {
-    let seen: String = text.chars().filter(|it| !is_hidden(*it)).collect();
-    let words: Vec<_> = seen.split_whitespace().collect();
-    cut(&words.join(" "), most)
-}
-
-/// The beginning, with a sign that there is more.
-pub fn cut(text: &str, most: usize) -> String {
-    match text.char_indices().nth(most) {
-        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
-        None => text.into(),
-    }
-}
-
-/// Signs without a shape, and those that turn the direction of the letters after them.
-fn is_hidden(c: char) -> bool {
-    match c {
-        '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => true,
-        '\u{2060}'..='\u{2069}' | '\u{feff}' => true,
-        _ => c.is_control() && !c.is_whitespace(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,15 +350,5 @@ mod tests {
         assert_eq!(window_button("Close", is::TITLE_BAR), Some("Close window"));
         assert_eq!(window_button("Close", is::GROUP), None);
         assert_eq!(window_button("Help", is::TITLE_BAR), None);
-    }
-
-    #[test]
-    fn a_name_cannot_hide_anything_in_signs_that_nobody_sees() {
-        assert_eq!(tidy("  Save \n  as\t…\u{200b} ", 50), "Save as …");
-        assert_eq!(tidy("De\u{200d}le\u{2060}te", 50), "Delete");
-        // Would turn the letters after it around.
-        assert_eq!(tidy("Send\u{202e}lecnaC", 50), "SendlecnaC");
-        assert_eq!(tidy("Grüße", 3), "Grü…");
-        assert_eq!(tidy("Grüße", 5), "Grüße");
     }
 }

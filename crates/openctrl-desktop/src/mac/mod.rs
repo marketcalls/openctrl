@@ -1,10 +1,10 @@
 //! The Mac, as the task loop sees it.
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done) only computes and is
-//! tested without a screen: `tree`, `matching`, `around`, `page`, `keys`, `quiet`, `pixels`. The rest talks to the system.
+//! tested without a screen: everything in `seen`, which Windows uses too, and here `keys` and `pixels`. The rest talks to the
+//! system.
 
 mod act;
-mod around;
 mod arrange;
 mod ax;
 mod dials;
@@ -15,20 +15,14 @@ mod input;
 mod keys;
 mod kind;
 mod layout;
-mod matching;
 mod menu;
-mod near;
 #[cfg(test)]
 mod on_screen;
-mod page;
 mod picture;
 mod pixels;
-mod quiet;
 mod read;
 mod selected;
 mod system;
-mod tree;
-mod typed;
 mod wake;
 mod watch;
 mod window;
@@ -36,6 +30,7 @@ mod window;
 mod without_screen;
 
 use crate::permissions::{Permission, granted};
+use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
 use ax::{ANSWER, Element, Failed, Value, sure};
 use find::{Focus, Found};
 use matching::Note;
@@ -83,7 +78,7 @@ pub struct Mac {
     apps: Vec<App>,
     /// The apps that show their menus in English, with the moment in which they started.
     english: Vec<(u32, Option<u64>)>,
-    typed: History,
+    typed: History<Element>,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
@@ -259,10 +254,9 @@ impl Desktop for Mac {
             return Err(Trouble::Gone);
         }
         // The person may have taken a while to say yes.
-        let now = self.search(approved.action(), judged.aim)?;
-        let targets = (approved.target(), judged.said.as_slice());
+        let now = self.search(approved.action(), judged.aim.clone())?;
         let where_to = |focus: &Option<Focus>| focus.as_ref().and_then(|it| it.control.clone());
-        if !matching::still_counts(targets, (&now.target, &now.said))
+        if !matching::still_counts(judged.seen(), now.seen())
             || !matching::is_unchanged(&where_to(&judged.focus), &where_to(&now.focus))
         {
             return Err(Trouble::Gone);
@@ -272,7 +266,9 @@ impl Desktop for Mac {
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
         self.acted = Some((Instant::now(), sources.collect()));
         let done = self.carry_out(&now, signal);
-        self.typed.add(&now, self.number);
+        let role = now.target.control.as_ref().map(|it| it.role);
+        let field = now.element.as_ref().map(|it| (it, now.content.clone()));
+        self.typed.add(&now.action, role, field, self.number);
         done
     }
 

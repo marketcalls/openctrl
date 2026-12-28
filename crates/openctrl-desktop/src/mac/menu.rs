@@ -163,6 +163,14 @@ fn is_called(title: &str, name: &str) -> bool {
     !name.trim().is_empty() && plain(title) == plain(name)
 }
 
+/// Whether these names in the menu bar are English ones. One alone proves nothing: other languages say "File" or "Help" too.
+pub fn is_english(menus: &[String]) -> bool {
+    let has = |name: &str| menus.iter().any(|it| it == name);
+    let sure = ["View", "Window", "Format", "Go"];
+    let common = ["File", "Edit", "Help"];
+    sure.iter().any(|it| has(it)) && common.iter().any(|it| has(it))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +181,20 @@ mod tests {
         assert!(is_called("Save As…", "save as"));
         assert!(!is_called("Save As…", "Save"));
         assert!(!is_called("", ""));
+    }
+
+    #[test]
+    fn the_menu_bar_shows_whether_an_app_is_in_english() {
+        let english = |names: &str| {
+            let names: Vec<_> = names.split(' ').map(String::from).collect();
+            is_english(&names)
+        };
+        assert!(english("Notes File Edit Format View Window Help"));
+        assert!(!english(
+            "Notizen Ablage Bearbeiten Darstellung Fenster Hilfe"
+        ));
+        assert!(!english("Notes File Edit Lihat Jendela Bantuan"));
+        assert!(!english("Notities Archief Wijzig Weergave Venster Help"));
+        assert!(!english(""));
     }
 }

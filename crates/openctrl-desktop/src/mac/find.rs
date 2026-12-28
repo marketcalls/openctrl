@@ -2,13 +2,13 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
-use super::kind::Part;
-use super::matching::{self, Wanted};
+use super::matching::{self, Seen, Wanted};
 use super::near::near;
-use super::read::{Limits, Reading, overlap, read};
+use super::page::{inner_pages, inner_pages_at, is_for_selection, overlap, pages_around};
+use super::read::{Limits, Reading, read};
 use super::selected::selected;
-use super::tree::{Node, above, control, is_usable, takes_text};
-use super::{Front, Mac, Remembered, keys, layout, menu, system};
+use super::tree::{above, control, is_usable};
+use super::{Front, MOST_NODES, Mac, Remembered, keys, layout, menu, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 /// For the address of a window that is not in front.
 const ADDRESS: Duration = Duration::from_secs(1);
+/// For everything that belongs to one dialog or form.
+const AROUND: Duration = Duration::from_secs(1);
 /// For the names of everything that is selected.
 const SELECTED: Duration = Duration::from_secs(1);
 /// For all menus of an app.
@@ -64,6 +66,8 @@ pub struct Found {
     pub content: Option<String>,
     /// For a command in the menu bar: where the focus is, because that is what it applies to.
     pub focus: Option<Focus>,
+    /// When the texts around were read.
+    pub at: Instant,
 }
 
 #[derive(Clone)]
@@ -248,6 +252,7 @@ impl Mac {
             said: Vec::new(),
             content: None,
             focus: None,
+            at: Instant::now(),
         })
     }
 
@@ -334,6 +339,7 @@ impl Mac {
             window: remembered.window,
             note: &remembered.note,
             element: same,
+            is_sure: true,
         };
         // It is looked for in what the window would be without the steps since then, and judged by what is there now.
         self.typed.note(&read.elements, &read.nodes);
@@ -415,7 +421,7 @@ impl Mac {
         if !self.english.contains(&app) {
             // An app that starts or is busy may not tell its menus yet. So only a yes is remembered.
             let bar = menu::bar(&front.element).ok()?;
-            if !around::is_english(&bar) {
+            if !menu::is_english(&bar) {
                 return None;
             }
             self.english.push(app);
@@ -440,6 +446,7 @@ fn empty(action: &Action, aim: Aim, front: &Front) -> Found {
         said: Vec::new(),
         content: None,
         focus: None,
+        at: Instant::now(),
     }
 }
 
@@ -455,6 +462,7 @@ fn without_window(action: &Action, aim: Aim, target: Target, path: Option<PathBu
         said: Vec::new(),
         content: None,
         focus: None,
+        at: Instant::now(),
     }
 }
 
@@ -463,14 +471,26 @@ pub fn switched_off() -> Trouble {
 }
 
 impl Found {
+    pub fn seen(&self) -> Seen<'_> {
+        Seen {
+            target: &self.target,
+            said: &self.said,
+            at: self.at,
+        }
+    }
+
     /// Everything in the dialog, form or message around the thing at `index`.
-    fn surround(&mut self, read: &Reading, index: usize, window: &Window) -> Result<(), Trouble> {
-        let near = near(read, index, window.dialog)?;
+    fn surround(&mut self, seen: &Reading, index: usize, window: &Window) -> Result<(), Trouble> {
+        let limits = || Limits::new(AROUND, MOST_NODES, true);
+        let near = near(seen, index, window.dialog, |part| {
+            read(part, None, &limits())
+        })?;
         self.target.around = near.said.iter().map(|it| it.text.clone()).collect();
         self.target.fields = near.fields;
         self.target.complete = near.complete;
         self.target.certain = near.certain;
         self.said = near.said;
+        self.at = Instant::now();
         Ok(())
     }
 
@@ -487,13 +507,6 @@ fn in_focus(front: &Front) -> Result<Vec<String>, Trouble> {
     focus.map_or(Ok(Vec::new()), |it| selected(it, Instant::now() + SELECTED))
 }
 
-/// Whether this is a command for whatever is selected, as in a menu that opened or in a toolbar.
-fn is_for_selection(nodes: &[Node], index: usize) -> bool {
-    let role = nodes[index].role;
-    let is_command = is_usable(role) && !takes_text(role);
-    is_command && above(nodes, index).any(|it| matches!(nodes[it].part, Part::Menu | Part::Toolbar))
-}
-
 /// Where this element is in the list. Something that is too small to be there counts as what is around it.
 fn position(read: &Reading, element: Element) -> Option<usize> {
     let mut next = Some(element);
@@ -506,31 +519,6 @@ fn position(read: &Reading, element: Element) -> Option<usize> {
         next = element.one("AXParent");
     }
     None
-}
-
-/// The pages that this is on, from the inside out.
-fn pages_around(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
-    let from_here = std::iter::once(index).chain(above(nodes, index));
-    from_here.filter(|&it| nodes[it].part == Part::Page)
-}
-
-type Address = Result<String, Unreadable>;
-
-/// The outermost page around this, and the addresses of all others, from the outside in.
-fn inner_pages(nodes: &[Node], index: usize) -> (Option<usize>, Vec<Address>) {
-    let mut pages: Vec<_> = pages_around(nodes, index).collect();
-    let outer = pages.pop();
-    let address = |it: &usize| nodes[*it].address.clone().ok_or(Unreadable);
-    (outer, pages.iter().rev().map(address).collect())
-}
-
-/// The addresses of all pages at this point that are inside another one.
-fn inner_pages_at(nodes: &[Node], dot: Place) -> Vec<Address> {
-    let is_page = |it: usize| nodes[it].part == Part::Page;
-    let inner = (0..nodes.len()).filter(|&it| is_page(it) && above(nodes, it).any(is_page));
-    let here = inner.filter(|&it| overlap(nodes[it].place, dot).is_some());
-    here.map(|it| nodes[it].address.clone().ok_or(Unreadable))
-        .collect()
 }
 
 /// What Return or Space press while the control at `index` has the focus.
@@ -550,17 +538,14 @@ fn pressed(
             let listed = default
                 .as_ref()
                 .and_then(|default| read_.elements.iter().position(|it| it == default));
-            let found = around::pressed_by_return(nodes, index, listed);
+            let found = around::pressed_by_return(nodes, index, listed, false);
             if found.is_none() && listed.is_none() && nodes[index].role != Role::TextArea {
                 // It is there but out of view.
                 return default.map(|it| alone(&it)).transpose();
             }
             found
         }
-        "space" | " " => {
-            let role = nodes[index].role;
-            (is_usable(role) && !takes_text(role)).then_some(index)
-        }
+        "space" | " " => around::pressed_by_space(nodes, index),
         _ => None,
     };
     Ok(pressed.map(|it| control(nodes, it, ControlId(0))))
@@ -609,69 +594,4 @@ pub fn is_inside(inner: &Element, outer: &Element) -> bool {
         };
     }
     false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::tree::tests::tree;
-    use super::*;
-
-    fn shop() -> Vec<Node> {
-        let mut nodes =
-            tree("group\n  page\n    button Back\n    page\n      page\n        field Code");
-        nodes[1].address = Some("https://shop.example.com/".into());
-        nodes[3].address = Some("https://pay.example.net/".into());
-        nodes
-    }
-
-    #[test]
-    fn a_control_is_on_every_page_around_it() {
-        let nodes = shop();
-        let pay = Ok("https://pay.example.net/".to_string());
-        assert_eq!(inner_pages(&nodes, 0), (None, vec![]));
-        assert_eq!(inner_pages(&nodes, 2), (Some(1), vec![]));
-        assert_eq!(
-            inner_pages(&nodes, 5),
-            (Some(1), vec![pay.clone(), Err(Unreadable)])
-        );
-        // The page itself, if a point in it hit nothing else.
-        assert_eq!(inner_pages(&nodes, 3), (Some(1), vec![pay]));
-    }
-
-    #[test]
-    fn a_point_where_nothing_is_known_is_on_every_inner_page_that_is_there() {
-        let mut nodes = shop();
-        let place = |x, width| Place {
-            x,
-            y: 0.0,
-            width,
-            height: 500.0,
-        };
-        nodes[1].place = place(0.0, 500.0);
-        nodes[3].place = place(250.0, 250.0);
-        nodes[4].place = place(400.0, 100.0);
-        let at = |x| {
-            inner_pages_at(
-                &nodes,
-                Place {
-                    y: 9.0,
-                    height: 1.0,
-                    ..place(x, 1.0)
-                },
-            )
-            .len()
-        };
-        assert_eq!([at(100.0), at(300.0), at(450.0)], [0, 1, 2]);
-    }
-
-    #[test]
-    fn a_command_in_a_menu_or_a_toolbar_is_for_what_is_selected() {
-        let nodes = tree(
-            "group\n  bar\n    button Delete\n    field Find\n  menu\n    item Delete\n  button Send",
-        );
-        let found: Vec<_> = (0..nodes.len())
-            .filter(|&it| is_for_selection(&nodes, it))
-            .collect();
-        assert_eq!(found, [2, 5]);
-    }
 }

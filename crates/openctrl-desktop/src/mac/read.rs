@@ -2,40 +2,15 @@
 
 use super::ax::{Answer, Element, Failed, Names, Value, sure};
 use super::kind::{self, Part, Words, kind};
-use super::tree::{Node, above, in_reading_order, is_usable, name_by_content, takes_text};
+use super::page::overlap;
+use super::reading;
+pub use super::reading::{Limits, read_steadily};
+use super::tree::{Node, is_usable, takes_text};
 use openctrl_core::screen::{Place, Role};
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-/// What was read, in reading order.
-pub struct Reading {
-    pub nodes: Vec<Node>,
-    /// The same positions as in `nodes`.
-    pub elements: Vec<Element>,
-    /// Everything that was asked for has been read. No text is missing.
-    pub complete: bool,
-    /// Something went away while it was read, so what came in its place may be missing. Another try can help.
-    pub changed: bool,
-    /// The app took too long, or there was too much of it. So a large part can be missing.
-    pub cut: bool,
-}
-
-pub struct Limits {
-    pub until: Instant,
-    pub most: usize,
-    /// Also what is scrolled out of view.
-    pub all: bool,
-}
-
-impl Limits {
-    pub fn new(time: Duration, most: usize, all: bool) -> Limits {
-        Limits {
-            until: Instant::now() + time,
-            most,
-            all,
-        }
-    }
-}
+pub type Reading = reading::Reading<Element>;
 
 /// An app that was too slow this often is not asked any more.
 const MOST_WAITS: usize = 2;
@@ -216,26 +191,13 @@ impl<'a> Reader<'a> {
     }
 
     fn finish(self) -> Reading {
-        let (mut nodes, from) = in_reading_order(self.nodes);
-        name_by_content(&mut nodes);
-        let mut elements: Vec<_> = self.elements.into_iter().map(Some).collect();
         Reading {
-            elements: from.iter().filter_map(|&it| elements[it].take()).collect(),
-            nodes,
             complete: self.complete,
             changed: self.changed,
             cut: self.cut || !self.complete && self.waits > 0,
+            ..Reading::new(self.nodes, self.elements)
         }
     }
-}
-
-/// Once more if something went away in the meantime, because what came in its place may have been missed.
-pub fn read_steadily(mut read: impl FnMut() -> Result<Reading, Failed>) -> Result<Reading, Failed> {
-    let first = read()?;
-    if first.complete || !first.changed {
-        return Ok(first);
-    }
-    read()
 }
 
 /// What the answers mean, what is inside it, its role in the words of macOS, and why something of it may be missing. Nothing if
@@ -434,26 +396,6 @@ pub fn place(position: Option<Value>, size: Option<Value>) -> Place {
     }
 }
 
-/// The part that both have, if there is one.
-pub fn overlap(a: Place, b: Place) -> Option<Place> {
-    let (left, top) = (a.x.max(b.x), a.y.max(b.y));
-    let right = (a.x + a.width).min(b.x + b.width);
-    let bottom = (a.y + a.height).min(b.y + b.height);
-    (right > left && bottom > top).then_some(Place {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
-    })
-}
-
-/// The addresses of the pages that are not inside another page.
-pub fn pages(nodes: &[Node]) -> Vec<Option<String>> {
-    let is_page = |index: usize| nodes[index].part == Part::Page;
-    let outer = (0..nodes.len()).filter(|&it| is_page(it) && !above(nodes, it).any(is_page));
-    outer.map(|index| nodes[index].address.clone()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,29 +417,6 @@ mod tests {
             said(Role::TextField, Value::Text("a".into())),
             Some("a".into())
         );
-    }
-
-    #[test]
-    fn what_only_touches_the_view_is_outside_of_it() {
-        let place = |x, width| Place {
-            x,
-            y: 0.0,
-            width,
-            height: 10.0,
-        };
-        assert_eq!(overlap(place(0.0, 100.0), place(100.0, 50.0)), None);
-        assert_eq!(
-            overlap(place(0.0, 100.0), place(90.0, 50.0)),
-            Some(place(90.0, 10.0))
-        );
-    }
-
-    #[test]
-    fn only_the_outer_page_gives_the_address() {
-        let mut nodes = super::super::tree::tests::tree("group\n  page\n    page\n  page");
-        nodes[1].address = Some("https://example.com/".into());
-        nodes[2].address = Some("https://ads.example/".into());
-        assert_eq!(pages(&nodes), [Some("https://example.com/".into()), None]);
     }
 
     #[test]
