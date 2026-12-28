@@ -4264,6 +4264,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "objc2-service-management",
  "openctrl-core",
+ "png",
  "security-framework",
  "windows 0.62.2",
 ]

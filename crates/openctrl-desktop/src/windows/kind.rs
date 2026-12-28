@@ -1,0 +1,405 @@
+//! What the words of UI Automation mean for openctrl.
+
+use openctrl_core::screen::Role;
+
+/// What something is for the things inside and around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Part {
+    /// An open menu.
+    Menu,
+    Dialog,
+    Form,
+    Toolbar,
+    /// A web page, also one inside another.
+    Page,
+    /// Of a list or a table.
+    Row,
+    /// A field that finds things and sends nothing.
+    Search,
+    #[default]
+    Plain,
+}
+
+/// The numbers that UI Automation has for kinds of controls.
+pub mod is {
+    pub const BUTTON: i32 = 50000;
+    pub const CALENDAR: i32 = 50001;
+    pub const CHECK_BOX: i32 = 50002;
+    pub const COMBO_BOX: i32 = 50003;
+    pub const EDIT: i32 = 50004;
+    pub const LINK: i32 = 50005;
+    pub const IMAGE: i32 = 50006;
+    pub const LIST_ITEM: i32 = 50007;
+    pub const LIST: i32 = 50008;
+    pub const MENU: i32 = 50009;
+    pub const MENU_BAR: i32 = 50010;
+    pub const MENU_ITEM: i32 = 50011;
+    pub const RADIO_BUTTON: i32 = 50013;
+    pub const SCROLL_BAR: i32 = 50014;
+    pub const SLIDER: i32 = 50015;
+    pub const SPINNER: i32 = 50016;
+    pub const STATUS_BAR: i32 = 50017;
+    pub const TAB: i32 = 50018;
+    pub const TAB_ITEM: i32 = 50019;
+    pub const TEXT: i32 = 50020;
+    pub const TOOL_BAR: i32 = 50021;
+    pub const TOOL_TIP: i32 = 50022;
+    pub const TREE: i32 = 50023;
+    pub const TREE_ITEM: i32 = 50024;
+    pub const GROUP: i32 = 50026;
+    pub const THUMB: i32 = 50027;
+    pub const DATA_GRID: i32 = 50028;
+    pub const DATA_ITEM: i32 = 50029;
+    pub const DOCUMENT: i32 = 50030;
+    pub const SPLIT_BUTTON: i32 = 50031;
+    pub const WINDOW: i32 = 50032;
+    pub const PANE: i32 = 50033;
+    pub const HEADER: i32 = 50034;
+    pub const HEADER_ITEM: i32 = 50035;
+    pub const TABLE: i32 = 50036;
+    pub const TITLE_BAR: i32 = 50037;
+    pub const SEPARATOR: i32 = 50038;
+    pub const APP_BAR: i32 = 50040;
+}
+
+/// What an app says about one thing.
+#[derive(Clone, Debug, Default)]
+pub struct Told {
+    /// One of the numbers in `is`.
+    pub kind: i32,
+    /// On a web page: the role that the page gives it.
+    pub aria: String,
+    pub class: String,
+    /// The name that the app's makers use for it. The same in every language.
+    pub id: String,
+    pub name: String,
+    pub dialog: bool,
+    pub form: bool,
+    pub heading: bool,
+    /// The app says that it is meant for a password.
+    pub password: bool,
+    /// Whether its value can be changed. Nothing if it has none.
+    pub writable: Option<bool>,
+    pub invokes: bool,
+    pub toggles: bool,
+    pub expands: bool,
+    pub several_lines: bool,
+    /// A document that is a web page and no text to write in.
+    pub page: bool,
+}
+
+/// `inside` is the kind of what it is directly in.
+pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
+    if told.dialog || matches!(told.aria.as_str(), "dialog" | "alertdialog") {
+        return (Role::Dialog, Part::Dialog);
+    }
+    if told.form || told.aria == "form" {
+        return (Role::Group, Part::Form);
+    }
+    if is_password(told) {
+        return (Role::PasswordField, Part::Plain);
+    }
+    let in_rows = matches!(inside, is::LIST_ITEM | is::DATA_ITEM | is::TREE_ITEM);
+    let role = match told.kind {
+        is::MENU => return (Role::Group, Part::Menu),
+        is::TOOL_BAR | is::APP_BAR => return (Role::Group, Part::Toolbar),
+        is::DOCUMENT if told.page => return (Role::Group, Part::Page),
+        is::LIST_ITEM | is::TREE_ITEM | is::DATA_ITEM => return (Role::Row, Part::Row),
+        // Tables show their cells as fields that nobody can write in.
+        is::EDIT if in_rows && told.writable != Some(true) => Role::Text,
+        is::EDIT if finds_things(told) => return (Role::TextField, Part::Search),
+        is::EDIT if told.several_lines => Role::TextArea,
+        is::EDIT => Role::TextField,
+        is::DOCUMENT if told.writable == Some(true) => Role::TextArea,
+        is::DOCUMENT => Role::Group,
+        is::COMBO_BOX if told.writable == Some(true) => {
+            let part = if finds_things(told) {
+                Part::Search
+            } else {
+                Part::Plain
+            };
+            return (Role::TextField, part);
+        }
+        is::COMBO_BOX => Role::PopUpButton,
+        is::BUTTON | is::CHECK_BOX
+            if told.aria == "switch" || told.toggles && told.class == "ToggleSwitch" =>
+        {
+            Role::Switch
+        }
+        is::BUTTON if told.expands && !told.invokes => Role::PopUpButton,
+        is::BUTTON | is::SPLIT_BUTTON => Role::Button,
+        is::LINK => Role::Link,
+        is::MENU_ITEM => Role::MenuItem,
+        is::CHECK_BOX => Role::CheckBox,
+        is::RADIO_BUTTON => Role::RadioButton,
+        is::SLIDER | is::SPINNER => Role::Slider,
+        is::TAB_ITEM => Role::Tab,
+        is::LIST | is::TREE => Role::List,
+        is::TABLE | is::DATA_GRID | is::CALENDAR => Role::Table,
+        is::HEADER_ITEM => Role::Cell,
+        is::TEXT if told.heading || told.aria == "heading" => Role::Heading,
+        is::TEXT => Role::Text,
+        is::IMAGE => Role::Image,
+        is::GROUP | is::PANE | is::WINDOW | is::TAB | is::MENU_BAR => Role::Group,
+        is::STATUS_BAR | is::HEADER | is::TITLE_BAR => Role::Group,
+        _ => Role::Other,
+    };
+    let in_list = matches!(inside, is::LIST | is::TREE | is::TABLE | is::DATA_GRID);
+    let is_row = matches!(told.aria.as_str(), "article" | "listitem" | "row");
+    let part = if in_list || is_row {
+        Part::Row
+    } else {
+        Part::Plain
+    };
+    (role, part)
+}
+
+/// Whether neither it nor what is in it tells anything that is not somewhere else too.
+pub fn is_empty_shell(told: &Told) -> bool {
+    matches!(
+        told.kind,
+        is::SCROLL_BAR | is::THUMB | is::SEPARATOR | is::TOOL_TIP
+    ) || told.kind == is::MENU_BAR && told.id == "SystemMenuBar"
+}
+
+/// Also fields that show what is typed but are meant for a password.
+pub fn is_password(told: &Told) -> bool {
+    let field = match told.kind {
+        is::EDIT | is::COMBO_BOX => true,
+        // The name of a page or of a file to read is no name of a field.
+        is::DOCUMENT => !told.page && told.writable == Some(true),
+        _ => false,
+    };
+    let name = told.name.to_lowercase();
+    let mut words = name.split(|c: char| !c.is_alphanumeric());
+    told.password || field && words.any(|it| matches!(it, "password" | "passcode" | "passphrase"))
+}
+
+fn finds_things(told: &Told) -> bool {
+    let name = told.name.to_lowercase();
+    let first = name.split(|c: char| !c.is_alphanumeric()).next();
+    told.aria == "searchbox" || matches!(first, Some("search" | "find" | "filter"))
+}
+
+/// The buttons in the corner of a window are named in the language of Windows, and "Close" alone could be anything.
+pub fn window_button(id: &str, inside: i32) -> Option<&'static str> {
+    if inside != is::TITLE_BAR {
+        return None;
+    }
+    match id {
+        "Close" => Some("Close window"),
+        "Minimize" | "Minimize-Restore" => Some("Minimize window"),
+        "Maximize" | "Maximize-Restore" | "Restore" => Some("Zoom window"),
+        _ => None,
+    }
+}
+
+pub fn is_window_button(name: &str) -> bool {
+    matches!(name, "Close window" | "Minimize window" | "Zoom window")
+}
+
+/// In one line, without signs that a person cannot see, and at most this many characters.
+pub fn tidy(text: &str, most: usize) -> String {
+    let seen: String = text.chars().filter(|it| !is_hidden(*it)).collect();
+    let words: Vec<_> = seen.split_whitespace().collect();
+    cut(&words.join(" "), most)
+}
+
+/// The beginning, with a sign that there is more.
+pub fn cut(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
+        None => text.into(),
+    }
+}
+
+/// Signs without a shape, and those that turn the direction of the letters after them.
+fn is_hidden(c: char) -> bool {
+    match c {
+        '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => true,
+        '\u{2060}'..='\u{2069}' | '\u{feff}' => true,
+        _ => c.is_control() && !c.is_whitespace(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn told(kind: i32) -> Told {
+        Told {
+            kind,
+            ..Told::default()
+        }
+    }
+
+    fn field(name: &str) -> Told {
+        Told {
+            name: name.into(),
+            writable: Some(true),
+            ..told(is::EDIT)
+        }
+    }
+
+    #[test]
+    fn a_password_field_is_known_by_its_kind_or_by_its_name() {
+        let secret = Told {
+            password: true,
+            ..field("")
+        };
+        assert_eq!(kind(&secret, 0).0, Role::PasswordField);
+        for name in [
+            "Password",
+            "New password",
+            "Confirm Password:",
+            "Your passcode",
+            "Passphrase",
+        ] {
+            assert_eq!(kind(&field(name), 0).0, Role::PasswordField, "{name}");
+        }
+        assert_eq!(kind(&field("Name"), 0).0, Role::TextField);
+        let button = Told {
+            name: "Forgot password".into(),
+            ..told(is::BUTTON)
+        };
+        assert!(!is_password(&button));
+    }
+
+    #[test]
+    fn a_password_field_that_is_named_like_a_search_or_has_several_lines_stays_one() {
+        let search = Told {
+            password: true,
+            several_lines: true,
+            ..field("Search")
+        };
+        assert_eq!(kind(&search, 0).0, Role::PasswordField);
+        // Also in a table, where fields are usually only cells.
+        for cell in [
+            Told {
+                password: true,
+                writable: None,
+                ..field("")
+            },
+            Told {
+                writable: Some(false),
+                ..field("Password")
+            },
+        ] {
+            assert_eq!(kind(&cell, is::DATA_ITEM).0, Role::PasswordField);
+        }
+    }
+
+    #[test]
+    fn a_page_about_passwords_is_still_a_page() {
+        let page = Told {
+            name: "Reset your password".into(),
+            page: true,
+            ..told(is::DOCUMENT)
+        };
+        assert_eq!(kind(&page, 0).1, Part::Page);
+    }
+
+    #[test]
+    fn a_dialog_is_known_in_apps_and_on_web_pages() {
+        let named = |aria: &str| Told {
+            aria: aria.into(),
+            ..told(is::GROUP)
+        };
+        let window = Told {
+            dialog: true,
+            ..told(is::WINDOW)
+        };
+        for it in [named("dialog"), named("alertdialog"), window] {
+            assert_eq!(kind(&it, 0), (Role::Dialog, Part::Dialog));
+        }
+        // A window inside another one, such as a document in an older app.
+        assert_eq!(kind(&told(is::WINDOW), 0), (Role::Group, Part::Plain));
+    }
+
+    #[test]
+    fn whatever_stands_directly_in_a_list_is_a_row() {
+        for item in [is::LIST_ITEM, is::TREE_ITEM, is::DATA_ITEM] {
+            assert_eq!(kind(&told(item), is::LIST), (Role::Row, Part::Row));
+        }
+        assert_eq!(kind(&told(is::GROUP), is::LIST), (Role::Group, Part::Row));
+        assert_eq!(kind(&told(is::LINK), is::LIST), (Role::Link, Part::Row));
+        assert_eq!(kind(&told(is::GROUP), is::GROUP).1, Part::Plain);
+    }
+
+    #[test]
+    fn a_cell_that_nobody_can_write_in_is_text_and_one_that_can_be_changed_is_a_field() {
+        let cell = |writable| Told {
+            writable: Some(writable),
+            ..told(is::EDIT)
+        };
+        assert_eq!(kind(&cell(false), is::LIST_ITEM).0, Role::Text);
+        assert_eq!(kind(&cell(true), is::LIST_ITEM).0, Role::TextField);
+        // A field that is only locked at the moment is still a field.
+        assert_eq!(kind(&cell(false), is::GROUP).0, Role::TextField);
+    }
+
+    #[test]
+    fn a_list_to_choose_from_is_no_field_unless_one_can_write_in_it() {
+        let combo = |writable| Told {
+            writable: Some(writable),
+            expands: true,
+            ..told(is::COMBO_BOX)
+        };
+        assert_eq!(kind(&combo(false), 0).0, Role::PopUpButton);
+        assert_eq!(kind(&combo(true), 0).0, Role::TextField);
+    }
+
+    #[test]
+    fn a_document_is_a_page_or_a_text_to_write_in() {
+        let page = Told {
+            page: true,
+            ..told(is::DOCUMENT)
+        };
+        assert_eq!(kind(&page, 0), (Role::Group, Part::Page));
+        let letter = Told {
+            writable: Some(true),
+            ..told(is::DOCUMENT)
+        };
+        assert_eq!(kind(&letter, 0), (Role::TextArea, Part::Plain));
+        assert_eq!(kind(&told(is::DOCUMENT), 0).0, Role::Group);
+    }
+
+    #[test]
+    fn special_buttons_are_told_apart() {
+        let button = told(is::BUTTON);
+        let switch = Told {
+            toggles: true,
+            class: "ToggleSwitch".into(),
+            ..button.clone()
+        };
+        assert_eq!(kind(&switch, 0).0, Role::Switch);
+        let menu = Told {
+            expands: true,
+            ..button.clone()
+        };
+        assert_eq!(kind(&menu, 0).0, Role::PopUpButton);
+        let both = Told {
+            invokes: true,
+            ..menu
+        };
+        assert_eq!(kind(&both, 0).0, Role::Button);
+        assert_eq!(kind(&told(50999), 0).0, Role::Other);
+    }
+
+    #[test]
+    fn the_buttons_of_the_window_are_not_mistaken_for_buttons_of_the_app() {
+        assert_eq!(window_button("Close", is::TITLE_BAR), Some("Close window"));
+        assert_eq!(window_button("Close", is::GROUP), None);
+        assert_eq!(window_button("Help", is::TITLE_BAR), None);
+    }
+
+    #[test]
+    fn a_name_cannot_hide_anything_in_signs_that_nobody_sees() {
+        assert_eq!(tidy("  Save \n  as\t…\u{200b} ", 50), "Save as …");
+        assert_eq!(tidy("De\u{200d}le\u{2060}te", 50), "Delete");
+        // Would turn the letters after it around.
+        assert_eq!(tidy("Send\u{202e}lecnaC", 50), "SendlecnaC");
+        assert_eq!(tidy("Grüße", 3), "Grü…");
+        assert_eq!(tidy("Grüße", 5), "Grüße");
+    }
+}

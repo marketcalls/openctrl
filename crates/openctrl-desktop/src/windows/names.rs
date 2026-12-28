@@ -1,0 +1,225 @@
+//! What apps, windows and menu items are called on Windows, so that the same app always has the same id.
+//!
+//! An app from the store has an id of its own, `Family_hash!App`, which only its maker can sign. All others are known by the
+//! file that runs, such as `notepad.exe`, in small letters. The folder does not count, because it differs from computer to
+//! computer.
+
+use super::kind::tidy;
+
+/// The part after the last slash, in small letters.
+pub fn program_id(path: &str) -> String {
+    let path = path.trim_end_matches(['\\', '/']);
+    path.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+/// Without the folder and the ending, if nothing better is known.
+pub fn program_name(path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    let end = file.len().saturating_sub(4);
+    match file.get(end..) {
+        Some(ending) if ending.eq_ignore_ascii_case(".exe") => file[..end].into(),
+        _ => file.into(),
+    }
+}
+
+/// The program behind an entry of the Start menu. Some entries start a helper first, which looks for updates and then starts
+/// the real one: `Update.exe --processStart mail.exe`.
+pub fn started_by(target: &str, arguments: &str) -> String {
+    let mut words = arguments.split_whitespace();
+    let real = words
+        .find(|it| it.eq_ignore_ascii_case("--processStart"))
+        .and_then(|_| words.next());
+    match real {
+        Some(real) if program_id(target) == "update.exe" => program_id(real.trim_matches('"')),
+        _ => program_id(target),
+    }
+}
+
+/// Whether this is the id of an app from the store.
+pub fn is_from_store(id: &str) -> bool {
+    id.split_once('!')
+        .is_some_and(|(family, app)| family.contains('_') && !app.is_empty() && !id.contains('\\'))
+}
+
+/// What Windows knows about a window besides its place.
+#[derive(Clone, Debug, Default)]
+pub struct Traits {
+    pub visible: bool,
+    /// Exists, but the system shows it nowhere, such as on another virtual desktop.
+    pub cloaked: bool,
+    pub has_owner: bool,
+    /// Of the kinds that the task bar leaves out.
+    pub is_tool: bool,
+    pub never_active: bool,
+    /// Meant for the task bar although it is one of these kinds.
+    pub is_app: bool,
+    pub titled: bool,
+    pub class: String,
+}
+
+/// Whether a person would call it a window: what the task bar shows.
+pub fn is_app_window(window: &Traits) -> bool {
+    window.visible
+        && !window.cloaked
+        && window.titled
+        && !is_part_of_system(&window.class)
+        && (window.is_app || !(window.has_owner || window.is_tool || window.never_active))
+}
+
+/// Something that opened beside the window in front and belongs to it, such as a menu. Nobody can find it inside the window.
+pub fn is_popup(window: &Traits) -> bool {
+    let hint = window.class.to_lowercase().contains("tooltip");
+    window.visible
+        && !window.cloaked
+        && !window.is_app
+        && !hint
+        && (window.class == MENU || window.has_owner || window.is_tool || window.never_active)
+}
+
+/// A classic menu while it is open.
+pub const MENU: &str = "#32768";
+/// A classic dialog.
+pub const DIALOG: &str = "#32770";
+
+/// The desktop and the task bar. To close one of them means to shut down the computer.
+pub fn is_part_of_system(class: &str) -> bool {
+    matches!(
+        class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
+}
+
+/// The name of a classic menu item and the keys beside it. `&` marks the letter to press while the menu is open.
+pub fn menu_text(text: &str) -> (String, &str) {
+    let (name, keys) = text.split_once('\t').unwrap_or((text, ""));
+    let mut plain = String::with_capacity(name.len());
+    let mut letters = name.chars();
+    while let Some(letter) = letters.next() {
+        // Two of them stand for a real one.
+        plain.extend(if letter == '&' {
+            letters.next()
+        } else {
+            Some(letter)
+        });
+    }
+    (tidy(&plain, 200), keys.trim())
+}
+
+/// The dots at the end only say that a question follows, and nobody can hear or type them reliably.
+pub fn is_called(title: &str, name: &str) -> bool {
+    let plain = |text: &str| {
+        let text = tidy(text, 200).to_lowercase();
+        text.trim_end_matches(['.', '\u{2026}', ' ']).to_string()
+    };
+    !name.trim().is_empty() && plain(title) == plain(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_is_found_with_and_without_its_dots_but_not_by_half_a_name() {
+        assert!(is_called("Save As…", "Save As..."));
+        assert!(is_called("Save As…", "save as"));
+        assert!(!is_called("Save As…", "Save"));
+        assert!(!is_called("", ""));
+    }
+
+    #[test]
+    fn a_menu_item_is_read_without_its_marks_and_with_its_keys() {
+        let read = |text| menu_text(text);
+        assert_eq!(read("&Save\tCtrl+S"), ("Save".into(), "Ctrl+S"));
+        assert_eq!(read("Save &As..."), ("Save As...".into(), ""));
+        assert_eq!(read("Cut && Paste"), ("Cut & Paste".into(), ""));
+        assert_eq!(read("Copy(&C)"), ("Copy(C)".into(), ""));
+        assert_eq!(read(""), (String::new(), ""));
+    }
+
+    #[test]
+    fn a_program_has_the_same_id_wherever_it_is_installed() {
+        assert_eq!(
+            program_id("C:\\Program Files\\Notes\\Notes.EXE"),
+            "notes.exe"
+        );
+        assert_eq!(program_id("D:/tools/notes.exe"), "notes.exe");
+        assert_eq!(program_id("notes.exe"), "notes.exe");
+        assert_eq!(program_id(""), "");
+        assert_eq!(program_name("C:\\Notes\\My Notes.exe"), "My Notes");
+        assert_eq!(program_name("é.exe"), "é");
+        assert_eq!(program_name("éé"), "éé");
+    }
+
+    /// Otherwise an app that the person hides in the settings would not be the one that openctrl sees running.
+    #[test]
+    fn an_entry_that_starts_a_helper_first_is_known_by_the_real_program() {
+        let helper = "C:\\Apps\\chat\\Update.exe";
+        assert_eq!(started_by(helper, "--processStart Chat.exe"), "chat.exe");
+        assert_eq!(
+            started_by(helper, "--processStart \"Chat.exe\""),
+            "chat.exe"
+        );
+        assert_eq!(started_by(helper, ""), "update.exe");
+        assert_eq!(
+            started_by("C:\\chat.exe", "--processStart a.exe"),
+            "chat.exe"
+        );
+    }
+
+    #[test]
+    fn an_app_from_the_store_is_told_from_a_program() {
+        assert!(is_from_store("Example.Mail_8wekyb3d8bbwe!App"));
+        assert!(!is_from_store("notes.exe"));
+        assert!(!is_from_store("{6D809377}\\Wow!_\\notes.exe"));
+        assert!(!is_from_store("Wow!"));
+    }
+
+    fn window(class: &str) -> Traits {
+        Traits {
+            visible: true,
+            titled: true,
+            class: class.into(),
+            ..Traits::default()
+        }
+    }
+
+    #[test]
+    fn the_task_bar_and_the_desktop_are_no_windows_to_close() {
+        assert!(is_app_window(&window("Notes")));
+        for class in ["Progman", "WorkerW", "Shell_TrayWnd"] {
+            assert!(!is_app_window(&window(class)), "{class}");
+        }
+    }
+
+    #[test]
+    fn a_window_is_what_the_task_bar_shows() {
+        type Change = fn(&mut Traits);
+        let changes: [Change; 5] = [
+            |it| it.visible = false,
+            |it| it.cloaked = true,
+            |it| it.titled = false,
+            |it| it.has_owner = true,
+            |it| it.is_tool = true,
+        ];
+        for change in changes {
+            let mut window = window("Notes");
+            change(&mut window);
+            assert!(!is_app_window(&window), "{window:?}");
+        }
+        let mut marked = window("Notes");
+        (marked.has_owner, marked.is_app) = (true, true);
+        assert!(is_app_window(&marked));
+    }
+
+    #[test]
+    fn a_menu_belongs_to_the_window_in_front_and_a_second_window_does_not() {
+        assert!(is_popup(&window(MENU)));
+        assert!(!is_popup(&window("Notes")));
+        let mut hint = window("tooltips_class32");
+        hint.is_tool = true;
+        assert!(!is_popup(&hint));
+    }
+}

@@ -1,4 +1,4 @@
-//! What openctrl needs from the operating system. On Windows it only opens apps and websites so far.
+//! What openctrl needs from the operating system.
 
 #[cfg(target_os = "macos")]
 pub mod apps;
@@ -17,7 +17,8 @@ pub mod mac;
 pub mod permissions;
 #[cfg(target_os = "macos")]
 pub mod stop;
-#[cfg(target_os = "windows")]
-mod windows;
+/// In tests also on the other systems, because half of it only computes.
+#[cfg(any(target_os = "windows", test))]
+pub mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::apps;
