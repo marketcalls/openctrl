@@ -4,6 +4,7 @@
 mod case;
 mod decision;
 mod families;
+mod formula;
 mod judge;
 mod meaning;
 mod names;
@@ -246,6 +247,7 @@ mod tests {
         for source in [
             include_str!("safety/decision.rs"),
             include_str!("safety/families.rs"),
+            include_str!("safety/formula.rs"),
             include_str!("safety/judge.rs"),
             include_str!("safety/meaning.rs"),
             include_str!("safety/names.rs"),

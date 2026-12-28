@@ -115,6 +115,7 @@ impl Judge<'_> {
         address
             .and(|| self.takes_text(control, text.unwrap_or_default()))
             .and(|| self.special_letters(control, text.unwrap_or_default()))
+            .and(|| self.formula(control, text.unwrap_or_default()))
             .and(|| self.pass_on(Some(control), text))
     }
 

