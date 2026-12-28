@@ -330,3 +330,47 @@ fn a_sign_for_and_alone_is_no_reason_to_ask() {
         ]);
     }
 }
+
+/// The desktop hands over only the first part of a long text, so nobody knows whether the new one has all the rest.
+#[test]
+fn a_text_that_is_not_known_to_its_end_is_not_replaced_without_a_question() {
+    let whole = "The garden opens at nine, and the roses need water. ".repeat(100);
+    let known: String = whole.chars().take(2_000).chain(['\u{2026}']).collect();
+    let new: String = whole.chars().take(4_000).collect();
+    let change = |role, old: &str, new: &str| set(role, "Text", new).holding(old);
+    asks([
+        change(Role::TextArea, &known, &new),
+        change(Role::TextArea, &known, &whole.replace("nine", "ten")),
+        change(Role::TextArea, &known, &format!("{known} And more.")),
+        change(Role::TextField, &known, &new),
+        change(Role::Cell, &known, &new),
+    ]);
+    go([
+        change(Role::TextArea, &whole, &whole.replacen("nine", "ten", 1)),
+        // This one only ends like that.
+        change(
+            Role::TextArea,
+            "Milk, bread\u{2026}",
+            "Milk, bread\u{2026} and eggs",
+        ),
+        change(Role::TextArea, "", &new),
+    ]);
+}
+
+/// Browsers show day, month and year as parts of their own, and each takes digits as a text field does.
+#[test]
+fn digits_go_into_a_part_of_a_date() {
+    let part = |keys: &str| key(keys, Role::Slider, "Month Date of visit").on(CLUB);
+    go([part("2"), part("0"), part("up"), part("tab")]);
+    asks([
+        part("d"),
+        part("#"),
+        part("main 2").dialog(&["Date of visit"]),
+        key("2", Role::Button, "Date of visit").on(CLUB),
+        key("2", Role::Group, "Page").on(CLUB),
+        key("2", Role::List, "Inbox").on(CLUB),
+        part("2")
+            .on("https://club.example.org/settings")
+            .after_reading(),
+    ]);
+}

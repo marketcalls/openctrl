@@ -45,7 +45,8 @@ impl Judge<'_> {
         }
         let old = control.value.as_deref().unwrap_or_default().trim();
         let one_line = matches!(control.role, Role::TextField | Role::Cell) && !old.contains('\n');
-        let lost = !old.is_empty() && !one_line && !text.contains(old) && !is_correction(old, text);
+        let kept = one_line || text.contains(old) || is_correction(old, text);
+        let lost = !old.is_empty() && (is_cut(old) || !kept);
         self.type_into(Some(control), Some(text)).and(|| {
             if lost {
                 ask(
@@ -615,6 +616,9 @@ impl Judge<'_> {
             .all(|c| c.is_ascii_digit() || "+-*/=.,".contains(c));
         if writes {
             self.type_into(Some(control), Some(letter))
+        } else if control.role == Role::Slider && letter.chars().all(|c| c.is_ascii_digit()) {
+            // Browsers show the parts of a date like this. A digit there is what `set` may fill in as well.
+            self.setting(control)
         } else if calculates && !self.in_browser() && !self.in_context() {
             Decision::Go
         } else {
@@ -675,6 +679,12 @@ impl Judge<'_> {
             false,
         )
     }
+}
+
+/// Whether this is only the first part of a long text. Nobody can say then whether a new text keeps the rest.
+fn is_cut(text: &str) -> bool {
+    const SHORTEST: usize = 1_000;
+    text.ends_with('\u{2026}') && text.chars().count() > SHORTEST
 }
 
 /// Whether nearly all of the old text is still there, as after changing a word. Anything else would lose what somebody wrote.
