@@ -51,15 +51,36 @@ const NO: [&str; 9] = [
     "no", "nope", "not", "dont", "never", "cancel", "skip", "neither", "none",
 ];
 /// They change nothing about a yes or a no.
-const AROUND: [&str; 24] = [
+const AROUND: [&str; 25] = [
     "please", "it", "that", "this", "now", "do", "go", "ahead", "thanks", "thank", "you", "the",
-    "a", "is", "i", "mind", "um", "uh", "number", "of", "them", "want", "and", "to",
+    "a", "is", "i", "mind", "um", "uh", "number", "of", "them", "want", "and", "to", "with",
+];
+/// They turn what follows into its opposite.
+const TURNS: [&str; 14] = [
+    "not", "dont", "never", "without", "didnt", "doesnt", "isnt", "wasnt", "hasnt", "havent",
+    "wont", "cant", "werent", "arent",
+];
+/// "It did" repeats the question, and so it is a yes.
+const REPEATS: [&str; 8] = ["did", "does", "is", "was", "has", "have", "will", "can"];
+const BEFORE_A_REPEAT: [&str; 6] = ["it", "that", "this", "they", "all", "everything"];
+/// They come with such an answer and decide nothing: "it was sent", "it's all there".
+const WITH_A_REPEAT: [&str; 8] = [
+    "its",
+    "thats",
+    "all",
+    "everything",
+    "there",
+    "done",
+    "sent",
+    "work",
 ];
 /// Around the name of a choice.
 const PICKS: [&str; 14] = [
     "the", "a", "please", "one", "option", "number", "choose", "pick", "take", "select", "use",
     "open", "app", "yes",
 ];
+/// Alone, they name nothing.
+const POINTS: [&str; 9] = ["it", "that", "this", "them", "is", "of", "the", "a", "i"];
 const PLACES: [[&str; 3]; 5] = [
     ["first", "1st", "1"],
     ["second", "2nd", "2"],
@@ -70,7 +91,7 @@ const PLACES: [[&str; 3]; 5] = [
 
 /// `number` is the one that the question shows now.
 pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said {
-    let words = plain_words(words);
+    let words = without_do(plain_words(words));
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     if words.is_empty() {
         return Said::Other;
@@ -78,28 +99,58 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
     if let Some(place) = picked(&words, choices) {
         return Said::Choice(place);
     }
+    yes_or_no(&words, choices).unwrap_or_else(|| for_a_button(&words, choices, yes, number))
+}
+
+/// To a question with one button that does it and one that does not.
+fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) -> Said {
     let of = |weights: &[Weight]| choices.iter().position(|c| weights.contains(&c.weight));
-    let label =
-        |place: Option<usize>| place.map_or_else(Vec::new, |at| plain_words(&choices[at].label));
+    let label = |place: Option<usize>| {
+        place.map_or_else(Vec::new, |at| without_do(plain_words(&choices[at].label)))
+    };
     let (no, main) = (of(&[Weight::No]), of(&[Weight::Main, Weight::Danger]));
     let (no_label, yes_label) = (label(no), label(main));
-    let is_label = |word: &str| yes_label.iter().chain(&no_label).any(|it| it == word);
+    let means_nothing =
+        |word: &&str| YES.contains(word) || NO.contains(word) || AROUND.contains(word);
+    let is_no = |said: &[&str]| numbers(said).1.iter().all(means_nothing);
+    if without(words, &no_label).is_some_and(|left| is_no(&left)) {
+        return no.map_or(Said::Other, Said::Choice);
+    }
 
-    let (said, rest) = numbers(&words);
-    let is_known = |word: &&str| {
-        YES.contains(word) || NO.contains(word) || AROUND.contains(word) || is_label(word)
+    let named = without(words, &yes_label);
+    let is_named = named.is_some();
+    let (said, rest) = said_number(named.as_deref().unwrap_or(words));
+    // "Save it" is the opposite of "Don't save", so one word of such a name means nothing.
+    let turned = yes_label.iter().any(|word| NO.contains(&word.as_str()));
+    let is_label = |word: &str| {
+        let mut labels = no_label.iter().chain(yes_label.iter().filter(|_| !turned));
+        labels.any(|it| it == word)
     };
-    if !rest.iter().all(is_known) {
+    if !rest
+        .iter()
+        .all(|word| means_nothing(word) || is_label(word))
+    {
         return Said::Other;
     }
-    if rest.iter().any(|word| NO.contains(word)) {
+    // "No, don't save" agrees with "Don't save", and "Cancel it" is no way out of "Cancel booking?".
+    let agrees = is_named && yes_label.iter().any(|word| TURNS.contains(&word.as_str()));
+    let cancels = yes != ByVoice::Plainly && yes_label.first().is_some_and(|it| it == "cancel");
+    let refuses = |word: &&str| match *word {
+        "no" | "nope" => !agrees,
+        "cancel" => !cancels,
+        word => NO.contains(&word),
+    };
+    if rest.iter().any(refuses) {
         return no.map_or(Said::Other, Said::Choice);
     }
     let Some(main) = main else {
         return Said::Other;
     };
-    let is_yes = |word: &&str| YES.contains(word) || yes_label.iter().any(|it| it == word);
-    let means_yes = rest.iter().any(is_yes)
+    let is_yes =
+        |word: &&str| YES.contains(word) || (!turned && yes_label.iter().any(|it| it == word));
+    let means_yes = is_named
+        || rest.contains(&"cancel")
+        || rest.iter().any(is_yes)
         || rest
             .windows(2)
             .any(|two| matches!(two, ["go", "ahead"] | ["do", "it" | "that"]));
@@ -114,14 +165,143 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
     }
 }
 
+/// "Do not" is one word, as in "don't".
+fn without_do(words: Vec<String>) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for word in words {
+        match all.last_mut() {
+            Some(last) if last == "do" && word == "not" => *last = "dont".into(),
+            _ => all.push(word),
+        }
+    }
+    all
+}
+
+/// What is left of the words if this whole name is among them. "Cancel the booking" names "Cancel booking".
+fn without<'a>(words: &[&'a str], name: &[String]) -> Option<Vec<&'a str>> {
+    let means_nothing = |word: &&str| AROUND.contains(word);
+    let name: Vec<_> = name.iter().map(String::as_str).collect();
+    let name: Vec<_> = name.into_iter().filter(|it| !means_nothing(it)).collect();
+    let same = |a: &str, b: &str| a == b || digit(a).is_some_and(|it| digit(b) == Some(it));
+    let end_of_name = |start: usize| {
+        let mut at = start;
+        for part in &name {
+            while at > start && words.get(at).is_some_and(means_nothing) {
+                at += 1;
+            }
+            words.get(at).filter(|word| same(word, part))?;
+            at += 1;
+        }
+        Some(at)
+    };
+    let mut starts = (0..words.len()).filter(|_| !name.is_empty());
+    starts.find_map(|start| {
+        let end = end_of_name(start)?;
+        Some([&words[..start], &words[end..]].concat())
+    })
+}
+
+/// The numbers that can be the one of the question, and all other words. If some follow the yes, it is one of them.
+fn said_number<'a>(words: &[&'a str]) -> (Vec<u32>, Vec<&'a str>) {
+    let words: Vec<_> = words.iter().map(|word| without_ending(word)).collect();
+    let (all, rest) = numbers(&words);
+    let yes = words.iter().position(|word| YES.contains(word));
+    let after = yes.map_or_else(Vec::new, |yes| numbers(&words[yes + 1..]).0);
+    (if after.is_empty() { all } else { after }, rest)
+}
+
+/// "47th" is how some models write what they hear.
+fn without_ending(word: &str) -> &str {
+    let mut endings = ["st", "nd", "rd", "th"].iter();
+    let number = endings.find_map(|end| word.strip_suffix(end));
+    let is_long = |it: &&str| it.len() > 1 && it.bytes().all(|it| it.is_ascii_digit());
+    number.filter(is_long).unwrap_or(word)
+}
+
+fn quiet(choices: &[Choice]) -> impl Iterator<Item = (usize, &Choice)> {
+    let choices = choices.iter().enumerate();
+    choices.filter(|(_, choice)| choice.weight == Weight::Quiet)
+}
+
+/// The answer to a question that is asked with "Yes, it worked" and "No, it did not". Whoever answers uses other words than
+/// these, and a yes that counts as a no would do something a second time. What fits neither or both is no answer.
+fn yes_or_no(words: &[&str], choices: &[Choice]) -> Option<Said> {
+    let begins_with = |word: &str| {
+        let labels = quiet(choices).map(|(at, choice)| (at, plain_words(&choice.label)));
+        let mut labels = labels.filter(|(_, label)| label.first().is_some_and(|it| it == word));
+        let only = labels.next()?;
+        labels.next().is_none().then_some(only)
+    };
+    let ((yes, yes_label), (no, no_label)) = (begins_with("yes")?, begins_with("no")?);
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(word));
+    if has(&["cancel", "skip", "never", "neither"]) {
+        return None;
+    }
+    let general = |word: &str| {
+        let lists: [&[&str]; 6] = [
+            &YES,
+            &["no", "nope"],
+            &AROUND,
+            &TURNS,
+            &REPEATS,
+            &WITH_A_REPEAT,
+        ];
+        lists.iter().any(|list| list.contains(&word))
+    };
+    let is_in = |label: &[String], word: &str| label.iter().any(|it| it == word);
+    let known = |word: &&str| general(word) || is_in(&yes_label, word) || is_in(&no_label, word);
+    let says_word_of = |label: &[String]| {
+        let own = |word: &&str| is_in(label, word) && (*word == "all" || !general(word));
+        words.iter().any(own)
+    };
+    let pairs = |first: &[&str], second: &[&str]| {
+        let fits = |two: &[&str]| first.contains(&two[0]) && second.contains(&two[1]);
+        words.windows(2).any(fits)
+    };
+    let turned = has(&TURNS);
+    let repeats = pairs(&BEFORE_A_REPEAT, &REPEATS) || says_word_of(&yes_label);
+    let is_yes = has(&YES) || (!turned && repeats);
+    let is_no = turned || has(&["no", "nope"]) || says_word_of(&no_label);
+    let is_clear = words.iter().all(known) && !pairs(&["not"], &YES) && is_yes != is_no;
+    Some(match is_clear {
+        true => Said::Choice(if is_yes { yes } else { no }),
+        false => Said::Other,
+    })
+}
+
+/// Whether the words can mean this choice at all. "It did" is no part of "No, it did not".
+fn can_mean(words: &[&str], label: &str) -> bool {
+    let turned = |words: &[&str]| {
+        let turns = |word: &&str| matches!(*word, "no" | "nope") || TURNS.contains(word);
+        words.iter().any(turns)
+    };
+    let plain = plain_words(label);
+    let plain: Vec<_> = plain.iter().map(String::as_str).collect();
+    let says = |list: &[&str]| words.iter().any(|word| list.contains(word));
+    let opposite = match plain.first() {
+        Some(&"yes") => says(&["no", "nope"]),
+        Some(&"no") => says(&["yes", "yeah", "yep", "yup"]),
+        _ => false,
+    };
+    // In "No, only a part" the first word answers, and in "No sugar" it belongs to the rest.
+    let answers = label
+        .trim()
+        .get(2..)
+        .is_some_and(|rest| plain.first() == Some(&"no") && !rest.starts_with(char::is_whitespace));
+    let same = if answers {
+        let words = words.strip_prefix(&["no"]).unwrap_or(words);
+        turned(&plain[1..]) == turned(words)
+    } else {
+        turned(&plain) == turned(words)
+    };
+    plain == words || (!opposite && same)
+}
+
 /// One of the answers that are as good as each other, by its name or its place.
 fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
-    let quiet = || {
-        let choices = choices.iter().enumerate();
-        choices.filter(|(_, choice)| choice.weight == Weight::Quiet)
-    };
     let only = |is: &dyn Fn(&[String]) -> bool| {
-        let mut found = quiet().filter(|(_, choice)| is(&plain_words(&choice.label)));
+        let can = quiet(choices).filter(|(_, choice)| can_mean(words, &choice.label));
+        let mut found = can.filter(|(_, choice)| is(&plain_words(&choice.label)));
         let first = found.next()?.0;
         found.next().is_none().then_some(first)
     };
@@ -131,7 +311,7 @@ fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
         .filter(|word| !PICKS.contains(word))
         .collect();
     for words in [words, &short] {
-        if words.is_empty() {
+        if words.iter().all(|word| POINTS.contains(word)) {
             continue;
         }
         let same = |label: &[String]| label == words;
@@ -142,7 +322,7 @@ fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
     }
     let place = match short[..] {
         [] if words.contains(&"one") => 0,
-        ["last"] => quiet().count().checked_sub(1)?,
+        ["last"] => quiet(choices).count().checked_sub(1)?,
         [word] => {
             let word = digit(word).map_or_else(|| word.to_owned(), |digit| digit.to_string());
             PLACES
@@ -151,7 +331,7 @@ fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
         }
         _ => return None,
     };
-    quiet().nth(place).map(|(at, _)| at)
+    quiet(choices).nth(place).map(|(at, _)| at)
 }
 
 /// Nothing if there is more in the words than one number, or none.
@@ -474,5 +654,247 @@ mod tests {
             answer("skip", &worked, ByVoice::Plainly, 47),
             Said::Choice(2)
         );
+    }
+
+    #[test]
+    fn the_name_of_a_button_chooses_this_button() {
+        let ask = |yes, no| choices(&[(yes, Weight::Danger), (no, Weight::No)]);
+        let said =
+            |words: &str, choices: &[Choice]| answer(words, choices, ByVoice::WithNumber, 47);
+        let unsaved = ask("Don\u{2019}t Save", "Go back");
+        for (words, wanted) in [
+            ("don't save 47", YES),
+            ("Do not save it, 47.", YES),
+            ("yes, don't save 47", YES),
+            ("yes 47", YES),
+            ("47", YES),
+            ("don't save", Said::NumberMissing),
+            ("don't save 48", Said::NumberWrong),
+            ("yes", Said::NumberMissing),
+            ("go back", NO),
+            ("Go back, please.", NO),
+            ("no, go back", NO),
+            ("no", NO),
+            ("don't", NO),
+            ("cancel", NO),
+            // The opposite of the yes, which is a wish of its own.
+            ("save it", Said::Other),
+            ("save it 47", Said::Other),
+            ("yes, save it 47", Said::Other),
+            ("yes, save it", Said::Other),
+            ("save", Said::Other),
+        ] {
+            assert_eq!(said(words, &unsaved), wanted, "{words}");
+            let by_hand = answer(words, &unsaved, ByVoice::Never, 47);
+            assert_ne!(by_hand, YES, "{words}");
+        }
+        assert_eq!(
+            answer("save it", &unsaved, ByVoice::Plainly, 47),
+            Said::Other
+        );
+
+        let booking = ask("Cancel booking", "Don\u{2019}t cancel it");
+        for (words, wanted) in [
+            ("cancel booking 47", YES),
+            ("cancel the booking 47", YES),
+            ("cancel it 47", YES),
+            ("yes, cancel it 47", YES),
+            ("cancel booking", Said::NumberMissing),
+            ("cancel it", Said::NumberMissing),
+            ("don't cancel it", NO),
+            ("don't cancel the booking", NO),
+            ("don't cancel it 47", NO),
+            ("no, don't cancel", NO),
+            ("no", NO),
+        ] {
+            assert_eq!(said(words, &booking), wanted, "{words}");
+        }
+        let going = ask("Not going", "Don\u{2019}t do it");
+        for (words, wanted) in [
+            ("not going 47", YES),
+            ("not going", Said::NumberMissing),
+            ("going 47", Said::Other),
+            ("no", NO),
+        ] {
+            assert_eq!(said(words, &going), wanted, "{words}");
+        }
+        // A no in front of a name without one stays a no.
+        for words in [
+            "no, send 47",
+            "don't send 47",
+            "no, don't send it 47",
+            "never send it 47",
+        ] {
+            assert_eq!(said(words, &send()), NO, "{words}");
+        }
+    }
+
+    #[test]
+    fn the_number_counts_in_all_the_ways_it_is_said() {
+        let buy = choices(&[
+            ("Buy 2 tickets", Weight::Danger),
+            ("Don\u{2019}t buy", Weight::No),
+        ]);
+        let said = |words: &str| answer(words, &buy, ByVoice::WithNumber, 47);
+        for words in [
+            "yes 47th",
+            "yes, the 47th",
+            "yes with 47",
+            "yes with the number 47",
+            "Buy 2 tickets 47",
+            "buy two tickets, forty seven",
+            "Buy 2 tickets, yes 47",
+            "2 tickets, yes 47",
+        ] {
+            assert_eq!(said(words), YES, "{words}");
+        }
+        for words in [
+            "Buy 2 tickets 48",
+            "Buy 2 tickets, yes 48",
+            "yes 2",
+            "yes 2 47",
+            "yes 47 2",
+            "2 47",
+            "yes 47, yes 48",
+            "yes 48th",
+            "47 tickets, yes 2",
+        ] {
+            assert_eq!(said(words), Said::NumberWrong, "{words}");
+        }
+        assert_eq!(said("Buy 2 tickets"), Said::NumberMissing);
+        assert_eq!(said("don't buy 2 tickets"), NO);
+        assert_eq!(said("Buy 3 tickets to Pune, yes 47"), Said::Other);
+    }
+
+    fn did_it() -> Vec<Choice> {
+        choices(&[
+            ("Yes, it worked", Weight::Quiet),
+            ("No, it did not", Weight::Quiet),
+            ("Skip", Weight::No),
+        ])
+    }
+
+    /// If a yes counts as a no here, the AI does it again, and somebody gets a message twice.
+    #[test]
+    fn every_plain_yes_is_a_yes_and_every_plain_no_a_no() {
+        let said = |words: &str, choices: &[Choice]| answer(words, choices, ByVoice::Plainly, 47);
+        for words in [
+            "Yes, it did.",
+            "Yes it did",
+            "It did.",
+            "Yeah, it did",
+            "Yep",
+            "Yeah.",
+            "Yup, it did",
+            "Sure",
+            "Sure, it did.",
+            "OK",
+            "Correct.",
+            "Yes, that worked.",
+            "that worked",
+            "Yes, it has",
+            "yes yes",
+            "Yes, please",
+            "It worked, thanks",
+            "Yes, it was sent",
+            "yes, it is done",
+        ] {
+            assert_eq!(said(words, &did_it()), YES, "{words}");
+        }
+        for words in [
+            "No.",
+            "Nope",
+            "No, it did not.",
+            "No, it didn't.",
+            "It didn't.",
+            "it did not",
+            "It did not work.",
+            "it hasn't worked",
+            "It has not worked",
+            "didn't work",
+            "no no",
+            "No, that didn't work",
+            "No, it was not sent",
+        ] {
+            assert_eq!(said(words, &did_it()), NO, "{words}");
+        }
+        for words in ["skip", "cancel", "never mind"] {
+            assert_eq!(said(words, &did_it()), Said::Choice(2), "{words}");
+        }
+        // Nobody can tell, so the words themselves go on.
+        for words in [
+            "Yes, no, wait",
+            "No, it did",
+            "Yes, it did not",
+            "yes, but not to Sam",
+            "not sure",
+            "I'm not sure",
+            "I don't know",
+            "did it?",
+            "maybe",
+            "it",
+            "Yes, but it went to Kim",
+        ] {
+            assert_eq!(said(words, &did_it()), Said::Other, "{words}");
+        }
+
+        let all = choices(&[
+            ("Yes, all of it", Weight::Quiet),
+            ("No, only a part", Weight::Quiet),
+            ("Skip", Weight::No),
+        ]);
+        for (words, wanted) in [
+            ("yes", YES),
+            ("Yes, it is", YES),
+            ("all of it", YES),
+            ("yes, it's all there", YES),
+            ("no", NO),
+            ("only a part", NO),
+            ("only a part of it", NO),
+            ("No, only a part of it", NO),
+            ("not all of it", NO),
+            ("no, not all", NO),
+            ("yes, only a part", Said::Other),
+            ("none of it", Said::Other),
+        ] {
+            assert_eq!(said(words, &all), wanted, "{words}");
+        }
+    }
+
+    #[test]
+    fn a_choice_with_a_no_in_it_needs_a_no() {
+        let said = |words: &str, labels: &[&str]| {
+            let labels: Vec<_> = labels.iter().map(|label| (*label, Weight::Quiet)).collect();
+            let mut labels = choices(&labels);
+            labels.extend(choices(&[("Skip", Weight::No)]));
+            answer(words, &labels, ByVoice::Plainly, 47)
+        };
+        let send = ["Send now", "Don\u{2019}t send it"];
+        assert_eq!(said("send it", &send), Said::Other);
+        assert_eq!(said("don't send it", &send), NO);
+        let tea = ["Yes, with sugar", "No, thanks"];
+        for (words, wanted) in [
+            ("yes, thanks", YES),
+            ("no, thanks", NO),
+            ("yes", YES),
+            ("no", NO),
+            ("with sugar", YES),
+            ("no sugar", Said::Other),
+        ] {
+            assert_eq!(said(words, &tea), wanted, "{words}");
+        }
+        let sugar = ["Two sugars", "No sugar"];
+        assert_eq!(said("sugar", &sugar), Said::Other);
+        assert_eq!(said("no sugar", &sugar), NO);
+        assert_eq!(said("no", &sugar), NO);
+        let days = ["Yes", "No", "Only on Friday"];
+        for (words, place) in [
+            ("yeah", 0),
+            ("nope", 1),
+            ("only on Friday", 2),
+            ("yes, on Friday", 2),
+        ] {
+            assert_eq!(said(words, &days), Said::Choice(place), "{words}");
+        }
     }
 }
