@@ -11,6 +11,7 @@ work=$(mktemp -d)
 case "$(uname -s)" in
   Darwin)
     end=
+    mkdir "$work/window"
     hdiutil attach -quiet -nobrowse -mountpoint "$work/window" "dist/openctrl-$version-macos-arm64.dmg"
     cp -R "$work/window/openctrl.app" /Applications/
     hdiutil detach -quiet "$work/window"
@@ -51,7 +52,7 @@ esac
 SHERPA_ONNX_LIB_DIR=$(bash scripts/tool.sh engine)
 export SHERPA_ONNX_LIB_DIR
 listens=$(cargo test --locked --package openctrl-speech --features engine --test engine --no-run --message-format json \
-  | jq -r 'select(.reason == "compiler-artifact" and .target.name == "engine") | .executable // empty' | tr -d '\r')
+  | jq -r 'select(.reason == "compiler-artifact" and .target.name == "engine") | .executable // empty' | tr -d '\r' | tr '\134' '/')
 # The test starts this helper. The installed openctrl takes its place: a link on a Mac, a copy on Windows.
 helper=target/debug/try-speech-helper$end
 rm "$helper"
