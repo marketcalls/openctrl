@@ -1,38 +1,38 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
+mod field;
+mod keyboard;
+
 use super::around;
 use super::desk::{Desk, LOOK, MOST_NODES};
 use super::find::{Found, covered, switched_off, visible};
-use super::input::{self, Button, Event, Input, chord, clicks, drag, key, typing, undo_drag};
-use super::keys::{Piece, code, pieces};
+use super::input::{self, Button, Event, Input, clicks, drag, undo_drag};
 use super::kind::{self, Part};
 use super::menu::{self, How};
 use super::names::is_app_window;
 use super::picture;
 use super::pixels::same_around;
 use super::points::{self, arranged, is_a_distance, is_arranged, scrolled};
-use super::post::{has_kept_up, is_person_holding, on_keyboard, post, take_part};
+use super::post::{has_kept_up, has_taken, post, take_part};
 use super::read::{Limits, Roots, read};
 use super::system::{self, app_of, front_window};
 use super::tree::{above, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{apps, dials};
-use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::action::{Action, Direction, Position};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetLastActivePopup, IsZoomed, PostMessageW, SMTO_ABORTIFHUNG, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShowWindowAsync,
-    WM_CLOSE, WS_MAXIMIZEBOX, WS_THICKFRAME,
+    GetLastActivePopup, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
-use windows::core::{BSTR, Interface};
+use windows::core::{BSTR, Interface, Result as Answer};
 
 /// How long to wait for a sign that something has worked.
 const SIGN: Duration = Duration::from_millis(800);
@@ -42,12 +42,9 @@ const BUSY: Duration = Duration::from_secs(4);
 const START: Duration = Duration::from_secs(20);
 /// Some apps start without a window.
 const FIRST_WINDOW: Duration = Duration::from_secs(8);
-/// How long an app may take to move the focus after Return or Tab.
-const REACTION: Duration = Duration::from_millis(150);
 const LONGEST_TEXT: usize = 20_000;
 /// Around a point that is clicked, in points.
 const REACH: f32 = 24.0;
-const BACKSPACE: u16 = 0x08;
 
 type Done = Result<Option<String>, Trouble>;
 
@@ -107,7 +104,7 @@ impl Desk {
         let windows = system::app_windows();
         let open = windows
             .into_iter()
-            .find(|it| self.windows.programs.running(app_of(*it)).id == *id);
+            .find(|it| self.windows.programs.shows(*it, id));
         if let Some(window) = open {
             return bring(window, signal).map(|()| None);
         }
@@ -128,7 +125,7 @@ impl Desk {
             let new = system::app_windows();
             let new = new
                 .into_iter()
-                .find(|it| self.windows.programs.running(app_of(*it)).id == *id);
+                .find(|it| self.windows.programs.shows(*it, id));
             if let Some(window) = new {
                 return bring(window, signal).map(|()| None);
             }
@@ -209,23 +206,19 @@ impl Desk {
         let window = found.window()?;
         match found.menu.as_ref().ok_or(Trouble::Gone)? {
             How::Message(to, message, one, other) => {
-                signal.check()?;
-                found.is_in_front()?;
+                found.ready(signal)?;
                 // SAFETY: carries only the number of the item, as Windows itself sends it.
                 let sent = unsafe { PostMessageW(Some(*to), *message, *one, *other) };
                 after_sending(sent.map_err(Failed::from), window)
             }
             How::Bar(first) => {
-                signal.check()?;
-                found.is_in_front()?;
                 let done = self.go_down(found, first, names, signal);
                 if done.is_err() && done != Err(Trouble::Unclear) {
                     // Nobody should find a menu open that openctrl gave up on.
-                    let _ = pattern::<IUIAutomationExpandCollapsePattern>(
-                        first,
-                        UIA_ExpandCollapsePatternId,
-                    )
-                    .map(|it| unsafe { it.Collapse() });
+                    let menu: Result<IUIAutomationExpandCollapsePattern, _> =
+                        pattern(first, UIA_ExpandCollapsePatternId);
+                    // SAFETY: the element belongs to this thread.
+                    let _ = menu.map(|it| unsafe { it.Collapse() });
                 }
                 done
             }
@@ -241,9 +234,20 @@ impl Desk {
         signal: &Signal,
     ) -> Done {
         let window = found.window()?;
+        // An open menu can be a window of its own, but it belongs to the same app.
+        let ready = || {
+            let front = front_window().ok_or_else(|| Trouble::LostFocus("another app".into()))?;
+            if app_of(front) != found.target.app.pid {
+                return Err(Trouble::LostFocus(system::title(front)));
+            }
+            signal.check()
+        };
         let mut item = first.clone();
-        for name in names.iter().skip(1) {
-            open_menu(&item, window)?;
+        for (depth, name) in names.iter().skip(1).enumerate() {
+            match depth {
+                0 => open_menu(&item, window, &|| found.ready(signal))?,
+                _ => open_menu(&item, window, &ready)?,
+            }
             let end = Instant::now() + SIGN * 2;
             item = loop {
                 signal.check()?;
@@ -258,8 +262,12 @@ impl Desk {
         if item.flag(UIA_IsEnabledPropertyId) == Some(false) {
             return Err(switched_off());
         }
-        signal.check()?;
-        after_sending(invoke(&item), window)
+        let choose = invoke(&item)?;
+        match names.len() {
+            1 => found.ready(signal)?,
+            _ => ready()?,
+        }
+        after_sending(sent(choose()), window)
     }
 
     fn in_open_menu(&mut self, found: &Found, name: &str) -> Result<Element, Trouble> {
@@ -281,15 +289,15 @@ impl Desk {
             return Err(switched_off());
         }
         if takes_text(control.role) {
-            return self.take_focus(found, false, signal).map(|()| None);
+            return self.take_focus_at_end(found, false, signal).map(|()| None);
         }
         for way in ways(control.role) {
-            signal.check()?;
-            found.is_in_front()?;
-            match way(element) {
-                Err(Failed::Unknown) => {}
-                sent => return after_sending(sent, found.window()?),
-            }
+            let press = match way(element) {
+                Err(Failed::Unknown) => continue,
+                press => press?,
+            };
+            found.ready(signal)?;
+            return after_sending(sent(press()), found.window()?);
         }
         self.click(found, Button::Left, 1, signal)
     }
@@ -349,6 +357,10 @@ impl Desk {
         let from = self.middle_of(found, found.element()?)?;
         let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
         let inputs = drag(from, to);
+        let window = found.window()?;
+        if !has_kept_up(window, SIGN) {
+            return Err(Trouble::NoAnswer);
+        }
         let mut sent = 0;
         let done = input::send(
             &inputs,
@@ -371,95 +383,10 @@ impl Desk {
                 let _ = post(input);
             }
         }
-        done.map(|()| None)
-    }
-
-    /// Whether a key would arrive in the control that was judged. `anywhere` also accepts a window in which nothing has the
-    /// focus.
-    fn has_keys(&self, found: &Found, anywhere: bool) -> Result<(), Trouble> {
-        found.is_in_front()?;
-        let element = found.element()?;
-        let focus = match self.uia.focus() {
-            Ok(focus) => focus,
-            Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
-            Err(_) if anywhere => return Ok(()),
-            Err(_) => return Err(Trouble::LostFocus(String::new())),
-        };
-        if focus == *element || self.uia.is_inside(&focus, element) {
-            return Ok(());
-        }
-        let is_nowhere = Some(&focus) == found.root.as_ref();
-        if anywhere && is_nowhere {
-            return Ok(());
-        }
-        Err(Trouble::LostFocus(focus.text(UIA_NamePropertyId)))
-    }
-
-    /// Puts the focus into the control if it is not there yet.
-    fn take_focus(
-        &mut self,
-        found: &Found,
-        anywhere: bool,
-        signal: &Signal,
-    ) -> Result<(), Trouble> {
-        let first = self.has_keys(found, anywhere);
-        if !matches!(first, Err(Trouble::LostFocus(_))) {
-            return first;
-        }
-        found.is_in_front()?;
-        signal.check()?;
-        // SAFETY: the element belongs to this thread.
-        let set = unsafe { found.element()?.raw.SetFocus() };
-        if set.is_ok() && wait_until(SIGN / 2, || self.has_keys(found, false).is_ok()) {
-            return Ok(());
-        }
-        if takes_text(found.control()?.role) {
-            self.click(found, Button::Left, 1, signal)?;
-            if wait_until(SIGN / 2, || self.has_keys(found, false).is_ok()) {
-                return Ok(());
-            }
-        }
-        self.has_keys(found, false)
-    }
-
-    fn send_keys(
-        &self,
-        found: &Found,
-        inputs: &[Input],
-        anywhere: bool,
-        signal: &Signal,
-    ) -> Result<(), Trouble> {
-        let window = found.window()?;
-        let mut last: Option<&Input> = None;
-        let mut next = inputs.iter();
-        let check = || {
-            let before = std::mem::replace(&mut last, next.next());
-            if before.is_some_and(input::can_move_focus) {
-                self.wait_for_reaction();
-            }
-            if !has_kept_up(window, SIGN) {
-                return Err(Trouble::NoAnswer);
-            }
-            if !wait_until(SIGN, || !is_person_holding()) {
-                return Err(Trouble::Failed(
-                    "Someone holds a key on the keyboard.".into(),
-                ));
-            }
-            self.has_keys(found, anywhere)
-        };
-        input::send(inputs, signal, check, post)
-    }
-
-    /// Windows does not say when an app has taken in a key. What says it is the first thing that changes.
-    fn wait_for_reaction(&self) {
-        let Some(watch) = &self.watch else {
-            return listen(REACTION);
-        };
-        let end = Instant::now() + REACTION;
-        let mut news = watch.listen(REACTION);
-        while !news.is_empty() && Instant::now() < end {
-            news = watch.listen(Duration::from_millis(20));
-        }
+        done?;
+        // It is over only when the app has seen the end of it.
+        let is_taken = has_taken(window, 2, BUSY);
+        is_taken.then_some(None).ok_or(Trouble::Unclear)
     }
 
     fn set_value(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {
@@ -468,12 +395,11 @@ impl Desk {
             return Err(switched_off());
         }
         match control.role {
-            Role::TextField | Role::TextArea => self.replace_text(found, wanted, signal),
+            Role::TextField | Role::TextArea => self.set_text(found, wanted, signal),
             Role::Slider => {
                 let wanted = number_in(wanted)?;
-                signal.check()?;
-                found.is_in_front()?;
-                after_sending(set_number(element, wanted)?, found.window()?)
+                let set = set_number(element, wanted, || found.ready(signal))?;
+                after_sending(set, found.window()?)
             }
             Role::CheckBox | Role::Switch | Role::RadioButton | Role::Tab => {
                 let wanted = is_on(wanted)?;
@@ -495,105 +421,14 @@ impl Desk {
         }
     }
 
-    fn replace_text(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {
-        let element = found.element()?;
-        let read = || element.content(LONGEST_TEXT * 2).ok();
-        let before = read();
-        let is_there = || read().is_some_and(|it| is_same_text(&it, wanted));
-        if is_there() {
-            return Ok(None);
-        }
-        let value: Result<IUIAutomationValuePattern, _> = element.pattern(UIA_ValuePatternId);
-        // SAFETY: only asks.
-        let value = value
-            .ok()
-            .filter(|it| unsafe { it.CurrentIsReadOnly() }.is_ok_and(|it| !it.as_bool()));
-        if let Some(value) = value {
-            signal.check()?;
-            found.is_in_front()?;
-            // SAFETY: Windows copies the text.
-            let set = unsafe { value.SetValue(&BSTR::from(wanted)) }.map_err(Failed::from);
-            if set == Err(Failed::NoAnswer) {
-                after_sending(set, found.window()?)?;
-            }
-            // Some fields take the text and change its form, such as a date. That is for the next look to judge.
-            if wait_until(SIGN, || is_there() || read() != before) {
-                return Ok(None);
-            }
-        }
-        // The field did not take it that way, so type over what is there.
-        self.take_focus(found, false, signal)?;
-        signal.check()?;
-        select_all(element)?;
-        let all = before.unwrap_or_default();
-        let is_selected = || {
-            element
-                .selected_text(LONGEST_TEXT * 2)
-                .unwrap_or_default()
-                .trim_end()
-                == all.trim_end()
-        };
-        if !wait_until(SIGN, is_selected) {
-            return Err(Trouble::Failed(
-                "The old text could not be selected.".into(),
-            ));
-        }
-        let inputs = match wanted {
-            "" => vec![key(BACKSPACE)],
-            _ => typing(&pieces(wanted)),
-        };
-        self.send_keys(found, &inputs, false, signal)?;
-        if wait_until(SIGN, is_there) {
-            Ok(None)
-        } else {
-            Err(Trouble::Unclear)
-        }
-    }
-
-    fn type_text(&mut self, found: &Found, text: &str, signal: &Signal) -> Done {
-        let element = found.element()?;
-        if !takes_text(found.control()?.role) {
-            return Err(Trouble::Failed("This control takes no text.".into()));
-        }
-        let pieces = pieces(text);
-        if pieces.is_empty() {
-            return Ok(None);
-        }
-        self.take_focus(found, false, signal)?;
-        // The content of a password field is never read, not even its length.
-        let is_secret = found.control()?.role == Role::PasswordField;
-        let read = || {
-            (!is_secret)
-                .then(|| element.content(LONGEST_TEXT * 2).ok())
-                .flatten()
-        };
-        let before = read();
-        self.send_keys(found, &typing(&pieces), false, signal)?;
-        // After Return the field may be empty again, because the message has gone.
-        let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
-        if cannot_tell || wait_until(SIGN, || read() != before) {
-            Ok(None)
-        } else {
-            Err(Trouble::Unclear)
-        }
-    }
-
-    fn press_keys(&mut self, found: &Found, keys: &Keys, signal: &Signal) -> Done {
-        let (thread, _) = system::thread_and_process(found.window()?);
-        let (code, needs_shift) = code(&keys.key, on_keyboard(thread))
-            .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
-        self.take_focus(found, true, signal)?;
-        let input = chord(keys, code, needs_shift);
-        self.send_keys(found, &[input], true, signal).map(|()| None)
-    }
-
     fn read_text(&self, found: &Found) -> Result<String, Trouble> {
         let (element, control) = (found.element()?, found.control()?);
         if control.role == Role::PasswordField {
             return Err(Trouble::Failed("openctrl does not read passwords.".into()));
         }
         if takes_text(control.role) {
-            return Ok(kind::cut(&element.content(LONGEST_TEXT + 1)?, LONGEST_TEXT));
+            let text = field::content(element)?.ok_or(Failed::Unknown)?;
+            return Ok(kind::cut(&text, LONGEST_TEXT));
         }
         let limits = Limits {
             until: Instant::now() + LOOK,
@@ -718,8 +553,7 @@ impl Bar {
             // It is at the end already.
             return Ok(Some(Ok(())));
         }
-        signal.check()?;
-        found.is_in_front()?;
+        found.ready(signal)?;
         // SAFETY: only sets numbers between 0 and 100.
         let sent = unsafe {
             match upright {
@@ -762,9 +596,26 @@ impl Found {
         }
     }
 
-    /// For the mouse, which reaches whatever is in front.
+    /// Directly before anything goes out. The question about the window takes a moment, so whether the person has pressed Stop
+    /// comes last.
+    fn ready(&self, signal: &Signal) -> Result<(), Trouble> {
+        self.is_in_front()?;
+        signal.check()
+    }
+
+    /// For the mouse, which reaches whatever is in front. An app that is behind would get it later, when something else can be
+    /// at that place, so it has to be done with one before it gets the next.
     fn send(&self, inputs: &[Input], signal: &Signal) -> Result<(), Trouble> {
-        input::send(inputs, signal, || self.is_in_front(), post)
+        let window = self.window()?;
+        let check = || match has_kept_up(window, SIGN) {
+            true => self.is_in_front(),
+            false => Err(Trouble::NoAnswer),
+        };
+        input::send(inputs, signal, check, |input| {
+            post(input)?;
+            let is_taken = has_taken(window, input.len(), BUSY);
+            is_taken.then_some(()).ok_or(Trouble::Unclear)
+        })
     }
 }
 
@@ -777,7 +628,9 @@ fn pattern<T: Interface>(element: &Element, id: UIA_PATTERN_ID) -> Result<T, Fai
     })
 }
 
-type Way = fn(&Element) -> Result<(), Failed>;
+/// Does it, once everything has been asked that takes a moment.
+type Press = Box<dyn Fn() -> Answer<()>>;
+type Way = fn(&Element) -> Result<Press, Failed>;
 
 /// How a control lets itself be pressed, the best way first. A way that it does not know does nothing.
 fn ways(role: Role) -> &'static [Way] {
@@ -790,24 +643,24 @@ fn ways(role: Role) -> &'static [Way] {
     }
 }
 
-fn invoke(element: &Element) -> Result<(), Failed> {
+fn invoke(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
     // SAFETY: the element belongs to this thread, here and in the functions below.
-    sent(unsafe { pattern.Invoke() })
+    Ok(Box::new(move || unsafe { pattern.Invoke() }))
 }
 
-fn toggle(element: &Element) -> Result<(), Failed> {
+fn toggle(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
-    sent(unsafe { pattern.Toggle() })
+    Ok(Box::new(move || unsafe { pattern.Toggle() }))
 }
 
-fn select(element: &Element) -> Result<(), Failed> {
+fn select(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
-    sent(unsafe { pattern.Select() })
+    Ok(Box::new(move || unsafe { pattern.Select() }))
 }
 
 /// Opens it, or closes it if it is open.
-fn expand(element: &Element) -> Result<(), Failed> {
+fn expand(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationExpandCollapsePattern =
         pattern(element, UIA_ExpandCollapsePatternId)?;
     let state = unsafe { pattern.CurrentExpandCollapseState() };
@@ -815,20 +668,24 @@ fn expand(element: &Element) -> Result<(), Failed> {
         return Err(Failed::Unknown);
     }
     match state == Ok(ExpandCollapseState_Expanded) {
-        true => sent(unsafe { pattern.Collapse() }),
-        false => sent(unsafe { pattern.Expand() }),
+        true => Ok(Box::new(move || unsafe { pattern.Collapse() })),
+        false => Ok(Box::new(move || unsafe { pattern.Expand() })),
     }
 }
 
 /// An app that says after the call that it does not know it may still have done something.
-fn sent(result: windows::core::Result<()>) -> Result<(), Failed> {
+fn sent(result: Answer<()>) -> Result<(), Failed> {
     result.map_err(|error| match Failed::from(error) {
         Failed::Unknown => Failed::Other(0),
         failed => failed,
     })
 }
 
-fn open_menu(item: &Element, window: HWND) -> Result<(), Trouble> {
+fn open_menu(
+    item: &Element,
+    window: HWND,
+    ready: &dyn Fn() -> Result<(), Trouble>,
+) -> Result<(), Trouble> {
     // As it is now, and not as it was when the item was read.
     let state = item
         .now(UIA_ExpandCollapseExpandCollapseStatePropertyId)
@@ -836,11 +693,12 @@ fn open_menu(item: &Element, window: HWND) -> Result<(), Trouble> {
     if state.as_ref().and_then(number) == Some(ExpandCollapseState_Expanded.0) {
         return Ok(());
     }
-    let opens = match expand(item) {
-        Err(Failed::Unknown) => invoke(item),
-        done => done,
+    let open = match expand(item) {
+        Err(Failed::Unknown) => invoke(item)?,
+        open => open?,
     };
-    after_sending(opens, window).map(|_| ())
+    ready()?;
+    after_sending(sent(open()), window).map(|_| ())
 }
 
 /// What came of something that was sent.
@@ -1024,11 +882,16 @@ fn number_in(wanted: &str) -> Result<f64, Trouble> {
         .ok_or_else(|| Trouble::Failed("This control takes a number.".into()))
 }
 
-fn set_number(element: &Element, wanted: f64) -> Result<Result<(), Failed>, Trouble> {
+fn set_number(
+    element: &Element,
+    wanted: f64,
+    ready: impl Fn() -> Result<(), Trouble>,
+) -> Result<Result<(), Failed>, Trouble> {
     let range: Result<IUIAutomationRangeValuePattern, _> =
         pattern(element, UIA_RangeValuePatternId);
     let Ok(range) = range else {
         let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
+        ready()?;
         // SAFETY: Windows copies the text.
         return Ok(sent(unsafe {
             value.SetValue(&BSTR::from(wanted.to_string()))
@@ -1045,37 +908,9 @@ fn set_number(element: &Element, wanted: f64) -> Result<Result<(), Failed>, Trou
                 "This control takes a number from {least} to {most}."
             )));
         }
+        ready()?;
         Ok(sent(range.SetValue(wanted)))
     }
-}
-
-fn select_all(element: &Element) -> Result<(), Trouble> {
-    let text: Result<IUIAutomationTextPattern, _> = element.pattern(UIA_TextPatternId);
-    // SAFETY: only changes what is selected.
-    let selected =
-        text.is_ok_and(|it| unsafe { it.DocumentRange().and_then(|it| it.Select()) }.is_ok());
-    if selected {
-        return Ok(());
-    }
-    let classic = element
-        .handle()
-        .filter(|it| system::class(*it).to_lowercase().contains("edit"));
-    let field = classic
-        .ok_or_else(|| Trouble::Failed("This field does not let itself be filled in.".into()))?;
-    let limit = ANSWER.as_millis() as u32;
-    // SAFETY: the message carries two numbers: from the beginning to the end.
-    unsafe {
-        SendMessageTimeoutW(
-            field,
-            EM_SETSEL,
-            WPARAM(0),
-            LPARAM(-1),
-            SMTO_ABORTIFHUNG,
-            limit,
-            None,
-        )
-    };
-    Ok(())
 }
 
 fn is_on(wanted: &str) -> Result<&'static str, Trouble> {

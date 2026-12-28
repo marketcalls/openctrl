@@ -1,0 +1,382 @@
+//! Text and keys for the control that was judged, and the way of the focus to it.
+
+use super::super::desk::Desk;
+use super::super::find::Found;
+use super::super::input::letters::{Field, Sign, type_into};
+use super::super::input::{self, Button, Event, Input, chord, key};
+use super::super::keys::{Piece, code, pieces};
+use super::super::post::{
+    NextKey, hand_over, has_kept_up, has_taken, is_person_holding, on_keyboard, post, takes_letters,
+};
+use super::super::system;
+use super::super::tree::takes_text;
+use super::super::uia::{Failed, flag};
+use super::super::watch::{Watch, listen};
+use super::field::{Selected, content, is_at_end, is_whole, select};
+use super::{BUSY, Done, SIGN, after_sending, is_same_text, wait_until};
+use crate::seen::typed::holds;
+use openctrl_core::action::Keys;
+use openctrl_core::screen::{Role, Signal, Trouble};
+use std::cell::Cell;
+use std::time::Duration;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::*;
+use windows::core::BSTR;
+
+const BACKSPACE: u16 = 0x08;
+
+/// The control while keys go to it.
+struct Keyboard<'a> {
+    desk: &'a Desk,
+    found: &'a Found,
+    /// Also accepts a window in which nothing has the focus.
+    anywhere: bool,
+    signal: &'a Signal,
+    window: HWND,
+    /// The field itself, if it takes letters without the keyboard.
+    itself: Option<HWND>,
+    /// Where the next key would go when the app was asked last.
+    next: Cell<NextKey>,
+}
+
+impl Keyboard<'_> {
+    /// Waits while the person holds a key that would turn letters into shortcuts.
+    fn nobody_holds(&self) -> Result<(), Trouble> {
+        let is_stopped = || self.signal.check() == Err(Trouble::Stopped);
+        if is_person_holding() && !wait_until(SIGN, || is_stopped() || !is_person_holding()) {
+            let why = "Someone holds a key on the keyboard.";
+            return Err(Trouble::Failed(why.into()));
+        }
+        Ok(())
+    }
+
+    /// The window that takes the keys. In some apps it belongs to another thread than the one around it.
+    fn taker(&self) -> HWND {
+        let focus = self.next.get().focus;
+        if focus.is_invalid() {
+            self.window
+        } else {
+            focus
+        }
+    }
+}
+
+impl Field for Keyboard<'_> {
+    fn has_keys(&self) -> Result<(), Trouble> {
+        if !has_kept_up(self.window, SIGN) {
+            return Err(Trouble::NoAnswer);
+        }
+        // What changed until now says nothing about the letters that come next.
+        self.wait(Duration::ZERO);
+        self.next.set(NextKey::now());
+        self.desk.has_keys(self.found, self.anywhere)?;
+        // That has taken a moment.
+        self.still_has_keys()
+    }
+
+    fn still_has_keys(&self) -> Result<(), Trouble> {
+        self.nobody_holds()?;
+        if NextKey::now() == self.next.get() {
+            return Ok(());
+        }
+        let front = system::front_window().map(system::title);
+        Err(Trouble::LostFocus(front.unwrap_or_default()))
+    }
+
+    fn send(&self, input: &Input) -> Result<(), Trouble> {
+        let is_letter = |event: &Event| matches!(event, Event::Letter { .. });
+        if let Some(field) = self.itself.filter(|_| input.iter().all(is_letter)) {
+            for (sent, event) in input.iter().enumerate() {
+                if let Event::Letter { unit, down: true } = *event {
+                    let done = hand_over(field, unit, BUSY);
+                    done.map_err(|it| if sent > 0 { Trouble::Unclear } else { it })?;
+                }
+            }
+            return Ok(());
+        }
+        let taker = self.taker();
+        post(input)?;
+        // If it is still not taken, nobody knows where it will arrive.
+        let is_taken = has_taken(taker, input.len(), BUSY);
+        is_taken.then_some(()).ok_or(Trouble::Unclear)
+    }
+
+    fn content(&self) -> Result<Option<String>, Trouble> {
+        Ok(content(self.found.element()?)?)
+    }
+
+    fn wait(&self, limit: Duration) -> bool {
+        match &self.desk.watch {
+            Some(watch) => watch.hears(limit),
+            None => {
+                listen(limit);
+                false
+            }
+        }
+    }
+}
+
+impl Desk {
+    /// Whether a key would arrive in the control that was judged. `anywhere` also accepts a window in which nothing has the
+    /// focus.
+    fn has_keys(&self, found: &Found, anywhere: bool) -> Result<(), Trouble> {
+        found.is_in_front()?;
+        let element = found.element()?;
+        let focus = match self.uia.focus() {
+            Ok(focus) => focus,
+            Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
+            Err(_) if anywhere => return Ok(()),
+            Err(_) => return Err(Trouble::LostFocus(String::new())),
+        };
+        if focus == *element || self.uia.is_inside(&focus, element) {
+            return Ok(());
+        }
+        let is_nowhere = Some(&focus) == found.root.as_ref();
+        if anywhere && is_nowhere {
+            return Ok(());
+        }
+        Err(Trouble::LostFocus(focus.text(UIA_NamePropertyId)))
+    }
+
+    /// Puts the focus into the control. Gives back whether it was somewhere else before.
+    fn take_focus(
+        &mut self,
+        found: &Found,
+        anywhere: bool,
+        signal: &Signal,
+    ) -> Result<bool, Trouble> {
+        let first = self.has_keys(found, anywhere);
+        if !matches!(first, Err(Trouble::LostFocus(_))) {
+            return first.map(|()| false);
+        }
+        found.ready(signal)?;
+        // SAFETY: the element belongs to this thread.
+        let set = unsafe { found.element()?.raw.SetFocus() };
+        if set.is_ok() && wait_until(SIGN / 2, || self.has_keys(found, false).is_ok()) {
+            return Ok(true);
+        }
+        if takes_text(found.control()?.role) {
+            self.click(found, Button::Left, 1, signal)?;
+            if wait_until(SIGN / 2, || self.has_keys(found, false).is_ok()) {
+                return Ok(true);
+            }
+        }
+        self.has_keys(found, false).map(|()| true)
+    }
+
+    /// The same, but whatever is typed next adds to what is in the field. Many fields select all of their text when they get
+    /// the focus, and the next letter would replace that. Nothing is known about what is in a password field, so there it stays
+    /// like that.
+    pub fn take_focus_at_end(
+        &mut self,
+        found: &Found,
+        anywhere: bool,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        if !self.take_focus(found, anywhere, signal)? {
+            return Ok(());
+        }
+        let (element, role) = (found.element()?, found.control()?.role);
+        if !takes_text(role) || role == Role::PasswordField {
+            return Ok(());
+        }
+        if content(element)?.is_none_or(|it| it.is_empty()) || is_at_end(element) {
+            return Ok(());
+        }
+        self.has_keys(found, false)?;
+        signal.check()?;
+        if select(element, false) && wait_until(SIGN / 2, || is_at_end(element)) {
+            return Ok(());
+        }
+        // One that does not say where its caret is, but has several lines, hardly selects them all by itself.
+        if role == Role::TextArea && Selected::of(element).is_none() {
+            return Ok(());
+        }
+        let why =
+            "The text in this field would be replaced. Set the whole text of the field instead.";
+        Err(Trouble::Failed(why.into()))
+    }
+
+    fn keyboard<'a>(
+        &'a self,
+        found: &'a Found,
+        anywhere: bool,
+        signal: &'a Signal,
+    ) -> Result<Keyboard<'a>, Trouble> {
+        Ok(Keyboard {
+            desk: self,
+            found,
+            anywhere,
+            signal,
+            window: found.window()?,
+            itself: None,
+            next: Cell::default(),
+        })
+    }
+
+    /// `before` is what was in the field, if it says so, and `replaced` what is selected of it.
+    fn send_text(
+        &mut self,
+        found: &Found,
+        pieces: &[Piece],
+        before: Option<&str>,
+        replaced: &str,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        // Only if this window is all of the field, and not one with many fields that it draws itself.
+        let focus = NextKey::now().focus;
+        let itself = found.element()?.handle().filter(|it| *it == focus);
+        let itself = itself.filter(|it| takes_letters(*it));
+        let sign = match (itself, before) {
+            (Some(_), _) => Sign::Certain,
+            (None, Some(before)) if is_whole(before) => Sign::Content,
+            _ => Sign::Change,
+        };
+        // A classic field needs three times as long for each letter while somebody listens to the app.
+        let listens = itself.is_some() && self.watch.take().is_some();
+        let keyboard = Keyboard {
+            itself,
+            ..self.keyboard(found, false, signal)?
+        };
+        let done = type_into(&keyboard, pieces, sign, replaced.chars().count(), signal);
+        if listens {
+            let watch = Watch::new(&self.uia, found.target.app.pid, found.window()?);
+            watch.note();
+            self.watch = Some(watch);
+        }
+        done
+    }
+
+    pub fn set_text(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {
+        let element = found.element()?;
+        let before = content(element)?;
+        let is_there = || {
+            let now = content(element).ok().flatten();
+            now.is_some_and(|it| is_same_text(&it, wanted))
+        };
+        if is_there() {
+            return Ok(None);
+        }
+        let can_be_set = element
+            .now(UIA_ValueIsReadOnlyPropertyId)
+            .is_ok_and(|it| flag(&it) == Some(false));
+        let value: Result<IUIAutomationValuePattern, _> = element.pattern(UIA_ValuePatternId);
+        if let Some(value) = value.ok().filter(|_| can_be_set) {
+            found.ready(signal)?;
+            // SAFETY: Windows copies the text.
+            let set = unsafe { value.SetValue(&BSTR::from(wanted)) }.map_err(Failed::from);
+            if set == Err(Failed::NoAnswer) {
+                after_sending(set, found.window()?)?;
+            }
+            // Some fields take the text and change its form, such as a date. That is for the next look to judge. One that says
+            // nothing has not changed.
+            let has_changed = || {
+                let now = content(element).ok().flatten();
+                is_there() || now.is_some() && before.is_some() && now != before
+            };
+            if wait_until(SIGN, has_changed) {
+                return Ok(None);
+            }
+            if set.is_ok() && before.is_none() {
+                return Err(Trouble::Unclear);
+            }
+        }
+        // The field did not take it that way, so type over what is there.
+        self.take_focus(found, false, signal)?;
+        let old = before.as_deref().ok_or_else(cannot_select)?;
+        self.has_keys(found, false)?;
+        signal.check()?;
+        if !select(element, true) {
+            let why = "This field does not let itself be filled in.";
+            return Err(Trouble::Failed(why.into()));
+        }
+        let is_selected = || {
+            let selected = Selected::of(element).map(|it| it.selected);
+            selected.is_some_and(|it| it.trim_end() == old.trim_end())
+        };
+        if !old.trim_end().is_empty() && !wait_until(SIGN, is_selected) {
+            return Err(cannot_select());
+        }
+        match wanted {
+            "" => self.send_key(found, &key(BACKSPACE), false, signal)?,
+            _ => self.send_text(found, &pieces(wanted), Some(old), old, signal)?,
+        }
+        if wait_until(SIGN, is_there) {
+            Ok(None)
+        } else {
+            Err(Trouble::Unclear)
+        }
+    }
+
+    pub fn type_text(&mut self, found: &Found, text: &str, signal: &Signal) -> Done {
+        let element = found.element()?;
+        let role = found.control()?.role;
+        if !takes_text(role) {
+            return Err(Trouble::Failed("This control takes no text.".into()));
+        }
+        let pieces = pieces(text);
+        if pieces.is_empty() {
+            return Ok(None);
+        }
+        self.take_focus_at_end(found, false, signal)?;
+        if role == Role::PasswordField {
+            // What is in it is never read, not even its length.
+            return self
+                .send_text(found, &pieces, None, "", signal)
+                .map(|()| None);
+        }
+        let before = content(element)?;
+        let selected = before.as_ref().and_then(|_| Selected::of(element));
+        let stays = match (&selected, &before) {
+            (Some(selected), _) => selected.stays(),
+            // Then all of it has to stay.
+            (None, before) => before.clone().unwrap_or_default(),
+        };
+        let replaced = selected.map_or(String::new(), |it| it.selected);
+        self.send_text(found, &pieces, before.as_deref(), &replaced, signal)?;
+        // After Return the field may be empty again, because the message has gone.
+        let is_text = |it: &Piece| matches!(it, Piece::Text(_));
+        let Some(before) = before.filter(|it| is_whole(it) && pieces.iter().all(is_text)) else {
+            return Ok(None);
+        };
+        let has_worked = || {
+            let now = content(element).ok().flatten();
+            now.is_some_and(|now| now != before && holds(&now, &stays))
+        };
+        if wait_until(SIGN, has_worked) {
+            Ok(None)
+        } else {
+            Err(Trouble::Unclear)
+        }
+    }
+
+    pub fn press_keys(&mut self, found: &Found, keys: &Keys, signal: &Signal) -> Done {
+        let (thread, _) = system::thread_and_process(found.window()?);
+        let (code, needs_shift) = code(&keys.key, on_keyboard(thread))
+            .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
+        match keys.key.to_lowercase().as_str() {
+            "return" | "tab" | "escape" => drop(self.take_focus(found, true, signal)?),
+            _ => self.take_focus_at_end(found, true, signal)?,
+        }
+        let input = chord(keys, code, needs_shift);
+        self.send_key(found, &input, true, signal).map(|()| None)
+    }
+
+    fn send_key(
+        &self,
+        found: &Found,
+        input: &Input,
+        anywhere: bool,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let keyboard = self.keyboard(found, anywhere, signal)?;
+        let check = || keyboard.has_keys();
+        input::send(std::slice::from_ref(input), signal, check, |it| {
+            keyboard.send(it)
+        })
+    }
+}
+
+fn cannot_select() -> Trouble {
+    Trouble::Failed("The old text could not be selected.".into())
+}

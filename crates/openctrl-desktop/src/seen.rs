@@ -12,6 +12,7 @@ pub mod page;
 pub mod quiet;
 pub mod reading;
 pub mod selected;
+pub mod shown;
 pub mod tree;
 pub mod typed;
 pub mod words;

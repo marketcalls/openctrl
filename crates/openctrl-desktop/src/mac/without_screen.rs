@@ -7,7 +7,9 @@ use ax::Value;
 use openctrl_core::action::Keys;
 use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::{Field, Role, Unreadable};
+use std::cell::Cell;
 use std::env;
+use std::rc::Rc;
 
 struct Desk {
     app: Fake,
@@ -792,6 +794,122 @@ fn a_text_that_was_lost_while_typing_is_not_called_a_success() {
         (result, content(&mail[0])),
         (Err(Trouble::Unclear), "new".into())
     );
+}
+
+// Keys that wait, because the app is slower than openctrl
+
+const STORY: &str =
+    "The offer for Riverside is ready, and we can meet on Friday at noon to talk about all of it.";
+/// So many letters go out as one key.
+const MOST_ON_THE_WAY: usize = 20;
+/// The old way, a key went out after about a third as many questions.
+const SLOW: usize = 20;
+
+fn type_story(desk: &mut Desk, name: &str, signal: &Signal) -> Result<Option<String>, Trouble> {
+    let look = desk.look();
+    let action = Action::Type(id(&look, name), STORY.into());
+    let target = desk.mac.find(&action, &look).unwrap();
+    desk.app.is_behind(SLOW);
+    let result = desk.mac.act(approve(&action, &target), signal);
+    desk.app.is_behind(usize::MAX);
+    result
+}
+
+/// What goes into the queue of an app cannot be called back.
+#[test]
+fn after_stop_only_the_letters_of_one_key_arrive() {
+    let (mut desk, mail) = Desk::new("AXTextArea Message=");
+    let signal = Signal::default();
+    let person = signal.clone();
+    let there = Rc::new(Cell::new(0));
+    let (seen, message) = (there.clone(), mail[0].clone());
+    fake::when_sent(3, move || {
+        person.stop();
+        seen.set(content(&message).chars().count());
+    });
+    let result = type_story(&mut desk, "Message", &signal);
+    assert_eq!(result, Err(Trouble::Stopped));
+    desk.app.catch_up();
+    let after = content(&mail[0]).chars().count() - there.get();
+    assert!(after <= MOST_ON_THE_WAY, "{after} letters after Stop");
+}
+
+#[test]
+fn no_letter_arrives_in_a_field_that_got_the_focus_meanwhile() {
+    let (mut desk, mail) = Desk::new("AXTextArea Message=\nAXTextField Amount=");
+    let (app, amount) = (desk.app.app.clone(), mail[1].clone());
+    fake::when_taken(2, move || {
+        fake::set(&app, "AXFocusedUIElement", Value::One(amount));
+    });
+    let result = type_story(&mut desk, "Message", &Signal::default());
+    assert_eq!(result, Err(Trouble::Unclear));
+    desk.app.catch_up();
+    assert_eq!(content(&mail[1]), "");
+    assert!(STORY.starts_with(&content(&mail[0])) && !content(&mail[0]).is_empty());
+}
+
+#[test]
+fn done_means_that_every_letter_is_there() {
+    let (mut desk, mail) = Desk::new("AXTextArea Message=");
+    let result = type_story(&mut desk, "Message", &Signal::default());
+    assert_eq!(result, Ok(None));
+    assert_eq!((desk.app.waiting(), content(&mail[0])), (0, STORY.into()));
+}
+
+#[test]
+fn a_field_that_writes_it_in_its_own_way_gets_all_of_it() {
+    let (mut desk, mail) = Desk::new("AXTextArea Message=");
+    desk.app.makes(|it| it.to_uppercase().replace(',', ";"));
+    let result = type_story(&mut desk, "Message", &Signal::default());
+    assert_eq!(result, Ok(None));
+    let wanted = STORY.to_uppercase().replace(',', ";");
+    assert_eq!(content(&mail[0]), wanted);
+}
+
+#[test]
+fn a_field_that_takes_nothing_does_not_get_the_rest() {
+    let (mut desk, _) = Desk::new("AXTextArea Message=");
+    desk.app.makes(|_| String::new());
+    let result = type_story(&mut desk, "Message", &Signal::default());
+    assert_eq!(result, Err(Trouble::Unclear));
+    let typed = desk
+        .sent()
+        .iter()
+        .filter(|it| it.starts_with("typed"))
+        .count();
+    assert_eq!(typed, 1);
+}
+
+/// It says nothing, so all that openctrl can do is to give the app time for each key.
+#[test]
+fn a_password_field_gets_one_key_after_the_other_and_is_never_read() {
+    let (mut desk, all) = Desk::new("AXTextField Password=sesame");
+    fake::set(&all[0], "AXSubrole", fake::text("AXSecureTextField"));
+    fake::when_asked(&all[0], "AXValue", || panic!("a password was read"));
+    let look = desk.look();
+    let action = Action::Type(id(&look, "Password"), STORY.into());
+    let start = Instant::now();
+    assert_eq!(desk.run(&look, action), Ok(None));
+    let keys = desk
+        .sent()
+        .iter()
+        .filter(|it| it.starts_with("typed"))
+        .count();
+    let least = Duration::from_millis(100) * keys as u32;
+    assert!(keys > 4 && start.elapsed() > least, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_field_that_stops_to_say_what_is_in_it_has_not_changed() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=");
+    let look = desk.look();
+    let subject = mail[0].clone();
+    // It takes no value and says nothing any more once it has got the first letters.
+    fake::when_taken(1, move || {
+        fake::answer(&subject, "AXValue", Err(Failed::Unknown));
+    });
+    let typed = desk.run(&look, Action::Type(id(&look, "Subject"), " 2".into()));
+    assert_eq!(typed, Err(Trouble::Unclear));
 }
 
 // The language of an app

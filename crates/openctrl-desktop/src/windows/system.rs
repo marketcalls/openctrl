@@ -378,6 +378,11 @@ impl Programs {
         }
     }
 
+    /// Whether the app with this id has made this window. Not for a judgement: a console also counts as the program inside.
+    pub fn shows(&mut self, window: HWND, id: &str) -> bool {
+        self.of(window).id == id || self.running(app_of(window)).id == id
+    }
+
     pub fn running(&mut self, pid: u32) -> Running {
         let path = program(pid).unwrap_or_default();
         let id = match store_id(pid) {
