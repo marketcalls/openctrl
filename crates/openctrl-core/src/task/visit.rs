@@ -1,0 +1,331 @@
+//! Work for a coding agent. It thinks for itself and comes in single calls, so there is no AI here, and nobody knows the words of
+//! the person. Everything else is the same as in a task: the same steps, rules and questions.
+
+use super::memory::Rest;
+use super::page::Seen;
+use super::run::Run;
+use super::{Budget, Outcome, Person, Worker, words};
+use crate::action::Action;
+use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn};
+use crate::privacy::Masked;
+use crate::safety::{Told, Verdict};
+use crate::screen::{Desktop, Signal, Target};
+use std::fmt;
+use std::ops::ControlFlow;
+
+/// What openctrl keeps from one call of an agent to the next.
+pub struct Visit {
+    rest: Rest,
+    /// What the agent saw last. Its numbers count until it sees something newer.
+    shown: Seen,
+}
+
+impl Visit {
+    /// With what the agent is called, for the person.
+    pub fn new(agent: &str) -> Visit {
+        let mut rest = Rest::new(Told::default());
+        rest.progress.title = words::title(agent);
+        Visit {
+            rest,
+            shown: Seen::default(),
+        }
+    }
+}
+
+/// Without anything that was shown.
+impl fmt::Debug for Visit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Visit")
+    }
+}
+
+/// What the agent gets to hear.
+#[derive(Debug)]
+pub struct Heard {
+    /// What came of the steps, and what is on the screen now.
+    pub text: Masked,
+    /// A step did not work, or none could be tried.
+    pub failed: bool,
+    /// The person pressed Stop or said no twice. The agent gets nothing more until they allow it again.
+    pub over: bool,
+}
+
+/// What it takes to work for a coding agent.
+pub struct Hands<'a> {
+    pub desktop: &'a mut dyn Desktop,
+    pub person: &'a mut dyn Person,
+    /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
+    pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
+    pub signal: &'a Signal,
+}
+
+impl Hands<'_> {
+    /// Carries out the steps in order, up to the first one that fails, and tells what is on the screen then. Without steps it only
+    /// looks. Blocks, so never on the UI thread.
+    pub fn work(&mut self, visit: &mut Visit, steps: Vec<Action>) -> Heard {
+        let mut worker = Worker {
+            desktop: &mut *self.desktop,
+            ai: &Nobody,
+            person: &mut *self.person,
+            judge: self.judge,
+            signal: self.signal,
+            budget: Budget::default(),
+        };
+        // The agent decides for itself how often it tries something.
+        visit.rest.failed.clear();
+        visit.rest.progress.steps.clear();
+        let rest = std::mem::replace(&mut visit.rest, Rest::new(Told::default()));
+        let mut run = Run::new(&mut worker, rest);
+        run.shown = std::mem::take(&mut visit.shown);
+        let result = run.carry_out_all(steps);
+        let (heard, rest, shown) = run.leave(result);
+        *visit = Visit { rest, shown };
+        heard
+    }
+}
+
+const STOPPED: &str =
+    "The person pressed Stop. openctrl does nothing more for you until they allow it again.";
+const REFUSED: &str = "The person said no for the second time. openctrl does nothing more for you until they allow it again.";
+
+impl Run<'_, '_> {
+    /// Whether all of them worked. An error is the end of the visit, or something that no step can get around.
+    fn carry_out_all(&mut self, steps: Vec<Action>) -> Result<bool, Outcome> {
+        self.show();
+        let mut worked = true;
+        for step in steps {
+            if self.hear(Step::Do(step)).is_break() {
+                worked = false;
+                break;
+            }
+        }
+        if let Some(outcome) = self.reply.end.take() {
+            return Err(outcome);
+        }
+        let seen = self.look()?;
+        self.tell(&seen);
+        self.shown = seen.clone();
+        self.memory.newest = seen;
+        Ok(worked)
+    }
+
+    fn leave(mut self, result: Result<bool, Outcome>) -> (Heard, Rest, Seen) {
+        let fixed = |text, over| Heard {
+            text: Masked::fixed(text),
+            failed: true,
+            over,
+        };
+        let heard = match result {
+            // Whatever else was the reason, the person pressed Stop.
+            Err(_) if self.worker.signal.check().is_err() => fixed(STOPPED, true),
+            Err(Outcome::Stopped) => fixed(STOPPED, true),
+            Err(Outcome::Refused) => fixed(REFUSED, true),
+            Err(outcome) => {
+                let why = match outcome {
+                    Outcome::Stuck(trouble) => words::why(&trouble),
+                    _ => "openctrl could not go on.".into(),
+                };
+                Heard {
+                    text: self.memory.masker.mask(&why),
+                    failed: true,
+                    over: false,
+                }
+            }
+            Ok(worked) => Heard {
+                text: match self.memory.talk.pop() {
+                    Some(Turn::Screen(text)) => text,
+                    _ => Masked::fixed(""),
+                },
+                failed: !worked,
+                over: false,
+            },
+        };
+        self.memory.talk.clear();
+        (heard, self.memory, self.shown)
+    }
+}
+
+/// The agent is the one that thinks.
+struct Nobody;
+
+impl Ai for Nobody {
+    fn ask(
+        &self,
+        _: &Request,
+        _: &Signal,
+        _: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Reply, AiTrouble> {
+        Err(AiTrouble::Other("Nobody is asked here.".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Scene;
+    use crate::screen::ControlId;
+    use crate::task::fake::*;
+    use crate::task::stage::{Stage, stage};
+
+    struct Agent {
+        stage: Stage,
+        visit: Visit,
+        /// The newest answer.
+        screen: String,
+    }
+
+    impl Agent {
+        fn new(panes: Vec<Pane>) -> Agent {
+            let mut agent = Agent {
+                stage: stage(panes, []),
+                visit: Visit::new("Agent"),
+                screen: String::new(),
+            };
+            let heard = agent.asks(vec![]);
+            assert!(!heard.failed && !heard.over);
+            agent
+        }
+
+        fn asks(&mut self, steps: Vec<Action>) -> Heard {
+            let visit = &mut self.visit;
+            let heard = self.stage.hands(|hands| hands.work(visit, steps));
+            self.screen = heard.text.as_str().into();
+            heard
+        }
+
+        /// The number in front of this name, as the agent reads it.
+        fn number(&self, name: &str) -> ControlId {
+            let name = format!("\"{name}\"");
+            let line = self.screen.lines().find(|line| line.contains(&name));
+            let line = line.unwrap_or_else(|| panic!("{name} in {}", self.screen));
+            let number = line.trim_start_matches('[').split(']').next().unwrap();
+            ControlId(number.parse().unwrap())
+        }
+
+        fn press(&self, name: &str) -> Action {
+            Action::Press(self.number(name))
+        }
+    }
+
+    fn page() -> Vec<Pane> {
+        let next = pane(3, "Notes", "Second", vec![field("Title", "")]);
+        let things = vec![
+            button("Light", Effect::Switch),
+            button("Next", Effect::Open(Box::new(next))),
+            button("Delete", Effect::Remove("Light")),
+            field("Name", ""),
+        ];
+        vec![pane(2, "Notes", "First", things)]
+    }
+
+    #[test]
+    fn an_agent_sees_the_screen_and_works_on_it() {
+        let mut agent = Agent::new(page());
+        assert!(
+            agent.screen.contains("Window: \"First\""),
+            "{}",
+            agent.screen
+        );
+        let name = Action::SetValue(agent.number("Name"), "hall".into());
+        let heard = agent.asks(vec![agent.press("Light"), name, agent.press("Next")]);
+        assert!(!heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs().len(), 3);
+        assert!(agent.screen.contains("\"Pressing Light\": done"));
+        assert!(
+            agent.screen.contains("Window: \"Second\""),
+            "what is there now"
+        );
+        // The numbers come from this answer now.
+        let title = Action::SetValue(agent.number("Title"), "plan".into());
+        assert!(!agent.asks(vec![title]).failed);
+        assert_eq!(agent.stage.value("Title"), "plan");
+        let last = agent.stage.person.scenes.last();
+        let Some(Scene::Working(progress)) = last else {
+            panic!("{last:?}");
+        };
+        assert_eq!(progress.steps.len(), 1, "only those of this call");
+        assert!(
+            !agent.screen.contains("Pressing Light"),
+            "that was told before"
+        );
+    }
+
+    #[test]
+    fn the_first_step_that_fails_ends_the_list() {
+        let mut agent = Agent::new(page());
+        let steps = vec![Action::Press(ControlId(9)), agent.press("Light")];
+        let heard = agent.asks(steps);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs().len(), 0);
+        assert!(agent.screen.contains("not done"));
+        assert!(agent.screen.contains("\"Light\" = \"off\"") || agent.screen.contains("\"Light\""));
+        // It may try again, as often as it likes.
+        for _ in 0..3 {
+            let heard = agent.asks(vec![Action::Press(ControlId(9))]);
+            assert!(heard.failed && !heard.over);
+        }
+        assert!(!agent.asks(vec![agent.press("Light")]).failed);
+    }
+
+    #[test]
+    fn it_asks_the_person_every_time_and_a_second_no_is_the_end() {
+        let mut agent = Agent::new(vec![chat()]);
+        agent.stage.person.yes = [true, false, false].into();
+        let write = |agent: &Agent| Action::SetValue(agent.number("Message"), "hi".into());
+        assert!(!agent.asks(vec![write(&agent), agent.press("Send")]).failed);
+        assert_eq!(agent.stage.sent(), ["hi"]);
+
+        let heard = agent.asks(vec![write(&agent), agent.press("Send")]);
+        assert!(heard.failed && !heard.over);
+        assert!(agent.screen.contains("The person said no"));
+        let heard = agent.asks(vec![agent.press("Send")]);
+        assert!(heard.failed && heard.over);
+        assert_eq!(agent.stage.person.questions.len(), 3);
+        assert_eq!(agent.stage.sent(), ["hi"]);
+    }
+
+    #[test]
+    fn stop_ends_everything() {
+        let mut agent = Agent::new(page());
+        agent.stage.after(1, Moment::Act, |w| w.signal.stop());
+        let steps = vec![
+            agent.press("Light"),
+            agent.press("Next"),
+            agent.press("Light"),
+        ];
+        let heard = agent.asks(steps);
+        assert!(heard.failed && heard.over);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        assert!(agent.screen.contains("Stop"), "{}", agent.screen);
+        assert!(!agent.screen.contains("Controls"), "{}", agent.screen);
+    }
+
+    #[test]
+    fn what_is_out_of_reach_stays_out_of_reach() {
+        let bank = pane(
+            4,
+            "Bank",
+            "Balance 1,000",
+            vec![button("Pay", Effect::Nothing)],
+        );
+        let mut agent = Agent::new(vec![bank]);
+        assert!(agent.screen.contains("private"), "{}", agent.screen);
+        assert!(!agent.screen.contains("Balance") && !agent.screen.contains("Pay"));
+        assert!(agent.asks(vec![Action::Press(ControlId(1000))]).failed);
+        assert_eq!(agent.stage.inputs().len(), 0);
+    }
+
+    #[test]
+    fn a_private_value_is_hidden_from_it() {
+        let things = vec![field("One-time code", "483920"), field("Name", "")];
+        let mut agent = Agent::new(vec![pane(2, "Mail", "Codes", things)]);
+        assert!(!agent.screen.contains("483920"));
+        let hidden = agent
+            .screen
+            .split('"')
+            .find(|part| part.starts_with("HIDDEN_"));
+        let copy = Action::SetValue(agent.number("Name"), hidden.unwrap().into());
+        assert!(agent.asks(vec![copy]).failed);
+        assert_eq!(agent.stage.value("Name"), "");
+    }
+}

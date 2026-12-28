@@ -50,7 +50,7 @@ pub(super) struct Heard {
     done: Option<String>,
     /// Whatever else arrives does not count.
     closed: bool,
-    end: Option<Outcome>,
+    pub(super) end: Option<Outcome>,
 }
 
 const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
@@ -162,7 +162,7 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Adds what happened and what is on the screen to the conversation.
-    fn tell(&mut self, seen: &Seen) {
+    pub(super) fn tell(&mut self, seen: &Seen) {
         let memory = &mut self.memory;
         let words = memory.told.words.as_deref().unwrap_or_default();
         memory.told.read_foreign_text |= page::foreign(&seen.look, words);
@@ -231,7 +231,7 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Runs one step as soon as it has arrived.
-    fn hear(&mut self, step: Step) -> ControlFlow<()> {
+    pub(super) fn hear(&mut self, step: Step) -> ControlFlow<()> {
         if self.reply.closed {
             return BREAK;
         }

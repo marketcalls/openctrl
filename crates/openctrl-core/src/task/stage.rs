@@ -1,7 +1,7 @@
 //! Puts the fake world, AI and person together and lets the task loop work.
 
 use super::fake::*;
-use super::{Budget, Report, Worker};
+use super::{Budget, Hands, Report, Worker};
 use crate::action::Action;
 use crate::safety::Told;
 use crate::scene::Scene;
@@ -71,6 +71,20 @@ impl Stage {
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report
+    }
+
+    pub fn hands<T>(&mut self, run: impl FnOnce(&mut Hands) -> T) -> T {
+        let signal = self.world.borrow().signal.clone();
+        let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
+        self.world.borrow_mut().meant = front;
+        let given = run(&mut Hands {
+            desktop: &mut FakeDesktop(self.world.clone()),
+            person: &mut self.person,
+            judge: &judge,
+            signal: &signal,
+        });
+        assert_eq!(self.world.borrow().wrong, [""; 0]);
+        given
     }
 
     pub fn at(&self, moment: Moment, what: impl FnOnce(&mut World) + 'static) {

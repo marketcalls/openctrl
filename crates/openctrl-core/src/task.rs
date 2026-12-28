@@ -5,6 +5,7 @@ mod page;
 mod rules;
 mod run;
 mod step;
+mod visit;
 mod words;
 
 #[cfg(test)]
@@ -23,6 +24,7 @@ use crate::scene::Scene;
 use crate::screen::{Desktop, Signal, Target, Trouble};
 
 pub use memory::Rest;
+pub use visit::{Hands, Heard, Visit};
 
 /// The person in front of the screen, or the coding agent's user.
 pub trait Person {

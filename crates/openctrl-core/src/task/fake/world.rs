@@ -158,7 +158,7 @@ pub struct World {
     pub(super) noes: u32,
     pub risky: u32,
     /// The window that the AI saw when it planned its step.
-    pub(super) meant: Option<WindowId>,
+    pub meant: Option<WindowId>,
     happenings: Vec<(Moment, u32, Happening)>,
 }
 
