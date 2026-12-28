@@ -115,6 +115,7 @@ impl Judge<'_> {
         let dialog = self.in_dialog() || self.target.certain;
         let kinds = meaning::hint(around.iter().copied());
         dialog
+            && self.target.complete
             && self.in_english()
             && self.reaches_only(|there| there == place)
             && says_yes
@@ -124,9 +125,14 @@ impl Judge<'_> {
             && kinds.is_none_or(|hint| matches!(hint.kind, Kind::Delete | Kind::Final))
     }
 
-    /// What a menu command or a key would do it to, for a title.
+    /// What a menu command, a key or a button outside of any row would do it to, for a title.
     fn selected(&self) -> Option<String> {
-        let applies = matches!(self.action, Action::Menu(_) | Action::Key(..));
+        let row = self.target.control.as_ref().and_then(|it| it.row.as_ref());
+        let applies = match self.action {
+            Action::Menu(_) | Action::Key(..) => true,
+            Action::Press(_) | Action::ClickAt { .. } => row.is_none(),
+            _ => false,
+        };
         match self.target.selected.as_slice() {
             _ if !applies => None,
             [] => None,

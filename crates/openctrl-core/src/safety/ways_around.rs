@@ -603,6 +603,19 @@ fn a_command_for_what_is_selected_says_what_that_is() {
         .holding("Today")
         .selected(&["letter.txt"]);
     assert_eq!(question(pressed).0, "Delete \u{201c}letter.txt\u{201d}?");
+    // A button in a toolbar does it to the same things.
+    let pressed = button("Delete")
+        .app("Files", "com.example.files")
+        .selected(&["letter.txt", "photo.png"]);
+    let (title, about) = question(pressed);
+    assert_eq!(title, "Delete: 2 items?");
+    assert!(about.contains("letter.txt\nphoto.png"), "{about}");
+    // But one in a row belongs to its row.
+    let in_row = button("Delete")
+        .app("Files", "com.example.files")
+        .row("plan.pdf")
+        .selected(&["letter.txt"]);
+    assert_eq!(question(in_row).0, "Delete \u{201c}plan.pdf\u{201d}?");
     // Without a name, the content is all there is.
     let nameless = key("main backspace", Role::Cell, "").holding("photo.png");
     assert!(question(nameless).0.contains("photo.png"));

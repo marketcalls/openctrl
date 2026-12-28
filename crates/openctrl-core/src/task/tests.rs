@@ -1,5 +1,5 @@
 use super::fake::*;
-use super::stage::stage;
+use super::stage::{Stage, stage};
 use super::*;
 use crate::action::{Dial, Keys};
 use crate::address::Address;
@@ -974,6 +974,50 @@ fn no_request_goes_out_over_the_limit() {
         assert_eq!(report.turns, turns);
         assert!(report.rest.is_some());
     }
+}
+
+#[test]
+fn a_reply_that_broke_off_or_was_stopped_is_paid_too() {
+    let half = |end: Result<(), AiTrouble>| Says {
+        dollars: Some(0.4),
+        end,
+        ..says([])
+    };
+    let broken = || half(Err(AiTrouble::BrokenReply));
+    let mut stage = stage(page(), [broken(), broken()]);
+    let report = stage.play("light");
+    assert_eq!(report.outcome, Outcome::AiFailed(AiTrouble::BrokenReply));
+    assert_eq!(report.usage.dollars, Some(0.8));
+    assert_eq!(report.usage.sent_tokens, 200);
+
+    // What came before this command, or before the person let it go on, is not counted twice.
+    let last = Says {
+        dollars: Some(0.1),
+        ..says([done("Done.")])
+    };
+    stage.ai.replies.borrow_mut().push_back(last);
+    let rest = report.rest.expect("something to go on with");
+    let report = stage.with(|worker| worker.go_on(rest));
+    let dollars = report.usage.dollars.unwrap_or_default();
+    assert!((dollars - 0.9).abs() < 0.001, "{dollars}");
+
+    // Two at 0.4 are allowed, the third is not asked for.
+    let mut stage = stage_with_limit(0.7);
+    let report = stage.play("light");
+    assert_eq!(report.outcome, Outcome::TooExpensive);
+    assert_eq!(report.turns, 2);
+}
+
+fn stage_with_limit(per_command: f64) -> Stage {
+    let costly = |_: &Look| Says {
+        dollars: Some(0.4),
+        end: Err(AiTrouble::BrokenReply),
+        ..says([press("Light")])
+    };
+    let mut stage = stage(page(), []);
+    stage.ai.otherwise = Some(Box::new(costly));
+    stage.budget.per_command = per_command;
+    stage
 }
 
 #[test]

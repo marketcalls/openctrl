@@ -28,6 +28,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         asked: RefCell::default(),
         does_not_listen: Cell::new(false),
         hears_stop: Cell::new(false),
+        used: Cell::default(),
     };
     let person = FakePerson {
         world: world.clone(),

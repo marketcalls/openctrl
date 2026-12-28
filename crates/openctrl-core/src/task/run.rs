@@ -5,7 +5,7 @@ use super::page::{self, CONTROLS, Hidden, Seen};
 use super::rules::RULES;
 use super::{Outcome, Report, Worker};
 use crate::action::Action;
-use crate::ai::{AiTrouble, Reply, Request, Step, Turn};
+use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
 use crate::privacy::Masked;
 use crate::safety::{Verdict, place_of};
@@ -27,6 +27,9 @@ const SETTLES: u32 = 8;
 pub(super) struct Run<'w, 'a> {
     pub(super) worker: &'w mut Worker<'a>,
     pub(super) memory: Rest,
+    /// For this task until now, and by this connection until now, also for other tasks.
+    paid_before: Usage,
+    used_before: Usage,
     /// The number of turns at which the person is asked.
     until: u32,
     /// What the AI was shown. Its numbers count until the next turn.
@@ -70,7 +73,10 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         // The person wants it to go on.
         memory.idle = 0;
+        let (paid_before, used_before) = (memory.usage, worker.ai.used());
         Run {
+            paid_before,
+            used_before,
             worker,
             until: memory.turns + TURNS,
             memory,
@@ -80,6 +86,22 @@ impl<'w, 'a> Run<'w, 'a> {
             expected: None,
             waited: false,
         }
+    }
+
+    /// Counted anew each time, because the provider tells the last numbers of a reply only after it.
+    fn count(&mut self) {
+        let (paid, before, now) = (self.paid_before, self.used_before, self.worker.ai.used());
+        let dollars = now
+            .dollars
+            .map(|it| (it - before.dollars.unwrap_or_default()).max(0.0));
+        let sum = paid.dollars.unwrap_or_default() + dollars.unwrap_or_default();
+        self.memory.usage = Usage {
+            sent_tokens: paid.sent_tokens + now.sent_tokens.saturating_sub(before.sent_tokens),
+            known_tokens: paid.known_tokens + now.known_tokens.saturating_sub(before.known_tokens),
+            received_tokens: paid.received_tokens
+                + now.received_tokens.saturating_sub(before.received_tokens),
+            dollars: paid.dollars.or(dollars).map(|_| sum),
+        };
     }
 
     pub(super) fn work(mut self) -> Report {
@@ -101,6 +123,7 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.memory.masker.hid_something() {
             self.memory.record.spoil();
         }
+        self.count();
         let goes_on = matches!(
             outcome,
             Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
@@ -213,9 +236,6 @@ impl<'w, 'a> Run<'w, 'a> {
             self.reply = Heard::default();
             let (ai, signal) = (self.worker.ai, self.worker.signal);
             let result = ai.ask(&request, signal, &mut |step| self.hear(step));
-            if let Ok(reply) = &result {
-                self.memory.add(&reply.usage);
-            }
             if let Some(outcome) = self.reply.end.take() {
                 return Err(outcome);
             }
@@ -241,7 +261,8 @@ impl<'w, 'a> Run<'w, 'a> {
         }
     }
 
-    fn may_ask(&self) -> Result<(), Outcome> {
+    fn may_ask(&mut self) -> Result<(), Outcome> {
+        self.count();
         let budget = self.worker.budget;
         let spent = self.memory.usage.dollars.unwrap_or_default();
         if spent >= budget.per_command || budget.spent_today + spent >= budget.per_day {

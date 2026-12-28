@@ -80,6 +80,8 @@ pub struct FakeAi {
     pub does_not_listen: Cell<bool>,
     /// Gives up as soon as the person pressed Stop, as a real one should.
     pub hears_stop: Cell<bool>,
+    /// By all requests, however they ended.
+    pub used: Cell<Usage>,
 }
 
 pub fn as_text(request: &Request) -> String {
@@ -115,6 +117,17 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
     step
 }
 
+/// One more request.
+fn plus(before: Usage, dollars: Option<f64>) -> Usage {
+    let sum = before.dollars.unwrap_or_default() + dollars.unwrap_or_default();
+    Usage {
+        sent_tokens: before.sent_tokens + 100,
+        known_tokens: before.known_tokens + 50,
+        received_tokens: before.received_tokens + 10,
+        dollars: before.dollars.or(dollars).map(|_| sum),
+    }
+}
+
 impl Ai for FakeAi {
     fn ask(
         &self,
@@ -130,6 +143,7 @@ impl Ai for FakeAi {
         let next = self.replies.borrow_mut().pop_front().or_else(made_up);
         let says = next.ok_or(AiTrouble::Other("Nothing was prepared.".into()))?;
         self.world.borrow_mut().now(Moment::Think);
+        self.used.set(plus(self.used.get(), says.dollars));
         let mut text = String::new();
         for cue in &says.steps {
             let step = with_placeholder(cue(&look), &as_text(request));
@@ -145,12 +159,11 @@ impl Ai for FakeAi {
             }
         }
         says.end?;
-        let usage = Usage {
-            sent_tokens: 100,
-            known_tokens: 50,
-            received_tokens: 10,
-            dollars: says.dollars,
-        };
+        let usage = plus(Usage::default(), says.dollars);
         Ok(Reply { text, usage })
+    }
+
+    fn used(&self) -> Usage {
+        self.used.get()
     }
 }

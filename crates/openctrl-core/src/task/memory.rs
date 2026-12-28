@@ -131,16 +131,6 @@ impl Rest {
             self.broken.push(steps);
         }
     }
-
-    pub(super) fn add(&mut self, usage: &Usage) {
-        let all = &mut self.usage;
-        all.sent_tokens += usage.sent_tokens;
-        all.known_tokens += usage.known_tokens;
-        all.received_tokens += usage.received_tokens;
-        if let Some(dollars) = usage.dollars {
-            *all.dollars.get_or_insert(0.0) += dollars;
-        }
-    }
 }
 
 /// Without anything that was typed or shown.

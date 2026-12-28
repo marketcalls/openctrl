@@ -217,6 +217,8 @@ fn a_yes_to_deleting_counts_for_the_same_question_of_the_app() {
         dialog("Send", question),
         dialog("Delete", question).on("https://other.example.org/"),
         dialog("Delete", question).inside("https://ads.example.net/"),
+        // The part that did not answer may say what else goes away.
+        dialog("Delete", question).read_in_part(),
         dialog("Delete", question).row("New offer"),
         dialog("Delete", question).just_agreed_to_delete("club.example.org", "of"),
     ]);
