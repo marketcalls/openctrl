@@ -1,0 +1,13 @@
+[package]
+name = "openctrl-bench"
+description = "Measures openctrl from outside, as a person would notice it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.189"
+mach2 = "0.6"

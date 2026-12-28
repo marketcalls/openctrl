@@ -1,6 +1,6 @@
 # Step 1: memory check
 
-Date: 2026-12-28. Status: waiting for the owner's review. Work through the tasks in order, and tick each step when it is done.
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28. Work through the tasks in order, and tick each step when it is done.
 
 **Goal:** prove, or disprove, that a GPUI command window can open on a shortcut, leave the user's app in front, and stay within the
 memory, processor and speed limits. Nothing else is built on GPUI before that is known.
@@ -72,18 +72,18 @@ pub fn measure_idle(pid: u32, settle: Duration, sample: Duration) -> io::Result<
 pub fn percentile(values: &[Duration], percent: f64) -> Duration; // nearest rank
 ```
 
-- [ ] Create the workspace. In `[profile.dev]` set `debug = "line-tables-only"` to save disk. In `[profile.release]` set
+- [x] Create the workspace. In `[profile.dev]` set `debug = "line-tables-only"` to save disk. In `[profile.release]` set
       `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`.
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - `memory_grows_when_memory_is_used`: allocate and fill 64 MB. The footprint of this process grows by 60 to 80 MB.
   - `processor_time_is_real_time`: keep one core busy for 300 ms. `cpu` grows by 250 to 600 ms. This catches the classic mistake on
     Apple Silicon, where the system reports ticks instead of nanoseconds and results are 42 times too small.
   - `percentile_uses_nearest_rank`: of 1 to 100 ms, 95 gives 95 ms. Of one value, that value.
   - `a_missing_process_is_an_error`: `usage(u32::MAX)` is `Err`.
-- [ ] Run `cargo test -p openctrl-bench`. Expected: it does not compile, `usage` is missing.
-- [ ] Implement with `libc::proc_pid_rusage` and `ri_phys_footprint`. Convert processor time with `mach_timebase_info`.
-- [ ] Run the tests again. Expected: 4 passed. Compare once by hand with the system's `footprint` command: within 5%.
-- [ ] Commit: "Measure memory and processor use of another process".
+- [x] Run `cargo test -p openctrl-bench`. Expected: it does not compile, `usage` is missing.
+- [x] Implement with `libc::proc_pid_rusage` and `ri_phys_footprint`. Convert processor time with `mach_timebase_info`.
+- [x] Run the tests again. Expected: 4 passed. Compare once by hand with the system's `footprint` command: within 5%.
+- [x] Commit: "Measure memory and processor use of another process".
 
 ## Task 2: Acceptance tests
 
