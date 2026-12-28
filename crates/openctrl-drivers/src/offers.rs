@@ -121,6 +121,7 @@ impl Provider {
             .recv()
             .map_err(|_| trouble::no_service(self))?
             .map_err(|error| {
+                network.lost();
                 let line = LineTrouble::of(&error).unwrap_or(LineTrouble::Nobody);
                 trouble::no_answer(line, self)
             })?;

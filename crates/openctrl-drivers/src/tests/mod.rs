@@ -5,7 +5,7 @@ mod logs;
 mod offers;
 mod replies;
 mod requests;
-mod server;
+pub(crate) mod server;
 mod speed;
 mod stopping;
 mod thinking;

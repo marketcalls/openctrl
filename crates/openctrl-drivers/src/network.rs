@@ -10,8 +10,8 @@ use rig_reqwest::reqwest::{self, Client, redirect};
 use std::error::Error;
 use std::io::{self, ErrorKind};
 use std::iter::successors;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::runtime::{Builder, Handle};
 
 const TO_CONNECT: Duration = Duration::from_secs(10);
@@ -19,10 +19,12 @@ const TO_CONNECT: Duration = Duration::from_secs(10);
 const KEEP_OPEN: Duration = Duration::from_secs(120);
 /// So that a connection which died while the computer slept is noticed before a request gets lost in it.
 const STILL_THERE: Duration = Duration::from_secs(30);
+/// Longer than any correction of the clock. After so much sleep, no connection can be trusted.
+const A_NAP: Duration = Duration::from_secs(10);
 
 pub(crate) struct Network {
     pub(crate) runtime: Handle,
-    internet: Client,
+    internet: Mutex<Renewed>,
     here: Client,
 }
 
@@ -40,7 +42,7 @@ impl Network {
     pub(crate) fn client(&self, local: bool) -> Client {
         match local {
             true => self.here.clone(),
-            false => self.internet.clone(),
+            false => self.internet().client((Instant::now(), SystemTime::now())),
         }
     }
 
@@ -51,6 +53,57 @@ impl Network {
             bill,
         }
     }
+
+    /// Nobody was reached, so the next request looks for its way anew.
+    pub(crate) fn lost(&self) {
+        self.internet().lost = true;
+    }
+
+    fn internet(&self) -> MutexGuard<'_, Renewed> {
+        self.internet.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The steady clock, and the one on the wall.
+type Clocks = (Instant, SystemTime);
+type Make = Box<dyn Fn() -> Result<Client, String> + Send>;
+
+/// A client reads the proxy of the system only when it is made, and keeps its connections although the computer slept in between.
+/// So a new one is made if something may have changed.
+struct Renewed {
+    make: Make,
+    client: Client,
+    lost: bool,
+    used: Clocks,
+}
+
+impl Renewed {
+    fn new(make: Make) -> Result<Renewed, String> {
+        Ok(Renewed {
+            client: make()?,
+            make,
+            lost: false,
+            used: (Instant::now(), SystemTime::now()),
+        })
+    }
+
+    fn client(&mut self, now: Clocks) -> Client {
+        let changed = self.lost || slept(self.used, now);
+        // If there is no new one, the old one is still better than none.
+        if changed && let Ok(client) = (self.make)() {
+            self.client = client;
+            self.lost = false;
+        }
+        self.used = now;
+        self.client.clone()
+    }
+}
+
+/// While a computer sleeps, the steady clock of most systems stands still.
+fn slept(before: Clocks, now: Clocks) -> bool {
+    let steady = now.0.saturating_duration_since(before.0);
+    let wall = now.1.duration_since(before.1).unwrap_or_default();
+    wall > steady + A_NAP
 }
 
 /// Why no answer came at all.
@@ -173,9 +226,10 @@ fn start() -> Result<Network, String> {
             // The key and the words are for the address that the person chose, and for no other.
             .redirect(redirect::Policy::none())
     };
+    let internet = move || client().build().map_err(|error| error.to_string());
     Ok(Network {
         runtime: handle,
-        internet: client().build().map_err(|error| error.to_string())?,
+        internet: Mutex::new(Renewed::new(Box::new(internet))?),
         here: client()
             .no_proxy()
             .build()
@@ -186,8 +240,11 @@ fn start() -> Result<Network, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::server::{Answer, Server};
+    use rig_reqwest::reqwest::Proxy;
     use rig_reqwest::reqwest::dns::{Name, Resolve, Resolving};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::channel;
 
     /// Nobody listens there any more.
@@ -235,5 +292,55 @@ mod tests {
         ] {
             assert_eq!(has_no_way(&io::Error::from(kind)), no_way);
         }
+    }
+
+    /// What the system says about the proxy is read again as soon as the old way leads nowhere.
+    #[test]
+    fn a_new_proxy_is_found_without_a_new_start() {
+        let proxy = Server::new([Answer::refusal(200, "{}")]);
+        let ways = [free_address(), proxy.address.clone()];
+        let made = AtomicUsize::new(0);
+        let make = move || {
+            let way = &ways[made.fetch_add(1, Ordering::Relaxed).min(1)];
+            let proxy = Proxy::all(way).unwrap();
+            Ok(Client::builder().proxy(proxy).build().unwrap())
+        };
+        let mut internet = Renewed::new(Box::new(make)).unwrap();
+        let now = || (Instant::now(), SystemTime::now());
+        let service = "http://ai.example/v1/models";
+        assert!(go(&internet.client(now()), service).is_err());
+        assert!(go(&internet.client(now()), service).is_err());
+        internet.lost = true;
+        assert_eq!(go(&internet.client(now()), service), Ok(200));
+        assert_eq!(proxy.seen()[0].path, service);
+    }
+
+    #[test]
+    fn after_a_sleep_no_old_connection_is_used() {
+        let made = Arc::new(AtomicUsize::new(0));
+        let counted = made.clone();
+        let make = move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+            Ok(Client::new())
+        };
+        let mut internet = Renewed::new(Box::new(make)).unwrap();
+        let (mut steady, mut wall) = internet.used;
+        let seconds = Duration::from_secs;
+        for (awake, passed, clients) in [
+            (seconds(1), seconds(1), 1),
+            (seconds(3600), seconds(3600), 1),
+            // The clock was set right.
+            (seconds(5), seconds(8), 1),
+            (seconds(5), seconds(600), 2),
+            (seconds(1), seconds(1), 2),
+        ] {
+            steady += awake;
+            wall += passed;
+            internet.client((steady, wall));
+            assert_eq!(made.load(Ordering::Relaxed), clients, "{passed:?}");
+        }
+        // The clock went back.
+        internet.client((steady, wall - seconds(3600)));
+        assert_eq!(made.load(Ordering::Relaxed), 2);
     }
 }

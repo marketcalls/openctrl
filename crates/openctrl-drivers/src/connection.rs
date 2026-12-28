@@ -174,6 +174,9 @@ impl Connection {
                 }
                 Ok(Err(report)) => {
                     let line = line.trouble();
+                    if line.is_some() {
+                        network.lost();
+                    }
                     return Err(trouble::understand(
                         &report,
                         line,
