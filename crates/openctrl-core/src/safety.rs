@@ -25,6 +25,7 @@ use crate::action::Action;
 use crate::screen::{Running, Target, Window};
 use decision::Decision;
 use judge::Judge;
+pub use places::{is_messenger, messenger_sites};
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
 ///

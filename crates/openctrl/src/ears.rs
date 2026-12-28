@@ -1,0 +1,540 @@
+//! Knows when to listen, and does it on a thread of its own: watches the keys for speech, and connects the microphone, the
+//! recognizer and the field.
+
+use crate::home;
+use crate::models::{Models, language};
+use crate::tools;
+use crate::voice::{Body, Microphone, Recognizer, listen, no_sound, problem};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
+use openctrl_core::hold::{Cancel, Change, HoldKey};
+use openctrl_core::safety::Rules;
+use openctrl_core::screen::{Desktop, Signal};
+use openctrl_core::settings::Settings;
+use openctrl_desktop::hold::{CHOICES, HoldWatch};
+use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
+use openctrl_desktop::permissions;
+use openctrl_desktop::stop::StopWatch;
+use openctrl_speech::{Heard, Installed, Language, Speech};
+use openctrl_ui::{Aim, Ears, Moment};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Whoever pressed the key so long ago is not listened to any more.
+const STALE: Duration = Duration::from_secs(1);
+/// The system did not let openctrl watch the keys, such as before the person allowed it.
+const TRY_AGAIN: Duration = Duration::from_secs(5);
+/// The system can take the keys away at any time without a word.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+
+pub struct RealEars {
+    router: Router,
+    moments: RefCell<Option<UnboundedReceiver<(Aim, Moment)>>>,
+}
+
+enum Order {
+    Begin {
+        key: HoldKey,
+        changes: Receiver<Change>,
+        since: Instant,
+    },
+    /// The settings or the models have changed.
+    Look,
+    /// Someone wants to delete the model that is in use. Dropping the sender says that it is free.
+    LetGo(Sender<()>),
+}
+
+/// For the settings window.
+#[derive(Clone)]
+pub struct Orders(Sender<Order>);
+
+impl Orders {
+    /// After every change of the settings and the models.
+    pub fn look(&self) {
+        let _ = self.0.send(Order::Look); // without the thread there is nobody to listen anyway
+    }
+
+    /// Blocks until the files of the models are free.
+    pub fn let_go(&self) {
+        let (done, wait) = channel();
+        let _ = self.0.send(Order::LetGo(done));
+        let _ = wait.recv();
+    }
+}
+
+impl RealEars {
+    /// `folder` holds the settings.
+    pub fn start(folder: PathBuf, models: Models) -> (RealEars, Orders) {
+        let (orders, received) = channel();
+        let (show, moments) = unbounded();
+        let router = Router::default();
+        let ears = RealEars {
+            router: router.clone(),
+            moments: RefCell::new(Some(moments)),
+        };
+        let mine = orders.clone();
+        let run = move || {
+            let listener = Listener {
+                folder,
+                models,
+                router,
+                orders: mine,
+                show,
+                speech: None,
+                keys: Vec::new(),
+                watch: None,
+            };
+            listener.run(&received);
+        };
+        if let Err(error) = thread::Builder::new().name("voice".into()).spawn(run) {
+            eprintln!("openctrl cannot listen: {error}");
+        }
+        (ears, Orders(orders))
+    }
+}
+
+impl Ears for RealEars {
+    fn moments(&self) -> Option<UnboundedReceiver<(Aim, Moment)>> {
+        self.moments.borrow_mut().take()
+    }
+
+    fn stop(&self) {
+        self.router.stop();
+    }
+}
+
+struct Listener {
+    folder: PathBuf,
+    models: Models,
+    router: Router,
+    orders: Sender<Order>,
+    show: UnboundedSender<(Aim, Moment)>,
+    /// Ends its helper by itself when nobody has spoken for a while.
+    speech: Option<Speech>,
+    /// Those that should be watched.
+    keys: Vec<HoldKey>,
+    watch: Option<HoldWatch>,
+}
+
+impl Listener {
+    fn run(mut self, orders: &Receiver<Order>) {
+        self.watch_keys();
+        loop {
+            let waits_for_the_system = !self.keys.is_empty() && self.watch.is_none();
+            let limit = if waits_for_the_system {
+                TRY_AGAIN
+            } else {
+                LOOK_AGAIN
+            };
+            match orders.recv_timeout(limit) {
+                Ok(Order::Begin { since, .. }) if since.elapsed() > STALE => {}
+                Ok(Order::Begin { key, changes, .. }) => self.listen(key, &changes),
+                Ok(Order::LetGo(done)) => {
+                    self.speech = None;
+                    drop(done);
+                }
+                Ok(Order::Look) | Err(RecvTimeoutError::Timeout) => self.watch_keys(),
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn watch_keys(&mut self) {
+        let settings = home::look(&self.folder);
+        let has_model = cfg!(feature = "engine") && self.models.any();
+        let keys = settings.map_or(vec![], |settings| wanted(&settings, has_model));
+        let watches = self.watch.as_ref().is_some_and(HoldWatch::is_watching);
+        if watches && self.keys == keys {
+            return;
+        }
+        self.watch = None; // first, or both would tell the same
+        self.keys = keys;
+        // Without it the system would ask the person each time.
+        if self.keys.is_empty() || !permissions::granted(permissions::Permission::WatchInput) {
+            return;
+        }
+        let (router, orders) = (self.router.clone(), self.orders.clone());
+        let tell = move |key, change| {
+            if let Some(order) = router.pass_on(key, change) {
+                let _ = orders.send(order);
+            }
+        };
+        self.watch = HoldWatch::start(&self.keys, tell).ok();
+    }
+
+    fn listen(&mut self, key: HoldKey, changes: &Receiver<Change>) {
+        if self.speech.is_none() {
+            self.speech = Speech::new().ok();
+        }
+        let settings = home::look(&self.folder);
+        let shortcut = settings.as_ref().map(|settings| settings.shortcut);
+        let aim = match key {
+            HoldKey::Shortcut(keys) if Some(keys) == shortcut => Aim::Bar,
+            _ => Aim::Field,
+        };
+        let set = settings.as_ref().map(|settings| &settings.speech);
+        let language = set.and_then(language);
+        let mut body = ThisComputer {
+            installed: language.and_then(|language| self.models.ready_for(language)),
+            language,
+            settings,
+            speech: self.speech.as_ref(),
+            notes: self.folder.join("asked-apps-speech"),
+            hands: None,
+        };
+        let show = &self.show;
+        listen(&mut body, aim, changes, &mut |moment| {
+            let _ = show.unbounded_send((aim, moment)); // the app is about to end
+        });
+    }
+}
+
+/// What listening needs, for one time of holding a key.
+struct ThisComputer<'a> {
+    settings: Option<Settings>,
+    language: Option<&'static Language>,
+    installed: Option<Installed>,
+    speech: Option<&'a Speech>,
+    /// Lists the apps that were asked to show their controls. A task has a list of its own.
+    notes: PathBuf,
+    /// Only if the words go into a field.
+    hands: Option<(Box<dyn Desktop>, Rules)>,
+}
+
+impl ThisComputer<'_> {
+    fn dictation<T>(&mut self, work: impl FnOnce(&mut Dictation) -> T) -> T {
+        let (notes, settings) = (&self.notes, &self.settings);
+        let (desktop, rules) = self.hands.get_or_insert_with(|| {
+            let settings = settings.clone().unwrap_or_default();
+            (tools::desktop(notes), tools::rules(settings))
+        });
+        work(&mut Dictation {
+            desktop: desktop.as_mut(),
+            judge: &|action, target, told| rules.judge(action, target, told),
+        })
+    }
+}
+
+impl Body for ThisComputer<'_> {
+    type Field = Field;
+
+    fn problem(&mut self) -> Option<Moment> {
+        let microphone = microphone::permission();
+        let problem = missing(&Now {
+            reads_settings: self.settings.is_some(),
+            has_engine: cfg!(feature = "engine") && self.speech.is_some(),
+            knows_language: self.language.is_some(),
+            has_model: self.installed.is_some(),
+            microphone,
+        });
+        if problem.is_some() && self.installed.is_some() && microphone == Permission::NotAsked {
+            microphone::ask(|_| {});
+        }
+        problem
+    }
+
+    fn field(&mut self) -> Result<Field, Refused> {
+        self.dictation(|dictation| dictation.field())
+    }
+
+    fn forbidden(&mut self) -> Option<String> {
+        self.dictation(|dictation| dictation.forbidden())
+    }
+
+    fn write(&mut self, field: Field, words: &str) -> Ending {
+        let signal = Signal::default();
+        let Ok(_watch) = StopWatch::for_task(signal.clone()) else {
+            return Ending::Kept {
+                words: words.into(),
+                why: "openctrl could not notice when you press Esc, so it did not type them."
+                    .into(),
+            };
+        };
+        self.dictation(|dictation| dictation.write(field, words, None, &signal))
+    }
+
+    fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
+        let wanted = self.settings.as_ref();
+        let wanted = wanted.and_then(|settings| settings.speech.microphone.as_deref());
+        let all = microphone::list()?;
+        let choice = microphone::choose(&all, wanted).ok_or(Trouble::Gone)?;
+        Ok(Box::new(microphone::record(&choice.microphone.id)?))
+    }
+
+    fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
+        let recording = self
+            .speech?
+            .listen(self.installed.as_ref()?, self.language?, tell);
+        Some(Box::new(recording))
+    }
+}
+
+impl Microphone for microphone::Recording {
+    fn next(&mut self, limit: Duration) -> Option<Event> {
+        microphone::Recording::next(self, limit)
+    }
+
+    fn hears(&self) -> bool {
+        microphone::Recording::hears(self)
+    }
+
+    fn finish(self: Box<Self>) -> Vec<f32> {
+        microphone::Recording::finish(*self)
+    }
+}
+
+impl Recognizer for openctrl_speech::Recording {
+    fn hear(&self, sound: &[f32]) {
+        openctrl_speech::Recording::hear(self, sound);
+    }
+
+    fn finish(&self) {
+        openctrl_speech::Recording::finish(self);
+    }
+}
+
+/// Passes what happens to a key on to whoever listens at that moment.
+#[derive(Clone, Default)]
+struct Router(Arc<Mutex<Option<Held>>>);
+
+struct Held {
+    key: HoldKey,
+    changes: Sender<Change>,
+}
+
+impl Router {
+    /// Gives back what has to begin with it, if anything.
+    fn pass_on(&self, key: HoldKey, change: Change) -> Option<Order> {
+        let mut current = self.current();
+        if let Some(held) = &*current
+            && held.key == key
+            && change != Change::Begin
+        {
+            let _ = held.changes.send(change); // it may have ended by itself
+            if change != Change::SoonOver {
+                *current = None;
+            }
+            return None;
+        }
+        let begins = change == Change::Begin;
+        if !begins && change != Change::Cancel(Cancel::Password) {
+            return None;
+        }
+        let (send, changes) = channel();
+        if begins {
+            *current = Some(Held { key, changes: send });
+        } else {
+            let _ = send.send(change); // only to say why nobody listens
+        }
+        Some(Order::Begin {
+            key,
+            changes,
+            since: Instant::now(),
+        })
+    }
+
+    fn stop(&self) {
+        if let Some(held) = self.current().take() {
+            let _ = held.changes.send(Change::Cancel(Cancel::OtherKey));
+        }
+    }
+
+    fn current(&self) -> MutexGuard<'_, Option<Held>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Which keys to watch. None as long as nobody could understand the words, so that a person who never speaks to openctrl is not
+/// watched for it.
+fn wanted(settings: &Settings, has_model: bool) -> Vec<HoldKey> {
+    if !has_model {
+        return vec![];
+    }
+    let speech = &settings.speech;
+    let bar = HoldKey::Shortcut(settings.shortcut);
+    let field = speech.key.or(CHOICES.first().copied());
+    let field = field.filter(|key| !speech.only_bar && *key != bar);
+    [bar].into_iter().chain(field).collect()
+}
+
+/// What has to be done first, if anything.
+fn missing(now: &Now) -> Option<Moment> {
+    const CANNOT: &str = "I can’t understand speech yet";
+    let fix = Some("Open the settings");
+    let (title, text, fix) = match now {
+        Now {
+            reads_settings: false,
+            ..
+        } => (
+            "I can’t read your settings",
+            "They say where I must not type. Please start openctrl again.",
+            None,
+        ),
+        Now {
+            has_engine: false, ..
+        } => (CANNOT, "This build of openctrl was made without it.", None),
+        Now {
+            knows_language: false,
+            ..
+        } => (
+            CANNOT,
+            "I don’t know the language of your system. Please choose another one.",
+            fix,
+        ),
+        Now {
+            has_model: false, ..
+        } => (
+            CANNOT,
+            "I have to load something once for the language that you chose.",
+            fix,
+        ),
+        Now {
+            microphone: Permission::NotAsked,
+            ..
+        } => (
+            "May I hear you?",
+            "The system asks you that now. Allow it, and then hold the key again.",
+            None,
+        ),
+        Now {
+            microphone: Permission::Refused,
+            ..
+        } => return Some(no_sound(&Trouble::NotAllowed)),
+        Now {
+            microphone: Permission::Allowed,
+            ..
+        } => return None,
+    };
+    Some(problem(title, text, fix))
+}
+
+struct Now {
+    reads_settings: bool,
+    has_engine: bool,
+    knows_language: bool,
+    has_model: bool,
+    microphone: Permission,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openctrl_core::Part;
+    use openctrl_core::hold::End;
+    use openctrl_core::settings::{self, Keys};
+
+    const BAR: HoldKey = HoldKey::Shortcut(Keys::AltSpace);
+
+    fn speech(change: impl FnOnce(&mut settings::Speech)) -> Settings {
+        let mut settings = Settings::default();
+        change(&mut settings.speech);
+        settings
+    }
+
+    #[test]
+    fn no_key_is_watched_before_openctrl_could_understand_anything() {
+        assert_eq!(wanted(&Settings::default(), false), []);
+        assert_eq!(wanted(&Settings::default(), true), [BAR, CHOICES[0]]);
+    }
+
+    #[test]
+    fn the_keys_are_the_ones_that_the_person_chose() {
+        let mut other = speech(|speech| speech.key = Some(CHOICES[1]));
+        other.shortcut = Keys::ControlAltSpace;
+        let bar = HoldKey::Shortcut(Keys::ControlAltSpace);
+        assert_eq!(wanted(&other, true), [bar, CHOICES[1]]);
+        let only_bar = speech(|speech| {
+            speech.key = Some(CHOICES[1]);
+            speech.only_bar = true;
+        });
+        assert_eq!(wanted(&only_bar, true), [BAR]);
+    }
+
+    fn begun(order: Option<Order>) -> (HoldKey, Receiver<Change>) {
+        match order {
+            Some(Order::Begin { key, changes, .. }) => (key, changes),
+            _ => panic!("nothing begins"),
+        }
+    }
+
+    #[test]
+    fn each_time_of_holding_a_key_hears_only_of_itself() {
+        let router = Router::default();
+        let (key, first) = begun(router.pass_on(BAR, Change::Begin));
+        assert_eq!(key, BAR);
+        assert!(router.pass_on(BAR, Change::SoonOver).is_none());
+        let field = Change::End(End::Lost);
+        assert!(router.pass_on(CHOICES[0], field).is_none());
+        let released = Change::End(End::Released);
+        assert!(router.pass_on(BAR, released).is_none());
+        assert_eq!(
+            first.iter().collect::<Vec<_>>(),
+            [Change::SoonOver, released]
+        );
+
+        let (key, second) = begun(router.pass_on(CHOICES[0], Change::Begin));
+        assert_eq!(key, CHOICES[0]);
+        assert!(second.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_password_that_is_being_typed_is_a_reason_to_say_so() {
+        let router = Router::default();
+        let password = Change::Cancel(Cancel::Password);
+        let (_, changes) = begun(router.pass_on(BAR, password));
+        assert_eq!(changes.iter().collect::<Vec<_>>(), [password]);
+        // But a key with another one is only a shortcut.
+        let shortcut = Change::Cancel(Cancel::OtherKey);
+        assert!(router.pass_on(BAR, shortcut).is_none());
+    }
+
+    #[test]
+    fn the_app_can_stop_it_at_any_time() {
+        let router = Router::default();
+        router.stop(); // nobody listens
+        let (_, changes) = begun(router.pass_on(BAR, Change::Begin));
+        router.stop();
+        let stopped = [Change::Cancel(Cancel::OtherKey)];
+        assert_eq!(changes.iter().collect::<Vec<_>>(), stopped);
+        assert!(router.pass_on(BAR, Change::End(End::Released)).is_none());
+    }
+
+    fn ready() -> Now {
+        Now {
+            reads_settings: true,
+            has_engine: true,
+            knows_language: true,
+            has_model: true,
+            microphone: Permission::Allowed,
+        }
+    }
+
+    #[test]
+    fn what_is_missing_is_said_with_a_way_to_get_it() {
+        assert_eq!(missing(&ready()), None);
+        let part = |now: Now| match missing(&now) {
+            Some(Moment::Problem { fix, .. }) => fix.map(|fix| fix.1),
+            other => panic!("{other:?}"),
+        };
+        let settings = Some(Part::Speech);
+        let now = |change: fn(&mut Now)| {
+            let mut now = ready();
+            change(&mut now);
+            now
+        };
+        assert_eq!(part(now(|it| it.reads_settings = false)), None);
+        assert_eq!(part(now(|it| it.has_engine = false)), None);
+        assert_eq!(part(now(|it| it.knows_language = false)), settings);
+        assert_eq!(part(now(|it| it.has_model = false)), settings);
+        assert_eq!(
+            part(now(|it| it.microphone = Permission::Refused)),
+            settings
+        );
+        // The question of the system stands on the screen already.
+        assert_eq!(part(now(|it| it.microphone = Permission::NotAsked)), None);
+    }
+}

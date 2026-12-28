@@ -134,6 +134,17 @@ motty.exe, python.exe, node.exe, julia.exe, autohotkey32.exe, autohotkeyu32.exe,
 autoit3.exe, autoit3_x64.exe, registryfinder.exe, registryexplorer.exe, totalreg.exe, regjump.exe, ooregedt.exe
 systeminformer.exe, autoruns.exe, autoruns64.exe
 
+# They show the screen of another computer, or of one that runs inside this one. From here that is only a picture.
+[apps: remote]
+# system
+mstsc.exe, vmconnect.exe, windowssandbox.exe, windowssandboxclient.exe, windowssandboxremotesession.exe
+# packages
+msrdc.exe, msrdcw.exe, microsoftcorporationii.windows365_8wekyb3d8bbwe, microsoft.remotedesktop_8wekyb3d8bbwe
+# maker
+teamviewer.exe, anydesk.exe, rustdesk.exe, vncviewer.exe, tvnviewer.exe, parsecd.exe, moonlight.exe, horizon-client.exe
+vmware-view.exe, wfica32.exe, cdviewer.exe, nxplayer.exe, strwinclt.exe, vmware.exe, vmplayer.exe
+virtualbox.exe, virtualboxvm.exe, qemu-system-x86_64.exe
+
 [apps: editors]
 # packages
 code.exe, code - insiders.exe, vscodium.exe, cursor.exe, windsurf.exe, trae.exe, kiro.exe, positron.exe, antigravity ide.exe

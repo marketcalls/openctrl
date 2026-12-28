@@ -11,6 +11,7 @@ use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
+use crate::voice::{Listening, Moment, NOTHING_HEARD, SOON_OVER, SPEAK_NOW, meter};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -33,6 +34,7 @@ const ICON_PLACE: &str = if cfg!(target_os = "macos") {
 const TOO_SOON: Duration = Duration::from_secs(1);
 
 const WHAT_TO_DO: &str = "What should I do?";
+const ONE_MOMENT: &str = "One moment";
 
 /// What the window around the bar has to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +79,10 @@ pub struct Bar {
     getting_ready: bool,
     /// Below the empty line. Never in the way of what the person wants to do.
     news: Option<News>,
+    /// The person holds the key and speaks, or the last words are on their way.
+    listening: Option<Listening>,
+    /// Why the words may not be all.
+    about_words: Option<String>,
 }
 
 impl EventEmitter<BarEvent> for Bar {}
@@ -144,7 +150,60 @@ impl Bar {
             size: SMALLEST,
             getting_ready: false,
             news: None,
+            listening: None,
+            about_words: None,
         }
+    }
+
+    /// What was said stands in the line, and Return starts it, as if the person had typed it.
+    pub fn hear(&mut self, moment: Moment, window: &mut Window, cx: &mut Context<Self>) {
+        self.about_words = None;
+        let words = match moment {
+            Moment::Starting => {
+                self.listening = Some(Listening::default());
+                self.ask_for(ONE_MOMENT, cx);
+                String::new()
+            }
+            Moment::Listening(now) => {
+                self.ask_for(SPEAK_NOW, cx);
+                let words = now.words.clone();
+                self.listening = Some(now);
+                words
+            }
+            Moment::Finishing { words } => {
+                self.ask_for(ONE_MOMENT, cx);
+                self.listening = Some(Listening::default());
+                words
+            }
+            Moment::Over { words } => {
+                self.done_listening(cx);
+                words
+            }
+            Moment::Kept { words, why } => {
+                self.done_listening(cx);
+                self.about_words = Some(why);
+                words
+            }
+            Moment::Problem { title, text, fix } => {
+                self.done_listening(cx);
+                self.write("", cx);
+                let way = |(label, part)| Fix {
+                    label,
+                    way: Way::Settings(part),
+                };
+                let fix = fix.map(way);
+                return self.show(Scene::Problem { title, text, fix }, window, cx);
+            }
+        };
+        if self.input.read(cx).text() != words {
+            self.write(&words, cx);
+        }
+        cx.notify();
+    }
+
+    fn done_listening(&mut self, cx: &mut Context<Self>) {
+        self.listening = None;
+        self.ask_for(WHAT_TO_DO, cx);
     }
 
     pub fn set_news(&mut self, news: Option<News>, cx: &mut Context<Self>) {
@@ -169,7 +228,9 @@ impl Bar {
         self.renew_theme(window, cx);
         self.scene = None;
         self.starting = false;
-        self.ask_for(WHAT_TO_DO, cx);
+        if self.listening.is_none() {
+            self.ask_for(WHAT_TO_DO, cx);
+        }
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
         self.getting_ready = true;
@@ -219,6 +280,8 @@ impl Bar {
         self.submitted.clear();
         self.steps_open = false;
         self.getting_ready = false;
+        self.listening = None;
+        self.about_words = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         cx.notify();
     }
@@ -233,7 +296,8 @@ impl Bar {
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text();
-        self.suggestions = if text.trim().is_empty() || self.starting {
+        let nothing = text.trim().is_empty() || self.starting || self.listening.is_some();
+        self.suggestions = if nothing {
             Vec::new()
         } else {
             self.engine.suggest(text)
@@ -469,7 +533,12 @@ impl Bar {
             .flex()
             .items_center()
             .self_start()
-            .child(Icon::Pointer.draw(icon::SIZE, theme.pointer));
+            .child(match &self.listening {
+                Some(now) => meter(now.level, theme).into_any_element(),
+                None => Icon::Pointer
+                    .draw(icon::SIZE, theme.pointer)
+                    .into_any_element(),
+            });
         let line = div()
             .flex()
             .items_end()
@@ -507,7 +576,30 @@ impl Bar {
         });
         let news = self.news.as_ref().filter(|_| !has_text);
         let news = news.map(|news| self.card(news, cx));
-        surface(theme).child(line).children(list).children(news)
+        let about = self.about_words.clone().or_else(|| {
+            let now = self.listening.as_ref()?;
+            let about = match now {
+                _ if now.muted => NOTHING_HEARD,
+                _ if now.soon_over => SOON_OVER,
+                _ => return None,
+            };
+            Some(about.into())
+        });
+        let about = about.map(|about| {
+            div()
+                .debug_selector(|| "about the words".into())
+                .px(px(15.0))
+                .pb(px(10.0))
+                .text_size(px(13.0))
+                .line_height(px(18.0))
+                .text_color(theme.muted)
+                .child(about)
+        });
+        surface(theme)
+            .child(line)
+            .children(about)
+            .children(list)
+            .children(news)
     }
 
     /// No key presses its buttons, because Return and Escape belong to the line above.
@@ -831,6 +923,68 @@ pub mod tests {
             ],
             write: false,
         }
+    }
+
+    #[gpui::test]
+    fn spoken_words_stand_in_the_line_and_only_return_starts_them(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let hear = |moment, cx: &mut TestAppContext| {
+            let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+                bar.hear(moment, window, cx);
+            };
+            desk.window.update(cx, hear).unwrap();
+            cx.run_until_parked();
+        };
+        let words = |words: &str| words.to_string();
+        hear(Moment::Starting, cx);
+        hear(
+            Moment::Listening(Listening {
+                level: 0.4,
+                words: words("cal"),
+                ..Listening::default()
+            }),
+            cx,
+        );
+        assert_eq!(desk.text(cx), "cal");
+        let suggestions = |cx: &mut TestAppContext| {
+            let count = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.suggestions.len();
+            desk.window.update(cx, count).unwrap()
+        };
+        assert_eq!(suggestions(cx), 0, "they would jump with every word");
+        hear(
+            Moment::Finishing {
+                words: words("cal"),
+            },
+            cx,
+        );
+        assert_eq!(desk.text(cx), "cal");
+        hear(
+            Moment::Over {
+                words: words("calc"),
+            },
+            cx,
+        );
+        assert_eq!(desk.text(cx), "calc");
+        assert_eq!(suggestions(cx), 1);
+        assert!(desk.engine.submitted.borrow().is_empty());
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
+    }
+
+    #[gpui::test]
+    fn why_nobody_listens_is_shown_with_a_way_to_change_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let problem = Moment::Problem {
+            title: "I can’t hear you".into(),
+            text: "No microphone is connected.".into(),
+            fix: Some(("Open the settings".into(), Part::Speech)),
+        };
+        desk.window
+            .update(cx, |bar, window, cx| bar.hear(problem, window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        desk.keys("enter", cx);
+        assert!(desk.has_said(BarEvent::WantsSettings(Some(Part::Speech))));
     }
 
     #[gpui::test]

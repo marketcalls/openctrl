@@ -16,7 +16,7 @@ use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{apps, keys};
 use openctrl_drivers::{Connection, Provider};
 use std::any::Any;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,13 +63,7 @@ impl Tools for RealTools {
     }
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        #[cfg(target_os = "macos")]
-        use openctrl_desktop::mac::Mac as ThisDesktop;
-        #[cfg(target_os = "windows")]
-        use openctrl_desktop::windows::Windows as ThisDesktop;
-        // Lists the apps that were asked to show their controls, so that this can be taken back after a crash.
-        let notes = self.folder.join("asked-apps");
-        Ok(Box::new(ThisDesktop::new(&notes)))
+        Ok(desktop(&self.folder.join("asked-apps")))
     }
 
     fn rules(&self) -> Rules {
@@ -145,7 +139,16 @@ fn unreadable() -> Problem {
     )
 }
 
-fn rules(settings: Settings) -> Rules {
+/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash.
+pub fn desktop(notes: &Path) -> Box<dyn Desktop> {
+    #[cfg(target_os = "macos")]
+    use openctrl_desktop::mac::Mac as ThisDesktop;
+    #[cfg(target_os = "windows")]
+    use openctrl_desktop::windows::Windows as ThisDesktop;
+    Box::new(ThisDesktop::new(notes))
+}
+
+pub fn rules(settings: Settings) -> Rules {
     Rules {
         hidden: settings.hidden,
         allowed_messengers: settings.messengers,

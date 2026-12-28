@@ -147,6 +147,13 @@ pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
     );
 }
 
+/// Opens a page of the system's settings, such as `microphone::SETTINGS`.
+pub fn open_settings(page: &str) {
+    if let Some(page) = NSURL::URLWithString(&NSString::from_str(page)) {
+        NSWorkspace::sharedWorkspace().openURL(&page);
+    }
+}
+
 type Finished = RcBlock<dyn Fn(*mut NSRunningApplication, *mut NSError)>;
 
 fn once(then: impl FnOnce(Outcome) + Send + 'static) -> Finished {

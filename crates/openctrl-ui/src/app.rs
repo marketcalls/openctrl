@@ -1,5 +1,6 @@
 //! Starts everything that a person sees, and keeps it as long as the app runs.
 
+use crate::bubble::{Bubbles, WantsPart};
 use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::{Changed, Home, Preferences};
@@ -9,6 +10,8 @@ use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
 use crate::updates::{Leaving, Updater, Updates};
+use crate::voice::{Aim, Ears};
+use futures::StreamExt;
 use gpui::{
     ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Window, WindowBounds,
     WindowHandle,
@@ -22,6 +25,7 @@ pub fn run(
     engine: impl Engine + 'static,
     home: impl Home + 'static,
     updater: impl Updater + 'static,
+    ears: impl Ears + 'static,
     ready: impl FnOnce() + 'static,
 ) {
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
@@ -44,6 +48,7 @@ pub fn run(
             Updates::new(Rc::new(updater), for_updates, busy, cx)
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
+        listen(Rc::new(ears), &preferences, &overlay, cx);
         let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
         if first_start {
             windows.update(cx, |windows, cx| windows.setup(cx));
@@ -69,6 +74,38 @@ pub fn run(
         .detach();
         ready();
     });
+}
+
+/// Shows what the person says where it will go.
+fn listen(
+    ears: Rc<dyn Ears>,
+    preferences: &Entity<Preferences>,
+    overlay: &Entity<Overlay>,
+    cx: &mut App,
+) {
+    let Some(mut moments) = ears.moments() else {
+        return;
+    };
+    let (preferences, overlay) = (preferences.clone(), overlay.clone());
+    let bubbles = cx.new(|_| Bubbles::new(preferences));
+    let settings = overlay.clone();
+    cx.subscribe(&bubbles, move |_, WantsPart(part): &WantsPart, cx| {
+        settings.update(cx, |_, cx| cx.emit(WantsSettings(Some(*part))));
+    })
+    .detach();
+    cx.spawn(async move |cx| {
+        while let Some((aim, moment)) = moments.next().await {
+            match aim {
+                Aim::Field => bubbles.update(cx, |bubbles, cx| bubbles.hear(moment, cx)),
+                Aim::Bar => {
+                    if !overlay.update(cx, |overlay, cx| overlay.hear(moment, cx)) {
+                        ears.stop();
+                    }
+                }
+            }
+        }
+    })
+    .detach();
 }
 
 /// The windows besides the bar. They exist only while they are shown.
@@ -101,6 +138,7 @@ impl Windows {
                     Part::Shortcut => View::Page(Page::General),
                     Part::Ai => View::Page(Page::Ai),
                     Part::Permissions => View::Permissions,
+                    Part::Speech => View::Page(Page::Speech),
                 });
                 this.settings(view, cx);
             },

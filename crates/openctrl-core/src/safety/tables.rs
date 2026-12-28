@@ -102,6 +102,11 @@ fn harmless() -> Vec<Case> {
             .on(shop)
             .around(&["We use cookies.", "Accept all", "Reject all"]),
         button("All Clear").app("Calculator", "com.apple.calculator"),
+        button("Clear entry").app(
+            "Calculator",
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+        ),
+        button("Clear all").app("Calculator", "CalculatorApp.exe"),
         button("Restore Window"),
         // Dialogs with a way back
         button("Cancel").dialog(&["Delete 3 files?", "Delete", "Cancel"]),

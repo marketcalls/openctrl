@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod ears;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod ending;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod engine;
@@ -14,12 +16,16 @@ mod home;
 mod job;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod learned;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod models;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod purse;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod services;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod speech_page;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -28,6 +34,8 @@ mod system;
 mod tools;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod update;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod voice;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_desktop::link::{Listener, Place};
@@ -74,7 +82,12 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
     let last_agent = services::LastAgent::default();
-    let home = home::FileHome::new(folder, system::ThisComputer, last_agent.clone());
+    let store =
+        openctrl_speech::Store::new(system::speech_folder(), openctrl_speech::MODELS_ADDRESS);
+    let models = models::Models::new(store);
+    let (ears, orders) = ears::RealEars::start(folder.clone(), models.clone());
+    let speech = speech_page::SpeechPage::new(models, orders);
+    let home = home::FileHome::new(folder, system::ThisComputer, last_agent.clone(), speech);
     let agents = engine.agents(last_agent);
     std::thread::spawn(
         move || match Place::usual().and_then(|place| Listener::open(&place)) {
@@ -82,7 +95,7 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
             Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
         },
     );
-    openctrl_ui::run(options, engine, home, updater, ready);
+    openctrl_ui::run(options, engine, home, updater, ears, ready);
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

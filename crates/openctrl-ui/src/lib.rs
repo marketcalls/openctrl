@@ -4,6 +4,7 @@
 mod ai_form;
 mod app;
 mod bar;
+mod bubble;
 mod controls;
 mod edit;
 mod engine;
@@ -24,12 +25,14 @@ mod shortcut;
 mod text_input;
 mod theme;
 mod updates;
+mod voice;
 
 pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
 pub use home::{
-    Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission, SavedTask,
-    Service, ServiceAt,
+    Choice, Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission,
+    SavedTask, Service, ServiceAt, SpeechModel, SpeechNow,
 };
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};
+pub use voice::{Aim, Ears, Listening, Moment};

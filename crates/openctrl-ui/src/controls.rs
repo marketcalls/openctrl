@@ -8,8 +8,8 @@ use crate::theme::Theme;
 use gpui::{
     Anchor, AnyElement, App, AppContext, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
     FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, Role, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Toggled, Window, anchored, deferred, div, point,
+    MouseDownEvent, ParentElement, Pixels, Point, Render, Role, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Toggled, Window, anchored, deferred, div, point,
     prelude::FluentBuilder, px, rgba,
 };
 
@@ -251,6 +251,7 @@ pub struct Pick {
     /// That was on the button, so the same click must not open it again.
     just_closed: bool,
     focus: FocusHandle,
+    scroll: ScrollHandle,
     theme: Theme,
 }
 
@@ -276,12 +277,18 @@ impl Pick {
             closed_at: None,
             just_closed: false,
             focus: cx.focus_handle().tab_index(0).tab_stop(true),
+            scroll: ScrollHandle::new(),
             theme: *theme,
         })
     }
 
     pub fn chosen(&self) -> Option<usize> {
         self.chosen
+    }
+
+    #[cfg(test)]
+    pub fn chosen_name(&self) -> Option<SharedString> {
+        self.options.get(self.chosen?).cloned()
     }
 
     pub fn set(&mut self, chosen: Option<usize>, cx: &mut Context<Self>) {
@@ -307,6 +314,7 @@ impl Pick {
 
     fn open(&mut self, cx: &mut Context<Self>) {
         self.marked = (!self.options.is_empty()).then(|| self.chosen.unwrap_or(0));
+        self.scroll.scroll_to_item(self.marked.unwrap_or(0));
         cx.notify();
     }
 
@@ -358,6 +366,7 @@ impl Pick {
             _ => return,
         };
         self.marked = Some(marked);
+        self.scroll.scroll_to_item(marked);
         cx.notify();
     }
 
@@ -407,6 +416,7 @@ impl Pick {
             .min_w(px(150.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .p(px(5.0))
@@ -596,5 +606,24 @@ mod tests {
         desk.click("Appearance", cx);
         desk.click("Appearance", cx);
         assert_eq!(desk.marked(cx), None, "a second click closes it");
+    }
+
+    /// Such as the languages, which do not all fit.
+    #[gpui::test]
+    fn a_long_menu_follows_the_keys(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let pick = desk.window.read_with(cx, |holder, _| holder.0.clone());
+        let names: Vec<SharedString> = (0..40).map(|n| format!("Number {n}").into()).collect();
+        pick.unwrap()
+            .update(cx, |pick, cx| pick.set_options(names, Some(0), cx));
+        let place = |name: &'static str, cx: &mut TestAppContext| {
+            VisualTestContext::from_window(desk.window.into(), cx).debug_bounds(name)
+        };
+        desk.keys("down", cx);
+        let first = place("Number 0", cx).unwrap();
+        desk.keys("end", cx);
+        cx.run_until_parked();
+        let last = place("Number 39", cx).unwrap();
+        assert!(last.top() - first.top() < px(280.0), "{first:?} {last:?}");
     }
 }

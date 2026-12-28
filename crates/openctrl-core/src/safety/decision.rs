@@ -24,10 +24,37 @@ impl Decision {
         match self {
             Decision::Never(_) => self,
             Decision::Go => other(),
-            Decision::Ask(_) => match other() {
+            Decision::Ask(first) => match other() {
                 never @ Decision::Never(_) => never,
-                _ => self,
+                Decision::Ask(second) => Decision::Ask(first.with(second)),
+                Decision::Go => Decision::Ask(first),
             },
+        }
+    }
+}
+
+impl Asked {
+    /// One yes answers both, so both are told. The more dangerous one leads. Otherwise it is the second, because the rules judge
+    /// first where something happens and then what.
+    fn with(self, second: Asked) -> Asked {
+        let danger = self.danger || second.danger;
+        let (leads, follows) = if self.danger && !second.danger {
+            (self, second)
+        } else {
+            (second, self)
+        };
+        let mut about = leads.about;
+        if follows.title != leads.title {
+            for part in [follows.title, follows.about] {
+                if !part.trim().is_empty() {
+                    about = format!("{about}\n{part}").trim().into();
+                }
+            }
+        }
+        Asked {
+            about,
+            danger,
+            ..leads
         }
     }
 }
@@ -78,4 +105,57 @@ fn no(verb: &str) -> String {
 
 pub(super) fn never(why: &str) -> Decision {
     Decision::Never(why.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn about(title: &str, danger: bool) -> Decision {
+        ask(title.into(), format!("About {title}"), "Yes", danger)
+    }
+
+    fn asked(decision: Decision) -> Asked {
+        match decision {
+            Decision::Ask(asked) => asked,
+            _ => panic!("{decision:?}"),
+        }
+    }
+
+    #[test]
+    fn of_two_questions_the_more_dangerous_one_leads_and_both_are_told() {
+        for (first, second, leads) in [
+            (false, true, "Second?"),
+            (true, false, "First?"),
+            // The second is about what happens, the first about where.
+            (false, false, "Second?"),
+            (true, true, "Second?"),
+        ] {
+            let both = asked(about("First?", first).and(|| about("Second?", second)));
+            assert_eq!(both.title, leads);
+            assert_eq!(both.danger, first || second);
+            for part in ["First?", "Second?"] {
+                let told = format!("{} {}", both.title, both.about);
+                assert!(told.contains(part), "{told}");
+                assert!(both.about.contains(&format!("About {part}")), "{told}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_question_is_told_once() {
+        let both = asked(about("Delete?", true).and(|| about("Delete?", true)));
+        assert_eq!(both.about, "About Delete?");
+    }
+
+    #[test]
+    fn a_no_is_stronger_than_any_question() {
+        for decision in [
+            never("no").and(|| about("First?", true)),
+            about("First?", true).and(|| never("no")),
+            Decision::Go.and(|| never("no")),
+        ] {
+            assert!(matches!(decision, Decision::Never(_)), "{decision:?}");
+        }
+    }
 }

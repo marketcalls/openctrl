@@ -4,6 +4,7 @@ use crate::panel;
 use crate::shortcut::{self, ShortcutError, Shortcuts};
 use crate::theme::Theme;
 use gpui::{Context, EventEmitter, Window, WindowAppearance};
+use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{Appearance, Keys, Settings};
 use std::rc::Rc;
 
@@ -45,6 +46,61 @@ pub trait Home {
     fn agents(&self) -> Vec<KnownAgent>;
     /// The one that used openctrl last since it started, by the name that it gives itself.
     fn last_agent(&self) -> Option<String>;
+
+    /// Asks the system about microphones, so it is not called on the main thread.
+    fn speech(&self) -> Box<dyn FnOnce() -> SpeechNow + Send>;
+    /// Loads what the chosen language needs, and goes on where it stopped before.
+    fn load_speech(&self);
+    fn stop_loading_speech(&self);
+    /// Everything that was loaded for any language.
+    fn delete_speech(&self);
+    /// Leads the person to where they can allow it.
+    fn ask_for_microphone(&self);
+}
+
+/// What the page about speech shows, besides what is set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpeechNow {
+    pub model: SpeechModel,
+    /// Who made the model, and under which terms people may use it.
+    pub license: String,
+    pub microphone_allowed: bool,
+    /// Those that can be held to speak into a field, the best one first.
+    pub keys: Vec<HoldKey>,
+    pub microphones: Vec<Choice>,
+    pub languages: Vec<Choice>,
+    /// The name of the language of the system, if openctrl understands it.
+    pub system_language: Option<String>,
+}
+
+/// What turns speech into text, for the chosen language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpeechModel {
+    /// This build was made without it.
+    Never,
+    /// The language of the system is not one of those that openctrl understands.
+    NoLanguage,
+    /// In bytes, and what is here already from the last time.
+    Missing {
+        size: u64,
+        here: u64,
+    },
+    /// In percent.
+    Loading(u8),
+    /// All of it is here and gets checked and unpacked.
+    Unpacking,
+    Ready,
+    /// In words for the person.
+    Failed(String),
+    /// It still works, and this is why it is still here.
+    NotDeleted(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// For the settings file.
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,6 +310,37 @@ pub mod tests {
         pub forgot: RefCell<Vec<String>>,
         pub agent: RefCell<Option<String>>,
         pub saved: RefCell<Vec<SavedTask>>,
+        pub speech: RefCell<SpeechNow>,
+        /// What was asked for on the page about speech.
+        pub about_speech: RefCell<Vec<&'static str>>,
+    }
+
+    impl Default for SpeechNow {
+        fn default() -> SpeechNow {
+            let choice = |(id, name): (&str, &str)| Choice {
+                id: id.into(),
+                name: name.into(),
+            };
+            let languages = [
+                ("en-US", "English"),
+                ("fr-FR", "French"),
+                ("hi-IN", "Hindi"),
+            ];
+            SpeechNow {
+                model: SpeechModel::Missing {
+                    size: 463_945_051,
+                    here: 0,
+                },
+                license: "From a maker, under a license".into(),
+                microphone_allowed: true,
+                keys: vec![HoldKey::RightCommand, HoldKey::RightAlt],
+                microphones: [("inside", "Built-in"), ("cable", "Headset")]
+                    .map(choice)
+                    .into(),
+                languages: languages.map(choice).into(),
+                system_language: Some("English".into()),
+            }
+        }
     }
 
     impl Home for FakeHome {
@@ -367,6 +454,31 @@ pub mod tests {
 
         fn last_agent(&self) -> Option<String> {
             self.agent.borrow().clone()
+        }
+
+        fn speech(&self) -> Box<dyn FnOnce() -> SpeechNow + Send> {
+            let now = self.speech.borrow().clone();
+            Box::new(move || now)
+        }
+
+        fn load_speech(&self) {
+            self.about_speech.borrow_mut().push("load");
+            self.speech.borrow_mut().model = SpeechModel::Loading(0);
+        }
+
+        fn stop_loading_speech(&self) {
+            self.about_speech.borrow_mut().push("stop");
+            let size = 463_945_051;
+            let here = size / 2;
+            self.speech.borrow_mut().model = SpeechModel::Missing { size, here };
+        }
+
+        fn delete_speech(&self) {
+            self.about_speech.borrow_mut().push("delete");
+        }
+
+        fn ask_for_microphone(&self) {
+            self.about_speech.borrow_mut().push("microphone");
         }
     }
 

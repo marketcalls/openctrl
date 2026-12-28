@@ -2,6 +2,7 @@
 
 use crate::engine::{System, Then};
 use crate::home::Computer;
+use openctrl_core::safety::is_messenger;
 use openctrl_core::{Address, App};
 use openctrl_desktop::{apps, login};
 use openctrl_ui::{KnownApp, Permission};
@@ -54,15 +55,24 @@ impl Computer for ThisComputer {
     fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
         Box::new(|| {
             let known = |app: App| {
+                let id = apps::id(&app.path)?;
                 Some(KnownApp {
-                    id: apps::id(&app.path)?,
+                    messenger: is_messenger(&id),
+                    id,
                     name: app.name,
-                    messenger: false, // the safety rules will say which ones are
                 })
             };
             apps::installed().into_iter().filter_map(known).collect()
         })
     }
+}
+
+/// For what is loaded to understand speech. Windows copies the folder of the settings to other computers of the person, and this
+/// is too large for that.
+pub fn speech_folder() -> PathBuf {
+    let own = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows));
+    let folder = own.map_or_else(settings_folder, |own| PathBuf::from(own).join("openctrl"));
+    folder.join("speech")
 }
 
 /// Where the system wants an app to keep what belongs to the person.

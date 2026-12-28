@@ -54,6 +54,7 @@ pub enum Part {
     Shortcut,
     Ai,
     Permissions,
+    Speech,
 }
 
 /// What a button in a scene means.
