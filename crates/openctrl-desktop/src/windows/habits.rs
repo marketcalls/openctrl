@@ -18,6 +18,21 @@ pub fn is_ready(nodes: &[Node], browser: bool) -> bool {
         .any(|it| tells(it.role) && !is_window_button(&it.name))
 }
 
+/// Whether the app asks something now that it did not ask `before`. Many apps of today draw their question inside the window, and
+/// Windows knows nothing of it.
+pub fn asks_anew(before: &[Node], now: &[Node]) -> bool {
+    let is_question = |nodes: &[Node], it: usize| {
+        let mut inside = nodes[it..nodes[it].end].iter();
+        nodes[it].part == Part::Dialog && inside.any(|it| it.role == Role::Button)
+    };
+    let count = |nodes: &[Node], name: &str| {
+        let called_so = (0..nodes.len()).filter(|&it| nodes[it].name == name);
+        called_so.filter(|&it| is_question(nodes, it)).count()
+    };
+    let mut names = now.iter().map(|it| it.name.as_str());
+    names.any(|name| count(now, name) > count(before, name))
+}
+
 /// Whether the value of a document can be the address of a page. The text of a letter can be anything, but not that.
 pub fn looks_like_an_address(value: &str) -> bool {
     let Some((scheme, rest)) = value.split_once(':') else {
@@ -180,6 +195,27 @@ mod tests {
         assert!(!english("Senden, Copy, Paste, Print", false));
         assert!(!english("File, Edit, Lihat, Jendela, Bantuan", true));
         assert!(!english("Файл, Правка, Удалить, Copy", true));
+    }
+
+    #[test]
+    fn a_question_inside_the_window_is_noticed_and_an_old_one_or_a_note_is_not() {
+        let before = tree("group Window\n  area Letter=Dear Sam\n  dialog Tips\n    button Next");
+        let asks = |more: &str| {
+            let drawing = "group Window\n  area Letter=Dear Sam\n  dialog Tips\n    button Next";
+            asks_anew(&before, &tree(&format!("{drawing}\n{more}")))
+        };
+        assert!(!asks(""));
+        assert!(asks(
+            "  dialog Save your changes?\n    button Save\n    button Cancel"
+        ));
+        // Some have no name.
+        assert!(asks("  dialog\n    text Save?\n    button Save"));
+        assert!(
+            !asks("  dialog Saving\n    text 3 of 7"),
+            "nobody can answer that"
+        );
+        assert!(!asks("  button Save"));
+        assert!(!asks_anew(&before, &tree("group Window\n  area Letter")));
     }
 
     /// `tab Name` is a tab.

@@ -38,6 +38,29 @@ pub fn started_by(target: &str, arguments: &str) -> String {
     }
 }
 
+/// Whether an entry of the Start menu opens something particular in its program, such as a folder, a page or a private window.
+/// Then the other windows of the program are not what the person means. If in doubt it does.
+pub fn opens_a_part(target: &str, arguments: &str) -> bool {
+    let is_helper = started_by(target, arguments) != program_id(target);
+    !is_helper && !arguments.trim().is_empty()
+}
+
+/// The id of an entry of the Start menu. `started` is the program that it starts, if it says so.
+pub fn id_of_entry(entry: &str, started: Option<&str>) -> String {
+    // Some lead to a part of Windows instead, which has a number for a name.
+    let started = started.filter(|it| !it.starts_with("::"));
+    match started {
+        // An entry that starts a file is no app from the store, whatever id it gives itself.
+        Some(started) => started.into(),
+        None if entry.eq_ignore_ascii_case(FOLDERS) => "explorer.exe".into(),
+        None if is_from_store(entry) || !entry.contains('\\') => entry.to_lowercase(),
+        None => program_id(entry),
+    }
+}
+
+/// What the Start menu calls the file manager.
+const FOLDERS: &str = "Microsoft.Windows.Explorer";
+
 /// Whether this looks like the id of an app from the store: the name of its package, 13 letters that stand for who signed it,
 /// and the app in it. Any program can give itself such an id, so this alone proves nothing.
 pub fn is_from_store(id: &str) -> bool {
@@ -186,6 +209,43 @@ mod tests {
             started_by("C:\\chat.exe", "--processStart a.exe"),
             "chat.exe"
         );
+    }
+
+    #[test]
+    fn an_entry_that_opens_a_folder_or_a_page_does_not_stand_for_all_windows_of_the_program() {
+        let part = |arguments| opens_a_part("C:\\Programs\\web.exe", arguments);
+        for arguments in [
+            "C:\\Letters",
+            "https://example.com/",
+            "--app-id=abc",
+            "--private",
+            "/name Sound",
+        ] {
+            assert!(part(arguments), "{arguments}");
+        }
+        assert!(!part(""));
+        assert!(!part(" "));
+        // This one only looks for updates first.
+        let helper = "C:\\Chat\\Update.exe";
+        assert!(!opens_a_part(helper, "--processStart chat.exe"));
+    }
+
+    /// Its entry leads to a part of Windows and not to a file.
+    #[test]
+    fn the_file_manager_in_the_start_menu_is_the_program_that_shows_the_folders() {
+        let part = "::{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
+        for target in [None, Some(part)] {
+            let id = id_of_entry("Microsoft.Windows.Explorer", target);
+            assert_eq!(id, "explorer.exe", "{target:?}");
+        }
+        // Any program can call itself so.
+        let other = id_of_entry("Microsoft.Windows.Explorer", Some("other.exe"));
+        assert_eq!(other, "other.exe");
+        assert_eq!(id_of_entry("{6D809377}\\Notes.exe", None), "notes.exe");
+        assert_eq!(id_of_entry("Example.Panel", None), "example.panel");
+        let store = "Example.Mail_8wekyb3d8bbwe!App";
+        assert_eq!(id_of_entry(store, None), store.to_lowercase());
+        assert_eq!(id_of_entry(store, Some("other.exe")), "other.exe");
     }
 
     #[test]

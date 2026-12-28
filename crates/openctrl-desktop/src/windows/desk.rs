@@ -13,6 +13,7 @@ use super::points::{Area, Scale};
 use super::post::has_kept_up;
 use super::quiet::{Quiet, Source};
 use super::read::{Limits, Reading, Roots, is_secret, read, read_steadily};
+use super::same::is_same_window;
 use super::system;
 use super::tree;
 use super::typed::History;
@@ -345,9 +346,14 @@ impl Desk {
         }
         // The person may have taken a while to say yes.
         let now = self.search(approved.action(), judged.aim.clone())?;
-        if !matching::still_counts(judged.seen(), now.seen())
-            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
-        {
+        let still_counts = match approved.action() {
+            Action::WaitFor(..) => is_same_window(&judged.target, &now.target),
+            _ => {
+                matching::still_counts(judged.seen(), now.seen())
+                    && matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
+            }
+        };
+        if !still_counts {
             return Err(Trouble::Gone);
         }
         if let Some(window) = now.window {

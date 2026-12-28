@@ -215,6 +215,15 @@ pub fn can_move_focus(input: &Input) -> bool {
     input.iter().any(moves)
 }
 
+/// Everywhere that the mouse goes on the way.
+pub fn places(inputs: &[Input]) -> Vec<(i32, i32)> {
+    let place = |event: &Event| match *event {
+        Event::Move { x, y } => Some((x, y)),
+        _ => None,
+    };
+    inputs.iter().flatten().filter_map(place).collect()
+}
+
 /// Sends one input after the other. Before each, the person must not have stopped it, and `check` must say that the target
 /// still has the focus.
 pub fn send(
@@ -260,6 +269,16 @@ mod tests {
     use super::super::keys::tests::keys;
     use super::*;
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn the_mouse_is_everywhere_on_its_way() {
+        let line = drag((10, 10), (410, 210));
+        let places = places(&line);
+        for place in [(10, 10), (210, 110), (410, 210)] {
+            assert!(places.contains(&place), "{place:?} in {places:?}");
+        }
+        assert_eq!(super::places(&[key(RETURN)]), []);
+    }
 
     /// Types `text` while `check` is asked before every input. Gives back the result and what went out.
     fn type_with(

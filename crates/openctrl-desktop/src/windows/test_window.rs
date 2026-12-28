@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 mod drawn;
+mod question;
 mod sheet;
 
 /// Says that the window is wanted, and what is special about it. Without it, a run of all tests opens no window.
@@ -61,6 +62,7 @@ const CLOCK: usize = 115;
 const LABEL: usize = 116;
 const PIN: usize = 117;
 const TRAP: usize = 118;
+const YES: usize = 120;
 const SAVE: usize = 201;
 const SAVE_AS: usize = 202;
 const BIN: usize = 203;
@@ -177,6 +179,8 @@ thread_local! {
 struct Special {
     /// A clock runs in it.
     ticking: bool,
+    /// It counts the letters that are still on their way, so that it never looks the same twice.
+    counting: bool,
     /// It needs 20 ms for each letter.
     slow: bool,
     /// Says nothing about letters, because that takes longer than the letters themselves.
@@ -195,8 +199,12 @@ struct Special {
     eager: bool,
     /// Its fields lose their old text when somebody types.
     forgets: bool,
-    /// Escape does not close it.
+    /// Nothing closes it.
     stays: bool,
+    /// It asks before it closes, with a window of its own.
+    asks_first: bool,
+    /// The same inside its window.
+    asks_inside: bool,
     /// Its list selects its first line when it gets the focus.
     chooses: bool,
     /// The same, but only once it has nothing else to do.
@@ -217,7 +225,8 @@ impl Special {
             number.map(|it| it.parse().unwrap())
         };
         Special {
-            ticking: has("ticking"),
+            ticking: has("ticking") || has("counting"),
+            counting: has("counting"),
             slow: has("slow"),
             silent: has("silent"),
             drawn: has("drawn") || has("blind") || has("late"),
@@ -228,6 +237,8 @@ impl Special {
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
+            asks_first: has("asks_first"),
+            asks_inside: has("asks_inside"),
             chooses: has("chooses"),
             chooses_later: has("chooses_later"),
             covers: has("covers"),
@@ -536,6 +547,7 @@ fn name(number: usize) -> &'static str {
         OTHER => "Other",
         TRAP => "Trap",
         drawn::DRAWN => "Drawn",
+        question::QUESTION => "Save your changes?",
         _ => "something else",
     }
 }
@@ -555,6 +567,8 @@ unsafe extern "system" fn on_message(
             COME => come(),
             // Escape in a field with several lines means this.
             WM_CLOSE if Special::of_this_window().stays => {}
+            WM_CLOSE if Special::of_this_window().asks_first => ask(MB_OKCANCEL),
+            WM_CLOSE if Special::of_this_window().asks_inside => ask_inside(main),
             DM_GETDEFID => return LRESULT((DC_HASDEFID as isize) << 16 | SEND as isize),
             WM_LBUTTONDOWN => {
                 say("down", "window");
@@ -649,12 +663,34 @@ unsafe fn on_time(main: HWND, clock: usize) {
                 // Like a stopwatch. A number that only counts could just as well be an amount, and has to end an approval.
                 let time = WINDOW.get().since.map_or(Duration::ZERO, |it| it.elapsed());
                 let (seconds, parts) = (time.as_secs(), time.subsec_millis() / 10);
-                let shown = format!("{}:{:02}.{parts:02}", seconds / 60, seconds % 60);
+                let shown = match Special::of_this_window().counting {
+                    true => format!("{} letters left", 100_000 - time.as_millis()),
+                    false => format!("{}:{:02}.{parts:02}", seconds / 60, seconds % 60),
+                };
                 let _ = SetWindowTextW(part(main, CLOCK), &HSTRING::from(shown));
             }
             _ => {}
         }
     }
+}
+
+unsafe fn ask_inside(main: HWND) {
+    // SAFETY: every call is about windows of this thread.
+    unsafe {
+        question::register();
+        let font = usual_font();
+        let place = [10, 170, 300, 70];
+        draw(
+            main,
+            &(question::QUESTION, question::CLASS, w!(""), 0, place),
+            font,
+        );
+        let asked = part(main, question::QUESTION);
+        let save = (YES, w!("BUTTON"), w!("Save"), BUTTON, [10, 10, 90, 26]);
+        draw(asked, &save, font);
+        let _ = SetWindowPos(asked, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    }
+    say("asked", "inside");
 }
 
 /// Comes back when somebody has answered. An N is enough for No.

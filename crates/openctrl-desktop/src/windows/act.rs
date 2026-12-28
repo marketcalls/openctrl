@@ -1,16 +1,19 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
+mod close;
 mod field;
 mod keyboard;
 
 use super::around;
+use super::aside::{self, Aside};
 use super::desk::{Desk, LOOK, MOST_NODES};
 use super::drawing::{PAUSE, covers, fits, strokes};
 use super::find::{Aim, Found, covered, switched_off, visible};
-use super::input::{self, Button, Event, Input, clicks, drag, half_done, stroke, undo_drag, up};
+use super::input::{
+    self, Button, Event, Input, clicks, drag, half_done, places, stroke, undo_drag, up,
+};
 use super::kind::{self, Part};
 use super::menu::{self, How};
-use super::names::is_app_window;
 use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
@@ -18,21 +21,21 @@ use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
 use super::read::{Limits, Roots, read};
 use super::system::{self, app_of, front_window};
 use super::tree::{above, takes_text};
-use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
+use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
-use super::{apps, dials};
+use super::{dials, show};
 use openctrl_core::action::{Action, Direction, Position};
 use openctrl_core::drawing::Drawing;
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
-use std::sync::mpsc::{Receiver, channel};
+use std::cell::Cell;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetLastActivePopup, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
     SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WM_CLOSE, WS_MAXIMIZEBOX, WS_THICKFRAME,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 use windows::core::{BSTR, Interface, Result as Answer};
 
@@ -40,10 +43,6 @@ use windows::core::{BSTR, Interface, Result as Answer};
 const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
 const BUSY: Duration = Duration::from_secs(4);
-/// An app that starts for the first time is slow.
-const START: Duration = Duration::from_secs(20);
-/// Some apps start without a window.
-const FIRST_WINDOW: Duration = Duration::from_secs(8);
 const LONGEST_TEXT: usize = 20_000;
 /// Around a point that is clicked, in points.
 const REACH: f32 = 24.0;
@@ -56,17 +55,14 @@ impl Desk {
         match &found.action {
             Action::OpenApp(_) => self.open_app(found, signal),
             Action::OpenUrl(address) => {
-                signal.check()?;
-                take_part();
-                let (send, answer) = channel();
-                apps::visit(address, move |outcome| drop(send.send(outcome)));
-                opened(&answer, signal)
+                let browser = &found.target.app.id;
+                show::page(&mut self.windows.programs, address, browser, signal).map(|()| None)
             }
-            Action::CloseApp(_) => close_app(found, signal),
+            Action::CloseApp(_) => self.close_app(found, signal),
             Action::FocusWindow(_) => bring(found.window()?, signal).map(|()| None),
             Action::Arrange(_, position) => arrange(found.window()?, *position, signal),
             Action::Adjust(dial) => dials::turn(*dial, signal),
-            Action::Photograph(_) => dials::photograph(found.target.app.pid, signal).map(Some),
+            Action::Photograph(_) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y } => self.click_at(found, *x, *y, signal),
@@ -76,7 +72,7 @@ impl Desk {
             Action::Hover(_) => {
                 let element = found.element()?;
                 let (x, y) = self.middle_of(found, element)?;
-                let is_there = || self.reaches(element, (x, y));
+                let is_there = || self.reaches(found, element, (x, y));
                 found
                     .send(&[vec![Event::Move { x, y }]], is_there, signal)
                     .map(|()| None)
@@ -106,38 +102,7 @@ impl Desk {
         let path = found.path.as_deref().ok_or(Trouble::Gone)?;
         let id = Some(&found.target.app.id).filter(|it| !it.is_empty());
         let id = id.ok_or(Trouble::Gone)?;
-        let before = front_window();
-        let windows = system::app_windows();
-        let open = windows
-            .into_iter()
-            .find(|it| self.windows.programs.shows(*it, id));
-        if let Some(window) = open {
-            return bring(window, signal).map(|()| None);
-        }
-        signal.check()?;
-        take_part();
-        let (send, answer) = channel();
-        apps::open(path, move |outcome| drop(send.send(outcome)));
-        opened(&answer, signal)?;
-        // Windows says that it is open as soon as the program runs. Its window comes later.
-        let end = Instant::now() + FIRST_WINDOW;
-        while Instant::now() < end {
-            signal.check()?;
-            let front =
-                front_window().filter(|it| Some(*it) != before && !system::is_own(app_of(*it)));
-            if front.is_some_and(|it| is_app_window(&system::traits(it))) {
-                return Ok(None);
-            }
-            let new = system::app_windows();
-            let new = new
-                .into_iter()
-                .find(|it| self.windows.programs.shows(*it, id));
-            if let Some(window) = new {
-                return bring(window, signal).map(|()| None);
-            }
-            listen(Duration::from_millis(50));
-        }
-        Ok(None)
+        show::app(&mut self.windows.programs, path, id, signal).map(|()| None)
     }
 
     /// Until these words are somewhere in the window, or in a dialog of the same app.
@@ -187,7 +152,7 @@ impl Desk {
         // A picture does not show everything that lies over something else.
         let is_the_same = || {
             let hit = found.hit.as_ref();
-            hit.map_or(Ok(()), |it| self.reaches(it, place))?;
+            hit.map_or(Ok(()), |it| self.reaches(found, it, place))?;
             self.looks_the_same(window, scale, place)
         };
         found.send(&[clicks(Button::Left, place, 1)], is_the_same, signal)?;
@@ -329,11 +294,12 @@ impl Desk {
     fn middle_of(&self, found: &Found, element: &Element) -> Result<(i32, i32), Trouble> {
         let window = system::seen(found.window()?).ok_or(Trouble::Gone)?;
         let middle = visible(element, window)?.middle();
-        self.reaches(element, middle).map(|()| middle)
+        self.reaches(found, element, middle).map(|()| middle)
     }
 
     /// Whether a click at this pixel would go to it.
-    fn reaches(&self, element: &Element, at: (i32, i32)) -> Result<(), Trouble> {
+    fn reaches(&self, found: &Found, element: &Element, at: (i32, i32)) -> Result<(), Trouble> {
+        let _aside = Aside::new(found.window()?, &[at]);
         let hit = self.uia.at(at)?;
         let is_it = self.uia.is_inside(&hit, element) || self.uia.is_inside(element, &hit);
         is_it.then_some(()).ok_or_else(covered)
@@ -346,7 +312,7 @@ impl Desk {
         let element = found.element()?;
         let middle = self.middle_of(found, element)?;
         self.end_last_click(middle, signal)?;
-        let is_there = || self.reaches(element, middle);
+        let is_there = || self.reaches(found, element, middle);
         found.send(&[clicks(button, middle, times)], is_there, signal)?;
         self.clicked = Some((Instant::now(), middle));
         Ok(None)
@@ -386,6 +352,7 @@ impl Desk {
         let from = self.middle_of(found, found.element()?)?;
         let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
         let inputs = drag(from, to);
+        let _aside = Aside::new(window, &places(&inputs));
         let mut sent = 0;
         let done = input::send(
             &inputs,
@@ -449,6 +416,8 @@ impl Desk {
         self.end_last_click(first, signal)?;
         // Only now, because all of that can take a while.
         let sheet = found.element()?;
+        let inputs = stroke(line);
+        let _aside = Aside::new(window, &places(&inputs));
         for at in [first, last] {
             let hit = self.uia.at(at)?;
             let is_layer = || covers(scale.place(hit.area()), scale.place(sheet.area()));
@@ -458,7 +427,7 @@ impl Desk {
         }
         let mut is_down = false;
         let sent = input::send(
-            &stroke(line),
+            &inputs,
             signal,
             || nobody_holds(signal).and_then(|()| found.is_in_front()),
             |input| {
@@ -567,7 +536,8 @@ impl Desk {
         let (x, y) = middle;
         // The wheel turns whatever is under the pointer.
         let is_there = || {
-            let is_it = system::at(middle).is_some_and(|it| app_of(it) == found.target.app.pid);
+            let is_it =
+                aside::at(window, middle).is_some_and(|it| app_of(it) == found.target.app.pid);
             is_it.then_some(()).ok_or_else(covered)
         };
         is_there()?;
@@ -710,16 +680,22 @@ impl Found {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let window = self.window()?;
+        let places = places(inputs);
+        // No longer than for the input itself, because the person may want to press Stop in the bar.
+        let aside = Cell::new(None);
         let check = || {
             if !has_kept_up(window, SIGN) {
                 return Err(Trouble::NoAnswer);
             }
             nobody_holds(signal)?;
+            aside.set(Some(Aside::new(window, &places)));
             is_there()?;
             self.is_in_front()
         };
         input::send(inputs, signal, check, |input| {
+            let _aside = aside.take();
             post(input)?;
+            // Only now Windows decides which window is there.
             let is_taken = has_taken(window, input.len(), BUSY);
             is_taken.then_some(()).ok_or(Trouble::Unclear)
         })
@@ -847,21 +823,6 @@ fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
     }
 }
 
-fn opened(answer: &Receiver<apps::Outcome>, signal: &Signal) -> Done {
-    let end = Instant::now() + START;
-    loop {
-        match answer.try_recv() {
-            Ok(outcome) => return outcome.map(|()| None).map_err(Trouble::Failed),
-            Err(_) if Instant::now() > end => return Err(Trouble::Unclear),
-            Err(_) => listen(Duration::from_millis(30)),
-        }
-        // It cannot be called back, but whoever pressed Stop must not have to wait for it.
-        if signal.check() == Err(Trouble::Stopped) {
-            return Err(Trouble::Stopped);
-        }
-    }
-}
-
 /// Puts this window in front, or the question that it waits for.
 pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
     signal.check()?;
@@ -888,37 +849,6 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
         wait_until(SIGN / 4, is_there);
     }
     Ok(())
-}
-
-/// Asks the app to close its windows, as a person does with the cross in the corner. It can still ask what to do with unsaved
-/// work.
-fn close_app(found: &Found, signal: &Signal) -> Done {
-    let pid = found.target.app.pid;
-    let mut windows = system::app_windows();
-    windows.retain(|it| app_of(*it) == pid);
-    if windows.is_empty() {
-        return Err(Trouble::Gone);
-    }
-    for (sent, window) in windows.iter().enumerate() {
-        if let Err(trouble) = signal.check() {
-            let half_done = sent > 0 && trouble != Trouble::Stopped;
-            return Err(if half_done { Trouble::Unclear } else { trouble });
-        }
-        // SAFETY: the message carries nothing.
-        if let Err(error) = unsafe { PostMessageW(Some(*window), WM_CLOSE, WPARAM(0), LPARAM(0)) }
-            && error.code() == E_ACCESSDENIED
-        {
-            return Err(Trouble::NotPermitted(ABOVE_US.into()));
-        }
-    }
-    let is_closed = |it: &HWND| !system::exists(*it) || !system::is_visible(*it);
-    // Switched off while it waits for an answer.
-    let asks = |it: &HWND| !system::is_enabled(*it);
-    if wait_until(BUSY, || windows.iter().all(|it| is_closed(it) || asks(it))) {
-        Ok(None)
-    } else {
-        Err(Trouble::Unclear)
-    }
 }
 
 fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {

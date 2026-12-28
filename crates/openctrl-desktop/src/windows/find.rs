@@ -2,6 +2,7 @@
 
 use super::apps;
 use super::around::{self, Said};
+use super::aside::{self, Aside};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
 use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER, Which};
@@ -16,6 +17,7 @@ use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::points::Area;
 use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, read};
+use super::same::{Listed, Meant, meant};
 use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
@@ -41,6 +43,9 @@ const SELECTED: Duration = Duration::from_secs(1);
 /// For all menus of an app.
 const MENUS: Duration = Duration::from_secs(2);
 const STATE_DEFAULT: i32 = 0x100;
+const TWO_ENTRIES: &str = "The Start menu has more than one app with this name, and openctrl cannot tell which one is meant.";
+const TWO_APPS: &str =
+    "More than one app with this name is running, so openctrl left them all alone.";
 
 /// What is looked for, independent of the look it came from.
 #[derive(Clone)]
@@ -55,6 +60,8 @@ pub enum Aim {
     Menu(Vec<String>, Here),
     /// Whatever the window shows.
     Front(Here),
+    /// Whatever is in front by now, because what is waited for can open in another window. Nothing is sent to it.
+    Now,
     Point(f32, f32, Here),
     /// And where a drag ends.
     Control(Box<Remembered>, Option<Box<Remembered>>, Here),
@@ -81,6 +88,8 @@ pub struct Found {
     pub menu: Option<How>,
     /// Of the app that opens.
     pub path: Option<PathBuf>,
+    /// Of the app that is meant as a whole, from the front to the back.
+    pub windows: Vec<HWND>,
     /// The texts around, with more about them than the rules need.
     pub said: Vec<Said>,
     /// What is in the field at this moment.
@@ -105,7 +114,8 @@ impl Desk {
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
-            Action::Scroll { control: None, .. } | Action::WaitFor(..) => Ok(Aim::Front(here)),
+            Action::Scroll { control: None, .. } => Ok(Aim::Front(here)),
+            Action::WaitFor(..) => Ok(Aim::Now),
             Action::ClickAt { x, y } => Ok(Aim::Point(*x, *y, here)),
             Action::Drag { from, to } => {
                 Ok(Aim::Control(remembered(from)?, Some(remembered(to)?), here))
@@ -142,8 +152,11 @@ impl Desk {
             Aim::Page => Ok(without_window(action, aim, system::chosen_browser())),
             Aim::Computer => Ok(without_window(action, aim, Running::default())),
             Aim::Running(name) => {
-                let app = self.running(name)?;
-                Ok(without_window(action, aim, app))
+                let (app, windows) = self.running(name)?;
+                Ok(Found {
+                    windows,
+                    ..without_window(action, aim, app)
+                })
             }
             Aim::Window(id) => {
                 let window = self.windows.handle(*id).ok_or(Trouble::Gone)?;
@@ -165,8 +178,11 @@ impl Desk {
                 self.see_what_runs(&mut found, &front, None);
                 Ok(found)
             }
-            Aim::Front(here) => {
-                let front = self.expect(here)?;
+            Aim::Front(_) | Aim::Now => {
+                let front = match &aim {
+                    Aim::Front(here) => self.expect(here)?,
+                    _ => self.front()?,
+                };
                 let read = self.read(&front)?;
                 let mut found = self.whole_window(action, aim, &front, &read)?;
                 // Waiting and scrolling do nothing to it.
@@ -199,14 +215,8 @@ impl Desk {
 
     fn installed(&mut self, name: &str) -> Result<App, Trouble> {
         for again in [false, true] {
-            if again || self.apps.is_empty() {
-                // One may have been installed since the last time.
-                self.apps = apps::installed();
-            }
-            match understand(&format!("open {name}"), &self.apps) {
-                Meaning::Open(app) => return Ok(app),
-                Meaning::Several(_) => return Err(Trouble::Several),
-                _ => {}
+            if let Some(app) = self.listed(name, again)? {
+                return Ok(app);
             }
         }
         Err(Trouble::Failed(
@@ -214,19 +224,52 @@ impl Desk {
         ))
     }
 
-    /// The one running app that a person calls so.
-    fn running(&mut self, name: &str) -> Result<Running, Trouble> {
-        let mut found = system::called(&mut self.windows.programs, name);
-        found.retain(|(app, _)| self.only.is_none_or(|only| only == app.pid));
-        let app = match (found.pop(), found.is_empty()) {
-            (Some((app, _)), true) => app,
-            (Some(_), false) => return Err(Trouble::Several),
-            (None, _) => return Err(Trouble::Failed("This app is not running.".into())),
-        };
-        if system::is_above_us(app.pid) {
-            return Err(Trouble::NotPermitted(ABOVE_US.into()));
+    /// The app in the Start menu that a person calls so.
+    fn listed(&mut self, name: &str, again: bool) -> Result<Option<App>, Trouble> {
+        if again || self.apps.is_empty() {
+            // One may have been installed since the last time.
+            self.apps = apps::installed();
         }
-        Ok(app)
+        match understand(&format!("open {name}"), &self.apps) {
+            Meaning::Open(app) => Ok(Some(app)),
+            Meaning::Several(_) => Err(Trouble::Several),
+            _ => Ok(None),
+        }
+    }
+
+    /// The one running app that a person calls so, with all of its windows.
+    fn running(&mut self, name: &str) -> Result<(Running, Vec<HWND>), Trouble> {
+        let mut open = system::shown(&mut self.windows.programs);
+        open.retain(|it| self.only.is_none_or(|only| only == it.app.pid));
+        let mut are_several = false;
+        for again in [false, true] {
+            // Several in the Start menu do no harm if the name alone finds the one that runs.
+            let listed = self.listed(name, again);
+            are_several = listed.is_err();
+            let listed = listed.ok().flatten().map(|app| Listed {
+                id: apps::id(&app.path)
+                    .filter(|_| apps::is_whole(&app.path))
+                    .unwrap_or_default(),
+                name: app.name,
+            });
+            match meant(&open, name, listed.as_ref()) {
+                Meant::One(app, windows) => {
+                    if windows
+                        .iter()
+                        .any(|it| system::is_above_us(system::app_of(*it)))
+                    {
+                        return Err(Trouble::NotPermitted(ABOVE_US.into()));
+                    }
+                    return Ok((app, windows));
+                }
+                Meant::Several => return Err(Trouble::Failed(TWO_APPS.into())),
+                Meant::Nobody => {}
+            }
+        }
+        Err(Trouble::Failed(match are_several {
+            true => TWO_ENTRIES.into(),
+            false => "This app is not running.".into(),
+        }))
     }
 
     fn window(&mut self, action: &Action, aim: Aim, window: HWND) -> Result<Found, Trouble> {
@@ -285,14 +328,18 @@ impl Desk {
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
         let pixel = front.scale.pixel(x, y);
-        if !front.holds(system::at(pixel)) {
+        if !front.holds(aside::at(front.handle, pixel)) {
             return Err(match front.area.holds(pixel) {
                 true => covered(),
                 false => Trouble::Failed("This point is outside of the window.".into()),
             });
         }
         let read = self.read(front)?;
-        let hit = match self.uia.at(pixel) {
+        let hit = {
+            let _aside = Aside::new(front.handle, &[pixel]);
+            self.uia.at(pixel)
+        };
+        let hit = match hit {
             Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
             hit => hit.ok().and_then(|it| self.position(&read, it)),
         };
@@ -644,6 +691,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         hit: None,
         menu: None,
         path: None,
+        windows: Vec::new(),
         said: Vec::new(),
         content: None,
         focus: None,

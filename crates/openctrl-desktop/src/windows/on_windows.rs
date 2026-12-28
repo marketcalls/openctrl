@@ -7,11 +7,12 @@ use super::act::bring;
 use super::files::{self, Which};
 use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
-use super::{Windows, window};
+use super::{Windows, apps, names, window};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId,
 };
+use openctrl_core::{Address, App};
 use std::io::{stderr, stdout};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -24,7 +25,9 @@ use windows::Win32::Foundation::{
     HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HWND, SetHandleInformation,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SetWindowTextW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PostMessageW, SW_MINIMIZE, SetWindowTextW, ShowWindow, WM_CLOSE,
+};
 use windows::core::w;
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -537,4 +540,69 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
     assert_eq!(send.inner_pages, []);
     let ids: Vec<WindowId> = look.others.iter().map(|it| it.id).collect();
     assert_eq!(ids, []);
+}
+
+/// The Start menu of a Windows in English.
+fn listed(name: &str) -> App {
+    let apps = apps::installed();
+    let app = apps.iter().find(|it| it.name == name);
+    app.unwrap_or_else(|| panic!("no {name} in {apps:#?}"))
+        .clone()
+}
+
+/// Opens it as the bar does, and waits until the person is told that it is open.
+fn open_for_the_person(open: impl FnOnce(Box<dyn FnOnce(apps::Outcome) + Send>)) {
+    let (send, outcome) = channel();
+    open(Box::new(move |it| drop(send.send(it))));
+    assert_eq!(outcome.recv_timeout(PATIENCE * 2), Ok(Ok(())));
+}
+
+#[test]
+#[ignore = "opens a folder"]
+fn an_app_is_brought_back_and_closed_by_its_name_in_the_start_menu() {
+    let manager = listed("File Explorer");
+    assert_eq!(apps::id(&manager.path).as_deref(), Some("explorer.exe"));
+    let folder = Folder::new("brought-back");
+    let opened = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    let folders = || {
+        let windows = system::app_windows().into_iter();
+        windows.filter(|it| class(*it) == "CabinetWClass").count()
+    };
+    let before = folders();
+    // SAFETY: only changes how the window is shown.
+    let _ = unsafe { ShowWindow(opened.0, SW_MINIMIZE) };
+    wait_for(|| system::is_minimized(opened.0).then_some(()));
+    open_for_the_person(|then| apps::open(&manager.path, then));
+    assert_eq!(folders(), before, "a second window");
+    assert!(!system::is_minimized(opened.0));
+    assert_eq!(system::front_window(), Some(opened.0));
+
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let look = look_until(&mut windows, |it| !it.controls.is_empty());
+    let close = Action::CloseApp("File Explorer".into());
+    let target = windows.find(&close, &look).unwrap();
+    let (name, id) = (target.app.name.as_str(), target.app.id.as_str());
+    assert_eq!((name, id), ("File Explorer", "explorer.exe"));
+    let closed = windows.act(approve(&close, &target), &Signal::default());
+    assert_eq!(closed, Ok(None));
+    assert!(!system::is_visible(opened.0));
+}
+
+#[test]
+#[ignore = "opens a browser"]
+fn a_page_that_a_person_opens_comes_to_the_front() {
+    let folder = Folder::new("behind");
+    let behind = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    let limit = limit();
+    let page = Address::read("https://example.com/").unwrap().unwrap();
+    open_for_the_person(|then| apps::visit(&page, then));
+    let front = system::front_window().unwrap();
+    assert_ne!(front, behind.0);
+    let opened = Opened(front, limit);
+    let program = system::program(system::app_of(opened.0)).unwrap();
+    assert_eq!(names::program_id(&program), system::chosen_browser().id);
 }

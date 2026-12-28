@@ -2,7 +2,7 @@
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
 //! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `kind`, `habits`,
-//! `keys`, `input`, `points`, `pixels`, `names`, `notice`. The rest talks to the system.
+//! `keys`, `input`, `points`, `pixels`, `names`, `same`, `notice`. The rest talks to the system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod habits;
@@ -13,6 +13,7 @@ mod names;
 mod notice;
 mod pixels;
 mod points;
+mod same;
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
@@ -21,6 +22,8 @@ use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, t
 mod act;
 #[cfg(target_os = "windows")]
 pub mod apps;
+#[cfg(target_os = "windows")]
+mod aside;
 #[cfg(target_os = "windows")]
 mod desk;
 #[cfg(target_os = "windows")]
@@ -47,6 +50,8 @@ mod post;
 mod read;
 #[cfg(target_os = "windows")]
 mod selected;
+#[cfg(target_os = "windows")]
+mod show;
 #[cfg(target_os = "windows")]
 pub mod stop;
 #[cfg(target_os = "windows")]

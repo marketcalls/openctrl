@@ -72,15 +72,14 @@ fn take_picture() -> Result<String, Trouble> {
     })?)
 }
 
-/// The same for the front window of this app alone, also where another one covers it.
-pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
+/// The same for the first of these windows that can be seen, also where another one covers it.
+pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Trouble> {
     signal.check()?;
-    // The list begins with the one in front.
-    let mut windows = system::app_windows().into_iter();
+    let mut windows = windows.iter();
     let window = windows
-        .find(|it| system::app_of(*it) == pid && !system::is_minimized(*it))
+        .find(|it| !system::is_minimized(**it))
         .ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
-    save(picture::of_window(window).ok_or_else(|| {
+    save(picture::of_window(*window).ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of this window.".into())
     })?)
 }

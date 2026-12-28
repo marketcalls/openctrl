@@ -1,8 +1,9 @@
 //! The apps on this computer, and opening them and web pages.
 
-use super::names::{is_from_store, program_id, started_by};
+use super::names::{id_of_entry, opens_a_part, started_by};
+use super::show;
 use super::system::{self, Programs};
-use openctrl_core::screen::{Running, visible};
+use openctrl_core::screen::{Running, Signal, Trouble, visible};
 use openctrl_core::{Address, App};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -66,27 +67,30 @@ const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
 /// The same as a running app has as its id, so that an app that the person hides in the settings is recognized. See `names`.
 pub fn id(app: &Path) -> Option<String> {
     let entry = app.to_str().filter(|it| !it.is_empty())?;
-    // An entry that starts a file is no app from the store, whatever id it gives itself.
     let started = with_com(|| started_program(entry));
-    if started.is_none() && is_from_store(entry) {
-        return Some(entry.to_lowercase());
-    }
-    // Without a program behind it, such as a page of the settings, the entry itself is all there is.
-    Some(started.unwrap_or_else(|| match entry.contains('\\') {
-        true => program_id(entry),
-        false => entry.to_lowercase(),
-    }))
+    Some(id_of_entry(entry, started.as_deref()))
+}
+
+/// Whether every window of the program is what this entry opens. See `names`.
+pub fn is_whole(app: &Path) -> bool {
+    let behind = with_com(|| app.to_str().and_then(behind));
+    !behind.is_some_and(|(target, arguments)| opens_a_part(&target, &arguments))
 }
 
 fn started_program(entry: &str) -> Option<String> {
+    let (target, arguments) = behind(entry)?;
+    Some(started_by(&target, &arguments)).filter(|it| !it.is_empty())
+}
+
+/// What an entry starts, and with which arguments.
+fn behind(entry: &str) -> Option<(String, String)> {
     let path = HSTRING::from(format!("shell:AppsFolder\\{entry}"));
     // SAFETY: COM is ready on this thread, and the system allocates the texts, which are given back exactly once.
     unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(&path, None).ok()?;
         let target = own(item.GetString(&TARGET).ok()?)?;
         let arguments = item.GetString(&ARGUMENTS).ok().and_then(|it| own(it));
-        let program = started_by(&target, &arguments.unwrap_or_default());
-        (!program.is_empty()).then_some(program)
+        Some((target, arguments.unwrap_or_default()))
     }
 }
 
@@ -189,13 +193,43 @@ pub unsafe fn own(text: PWSTR) -> Option<String> {
     }
 }
 
-/// Opens the app. `then` runs on another thread, once the system is done.
+/// Brings the app to the front, and starts it only if it has no window yet. `then` runs on another thread, once the person sees
+/// it.
 pub fn open(app: &Path, then: impl FnOnce(Outcome) + Send + 'static) {
+    let app = app.to_path_buf();
+    for_the_person(then, move |programs| {
+        let id = id(&app).unwrap_or_default();
+        show::app(programs, &app, &id, &Signal::default())
+    });
+}
+
+/// Opens the page in the browser that the person chose for that. `then` as above.
+pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
+    let address = address.clone();
+    for_the_person(then, move |programs| {
+        let browser = system::chosen_browser().id;
+        show::page(programs, &address, &browser, &Signal::default())
+    });
+}
+
+/// Nobody waits for it, so it gets its own thread.
+fn for_the_person(
+    then: impl FnOnce(Outcome) + Send + 'static,
+    open: impl FnOnce(&mut Programs) -> Result<(), Trouble> + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let done = with_com(|| open(&mut Programs::default()));
+        then(done.map_err(show::reason));
+    });
+}
+
+/// Only starts it, also if it is open already. `then` runs on another thread, once the system is done.
+pub fn start(app: &Path, then: impl FnOnce(Outcome) + Send + 'static) {
     execute(format!("shell:AppsFolder\\{}", app.display()), then);
 }
 
-/// Opens the page in the browser that the person chose for that.
-pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
+/// The same for a page.
+pub fn load(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
     execute(address.as_str().to_string(), then);
 }
 

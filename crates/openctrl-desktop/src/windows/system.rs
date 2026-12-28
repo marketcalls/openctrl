@@ -2,6 +2,7 @@
 
 use super::names::{self, Traits, is_app_window, program_id, program_name};
 use super::points::{Area, Scale};
+use super::same::Shown;
 use super::uia::from_rect;
 use openctrl_core::screen::{Running, visible};
 use std::collections::HashMap;
@@ -464,23 +465,17 @@ pub fn app_windows() -> Vec<HWND> {
     windows
 }
 
-/// All running apps with a window that have this name.
-pub fn called(programs: &mut Programs, name: &str) -> Vec<(Running, HWND)> {
-    let mut found: Vec<(Running, HWND)> = Vec::new();
-    for window in app_windows() {
-        let pid = app_of(window);
-        if is_own(pid) || found.iter().any(|(app, _)| app.pid == pid) {
-            continue;
-        }
-        let app = programs.of(window);
-        let is_it = |it: &str| !it.is_empty() && it.to_lowercase() == name.trim().to_lowercase();
-        let file = program(pid).unwrap_or_default();
-        let called = [app.id.as_str(), file.as_str()].map(names::program_name);
-        if is_it(&app.name) || called.iter().any(|it| is_it(it)) {
-            found.push((app, window));
-        }
-    }
-    found
+/// The same, with what is known about the app of each. Without openctrl's own.
+pub fn shown(programs: &mut Programs) -> Vec<Shown<HWND>> {
+    let mut windows = app_windows();
+    windows.retain(|it| !is_own(app_of(*it)));
+    let about = |window: HWND| Shown {
+        window,
+        app: programs.of(window),
+        inside: programs.running(app_of(window)).id,
+        file: program(app_of(window)).unwrap_or_default(),
+    };
+    windows.into_iter().map(about).collect()
 }
 
 /// Something about the program that opens web pages.

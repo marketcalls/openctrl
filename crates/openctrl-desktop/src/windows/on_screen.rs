@@ -36,6 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+mod aside;
+mod opening;
 mod typing;
 
 const PATIENCE: Duration = Duration::from_secs(10);

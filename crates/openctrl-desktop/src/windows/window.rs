@@ -1,5 +1,6 @@
 //! The windows, each with a number that stays the same for as long as it exists.
 
+use super::desk::MOST_NODES;
 use super::kind::Part;
 use super::known;
 use super::names::{self, DIALOG, is_popup};
@@ -132,6 +133,28 @@ impl Windows {
         let read = way_to_page(uia, window, Instant::now() + ANSWER);
         let page = |read: &Reading| read.nodes.iter().position(|it| it.part == Part::Page);
         read.is_some_and(|read| page(&read).is_some_and(|it| is_busy(&read.elements[it])))
+    }
+
+    /// What can be seen of a window that need not be in front, with whatever opened beside it. Nothing if it does not answer.
+    pub fn glimpse(&mut self, uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
+        let root = uia.window(window).ok()?;
+        let beside: Vec<_> = popups(window)
+            .into_iter()
+            .filter_map(|it| uia.window(it).ok())
+            .collect();
+        let limits = Limits {
+            until,
+            most: MOST_NODES,
+            all: false,
+        };
+        let roots = Roots {
+            first: &root,
+            menus: &beside,
+            focus: None,
+            scale: system::scale(window),
+            browser: self.is_browser(system::app_of(window)),
+        };
+        read(uia, &roots, &limits).ok()
     }
 
     pub fn address_from_outside(
