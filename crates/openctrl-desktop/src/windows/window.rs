@@ -1,0 +1,180 @@
+//! The windows, each with a number that stays the same for as long as it exists.
+
+use super::kind::Part;
+use super::names::{self, DIALOG, is_popup};
+use super::page::{self, pages};
+use super::read::{Limits, Reading, Roots, is_busy, read};
+use super::system::{self, Programs};
+use super::uia::{ANSWER, Element, Uia, flag};
+use openctrl_core::screen::{Unreadable, Window, WindowId};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{UIA_IsDialogPropertyId, UIA_WindowIsModalPropertyId};
+
+/// For the addresses of all other windows together.
+const OTHERS: Duration = Duration::from_millis(250);
+/// Enough to come from a window to the page in it.
+const WAY_TO_PAGE: usize = 300;
+/// More menus are never open at the same time.
+const MOST_MENUS: usize = 6;
+
+#[derive(Default)]
+pub struct Windows {
+    /// Windows gives the number of a closed window to a new one, but hardly one of the same thread.
+    known: Vec<(HWND, (u32, u32), WindowId)>,
+    last: u64,
+    browsers: Option<Vec<String>>,
+    pub programs: Programs,
+}
+
+impl Windows {
+    fn id(&mut self, window: HWND) -> WindowId {
+        let from = system::thread_and_process(window);
+        let known = self.known.iter().find(|it| it.0 == window && it.1 == from);
+        if let Some((.., id)) = known {
+            return *id;
+        }
+        self.last += 1;
+        let id = WindowId(self.last);
+        self.known.retain(|it| it.0 != window);
+        self.known.push((window, from, id));
+        id
+    }
+
+    /// Nothing if it is closed.
+    pub fn handle(&self, id: WindowId) -> Option<HWND> {
+        let known = self.known.iter().find(|it| it.2 == id)?;
+        let is_same = system::exists(known.0) && system::thread_and_process(known.0) == known.1;
+        is_same.then_some(known.0)
+    }
+
+    /// Everything except the address, which takes longer. `root` is the same window for UI Automation, if it is known.
+    pub fn describe(&mut self, window: HWND, root: Option<&Element>) -> Window {
+        let owner = system::owner(window);
+        let says = |property| {
+            let value = root.and_then(|it| it.now(property).ok());
+            value.as_ref().and_then(flag) == Some(true)
+        };
+        // A window that waits for an answer switches the one behind it off.
+        let waits = owner.is_some_and(|it| system::is_visible(it) && !system::is_enabled(it));
+        let dialog = waits
+            || system::class(window) == DIALOG
+            || says(UIA_IsDialogPropertyId)
+            || says(UIA_WindowIsModalPropertyId);
+        let mut title = system::title(window);
+        if title.is_empty() {
+            // It belongs to another window, and that is what the person knows it by.
+            title = owner.map(system::title).unwrap_or_default();
+        }
+        let seen = system::seen(window).unwrap_or_default();
+        Window {
+            id: self.id(window),
+            app: self.programs.running(system::app_of(window)),
+            title,
+            dialog,
+            place: system::scale(window).place(seen),
+            address: None,
+        }
+    }
+
+    pub fn address(&mut self, pid: u32, read: &Reading) -> Option<Result<String, Unreadable>> {
+        page::address(&pages(&read.nodes), self.is_browser(pid))
+    }
+
+    pub fn is_browser(&mut self, pid: u32) -> bool {
+        let browsers = self.browsers.get_or_insert_with(system::browsers);
+        let program = system::program(pid).map(|it| names::program_id(&it));
+        program.is_some_and(|it| browsers.contains(&it))
+    }
+
+    /// All others on the screen, from the front to the back. `only` is for tests, which must not read a person's windows.
+    pub fn others(&mut self, uia: &Uia, front: HWND, only: Option<u32>) -> Vec<Window> {
+        let end = Instant::now() + OTHERS;
+        let mut found = Vec::new();
+        for window in system::app_windows() {
+            let pid = system::app_of(window);
+            let is_ours = only.map_or(!system::is_own(pid), |only| only == pid);
+            if window == front || !is_ours || system::is_minimized(window) {
+                continue;
+            }
+            let mut described = self.describe(window, None);
+            described.address = self.address_from_outside(uia, window, pid, end);
+            found.push(described);
+        }
+        found
+    }
+
+    /// Whether the page in this window is still on its way.
+    pub fn is_loading(&mut self, uia: &Uia, window: HWND, pid: u32) -> bool {
+        if !self.is_browser(pid) {
+            return false;
+        }
+        let read = way_to_page(uia, window, Instant::now() + ANSWER);
+        let page = |read: &Reading| read.nodes.iter().position(|it| it.part == Part::Page);
+        read.is_some_and(|read| page(&read).is_some_and(|it| is_busy(&read.elements[it])))
+    }
+
+    pub fn address_from_outside(
+        &mut self,
+        uia: &Uia,
+        window: HWND,
+        pid: u32,
+        end: Instant,
+    ) -> Option<Result<String, Unreadable>> {
+        if !self.is_browser(pid) {
+            return None;
+        }
+        let read = way_to_page(uia, window, end);
+        Some(read.map_or(Err(Unreadable), |read| {
+            page::address(&pages(&read.nodes), true).unwrap_or(Err(Unreadable))
+        }))
+    }
+}
+
+fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
+    let root = uia.window(window).ok()?;
+    let limits = Limits {
+        until,
+        most: WAY_TO_PAGE,
+        all: false,
+    };
+    let roots = Roots {
+        first: &root,
+        menus: &[],
+        focus: None,
+        scale: system::scale(window),
+        browser: true,
+    };
+    read(uia, &roots, &limits).ok()
+}
+
+/// Menus and lists that opened beside this window and belong to the same app.
+pub fn popups(window: HWND) -> Vec<HWND> {
+    let (pid, (_, process)) = (system::app_of(window), system::thread_and_process(window));
+    let above = system::windows().into_iter().take_while(|it| *it != window);
+    let belongs = |it: &HWND| [pid, process].contains(&system::thread_and_process(*it).1);
+    let is_open = |it: &HWND| {
+        let has_size = system::outer(*it).is_some_and(|it| it.width() > 1 && it.height() > 1);
+        has_size && is_popup(&system::traits(*it))
+    };
+    let found = above.filter(belongs).filter(is_open);
+    found.take(MOST_MENUS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_keeps_its_number() {
+        let mut windows = Windows::default();
+        let on_screen = system::windows();
+        let [a, b, ..] = on_screen[..] else {
+            return; // a computer without a screen
+        };
+        let first = windows.id(a);
+        assert_ne!(first, windows.id(b));
+        assert_eq!(first, windows.id(a));
+        assert_eq!(windows.handle(WindowId(99)), None);
+    }
+}

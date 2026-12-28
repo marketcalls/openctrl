@@ -1,17 +1,24 @@
 //! The apps on this computer, and opening them and web pages.
 
+use super::names::{is_from_store, program_id, started_by};
+use super::system::{self, Programs};
+use openctrl_core::screen::Running;
 use openctrl_core::{Address, App};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::{CloseHandle, HWND, PROPERTYKEY};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN,
     SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, PWSTR, w};
+use windows::core::{GUID, HSTRING, PWSTR, w};
 
 /// Why something did not open, in the words of the system.
 pub type Outcome = Result<(), String>;
@@ -46,9 +53,114 @@ fn list() -> windows::core::Result<Vec<App>> {
     }
 }
 
-/// What the Start menu knows the app by.
+/// The file that an entry of the Start menu starts, and the words after it.
+const TARGET: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
+    pid: 2,
+};
+const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674),
+    pid: 100,
+};
+
+/// The same as a running app has as its id, so that an app that the person hides in the settings is recognized. See `names`.
 pub fn id(app: &Path) -> Option<String> {
-    Some(app.to_str()?.to_string())
+    let entry = app.to_str().filter(|it| !it.is_empty())?;
+    if is_from_store(entry) {
+        return Some(entry.to_lowercase());
+    }
+    let started = with_com(|| started_program(entry));
+    // Without a program behind it, such as a page of the settings, the entry itself is all there is.
+    Some(started.unwrap_or_else(|| match entry.contains('\\') {
+        true => program_id(entry),
+        false => entry.to_lowercase(),
+    }))
+}
+
+fn started_program(entry: &str) -> Option<String> {
+    let path = HSTRING::from(format!("shell:AppsFolder\\{entry}"));
+    // SAFETY: COM is ready on this thread, and the system allocates the texts, which are given back exactly once.
+    unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(&path, None).ok()?;
+        let target = own(item.GetString(&TARGET).ok()?)?;
+        let arguments = item.GetString(&ARGUMENTS).ok().and_then(|it| own(it));
+        let program = started_by(&target, &arguments.unwrap_or_default());
+        (!program.is_empty()).then_some(program)
+    }
+}
+
+/// Deeper than every real one.
+const MOST_PARENTS: usize = 20;
+/// Starts everything that the person opens, so it is the app of nothing.
+const SHELL: &str = "explorer.exe";
+
+/// The app that a process runs in: the first one with a window among itself and those that started it.
+///
+/// If none is known, it is the outermost one that was started for it, such as the command line.
+pub fn of_process(process: u32) -> Option<Running> {
+    let (parents, terminals) = (parents(), terminals());
+    let mut programs = Programs::default();
+    let with_window: Vec<u32> = system::app_windows()
+        .into_iter()
+        .map(system::app_of)
+        .collect();
+    let mut chain: Vec<Running> = Vec::new();
+    let mut next = Some(process).filter(|it| *it != 0);
+    while let Some(pid) = next.filter(|_| chain.len() < MOST_PARENTS) {
+        let began = system::started(pid);
+        let app = programs.running(pid);
+        if app.id == SHELL || began.is_none() {
+            break;
+        }
+        if with_window.contains(&pid) {
+            return Some(app);
+        }
+        if let Some((_, terminal)) = terminals.iter().find(|it| it.0 == pid) {
+            return Some(programs.running(*terminal));
+        }
+        chain.push(app);
+        // The number of a program that has ended can belong to another one by now, which then began later.
+        let parent = parents.iter().find(|it| it.0 == pid).map(|it| it.1);
+        next = parent
+            .filter(|it| *it != 0 && system::started(*it).is_some_and(|it| Some(it) <= began));
+    }
+    chain.pop().filter(|it| !it.id.is_empty())
+}
+
+/// Command lines, each with the terminal that shows it. Windows hands them over to a terminal that did not start them. What says
+/// so is a hidden window that belongs to the command line and is owned by the window of the terminal.
+fn terminals() -> Vec<(u32, u32)> {
+    let mut windows = system::windows();
+    windows.retain(|it| system::class(*it) == "PseudoConsoleWindow");
+    let shown = |it: HWND| {
+        Some((
+            system::thread_and_process(it).1,
+            system::app_of(system::owner(it)?),
+        ))
+    };
+    windows.into_iter().filter_map(shown).collect()
+}
+
+/// Every process, with the one that started it.
+fn parents() -> Vec<(u32, u32)> {
+    let mut found = Vec::new();
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..PROCESSENTRY32W::default()
+    };
+    // SAFETY: `entry` says how large it is, and the list is closed once.
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return found;
+        };
+        let mut more = Process32FirstW(list, &mut entry).is_ok();
+        while more {
+            found.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(list, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(list);
+    }
+    found
 }
 
 /// The Start menu also lists links to web pages, manuals and programs that remove others.
@@ -62,8 +174,14 @@ fn is_app(name: &str, id: &str) -> bool {
 
 fn text(item: &IShellItem, kind: SIGDN) -> Option<String> {
     // SAFETY: the system allocates the text, and it is given back exactly once.
+    unsafe { own(item.GetDisplayName(kind).ok()?) }
+}
+
+/// # Safety
+/// `text` comes from the system, which leaves it to the caller to give it back.
+unsafe fn own(text: PWSTR) -> Option<String> {
+    // SAFETY: as promised by the caller.
     unsafe {
-        let text: PWSTR = item.GetDisplayName(kind).ok()?;
         let copy = text.to_string().ok();
         CoTaskMemFree(Some(text.0 as *const c_void));
         copy
@@ -133,6 +251,27 @@ mod tests {
     #[test]
     fn finds_apps_on_this_computer() {
         assert!(!installed().is_empty());
+    }
+
+    /// Otherwise hiding an app in the settings would hide nothing.
+    #[test]
+    fn an_entry_of_the_start_menu_has_the_id_of_the_program_that_runs() {
+        let apps = installed();
+        let ids: Vec<_> = apps.iter().filter_map(|it| id(&it.path)).collect();
+        assert_eq!(ids.len(), apps.len());
+        assert!(
+            ids.iter()
+                .all(|it| !it.is_empty() && *it == it.to_lowercase())
+        );
+        assert!(ids.iter().any(|it| it.ends_with(".exe")), "{ids:?}");
+    }
+
+    #[test]
+    fn a_program_started_by_another_belongs_to_what_started_it() {
+        // The test runs without a window, in whatever started the tests.
+        let app = of_process(std::process::id()).unwrap();
+        assert!(!app.id.is_empty() && app.id != SHELL, "{app:?}");
+        assert_eq!(of_process(u32::MAX - 3), None);
     }
 
     #[test]

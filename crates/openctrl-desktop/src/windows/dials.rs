@@ -1,0 +1,311 @@
+//! The sound, the brightness, what plays, and the colors of Windows.
+
+use super::input::{self, Input, key};
+use super::post::post;
+use super::system::{self, display};
+use super::uia::ABOVE_US;
+use openctrl_core::action::Dial;
+use openctrl_core::screen::{Signal, Trouble};
+use std::ffi::c_void;
+use windows::Win32::Devices::Display::{
+    DISPLAY_BRIGHTNESS, DISPLAYPOLICY_AC, DISPLAYPOLICY_DC, DestroyPhysicalMonitors,
+    GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
+    IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS, PHYSICAL_MONITOR,
+    SetMonitorBrightness,
+};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::IO::DeviceIoControl;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegSetKeyValueW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+};
+use windows::core::w;
+
+/// In percent of all there is, for the sound and the brightness.
+const STEP: f32 = 10.0;
+
+const NEXT: u16 = 0xb0;
+const PREVIOUS: u16 = 0xb1;
+const PLAY: u16 = 0xb3;
+
+pub fn turn(dial: Dial, signal: &Signal) -> Result<(), Trouble> {
+    signal.check()?;
+    match dial {
+        Dial::Louder => sound(|now, sound| {
+            // Whoever wants it louder wants to hear something.
+            sound.mute(false)?;
+            sound.set(now + STEP)
+        }),
+        Dial::Quieter => sound(|now, sound| sound.set(now - STEP)),
+        Dial::SoundOff => sound(|_, sound| sound.mute(true)),
+        Dial::SoundOn => sound(|_, sound| sound.mute(false)),
+        Dial::Brighter => brightness(STEP),
+        Dial::Darker => brightness(-STEP),
+        Dial::PlayOrPause => press(key(PLAY), signal),
+        Dial::NextTrack => press(key(NEXT), signal),
+        Dial::PreviousTrack => press(key(PREVIOUS), signal),
+        Dial::DarkMode => colors(false),
+        Dial::LightMode => colors(true),
+    }
+}
+
+struct Sound(IAudioEndpointVolume);
+
+impl Sound {
+    fn set(&self, percent: f32) -> windows::core::Result<()> {
+        let part = percent.clamp(0.0, 100.0) / 100.0;
+        // SAFETY: only sets a number.
+        unsafe { self.0.SetMasterVolumeLevelScalar(part, std::ptr::null()) }
+    }
+
+    fn mute(&self, off: bool) -> windows::core::Result<()> {
+        // SAFETY: only sets a state.
+        unsafe { self.0.SetMute(off, std::ptr::null()) }
+    }
+}
+
+fn speakers() -> windows::core::Result<Sound> {
+    // SAFETY: COM is ready on this thread, and the objects belong to it.
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        Ok(Sound(device.Activate(CLSCTX_ALL, None)?))
+    }
+}
+
+/// `change` gets how loud it is, in percent.
+fn sound(change: impl FnOnce(f32, &Sound) -> windows::core::Result<()>) -> Result<(), Trouble> {
+    let failed = |_| Trouble::Failed("This computer plays no sound that could be changed.".into());
+    let sound = speakers().map_err(failed)?;
+    // SAFETY: only reads a number.
+    let now = unsafe { sound.0.GetMasterVolumeLevelScalar() }.map_err(failed)?;
+    change(now * 100.0, &sound).map_err(failed)
+}
+
+/// The keys that many keyboards have for music. Windows gives them to whatever played last.
+fn press(input: Input, signal: &Signal) -> Result<(), Trouble> {
+    let check = || {
+        let front = system::front_window().map(system::app_of);
+        match front.is_some_and(system::is_above_us) {
+            true => Err(Trouble::NotPermitted(ABOVE_US.into())),
+            false => Ok(()),
+        }
+    };
+    input::send(&[input], signal, check, post)
+}
+
+fn brightness(by: f32) -> Result<(), Trouble> {
+    let window = system::front_window().unwrap_or_default();
+    if external(window, by).or_else(|| built_in(by)).is_some() {
+        return Ok(());
+    }
+    Err(Trouble::Failed(
+        "This display does not let apps change its brightness.".into(),
+    ))
+}
+
+/// A display with a cable, asked through that cable. Nothing if it does not answer.
+fn external(window: HWND, by: f32) -> Option<()> {
+    let display = display(window);
+    let mut count = 0;
+    // SAFETY: `count` is a valid place for the answer.
+    unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(display, &mut count) }.ok()?;
+    let mut monitors = vec![PHYSICAL_MONITOR::default(); count.min(16) as usize];
+    // SAFETY: the list is as long as it says, and every monitor in it is given back below.
+    unsafe { GetPhysicalMonitorsFromHMONITOR(display, &mut monitors) }.ok()?;
+    let mut done = None;
+    for monitor in &monitors {
+        let (handle, mut least, mut now, mut most) = (monitor.hPhysicalMonitor, 0, 0, 0);
+        // SAFETY: all three are valid places for the answers.
+        if unsafe { GetMonitorBrightness(handle, &mut least, &mut now, &mut most) } != 0
+            && most > least
+        {
+            let step = (most - least) as f32 * by / 100.0;
+            let wanted = (now as f32 + step).round().clamp(least as f32, most as f32) as u32;
+            // SAFETY: only sends a number between the two that the display named.
+            if unsafe { SetMonitorBrightness(handle, wanted) } != 0 {
+                done = Some(());
+            }
+        }
+    }
+    // SAFETY: from the call above, and given back once.
+    let _ = unsafe { DestroyPhysicalMonitors(&monitors) };
+    done
+}
+
+/// The display of a laptop.
+fn built_in(by: f32) -> Option<()> {
+    struct Screen(HANDLE);
+    impl Drop for Screen {
+        fn drop(&mut self) {
+            // SAFETY: opened below and closed once.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+    let access = FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0;
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    let plain = FILE_FLAGS_AND_ATTRIBUTES(0);
+    let mut now = DISPLAY_BRIGHTNESS::default();
+    let size = size_of::<DISPLAY_BRIGHTNESS>() as u32;
+    // SAFETY: every place is valid for the size that is given with it.
+    unsafe {
+        let screen = CreateFileW(
+            w!("\\\\.\\LCD"),
+            access,
+            share,
+            None,
+            OPEN_EXISTING,
+            plain,
+            None,
+        );
+        let screen = Screen(screen.ok()?);
+        let (place, mut length) = ((&raw mut now).cast::<c_void>(), 0);
+        DeviceIoControl(
+            screen.0,
+            IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+            None,
+            0,
+            Some(place),
+            size,
+            Some(&mut length),
+            None,
+        )
+        .ok()?;
+        let brighter = |now: u8| (f32::from(now) + by).round().clamp(0.0, 100.0) as u8;
+        let wanted = DISPLAY_BRIGHTNESS {
+            ucDisplayPolicy: (DISPLAYPOLICY_AC | DISPLAYPOLICY_DC) as u8,
+            ucACBrightness: brighter(now.ucACBrightness),
+            ucDCBrightness: brighter(now.ucDCBrightness),
+        };
+        let place = (&raw const wanted).cast::<c_void>();
+        DeviceIoControl(
+            screen.0,
+            IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+            Some(place),
+            size,
+            None,
+            0,
+            Some(&mut length),
+            None,
+        )
+        .ok()
+    }
+}
+
+/// What the page for colors in the settings of Windows changes.
+fn colors(light: bool) -> Result<(), Trouble> {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = u32::from(light);
+    let place = (&raw const value).cast::<c_void>();
+    for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
+        // SAFETY: the place is valid for four bytes.
+        let error =
+            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_DWORD.0, Some(place), 4) };
+        error.ok().map_err(|_| {
+            Trouble::Failed("Windows did not take the change of its colors.".into())
+        })?;
+    }
+    let what = w!("ImmersiveColorSet");
+    // SAFETY: the text is a constant, and Windows copies it for the apps.
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(what.0 as isize),
+            SMTO_ABORTIFHUNG,
+            100,
+            None,
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+    use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
+
+    #[test]
+    #[ignore = "changes the colors of the computer for a moment"]
+    fn the_colors_change_and_go_back() {
+        let turn = |dial| turn(dial, &Signal::default());
+        let before = is_light();
+        assert_eq!(turn(Dial::DarkMode), Ok(()));
+        let dark = is_light();
+        assert_eq!(turn(Dial::LightMode), Ok(()));
+        let light = is_light();
+        turn(if before {
+            Dial::LightMode
+        } else {
+            Dial::DarkMode
+        })
+        .unwrap();
+        assert!(!dark && light);
+    }
+
+    #[test]
+    #[ignore = "changes the sound of the computer for a moment"]
+    fn the_sound_changes_and_goes_back() {
+        // SAFETY: stays ready until this thread ends with its test.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let turn = |dial| turn(dial, &Signal::default());
+        let Some((loud, off)) = loudness() else {
+            println!("this computer has no sound");
+            assert!(matches!(turn(Dial::Louder), Err(Trouble::Failed(_))));
+            return;
+        };
+        set_loudness(50.0, true);
+        let louder = (turn(Dial::Louder), loudness().unwrap());
+        let silent = (turn(Dial::SoundOff), loudness().unwrap());
+        set_loudness(loud, off);
+        assert_eq!((louder.0, silent.0), (Ok(()), Ok(())));
+        let (now, is_off) = louder.1;
+        assert!((now - 60.0).abs() < 1.5 && !is_off, "{now} {is_off}");
+        assert!(silent.1.1);
+    }
+
+    /// In percent, and whether it is switched off.
+    fn loudness() -> Option<(f32, bool)> {
+        let sound = speakers().ok()?;
+        // SAFETY: only reads a state.
+        unsafe {
+            let loud = sound.0.GetMasterVolumeLevelScalar().ok()? * 100.0;
+            Some((loud, sound.0.GetMute().ok()?.as_bool()))
+        }
+    }
+
+    fn set_loudness(percent: f32, off: bool) {
+        let sound = speakers().unwrap();
+        sound.set(percent).unwrap();
+        sound.mute(off).unwrap();
+    }
+
+    /// Light is what Windows shows if nobody ever chose.
+    fn is_light() -> bool {
+        let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let (name, mut value, mut size) = (w!("AppsUseLightTheme"), 1_u32, 4);
+        let place = Some((&raw mut value).cast::<c_void>());
+        // SAFETY: the place is valid for four bytes.
+        let _ = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key,
+                name,
+                RRF_RT_REG_DWORD,
+                None,
+                place,
+                Some(&mut size),
+            )
+        };
+        value != 0
+    }
+}

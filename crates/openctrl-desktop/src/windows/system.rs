@@ -1,0 +1,645 @@
+//! Processes, their windows and their names.
+
+use super::names::{self, Traits, is_app_window, program_id, program_name};
+use super::points::{Area, Scale};
+use super::uia::from_rect;
+use openctrl_core::screen::Running;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::process;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
+use windows::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY, TokenIntegrityLevel,
+};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_VALUE_TYPE, RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+    SetThreadDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::Shell::{
+    ASSOCF_NONE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
+    AssocQueryStringW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
+    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
+
+/// What the safety rules know openctrl by, on every system. They let nothing touch it.
+const OWN: &str = "io.github.marketcalls.openctrl";
+
+/// From now on every place on this thread is in real pixels, whatever the app around it asked for. Otherwise Windows gives a
+/// program that knows nothing of scaling other numbers than UI Automation does.
+pub fn count_in_pixels() {
+    // SAFETY: changes only this thread. Every supported version of Windows knows this kind of counting.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// All windows that belong to no other one, from the front to the back.
+pub fn windows() -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    let place = LPARAM(&raw mut found as isize);
+    // SAFETY: `add` gets the place of the list, which lives until the call returns.
+    let _ = unsafe { EnumWindows(Some(add), place) };
+    found
+}
+
+/// All windows inside this one.
+pub fn windows_in(window: HWND) -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    let place = LPARAM(&raw mut found as isize);
+    // SAFETY: `add` gets the place of the list, which lives until the call returns.
+    let _ = unsafe { EnumChildWindows(Some(window), Some(add), place) };
+    found
+}
+
+unsafe extern "system" fn add(window: HWND, found: LPARAM) -> BOOL {
+    // SAFETY: both callers pass the place of a list that only they use.
+    unsafe { &mut *(found.0 as *mut Vec<HWND>) }.push(window);
+    true.into()
+}
+
+pub fn front_window() -> Option<HWND> {
+    // SAFETY: takes nothing and only reads a state.
+    let window = unsafe { GetForegroundWindow() };
+    (!window.is_invalid()).then_some(window)
+}
+
+/// The window that a click on this pixel would reach.
+pub fn at((x, y): (i32, i32)) -> Option<HWND> {
+    // SAFETY: only reads a state.
+    let window = unsafe { WindowFromPoint(POINT { x, y }) };
+    (!window.is_invalid()).then(|| root(window))
+}
+
+pub fn exists(window: HWND) -> bool {
+    // SAFETY: any number is allowed here, as in all the calls below that only read a state.
+    unsafe { IsWindow(Some(window)) }.as_bool()
+}
+
+pub fn is_visible(window: HWND) -> bool {
+    unsafe { IsWindowVisible(window) }.as_bool()
+}
+
+pub fn is_minimized(window: HWND) -> bool {
+    unsafe { IsIconic(window) }.as_bool()
+}
+
+pub fn is_enabled(window: HWND) -> bool {
+    unsafe { IsWindowEnabled(window) }.as_bool()
+}
+
+pub fn owner(window: HWND) -> Option<HWND> {
+    unsafe { GetWindow(window, GW_OWNER) }.ok()
+}
+
+/// The window that this one is a part of, or itself.
+pub fn root(window: HWND) -> HWND {
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    if root.is_invalid() { window } else { root }
+}
+
+pub fn style(window: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 }
+}
+
+/// Its thread and its process.
+pub fn thread_and_process(window: HWND) -> (u32, u32) {
+    let mut pid = 0;
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    (thread, pid)
+}
+
+/// What the system has noted as its title. Asks not the app, which may hang.
+pub fn title(window: HWND) -> String {
+    let mut text = [0; 512];
+    let length = unsafe { InternalGetWindowText(window, &mut text) };
+    String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
+}
+
+pub fn class(window: HWND) -> String {
+    let mut text = [0; 256];
+    let length = unsafe { GetClassNameW(window, &mut text) };
+    String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
+}
+
+pub fn traits(window: HWND) -> Traits {
+    let kind = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 };
+    let has = |one: u32| kind & one != 0;
+    Traits {
+        visible: is_visible(window),
+        cloaked: about::<u32>(window, DWMWA_CLOAKED).is_some_and(|it| it != 0),
+        has_owner: owner(window).is_some(),
+        is_tool: has(WS_EX_TOOLWINDOW.0),
+        never_active: has(WS_EX_NOACTIVATE.0),
+        is_app: has(WS_EX_APPWINDOW.0),
+        titled: !title(window).is_empty(),
+        class: class(window),
+    }
+}
+
+/// `T` has to be the type that Windows gives for this.
+fn about<T: Default>(window: HWND, what: DWMWINDOWATTRIBUTE) -> Option<T> {
+    let mut value = T::default();
+    let place = (&raw mut value).cast::<c_void>();
+    let size = size_of::<T>() as u32;
+    // SAFETY: `place` is valid for `size` bytes, and Windows refuses if that is not what it wants to write.
+    unsafe { DwmGetWindowAttribute(window, what, place, size) }.ok()?;
+    Some(value)
+}
+
+/// As Windows counts it, with the invisible borders.
+pub fn outer(window: HWND) -> Option<Area> {
+    let mut area = RECT::default();
+    // SAFETY: `area` is a valid place for the answer.
+    unsafe { GetWindowRect(window, &mut area) }.ok()?;
+    Some(from_rect(area))
+}
+
+/// As a person sees it.
+pub fn seen(window: HWND) -> Option<Area> {
+    let frame = about::<RECT>(window, DWMWA_EXTENDED_FRAME_BOUNDS).map(from_rect);
+    frame.filter(|it| !it.is_empty()).or_else(|| outer(window))
+}
+
+pub fn display(window: HWND) -> HMONITOR {
+    unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }
+}
+
+/// All of a display, and the part without the task bar.
+pub fn areas(display: HMONITOR) -> Option<(Area, Area)> {
+    let mut about = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: `about` is a valid place for the answer and says how large it is.
+    let known = unsafe { GetMonitorInfoW(display, &mut about) }.as_bool();
+    known.then(|| (from_rect(about.rcMonitor), from_rect(about.rcWork)))
+}
+
+/// How the display that this window is on counts. See `points`.
+pub fn scale(window: HWND) -> Scale {
+    let display = display(window);
+    let (mut across, mut down) = (0, 0);
+    // SAFETY: both are valid places for the answer.
+    let asked = unsafe { GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &mut across, &mut down) };
+    let factor = if asked.is_ok() && across > 0 {
+        across as f32 / 96.0
+    } else {
+        1.0
+    };
+    let corner = areas(display).map_or((0, 0), |(all, _)| (all.left, all.top));
+    Scale { corner, factor }
+}
+
+/// A handle that is closed again.
+struct Owned(HANDLE);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // SAFETY: opened by this program and closed once.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn open(pid: u32) -> Option<Owned> {
+    // SAFETY: only asks. A process that does not exist gives an error.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
+    process.ok().map(Owned)
+}
+
+/// The file that runs in this process.
+pub fn program(pid: u32) -> Option<String> {
+    let process = open(pid)?;
+    let mut path = vec![0; 32_768];
+    let mut length = path.len() as u32;
+    let place = PWSTR(path.as_mut_ptr());
+    // SAFETY: `place` is valid for `length` characters.
+    unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, place, &mut length) }
+        .ok()?;
+    Some(String::from_utf16_lossy(path.get(..length as usize)?))
+}
+
+/// The id of an app from the store.
+fn store_id(pid: u32) -> Option<String> {
+    let process = open(pid)?;
+    let mut id = [0; 256];
+    let mut length = id.len() as u32;
+    // SAFETY: the place is valid for `length` characters.
+    let error =
+        unsafe { GetApplicationUserModelId(process.0, &mut length, Some(PWSTR(id.as_mut_ptr()))) };
+    let end = id.iter().position(|it| *it == 0)?;
+    (error.is_ok() && end > 0).then(|| String::from_utf16_lossy(&id[..end]))
+}
+
+/// When this process began. Another one can get the same number later.
+pub fn started(pid: u32) -> Option<u64> {
+    let process = open(pid)?;
+    let [mut began, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: all four are valid places for the answers.
+    unsafe { GetProcessTimes(process.0, &mut began, &mut ended, &mut kernel, &mut user) }.ok()?;
+    let has_ended = ended.dwLowDateTime != 0 || ended.dwHighDateTime != 0;
+    let time = u64::from(began.dwHighDateTime) << 32 | u64::from(began.dwLowDateTime);
+    (!has_ended).then_some(time)
+}
+
+/// How much Windows trusts a process. Higher for those that run as administrator.
+fn trust(pid: u32) -> Option<u32> {
+    let process = open(pid)?;
+    let mut token = HANDLE::default();
+    // SAFETY: `token` is a valid place for the answer.
+    unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) }.ok()?;
+    let token = Owned(token);
+    // Aligned for the numbers and places in it, and large enough for every answer.
+    let mut answer = [0_u64; 16];
+    let (place, size) = (answer.as_mut_ptr(), size_of_val(&answer) as u32);
+    let mut length = 0;
+    // SAFETY: `place` is valid for `size` bytes. The answer begins with a label, whose place lies in the same answer, and the
+    // last number of an id for trust is the level.
+    unsafe {
+        let place = Some(place.cast::<c_void>());
+        GetTokenInformation(token.0, TokenIntegrityLevel, place, size, &mut length).ok()?;
+        let label = &*answer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
+        let count = *GetSidSubAuthorityCount(label.Label.Sid);
+        Some(*GetSidSubAuthority(
+            label.Label.Sid,
+            u32::from(count).checked_sub(1)?,
+        ))
+    }
+}
+
+/// Whether Windows keeps openctrl away from this process, because it may do more than openctrl itself.
+pub fn is_above_us(pid: u32) -> bool {
+    match (trust(pid), trust(process::id())) {
+        (Some(other), Some(ours)) => other > ours,
+        // A process that may not even be asked, of another person or of the system. One that is gone is no reason to complain.
+        (None, _) => program(pid).is_none() && !is_gone(pid),
+        (Some(_), None) => false,
+    }
+}
+
+pub fn is_gone(pid: u32) -> bool {
+    use windows::Win32::Foundation::E_INVALIDARG;
+    // SAFETY: only asks.
+    match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        Ok(process) => {
+            drop(Owned(process));
+            started(pid).is_none()
+        }
+        Err(error) => error.code() == E_INVALIDARG,
+    }
+}
+
+/// Whether this process belongs to openctrl.
+pub fn is_own(pid: u32) -> bool {
+    pid == process::id()
+}
+
+/// Names that take a moment to find out.
+#[derive(Default)]
+pub struct Programs {
+    names: HashMap<String, String>,
+}
+
+impl Programs {
+    pub fn running(&mut self, pid: u32) -> Running {
+        let path = program(pid).unwrap_or_default();
+        let id = match store_id(pid) {
+            _ if is_own(pid) => OWN.into(),
+            Some(id) => id.to_lowercase(),
+            None => program_id(&path),
+        };
+        let name = self
+            .names
+            .entry(path)
+            .or_insert_with_key(|path| said_by(path));
+        Running {
+            name: name.clone(),
+            id,
+            pid,
+        }
+    }
+}
+
+/// What the makers of a program wrote into it as its name.
+pub fn said_by(path: &str) -> String {
+    let described = description(path).map(|it| it.trim().to_string());
+    let described = described.filter(|it| !it.is_empty());
+    described.unwrap_or_else(|| program_name(path))
+}
+
+fn description(path: &str) -> Option<String> {
+    let path = HSTRING::from(path);
+    // SAFETY: every place is valid for the size that is given with it, and what `VerQueryValueW` points to lies in `about`.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut about = vec![0_u8; size as usize];
+        let place = about.as_mut_ptr().cast::<c_void>();
+        GetFileVersionInfoW(&path, None, size, place).ok()?;
+        let (mut found, mut length) = (std::ptr::null_mut::<c_void>(), 0);
+        let languages = w!("\\VarFileInfo\\Translation");
+        if !VerQueryValueW(place, languages, &mut found, &mut length).as_bool() || length < 4 {
+            return None;
+        }
+        let [language, letters] = found.cast::<[u16; 2]>().read_unaligned();
+        let name = HSTRING::from(format!(
+            "\\StringFileInfo\\{language:04x}{letters:04x}\\FileDescription"
+        ));
+        let known = VerQueryValueW(place, &name, &mut found, &mut length).as_bool();
+        if !known || length < 2 {
+            return None;
+        }
+        PCWSTR(found.cast::<u16>()).to_string().ok()
+    }
+}
+
+/// The process of the app that shows this window. Apps from the store are shown inside a window that belongs to the system.
+pub fn app_of(window: HWND) -> u32 {
+    let (_, pid) = thread_and_process(window);
+    if class(window) != FRAME {
+        return pid;
+    }
+    let mut inside = windows_in(window)
+        .into_iter()
+        .map(|it| thread_and_process(it).1);
+    inside.find(|it| *it != pid && *it != 0).unwrap_or(pid)
+}
+
+/// A window of the system around an app from the store.
+pub const FRAME: &str = "ApplicationFrameWindow";
+
+/// What a person calls the windows of the apps, from the front to the back.
+pub fn app_windows() -> Vec<HWND> {
+    let mut windows = windows();
+    windows.retain(|it| is_app_window(&traits(*it)));
+    windows
+}
+
+/// All running apps with a window that have this name.
+pub fn called(programs: &mut Programs, name: &str) -> Vec<(Running, HWND)> {
+    let mut found: Vec<(Running, HWND)> = Vec::new();
+    for window in app_windows() {
+        let pid = app_of(window);
+        if is_own(pid) || found.iter().any(|(app, _)| app.pid == pid) {
+            continue;
+        }
+        let app = programs.running(pid);
+        let is_it = |it: &str| !it.is_empty() && it.to_lowercase() == name.trim().to_lowercase();
+        if is_it(&app.name) || is_it(&names::program_name(&app.id)) {
+            found.push((app, window));
+        }
+    }
+    found
+}
+
+/// Something about the program that opens web pages.
+fn for_pages(what: ASSOCSTR) -> Option<String> {
+    let mut text = vec![0; 1024];
+    let mut length = text.len() as u32;
+    // SAFETY: the place is valid for `length` characters.
+    unsafe {
+        let place = Some(PWSTR(text.as_mut_ptr()));
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            what,
+            w!("https"),
+            w!("open"),
+            place,
+            &mut length,
+        )
+        .ok()
+        .ok()?;
+    }
+    let end = text.iter().position(|it| *it == 0)?;
+    (end > 0).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+/// The browser that the person chose, without a process.
+pub fn chosen_browser() -> Running {
+    let program = for_pages(ASSOCSTR_EXECUTABLE);
+    let from_store = for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it));
+    let id = from_store.map(|it| it.to_lowercase());
+    let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME);
+    Running {
+        name: name
+            .or_else(|| program.as_deref().map(said_by))
+            .unwrap_or_default(),
+        id: id
+            .or_else(|| program.as_deref().map(program_id))
+            .unwrap_or_default(),
+        pid: 0,
+    }
+}
+
+/// The files of all programs that said to Windows that they open web pages.
+pub fn browsers() -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        for list in [
+            "SOFTWARE\\Clients\\StartMenuInternet",
+            "SOFTWARE\\WOW6432Node\\Clients\\StartMenuInternet",
+        ] {
+            for client in keys_in(hive, list) {
+                let command = value(hive, &format!("{list}\\{client}\\shell\\open\\command"), "");
+                found.extend(command.as_deref().and_then(program_in));
+            }
+        }
+        for about in values_in(hive, "SOFTWARE\\RegisteredApplications") {
+            let handler = value(hive, &format!("{about}\\URLAssociations"), "https");
+            let Some(handler) = handler else { continue };
+            let command = format!("SOFTWARE\\Classes\\{handler}\\shell\\open\\command");
+            let command = value(hive, &command, "");
+            found.extend(command.as_deref().and_then(program_in));
+        }
+    }
+    found.extend(for_pages(ASSOCSTR_EXECUTABLE).as_deref().map(program_id));
+    found.retain(|it| !it.is_empty());
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The program at the beginning of a command, such as `"C:\folder\browser.exe" -- "%1"`.
+fn program_in(command: &str) -> Option<String> {
+    let command = command.trim();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => {
+            let end = command.to_lowercase().find(".exe")? + 4;
+            command.get(..end)?
+        }
+    };
+    Some(program_id(path))
+}
+
+pub fn value(hive: HKEY, key: &str, name: &str) -> Option<String> {
+    let (key, name) = (HSTRING::from(key), HSTRING::from(name));
+    let mut text = vec![0_u16; 2048];
+    let mut size = size_of_val(text.as_slice()) as u32;
+    let place = Some(text.as_mut_ptr().cast::<c_void>());
+    // SAFETY: the place is valid for `size` bytes.
+    let error = unsafe {
+        RegGetValueW(
+            hive,
+            &key,
+            &name,
+            RRF_RT_REG_SZ,
+            None,
+            place,
+            Some(&mut size),
+        )
+    };
+    error.ok().ok()?;
+    let end = text.iter().position(|it| *it == 0)?;
+    Some(String::from_utf16_lossy(&text[..end]))
+}
+
+struct Key(HKEY);
+
+impl Key {
+    fn open(hive: HKEY, key: &str) -> Option<Key> {
+        let mut opened = HKEY::default();
+        // SAFETY: `opened` is a valid place for the answer.
+        let error =
+            unsafe { RegOpenKeyExW(hive, &HSTRING::from(key), None, KEY_READ, &mut opened) };
+        error.is_ok().then_some(Key(opened))
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        // SAFETY: opened by this program and closed once.
+        let _ = unsafe { RegCloseKey(self.0) };
+    }
+}
+
+fn keys_in(hive: HKEY, key: &str) -> Vec<String> {
+    let Some(key) = Key::open(hive, key) else {
+        return Vec::new();
+    };
+    let next = |index| {
+        let mut name = [0; 256];
+        let mut length = name.len() as u32;
+        let place = Some(PWSTR(name.as_mut_ptr()));
+        // SAFETY: the place is valid for `length` characters.
+        let error =
+            unsafe { RegEnumKeyExW(key.0, index, place, &mut length, None, None, None, None) };
+        error
+            .is_ok()
+            .then(|| String::from_utf16_lossy(&name[..length as usize]))
+    };
+    (0..500).map_while(next).collect()
+}
+
+/// The texts in a key, without their names.
+fn values_in(hive: HKEY, path: &str) -> Vec<String> {
+    let Some(key) = Key::open(hive, path) else {
+        return Vec::new();
+    };
+    let next = |index| {
+        let mut name = [0; 256];
+        let mut length = name.len() as u32;
+        let place = Some(PWSTR(name.as_mut_ptr()));
+        let mut kind = REG_VALUE_TYPE::default().0;
+        // SAFETY: the places are valid for the length that is given.
+        let error = unsafe {
+            RegEnumValueW(
+                key.0,
+                index,
+                place,
+                &mut length,
+                None,
+                Some(&mut kind),
+                None,
+                None,
+            )
+        };
+        error
+            .is_ok()
+            .then(|| String::from_utf16_lossy(&name[..length as usize]))
+    };
+    let names = (0..500).map_while(next);
+    names.filter_map(|it| value(hive, path, &it)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_process_is_known_and_counts_as_openctrl() {
+        let pid = process::id();
+        assert!(program(pid).unwrap().to_lowercase().ends_with(".exe"));
+        assert_eq!(Programs::default().running(pid).id, OWN);
+        assert!(started(pid).is_some() && !is_gone(pid));
+        assert!(!is_above_us(pid));
+    }
+
+    #[test]
+    fn a_process_that_does_not_exist_is_gone_and_not_above_us() {
+        assert!(is_gone(u32::MAX - 3));
+        assert!(!is_above_us(u32::MAX - 3));
+        assert_eq!(program(u32::MAX - 3), None);
+    }
+
+    #[test]
+    fn the_program_is_found_in_a_command() {
+        let with_marks = "\"C:\\Program Files\\Web\\Browser.exe\" -- \"%1\"";
+        assert_eq!(program_in(with_marks).as_deref(), Some("browser.exe"));
+        assert_eq!(program_in("C:\\Web\\b.exe %1").as_deref(), Some("b.exe"));
+        assert_eq!(program_in("nothing"), None);
+    }
+
+    /// Without this list, a page would count as an ordinary window.
+    #[test]
+    fn windows_knows_which_programs_are_browsers() {
+        assert!(!browsers().is_empty());
+        let chosen = chosen_browser();
+        assert!(!chosen.id.is_empty(), "{chosen:?}");
+    }
+
+    #[test]
+    fn a_program_of_windows_says_its_name() {
+        let explorer = value(
+            HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            "SystemRoot",
+        );
+        let path = format!("{}\\explorer.exe", explorer.unwrap());
+        assert!(description(&path).is_some());
+        assert_eq!(said_by("C:\\nowhere\\My Notes.exe"), "My Notes");
+    }
+
+    #[test]
+    fn the_first_display_has_a_place_for_windows() {
+        // No window at all counts as one on the nearest display.
+        let (all, free) = areas(display(HWND::default())).unwrap();
+        assert!(!all.is_empty() && !free.is_empty());
+        assert!(scale(HWND::default()).factor >= 1.0);
+    }
+}

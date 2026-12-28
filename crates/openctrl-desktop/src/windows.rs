@@ -1,8 +1,8 @@
 //! Windows, as the task loop sees it.
 //!
-//! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is) only
-//! computes, so its tests run on every system: `kind`, `tree`, `matching`, `around`, `page`, `keys`, `input`, `points`, `pixels`,
-//! `quiet`, `names`. The rest talks to the system.
+//! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
+//! only computes, so its tests run on every system: `kind`, `tree`, `matching`, `around`, `page`, `keys`, `input`, `points`,
+//! `pixels`, `quiet`, `names`, `notice`. The rest talks to the system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod around;
@@ -19,4 +19,100 @@ mod quiet;
 mod tree;
 
 #[cfg(target_os = "windows")]
+mod act;
+#[cfg(target_os = "windows")]
 pub mod apps;
+#[cfg(target_os = "windows")]
+mod desk;
+#[cfg(target_os = "windows")]
+mod dials;
+#[cfg(target_os = "windows")]
+mod find;
+#[cfg(target_os = "windows")]
+mod menu;
+#[cfg(target_os = "windows")]
+pub mod permissions;
+#[cfg(target_os = "windows")]
+mod picture;
+#[cfg(target_os = "windows")]
+mod post;
+#[cfg(target_os = "windows")]
+mod read;
+#[cfg(target_os = "windows")]
+pub mod stop;
+#[cfg(target_os = "windows")]
+mod system;
+#[cfg(target_os = "windows")]
+pub mod text;
+#[cfg(target_os = "windows")]
+mod uia;
+#[cfg(target_os = "windows")]
+mod watch;
+#[cfg(target_os = "windows")]
+mod window;
+#[cfg(target_os = "windows")]
+mod worker;
+
+#[cfg(target_os = "windows")]
+pub use on_windows::Windows;
+
+#[cfg(target_os = "windows")]
+mod on_windows {
+    use super::worker::{Silence, Worker};
+    use openctrl_core::action::Action;
+    use openctrl_core::safety::Approved;
+    use openctrl_core::screen::{Desktop, Look, Settled, Signal, Target, Trouble};
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
+    const LIMIT: Duration = Duration::from_secs(12);
+
+    /// Reads the apps on this computer and works in them. Everything happens on a thread of its own.
+    pub struct Windows {
+        worker: Worker,
+    }
+
+    impl Windows {
+        /// `notes` is a file in openctrl's own folder. On Windows nothing in other apps has to be changed to read them, so
+        /// there is nothing to note and nothing to take back.
+        pub fn new(_notes: &Path) -> Windows {
+            Windows {
+                worker: Worker::start(None),
+            }
+        }
+    }
+
+    impl Desktop for Windows {
+        fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+            self.worker
+                .ask(Some(LIMIT), None, move |desk| desk.look(picture))?
+        }
+
+        fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
+            let (action, look) = (action.clone(), look.clone());
+            self.worker
+                .ask(Some(LIMIT), None, move |desk| desk.find(&action, &look))?
+        }
+
+        fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+            let theirs = signal.clone();
+            let done = self
+                .worker
+                .ask(None, Some(signal), move |desk| desk.act(&approved, &theirs));
+            match done {
+                Ok(done) => done,
+                // It can have ended after something was sent.
+                Err(Silence::Ended) => Err(Trouble::Unclear),
+                Err(silence) => Err(silence.into()),
+            }
+        }
+
+        fn settle(&mut self, limit: Duration) -> Settled {
+            let most = limit + Duration::from_secs(1);
+            self.worker
+                .ask(Some(most), None, move |desk| desk.settle(limit))
+                .unwrap_or(Settled::StillMoving)
+        }
+    }
+}

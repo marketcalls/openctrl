@@ -1,0 +1,401 @@
+//! Watching for the stop keys, and proof that the watching works.
+//!
+//! Windows takes a watcher off without a word if it was slow a few times, and shows it nothing at all while an app that runs as
+//! administrator is in front. So before a task starts, openctrl sends itself a harmless key event with a marker, and looks
+//! whether the watcher sees it. While a task runs, the watcher puts itself back every second.
+
+use super::input::marker;
+use super::notice::{Event, Held, Seen, TEST_KEY};
+use super::post::pointer;
+use super::system::count_in_pixels;
+use openctrl_core::screen::Signal;
+use openctrl_core::takeover::Takeover;
+use std::cell::RefCell;
+use std::fmt;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE, WM_QUIT,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+};
+
+/// How often the watcher puts itself back.
+const RENEWED: u32 = 1000;
+
+/// Whether pressing the stop keys would be noticed right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopProof {
+    Works,
+    /// Windows passes no keys on. An app that runs as administrator may be in front.
+    NoEvents,
+    /// Windows asks for a password or a permission, or the screen is locked. It hides all keys until that is over.
+    SecureInput,
+}
+
+/// The system did not let openctrl watch the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StopError;
+
+impl fmt::Display for StopError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Windows does not let openctrl watch the keyboard")
+    }
+}
+
+impl std::error::Error for StopError {}
+
+/// Watches the keyboard on its own thread, without changing or holding back any key.
+pub struct StopWatch {
+    seen: Receiver<()>,
+    /// Of the watcher, kept to end it from outside.
+    number: u32,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// What the watcher needs while it runs.
+struct Watcher {
+    seen: Sender<()>,
+    since: Instant,
+    /// Only while a task runs.
+    takeover: Option<Takeover>,
+    held: Held,
+}
+
+thread_local! {
+    /// Windows gives the functions below nothing to know their watcher by, but always calls them on its thread.
+    static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
+}
+
+impl StopWatch {
+    /// Only to prove that the system passes keys on.
+    pub fn start() -> Result<StopWatch, StopError> {
+        StopWatch::begin(None)
+    }
+
+    /// Stops the task when the person presses Escape twice, and pauses it when they take the mouse.
+    pub fn for_task(signal: Signal) -> Result<StopWatch, StopError> {
+        StopWatch::begin(Some(signal))
+    }
+
+    fn begin(task: Option<Signal>) -> Result<StopWatch, StopError> {
+        let (send_seen, seen) = channel();
+        let (send_started, started) = channel();
+        let thread = thread::Builder::new()
+            .name("stop".into())
+            .spawn(move || watch(send_seen, &send_started, task))
+            .map_err(|_| StopError)?;
+        let number = started.recv().ok().flatten().ok_or(StopError)?;
+        Ok(StopWatch {
+            seen,
+            number,
+            thread: Some(thread),
+        })
+    }
+
+    /// Sends the test event and waits at most `limit` for the watcher to see it.
+    pub fn prove(&self, limit: Duration) -> StopProof {
+        proof(&self.seen, secure_input(), limit, send_test_event)
+    }
+}
+
+impl Drop for StopWatch {
+    fn drop(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        while !thread.is_finished() {
+            // SAFETY: the thread has had a list for messages since before `begin` returned.
+            let _ = unsafe { PostThreadMessageW(self.number, WM_QUIT, WPARAM(0), LPARAM(0)) };
+            thread::sleep(Duration::from_millis(1));
+        }
+        let _ = thread.join();
+    }
+}
+
+fn proof(
+    seen: &Receiver<()>,
+    secure_input: bool,
+    limit: Duration,
+    send: impl FnOnce(),
+) -> StopProof {
+    if secure_input {
+        return StopProof::SecureInput;
+    }
+    while seen.try_recv().is_ok() {} // from an earlier try
+    send();
+    match seen.recv_timeout(limit) {
+        Ok(()) => StopProof::Works,
+        Err(_) => StopProof::NoEvents,
+    }
+}
+
+fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) {
+    count_in_pixels();
+    let is_task = task.is_some();
+    WATCHER.set(Some(Watcher {
+        seen,
+        since: Instant::now(),
+        takeover: task.map(|signal| Takeover::new(signal, Duration::ZERO)),
+        held: Held::default(),
+    }));
+    let mut message = MSG::default();
+    // SAFETY: only this thread's own list of messages, which this makes. A busy computer must not make the watcher slow.
+    let number = unsafe {
+        let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        GetCurrentThreadId()
+    };
+    let Some(mut hooks) = Hooks::set(is_task) else {
+        let _ = started.send(None);
+        return;
+    };
+    // SAFETY: a timer without a window, which ends with the thread.
+    unsafe { SetTimer(None, 0, RENEWED, None) };
+    if started.send(Some(number)).is_err() {
+        return;
+    }
+    // SAFETY: `message` is a valid place. Windows calls the functions below while this waits.
+    while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+        if message.message == WM_TIMER {
+            // The new one first, so that there is always one. What both see counts once, because the key is held already.
+            hooks = Hooks::set(is_task).unwrap_or(hooks);
+        }
+    }
+    drop(hooks);
+    WATCHER.set(None);
+}
+
+struct Hooks(Vec<HHOOK>);
+
+impl Hooks {
+    fn set(mouse: bool) -> Option<Hooks> {
+        let mut hooks = Hooks(Vec::new());
+        // SAFETY: both functions have the right shape and use only what belongs to this thread.
+        unsafe {
+            hooks
+                .0
+                .push(SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0).ok()?);
+            if mouse {
+                hooks
+                    .0
+                    .push(SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0).ok()?);
+            }
+        }
+        Some(hooks)
+    }
+}
+
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        for hook in &self.0 {
+            // SAFETY: set by this thread and taken off once.
+            let _ = unsafe { UnhookWindowsHookEx(*hook) };
+        }
+    }
+}
+
+unsafe extern "system" fn on_key(code: i32, message: WPARAM, event: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: with this code Windows passes the place of an event that lives during this call.
+        let key = unsafe { &*(event.0 as *const KBDLLHOOKSTRUCT) };
+        let event = match message.0 as u32 {
+            WM_KEYDOWN | WM_SYSKEYDOWN => Event::Down(key.vkCode),
+            WM_KEYUP | WM_SYSKEYUP => Event::Up(key.vkCode),
+            _ => Event::Other,
+        };
+        tell(&event, key.dwExtraInfo);
+    }
+    // SAFETY: passes on exactly what came in.
+    unsafe { CallNextHookEx(None, code, message, event) }
+}
+
+unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: with this code Windows passes the place of an event that lives during this call.
+        let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
+        let event = match message.0 as u32 {
+            WM_MOUSEMOVE => Event::Moved(way_to(mouse.pt)),
+            _ => Event::Other,
+        };
+        tell(&event, mouse.dwExtraInfo);
+    }
+    // SAFETY: passes on exactly what came in.
+    unsafe { CallNextHookEx(None, code, message, event) }
+}
+
+/// From where the pointer still is, in points.
+fn way_to(point: POINT) -> f32 {
+    let Some((x, y)) = pointer() else { return 0.0 };
+    let pixels = x.abs_diff(point.x) + y.abs_diff(point.y);
+    let (mut dots, mut other) = (0, 0);
+    // SAFETY: both are valid places for the answer.
+    let known = unsafe {
+        let display = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &mut dots, &mut other)
+    };
+    let factor = if known.is_ok() && dots > 0 {
+        dots as f32 / 96.0
+    } else {
+        1.0
+    };
+    pixels as f32 / factor
+}
+
+fn tell(event: &Event, marked: usize) {
+    WATCHER.with_borrow_mut(|watcher| {
+        let Some(watcher) = watcher else { return };
+        let now = watcher.since.elapsed();
+        let seen = watcher.held.read(event, marked == marker(), now);
+        match (seen, &mut watcher.takeover) {
+            (Seen::Test, _) => {
+                let _ = watcher.seen.send(());
+            }
+            (Seen::Key { escape }, Some(takeover)) => takeover.key(escape, now),
+            (Seen::Mouse(way), Some(takeover)) => takeover.mouse(way, now),
+            _ => {}
+        }
+    });
+}
+
+/// Only the release of the key.
+fn send_test_event() {
+    let event = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(TEST_KEY),
+                wScan: 0,
+                dwFlags: KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: marker(),
+            },
+        },
+    };
+    // SAFETY: the list is valid, and the size is that of one of its entries.
+    unsafe { SendInput(&[event], size_of::<INPUT>() as i32) };
+}
+
+/// Whether Windows shows something of its own instead of the apps: the lock screen, or a question for a permission.
+fn secure_input() -> bool {
+    // SAFETY: only asks, and closes what it opened.
+    unsafe {
+        match OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) {
+            Ok(desktop) => {
+                let _ = CloseDesktop(desktop);
+                false
+            }
+            Err(_) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::input::key;
+    use super::super::post::post;
+    use super::*;
+    use openctrl_core::screen::Trouble;
+    use std::cell::Cell;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+
+    #[test]
+    fn no_event_within_the_limit_means_no_events() {
+        let (_send, seen) = channel();
+        let start = Instant::now();
+        let proof = proof(&seen, false, Duration::from_millis(50), || {});
+        assert_eq!(proof, StopProof::NoEvents);
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn an_event_from_an_earlier_try_does_not_count() {
+        let (send, seen) = channel();
+        send.send(()).unwrap();
+        let proof = proof(&seen, false, Duration::from_millis(50), || {});
+        assert_eq!(proof, StopProof::NoEvents);
+    }
+
+    #[test]
+    fn secure_input_is_named() {
+        let (_send, seen) = channel();
+        let sent = Cell::new(false);
+        let proof = proof(&seen, true, Duration::from_secs(1), || sent.set(true));
+        assert_eq!(proof, StopProof::SecureInput);
+        assert!(!sent.get(), "no test event while a password is being typed");
+    }
+
+    #[test]
+    #[ignore = "sends keys, so only while nobody uses the computer"]
+    fn stop_works_on_this_computer() {
+        let watch = StopWatch::start().unwrap();
+        for _ in 0..3 {
+            assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+        }
+        // Also after it has put itself back.
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+    }
+
+    #[test]
+    #[ignore = "sends keys, so only while nobody uses the computer"]
+    fn escape_twice_stops_a_task_on_this_computer() {
+        let signal = Signal::default();
+        let watch = StopWatch::for_task(signal.clone()).unwrap();
+        assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+        for expected in [Ok(()), Err(Trouble::Stopped)] {
+            press_escape_as_a_person();
+            let end = Instant::now() + Duration::from_secs(1);
+            while signal.check() != expected && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(signal.check(), expected);
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    #[ignore = "sends keys, so only while nobody uses the computer"]
+    fn openctrls_own_escape_does_not_stop_a_task_on_this_computer() {
+        let signal = Signal::default();
+        let watch = StopWatch::for_task(signal.clone()).unwrap();
+        for _ in 0..2 {
+            post(&key(VK_ESCAPE.0)).unwrap();
+        }
+        // The watcher sees everything in order, so after this it has seen the keys above.
+        assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+        assert_eq!(signal.check(), Ok(()));
+    }
+
+    /// Without the marker.
+    fn press_escape_as_a_person() {
+        for flags in [Default::default(), KEYEVENTF_KEYUP] {
+            let event = INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_ESCAPE,
+                        dwFlags: flags,
+                        ..KEYBDINPUT::default()
+                    },
+                },
+            };
+            // SAFETY: the list is valid, and the size is that of one of its entries.
+            assert_eq!(unsafe { SendInput(&[event], size_of::<INPUT>() as i32) }, 1);
+        }
+    }
+}

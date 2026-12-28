@@ -21,4 +21,4 @@ pub mod stop;
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::apps;
+pub use windows::{apps, permissions, stop};
