@@ -51,6 +51,9 @@ Each part is useful without the next one, and goes to the owner to try.
    - Typing, closing the bar or holding the keys ends it.
    - In silence nothing is computed. After a minute without a word it stops listening, and the memory comes back a minute later.
      The minute begins again with every word, and when a task ends, so that there is time to read.
+   - "That's all" during a task ends the listening with the task, because the task may still ask something. "Stop listening" ends
+     it at once.
+   - The words on the button of a card that is shown press that button, such as "open the settings".
    - If a sentence gets lost, because the speech service cannot be reached or the recognition breaks off, the bar says so and goes
      on listening. After three in a row it stops and says why.
    - It listens as soon as the bar opens, unless a switch under Speech is off. The switch is only there after the person has loaded

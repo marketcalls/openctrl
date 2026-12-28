@@ -1138,6 +1138,27 @@ mod tests {
         assert_eq!(desk.state(cx), State::Typing, "they can go on typing");
     }
 
+    /// The question that follows can be answered.
+    #[gpui::test]
+    fn that_is_all_ends_the_listening_with_the_task(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.submit(cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        wanted.borrow_mut().clear(); // the first command was typed
+        let over = Moment::Over("That's all.".into());
+        for moment in [open(), says("That's"), over, open()] {
+            assert!(hear(&desk, moment, cx));
+        }
+        desk.show(question(), cx);
+        assert!(!wanted.borrow().contains(&Listens::Not));
+        assert!(hear(&desk, open(), cx));
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        assert_eq!(wanted.borrow().last(), Some(&Listens::Not));
+    }
+
     #[gpui::test]
     fn the_bar_listens_from_opening_to_closing(cx: &mut TestAppContext) {
         let desk = Desk::new(Ok(()), cx);

@@ -116,6 +116,10 @@ pub struct Bar {
     asked: Asked,
     /// The person went to the settings to repair what had ended the task.
     repairs: bool,
+    /// They said that this is all, while a task ran. It may still have a question, so listening ends with the task.
+    leaves: bool,
+    /// What was shown just before the person spoke, and until when. They may say what stands on its button.
+    was_shown: Option<(Scene, Instant)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -129,6 +133,33 @@ enum To {
     },
     /// What they spoke to is gone, and something else is there that they did not mean.
     Nobody,
+}
+
+/// Between a card that leaves because the person begins to speak, and their first word. The key has to be held for a moment.
+const STILL_KNOWN: Duration = Duration::from_secs(2);
+
+/// What can be said to a card that is only there to be read. A question has rules of its own, see [`asked`].
+fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
+    match scene {
+        Scene::Problem { fix: Some(fix), .. } => {
+            vec![(&fix.label, Pressed::Action(Action::Fix))]
+        }
+        Scene::Answer { .. } => vec![("Copy", Pressed::Copy), ("Close", Pressed::Close)],
+        Scene::Numbers(_) => vec![("Hide", Pressed::Close)],
+        _ => vec![],
+    }
+}
+
+/// Whether somebody says what stands on this button, and nothing else.
+fn says_button(wish: &Wish, label: &str) -> bool {
+    let words = |text: &str| {
+        let text = text.to_lowercase();
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        let words = words.filter(|word| !["", "please", "the"].contains(word));
+        words.map(String::from).collect::<Vec<_>>()
+    };
+    let label = words(label);
+    words(&wish.words) == label || wish.english.as_deref().is_some_and(|it| words(it) == label)
 }
 
 /// Half a sentence can mean the opposite, so the task gets nothing of it.
@@ -224,6 +255,8 @@ impl Bar {
             your_turn: None,
             asked: Asked::new(),
             repairs: false,
+            leaves: false,
+            was_shown: None,
         }
     }
 
@@ -241,6 +274,7 @@ impl Bar {
                 return;
             }
             Moment::Quiet => return,
+            Moment::Starting => self.forget_what_was_shown(cx),
             _ => {}
         }
         self.about_words = None;
@@ -250,6 +284,7 @@ impl Bar {
             Some(to) if !matches!(moment, Moment::Starting) => to,
             _ => self.who_listens(),
         };
+        let is_first = self.speaks_to.is_none();
         let is_last = matches!(
             moment,
             Moment::Over(_) | Moment::Kept { .. } | Moment::Problem { .. }
@@ -269,6 +304,7 @@ impl Bar {
                 return self.question_hears(moment, window, cx);
             }
             // What was done before is over. With a key, opening the bar does this.
+            To::Bar if self.open.is_some() && is_first => self.put_away(cx),
             To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
         }
@@ -410,12 +446,14 @@ impl Bar {
                 }
                 !paused
             }
-            Moment::Over(wish) => match wish.short().filter(|_| self.engine.is_working()) {
+            Moment::Over(wish) => match self.short_for_task(&wish) {
                 Some(Short::Wait) => self.waits("Say “go on” when I should continue"),
                 Some(Short::No) => self.waits("What should I do instead?"),
                 Some(short @ (Short::GoOn | Short::Yes | Short::Kind | Short::Leave)) => {
-                    if short == Short::Leave {
-                        cx.emit(BarEvent::Listen(false)); // the task still has to finish
+                    if short == Short::Leave && wish.in_english().contains("listen") {
+                        cx.emit(BarEvent::Listen(false));
+                    } else if short == Short::Leave {
+                        self.leaves = true;
                     }
                     let goes_on = !paused || matches!(short, Short::GoOn | Short::Yes);
                     if goes_on {
@@ -441,6 +479,13 @@ impl Bar {
             self.scene = Some(Scene::Working(progress.clone()));
         }
         cx.notify();
+    }
+
+    /// Whoever says more than such a word wants to be heard again after it.
+    fn short_for_task(&mut self, wish: &Wish) -> Option<Short> {
+        let short = wish.short().filter(|_| self.engine.is_working());
+        self.leaves &= short.is_some();
+        short
     }
 
     /// Until the person says more. Returns whether the task goes on.
@@ -499,7 +544,7 @@ impl Bar {
     /// Call it just before the window gets the keyboard. Words that are already there stay.
     pub fn type_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.renew_theme(window, cx);
-        self.scene = None;
+        self.put_away(cx);
         self.starting = false;
         if self.listening.is_none() {
             self.ask_for(self.invites(), cx);
@@ -522,6 +567,51 @@ impl Bar {
             });
         }
         cx.notify();
+    }
+
+    /// The scene leaves the bar, because the person begins with something new.
+    fn put_away(&mut self, cx: &mut Context<Self>) {
+        match self.scene.take() {
+            Some(scene) => {
+                let until = cx.background_executor().now() + STILL_KNOWN;
+                self.was_shown = Some((scene, until));
+            }
+            None => self.forget_what_was_shown(cx),
+        }
+    }
+
+    /// Unless it was there a moment ago.
+    fn forget_what_was_shown(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        self.was_shown = self.was_shown.take().filter(|(_, until)| now <= *until);
+    }
+
+    /// Whether they only said what stands on a button. Then it is pressed.
+    fn says_what_is_shown(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let Some((scene, _)) = self.was_shown.take().filter(|_| wish.spoken) else {
+            return wish.spoken && self.scene.is_none() && self.answers_news(wish, cx);
+        };
+        let mut buttons = buttons(&scene).into_iter();
+        let Some((_, pressed)) = buttons.find(|(label, _)| says_button(wish, label)) else {
+            return false;
+        };
+        drop(buttons);
+        self.scene = Some(scene);
+        self.press(pressed, cx);
+        true
+    }
+
+    fn answers_news(&self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let answers: &[_] = match self.news {
+            Some(News::Ready(_)) => &[("Update and reopen", true), ("Not now", false)],
+            Some(News::Failed(_)) => &[("OK", false)],
+            _ => &[],
+        };
+        let answer = answers.iter().find(|(label, _)| says_button(wish, label));
+        if let Some((_, now)) = answer {
+            cx.emit(BarEvent::Update(*now));
+        }
+        answer.is_some()
     }
 
     /// Puts words into the line that the person can change or send.
@@ -574,7 +664,8 @@ impl Bar {
 
     /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
-        self.scene = None;
+        self.put_away(cx);
+        self.leaves = false;
         self.starting = false;
         self.submitted.clear();
         self.steps_open = false;
@@ -627,6 +718,12 @@ impl Bar {
     }
 
     fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
+        self.leaves = false;
+        if self.says_what_is_shown(&wish, cx) {
+            self.input.update(cx, |input, cx| input.clear(cx));
+            self.ask_for(self.invites(), cx);
+            return cx.notify();
+        }
         let asks_for_nothing = match wish.short() {
             Some(Short::Yes) => !self.engine.asked_back(),
             Some(Short::Kind | Short::Leave) => true,
@@ -696,6 +793,13 @@ impl Bar {
         }
         if !matches!(scene, Scene::Paused(_)) {
             self.your_turn = None;
+        }
+        let is_over = match scene {
+            Scene::Problem { .. } => !self.engine.is_unfinished(),
+            _ => matches!(scene, Scene::Done { .. } | Scene::Answer { .. }),
+        };
+        if is_over && std::mem::take(&mut self.leaves) && self.listening.is_none() {
+            cx.emit(BarEvent::Listen(false));
         }
         self.scene = Some(scene);
         if std::mem::take(&mut self.starting) {
@@ -1785,8 +1889,190 @@ pub mod tests {
             assert_eq!(shows(&desk, "Resume", cx), !resumes, "{words}");
             assert!(desk.engine.added.borrow().is_empty(), "{words}");
             assert_eq!(submitted(&desk), ["plan it"]);
-            let leaves = words == "That's all.";
-            assert_eq!(desk.has_said(BarEvent::Listen(false)), leaves, "{words}");
+            assert!(!desk.has_said(BarEvent::Listen(false)), "{words}");
+        }
+    }
+
+    fn done() -> Scene {
+        Scene::Done {
+            progress: Progress::default(),
+            text: "It is sent".into(),
+            undo: None,
+        }
+    }
+
+    /// The task may still have a question.
+    #[gpui::test]
+    fn whoever_says_that_is_all_is_heard_until_the_task_is_over(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [open(), over("That's all."), open()], cx);
+        desk.show(question(), cx);
+        assert!(
+            !desk.has_said(BarEvent::Listen(false)),
+            "nobody could answer"
+        );
+        desk.show(Scene::Working(Progress::default()), cx);
+        desk.show(done(), cx);
+        assert!(desk.has_said(BarEvent::Listen(false)));
+        // It is about one task, and new words take it back.
+        let desk = at_work(cx);
+        desk.show(done(), cx);
+        assert!(!desk.has_said(BarEvent::Listen(false)));
+        let desk = at_work(cx);
+        hear(&desk, [open(), over("That's all."), open()], cx);
+        hear(&desk, [says("no, the"), over("no, the attic"), open()], cx);
+        desk.show(done(), cx);
+        assert!(!desk.has_said(BarEvent::Listen(false)));
+    }
+
+    #[gpui::test]
+    fn a_task_that_could_go_on_is_not_over(cx: &mut TestAppContext) {
+        let problem = |fix| Scene::Problem {
+            title: "No answer".into(),
+            text: "Your AI does not answer.".into(),
+            fix,
+        };
+        let go_on = Fix {
+            label: "Keep going".into(),
+            way: Way::GoOn,
+        };
+        for (fix, is_over) in [(Some(go_on), false), (None, true)] {
+            let desk = at_work(cx);
+            hear(&desk, [open(), over("That's all."), open()], cx);
+            desk.engine.unfinished.set(!is_over);
+            desk.show(problem(fix), cx);
+            assert_eq!(desk.has_said(BarEvent::Listen(false)), is_over);
+        }
+    }
+
+    /// That is about the microphone, and not about the task.
+    #[gpui::test]
+    fn whoever_wants_no_listening_gets_none_at_once(cx: &mut TestAppContext) {
+        for words in ["Stop listening.", "Don't listen."] {
+            let desk = at_work(cx);
+            hear(&desk, [open(), over(words)], cx);
+            assert!(desk.has_said(BarEvent::Listen(false)), "{words}");
+            assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume], "{words}");
+        }
+    }
+
+    fn repair(label: &str, way: Way) -> Scene {
+        Scene::Problem {
+            title: "Your AI service did not accept the key".into(),
+            text: String::new(),
+            fix: Some(Fix {
+                label: label.into(),
+                way,
+            }),
+        }
+    }
+
+    fn at_the_end(scene: Scene, cx: &mut TestAppContext) -> Desk {
+        let desk = at_work(cx);
+        desk.engine.works.set(false);
+        desk.show(scene, cx);
+        desk
+    }
+
+    /// "Open the settings" would open those of the computer.
+    #[gpui::test]
+    fn the_words_on_a_button_press_it(cx: &mut TestAppContext) {
+        for (label, words) in [
+            ("Open the settings", "Open the settings."),
+            ("Open the settings", "Please open settings"),
+            ("Choose an AI", "choose an AI"),
+        ] {
+            let wants = BarEvent::WantsSettings(Some(Part::Ai));
+            let card = || repair(label, Way::Settings(Part::Ai));
+            let desk = at_the_end(card(), cx);
+            hear(&desk, [open(), says("open"), says(words), over(words)], cx);
+            assert!(desk.has_said(wants.clone()), "{words}");
+            assert_eq!(submitted(&desk), ["plan it"], "{words}");
+            assert_eq!(desk.text(cx), "");
+            // The keys that they hold have closed the bar a moment before.
+            for (seconds, counts) in [(1, true), (5, false)] {
+                let desk = at_the_end(card(), cx);
+                let hide = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| bar.hidden(cx);
+                desk.window.update(cx, hide).unwrap();
+                cx.executor().advance_clock(Duration::from_secs(seconds));
+                let come = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+                    bar.type_now(window, cx);
+                };
+                desk.window.update(cx, come).unwrap();
+                hear(&desk, [Moment::Starting, says("open"), over(words)], cx);
+                assert_eq!(desk.has_said(wants.clone()), counts, "{words}");
+                assert_eq!(submitted(&desk).len(), if counts { 1 } else { 2 });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn only_the_whole_words_on_a_button_press_it(cx: &mut TestAppContext) {
+        let card = || repair("Open the settings", Way::Settings(Part::Ai));
+        let is_command = |desk: &Desk, words: &str| {
+            assert!(
+                !desk.has_said(BarEvent::WantsSettings(Some(Part::Ai))),
+                "{words}"
+            );
+            assert_eq!(submitted(desk), ["plan it", words]);
+        };
+        for words in ["Open the settings of my browser", "settings", "Open Mail"] {
+            let desk = at_the_end(card(), cx);
+            hear(&desk, [open(), says("open"), over(words)], cx);
+            is_command(&desk, words);
+        }
+        // Whoever types sees what it means, and the next card has other buttons.
+        let desk = at_the_end(card(), cx);
+        desk.window
+            .update(cx, |bar, window, cx| bar.type_now(window, cx))
+            .unwrap();
+        desk.write("open the settings", cx);
+        desk.keys("enter", cx);
+        is_command(&desk, "open the settings");
+        let desk = at_the_end(card(), cx);
+        desk.show(done(), cx);
+        hear(&desk, [open(), says("open"), over("open the settings")], cx);
+        is_command(&desk, "open the settings");
+    }
+
+    #[gpui::test]
+    fn an_answer_can_be_copied_and_closed_by_voice(cx: &mut TestAppContext) {
+        let answer = || Scene::Answer {
+            title: "Friday".into(),
+            text: "at three".into(),
+            about: None,
+        };
+        let desk = at_the_end(answer(), cx);
+        hear(&desk, [open(), says("copy"), over("Copy.")], cx);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("Friday\nat three"));
+        assert!(shows(&desk, "Copy", cx), "it is still there to be read");
+        hear(&desk, [says("close"), over("Close.")], cx);
+        assert!(desk.has_said(BarEvent::Dismissed));
+        assert_eq!(submitted(&desk), ["plan it"]);
+    }
+
+    #[gpui::test]
+    fn the_news_of_a_version_can_be_answered_by_voice(cx: &mut TestAppContext) {
+        let ready = || News::Ready("2.0.0".into());
+        for (news, words, now) in [
+            (ready(), "Update and reopen.", Some(true)),
+            (ready(), "Not now.", Some(false)),
+            (News::Failed("No room".into()), "OK", Some(false)),
+            (ready(), "Update", None),
+            (News::Failed("No room".into()), "Update and reopen", None),
+        ] {
+            let desk = Desk::new(cx);
+            let tell = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.set_news(Some(news.clone()), cx);
+            };
+            desk.window.update(cx, tell).unwrap();
+            hear(&desk, [open(), says("up"), over(words)], cx);
+            for answer in [true, false] {
+                let expected = now == Some(answer);
+                assert_eq!(desk.has_said(BarEvent::Update(answer)), expected, "{words}");
+            }
+            assert_eq!(submitted(&desk).is_empty(), now.is_some(), "{words}");
         }
     }
 
