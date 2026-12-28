@@ -4278,6 +4278,7 @@ dependencies = [
  "openctrl-core",
  "openctrl-desktop",
  "openctrl-drivers",
+ "openctrl-speech",
  "openctrl-ui",
  "openctrl-update",
  "serde_json",

@@ -35,6 +35,14 @@ use openctrl_desktop::link::{Listener, Place};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
     use start::Start;
+    // This program once more, which only recognizes speech. It has no window and must not touch anything of the app.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|it| it == openctrl_speech::HELPER)
+    {
+        openctrl_speech::helper_main();
+        return std::process::ExitCode::SUCCESS;
+    }
     match Start::read(std::env::args().skip(1)) {
         Ok(Start::App(options)) => run(options, false, || {}),
         Ok(Start::UpdateFailed(options)) => run(options, true, || {}),
