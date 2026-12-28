@@ -15,8 +15,11 @@ if [ -z "$rows" ]; then
   exit 0
 fi
 
+# Installed apps load the list "openctrl-latest" to look for a new version, so it counts as neither.
 echo "$rows" | awk -F, '
-  { printf "%-12s %-48s %8d\n", $1, $2, $3; if ($2 ~ /\.update\./) updates += $3; else if ($2 ~ /\.(dmg|msi|deb|rpm|AppImage)$/) installs += $3 }
+  { printf "%-12s %-48s %8d\n", $1, $2, $3 }
+  $2 ~ /^openctrl-update-/ { updates += $3 }
+  $2 ~ /(\.dmg|-setup\.exe)$/ { installs += $3 }
   END { printf "\nInstallers: %d   Updates from inside the app: %d\n", installs, updates }'
 [ "${1:-}" = "--record" ] || exit 0
 

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Tries what guards a release, with a key and files that are thrown away afterwards: what has to pass, and above all what has to
+# stop. The workflow "Release" runs it first. Usage: test-release.sh
+# shellcheck disable=SC2329 # passes and stops call these functions
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+version=0.1.0
+wrong=0
+
+passes() {
+  local name=$1
+  shift
+  if "$@" > "$work/said" 2>&1; then echo "ok     $name"; else tell "$name"; fi
+}
+# It has to stop for the right reason, so the second word is a part of what it says.
+stops() {
+  local name=$1 reason=$2
+  shift 2
+  if "$@" > "$work/said" 2>&1 || ! grep -qF -- "$reason" "$work/said"; then tell "$name"; else echo "ok     $name"; fi
+}
+tell() {
+  echo "WRONG  $1"
+  sed 's/^/       /' "$work/said"
+  wrong=1
+}
+
+# A key, and the line of the app that belongs to it.
+new_key() {
+  openssl genpkey -algorithm ed25519 -out "$work/$1.pem" 2> /dev/null
+  local digits
+  digits=$(openssl pkey -in "$work/$1.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+  echo "const KEY: Option<&str> = Some(\"$digits\");" > "$work/$1.rs"
+}
+# A folder with a finished release in it. The files are nothing but a few letters.
+release() {
+  rm -rf "$work/files"
+  mkdir "$work/files"
+  local system
+  for system in "$@"; do echo "openctrl for $system" > "$work/files/openctrl-update-$version-$system.tar.gz"; done
+  echo "the installer" > "$work/files/openctrl-$version-macos-arm64.dmg"
+}
+sign() { UPDATE_KEY=$(cat "$work/${1:-ours}.pem") bash scripts/sign-update.sh "$version" "$work/files" > /dev/null; }
+check() { bash scripts/check-signed.sh "${1:-$version}" "$work/files" "$work/ours.rs"; }
+
+new_key ours
+new_key other
+both=(macos-arm64 windows-x64)
+
+release "${both[@]}"
+sign
+passes "a release that we signed can go out" check
+stops "a list about another version" "about 0.1.0" check 0.2.0
+stops "an app without a public key, which could never check an update" "no public key" \
+  bash scripts/check-signed.sh "$version" "$work/files" <(echo 'const KEY: Option<&str> = None;')
+echo "more" >> "$work/files/openctrl-update-$version-windows-x64.tar.gz"
+stops "a file that was changed after it was signed" "openctrl-update-$version-windows-x64.tar.gz: NotOurs" check
+
+release "${both[@]}"
+sign other
+stops "a list that somebody else signed" "macos-arm64: NotOurs" check
+stops "a release without a key" "the private key is missing" \
+  env -u UPDATE_KEY bash scripts/sign-update.sh "$version" "$work/files"
+rm "$work/files/openctrl-latest"
+stops "a release without a signed list" "openctrl-latest is missing" check
+
+release macos-arm64
+sign
+stops "a release that forgot Windows" "nothing for windows-x64" check
+release "${both[@]}"
+sign
+echo "late" > "$work/files/openctrl-update-$version-linux-x64.tar.gz"
+stops "an update file that is not in the list" "linux-x64.tar.gz is not in the signed list" check
+rm "$work/files/openctrl-update-$version-linux-x64.tar.gz"
+head -c 70000 /dev/zero >> "$work/files/openctrl-latest"
+stops "a list that is longer than the app reads" "longer than" check
+
+echo "# openctrl 0.1.0" > "$work/final.md"
+echo "Not final. # openctrl 0.1.0" > "$work/draft.md"
+ready() { env PUBLISH_UNSIGNED="$1" bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs"; }
+echo 'const KEY: Option<&str> = None;' > "$work/none.rs"
+passes "a release with everything in place" ready "0.1.0 windows" final ours
+stops "notes that are still a draft" "is marked as not final" ready "0.1.0 windows" draft ours
+stops "notes that are missing" "is missing" ready "0.1.0 windows" nothing ours
+stops "an app without a public key, before anything is built" "no public key" ready "0.1.0 windows" final none
+stops "a setup without a signature that nobody agreed to" "PUBLISH_UNSIGNED" ready "" final ours
+stops "a yes that was for another version" "PUBLISH_UNSIGNED" ready "0.0.9 windows" final ours
+stops "a yes that was for another system" "PUBLISH_UNSIGNED" ready "0.1.0 macos" final ours
+
+apple() { env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_NOTARY_KEY -u APPLE_NOTARY_KEY_ID \
+  -u APPLE_NOTARY_ISSUER "$@" bash scripts/sign-macos.sh "$version" "$work"; }
+stops "an unsigned app for the Mac that nobody agreed to" "PUBLISH_UNSIGNED" apple PUBLISH_UNSIGNED="0.1.0 windows"
+passes "an unsigned app for the Mac after a clear yes" apple PUBLISH_UNSIGNED="0.1.0 macos windows"
+stops "a certificate without its password, also after a yes" "APPLE_CERTIFICATE_PASSWORD is missing" \
+  apple PUBLISH_UNSIGNED="0.1.0 macos windows" APPLE_CERTIFICATE=x
+
+# A try is started by hand, a release by a tag. So everything that signs, publishes or knows a secret asks for a pushed tag.
+job() { sed 's/ *#.*//' "$1" | awk -v job="$2" '/^  [a-z]+:$/ { inside = ($1 == job ":") } inside'; }
+only_for_a_tag() {
+  local name jobs
+  jobs=$(awk '/^jobs:/ { jobs = 1 } jobs && /^  [a-z]+:$/ { sub(":", "", $1); print $1 }' "$1")
+  for name in $jobs; do
+    if job "$1" "$name" | grep -qE 'secrets\.|: write|environment:|gh release' \
+      && ! job "$1" "$name" | grep -qx "    if: github.event_name == 'push'"; then
+      echo "$name could run in a try"
+      return 1
+    fi
+  done
+  [ "$(grep -c 'contents: write' "$1")" = 1 ] || { echo "not only one job may publish"; return 1; }
+  job "$1" publish | grep -q 'contents: write'
+}
+workflow=.github/workflows/release.yml
+passes "a try can neither sign nor publish" only_for_a_tag "$workflow"
+# And this check can fail.
+for name in sign publish; do
+  awk -v job="$name" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
+  stops "a workflow in which a try could reach the job $name" "$name could run in a try" only_for_a_tag "$work/open.yml"
+done
+
+[ "$wrong" = 0 ] && echo "Everything that has to stop a release stops it."
+exit "$wrong"
