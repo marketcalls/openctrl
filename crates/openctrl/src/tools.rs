@@ -127,7 +127,8 @@ fn no_stop(proof: Option<StopProof>, holder: Option<&str>) -> Problem {
             let place = holder.map_or("somewhere".into(), |app| format!("in {app}"));
             // Opening an app needs no stop keys, and it takes the keyboard away from the password.
             let text = "Until that is over, your Mac keeps all keys to itself, so pressing Esc twice could not stop me. Short \
-                        commands still work: say or type \u{201c}open Notes\u{201d} to leave the password field, and ask me again.";
+                        commands still work: say or type \u{201c}open Notes\u{201d} to leave the password field, and ask me \
+                        again.";
             problem(&format!("A password is being typed {place}"), text, None)
         }
         (Some(StopProof::SecureInput), true) => problem(

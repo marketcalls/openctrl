@@ -279,8 +279,7 @@ fn watch_on(
     mut round: impl FnMut(Duration) -> bool,
     mut hidden: impl FnMut() -> bool,
 ) {
-    // If it is like that from the beginning, the proof finds out and no task starts.
-    let mut was_hidden = hidden();
+    let mut was_hidden = false;
     while round(ASK) {
         let is_hidden = hidden();
         if is_hidden && !was_hidden {
@@ -535,6 +534,14 @@ mod tests {
         hides.store(false, Ordering::SeqCst);
         thread::sleep(ASK * 2);
         hides.store(true, Ordering::SeqCst);
+        assert!(is_soon(&signal, Err(Trouble::Paused)));
+        end();
+    }
+
+    /// The field can get the focus right after the proof that Escape works, before the watcher has asked for the first time.
+    #[test]
+    fn a_password_field_from_the_very_beginning_pauses_the_task_as_well() {
+        let (signal, end) = task(|| true);
         assert!(is_soon(&signal, Err(Trouble::Paused)));
         end();
     }
