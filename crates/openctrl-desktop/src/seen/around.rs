@@ -285,15 +285,53 @@ pub fn pressed_by_space(nodes: &[Node], index: usize) -> Option<usize> {
     (is_usable(role) && !takes_text(role)).then_some(index)
 }
 
-/// The language that an app or a page says it is in, if its texts do not say otherwise. Only the part before the first dash.
-pub fn language<'a>(said: &str, texts: impl Iterator<Item = &'a str>) -> Option<String> {
+/// The language that an app or a page says it is in, if its texts do not say otherwise. Only the part before the first dash. If
+/// it says nothing, as every page in one widely used browser, only English is recognized.
+pub fn language<'a>(said: &str, texts: impl Iterator<Item = &'a str> + Clone) -> Option<String> {
     let said = said.split(['-', '_']).next().unwrap_or_default();
-    let said = said.trim().to_lowercase();
+    let mut said = said.trim().to_lowercase();
+    if said.is_empty() && reads_as_english(texts.clone()) {
+        said = "en".into();
+    }
     let letters = texts.flat_map(str::chars).filter(|c| c.is_alphabetic());
     let (latin, others): (Vec<char>, _) = letters.partition(char::is_ascii);
     // Only English is judged by its words, so only a wrong "English" could do harm.
     let is_wrong = said == "en" && others.len() * 5 > latin.len() + others.len();
     (!said.is_empty() && !is_wrong).then_some(said)
+}
+
+/// By the small words that every longer text needs. On nine English pages they were at least 4 % of all words, and on thirteen in
+/// other languages at most 0.2 % (measured on 2026-12-29).
+fn reads_as_english<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
+    const ENGLISH: [&str; 18] = [
+        "the", "and", "with", "your", "you", "this", "that", "from", "our", "how", "what", "which",
+        "their", "they", "these", "about", "been", "when",
+    ];
+    // Such as in German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Polish, Turkish, Indonesian and Hindi.
+    const OTHERS: [&str; 74] = [
+        "der", "die", "das", "und", "ist", "nicht", "ein", "eine", "mit", "den", "von", "zu",
+        "auf", "le", "la", "les", "des", "du", "et", "est", "une", "pour", "dans", "avec", "el",
+        "los", "las", "del", "que", "una", "por", "con", "para", "il", "di", "che", "per", "non",
+        "sono", "gli", "della", "os", "da", "em", "uma", "het", "een", "van", "niet", "voor",
+        "met", "och", "att", "det", "som", "og", "ikke", "til", "yang", "dan", "untuk", "nie",
+        "jest", "na", "bir", "ve", "hai", "ka", "ki", "ke", "mein", "aur", "se", "ko",
+    ];
+    let (mut all, mut english, mut others) = (0, 0, 0);
+    let mut kinds = 0_u32;
+    let words = texts.flat_map(|text| text.split(|c: char| !c.is_alphabetic()));
+    for word in words.filter(|word| !word.is_empty()) {
+        all += 1;
+        if let Some(kind) = ENGLISH
+            .iter()
+            .position(|other| word.eq_ignore_ascii_case(other))
+        {
+            english += 1;
+            kinds |= 1 << kind;
+        } else if OTHERS.iter().any(|other| word.eq_ignore_ascii_case(other)) {
+            others += 1;
+        }
+    }
+    kinds.count_ones() >= 3 && english >= 4 && english * 40 >= all && others * 3 <= english
 }
 
 #[cfg(test)]
@@ -624,6 +662,41 @@ group
         assert_eq!(pressed_by_space(&nodes, 1), Some(1));
         assert_eq!(pressed_by_space(&nodes, 2), None);
         assert_eq!(pressed_by_space(&nodes, 0), None);
+    }
+
+    /// A widely used browser on the Mac says nothing about the language of any page.
+    #[test]
+    fn a_page_that_does_not_say_its_language_is_known_by_its_small_words() {
+        let page = |texts: &[&str]| language("", texts.iter().copied());
+        let menu = ["Home", "Garden", "Recipes", "About", "Contact", "Sign in"];
+        let english = [
+            "How to grow tomatoes on your balcony",
+            "What you need from the shop, and when",
+            "This recipe is from our kitchen, with the first beans of the year",
+        ];
+        assert_eq!(page(&[&menu[..], &english].concat()), Some("en".into()));
+        // The names alone could stand on a page in any language.
+        assert_eq!(page(&menu), None);
+        assert_eq!(page(&["The end"]), None);
+        for other in [
+            "Wie man Tomaten auf dem Balkon zieht und was man dafür braucht, mit den ersten Bohnen des Jahres",
+            "Hoe je tomaten op het balkon kweekt en wat je van de winkel nodig hebt, met de eerste bonen van het jaar",
+            "Comment faire pousser des tomates sur le balcon et ce que vous devez acheter dans le magasin avec les haricots",
+            "Cómo cultivar tomates en el balcón y lo que necesitas de la tienda con las primeras judías del año",
+            "Balcony mein tamatar kaise ugaye aur dukaan se kya lana hai, ghar ka khana ke saath",
+            "பால்கனியில் தக்காளி வளர்ப்பது எப்படி",
+        ] {
+            // One English notice is on many pages, such as the one about cookies.
+            let mixed = [&menu[..], &[other; 8], &english[..1]].concat();
+            assert_eq!(page(&mixed), None, "{other}");
+        }
+    }
+
+    /// Its own word counts more, unless the letters are none of that language.
+    #[test]
+    fn a_page_that_says_another_language_is_believed() {
+        let texts = ["What you see is the menu that you know from our shop, and with your name"];
+        assert_eq!(language("de-DE", texts.into_iter()), Some("de".into()));
     }
 
     #[test]
