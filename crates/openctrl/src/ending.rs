@@ -118,6 +118,13 @@ pub struct Problem {
     fix: Option<Fix>,
 }
 
+impl Problem {
+    /// For somebody who does not see the bar.
+    pub fn words(&self) -> String {
+        format!("{}. {}", self.title, self.text)
+    }
+}
+
 impl From<Problem> for Scene {
     fn from(problem: Problem) -> Scene {
         Scene::Problem {

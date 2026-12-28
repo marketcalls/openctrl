@@ -108,6 +108,26 @@ impl Face {
         &self.progress
     }
 
+    /// A question of openctrl itself. Nothing if there was no answer.
+    pub fn confirms(
+        &mut self,
+        title: String,
+        about: String,
+        yes: &str,
+        no: &str,
+        signal: &Signal,
+    ) -> Option<bool> {
+        let choices = vec![choice(yes, Weight::Main), choice(no, Weight::No)];
+        let asked = Asked {
+            title,
+            about,
+            choices,
+            write: false,
+        };
+        self.ask(asked, signal)
+            .map(|answer| matches!(answer, Answer::Choice(0)))
+    }
+
     fn ask(&mut self, question: Asked, signal: &Signal) -> Option<Answer> {
         {
             let mut now = self.shared.now();

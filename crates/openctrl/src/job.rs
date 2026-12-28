@@ -4,7 +4,7 @@ use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use openctrl_core::ai::Ai;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, Signal};
+use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::task::{Budget, Outcome, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
 use std::any::Any;
@@ -20,6 +20,10 @@ pub trait Tools: Send + Sync + 'static {
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     fn rules(&self) -> Rules;
+    /// Whether the person switched it on that coding agents may ask for something.
+    fn agents(&self) -> bool;
+    /// The app that a program belongs to, such as the terminal that a coding agent runs in.
+    fn app_of(&self, process: u32) -> Option<Running>;
     /// With what was spent today.
     fn budget(&self) -> Budget;
     /// Adds it to what was spent today.
@@ -114,7 +118,7 @@ pub mod tests {
     use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Usage};
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        Control, ControlId, Look, Place, Role, Running, Settled, Target, Trouble, Window, WindowId,
+        Control, ControlId, Look, Place, Role, Settled, Target, Trouble, Window, WindowId,
     };
     use openctrl_ui::Show;
     use std::collections::VecDeque;
@@ -136,6 +140,9 @@ pub mod tests {
         pub spent: Mutex<Vec<f64>>,
         pub no_ai: Mutex<bool>,
         pub cannot_stop: Mutex<bool>,
+        pub no_agents: Mutex<bool>,
+        /// The person presses Stop as soon as something was pressed.
+        pub stops: Mutex<bool>,
         /// As many as run at the same moment.
         pub watching: Arc<()>,
         /// While the test holds it, the AI thinks.
@@ -173,6 +180,19 @@ pub mod tests {
 
         fn rules(&self) -> Rules {
             Rules::default()
+        }
+
+        fn agents(&self) -> bool {
+            !*self.0.no_agents.lock().unwrap()
+        }
+
+        fn app_of(&self, process: u32) -> Option<Running> {
+            assert_eq!(process, std::process::id());
+            Some(Running {
+                name: "Terminal".into(),
+                id: "com.example.terminal".into(),
+                pid: 2,
+            })
         }
 
         fn budget(&self) -> Budget {
@@ -262,6 +282,9 @@ pub mod tests {
         fn act(&mut self, _: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
             *self.0.pressed.lock().unwrap() += 1;
+            if *self.0.stops.lock().unwrap() {
+                signal.stop();
+            }
             Ok(None)
         }
 

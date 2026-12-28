@@ -6,7 +6,7 @@ use crate::job::Tools;
 use crate::purse::Purse;
 use openctrl_core::ai::{Ai, AiTrouble};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Desktop, Signal};
+use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::task::Budget;
 use openctrl_core::{Part, Way};
@@ -65,6 +65,20 @@ impl Tools for RealTools {
 
     fn rules(&self) -> Rules {
         rules(self.settings().unwrap_or_default())
+    }
+
+    fn agents(&self) -> bool {
+        self.settings().is_some_and(|settings| settings.agents)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn app_of(&self, process: u32) -> Option<Running> {
+        openctrl_desktop::apps::of_process(process)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn app_of(&self, _: u32) -> Option<Running> {
+        None
     }
 
     fn budget(&self) -> Budget {

@@ -4,6 +4,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
 use objc2_foundation::{NSBundle, NSError, NSFileManager, NSString, NSURL};
+use openctrl_core::screen::Running;
 use openctrl_core::{Address, App};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -33,6 +34,56 @@ pub fn installed() -> Vec<App> {
 pub fn id(app: &Path) -> Option<String> {
     let bundle = NSBundle::bundleWithPath(&NSString::from_str(app.to_str()?))?;
     Some(bundle.bundleIdentifier()?.to_string())
+}
+
+/// The app that a program was started from, such as the terminal around a command. Nothing for one that the system started.
+pub fn of_process(process: u32) -> Option<Running> {
+    first_app(process, parent, |process| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(
+            process.try_into().ok()?,
+        )?;
+        Some(Running {
+            name: app.localizedName()?.to_string(),
+            id: app.bundleIdentifier()?.to_string(),
+            pid: process,
+        })
+    })
+}
+
+fn first_app(
+    process: u32,
+    parent: impl Fn(u32) -> Option<u32>,
+    app: impl Fn(u32) -> Option<Running>,
+) -> Option<Running> {
+    let mut process = process;
+    // Far more than any real chain, and an end for one that leads in a circle.
+    for _ in 0..50 {
+        if process <= 1 {
+            return None;
+        }
+        if let Some(app) = app(process) {
+            return Some(app);
+        }
+        process = parent(process)?;
+    }
+    None
+}
+
+fn parent(process: u32) -> Option<u32> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the system writes at most `size` bytes, which is all there is, and says how many it wrote.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            process.try_into().ok()?,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    // SAFETY: all of it was written, and it consists of numbers only.
+    (written == size).then(|| unsafe { info.assume_init() }.pbi_ppid)
 }
 
 /// The apps in these folders and in the folders inside them, but not the helpers inside other apps. Of two with the same name
@@ -114,6 +165,36 @@ fn once(then: impl FnOnce(Outcome) + Send + 'static) -> Finished {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_app_around_a_program_is_found_through_its_parents() {
+        let parents = |process| match process {
+            40 => Some(30),
+            30 => Some(20),
+            20 => Some(1),
+            7 => Some(8), // a program that ended while we looked, and its number was used again
+            8 => Some(7),
+            _ => None,
+        };
+        let apps = |process| {
+            [20, 1].contains(&process).then(|| Running {
+                name: "Shell".into(),
+                id: "com.example.shell".into(),
+                pid: process,
+            })
+        };
+        assert_eq!(first_app(40, parents, apps).unwrap().pid, 20);
+        assert_eq!(first_app(20, parents, apps).unwrap().pid, 20);
+        assert_eq!(first_app(7, parents, apps), None);
+        assert_eq!(first_app(50, parents, apps), None);
+    }
+
+    #[test]
+    fn the_system_knows_the_parent_of_a_program() {
+        let parent_of_this = std::os::unix::process::parent_id();
+        assert_eq!(parent(std::process::id()), Some(parent_of_this));
+        assert_eq!(parent(u32::MAX), None);
+    }
 
     #[test]
     fn an_app_has_the_id_of_the_system_and_a_folder_has_none() {

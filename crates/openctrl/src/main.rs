@@ -26,6 +26,9 @@ mod tools;
 mod update;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+use openctrl_desktop::link::{Listener, Place};
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
     use start::Start;
     match Start::read(std::env::args().skip(1)) {
@@ -59,6 +62,13 @@ fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() 
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, update_failed);
     let home = home::FileHome::new(folder, system::ThisComputer);
+    let agents = engine.agents();
+    std::thread::spawn(
+        move || match Place::usual().and_then(|place| Listener::open(&place)) {
+            Ok(listener) => agents.serve(&listener),
+            Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
+        },
+    );
     openctrl_ui::run(options, engine, home, updater, ready);
 }
 

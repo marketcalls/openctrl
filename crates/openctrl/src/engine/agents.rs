@@ -1,0 +1,696 @@
+//! Lets coding agents work through openctrl. Their helper calls here, once for every tool that the agent uses. The agent thinks,
+//! openctrl judges and acts, and the person sees it in the bar.
+
+use super::{Now, Task, Visits, Worker, lock};
+use crate::ending::Problem;
+use crate::face::{Face, face};
+use openctrl_core::Scene;
+use openctrl_core::action::Action as Step;
+use openctrl_core::agent::{Call, Reply, SPEAKS, Wants};
+use openctrl_core::safety::Rules;
+use openctrl_core::screen::{Running, Signal};
+use openctrl_core::steps::read_action;
+use openctrl_core::task::{Hands, Heard, Visit};
+use openctrl_desktop::link::{Line, Listener};
+use openctrl_ui::Show;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long a question waits for the person. Many agents give up on a tool after a minute.
+const PATIENCE: Duration = Duration::from_secs(45);
+/// After so long without a call, the person is asked again before an agent goes on.
+const FORGOTTEN: Duration = Duration::from_secs(60 * 60);
+/// How often openctrl looks whether the agent has given up.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+const LONGEST_NAME: usize = 40;
+/// Of the steps in one call, and of the choices in a question.
+const MOST: usize = 50;
+
+const OLD: &str =
+    "openctrl was updated and no longer understands this helper. Restart your coding agent.";
+const SWITCHED_OFF: &str = "The person has not allowed coding agents to use openctrl. They can switch it on in the settings of \
+                            openctrl.";
+const NO_PROCESS: &str = "openctrl cannot tell which program is calling, so it does nothing.";
+const BUSY: &str =
+    "openctrl is doing something else for the person right now. Try again a little later.";
+const NOT_WANTED: &str =
+    "The person does not want you to use openctrl. Do not try again unless they ask you to.";
+const NO_ANSWER: &str =
+    "The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.";
+
+/// Shares the bar, the mouse and the keyboard with the person's own tasks.
+pub struct Agents {
+    task: Arc<Mutex<Task>>,
+    worker: Worker,
+    visits: Visits,
+    /// By the process of the helper. The name is nothing to rely on, because every program can use any.
+    guests: Mutex<HashMap<u32, Arc<Mutex<Guest>>>>,
+}
+
+struct Guest {
+    name: String,
+    may: May,
+    visit: Visit,
+    last: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum May {
+    /// The person was not asked yet, or did not answer.
+    Unknown,
+    Work,
+    /// They pressed Stop or said no twice.
+    Stopped,
+    Never,
+}
+
+/// What the agent wants, after all of it was understood.
+enum Work {
+    Steps(Vec<Step>),
+    Ask(String, Vec<String>),
+}
+
+impl Agents {
+    pub(super) fn new(task: Arc<Mutex<Task>>, worker: Worker, visits: Visits) -> Agents {
+        Agents {
+            task,
+            worker,
+            visits,
+            guests: Mutex::default(),
+        }
+    }
+
+    /// Answers every helper that calls, until the app ends.
+    pub fn serve(self, listener: &Listener) {
+        let agents = Arc::new(self);
+        while let Ok(mut line) = listener.accept() {
+            let agents = agents.clone();
+            thread::spawn(move || {
+                let Ok(Some(call)) = line.receive() else {
+                    return;
+                };
+                let reply = agents.answer(&call, &line);
+                if let Ok(reply) = serde_json::to_string(&reply) {
+                    let _ = line.send(&reply);
+                }
+            });
+        }
+    }
+
+    fn answer(&self, call: &str, line: &Line) -> Reply {
+        self.try_to_answer(call, line).unwrap_or_else(|why| Reply {
+            text: why,
+            picture: None,
+            failed: true,
+        })
+    }
+
+    fn try_to_answer(&self, call: &str, line: &Line) -> Result<Reply, String> {
+        let call = read(call).ok_or(OLD)?;
+        if !self.worker.tools.agents() {
+            return Err(SWITCHED_OFF.into());
+        }
+        let process = line.process().ok_or(NO_PROCESS)?;
+        let work = understand(call.wants)?;
+        let _turn = match self.worker.turn.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(BUSY.into()),
+        };
+        let guest = self.guest(process, name(&call.agent));
+        let mut guest = lock(&guest);
+        guest.last = Instant::now();
+        if guest.may == May::Never {
+            return Err(NOT_WANTED.into());
+        }
+        let signal = Signal::default();
+        let (number, mut face) = self.begin(&signal)?;
+        let gone = AtomicBool::new(false);
+        let (end, ended) = channel::<()>();
+        let result = thread::scope(|scope| {
+            let (gone, signal) = (&gone, &signal);
+            scope.spawn(move || {
+                while ended.recv_timeout(LOOK_AGAIN) == Err(RecvTimeoutError::Timeout) {
+                    if line.is_gone() {
+                        gone.store(true, Ordering::SeqCst);
+                        signal.stop();
+                        return;
+                    }
+                }
+            });
+            let app = self.worker.tools.app_of(process);
+            let result = self.work(&mut guest, work, app, &mut face, signal);
+            drop(end);
+            result
+        });
+        let gone = gone.load(Ordering::SeqCst);
+        let (scene, reply) = match result {
+            Ok((heard, scene)) => {
+                if heard.over && !gone {
+                    guest.may = May::Stopped;
+                }
+                let reply = Reply {
+                    text: heard.text.as_str().into(),
+                    picture: None, // until pictures can be masked
+                    failed: heard.failed,
+                };
+                (scene, Ok(reply))
+            }
+            Err(Refused { scene, why }) => (*scene, Err(why)),
+        };
+        let scene = match signal.check() {
+            Ok(()) => scene,
+            Err(_) => done(&face, "Stopped".into()),
+        };
+        self.end(number, scene);
+        reply
+    }
+
+    fn guest(&self, process: u32, name: String) -> Arc<Mutex<Guest>> {
+        let mut guests = lock(&self.guests);
+        guests.retain(|_, guest| {
+            // One that is locked is just being answered.
+            guest
+                .try_lock()
+                .map_or(true, |guest| guest.last.elapsed() < FORGOTTEN)
+        });
+        let known = guests
+            .get(&process)
+            .filter(|guest| lock(guest).name == name);
+        if let Some(guest) = known {
+            return guest.clone();
+        }
+        let guest = Arc::new(Mutex::new(Guest {
+            visit: Visit::new(&name),
+            name,
+            may: May::Unknown,
+            last: Instant::now(),
+        }));
+        guests.insert(process, guest.clone());
+        guest
+    }
+
+    /// Takes the bar, unless the person is in the middle of something there.
+    fn begin(&self, signal: &Signal) -> Result<(u64, Face), String> {
+        let mut task = lock(&self.task);
+        if !matches!(task.now, Now::Finished | Now::Unfinished(_)) {
+            return Err(BUSY.into());
+        }
+        let (show, scenes) = Show::new();
+        let _ = self.visits.unbounded_send(scenes);
+        let (face, buttons) = face(show.clone(), signal, PATIENCE);
+        task.number += 1;
+        task.show = Some(show);
+        task.now = Now::Working(buttons);
+        Ok((task.number, face))
+    }
+
+    fn end(&self, number: u64, scene: Scene) {
+        let mut task = lock(&self.task);
+        if task.number == number {
+            task.now = Now::Finished;
+            task.show(scene);
+        }
+    }
+
+    fn work(
+        &self,
+        guest: &mut Guest,
+        work: Work,
+        app: Option<Running>,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> Result<(Heard, Scene), Refused> {
+        self.ask_whether(guest, app.as_ref(), face, signal)?;
+        let tools = &self.worker.tools;
+        let _watch = tools.watch(signal)?;
+        let mut desktop = tools.desktop()?;
+        let rules = Rules {
+            // Otherwise it could press Allow for itself in its own window.
+            agent_runs_in: app.map(|app| app.id),
+            ..tools.rules()
+        };
+        let mut hands = Hands {
+            desktop: &mut *desktop,
+            person: face,
+            judge: &|action, target, told| rules.judge(action, target, told),
+            signal,
+        };
+        let looks = matches!(&work, Work::Steps(steps) if steps.is_empty());
+        let heard = match work {
+            Work::Steps(steps) => hands.work(&mut guest.visit, steps),
+            Work::Ask(question, choices) => hands.ask(&mut guest.visit, question, choices),
+        };
+        let name = &guest.name;
+        let text = match face.progress().finished() {
+            0 if looks && !heard.failed => format!("{name} looked at your screen"),
+            0 => format!("{name} has changed nothing"),
+            1 => format!("{name} did 1 step"),
+            many => format!("{name} did {many} steps"),
+        };
+        Ok((heard, done(face, text)))
+    }
+
+    /// The first time, and again after the person stopped it.
+    fn ask_whether(
+        &self,
+        guest: &mut Guest,
+        app: Option<&Running>,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> Result<(), Refused> {
+        let name = &guest.name;
+        let (title, about, yes, no) = match guest.may {
+            May::Work => return Ok(()),
+            May::Unknown | May::Never => {
+                let place = app.map(|app| format!("It runs in {}. ", app.name));
+                let about = format!(
+                    "{}It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.",
+                    place.unwrap_or_default()
+                );
+                let title = format!("Let “{name}” use openctrl?");
+                (title, about, "Allow", "Don’t allow")
+            }
+            May::Stopped => {
+                let title = format!("Let “{name}” go on?");
+                (
+                    title,
+                    "You stopped it before.".into(),
+                    "Go on",
+                    "Don’t go on",
+                )
+            }
+        };
+        match face.confirms(title, about, yes, no, signal) {
+            Some(true) => {
+                guest.may = May::Work;
+                Ok(())
+            }
+            Some(false) => {
+                guest.may = May::Never;
+                Err(Refused {
+                    scene: Box::new(done(face, "Not allowed".into())),
+                    why: NOT_WANTED.into(),
+                })
+            }
+            None => Err(Refused {
+                scene: Box::new(done(face, "Not allowed yet".into())),
+                why: NO_ANSWER.into(),
+            }),
+        }
+    }
+}
+
+/// Nothing of it was done.
+struct Refused {
+    scene: Box<Scene>,
+    /// For the agent.
+    why: String,
+}
+
+impl From<Problem> for Refused {
+    fn from(problem: Problem) -> Refused {
+        Refused {
+            why: problem.words(),
+            scene: Box::new(problem.into()),
+        }
+    }
+}
+
+fn done(face: &Face, text: String) -> Scene {
+    Scene::Done {
+        progress: face.progress().clone(),
+        text,
+        undo: None,
+    }
+}
+
+/// Nothing if the helper speaks another version.
+fn read(call: &str) -> Option<Call> {
+    let call: Value = serde_json::from_str(call).ok()?;
+    if call["speaks"] != SPEAKS {
+        return None;
+    }
+    serde_json::from_value(call).ok()
+}
+
+/// All of it or nothing, so that no list ends in the middle because of a typing mistake.
+fn understand(wants: Wants) -> Result<Work, String> {
+    match wants {
+        Wants::See { .. } => Ok(Work::Steps(Vec::new())),
+        Wants::DoSteps { steps } if steps.len() > MOST => Err(format!(
+            "Nothing was done. These are too many steps at once. At most {MOST} are possible."
+        )),
+        Wants::DoSteps { steps } => {
+            let read = |(place, step): (usize, &Value)| {
+                read_action(step).ok_or_else(|| {
+                    let place = place + 1;
+                    format!(
+                        "Nothing was done. Step {place} does not fit the description of this tool."
+                    )
+                })
+            };
+            let steps: Result<_, _> = steps.iter().enumerate().map(read).collect();
+            Ok(Work::Steps(steps?))
+        }
+        Wants::AskUser {
+            question,
+            mut choices,
+        } => {
+            choices.truncate(MOST);
+            Ok(Work::Ask(question, choices))
+        }
+    }
+}
+
+/// What the agent calls itself, as far as it is only a name.
+fn name(said: &str) -> String {
+    let plain = |c: &char| c.is_alphanumeric() || " .-_+()".contains(*c);
+    let words: String = said
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(plain)
+        .take(LONGEST_NAME)
+        .collect();
+    match words.split_whitespace().collect::<Vec<_>>().join(" ") {
+        name if name.is_empty() => "A coding agent".into(),
+        name => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::LocalEngine;
+    use crate::engine::tests::FakeSystem;
+    use crate::job::tests::FakeTools;
+    use futures::StreamExt;
+    use futures::channel::mpsc::UnboundedReceiver;
+    use futures::executor::block_on;
+    use openctrl_core::{Action, Scene, Weight};
+    use openctrl_desktop::link::Place;
+    use openctrl_ui::Engine;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::thread::JoinHandle;
+
+    struct Desk {
+        engine: LocalEngine<FakeSystem>,
+        tools: FakeTools,
+        place: Place,
+        visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
+        /// Those of the visit that is shown.
+        scenes: UnboundedReceiver<Scene>,
+    }
+
+    impl Desk {
+        fn new() -> Desk {
+            static NUMBER: AtomicU32 = AtomicU32::new(0);
+            let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+            let place = Place::for_test(&format!("agents-{number}")).unwrap();
+            let listener = Listener::open(&place).unwrap();
+            let tools = FakeTools::default();
+            let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
+            let visits = engine.visits().unwrap();
+            let agents = engine.agents();
+            thread::spawn(move || agents.serve(&listener));
+            Desk {
+                engine,
+                tools,
+                place,
+                visits,
+                scenes: Show::new().1,
+            }
+        }
+
+        fn call(&self, wants: Wants) -> JoinHandle<Reply> {
+            let line = Line::call(&self.place).unwrap();
+            let call = Call {
+                speaks: SPEAKS,
+                agent: "A coding agent".into(),
+                wants,
+            };
+            let call = serde_json::to_string(&call).unwrap();
+            thread::spawn(move || answer(line, &call))
+        }
+
+        /// The next scene that is not only about the way there, of this visit or a new one.
+        fn next(&mut self) -> Scene {
+            block_on(async {
+                loop {
+                    match self.scenes.next().await {
+                        Some(Scene::Working(_)) => {}
+                        Some(other) => return other,
+                        None => self.scenes = self.visits.next().await.expect("a visit"),
+                    }
+                }
+            })
+        }
+
+        /// Without the question at the beginning.
+        fn allowed() -> Desk {
+            let mut desk = Desk::new();
+            let call = desk.call(Wants::See { picture: false });
+            assert!(matches!(desk.next(), Scene::Question { .. }));
+            desk.engine.press(Action::Choose(0));
+            assert!(!call.join().unwrap().failed);
+            assert!(matches!(desk.next(), Scene::Done { .. }));
+            desk
+        }
+
+        fn pressed(&self) -> usize {
+            *self.tools.0.pressed.lock().unwrap()
+        }
+    }
+
+    fn answer(mut line: Line, call: &str) -> Reply {
+        line.send(call).unwrap();
+        serde_json::from_str(&line.receive().unwrap().unwrap()).unwrap()
+    }
+
+    fn press() -> Value {
+        json!({ "do": "press", "control": 1 })
+    }
+
+    fn steps(steps: impl IntoIterator<Item = Value>) -> Wants {
+        Wants::DoSteps {
+            steps: steps.into_iter().collect(),
+        }
+    }
+
+    #[test]
+    fn the_person_allows_an_agent_once_and_sees_what_it_does() {
+        let mut desk = Desk::new();
+        let call = desk.call(Wants::See { picture: false });
+        let Scene::Question {
+            title,
+            about,
+            choices,
+            write,
+            ..
+        } = desk.next()
+        else {
+            panic!("no question")
+        };
+        assert_eq!(title, "Let “A coding agent” use openctrl?");
+        assert!(about.contains("It runs in Terminal."), "{about}");
+        assert_eq!(choices[0].label, "Allow");
+        assert_eq!(choices[1].weight, Weight::No);
+        assert!(!write);
+        desk.engine.press(Action::Choose(0));
+        let reply = call.join().unwrap();
+        assert!(
+            !reply.failed && reply.text.contains("New note"),
+            "{}",
+            reply.text
+        );
+        let looked = "A coding agent looked at your screen";
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == looked));
+
+        let reply = desk.call(steps([press(), press()])).join().unwrap();
+        assert!(
+            !reply.failed && reply.text.contains("2 notes"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 2);
+        let did = "A coding agent did 2 steps";
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == did));
+    }
+
+    #[test]
+    fn after_a_no_it_gets_nothing_and_does_not_ask_again() {
+        let mut desk = Desk::new();
+        let call = desk.call(Wants::See { picture: false });
+        desk.next();
+        desk.engine.press(Action::Choose(1));
+        let reply = call.join().unwrap();
+        assert!(
+            reply.failed && !reply.text.contains("note"),
+            "{}",
+            reply.text
+        );
+        assert!(matches!(desk.next(), Scene::Done { .. }));
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("does not want"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 0);
+        assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    #[test]
+    fn nothing_happens_while_agents_are_switched_off() {
+        let mut desk = Desk::new();
+        *desk.tools.0.no_agents.lock().unwrap() = true;
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("settings"),
+            "{}",
+            reply.text
+        );
+        assert!(desk.visits.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_helper_from_before_an_update_hears_what_to_do() {
+        let desk = Desk::new();
+        for call in [r#"{"speaks": 0, "wants": "to dance"}"#, "no JSON"] {
+            let reply = answer(Line::call(&desk.place).unwrap(), call);
+            assert!(
+                reply.failed && reply.text.contains("Restart"),
+                "{}",
+                reply.text
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_with_a_mistake_does_nothing_at_all() {
+        let mut desk = Desk::allowed();
+        let reply = desk.call(steps([press(), json!({"do": "dance"})]));
+        let reply = reply.join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("Step 2"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 0);
+        assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_task_of_the_person_comes_first() {
+        let desk = Desk::allowed();
+        let thinking = desk.tools.0.thinking.lock().unwrap();
+        let (show, _scenes) = Show::new();
+        desk.engine.submit("make a new note", show);
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("later"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 0);
+        drop(thinking);
+    }
+
+    #[test]
+    fn after_stop_the_person_has_to_allow_it_again() {
+        let mut desk = Desk::allowed();
+        *desk.tools.0.stops.lock().unwrap() = true; // as soon as it presses something
+        let reply = desk.call(steps([press(), press()])).join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("Stop"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 1);
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+
+        *desk.tools.0.stops.lock().unwrap() = false;
+        let call = desk.call(steps([press()]));
+        let Scene::Question { title, .. } = desk.next() else {
+            panic!("no question")
+        };
+        assert_eq!(title, "Let “A coding agent” go on?");
+        assert_eq!(desk.pressed(), 1);
+        desk.engine.press(Action::Choose(0));
+        assert!(!call.join().unwrap().failed);
+        assert_eq!(desk.pressed(), 2);
+    }
+
+    /// Letting go of the line is how an agent stops. That is no no from the person.
+    #[test]
+    fn it_ends_when_the_agent_gives_up() {
+        let mut desk = Desk::new();
+        let mut line = Line::call(&desk.place).unwrap();
+        let call = Call {
+            speaks: SPEAKS,
+            agent: "A coding agent".into(),
+            wants: steps([press()]),
+        };
+        line.send(&serde_json::to_string(&call).unwrap()).unwrap();
+        assert!(matches!(desk.next(), Scene::Question { .. }));
+        drop(line);
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+        assert_eq!(desk.pressed(), 0);
+        let call = desk.call(Wants::See { picture: false });
+        let Scene::Question { title, .. } = desk.next() else {
+            panic!("no question")
+        };
+        assert!(title.contains("use openctrl"), "{title}");
+        desk.engine.press(Action::Choose(0));
+        assert!(!call.join().unwrap().failed);
+    }
+
+    #[test]
+    fn it_can_ask_the_person() {
+        let mut desk = Desk::allowed();
+        let call = desk.call(Wants::AskUser {
+            question: "Which folder?".into(),
+            choices: vec![],
+        });
+        assert!(
+            matches!(desk.next(), Scene::Question { write: true, title, .. } if title == "Which folder?")
+        );
+        desk.engine.answer("Invoices");
+        let reply = call.join().unwrap();
+        assert!(
+            !reply.failed && reply.text.contains("Invoices"),
+            "{}",
+            reply.text
+        );
+    }
+
+    /// Every program can call itself anything.
+    #[test]
+    fn a_name_cannot_pretend_to_be_more_than_a_name() {
+        let long = format!("Nice\n\u{202e}agent” is safe. {}", "Allow it. ".repeat(20));
+        let name = super::name(&long);
+        assert!(name.chars().count() <= 40, "{name}");
+        assert!(!name.contains(['\n', '\u{202e}', '”', '“']), "{name}");
+        assert_eq!(super::name(" \n"), "A coding agent");
+    }
+
+    #[test]
+    fn without_stop_it_does_nothing_either() {
+        let mut desk = Desk::allowed();
+        *desk.tools.0.cannot_stop.lock().unwrap() = true;
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(
+            reply.failed && reply.text.contains("stop keys"),
+            "{}",
+            reply.text
+        );
+        assert_eq!(desk.pressed(), 0);
+        assert!(matches!(desk.next(), Scene::Problem { .. }));
+    }
+}

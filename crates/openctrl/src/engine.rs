@@ -1,8 +1,12 @@
-//! Carries out what needs no AI, and says honestly what it cannot do yet.
+//! Carries out what the person asks for: by itself if it can, otherwise as a task with the AI.
+
+mod agents;
 
 use crate::ending::problem;
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Job, Tools};
+use agents::Agents;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::screen::Signal;
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
@@ -31,7 +35,14 @@ pub struct LocalEngine<S> {
     /// The last command, until it is finished.
     task: Arc<Mutex<Task>>,
     worker: Worker,
+    /// Where the bar learns about work for others, and the end that it takes.
+    visits: (
+        Visits,
+        Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
+    ),
 }
+
+type Visits = UnboundedSender<UnboundedReceiver<Scene>>;
 
 /// The apps on this computer. Looking for them takes a moment, so it happens in the background.
 #[derive(Default)]
@@ -115,7 +126,9 @@ impl Apps {
 
 impl<S: System> LocalEngine<S> {
     pub fn new(system: S, tools: impl Tools) -> Self {
+        let (visits, shown) = unbounded();
         let engine = LocalEngine {
+            visits: (visits, Mutex::new(Some(shown))),
             system: Arc::new(system),
             apps: Arc::default(),
             task: Arc::default(),
@@ -126,6 +139,15 @@ impl<S: System> LocalEngine<S> {
         };
         engine.find_apps();
         engine
+    }
+
+    /// Give it a thread of its own.
+    pub fn agents(&self) -> Agents {
+        Agents::new(
+            self.task.clone(),
+            self.worker.clone(),
+            self.visits.0.clone(),
+        )
     }
 
     fn find_apps(&self) {
@@ -229,6 +251,10 @@ impl<S: System> Engine for LocalEngine<S> {
         if let Now::Working(buttons) = &lock(&self.task).now {
             buttons.answer(text);
         }
+    }
+
+    fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
+        lock(&self.visits.1).take()
     }
 }
 
@@ -391,18 +417,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::job::tests::{FakeTools, press};
     use futures::StreamExt;
-    use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
     use openctrl_core::ai::Step as AiStep;
     use std::path::PathBuf;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
-    struct FakeSystem {
+    pub struct FakeSystem {
         opened: Mutex<Vec<String>>,
         then: Mutex<Option<Then>>,
         /// While the test holds it, the search for apps does not end.
