@@ -1143,6 +1143,7 @@ pub mod tests {
         assert!(desk.home.tried.borrow().is_empty());
     }
 
+    #[cfg(target_os = "macos")] // only there, pictures are drawn
     impl SettingsWindow {
         pub fn search_model(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
             self.ai

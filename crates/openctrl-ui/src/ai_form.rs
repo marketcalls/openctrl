@@ -587,6 +587,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")] // only there, pictures are drawn
     impl AiForm {
         pub fn search_for_test(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
             self.look_for_model(window, cx);

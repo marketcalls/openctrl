@@ -61,6 +61,8 @@ pub struct Bar {
     submitted: String,
     /// Nothing while the person types.
     scene: Option<Scene>,
+    /// The person pressed Return and there is no scene yet.
+    starting: bool,
     shown_since: Instant,
     steps_open: bool,
     /// Has the keyboard while a scene is shown.
@@ -129,6 +131,7 @@ impl Bar {
             selected: None,
             submitted: String::new(),
             scene,
+            starting: false,
             shown_since: cx.background_executor().now(),
             steps_open: false,
             focus: cx.focus_handle(),
@@ -149,6 +152,7 @@ impl Bar {
     pub fn type_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.renew_theme(window, cx);
         self.scene = None;
+        self.starting = false;
         self.ask_for(WHAT_TO_DO, cx);
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
@@ -190,6 +194,7 @@ impl Bar {
     /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.scene = None;
+        self.starting = false;
         self.submitted.clear();
         self.steps_open = false;
         self.getting_ready = false;
@@ -207,7 +212,7 @@ impl Bar {
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text();
-        self.suggestions = if text.trim().is_empty() {
+        self.suggestions = if text.trim().is_empty() || self.starting {
             Vec::new()
         } else {
             self.engine.suggest(text)
@@ -224,7 +229,12 @@ impl Bar {
         window.focus(&self.focus, cx);
         let (show, scenes) = Show::new();
         self.engine.submit(&text, show);
-        self.follow(text, scenes, window, cx);
+        self.starting = true;
+        self.follow(text.clone(), scenes, window, cx);
+        if self.starting {
+            // An empty line would look as if the words were lost.
+            self.input.update(cx, |input, cx| input.set_text(&text, cx));
+        }
     }
 
     /// Shows these scenes from now on, and none of any task before.
@@ -254,6 +264,9 @@ impl Bar {
     fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
         let write = matches!(scene, Scene::Question { write: true, .. });
         self.scene = Some(scene);
+        if std::mem::take(&mut self.starting) {
+            self.input.update(cx, |input, cx| input.clear(cx));
+        }
         if write {
             self.ask_for("Type your answer", cx);
             let focus = self.input.read(cx).focus().clone();
@@ -740,6 +753,20 @@ pub mod tests {
         desk.write("cal", cx);
         desk.keys("enter", cx);
         assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
+    }
+
+    /// An empty line in between would look as if the words were lost.
+    #[gpui::test]
+    fn the_words_stay_until_something_happens(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("Tell Sam I am late", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.text(cx), "Tell Sam I am late");
+        desk.write("!", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.text(cx), "Tell Sam I am late");
+        assert_eq!(desk.engine.submitted.borrow().len(), 1, "once is enough");
+        desk.show(Scene::Working(Progress::default()), cx);
         assert_eq!(desk.text(cx), "");
     }
 

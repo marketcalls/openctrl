@@ -278,13 +278,27 @@ impl Worker {
             };
             let (face, buttons) = face(show, &signal, PATIENCE);
             task.now = Now::Working(buttons);
-            task.show(Scene::Working(job.progress()));
             face
         };
         let (worker, task) = (self.clone(), task.clone());
         std::thread::spawn(move || {
-            let turn = lock(&worker.turn);
-            let run = || job.run(&*worker.tools, &mut face, &signal);
+            let progress = job.progress();
+            // Not earlier, because this gives the keyboard back to the app in front. If something is missing, the person's next
+            // Return belongs to the bar.
+            let begins = || {
+                let task = lock(&task);
+                if task.number == number {
+                    task.show(Scene::Working(progress.clone()));
+                }
+            };
+            let turn = match worker.turn.try_lock() {
+                Ok(turn) => turn,
+                Err(_) => {
+                    begins(); // the task before has to end first, and that can take a moment
+                    lock(&worker.turn)
+                }
+            };
+            let run = || job.run(&*worker.tools, &mut face, &signal, &begins);
             let (scene, job) = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
                 let text = "This is a fault in openctrl. What was done before that stays done.";
                 (problem("Something went wrong", text, None).into(), None)
@@ -476,6 +490,11 @@ pub mod tests {
             Desk { engine, scenes }
         }
 
+        /// Waits for the next scene, whatever it is.
+        fn first(&mut self) -> Scene {
+            block_on(self.scenes.next()).expect("a scene")
+        }
+
         /// Waits for the next scene that is not only about the way there.
         fn next(&mut self) -> Scene {
             block_on(async {
@@ -637,7 +656,18 @@ pub mod tests {
         let tools = FakeTools::default();
         *tools.0.no_ai.lock().unwrap() = true;
         let mut desk = Desk::with(tools, "reply to Sam");
-        assert!(matches!(desk.next(), Scene::Problem { title, .. } if title == "This needs an AI"));
+        assert!(
+            matches!(desk.first(), Scene::Problem { title, .. } if title == "This needs an AI")
+        );
+    }
+
+    /// When work begins, the keyboard goes back to the app in front. If nothing begins, Return must not end up there.
+    #[test]
+    fn a_task_that_cannot_start_never_seems_to_work() {
+        let tools = FakeTools::saying([new_note()]);
+        *tools.0.cannot_stop.lock().unwrap() = true;
+        let mut desk = Desk::with(tools, "make a new note");
+        assert!(matches!(desk.first(), Scene::Problem { .. }));
     }
 
     fn new_note() -> Vec<AiStep> {
@@ -649,7 +679,10 @@ pub mod tests {
         let tools = FakeTools::saying([new_note()]);
         let thinking = tools.0.thinking.lock().unwrap();
         let mut desk = Desk::with(tools.clone(), "make a new note");
-        assert_eq!(desk.shown()[0], "working: make a new note");
+        let Scene::Working(progress) = desk.first() else {
+            panic!("no work")
+        };
+        assert_eq!(progress.now(), "make a new note");
         drop(thinking);
         assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "A new note is open"));
         // Nothing is left to press.
@@ -681,6 +714,10 @@ pub mod tests {
         let (show, scenes) = Show::new();
         desk.engine.submit("make another note", show);
         let mut old = std::mem::replace(&mut desk.scenes, scenes);
+        assert!(
+            matches!(desk.first(), Scene::Working(_)),
+            "the person sees that it was understood"
+        );
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(*tools.0.asked.lock().unwrap(), 1);
         drop(thinking);

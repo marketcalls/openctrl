@@ -56,9 +56,16 @@ impl Job {
         self.rest.progress().clone()
     }
 
-    /// Blocks until the task ends. Gives back the last scene, and the job if it can go on.
-    pub fn run(self, tools: &dyn Tools, face: &mut Face, signal: &Signal) -> (Scene, Option<Job>) {
-        self.try_to_run(tools, face, signal)
+    /// Blocks until the task ends. Gives back the last scene, and the job if it can go on. Calls `begins` once nothing is missing
+    /// any more.
+    pub fn run(
+        self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(),
+    ) -> (Scene, Option<Job>) {
+        self.try_to_run(tools, face, signal, begins)
             .unwrap_or_else(|problem| (problem.into(), None))
     }
 
@@ -67,10 +74,12 @@ impl Job {
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
+        begins: &dyn Fn(),
     ) -> Result<(Scene, Option<Job>), Problem> {
         let ai = tools.ai()?.ok_or_else(no_ai)?;
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
+        begins();
         let rules = tools.rules();
         let first = tools.budget();
         let mut worker = Worker {
@@ -305,7 +314,7 @@ pub mod tests {
         let (show, scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
-        let end = job.run(tools, &mut face, &signal);
+        let end = job.run(tools, &mut face, &signal, &|| {});
         drop(scenes);
         end
     }

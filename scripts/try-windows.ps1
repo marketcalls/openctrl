@@ -11,6 +11,9 @@ public static class Screen2 {
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [StructLayout(LayoutKind.Sequential)] public struct Area { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Area area);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Area area);
 }
 '@
 New-Item -ItemType Directory -Force $Pictures | Out-Null
@@ -37,6 +40,23 @@ function InFront {
   (Get-Process -Id $process -ErrorAction SilentlyContinue).ProcessName
 }
 
+function MustBeInFront([string]$Name, [string]$When) {
+  $front = InFront
+  Write-Output "In front ${When}: $front"
+  if ($front -ne $Name) { Picture 'failed'; throw "$Name is not in front $When" }
+}
+
+# A frame around the bar cuts off what is at its edges.
+function MustHaveNoFrame {
+  $window = [Screen2]::GetForegroundWindow()
+  $outside = New-Object Screen2+Area
+  $inside = New-Object Screen2+Area
+  [void][Screen2]::GetWindowRect($window, [ref]$outside)
+  [void][Screen2]::GetClientRect($window, [ref]$inside)
+  $lost = "$($outside.Right - $outside.Left - $inside.Right) x $($outside.Bottom - $outside.Top - $inside.Bottom)"
+  if ($lost -ne '0 x 0') { Picture 'failed'; throw "The bar has a frame of $lost" }
+}
+
 function WaitFor([string]$Event, [int]$Times = 1) {
   foreach ($try in 1..100) {
     $seen = @(Get-Content $events -ErrorAction SilentlyContinue | Select-String "`"$Event`"").Count
@@ -54,7 +74,8 @@ try {
   Write-Output "In front at the start: $(InFront)"
   Press @(0x12, 0x20) # Alt + Space
   WaitFor 'ready'
-  Write-Output "In front while typing: $(InFront)"
+  MustBeInFront 'openctrl' 'while typing'
+  MustHaveNoFrame
   Picture '1-empty'
   [System.Windows.Forms.SendKeys]::SendWait('open note')
   Start-Sleep 1
@@ -63,17 +84,26 @@ try {
   WaitFor 'submitted'
   Start-Sleep 3
   Picture '3-opened'
-  Write-Output "In front after Return: $(InFront)"
+  MustBeInFront 'notepad' 'after opening it'
   WaitFor 'hidden'
   Press @(0x12, 0x20)
   WaitFor 'ready' 2
   [System.Windows.Forms.SendKeys]::SendWait('reply to Sam{ENTER}')
   Start-Sleep 1
   Picture '4-problem'
+  # Nothing started, so Return still belongs to the bar and not to the text editor.
+  MustBeInFront 'openctrl' 'after the problem'
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  WaitFor 'hidden' 2
+  Start-Sleep 2
+  Picture '5-settings'
+  MustBeInFront 'openctrl' 'in the settings'
+  Press @(0x12, 0x73) # Alt + F4
+  Start-Sleep 1
+  Press @(0x12, 0x20)
   WaitFor 'ready' 3
   [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-  WaitFor 'hidden' 2
+  WaitFor 'hidden' 3
   Write-Output "In front after Escape: $(InFront)"
   $app.Refresh()
   Write-Output "Memory while hidden: $([math]::Round($app.PrivateMemorySize64 / 1MB, 1)) MB"

@@ -10,9 +10,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST,
-    IsWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    HWND_TOPMOST, IsWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -34,11 +35,16 @@ impl Panel {
 
     /// Call it once.
     pub fn prepare(&self) {
-        // Pressing Stop leaves the keyboard where it is.
-        // SAFETY: only changes a style of our own window.
+        // SAFETY: only changes styles of our own window.
         unsafe {
+            // Pressing Stop leaves the keyboard where it is.
             let style = GetWindowLongPtrW(self.0, GWL_EXSTYLE);
             SetWindowLongPtrW(self.0, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+            // Any other kind of window gets a frame that nobody sees and that cuts off the right and the lower edge of the bar.
+            SetWindowLongPtrW(self.0, GWL_STYLE, WS_POPUP.0 as isize);
+            let only_the_frame =
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(self.0, None, 0, 0, 0, 0, only_the_frame);
         }
     }
 

@@ -377,7 +377,9 @@ mod tests {
 
     #[test]
     fn the_line_for_an_agent_survives_a_space_in_the_path() {
-        let lines = agents(Path::new("/Applications/My Apps/openctrl.app/openctrl-agent"));
+        let lines = agents(Path::new(
+            "/Applications/My Apps/openctrl.app/openctrl-agent",
+        ));
         let lines: Vec<_> = lines.iter().map(|agent| agent.line.as_str()).collect();
         let quote = if cfg!(windows) { '"' } else { '\'' };
         let path = format!("{quote}/Applications/My Apps/openctrl.app/openctrl-agent{quote}");
