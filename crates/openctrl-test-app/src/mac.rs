@@ -121,12 +121,24 @@ impl Delegate {
 }
 
 fn report(event: &str, chars: Option<usize>) {
+    write(event, "", chars);
+}
+
+/// With the name of the control, which is always one that this app gave it.
+pub fn report_about(event: &str, control: &str, chars: Option<usize>) {
+    write(event, &format!(r#","control":"{control}""#), chars);
+}
+
+fn write(event: &str, about: &str, chars: Option<usize>) {
     // SAFETY: only reads a clock.
     let ticks = unsafe { mach_absolute_time() };
     let chars = chars.map_or(String::new(), |count| format!(r#","chars":{count}"#));
     let mut out = std::io::stdout().lock();
     // Nobody listening is not a problem for a test app.
-    let _ = writeln!(out, r#"{{"event":"{event}","ticks":{ticks}{chars}}}"#);
+    let _ = writeln!(
+        out,
+        r#"{{"event":"{event}","ticks":{ticks}{about}{chars}}}"#
+    );
     let _ = out.flush();
 }
 

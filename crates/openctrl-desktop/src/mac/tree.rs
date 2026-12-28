@@ -1,0 +1,516 @@
+//! What a window holds, and which of it openctrl shows. Everything here only computes, so it is tested without a screen.
+
+use super::kind::{Part, cut, tidy};
+use openctrl_core::screen::{Control, ControlId, Place, Role};
+
+/// One thing in a window. A list of them is in reading order: what is inside something comes directly after it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Node {
+    pub parent: Option<usize>,
+    /// The first one after it that is not inside it.
+    pub end: usize,
+    pub role: Role,
+    pub part: Part,
+    pub name: String,
+    pub value: Option<String>,
+    /// What else the app says about it, such as the text that appears under the pointer.
+    pub hint: String,
+    /// Of a web page.
+    pub address: Option<String>,
+    pub disabled: bool,
+    pub focused: bool,
+    pub place: Place,
+}
+
+const LONGEST_NAME: usize = 200;
+const LONGEST_VALUE: usize = 2000;
+/// A longer one is no row, but half of the page.
+const LONGEST_ROW: usize = 500;
+
+/// From any order in which the parent comes before its children to reading order. Also gives the old positions.
+pub fn in_reading_order(nodes: Vec<Node>) -> (Vec<Node>, Vec<usize>) {
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let mut next: Vec<usize> = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        match node.parent {
+            Some(parent) => children[parent].push(index),
+            None => next.push(index),
+        }
+    }
+    next.reverse();
+    let mut from = Vec::with_capacity(nodes.len());
+    let mut to = vec![0; nodes.len()];
+    while let Some(index) = next.pop() {
+        to[index] = from.len();
+        from.push(index);
+        next.extend(children[index].iter().rev());
+    }
+    let mut nodes: Vec<_> = nodes.into_iter().map(Some).collect();
+    let mut sorted: Vec<Node> = from.iter().filter_map(|&old| nodes[old].take()).collect();
+    for index in (0..sorted.len()).rev() {
+        sorted[index].end = sorted[index].end.max(index + 1);
+        sorted[index].parent = sorted[index].parent.map(|old| to[old]);
+        if let Some(parent) = sorted[index].parent {
+            sorted[parent].end = sorted[parent].end.max(sorted[index].end);
+        }
+    }
+    (sorted, from)
+}
+
+/// Buttons and links without a name of their own are called like the text inside them.
+pub fn name_by_content(nodes: &mut [Node]) {
+    // From the end, so that what is inside already has its name.
+    for index in (0..nodes.len()).rev() {
+        let node = &nodes[index];
+        let named_so = is_usable(node.role) && !takes_text(node.role)
+            || matches!(node.role, Role::Row | Role::Cell | Role::Heading);
+        if named_so && node.name.is_empty() {
+            nodes[index].name = texts(nodes, index, None);
+        }
+    }
+}
+
+pub fn is_usable(role: Role) -> bool {
+    use Role::*;
+    matches!(
+        role,
+        Button
+            | Link
+            | MenuItem
+            | CheckBox
+            | RadioButton
+            | Switch
+            | Tab
+            | PopUpButton
+            | Slider
+            | TextField
+            | TextArea
+            | PasswordField
+    )
+}
+
+pub fn takes_text(role: Role) -> bool {
+    matches!(role, Role::TextField | Role::TextArea | Role::PasswordField)
+}
+
+/// Everything there is to read in it, but not what a person can change, and not the control `without`.
+fn texts(nodes: &[Node], inside: usize, without: Option<usize>) -> String {
+    let mut found: Vec<&str> = Vec::new();
+    let mut index = inside + 1;
+    while index < nodes[inside].end {
+        let node = &nodes[index];
+        let skipped = Some(index) == without || takes_text(node.role);
+        let told = matches!(
+            node.role,
+            Role::Text | Role::Heading | Role::Link | Role::Image | Role::Cell
+        ) && !node.name.is_empty();
+        if told && !skipped {
+            found.push(&node.name);
+        }
+        // The name says it all.
+        index = if told || skipped { node.end } else { index + 1 };
+    }
+    found.join(" ")
+}
+
+/// The most useful ones first, with their position in the list, and whether some did not fit.
+pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
+    let mut found: Vec<_> = (0..nodes.len())
+        .filter_map(|index| Some((rank(nodes, index)?, !nodes[index].focused, index)))
+        .collect();
+    found.sort_unstable();
+    let cut = found.len() > most;
+    let chosen = found.into_iter().take(most).zip(1..);
+    let chosen = chosen.map(|((_, _, index), id)| (index, control(nodes, index, ControlId(id))));
+    (chosen.collect(), cut)
+}
+
+/// The smaller, the more useful. Nothing if it is not worth showing.
+fn rank(nodes: &[Node], index: usize) -> Option<u8> {
+    let node = &nodes[index];
+    let named = !node.name.is_empty();
+    let in_front = node.part == Part::Dialog
+        || above(nodes, index).any(|it| matches!(nodes[it].part, Part::Menu | Part::Dialog));
+    let usable = is_usable(node.role) || node.role == Role::Row && named;
+    if usable {
+        return Some(if in_front { 0 } else { 2 });
+    }
+    let text = matches!(
+        node.role,
+        Role::Text | Role::Heading | Role::Image | Role::Cell
+    );
+    let worth = named && !(text && told_by(nodes, index).next().is_some());
+    worth.then_some(match (in_front, text) {
+        (true, _) => 1,
+        (false, true) => 3,
+        (false, false) => 4,
+    })
+}
+
+/// The buttons, rows, headings and texts around it that already carry its text.
+pub fn told_by(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
+    above(nodes, index).filter(move |&it| {
+        let other = &nodes[it];
+        let text = &nodes[index].name;
+        let named = matches!(other.role, Role::Row | Role::Heading | Role::Cell);
+        let content = other.value.as_ref().filter(|_| takes_text(other.role));
+        (named || is_usable(other.role)) && other.name.contains(text)
+            || content.is_some_and(|it| it.contains(text))
+    })
+}
+
+/// One of them as the rest of openctrl sees it.
+pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
+    let node = &nodes[index];
+    let value = node.value.as_ref().map(|it| cut(it, LONGEST_VALUE));
+    Control {
+        id,
+        role: node.role,
+        name: tidy(&node.name, LONGEST_NAME),
+        value: value.filter(|_| node.role != Role::PasswordField),
+        enabled: !node.disabled,
+        focused: node.focused,
+        place: node.place,
+        row: row(nodes, index),
+    }
+}
+
+/// The text of the row it is in. If the app names no rows but shows controls of the same name several times, then what stands
+/// with this one and with none of the others.
+fn row(nodes: &[Node], index: usize) -> Option<String> {
+    let text = |row: usize| {
+        let text = tidy(&texts(nodes, row, Some(index)), usize::MAX);
+        (text.chars().count() <= LONGEST_ROW).then_some(text)
+    };
+    if nodes[index].role == Role::Row {
+        return None;
+    }
+    let rows = above(nodes, index).filter(|&it| nodes[it].part == Part::Row);
+    // The outermost, because the one inside may look the same in two of them.
+    let named = rows.filter_map(text).last();
+    let found = named.or_else(|| text(alone_in(nodes, index)?));
+    found.filter(|text| !text.is_empty())
+}
+
+/// The largest thing around this control that holds no other one of the same kind and name. Nothing if there is no other one.
+fn alone_in(nodes: &[Node], index: usize) -> Option<usize> {
+    let node = &nodes[index];
+    let same = |it: &usize| {
+        let other = &nodes[*it];
+        *it != index && other.role == node.role && other.name == node.name
+    };
+    let before = (0..index).rev().find(same);
+    let after = (index + 1..nodes.len()).find(same);
+    if !is_usable(node.role) || before.or(after).is_none() {
+        return None;
+    }
+    let alone = |it: &usize| {
+        before.is_none_or(|before| before < *it)
+            && after.is_none_or(|after| after >= nodes[*it].end)
+    };
+    above(nodes, index).take_while(alone).last()
+}
+
+/// Everything around this one, from the inside out.
+pub fn above(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
+    std::iter::successors(nodes[index].parent, |&index| nodes[index].parent)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// Two spaces more on the left mean inside the line above. `button Save` is a button with this name, and `*` the focus.
+    pub fn tree(drawing: &str) -> Vec<Node> {
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        for (line, text) in drawing
+            .lines()
+            .filter(|it| !it.trim().is_empty())
+            .enumerate()
+        {
+            let depth = text.len() - text.trim_start().len();
+            open.retain(|(other, _)| *other < depth);
+            let (kind, name) = text.trim().split_once(' ').unwrap_or((text.trim(), ""));
+            let (role, part) = match kind {
+                "button" => (Role::Button, Part::Plain),
+                "link" => (Role::Link, Part::Plain),
+                "check" => (Role::CheckBox, Part::Plain),
+                "field" => (Role::TextField, Part::Plain),
+                "search" => (Role::TextField, Part::Search),
+                "area" => (Role::TextArea, Part::Plain),
+                "secret" => (Role::PasswordField, Part::Plain),
+                "text" => (Role::Text, Part::Plain),
+                "head" => (Role::Heading, Part::Plain),
+                "menu" => (Role::Group, Part::Menu),
+                "item" => (Role::MenuItem, Part::Plain),
+                "dialog" => (Role::Dialog, Part::Dialog),
+                "form" => (Role::Group, Part::Form),
+                "bar" => (Role::Group, Part::Toolbar),
+                "page" => (Role::Group, Part::Page),
+                "row" => (Role::Row, Part::Row),
+                "entry" => (Role::Group, Part::Row),
+                "cell" => (Role::Cell, Part::Plain),
+                "list" => (Role::List, Part::Plain),
+                "group" => (Role::Group, Part::Plain),
+                other => panic!("no kind {other}"),
+            };
+            let (name, focused) = name
+                .strip_suffix('*')
+                .map_or((name, false), |it| (it, true));
+            let (name, value) = name.split_once('=').map_or((name, None), |(name, value)| {
+                (name, Some(value.to_string()))
+            });
+            nodes.push(Node {
+                parent: open.last().map(|(_, index)| *index),
+                role,
+                part,
+                name: name.into(),
+                value,
+                focused,
+                place: Place {
+                    x: 10.0,
+                    y: 30.0 * line as f32,
+                    width: 100.0,
+                    height: 20.0,
+                },
+                ..Node::default()
+            });
+            open.push((depth, line));
+        }
+        let (mut nodes, _) = in_reading_order(nodes);
+        name_by_content(&mut nodes);
+        nodes
+    }
+
+    fn at(nodes: &[Node], name: &str) -> usize {
+        let found = nodes.iter().position(|node| node.name == name);
+        found.unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    fn row_of(nodes: &[Node], index: usize) -> Option<String> {
+        control(nodes, index, ControlId(1)).row
+    }
+
+    fn chosen(drawing: &str, most: usize) -> Vec<String> {
+        let (chosen, _) = choose(&tree(drawing), most);
+        chosen.into_iter().map(|(_, it)| it.name).collect()
+    }
+
+    #[test]
+    fn what_is_inside_comes_directly_after() {
+        let node = |parent, name: &str| Node {
+            parent,
+            name: name.into(),
+            ..Node::default()
+        };
+        // Read level by level, as an app gives it.
+        let (nodes, from) = in_reading_order(vec![
+            node(None, "window"),
+            node(Some(0), "left"),
+            node(Some(0), "right"),
+            node(Some(1), "left button"),
+            node(Some(2), "right button"),
+        ]);
+        let names: Vec<_> = nodes.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["window", "left", "left button", "right", "right button"]
+        );
+        assert_eq!(from, [0, 1, 3, 2, 4]);
+        assert_eq!(nodes[4].parent, Some(3));
+        let ends: Vec<_> = nodes.iter().map(|it| it.end).collect();
+        assert_eq!(ends, [5, 3, 3, 5, 5]);
+    }
+
+    #[test]
+    fn menus_and_dialogs_come_first_then_what_can_be_used_then_text() {
+        let window = "
+group
+  text Welcome
+  button Reload
+  menu
+    item Copy
+  dialog Delete 3 files?
+    text This cannot be undone.
+    button Cancel
+    button OK";
+        assert_eq!(
+            chosen(window, 150),
+            [
+                "Copy",
+                "Cancel",
+                "OK",
+                "Delete 3 files?",
+                "This cannot be undone.",
+                "Reload",
+                "Welcome"
+            ]
+        );
+    }
+
+    #[test]
+    fn too_many_are_cut_from_the_end_and_the_focus_stays() {
+        let mut window = String::from("group\n  text Welcome\n");
+        for number in 0..200 {
+            window += &format!("  button Button {number}\n");
+        }
+        window += "  field Message*\n";
+        let nodes = tree(&window);
+        let (chosen, cut) = choose(&nodes, 150);
+        assert!(cut);
+        assert_eq!(chosen.len(), 150);
+        assert_eq!(chosen[0].1.name, "Message");
+        assert_eq!(chosen[1].1.name, "Button 0");
+        assert!(chosen.iter().all(|(_, it)| it.name != "Welcome"));
+        // Each has its own number, and none is 0.
+        let ids: std::collections::HashSet<_> = chosen.iter().map(|(_, it)| it.id).collect();
+        assert_eq!(ids.len(), 150);
+        assert!(!ids.contains(&ControlId(0)));
+        let (all, cut) = choose(&nodes, 500);
+        assert!(!cut);
+        assert_eq!(all.len(), 202);
+    }
+
+    #[test]
+    fn nothing_is_shown_twice_and_nothing_empty() {
+        let window = "
+group
+  group
+    button Save
+      text Save
+  link
+    text Read more
+  text
+  area Letter=Dear Sam,
+    text Dear Sam,
+  list Files
+    row
+      cell
+        text report.pdf
+      cell
+        text 2 MB";
+        assert_eq!(
+            chosen(window, 150),
+            ["Save", "Read more", "Letter", "report.pdf 2 MB", "Files"]
+        );
+    }
+
+    #[test]
+    fn a_button_without_any_name_is_still_shown() {
+        let (chosen, _) = choose(&tree("group\n  button"), 150);
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen[0].1.name, "");
+        assert!(chosen[0].1.enabled);
+    }
+
+    #[test]
+    fn a_control_in_a_list_carries_the_text_of_its_row_without_its_own_name() {
+        let nodes = tree(
+            "
+list People
+  row
+    text Alice
+    text 10:31
+    button Delete
+  row
+    text Bob
+    field Note=typed by a person
+    button Delete",
+        );
+        let deletes: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| it.name == "Delete")
+            .map(|(index, _)| row_of(&nodes, index))
+            .collect();
+        // What someone types must not make the row a different one.
+        assert_eq!(deletes, [Some("Alice 10:31".into()), Some("Bob".into())]);
+    }
+
+    #[test]
+    fn a_menu_entry_that_is_alone_in_its_row_has_no_row_text() {
+        let nodes = tree("list\n  entry\n    link Home\n  entry\n    link News");
+        assert_eq!(row_of(&nodes, at(&nodes, "News")), None);
+    }
+
+    #[test]
+    fn a_list_inside_a_list_still_tells_the_outer_rows_apart() {
+        let nodes = tree(
+            "
+list Messages
+  entry
+    text From Alice
+    list
+      entry
+        text plan.pdf
+        button Open
+  entry
+    text From Bob
+    list
+      entry
+        text plan.pdf
+        button Open",
+        );
+        let opens: Vec<_> = (0..nodes.len())
+            .filter(|&index| nodes[index].name == "Open")
+            .map(|index| row_of(&nodes, index))
+            .collect();
+        assert_eq!(
+            opens,
+            [
+                Some("From Alice plan.pdf".into()),
+                Some("From Bob plan.pdf".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_groups_count_as_rows_although_the_app_does_not_call_them_a_list() {
+        let nodes = tree(
+            "
+page
+  button Compose
+  group
+    text Alice: see you
+    group
+      button Reply
+  group
+    text Bob: thanks
+    group
+      button Reply",
+        );
+        let replies: Vec<_> = (0..nodes.len())
+            .filter(|&index| nodes[index].name == "Reply")
+            .map(|index| row_of(&nodes, index))
+            .collect();
+        assert_eq!(
+            replies,
+            [Some("Alice: see you".into()), Some("Bob: thanks".into())]
+        );
+        assert_eq!(row_of(&nodes, at(&nodes, "Compose")), None);
+    }
+
+    #[test]
+    fn two_equal_buttons_far_apart_are_no_rows() {
+        let long = "word ".repeat(200);
+        let nodes = tree(&format!(
+            "group\n  group\n    text {long}\n    button OK\n  group\n    text {long}\n    button OK"
+        ));
+        assert_eq!(row_of(&nodes, 3), None);
+    }
+
+    #[test]
+    fn the_value_of_a_password_field_never_gets_out() {
+        let mut nodes = tree("group\n  secret Password");
+        nodes[1].value = Some("open sesame".into());
+        assert_eq!(control(&nodes, 1, ControlId(1)).value, None);
+    }
+
+    #[test]
+    fn a_long_value_is_cut_and_says_so() {
+        let nodes = tree(&format!("group\n  area Text={}", "a".repeat(5000)));
+        let value = control(&nodes, 1, ControlId(1)).value.unwrap();
+        assert!(value.ends_with('…') && value.chars().count() < 5000);
+    }
+}

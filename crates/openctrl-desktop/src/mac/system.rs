@@ -1,0 +1,242 @@
+//! Which apps run, which one is in front, and what windows there are. Asks the system, not the apps.
+
+use super::ax::Element;
+use libc::{PROC_PIDTBSDINFO, c_int, proc_bsdinfo, proc_pidinfo, proc_pidpath};
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
+use objc2_core_graphics::{
+    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
+};
+use objc2_foundation::{NSBundle, NSString, NSURL};
+use openctrl_core::screen::{Place, Running};
+use std::path::{Path, PathBuf};
+use std::process;
+
+/// A window as the system lists it, from the front to the back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Listed {
+    pub number: u32,
+    pub pid: u32,
+    /// 0 for ordinary windows. Menus, panels and alerts are above.
+    pub layer: i64,
+    pub place: Place,
+}
+
+/// The app that has the keyboard. openctrl itself never counts, because its bar only floats above the app in front.
+pub fn front_pid() -> Option<u32> {
+    let us = process::id();
+    // A dialog of the system belongs to a process that never becomes the front app but takes the keys.
+    let keyboard = Element::whole_system()
+        .one("AXFocusedApplication")
+        .and_then(|app| app.pid());
+    if let Some(pid) = keyboard.filter(|pid| *pid != us) {
+        return Some(pid);
+    }
+    // This answer can be old if no event loop runs, so the app has to confirm it.
+    let shown = NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|app| app.processIdentifier().cast_unsigned());
+    let mut asked = Vec::new();
+    let listed = windows().into_iter().filter(|it| it.layer == 0);
+    let mut others = shown.into_iter().chain(listed.map(|it| it.pid));
+    others.find(|pid| {
+        let new = *pid != us && !asked.contains(pid);
+        asked.push(*pid);
+        new && is_front(*pid)
+    })
+}
+
+pub fn is_front(pid: u32) -> bool {
+    Element::app(pid).flag("AXFrontmost") == Some(true)
+}
+
+/// All that are on the screen now.
+pub fn windows() -> Vec<Listed> {
+    let option = CGWindowListOption::OptionOnScreenOnly;
+    let Some(list) = CGWindowListCopyWindowInfo(option, kCGNullWindowID) else {
+        return Vec::new();
+    };
+    // SAFETY: documented as a list of dictionaries with texts as keys.
+    let list = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    list.iter().filter_map(|window| listed(&window)).collect()
+}
+
+fn listed(window: &CFDictionary<CFString, CFType>) -> Option<Listed> {
+    // SAFETY: constants of the system.
+    let (number, pid, layer, bounds) = unsafe {
+        (
+            kCGWindowNumber,
+            kCGWindowOwnerPID,
+            kCGWindowLayer,
+            kCGWindowBounds,
+        )
+    };
+    let count = |key| {
+        let value: CFRetained<CFType> = window.get(key)?;
+        value.downcast_ref::<CFNumber>()?.as_i64()
+    };
+    let bounds = window.get(bounds)?;
+    let mut rect = CGRect::ZERO;
+    // SAFETY: the system describes the place of a window with such a dictionary, and `rect` is a valid place for the answer.
+    let known = unsafe {
+        CGRectMakeWithDictionaryRepresentation(bounds.downcast_ref::<CFDictionary>(), &mut rect)
+    };
+    known.then_some(Listed {
+        number: u32::try_from(count(number)?).ok()?,
+        pid: u32::try_from(count(pid)?).ok()?,
+        layer: count(layer)?,
+        place: Place {
+            x: rect.origin.x as f32,
+            y: rect.origin.y as f32,
+            width: rect.size.width as f32,
+            height: rect.size.height as f32,
+        },
+    })
+}
+
+/// The app with this process. One that has just started can be missing from the system's list. Then its files tell who it is.
+pub fn running(pid: u32) -> Running {
+    let listed = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed());
+    let text = |it: Option<objc2::rc::Retained<NSString>>| it.map(|it| it.to_string());
+    let name = listed.as_ref().and_then(|it| text(it.localizedName()));
+    let id = listed.as_ref().and_then(|it| text(it.bundleIdentifier()));
+    let program = program(pid);
+    let files = program.as_deref().and_then(app_of);
+    let (file_name, file_id) = files.map_or((None, None), |app| describe(&app));
+    let path = program.map_or(String::new(), |it| it.to_string_lossy().into_owned());
+    let own_name = Path::new(&path)
+        .file_name()
+        .map(|it| it.to_string_lossy().into_owned());
+    Running {
+        name: name.or(file_name).or(own_name).unwrap_or_default(),
+        // A program without an app around it has no other name that nobody else can take.
+        id: id.or(file_id).unwrap_or(path),
+        pid,
+    }
+}
+
+/// Name and id of the app in this folder.
+pub fn describe(app: &Path) -> (Option<String>, Option<String>) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&app.to_string_lossy()));
+    let id = NSBundle::bundleWithURL(&url).and_then(|it| it.bundleIdentifier());
+    let name = app.file_stem().map(|it| it.to_string_lossy().into_owned());
+    (name, id.map(|it| it.to_string()))
+}
+
+/// The file that this process runs.
+pub fn program(pid: u32) -> Option<PathBuf> {
+    let mut buffer = [0u8; 4096];
+    // SAFETY: the pointer and the length describe the same buffer.
+    let length = unsafe {
+        proc_pidpath(
+            pid.cast_signed(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+        )
+    };
+    let path = buffer.get(..usize::try_from(length).ok()?)?;
+    (!path.is_empty()).then(|| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
+}
+
+/// The outermost app that this program is part of.
+pub fn app_of(program: &Path) -> Option<PathBuf> {
+    let folders = program.ancestors().skip(1);
+    let apps = folders.filter(|it| it.extension().is_some_and(|end| end == "app"));
+    apps.last().map(Path::to_path_buf)
+}
+
+/// When the process began. A number of a process is used again later, but not with the same start.
+pub fn started(pid: u32) -> Option<u64> {
+    // SAFETY: only numbers, for which zero is a valid value.
+    let mut info: proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = size_of::<proc_bsdinfo>() as c_int;
+    // SAFETY: the pointer and the size describe the same place.
+    let filled = unsafe {
+        proc_pidinfo(
+            pid.cast_signed(),
+            PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    (filled == size).then_some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+/// All apps that say they can open web pages, by folder.
+pub fn browsers() -> Vec<PathBuf> {
+    let Some(page) = NSURL::URLWithString(&NSString::from_str("https://example.com")) else {
+        return Vec::new();
+    };
+    let apps = NSWorkspace::sharedWorkspace().URLsForApplicationsToOpenURL(&page);
+    apps.iter()
+        .filter_map(|url| Some(PathBuf::from(url.path()?.to_string())))
+        .collect()
+}
+
+/// The browser that opens a page if nobody says which.
+pub fn chosen_browser() -> Option<PathBuf> {
+    let page = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&page)?;
+    Some(PathBuf::from(app.path()?.to_string()))
+}
+
+/// All running apps with this name, whatever the case of its letters.
+pub fn running_apps(name: &str) -> Vec<Running> {
+    let mut pids: Vec<u32> = NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .iter()
+        .map(|app| app.processIdentifier().cast_unsigned())
+        .collect();
+    for window in windows() {
+        if window.layer == 0 && !pids.contains(&window.pid) {
+            pids.push(window.pid);
+        }
+    }
+    let apps = pids.into_iter().map(running);
+    apps.filter(|app| app.name.to_lowercase() == name.to_lowercase())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_helper_belongs_to_the_app_around_it() {
+        let helper = "/Applications/Mail.app/Contents/Helpers/Sub.app/Contents/MacOS/Sub";
+        assert_eq!(
+            app_of(Path::new(helper)),
+            Some(PathBuf::from("/Applications/Mail.app"))
+        );
+        assert_eq!(app_of(Path::new("/usr/bin/true")), None);
+    }
+
+    #[test]
+    fn a_program_that_the_system_does_not_list_still_has_a_name() {
+        // This test itself is no app, just like an app that has only just started.
+        let us = running(process::id());
+        assert!(us.name.starts_with("openctrl_desktop"), "{}", us.name);
+        assert!(us.id.ends_with(&us.name));
+        assert_eq!(us.pid, process::id());
+        assert_eq!(running(i32::MAX.cast_unsigned()).name, "");
+    }
+
+    #[test]
+    fn the_start_tells_two_processes_with_the_same_number_apart() {
+        let start = started(process::id());
+        assert!(start.is_some());
+        assert_eq!(start, started(process::id()));
+        assert_eq!(started(i32::MAX.cast_unsigned()), None);
+    }
+
+    #[test]
+    fn every_mac_has_a_browser() {
+        let browsers = browsers();
+        assert!(!browsers.is_empty());
+        assert!(browsers.contains(&chosen_browser().unwrap()));
+        let (name, id) = describe(&chosen_browser().unwrap());
+        assert!(name.is_some() && id.is_some());
+    }
+}

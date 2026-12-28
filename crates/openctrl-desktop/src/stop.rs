@@ -3,6 +3,7 @@
 //! macOS can leave a watcher without any events while every permission check still looks fine. So before a task starts, openctrl
 //! sends itself a harmless key event with a marker, and looks whether the watcher sees it.
 
+use crate::mac::marker;
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -13,11 +14,10 @@ use openctrl_core::takeover::Takeover;
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::fmt;
-use std::process;
 use std::ptr::{self, NonNull};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// F20. No keyboard sold today has it, and only its release is sent, so no app reacts.
 const TEST_KEY: u16 = 90;
@@ -81,7 +81,8 @@ impl StopWatch {
     }
 
     fn begin(task: Option<Signal>) -> Result<StopWatch, StopError> {
-        let marker = new_marker();
+        // The same as on every key and click of a task, or those would look like the person's.
+        let marker = marker();
         let (send_seen, seen) = channel();
         let (send_started, started) = channel();
         let thread = thread::Builder::new()
@@ -164,15 +165,6 @@ fn read(kind: CGEventType, marker: i64, ours: i64, key: i64, again: bool, way: f
         | CGEventType::RightMouseDragged => Seen::Mouse(way),
         _ => Seen::Nothing,
     }
-}
-
-/// Different for every run, and never 0, which is what a real key has.
-fn new_marker() -> i64 {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_nanos() as u64);
-    let mixed = nanos ^ (u64::from(process::id()) << 32);
-    ((mixed >> 1) | 1) as i64
 }
 
 fn watch(

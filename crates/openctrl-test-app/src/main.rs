@@ -2,13 +2,28 @@
 //!
 //! Events: `focused` when typing would go into the field, `changed` with the number of characters in it, and `full_screen`
 //! when `--full-screen` was given and the change is complete.
+//!
+//! With `--controls` the window has one of every kind of control instead, and every event names the control that it is about.
+//! `--many` adds 200 buttons, and `--ticking` a text that never rests.
 
+#[cfg(target_os = "macos")]
+mod controls;
 #[cfg(target_os = "macos")]
 mod mac;
 
 fn main() {
     #[cfg(target_os = "macos")]
-    mac::run(std::env::args().any(|arg| arg == "--full-screen"));
+    {
+        let wants = |wanted: &str| std::env::args().any(|arg| arg == wanted);
+        if wants("--controls") {
+            controls::run(controls::Wishes {
+                many: wants("--many"),
+                ticking: wants("--ticking"),
+            });
+        } else {
+            mac::run(wants("--full-screen"));
+        }
+    }
 
     #[cfg(not(target_os = "macos"))]
     eprintln!("The test app runs only on macOS so far.");

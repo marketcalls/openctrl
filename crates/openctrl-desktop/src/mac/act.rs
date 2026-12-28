@@ -1,0 +1,727 @@
+//! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
+
+use super::ax::{Element, Failed, Value};
+use super::find::{Found, is_inside, switched_off, unknown_keyboard};
+use super::input::{self, Button, Event, Input, held, key, typing};
+use super::keys::{Piece, code, pieces};
+use super::pixels::same_around;
+use super::read::{Limits, overlap, place, read};
+use super::system::{self, Listed, is_front, running, windows};
+use super::tree::takes_text;
+use super::watch::listen;
+use super::{LOOK, MOST_NODES, Mac, around, arrange as places, dials, kind, layout, picture};
+use crate::apps;
+use objc2_app_kit::NSRunningApplication;
+use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// How long to wait for a sign that something has worked.
+const SIGN: Duration = Duration::from_millis(800);
+/// How long an app may be busy with what it was sent.
+const BUSY: Duration = Duration::from_secs(4);
+/// An app that starts for the first time is slow.
+const START: Duration = Duration::from_secs(20);
+const LONGEST_TEXT: usize = 20_000;
+/// So that content that loads while scrolling can follow.
+const WHEEL_STEP: f32 = 400.0;
+/// Around a point that is clicked, in points.
+const REACH: f32 = 24.0;
+
+type Done = Result<Option<String>, Trouble>;
+
+impl Mac {
+    pub(super) fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+        match &found.action {
+            Action::OpenApp(_) => self.open_app(found, signal),
+            Action::OpenUrl(address) => {
+                signal.check()?;
+                let (send, answer) = channel();
+                apps::visit(address, move |outcome| drop(send.send(outcome)));
+                opened(&answer, signal)
+            }
+            Action::CloseApp(_) => close_app(found, signal),
+            Action::FocusWindow(_) => self.focus_window(found, signal),
+            Action::Arrange(_, position) => arrange(found, *position, signal),
+            Action::Adjust(dial) => dials::turn(*dial, signal),
+            Action::Menu(_) => {
+                signal.check()?;
+                after_sending(found.element()?.perform("AXPress"), &found.owner())
+            }
+            Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
+            Action::ClickAt { x, y } => self.click_at(found, *x, *y, signal),
+            Action::Press(_) => press(found, signal),
+            Action::DoubleClick(_) => click(found, Button::Left, 2, signal),
+            Action::RightClick(_) => right_click(found, signal),
+            Action::SetValue(_, value) => set_value(found, value, signal),
+            Action::Type(_, text) => type_text(found, text, signal),
+            Action::Key(_, keys) => press_keys(found, keys, signal),
+            Action::ReadText(_) => read_text(found).map(Some),
+            Action::Scroll {
+                direction, pages, ..
+            } => scroll(found, *direction, *pages, signal),
+            Action::Hover(_) | Action::Drag { .. } => {
+                Err(Trouble::Failed("Not on this Mac yet.".into()))
+            }
+        }
+    }
+
+    fn open_app(&mut self, found: &Found, signal: &Signal) -> Done {
+        let path = found.path.as_deref().ok_or(Trouble::Gone)?;
+        signal.check()?;
+        let (send, answer) = channel();
+        apps::open(path, move |outcome| drop(send.send(outcome)));
+        opened(&answer, signal)?;
+        // The system says that it is open a little before it is in front.
+        let is_here = |mac: &Mac| {
+            let front = mac.front_pid().ok().and_then(system::program);
+            front.is_some_and(|it| it.starts_with(path))
+        };
+        let end = Instant::now() + SIGN * 3;
+        while !is_here(self) && Instant::now() < end {
+            signal.check()?;
+            listen(Duration::from_millis(50));
+        }
+        Ok(None)
+    }
+
+    fn focus_window(&mut self, found: &Found, signal: &Signal) -> Done {
+        let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+        signal.check()?;
+        // Each of them alone is not enough for some apps, so only the result counts.
+        let _ = window.set("AXMinimized", &Value::Flag(false));
+        let _ = found.app.set("AXFrontmost", &Value::Flag(true));
+        let _ = window.perform("AXRaise");
+        let _ = window.set("AXMain", &Value::Flag(true));
+        let end = Instant::now() + SIGN * 2;
+        loop {
+            let front = self.front_pid();
+            if front == Ok(found.target.app.pid)
+                && found.app.one("AXFocusedWindow").as_ref() == Some(window)
+            {
+                return Ok(None);
+            }
+            if Instant::now() > end {
+                let name = front.map_or(String::new(), |pid| running(pid).name);
+                return Err(Trouble::LostFocus(name));
+            }
+            signal.check()?;
+            listen(Duration::from_millis(30));
+        }
+    }
+
+    /// Until these words are somewhere in the window.
+    fn wait_for(&mut self, found: &Found, words: &str, limit: Duration, signal: &Signal) -> Done {
+        let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+        let words = kind::tidy(words, usize::MAX).to_lowercase();
+        let end = Instant::now() + limit;
+        loop {
+            signal.check()?;
+            let limits = Limits {
+                until: Instant::now() + LOOK,
+                most: MOST_NODES,
+                all: false,
+            };
+            let nodes = read(window, None, &limits)?.nodes;
+            let has_them =
+                |text: &str| kind::tidy(text, usize::MAX).to_lowercase().contains(&words);
+            let mut texts = nodes
+                .iter()
+                .flat_map(|it| [Some(&it.name), it.value.as_ref()]);
+            if texts.any(|it| it.is_some_and(|it| has_them(it))) {
+                return Ok(None);
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Trouble::Failed("It did not appear in time.".into()));
+            }
+            // The next change of the app is the signal. Not every app reports all of them, so look again now and then.
+            let wait = left.min(Duration::from_millis(250));
+            match &self.watch {
+                Some(watch) => drop(watch.listen(wait)),
+                None => listen(wait),
+            }
+        }
+    }
+
+    fn click_at(&mut self, found: &Found, x: f32, y: f32, signal: &Signal) -> Done {
+        let no_picture = || Trouble::Failed("There is no picture of this place.".into());
+        let newest = self.kept.back().ok_or_else(no_picture)?;
+        let (before, place) = newest.pixels.as_ref().ok_or_else(no_picture)?;
+        let pid = found.target.app.pid;
+        let owner = found.window.as_ref().and_then(Element::pid).unwrap_or(pid);
+        let now = picture::capture(&[pid, owner], *place).ok_or_else(no_picture)?;
+        let scale = before.width as f32 / place.width.max(1.0);
+        let at = |it: f32, from: f32| ((it - from) * scale).max(0.0) as usize;
+        let (column, row) = (at(x, place.x), at(y, place.y));
+        let reach = (REACH * scale) as usize;
+        if !same_around(before, &now.pixels, column, row, reach) {
+            return Err(Trouble::Gone);
+        }
+        send_clicks(found, Button::Left, x, y, 1, signal)
+    }
+}
+
+impl Found {
+    fn element(&self) -> Result<&Element, Trouble> {
+        self.element.as_ref().ok_or(Trouble::Gone)
+    }
+
+    fn control(&self) -> Result<&Control, Trouble> {
+        self.target.control.as_ref().ok_or(Trouble::Gone)
+    }
+
+    /// Whether the app and the window that were judged are still the ones in front.
+    fn is_in_front(&self) -> Result<(), Trouble> {
+        let pid = self.target.app.pid;
+        let keyboard = Element::whole_system().one("AXFocusedApplication");
+        let holder = keyboard.and_then(|it| it.pid());
+        let holder = holder.filter(|it| *it != std::process::id());
+        let in_front = holder.map_or_else(|| is_front(pid), |it| it == pid);
+        if !in_front {
+            let name = holder.map_or("another app".into(), |it| running(it).name);
+            return Err(Trouble::LostFocus(name));
+        }
+        let window = self.app.one("AXFocusedWindow");
+        if window != self.window {
+            let title = window.and_then(|it| it.text("AXTitle"));
+            return Err(Trouble::LostFocus(title.unwrap_or_default()));
+        }
+        Ok(())
+    }
+
+    /// Whether a key would arrive in the control that was judged. `anywhere` also accepts a window in which nothing has the focus.
+    fn has_keys(&self, anywhere: bool) -> Result<(), Trouble> {
+        self.is_in_front()?;
+        let element = self.element()?;
+        let nowhere = |focus: &Element| Some(focus) == self.window.as_ref();
+        match self.app.get("AXFocusedUIElement") {
+            Ok(Value::One(focus)) if is_inside(&focus, element) => Ok(()),
+            Ok(Value::One(focus)) if !nowhere(&focus) => {
+                let name = focus.text("AXTitle").filter(|it| !it.is_empty());
+                let name = name.or_else(|| focus.text("AXDescription"));
+                Err(Trouble::LostFocus(name.unwrap_or_default()))
+            }
+            Err(Failed::NoAnswer) => Err(Trouble::NoAnswer),
+            _ if anywhere => Ok(()),
+            _ => Err(Trouble::LostFocus(String::new())),
+        }
+    }
+
+    /// Puts the focus into the control if it is not there yet.
+    fn take_focus(&self, anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
+        let element = self.element()?;
+        let first = self.has_keys(anywhere);
+        if !matches!(first, Err(Trouble::LostFocus(_))) {
+            return first;
+        }
+        self.is_in_front()?;
+        signal.check()?;
+        let set = element.set("AXFocused", &Value::Flag(true));
+        if set.is_ok() && wait_until(SIGN / 2, || self.has_keys(false).is_ok()) {
+            return Ok(());
+        }
+        if takes_text(self.control()?.role) {
+            click(self, Button::Left, 1, signal)?;
+            if wait_until(SIGN / 2, || self.has_keys(false).is_ok()) {
+                return Ok(());
+            }
+        }
+        self.has_keys(false)
+    }
+
+    /// The process that shows the control, which gets the keys. For a dialog to open a file it is not the app itself.
+    fn key_pid(&self) -> u32 {
+        let owner = self.element.as_ref().and_then(Element::pid);
+        owner.unwrap_or(self.target.app.pid)
+    }
+
+    /// The process that has to take in what is sent to the control.
+    fn owner(&self) -> Element {
+        Element::app(self.key_pid())
+    }
+
+    fn send_keys(&self, inputs: &[Input], anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
+        let pid = self.key_pid();
+        let check = || self.has_keys(anywhere);
+        input::send(inputs, signal, check, |event| input::post(event, pid, None))
+    }
+}
+
+/// What came of something that was sent.
+///
+/// An app that opens a question answers only after it is closed, so no answer in time is normal. It takes in what it is sent in
+/// order. So once it answers a later question, it has got this.
+fn after_sending(sent: Result<(), Failed>, app: &Element) -> Done {
+    match sent {
+        Ok(()) => Ok(None),
+        Err(Failed::NotPermitted) => Err(Failed::NotPermitted.into()),
+        Err(Failed::NoAnswer) => {
+            let end = Instant::now() + BUSY;
+            while Instant::now() < end {
+                if app.get("AXRole").is_ok() {
+                    return Ok(None);
+                }
+                listen(Duration::from_millis(50));
+            }
+            Err(Trouble::Unclear)
+        }
+        // Some apps say that they do not know an action, and do it.
+        Err(_) => Err(Trouble::Unclear),
+    }
+}
+
+fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        if is_so() {
+            return true;
+        }
+        if Instant::now() > end {
+            return false;
+        }
+        listen(Duration::from_millis(15));
+    }
+}
+
+fn opened(answer: &Receiver<apps::Outcome>, signal: &Signal) -> Done {
+    let end = Instant::now() + START;
+    loop {
+        match answer.try_recv() {
+            Ok(outcome) => return outcome.map(|()| None).map_err(Trouble::Failed),
+            Err(_) if Instant::now() > end => return Err(Trouble::Unclear),
+            Err(_) => listen(Duration::from_millis(30)),
+        }
+        // It cannot be called back, but whoever pressed Stop must not have to wait for it.
+        if signal.check() == Err(Trouble::Stopped) {
+            return Err(Trouble::Stopped);
+        }
+    }
+}
+
+/// Asks the app to quit, as its own menu does. It can still ask what to do with unsaved work.
+fn close_app(found: &Found, signal: &Signal) -> Done {
+    let pid = found.target.app.pid;
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed());
+    let app = app.ok_or(Trouble::Gone)?;
+    let started = system::started(pid);
+    signal.check()?;
+    if !app.terminate() {
+        return Err(Trouble::Failed("The app did not take the request.".into()));
+    }
+    let asks = || {
+        let window = found.app.one("AXFocusedWindow");
+        window.is_some_and(|it| {
+            it.text("AXRole").as_deref() == Some("AXSheet") || it.flag("AXModal") == Some(true)
+        })
+    };
+    let has_reacted = || system::started(pid) != started || asks();
+    if wait_until(BUSY, has_reacted) {
+        Ok(None)
+    } else {
+        Err(Trouble::Unclear)
+    }
+}
+
+fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
+    let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+    if window.flag("AXFullScreen") == Some(true) {
+        let why = "This window is in full screen. Leave that first.";
+        return Err(Trouble::Failed(why.into()));
+    }
+    signal.check()?;
+    if position == Position::Minimized {
+        after_sending(window.set("AXMinimized", &Value::Flag(true)), &found.app)?;
+        let is_gone = || window.flag("AXMinimized") == Some(true);
+        return if wait_until(SIGN * 2, is_gone) {
+            Ok(None)
+        } else {
+            Err(Trouble::Unclear)
+        };
+    }
+    let now = || place(window.get("AXPosition").ok(), window.get("AXSize").ok());
+    let before = now();
+    let no_display = || Trouble::Failed("There is no display for this window.".into());
+    let goal = places::goal(before, &places::displays(), position).ok_or_else(no_display)?;
+    let size = Value::Size(goal.width.into(), goal.height.into());
+    let corner = |x: f32| Value::Point(x.into(), goal.y.into());
+    // The new size may only fit at the new place, and the new place only with the new size. Only the result counts.
+    let _ = window.set("AXSize", &size);
+    let _ = window.set("AXPosition", &corner(goal.x));
+    let _ = window.set("AXSize", &size);
+    let wide = now().width - goal.width;
+    if position == Position::Right && wide > 1.0 {
+        // It cannot get this narrow. Then it reaches over the middle and not over the edge.
+        let _ = window.set("AXPosition", &corner(goal.x - wide));
+    }
+    let (after, near) = (now(), |a: f32, b: f32| (a - b).abs() < 2.0);
+    if after == before && !(near(before.x, goal.x) && near(before.width, goal.width)) {
+        return Err(Trouble::Failed("This window cannot be moved.".into()));
+    }
+    Ok(None)
+}
+
+fn press(found: &Found, signal: &Signal) -> Done {
+    let (element, control) = (found.element()?, found.control()?);
+    if !control.enabled {
+        return Err(switched_off());
+    }
+    if takes_text(control.role) {
+        return found.take_focus(false, signal).map(|()| None);
+    }
+    let can_press = element.actions().iter().any(|it| it == "AXPress");
+    let can_select = control.role == Role::Row && element.can_set("AXSelected");
+    signal.check()?;
+    if can_press {
+        after_sending(element.perform("AXPress"), &found.owner())
+    } else if can_select {
+        after_sending(
+            element.set("AXSelected", &Value::Flag(true)),
+            &found.owner(),
+        )
+    } else {
+        click(found, Button::Left, 1, signal)
+    }
+}
+
+fn right_click(found: &Found, signal: &Signal) -> Done {
+    let element = found.element()?;
+    if element.actions().iter().any(|it| it == "AXShowMenu") {
+        signal.check()?;
+        return after_sending(element.perform("AXShowMenu"), &found.owner());
+    }
+    click(found, Button::Right, 1, signal)
+}
+
+/// In the middle of the part of the control that can be seen.
+fn click(found: &Found, button: Button, times: u8, signal: &Signal) -> Done {
+    let (element, control) = (found.element()?, found.control()?);
+    if !control.enabled {
+        return Err(switched_off());
+    }
+    let window = found.target.window.as_ref().ok_or(Trouble::Gone)?;
+    let seen = overlap(control.place, window.place);
+    let (x, y) = middle(seen.ok_or_else(|| Trouble::Failed("It is out of view.".into()))?);
+    let hit = found.owner().at(x, y)?;
+    if !is_inside(&hit, element) && !is_inside(element, &hit) {
+        return Err(Trouble::Failed("Something else covers it.".into()));
+    }
+    send_clicks(found, button, x, y, times, signal)
+}
+
+fn send_clicks(found: &Found, button: Button, x: f32, y: f32, times: u8, signal: &Signal) -> Done {
+    let clicks = input::clicks(button, x, y, times);
+    send_mouse(found, &clicks, x, y, signal).map(|()| None)
+}
+
+fn send_mouse(
+    found: &Found,
+    inputs: &[Input],
+    x: f32,
+    y: f32,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    let pid = found.window.as_ref().and_then(Element::pid);
+    let pid = pid.unwrap_or(found.target.app.pid);
+    let window = window_at(pid, x, y).ok_or(Trouble::Gone)?;
+    let check = || found.is_in_front();
+    input::send(inputs, signal, check, |event| {
+        input::post(event, pid, Some(&window))
+    })
+}
+
+/// The front window of this process at a point.
+fn window_at(pid: u32, x: f32, y: f32) -> Option<Listed> {
+    let dot = Place {
+        x,
+        y,
+        width: 1.0,
+        height: 1.0,
+    };
+    let mut windows = windows().into_iter().filter(|it| it.pid == pid);
+    windows.find(|it| overlap(it.place, dot).is_some())
+}
+
+fn middle(place: Place) -> (f32, f32) {
+    (place.x + place.width / 2.0, place.y + place.height / 2.0)
+}
+
+fn set_value(found: &Found, wanted: &str, signal: &Signal) -> Done {
+    let (element, control) = (found.element()?, found.control()?);
+    if !control.enabled {
+        return Err(switched_off());
+    }
+    match control.role {
+        Role::TextField | Role::TextArea => replace_text(found, wanted, signal),
+        Role::Slider => {
+            let number: f64 = wanted
+                .trim()
+                .parse()
+                .map_err(|_| Trouble::Failed("This control takes a number.".into()))?;
+            signal.check()?;
+            after_sending(
+                element.set("AXValue", &Value::Number(number)),
+                &found.owner(),
+            )
+        }
+        Role::CheckBox | Role::Switch | Role::RadioButton | Role::Tab => {
+            let wanted = is_on(wanted)?;
+            let now = match control.value.as_deref() {
+                Some("selected") => "on",
+                Some(value) => value,
+                None if matches!(control.role, Role::RadioButton | Role::Tab) => "off",
+                None => return Err(Trouble::Failed("It does not say how it is set.".into())),
+            };
+            if now == wanted {
+                return Ok(None);
+            }
+            if wanted == "off" && matches!(control.role, Role::RadioButton | Role::Tab) {
+                return Err(Trouble::Failed("Choose another one instead.".into()));
+            }
+            press(found, signal)
+        }
+        _ => Err(Trouble::Failed("This control has no value to set.".into())),
+    }
+}
+
+fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
+    match wanted.trim().to_lowercase().as_str() {
+        "on" | "true" | "yes" | "1" | "checked" | "selected" => Ok("on"),
+        "off" | "false" | "no" | "0" | "unchecked" => Ok("off"),
+        _ => Err(Trouble::Failed("This control is either on or off.".into())),
+    }
+}
+
+/// Line breaks look different in every app.
+fn is_same_text(a: &str, b: &str) -> bool {
+    let plain = |text: &str| text.replace("\r\n", "\n").replace(['\r', '\u{2028}'], "\n");
+    plain(a) == plain(b)
+}
+
+fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
+    let element = found.element()?;
+    let before = element.text("AXValue");
+    let is_there = || {
+        let now = element.text("AXValue");
+        now.is_some_and(|it| is_same_text(&it, wanted))
+    };
+    if is_there() {
+        return Ok(None);
+    }
+    if element.can_set("AXValue") {
+        signal.check()?;
+        let set = element.set("AXValue", &Value::Text(wanted.into()));
+        if set == Err(Failed::NoAnswer) {
+            after_sending(set, &found.owner())?;
+        }
+        // Some fields take the text and change its form, such as a date. That is for the next look to judge.
+        let has_changed = || is_there() || element.text("AXValue") != before;
+        if wait_until(SIGN, has_changed) {
+            return Ok(None);
+        }
+    }
+    // The field did not take it that way, so type over what is there.
+    found.take_focus(false, signal)?;
+    let length = before.as_deref().unwrap_or_default().encode_utf16().count();
+    signal.check()?;
+    element
+        .set("AXSelectedTextRange", &Value::Range(0, length))
+        .map_err(|_| Trouble::Failed("This field does not let itself be filled in.".into()))?;
+    let selected = Ok(Value::Range(0, length));
+    if !wait_until(SIGN, || element.get("AXSelectedTextRange") == selected) {
+        return Err(Trouble::Failed(
+            "The old text could not be selected.".into(),
+        ));
+    }
+    let inputs = if wanted.is_empty() {
+        vec![key(BACKSPACE, input::Held::default(), None)]
+    } else {
+        typing(&pieces(wanted))
+    };
+    found.send_keys(&inputs, false, signal)?;
+    if wait_until(SIGN, is_there) {
+        Ok(None)
+    } else {
+        Err(Trouble::Unclear)
+    }
+}
+
+const BACKSPACE: u16 = 51;
+
+fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
+    let element = found.element()?;
+    if !takes_text(found.control()?.role) {
+        return Err(Trouble::Failed("This control takes no text.".into()));
+    }
+    let pieces = pieces(text);
+    if pieces.is_empty() {
+        return Ok(None);
+    }
+    found.take_focus(false, signal)?;
+    // The content of a password field is never read, not even its length.
+    let is_secret = found.control()?.role == Role::PasswordField;
+    let read = || (!is_secret).then(|| element.text("AXValue")).flatten();
+    let before = read();
+    found.send_keys(&typing(&pieces), false, signal)?;
+    // After Return the field may be empty again, because the message has gone.
+    let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
+    if cannot_tell || wait_until(SIGN, || read() != before) {
+        Ok(None)
+    } else {
+        Err(Trouble::Unclear)
+    }
+}
+
+fn press_keys(found: &Found, keys: &Keys, signal: &Signal) -> Done {
+    let layout = layout::current().ok_or_else(unknown_keyboard)?;
+    let (code, needs_shift) = code(&keys.key, &layout)
+        .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
+    found.take_focus(true, signal)?;
+    let input = key(code, held(keys, needs_shift), None);
+    found.send_keys(&[input], true, signal).map(|()| None)
+}
+
+fn read_text(found: &Found) -> Result<String, Trouble> {
+    let (element, control) = (found.element()?, found.control()?);
+    if control.role == Role::PasswordField {
+        return Err(Trouble::Failed("openctrl does not read passwords.".into()));
+    }
+    let text = if takes_text(control.role) {
+        element.text("AXValue").unwrap_or_default()
+    } else {
+        let limits = Limits {
+            until: Instant::now() + LOOK,
+            most: MOST_NODES,
+            all: true,
+        };
+        around::words(&read(element, None, &limits)?.nodes, 0).join("\n")
+    };
+    Ok(kind::cut(&text, LONGEST_TEXT))
+}
+
+fn scroll(found: &Found, direction: Direction, pages: f32, signal: &Signal) -> Done {
+    let window = found.target.window.as_ref().ok_or(Trouble::Gone)?;
+    let control = found
+        .target
+        .control
+        .as_ref()
+        .map_or(window.place, |it| it.place);
+    let point = overlap(control, window.place);
+    let (x, y) = middle(point.ok_or_else(|| Trouble::Failed("It is out of view.".into()))?);
+    let view = found.element.as_ref().and_then(scrolled_by);
+    let view = view
+        .and_then(|it| overlap(it, window.place))
+        .unwrap_or(window.place);
+    let inputs = wheel(direction, pages, view, x, y)
+        .ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
+    send_mouse(found, &inputs, x, y, signal).map(|()| None)
+}
+
+/// The place of the nearest thing around it that scrolls.
+fn scrolled_by(element: &Element) -> Option<Place> {
+    let mut next = Some(element.clone());
+    for _ in 0..20 {
+        let element = next?;
+        let role = element.text("AXRole").unwrap_or_default();
+        if matches!(role.as_str(), "AXScrollArea" | "AXWebArea") {
+            let place =
+                super::read::place(element.get("AXPosition").ok(), element.get("AXSize").ok());
+            return Some(place);
+        }
+        next = element.one("AXParent");
+    }
+    None
+}
+
+/// Steps of a wheel for a distance in pages of this view.
+fn wheel(direction: Direction, pages: f32, view: Place, x: f32, y: f32) -> Option<Vec<Input>> {
+    if !(pages > 0.0 && pages <= 50.0) {
+        return None;
+    }
+    let (page, down, right) = match direction {
+        Direction::Up => (view.height, -1.0, 0.0),
+        Direction::Down => (view.height, 1.0, 0.0),
+        Direction::Left => (view.width, 0.0, -1.0),
+        Direction::Right => (view.width, 0.0, 1.0),
+    };
+    let mut left = page * pages;
+    let mut inputs = Vec::new();
+    while left >= 1.0 {
+        let step = left.min(WHEEL_STEP);
+        left -= step;
+        inputs.push(vec![Event::Wheel {
+            x,
+            y,
+            down: (step * down).round() as i32,
+            right: (step * right).round() as i32,
+        }]);
+    }
+    Some(inputs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIEW: Place = Place {
+        x: 0.0,
+        y: 0.0,
+        width: 300.0,
+        height: 1000.0,
+    };
+
+    #[test]
+    fn half_a_page_is_half_of_what_can_be_seen() {
+        let inputs = wheel(Direction::Down, 0.5, VIEW, 1.0, 2.0)
+            .unwrap()
+            .concat();
+        let distances: Vec<_> = inputs
+            .iter()
+            .map(|event| match event {
+                Event::Wheel { down, right, .. } => (*down, *right),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(distances, [(400, 0), (100, 0)]);
+        let left = wheel(Direction::Left, 0.1, VIEW, 1.0, 2.0).unwrap();
+        assert!(matches!(
+            left[0][0],
+            Event::Wheel {
+                down: 0,
+                right: -30,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_distance_that_makes_no_sense_scrolls_nothing() {
+        for pages in [0.0, -1.0, f32::NAN, f32::INFINITY, 1e9] {
+            assert_eq!(wheel(Direction::Down, pages, VIEW, 0.0, 0.0), None);
+        }
+    }
+
+    #[test]
+    fn a_switch_is_set_and_not_turned_over() {
+        assert_eq!(is_on("On"), Ok("on"));
+        assert_eq!(is_on("false"), Ok("off"));
+        assert!(is_on("maybe").is_err());
+    }
+
+    #[test]
+    fn a_text_is_the_same_with_other_line_breaks() {
+        assert!(is_same_text("a\r\nb\rc", "a\nb\nc"));
+        assert!(!is_same_text("a b", "a\nb"));
+    }
+
+    #[test]
+    fn an_app_that_is_gone_leaves_the_result_unclear() {
+        let nobody = Element::app(i32::MAX.cast_unsigned());
+        assert_eq!(after_sending(Ok(()), &nobody), Ok(None));
+        let unknown = after_sending(Err(Failed::Unknown), &nobody);
+        assert_eq!(unknown, Err(Trouble::Unclear));
+        let gone = after_sending(Err(Failed::Gone), &nobody);
+        assert_eq!(gone, Err(Trouble::Unclear));
+    }
+}

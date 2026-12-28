@@ -1,0 +1,602 @@
+//! The whole way through the real system, with the test app and with nothing else.
+//!
+//! These need a screen that nobody uses at that moment, so they run only when asked:
+//!
+//! `cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1`
+//!
+//! Events go only to the process of the test app that a test has started itself, and no other app is read.
+
+use super::*;
+use openctrl_core::action::{Direction, Keys};
+use openctrl_core::safety::{Rules, Told, Verdict};
+use openctrl_core::screen::Role;
+use std::env;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, channel};
+
+const PATIENCE: Duration = Duration::from_secs(5);
+const LONG: Duration = Duration::from_secs(2);
+/// Long enough for something that must not arrive.
+const A_WHILE: Duration = Duration::from_millis(600);
+
+/// The test app and openctrl's view of it.
+struct Desk {
+    app: Child,
+    events: Receiver<String>,
+    mac: Mac,
+}
+
+impl Desk {
+    fn new(args: &[&str]) -> Desk {
+        let mut app = Command::new(program())
+            .arg("--controls")
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = app.stdout.take().unwrap();
+        let (send, events) = channel();
+        thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                let _ = send.send(line);
+            }
+        });
+        let notes = env::temp_dir().join(format!("openctrl-{}-switched", app.id()));
+        let mut mac = Mac::new(&notes);
+        mac.only = Some(app.id());
+        let desk = Desk { app, events, mac };
+        desk.expect("focused", "Controls");
+        let end = Instant::now() + PATIENCE;
+        while !system::is_front(desk.app.id()) {
+            assert!(Instant::now() < end, "the test app is not in front");
+            listen(Duration::from_millis(30));
+        }
+        desk
+    }
+
+    fn look(&mut self) -> Look {
+        self.mac.look(false).unwrap()
+    }
+
+    /// Finds, has it judged and does it, like the task loop.
+    fn run(&mut self, look: &Look, action: Action) -> Result<Option<String>, Trouble> {
+        self.run_until(look, action, &Signal::default())
+    }
+
+    fn run_until(
+        &mut self,
+        look: &Look,
+        action: Action,
+        signal: &Signal,
+    ) -> Result<Option<String>, Trouble> {
+        let target = self.mac.find(&action, look)?;
+        self.mac.act(approve(&action, &target), signal)
+    }
+
+    fn press(&mut self, role: Role, name: &str) -> Result<Option<String>, Trouble> {
+        let look = self.look();
+        self.run(&look, Action::Press(id(&look, role, name)))
+    }
+
+    /// Waits for this event and gives back all others that came before it.
+    fn expect(&self, event: &str, control: &str) -> Vec<String> {
+        let mut others = Vec::new();
+        let wanted = |line: &str| says(line, event, control);
+        while let Ok(line) = self.events.recv_timeout(PATIENCE) {
+            if wanted(&line) {
+                return others;
+            }
+            others.push(line);
+        }
+        panic!("no {event} from {control}, but {others:?}");
+    }
+
+    /// Everything that has arrived a while later.
+    fn rest(&self) -> Vec<String> {
+        let end = Instant::now() + A_WHILE;
+        let mut lines = Vec::new();
+        while let Ok(line) = self
+            .events
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+        {
+            lines.push(line);
+        }
+        lines
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = self.app.kill();
+        let _ = self.app.wait();
+    }
+}
+
+fn says(line: &str, event: &str, control: &str) -> bool {
+    line.contains(&format!(r#""event":"{event}""#))
+        && line.contains(&format!(r#""control":"{control}""#))
+}
+
+/// The person at this desk is the test, and it says yes to its own app. A no of the rules stays a no.
+fn approve(action: &Action, target: &Target) -> Approved {
+    let told = Told {
+        words: Some("Try every control of the test app.".into()),
+        ..Told::default()
+    };
+    match Rules::default().judge(action, target, &told) {
+        Verdict::Go(approved) => approved,
+        Verdict::Ask(question) => question.person_said_yes(),
+        Verdict::Never(why) => panic!("the rules do not allow it: {why}"),
+    }
+}
+
+fn program() -> PathBuf {
+    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+    let folder = FOLDER.get_or_init(|| {
+        let mut build = Command::new(env!("CARGO"));
+        build.args(["build", "--quiet", "-p", "openctrl-test-app"]);
+        if !cfg!(debug_assertions) {
+            build.arg("--release");
+        }
+        assert!(build.status().unwrap().success(), "the app does not build");
+        let test = env::current_exe().unwrap();
+        let mut folders = test.ancestors();
+        let folder = folders.find(|it| it.join("openctrl-test-app").is_file());
+        folder.expect("the app was built somewhere else").into()
+    });
+    folder.join("openctrl-test-app")
+}
+
+fn control<'a>(look: &'a Look, role: Role, name: &str) -> &'a Control {
+    let mut found = look
+        .controls
+        .iter()
+        .filter(|it| it.role == role && it.name == name);
+    match (found.next(), found.next()) {
+        (Some(control), None) => control,
+        (None, _) => panic!("no {role:?} {name:?} in {:#?}", look.controls),
+        _ => panic!("more than one {role:?} {name:?}"),
+    }
+}
+
+fn id(look: &Look, role: Role, name: &str) -> ControlId {
+    control(look, role, name).id
+}
+
+/// The button of this person in the table.
+fn delete(look: &Look, person: &str) -> ControlId {
+    let mut buttons = look.controls.iter().filter(|it| it.name == "Delete");
+    let button = buttons.find(|it| it.row.as_deref().is_some_and(|row| row.contains(person)));
+    button.expect("no such row").id
+}
+
+fn keys(key: &str, main: bool) -> Keys {
+    Keys {
+        key: key.into(),
+        main,
+        ..Keys::default()
+    }
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_look_shows_what_is_in_the_window_and_never_a_password() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let window = look.window.as_ref().unwrap();
+    assert_eq!(window.title, "openctrl test controls");
+    assert!(!window.dialog);
+    assert_eq!(window.address, None);
+    assert_eq!(look.front.pid, desk.app.id());
+    assert!(!look.cut);
+    assert_eq!(look.others, []);
+
+    assert!(control(&look, Role::TextField, "Name").focused);
+    let secret = control(&look, Role::PasswordField, "Secret word");
+    assert_eq!(secret.value, None);
+    let everything = format!("{look:?}");
+    assert!(!everything.contains("sesame") && !everything.contains('\u{2022}'));
+
+    assert!(!control(&look, Role::Button, "Switched off").enabled);
+    assert!(control(&look, Role::Button, "Send").enabled);
+    assert_eq!(
+        control(&look, Role::CheckBox, "Loud").value.as_deref(),
+        Some("off")
+    );
+    assert_eq!(
+        control(&look, Role::Slider, "Volume").value.as_deref(),
+        Some("20")
+    );
+    assert_eq!(
+        control(&look, Role::PopUpButton, "Color").value.as_deref(),
+        Some("Red")
+    );
+    let rows: Vec<_> = ["Alice", "Bob", "Carol"].map(|it| delete(&look, it)).into();
+    assert!(rows[0] != rows[1] && rows[1] != rows[2]);
+    let mut ids: Vec<_> = look.controls.iter().map(|it| it.id.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), look.controls.len());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn of_too_many_controls_the_useful_ones_come_first() {
+    let mut desk = Desk::new(&["--many"]);
+    let look = desk.look();
+    assert!(look.cut);
+    assert_eq!(look.controls.len(), MOST_CONTROLS);
+    assert!(control(&look, Role::TextField, "Name").focused);
+    let texts = look.controls.iter().filter(|it| it.role == Role::Text);
+    assert_eq!(texts.count(), 0, "texts pushed out things that can be used");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_look_is_quick() {
+    for args in [&[][..], &["--many"]] {
+        let mut desk = Desk::new(args);
+        let mut times: Vec<_> = (0..15)
+            .map(|_| {
+                let start = Instant::now();
+                desk.look();
+                start.elapsed()
+            })
+            .collect();
+        let first = times[0];
+        times.sort_unstable();
+        let controls = desk.look().controls.len();
+        println!(
+            "{controls} controls: {:?} in the middle, {:?} at most, {first:?} the first time",
+            times[7], times[14]
+        );
+        assert!(times[7] < Duration::from_millis(250));
+    }
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_action_is_judged_by_what_it_would_reach() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let mut find = |action| desk.mac.find(&action, &look).unwrap();
+
+    let bob = find(Action::Press(delete(&look, "Bob")));
+    assert!(bob.control.unwrap().row.unwrap().contains("Bob"));
+    assert_eq!(bob.language.as_deref(), Some("en"));
+
+    let name = id(&look, Role::TextField, "Name");
+    let save = find(Action::Key(name, keys("s", true)));
+    assert_eq!(save.menu_item, ["File", "Save"]);
+    assert_eq!(save.pressed_by_key, None);
+    let bin = find(Action::Key(name, keys("backspace", true)));
+    assert_eq!(bin.menu_item, ["Edit", "Move to Bin"]);
+    let send = find(Action::Key(name, keys("return", false)));
+    assert_eq!(send.pressed_by_key.unwrap().name, "Send");
+    let typed = find(Action::Type(name, "Hello\n".into()));
+    assert_eq!(typed.pressed_by_key.unwrap().name, "Send");
+    let letter = find(Action::Type(name, "Hello".into()));
+    assert_eq!(letter.pressed_by_key, None);
+    let menu = find(Action::Menu(vec!["file".into(), "Save As...".into()]));
+    assert_eq!(menu.menu_item, ["File", "Save As\u{2026}"]);
+    let gone = Action::Menu(vec!["File".into(), "Print".into()]);
+    assert_eq!(desk.mac.find(&gone, &look), Err(Trouble::Gone));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_clock_in_the_window_does_not_keep_openctrl_waiting() {
+    let mut desk = Desk::new(&["--ticking"]);
+    desk.look();
+    listen(Duration::from_millis(400));
+    let seen = desk.mac.watch.as_ref().unwrap().listen(Duration::ZERO);
+    println!("{} changes of the clock", seen.len());
+    assert_eq!(desk.press(Role::Button, "Later"), Ok(None));
+    let start = Instant::now();
+    assert_eq!(desk.mac.settle(LONG), Settled::Quiet);
+    println!("quiet after {:?}", start.elapsed());
+    let look = desk.look();
+    control(&look, Role::Text, "Ready");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_picture_shows_this_window() {
+    let mut desk = Desk::new(&[]);
+    let start = Instant::now();
+    let look = desk.mac.look(true).unwrap();
+    println!("a look with a picture took {:?}", start.elapsed());
+    let place = look.window.unwrap().place;
+    let picture = look.picture.expect("Screen Recording is not allowed");
+    assert_eq!(picture.place, place);
+    assert!(picture.png.starts_with(b"\x89PNG"));
+    println!("{} bytes", picture.png.len());
+    let (pixels, _) = desk.mac.kept.back().unwrap().pixels.as_ref().unwrap();
+    let shape = pixels.width as f32 / pixels.height as f32;
+    assert!((shape - place.width / place.height).abs() < 0.02);
+    assert!(pixels.width.max(pixels.height) <= 1568);
+    let colors: std::collections::HashSet<_> = pixels.bytes.chunks(4).collect();
+    assert!(colors.len() > 20, "the picture is empty");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn every_kind_of_control_does_what_was_asked() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let mut run = |action| {
+        desk.mac
+            .find(&action, &look)
+            .and_then(|target| desk.mac.act(approve(&action, &target), &Signal::default()))
+    };
+    let button = |name| id(&look, Role::Button, name);
+    assert_eq!(run(Action::Press(button("Send"))), Ok(None));
+    assert_eq!(run(Action::Press(delete(&look, "Carol"))), Ok(None));
+    let loud = id(&look, Role::CheckBox, "Loud");
+    assert_eq!(run(Action::SetValue(loud, "on".into())), Ok(None));
+    let volume = id(&look, Role::Slider, "Volume");
+    assert_eq!(run(Action::SetValue(volume, "70".into())), Ok(None));
+    let name = id(&look, Role::TextField, "Name");
+    assert_eq!(run(Action::SetValue(name, "Zoe".into())), Ok(None));
+    assert_eq!(run(Action::Key(name, keys("s", true))), Ok(None));
+    let menu = vec!["File".into(), "Save As".into()];
+    assert_eq!(run(Action::Menu(menu)), Ok(None));
+    let canvas = id(&look, Role::Image, "Canvas");
+    assert_eq!(run(Action::Press(canvas)), Ok(None));
+    assert_eq!(run(Action::DoubleClick(canvas)), Ok(None));
+    assert_eq!(run(Action::RightClick(canvas)), Ok(None));
+    let off = run(Action::Press(button("Switched off")));
+    assert!(matches!(off, Err(Trouble::Failed(_))));
+    assert_eq!(run(Action::ReadText(name)), Ok(Some("Zoe".into())));
+    let secret = id(&look, Role::PasswordField, "Secret word");
+    let target = desk.mac.find(&Action::ReadText(secret), &look).unwrap();
+    assert_eq!(target.control.unwrap().value, None);
+
+    let lines = desk.rest();
+    let count = |event, control| lines.iter().filter(|it| says(it, event, control)).count();
+    assert_eq!(count("pressed", "Send"), 1);
+    assert_eq!(count("deleted", "Carol"), 1);
+    assert_eq!(count("pressed", "Loud"), 1);
+    assert_eq!(count("pressed", "Save"), 1);
+    assert_eq!(count("pressed", "Save As\u{2026}"), 1);
+    assert_eq!(count("clicked", "Canvas"), 2, "{lines:?}");
+    assert_eq!(count("double_clicked", "Canvas"), 1);
+    assert_eq!(count("right_clicked", "Canvas"), 1);
+    let look = desk.look();
+    let value = |role, name| control(&look, role, name).value.clone().unwrap();
+    assert_eq!(value(Role::CheckBox, "Loud"), "on");
+    assert_eq!(value(Role::Slider, "Volume"), "70");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_text_arrives_as_it_is_whatever_the_keyboard() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let text = "Größe: 5 €, naïve?\nSecond line, with a long tail of words so that it takes several inputs. 你好 👩‍👩‍👧 end";
+    assert_eq!(
+        desk.run(&look, Action::Type(message, text.into())),
+        Ok(None)
+    );
+    let look = desk.look();
+    let there = control(&look, Role::TextArea, "Message");
+    assert!(there.focused);
+    assert_eq!(there.value.as_deref(), Some(text));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn after_stop_not_one_more_letter_arrives() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let signal = Signal::default();
+    let person = signal.clone();
+    let stopped = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(900));
+        person.stop();
+    });
+    let text = "word ".repeat(4000);
+    let result = desk.run_until(&look, Action::Type(message, text.clone()), &signal);
+    stopped.join().unwrap();
+    assert_eq!(result, Err(Trouble::Stopped));
+    // What was on its way when Stop was pressed may still arrive, but nothing after it.
+    let arrived = desk.rest().len();
+    assert_eq!(desk.rest(), Vec::<String>::new());
+    let look = desk.look();
+    let there = control(&look, Role::TextArea, "Message").value.clone();
+    println!("{arrived} inputs arrived");
+    assert!(there.unwrap_or_default().len() < text.len() / 2);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_comes_to_the_front_gets_no_letter() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let message = id(&look, Role::TextArea, "Message");
+    assert_eq!(desk.press(Role::Button, "Steal the focus"), Ok(None));
+    let text = "word ".repeat(4000);
+    let result = desk.run(&look, Action::Type(message, text));
+    println!("{result:?}");
+    assert!(matches!(
+        result,
+        Err(Trouble::Unclear | Trouble::LostFocus(_))
+    ));
+    desk.expect("stolen", "Other");
+    let lines = desk.rest();
+    assert!(!lines.iter().any(|it| says(it, "changed", "Other")));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn the_row_that_moved_up_is_not_deleted_instead() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let alice = Action::Press(delete(&look, "Alice"));
+    let target = desk.mac.find(&alice, &look).unwrap();
+    let approved = approve(&alice, &target);
+
+    // Somebody else changes the table while the person thinks about the question.
+    let mut other = Mac::new(&env::temp_dir().join("openctrl-nothing"));
+    other.only = desk.mac.only;
+    let now = other.look(false).unwrap();
+    let remove = Action::Press(id(&now, Role::Button, "Remove first"));
+    let first = other.find(&remove, &now).unwrap();
+    let removed = other.act(approve(&remove, &first), &Signal::default());
+    assert_eq!(removed, Ok(None));
+    desk.expect("pressed", "Remove first");
+
+    let result = desk.mac.act(approved, &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
+    assert_eq!(desk.mac.find(&alice, &look), Err(Trouble::Gone));
+    let lines = desk.rest();
+    assert!(!lines.iter().any(|it| it.contains("deleted")), "{lines:?}");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_question_is_judged_with_all_its_words() {
+    for button in ["Ask", "Ask and wait"] {
+        let mut desk = Desk::new(&[]);
+        assert_eq!(desk.press(Role::Button, button), Ok(None));
+        desk.expect("pressed", button);
+        desk.mac.settle(LONG);
+        let look = desk.look();
+        assert!(look.window.as_ref().unwrap().dialog);
+        let ok = Action::Press(id(&look, Role::Button, "OK"));
+        let target = desk.mac.find(&ok, &look).unwrap();
+        for words in ["Delete 3 files?", "This cannot be undone.", "OK", "Cancel"] {
+            let there = target.around.iter().any(|it| it == words);
+            assert!(there, "{words} is missing in {:?}", target.around);
+        }
+        let cancel = Action::Press(id(&look, Role::Button, "Cancel"));
+        assert_eq!(desk.run(&look, cancel), Ok(None));
+        desk.expect("answered", "Cancel");
+    }
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_app_that_hangs_does_not_hang_openctrl() {
+    let mut desk = Desk::new(&[]);
+    let before = desk.look();
+    let start = Instant::now();
+    let pressed = desk.press(Role::Button, "Hang");
+    println!("{pressed:?} after {:?}", start.elapsed());
+    assert_eq!(pressed, Ok(None));
+    assert_eq!(desk.press(Role::Button, "Hang"), Ok(None));
+
+    // While it hangs, a look comes back at once.
+    let mut other = Mac::new(&env::temp_dir().join("openctrl-nothing"));
+    other.only = desk.mac.only;
+    let id = id(&before, Role::Button, "Hang");
+    let target = desk.mac.find(&Action::Press(id), &before).unwrap();
+    let approved = approve(&Action::Press(id), &target);
+    let pid = desk.app.id();
+    let looking = thread::spawn(move || {
+        let mut mac = Mac::new(&env::temp_dir().join("openctrl-nothing-too"));
+        mac.only = Some(pid);
+        thread::sleep(A_WHILE);
+        let start = Instant::now();
+        (mac.look(false).is_err(), start.elapsed())
+    });
+    assert_eq!(desk.mac.act(approved, &Signal::default()), Ok(None));
+    let (failed, took) = looking.join().unwrap();
+    println!("a look at an app that hangs took {took:?}");
+    assert!(failed);
+    assert!(took < LONG);
+    drop(other);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_of_another_process_to_save_a_file_can_be_used() {
+    let mut desk = Desk::new(&[]);
+    assert_eq!(desk.press(Role::Button, "Save as file"), Ok(None));
+    desk.expect("pressed", "Save as file");
+    desk.mac.settle(LONG);
+    let look = desk.look();
+    assert!(look.window.as_ref().unwrap().dialog);
+    let fields = look.controls.iter().filter(|it| it.role == Role::TextField);
+    let field = fields
+        .clone()
+        .find(|it| it.value.as_deref() == Some("Untitled"));
+    let field = field.expect("no field for the name").id;
+    let typed = Action::SetValue(field, "Report".into());
+    assert_eq!(desk.run(&look, typed), Ok(None));
+    let look = desk.look();
+    let is_there = |it: &Control| it.value.as_deref() == Some("Report");
+    assert!(look.controls.iter().any(is_there));
+    let cancel = Action::Press(id(&look, Role::Button, "Cancel"));
+    assert_eq!(desk.run(&look, cancel), Ok(None));
+    desk.expect("closed", "Save panel");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_item_is_chosen_from_a_menu_that_opened() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let status = id(&look, Role::Text, "Waiting");
+    assert_eq!(desk.run(&look, Action::RightClick(status)), Ok(None));
+    desk.mac.settle(LONG);
+    assert_eq!(desk.press(Role::MenuItem, "Forget it"), Ok(None));
+    desk.expect("pressed", "Forget it");
+
+    assert_eq!(desk.press(Role::PopUpButton, "Color"), Ok(None));
+    desk.mac.settle(LONG);
+    assert_eq!(desk.press(Role::MenuItem, "Blue"), Ok(None));
+    desk.mac.settle(LONG);
+    let look = desk.look();
+    let color = control(&look, Role::PopUpButton, "Color");
+    assert_eq!(color.value.as_deref(), Some("Blue"));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_list_scrolls_and_a_place_in_a_picture_can_be_clicked() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let line = id(&look, Role::Text, "Line 3");
+    let down = Action::Scroll {
+        control: Some(line),
+        direction: Direction::Down,
+        pages: 1.0,
+    };
+    assert_eq!(desk.run(&look, down), Ok(None));
+    assert_eq!(desk.mac.settle(LONG), Settled::Quiet);
+    let look = desk.mac.look(true).unwrap();
+    assert!(!look.controls.iter().any(|it| it.name == "Line 3"));
+    assert!(look.controls.iter().any(|it| it.name == "Line 16"));
+
+    let place = control(&look, Role::Image, "Canvas").place;
+    let (x, y) = (place.x + 100.0, place.y + 40.0);
+    assert_eq!(desk.run(&look, Action::ClickAt { x, y }), Ok(None));
+    desk.expect("clicked", "Canvas");
+    let elsewhere = desk.mac.find(&Action::ClickAt { x: 1.0, y: 1.0 }, &look);
+    assert!(elsewhere.is_err());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
+    let mut desk = Desk::new(&[]);
+    assert_eq!(desk.press(Role::Button, "Later"), Ok(None));
+    let look = desk.look();
+    assert_eq!(
+        desk.run(&look, Action::WaitFor("ready".into(), LONG)),
+        Ok(None)
+    );
+    let start = Instant::now();
+    let never = Action::WaitFor("never there".into(), Duration::from_millis(500));
+    assert!(matches!(desk.run(&look, never), Err(Trouble::Failed(_))));
+    assert!(start.elapsed() < LONG);
+    let close = Action::CloseApp("openctrl-test-app".into());
+    assert_eq!(desk.run(&look, close), Ok(None));
+    assert!(desk.app.wait().unwrap().success());
+}

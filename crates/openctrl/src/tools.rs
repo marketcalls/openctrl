@@ -59,6 +59,14 @@ impl Tools for RealTools {
             .map(|ai| Arc::new(ai) as Arc<dyn Ai>))
     }
 
+    #[cfg(target_os = "macos")]
+    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+        // Lists the apps that were asked to show their controls, so that this can be taken back after a crash.
+        let notes = self.folder.join("asked-apps");
+        Ok(Box::new(openctrl_desktop::mac::Mac::new(&notes)))
+    }
+
+    #[cfg(target_os = "windows")]
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         Err(not_yet())
     }
@@ -90,6 +98,7 @@ impl Tools for RealTools {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn not_yet() -> Problem {
     problem(
         "I can’t do that yet",

@@ -1,0 +1,172 @@
+//! The menus of an app: what a shortcut does there, and choosing an item by its names.
+
+use super::ax::{Element, Failed, Names, Value};
+use super::keys::{Layout, Shortcut, is_shortcut};
+use super::kind::tidy;
+use openctrl_core::action::Keys;
+use openctrl_core::screen::Trouble;
+use std::time::Instant;
+
+const ITEM: [&str; 6] = [
+    "AXTitle",
+    "AXMenuItemCmdChar",
+    "AXMenuItemCmdVirtualKey",
+    "AXMenuItemCmdModifiers",
+    "AXEnabled",
+    "AXChildren",
+];
+const LONGEST: usize = 200;
+
+/// Deep enough for every real menu.
+const DEEPEST: usize = 6;
+
+pub struct Item {
+    /// With the names of the menus before it.
+    pub path: Vec<String>,
+    pub element: Element,
+    pub enabled: bool,
+    shortcut: Shortcut,
+    below: Vec<Element>,
+}
+
+struct Reader {
+    names: Names,
+    until: Instant,
+}
+
+impl Reader {
+    fn new(until: Instant) -> Reader {
+        Reader {
+            names: Names::new(&ITEM),
+            until,
+        }
+    }
+
+    /// The items of a menu, or the menus of the menu bar.
+    fn items(&self, elements: Vec<Element>, path: &[String]) -> Result<Vec<Item>, Trouble> {
+        let mut items = Vec::new();
+        for element in elements {
+            if Instant::now() >= self.until {
+                return Err(Trouble::NoAnswer);
+            }
+            let answers = match element.get_all(&self.names) {
+                Ok(answers) => answers,
+                Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
+                Err(_) => continue,
+            };
+            items.push(item(element, answers, path));
+        }
+        Ok(items)
+    }
+
+    /// What opens when this item is chosen.
+    fn inside(&self, item: &Item) -> Result<Vec<Item>, Trouble> {
+        let menus = item.below.iter();
+        let elements = menus.flat_map(|menu| menu.many("AXChildren")).collect();
+        self.items(elements, &item.path)
+    }
+}
+
+fn item(element: Element, answers: Vec<Option<Value>>, path: &[String]) -> Item {
+    let mut answers = answers.into_iter();
+    let mut take = || answers.next().flatten();
+    let title = take().and_then(Value::text).unwrap_or_default();
+    let mut path = path.to_vec();
+    path.push(tidy(&title, LONGEST));
+    let shortcut = Shortcut {
+        character: take().and_then(Value::text).unwrap_or_default(),
+        code: take().and_then(Value::number).map(|it| it as u16),
+        held: take().and_then(Value::number).map_or(0, |it| it as u32),
+    };
+    Item {
+        path,
+        element,
+        shortcut,
+        enabled: take().and_then(Value::flag) != Some(false),
+        below: take().map_or(Vec::new(), Value::many),
+    }
+}
+
+/// The names in the menu bar.
+pub fn bar(app: &Element) -> Vec<String> {
+    let menus = app
+        .one("AXMenuBar")
+        .map_or(Vec::new(), |it| it.many("AXChildren"));
+    menus.iter().filter_map(|it| it.text("AXTitle")).collect()
+}
+
+/// The item that these keys choose. Nothing if the app has none, and an error if that did not get clear in time.
+pub fn with_shortcut(
+    app: &Element,
+    keys: &Keys,
+    layout: &Layout,
+    until: Instant,
+) -> Result<Option<Item>, Trouble> {
+    let reader = Reader::new(until);
+    let Some(bar) = app.one("AXMenuBar") else {
+        return Ok(None);
+    };
+    let mut open = reader.items(bar.many("AXChildren"), &[])?;
+    // Under the first one the system lists what the person opened last. No shortcut is there, and it is nobody's business.
+    let system = open.first().map(|it| it.path.clone()).unwrap_or_default();
+    while let Some(menu) = open.pop() {
+        for item in reader.inside(&menu)? {
+            if is_shortcut(keys, &item.shortcut, layout) {
+                return Ok(Some(item));
+            }
+            if !item.below.is_empty()
+                && item.path.len() < DEEPEST
+                && !item.path.starts_with(&system)
+            {
+                open.push(item);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The item with these names, from the menu bar down.
+pub fn with_names(app: &Element, names: &[String], until: Instant) -> Result<Item, Trouble> {
+    let reader = Reader::new(until);
+    let bar = app.one("AXMenuBar").ok_or(Trouble::Gone)?;
+    let mut here = reader.items(bar.many("AXChildren"), &[])?;
+    let (last, menus) = names.split_last().ok_or(Trouble::Gone)?;
+    for name in menus {
+        let menu = only(here, name)?;
+        here = reader.inside(&menu)?;
+    }
+    only(here, last)
+}
+
+fn only(items: Vec<Item>, name: &str) -> Result<Item, Trouble> {
+    let mut found = items
+        .into_iter()
+        .filter(|it| it.path.last().is_some_and(|title| is_called(title, name)));
+    match (found.next(), found.next()) {
+        (Some(item), None) => Ok(item),
+        (Some(_), Some(_)) => Err(Trouble::Several),
+        (None, _) => Err(Trouble::Gone),
+    }
+}
+
+/// The dots at the end only say that a question follows, and nobody can hear or type them reliably.
+fn is_called(title: &str, name: &str) -> bool {
+    let plain = |text: &str| {
+        let text = tidy(text, LONGEST).to_lowercase();
+        text.trim_end_matches(['.', '\u{2026}', ' ']).to_string()
+    };
+    !name.trim().is_empty() && plain(title) == plain(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_is_found_with_and_without_its_dots_but_not_by_half_a_name() {
+        assert!(is_called("Save As…", "Save As..."));
+        assert!(is_called("Save As…", "save as"));
+        assert!(!is_called("Save As…", "Save"));
+        assert!(!is_called("", ""));
+    }
+}
