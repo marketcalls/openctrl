@@ -2,9 +2,10 @@
 
 use super::around::language;
 use super::kind::{Part, is_window_button};
+use super::page::overlap;
 use super::tree::{Node, above, is_usable, takes_text};
 use crate::seen::words::STAND_IN;
-use openctrl_core::screen::Role;
+use openctrl_core::screen::{Place, Role};
 
 /// Whether the app has prepared what is in its window for others. Some do that only once somebody has asked, and show an empty
 /// page or nothing but the buttons in the corner until then.
@@ -173,6 +174,26 @@ pub fn up_to(text: String, most: usize) -> String {
     format!("{}\u{2026}", text.trim_end_matches('\u{fffd}'))
 }
 
+/// The part of the window that turns with the wheel, as far as a person sees it: the page, or else the list or the text in the
+/// middle. The bars of a browser take a good part of a small screen. Whoever counts them in scrolls so far that lines get lost.
+pub fn scrolled_part(nodes: &[Node], window: Place) -> Place {
+    let middle = Place {
+        x: window.x + window.width / 2.0,
+        y: window.y + window.height / 2.0,
+        width: 1.0,
+        height: 1.0,
+    };
+    // A small part is one of many in something larger that scrolls.
+    let seen = |it: &Node| {
+        overlap(it.place, middle)?;
+        overlap(it.place, window).filter(|it| it.height >= window.height / 3.0)
+    };
+    let first = |is_it: fn(&Node) -> bool| nodes.iter().filter(|it| is_it(it)).find_map(seen);
+    let holds_more = |it: &Node| matches!(it.role, Role::List | Role::Table | Role::TextArea);
+    let page = first(|it| it.part == Part::Page);
+    page.or_else(|| first(holds_more)).unwrap_or(window)
+}
+
 /// Words that stand on buttons and in menus only in English. "File", "Home", "Help", "Options" and "OK" are used in other
 /// languages too.
 const ENGLISH: &str = "add apply back browse cancel clear close copy cut delete edit find forward insert more new next open \
@@ -245,6 +266,44 @@ mod tests {
         let many = up_to("👍".repeat(1050), 2100);
         assert!(many.ends_with('…'));
         assert_eq!(cut(&many, 2000), many);
+    }
+
+    #[test]
+    fn scrolling_goes_by_what_scrolls_and_not_by_the_whole_window() {
+        let place = |y, height| Place {
+            x: 0.0,
+            y,
+            width: 1280.0,
+            height,
+        };
+        let part = |drawing: &str, places: &[(usize, Place)]| {
+            let mut nodes = tree(drawing);
+            for (index, place) in places {
+                nodes[*index].place = *place;
+            }
+            scrolled_part(&nodes, place(0.0, 692.0))
+        };
+        // A browser on a laptop at 150 percent. The page inside is no part of its own.
+        let browser = "group\n  button Back\n  page News\n    list\n    page Offer";
+        let (page, long, small) = (
+            place(122.0, 570.0),
+            place(122.0, 9000.0),
+            place(300.0, 120.0),
+        );
+        let found = part(
+            browser,
+            &[(1, place(0.0, 40.0)), (2, page), (3, long), (4, small)],
+        );
+        assert_eq!(found, page);
+        // Some say how long the whole page is.
+        assert_eq!(part(browser, &[(2, long)]), page);
+        // The page is beside the middle.
+        assert_eq!(part(browser, &[(2, place(0.0, 200.0))]), place(0.0, 692.0));
+        let mail = "group\n  list Folders\n  list Mails\n  field Search";
+        let mails = place(100.0, 500.0);
+        assert_eq!(part(mail, &[(1, place(0.0, 90.0)), (2, mails)]), mails);
+        // A short list in the middle hardly scrolls by itself.
+        assert_eq!(part(mail, &[(2, small)]), place(0.0, 692.0));
     }
 
     /// A wrong yes would let a button pass whose name the safety rules cannot read.
