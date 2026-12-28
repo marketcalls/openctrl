@@ -3,6 +3,8 @@
 //! Every event goes to one process and one window, never to whatever is in front. So it cannot land anywhere else, even if a
 //! window comes to the front at that very moment.
 
+pub mod shown;
+
 use super::keys::Piece;
 use super::system::Listed;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
@@ -118,10 +120,7 @@ pub fn send(
         let allowed = signal.check().and_then(|()| check());
         // The check takes a moment, and stop must win against everything.
         let allowed = allowed.and_then(|()| signal.check());
-        if let Err(trouble) = allowed {
-            let half_done = sent > 0 && trouble != Trouble::Stopped;
-            return Err(if half_done { Trouble::Unclear } else { trouble });
-        }
+        allowed.map_err(|trouble| half_done(sent > 0, trouble))?;
         for (part, event) in input.iter().enumerate() {
             let posted = post(event);
             if posted.is_err() && sent + part > 0 {
@@ -131,6 +130,15 @@ pub fn send(
         }
     }
     Ok(())
+}
+
+/// Once a part of it is there, trying again would do that part twice.
+pub fn half_done(begun: bool, trouble: Trouble) -> Trouble {
+    if begun && trouble != Trouble::Stopped {
+        Trouble::Unclear
+    } else {
+        trouble
+    }
 }
 
 /// Every event of openctrl carries this, so that the watcher for the stop keys can tell it from a person's. Different for every

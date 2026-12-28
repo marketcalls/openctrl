@@ -179,6 +179,8 @@ struct Special {
     blind: bool,
     /// Such a field that shows the letters some time after the app has got them.
     late: bool,
+    /// Such a field that at least shows a caret.
+    caret: bool,
     /// Its fields select all of their text when they get the focus.
     eager: bool,
     /// Its fields lose their old text when somebody types.
@@ -205,6 +207,7 @@ impl Special {
             drawn: has("drawn") || has("blind") || has("late"),
             blind: has("blind"),
             late: has("late"),
+            caret: has("caret"),
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),

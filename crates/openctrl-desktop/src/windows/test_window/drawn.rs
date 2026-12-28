@@ -42,7 +42,13 @@ pub fn register(special: Special) {
 
 fn add(letter: u16) {
     think();
-    TEXT.lock().unwrap().push(letter);
+    let mut text = TEXT.lock().unwrap();
+    text.push(letter);
+    if Special::of_this_window().caret {
+        // SAFETY: only moves the caret of this thread.
+        let _ = unsafe { SetCaretPos(text.len() as i32 % 20 * 7, 0) };
+    }
+    drop(text);
     took(DRAWN);
 }
 
@@ -58,6 +64,13 @@ unsafe extern "system" fn on_message(
             WM_GETDLGCODE => return LRESULT((DLGC_WANTCHARS | DLGC_WANTARROWS) as isize),
             WM_LBUTTONDOWN => {
                 let _ = SetFocus(Some(window));
+            }
+            WM_SETFOCUS if Special::of_this_window().caret => {
+                CreateCaret(window, None, 1, 16).unwrap();
+            }
+            WM_KILLFOCUS => {
+                // There may be none.
+                let _ = DestroyCaret();
             }
             WM_CHAR => {
                 let letter = first.0 as u16;

@@ -38,6 +38,10 @@ const BLIND: Place = Place {
     most: MOST_UNSEEN,
     ..DRAWN
 };
+const BLIND_WITH_CARET: Place = Place {
+    special: "blind caret",
+    ..BLIND
+};
 /// Another part of the app shows the letters, and that takes longer than taking them.
 const LATE: Place = Place {
     special: "late",
@@ -107,6 +111,7 @@ fn a_text_is_there_when_openctrl_says_so() {
         (LATE, 200),
         (LATE, 1000),
         (BLIND, 200),
+        (BLIND_WITH_CARET, 200),
     ] {
         let mut bench = Bench::with(&format!("silent {}", place.special));
         let look = bench.look();
@@ -124,6 +129,9 @@ fn a_text_is_there_when_openctrl_says_so() {
             place.name, place.special
         );
         assert_eq!(done, Ok(None));
+        if place.special == BLIND_WITH_CARET.special {
+            assert!(speed > 60.0, "the caret says when a letter is there");
+        }
         if place.most > MOST_UNSEEN || place.most == 1 {
             let read = || bench.run(&look, Action::ReadText(field));
             let mut tries = std::iter::repeat_with(read);

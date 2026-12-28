@@ -4,7 +4,7 @@
 use super::ax::{Answer, Element, Failed, Value};
 use super::input::Event;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// No process ever has such a number. The things in the app get the numbers after it.
 pub const APP: u32 = 2_000_000_000;
@@ -16,13 +16,30 @@ struct Screen {
     traps: Vec<Trap>,
     done: Vec<(String, Element)>,
     made: u32,
+    keys: Keys,
 }
+
+/// The keys of an app that is slower than openctrl. It still answers questions, and takes a key now and then.
+#[derive(Default)]
+struct Keys {
+    /// How many questions it answers for each key that it takes. None: it takes every key at once.
+    questions: usize,
+    asked: usize,
+    waiting: VecDeque<Event>,
+    /// What a field makes of what is typed.
+    makes: Option<fn(&str) -> String>,
+    /// So many texts from now on, and what happens then.
+    sent: Option<(usize, Spring)>,
+    taken: Option<(usize, Spring)>,
+}
+
+type Spring = Box<dyn FnOnce()>;
 
 /// Something that happens in the moment in which somebody asks for this.
 struct Trap {
     element: Element,
     name: String,
-    spring: Box<dyn FnOnce()>,
+    spring: Spring,
 }
 
 thread_local! {
@@ -68,6 +85,25 @@ impl Fake {
 
     pub fn focus(&self, element: &Element) {
         set(&self.app, "AXFocusedUIElement", Value::One(element.clone()));
+    }
+
+    /// From now on it answers so many questions before it takes the next key.
+    pub fn is_behind(&self, questions: usize) {
+        screen(|it| it.keys.questions = questions);
+    }
+
+    /// Takes all keys that still wait, as it would after a while.
+    pub fn catch_up(&self) {
+        while take_key() {}
+    }
+
+    pub fn waiting(&self) -> usize {
+        screen(|it| it.keys.waiting.len()).unwrap_or_default()
+    }
+
+    /// What its fields make of what is typed.
+    pub fn makes(&self, of: fn(&str) -> String) {
+        screen(|it| it.keys.makes = Some(of));
     }
 
     /// Everything that was sent, and what it went to.
@@ -210,6 +246,32 @@ pub fn when_asked(element: &Element, name: &str, spring: impl FnOnce() + 'static
     screen(|it| it.traps.push(trap));
 }
 
+/// Does this when openctrl has sent so many texts, taken or not.
+pub fn when_sent(texts: usize, spring: impl FnOnce() + 'static) {
+    screen(|it| it.keys.sent = Some((texts, Box::new(spring))));
+}
+
+/// Does this when the app has taken so many texts.
+pub fn when_taken(texts: usize, spring: impl FnOnce() + 'static) {
+    screen(|it| it.keys.taken = Some((texts, Box::new(spring))));
+}
+
+/// One text less until it happens.
+fn count(of: impl FnOnce(&mut Keys) -> &mut Option<(usize, Spring)>) {
+    let spring = screen(|it| {
+        let next = of(&mut it.keys);
+        let (left, spring) = next.take()?;
+        if left > 1 {
+            *next = Some((left - 1, spring));
+            return None;
+        }
+        Some(spring)
+    });
+    if let Some(spring) = spring.flatten() {
+        spring();
+    }
+}
+
 // What stands in for the system. Nothing if no test wants that.
 
 pub fn is_on() -> bool {
@@ -217,6 +279,13 @@ pub fn is_on() -> bool {
 }
 
 pub fn get(element: &Element, name: &str) -> Option<Answer> {
+    let is_time = screen(|it| {
+        it.keys.asked += 1;
+        !it.keys.waiting.is_empty() && it.keys.asked >= it.keys.questions
+    })?;
+    if is_time {
+        take_key();
+    }
     let trap = screen(|it| {
         let found = it
             .traps
@@ -285,18 +354,62 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
 }
 
 fn length(element: &Element) -> usize {
-    element
-        .text("AXValue")
+    own_text(element, "AXValue")
         .unwrap_or_default()
         .encode_utf16()
         .count()
 }
 
-/// Types into whatever has the focus, over what is selected there.
+/// What the app itself knows, without anybody asking for it.
+fn own(element: &Element, name: &str) -> Option<Value> {
+    screen(|it| it.things.get(element)?.get(name)?.clone().ok()).flatten()
+}
+
+fn own_text(element: &Element, name: &str) -> Option<String> {
+    own(element, name).and_then(Value::text)
+}
+
+/// Every key first waits until the app takes it.
 pub fn post(event: &Event) -> Option<()> {
-    let focus = get(&Element::app(APP), "AXFocusedUIElement")?
-        .ok()
-        .and_then(Value::one);
+    screen(|it| it.keys.waiting.push_back(event.clone()))?;
+    if matches!(
+        event,
+        Event::Key {
+            text: Some(_),
+            down: true,
+            ..
+        }
+    ) {
+        count(|it| &mut it.sent);
+    }
+    if screen(|it| it.keys.questions == 0)? {
+        while take_key() {}
+    }
+    Some(())
+}
+
+/// Whether there was one. It counts as one with its way up.
+fn take_key() -> bool {
+    let event = screen(|it| {
+        it.keys.asked = 0;
+        it.keys.waiting.pop_front()
+    });
+    let Some(event) = event.flatten() else {
+        return false;
+    };
+    // Reading the field must not take the next one.
+    let others = screen(|it| std::mem::take(&mut it.keys.waiting)).unwrap_or_default();
+    take(&event);
+    screen(|it| it.keys.waiting = others);
+    match event {
+        Event::Key { down: true, .. } => take_key(),
+        _ => true,
+    }
+}
+
+/// Types into whatever has the focus at this moment, over what is selected there.
+fn take(event: &Event) -> Option<()> {
+    let focus = own(&Element::app(APP), "AXFocusedUIElement").and_then(Value::one);
     let what = match event {
         Event::Key {
             text: Some(text),
@@ -304,8 +417,10 @@ pub fn post(event: &Event) -> Option<()> {
             ..
         } => {
             if let Some(field) = &focus {
-                insert(field, text);
+                let makes = screen(|it| it.keys.makes)?;
+                insert(field, &makes.map_or(text.clone(), |it| it(text)));
             }
+            count(|it| &mut it.taken);
             format!("typed {text}")
         }
         Event::Key {
@@ -324,12 +439,12 @@ pub fn post(event: &Event) -> Option<()> {
 }
 
 fn insert(field: &Element, typed: &str) {
-    let before = field.text("AXValue").unwrap_or_default();
+    let before = own_text(field, "AXValue").unwrap_or_default();
     // The words that say what an empty field is for make room for the first letter.
-    let is_own = field.text("AXPlaceholderValue").as_ref() != Some(&before);
+    let is_own = own_text(field, "AXPlaceholderValue").as_ref() != Some(&before);
     let before: Vec<u16> = before.encode_utf16().filter(|_| is_own).collect();
-    let (start, count) = match field.get("AXSelectedTextRange") {
-        Ok(Value::Range(start, count)) => (start, count),
+    let (start, count) = match own(field, "AXSelectedTextRange") {
+        Some(Value::Range(start, count)) => (start, count),
         _ => (before.len(), 0),
     };
     let typed: Vec<u16> = typed.encode_utf16().collect();

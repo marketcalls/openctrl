@@ -21,6 +21,9 @@ use windows::core::implement;
 
 type News = (Instant, Source);
 
+/// The caret has moved. That is a sign that a letter has arrived, but says nothing about whether the app is done.
+const CARET: Source = 0;
+
 /// Changes that nobody has asked for yet are kept, but not without end.
 const MOST_KEPT: usize = 10_000;
 
@@ -127,27 +130,28 @@ impl Watch {
         } else {
             Duration::ZERO
         };
-        news.extend(self.hear(wait));
+        news.extend(self.hear(wait, |it| it.1 != CARET));
         news
     }
 
-    /// Waits for the next change, and at most this long. Whoever listens later still gets to know of it.
+    /// Waits for the next change, also of the caret, and at most this long. Whoever listens later still gets to know of it.
     pub fn hears(&self, wait: Duration) -> bool {
-        let news = self.hear(wait);
+        let mut news = self.hear(wait, |_| true);
         let hears = !news.is_empty();
+        news.retain(|it| it.1 != CARET);
         let mut kept = self.kept.borrow_mut();
         let room = MOST_KEPT.saturating_sub(kept.len());
         kept.extend(news.into_iter().take(room));
         hears
     }
 
-    fn hear(&self, wait: Duration) -> Vec<News> {
+    fn hear(&self, wait: Duration, counts: impl Fn(&News) -> bool) -> Vec<News> {
         let end = Instant::now() + wait;
         loop {
             let left = end.saturating_duration_since(Instant::now());
             // Handlers of UI Automation run on other threads and do not wake this one, so look now and then.
             listen(left.min(Duration::from_millis(15)));
-            let news: Vec<_> = self.news.try_iter().collect();
+            let news: Vec<_> = self.news.try_iter().filter(&counts).collect();
             if !news.is_empty() || left.is_zero() {
                 return news;
             }
@@ -194,14 +198,16 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
-    // A caret blinks and the pointer belongs to the person.
-    if object == OBJID_CARET.0
-        || object == OBJID_CURSOR.0
-        || event == EVENT_OBJECT_LOCATIONCHANGE && window.is_invalid()
-    {
+    let is_caret = object == OBJID_CARET.0;
+    let is_place = event == EVENT_OBJECT_LOCATIONCHANGE;
+    // A caret comes and goes with the focus, and the pointer belongs to the person.
+    if is_caret && !is_place || object == OBJID_CURSOR.0 || is_place && window.is_invalid() {
         return;
     }
-    let source = number_of(&(window.0 as usize, object, child));
+    let source = match is_caret {
+        true => CARET,
+        false => number_of(&(window.0 as usize, object, child)),
+    };
     LISTENER.with_borrow(|listener| {
         if let Some(listener) = listener {
             let _ = listener.send((Instant::now(), source));
