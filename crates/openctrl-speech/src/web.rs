@@ -344,11 +344,17 @@ pub(crate) mod tests {
         let mut part = Part::open(&path, 300_000).unwrap();
         let cancel = Cancel::default();
         let begin = Instant::now();
-        let result = load(&service.address, 300_000, &mut part, &cancel, &mut |bytes| {
-            if bytes == 70_000 {
-                cancel.now();
-            }
-        });
+        let result = load(
+            &service.address,
+            300_000,
+            &mut part,
+            &cancel,
+            &mut |bytes| {
+                if bytes == 70_000 {
+                    cancel.now();
+                }
+            },
+        );
         assert_eq!(result, Err(Trouble::Cancelled));
         assert!(begin.elapsed() < SILENCE / 2);
         assert_eq!(part.have(), 70_000);
@@ -359,7 +365,11 @@ pub(crate) mod tests {
         let client = client("https://example.org").unwrap();
         let service = Service::new(&file(), &[Reply::Good]);
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-        assert!(runtime.block_on(client.get(&service.address).send()).is_err());
+        assert!(
+            runtime
+                .block_on(client.get(&service.address).send())
+                .is_err()
+        );
         assert!(service.asked().is_empty());
     }
 }

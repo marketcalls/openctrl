@@ -76,7 +76,8 @@ pub static ALL: [Model; 2] = [
             sha256: "c6bf5e0df765f9d5b43bc9e0536d4b4b3e7d40bdf5ecf13e45f134c51c05ae3a",
             inside: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
             files: FILES,
-            unpacked: 685_000_000,
+            // The maker lists 682 MB. More room, because nobody has unpacked this archive with this code yet.
+            unpacked: 750_000_000,
             texts: &[("LICENSE", include_str!("../licenses/openmdw-1.1.txt"))],
         },
         knows: |_| true,

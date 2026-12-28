@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # The library that recognizes speech. It is 23 to 130 MB to load for a build, so everything else works without it.
-# How to get it: cargo run -p openctrl-speech --example engine-files
+# How to get it: cargo run -p openctrl-speech --example engine-files -- FOLDER
 engine = ["dep:sherpa-onnx"]
 
 [dependencies]
@@ -27,7 +27,7 @@ tokio = { version = "1", default-features = false, features = ["macros", "net", 
 rustix = { version = "1.1.7", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Storage_FileSystem"] }
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
 
 [build-dependencies]
 sha2 = "0.11"

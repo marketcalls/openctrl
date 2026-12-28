@@ -1,5 +1,6 @@
 //! The part of a file that is already here.
 
+use crate::engine_files::hex;
 use crate::store::Trouble;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -79,8 +80,4 @@ impl Part {
     pub fn reader(&self) -> impl Read {
         BufReader::with_capacity(256 * 1024, &self.file)
     }
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

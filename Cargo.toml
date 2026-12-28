@@ -16,6 +16,11 @@ debug = "line-tables-only" # saves disk
 [profile.dev.package."*"]
 debug = false # saves more of it
 
+# Checking and unpacking a speech model takes minutes without this.
+[profile.dev.package]
+libbz2-rs-sys.opt-level = 3
+sha2.opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

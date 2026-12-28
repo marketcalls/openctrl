@@ -1,6 +1,33 @@
 //! The libraries of the engine that a build may use. They come from the makers of the crate "sherpa-onnx", which loads them
 //! without a check. So our build looks at each of them first. It reads this file too.
 
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::Path;
+
+/// The first library that is missing or not the one we know.
+pub fn wrong(files: &EngineFiles, folder: &Path) -> Option<&'static str> {
+    let mut known = files.files.iter();
+    let known = known.find(|(name, sha256)| !is(&folder.join(name), sha256).unwrap_or(false));
+    known.map(|(name, _)| *name)
+}
+
+fn is(file: &Path, sha256: &str) -> io::Result<bool> {
+    let mut file = File::open(file)?;
+    let (mut hash, mut some) = (Sha256::new(), vec![0; 1024 * 1024]);
+    loop {
+        match file.read(&mut some)? {
+            0 => return Ok(hex(&hash.finalize()) == sha256),
+            count => hash.update(&some[..count]),
+        }
+    }
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub struct EngineFiles {
     /// As Cargo calls the system and the processor.
     pub target: (&'static str, &'static str),
@@ -157,3 +184,26 @@ pub const WINDOWS: EngineFiles = EngineFiles {
         ),
     ],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_library_that_is_missing_or_changed_never_gets_into_a_build() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut files = MAC;
+        for (name, sha256) in &mut files.files {
+            fs::write(folder.path().join(*name), *name).unwrap();
+            *sha256 = hex(&Sha256::digest(*name)).leak();
+        }
+        assert_eq!(wrong(&files, folder.path()), None);
+        let (last, _) = files.files[14];
+        fs::write(folder.path().join(last), "another").unwrap();
+        assert_eq!(wrong(&files, folder.path()), Some(last));
+        fs::remove_file(folder.path().join(files.files[3].0)).unwrap();
+        assert_eq!(wrong(&files, folder.path()), Some(files.files[3].0));
+        assert_eq!(wrong(&WINDOWS, folder.path()), Some(WINDOWS.files[0].0));
+    }
+}

@@ -5,17 +5,26 @@
 
 mod archive;
 mod cancel;
+mod engine;
 mod engine_files;
+mod helper;
 mod language;
 mod model;
 mod part;
 mod space;
+mod speech;
 mod store;
 mod web;
+mod wire;
 
 pub use cancel::Cancel;
+pub use engine::{Engine, Hearing};
+#[doc(hidden)]
+pub use helper::serve;
+pub use helper::{HELPER, helper_main};
 pub use language::{LANGUAGES, Language};
 pub use model::{ALL as MODELS, MODELS as MODELS_ADDRESS, Model};
+pub use speech::{Heard, Limits, Lost, Recording, Speech};
 pub use store::{Installed, Progress, Store, Trouble, load_engine_files};
 
 /// How many samples a second of sound has here, in one channel.

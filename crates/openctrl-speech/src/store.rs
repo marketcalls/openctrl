@@ -2,7 +2,7 @@
 
 use crate::archive::unpack;
 use crate::cancel::Cancel;
-use crate::engine_files::{ENGINE_FILES, EngineFiles};
+use crate::engine_files::{ENGINE_FILES, EngineFiles, wrong};
 use crate::language::Language;
 use crate::model::{ALL, Model, Package};
 use crate::part::Part;
@@ -48,9 +48,15 @@ impl From<io::Error> for Trouble {
 /// In bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    Loading { done: u64, of: u64 },
+    Loading {
+        done: u64,
+        of: u64,
+    },
     /// Takes some seconds, and needs no connection any more.
-    Unpacking { done: u64, of: u64 },
+    Unpacking {
+        done: u64,
+        of: u64,
+    },
 }
 
 /// A model that was checked and is complete. Only the store hands one out.
@@ -136,10 +142,15 @@ impl Store {
         let mut part = Part::open(&path, package.size)?;
         self.room(package, part.have())?;
         let result = self.put_in(name, package, &mut part, cancel, so_far);
-        drop(part);
         match result {
-            Ok(_) | Err(Trouble::Damaged) => fs::remove_file(&path)?,
-            Err(Trouble::NoSpace { .. }) => self.room(package, self.part_of(name))?,
+            Ok(_) | Err(Trouble::Damaged) => {
+                // Gives the room back even if something else still holds the file.
+                let _ = part.restart();
+                drop(part);
+                let _ = fs::remove_file(&path);
+            }
+            // It fills up by other programs too.
+            Err(Trouble::NoSpace { .. }) => return Err(self.no_space(package, part.have())),
             Err(_) => {}
         }
         result
@@ -187,13 +198,18 @@ impl Store {
         result.map(|()| place)
     }
 
-    /// Room for the rest of the archive and for what comes out of it. Both are there for a moment.
     fn room(&self, package: &Package, have: u64) -> Result<(), Trouble> {
-        let needed = package.size.saturating_sub(have) + package.unpacked + LEFT_OVER;
         // Some disks do not say. Then a full one is noticed while writing.
         match (self.free)(&self.folder) {
-            Ok(free) if free < needed => Err(Trouble::NoSpace { needed, free }),
+            Ok(free) if free < needed(package, have) => Err(self.no_space(package, have)),
             _ => Ok(()),
+        }
+    }
+
+    fn no_space(&self, package: &Package, have: u64) -> Trouble {
+        Trouble::NoSpace {
+            needed: needed(package, have),
+            free: (self.free)(&self.folder).unwrap_or(0),
         }
     }
 
@@ -240,6 +256,11 @@ impl Store {
     }
 }
 
+/// Room for the rest of the archive and for what comes out of it. Both are there for a moment.
+fn needed(package: &Package, have: u64) -> u64 {
+    package.size.saturating_sub(have) + package.unpacked + LEFT_OVER
+}
+
 /// The file of one line of the record, if it still has its length.
 fn whole<'a>(folder: &Path, line: &'a str) -> Option<&'a str> {
     let (size, file) = line.split_once(' ')?;
@@ -271,9 +292,13 @@ pub fn load_engine_files(folder: &Path, target: (&str, &str)) -> Result<PathBuf,
     };
     let name = format!("{}-{}", files.target.0, files.target.1);
     let store = Store::new(folder, ENGINE);
-    match store.is_complete(&name, &package) {
-        true => Ok(folder.join(name)),
-        false => store.fetch(&name, &package, &Cancel::default(), &mut |_| {}),
+    let place = match store.is_complete(&name, &package) {
+        true => folder.join(name),
+        false => store.fetch(&name, &package, &Cancel::default(), &mut |_| {})?,
+    };
+    match wrong(files, &place) {
+        Some(_) => Err(Trouble::Damaged),
+        None => Ok(place),
     }
 }
 
@@ -281,7 +306,7 @@ pub fn load_engine_files(folder: &Path, target: (&str, &str)) -> Result<PathBuf,
 mod tests {
     use super::*;
     use crate::archive::tests::{PACKAGE, pack};
-    use crate::part::hex;
+    use crate::engine_files::hex;
     use crate::web::tests::{Reply, Service};
     use sha2::{Digest, Sha256};
     use std::cell::RefCell;
@@ -483,15 +508,8 @@ mod tests {
 
     #[test]
     fn what_is_already_here_does_not_need_room_again() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut store = Store::new(folder.path(), "");
-        store.free = |_| Ok(0);
         let package = package(&archive());
-        let needed = |have| match store.room(&package, have) {
-            Err(Trouble::NoSpace { needed, .. }) => needed,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(needed(0) - needed(60_000), 60_000);
+        assert_eq!(needed(&package, 0) - needed(&package, 60_000), 60_000);
     }
 
     #[test]

@@ -133,7 +133,12 @@ pub(crate) mod tests {
     fn the_files_come_out_as_they_went_in() {
         let folder = tempfile::tempdir().unwrap();
         // The bytes that Windows changes when it takes a file for a text.
-        let long: Vec<u8> = b"\r\n\x1a\0".iter().copied().cycle().take(150_000).collect();
+        let long: Vec<u8> = b"\r\n\x1a\0"
+            .iter()
+            .copied()
+            .cycle()
+            .take(150_000)
+            .collect();
         let packed = pack(&[("model/words.onnx", EntryType::Regular, &long), TOKENS]);
         let mut told = Vec::new();
         let result = unpack(&packed[..], &PACKAGE, folder.path(), &mut |bytes| {

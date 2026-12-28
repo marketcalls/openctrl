@@ -72,7 +72,11 @@ impl Language {
             base => base,
         };
         let parts: Vec<&str> = parts.collect();
-        if base == "zh" && ["hant", "tw", "hk", "mo"].iter().any(|other| parts.contains(other)) {
+        if base == "zh"
+            && ["hant", "tw", "hk", "mo"]
+                .iter()
+                .any(|other| parts.contains(other))
+        {
             return None;
         }
         let near: Vec<&Language> = LANGUAGES
