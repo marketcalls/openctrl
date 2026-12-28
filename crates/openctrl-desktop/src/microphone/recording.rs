@@ -47,13 +47,17 @@ pub trait Device {
     fn open(&self, tell: Sender<Heard>) -> Result<(Self::Stream, u32), Trouble>;
 }
 
-/// How often a device may change during one recording.
+/// How often a device may change before it is settled.
 const CHANGES: u32 = 5;
+/// After so much sound it is, and the changes are counted anew. A headset may switch with every video, for hours.
+const SETTLED: usize = 5 * RATE as usize;
 
 pub struct Recorder<D: Device> {
     device: D,
     open: Option<Open<D::Stream>>,
     changes: u32,
+    /// The samples since it changed last.
+    since_change: usize,
     silence: Silence,
     ended: Option<Trouble>,
 }
@@ -95,6 +99,7 @@ impl<D: Device> Recorder<D> {
             device,
             open: Some(open),
             changes: 0,
+            since_change: 0,
             silence: Silence::new(patience),
             ended: None,
         })
@@ -121,6 +126,10 @@ impl<D: Device> Recorder<D> {
             };
             let samples = self.take(heard);
             if !samples.is_empty() {
+                self.since_change += samples.len();
+                if self.since_change >= SETTLED {
+                    self.changes = 0;
+                }
                 self.silence.listen(&samples);
                 let level = level(&samples);
                 return Some(Event::Sound { samples, level });
@@ -167,6 +176,7 @@ impl<D: Device> Recorder<D> {
             open.close(samples);
         }
         self.changes += 1;
+        self.since_change = 0;
         if self.changes > CHANGES {
             return self.end(Trouble::Broken("it changes all the time".into()), samples);
         }
@@ -376,6 +386,32 @@ mod tests {
                 assert!(matches!(event, Event::Ended(Trouble::Broken(_))));
                 assert!(!fake.is_open());
                 return;
+            }
+        }
+        panic!("it opens it again and again");
+    }
+
+    /// Hands-free is one recording for hours, and a headset may change with every video.
+    #[test]
+    fn a_headset_that_changes_now_and_then_is_no_fault() {
+        let fake = Fake::new(&vec![Ok(16_000); 50]);
+        let mut recorder = start(&fake);
+        for _ in 0..20 {
+            fake.tell(Heard::Changed);
+            let next = recorder.next(AT_ONCE);
+            assert!(!matches!(next, Some(Event::Ended(_))), "{next:?}");
+            for _ in 0..5 {
+                fake.sound(0.1, RATE as usize);
+                samples(recorder.next(SOON));
+            }
+        }
+        assert!(fake.is_open());
+        // A little sound in between does not make it a good one.
+        for _ in 0..50 {
+            fake.tell(Heard::Changed);
+            fake.sound(0.1, RATE as usize / 10);
+            if let Some(Event::Ended(trouble)) = recorder.next(AT_ONCE) {
+                return assert!(matches!(trouble, Trouble::Broken(_)));
             }
         }
         panic!("it opens it again and again");
