@@ -126,6 +126,7 @@ impl Overlay {
     /// The shortcut.
     pub fn press(&mut self, cx: &mut Context<Self>) {
         match self.wanted {
+            State::Typing if self.asks(cx) => self.want(State::Watching, cx),
             State::Typing => self.want(State::Hidden, cx),
             State::Hidden | State::Watching => self.open(cx),
         }
@@ -146,7 +147,7 @@ impl Overlay {
     }
 
     fn leave(&mut self, cx: &mut Context<Self>) {
-        if !self.is_busy(cx) {
+        if !self.is_busy(cx) && !self.asks(cx) {
             self.want(State::Hidden, cx);
         }
     }
@@ -160,7 +161,9 @@ impl Overlay {
         let Slot::Open { window, .. } = self.slot else {
             return false;
         };
-        let is_visible = self.wanted != State::Hidden && !self.is_busy(cx);
+        let takes_words = |scene: &Scene| !matches!(scene, Scene::Question { write: true, .. });
+        let takes_none = self.asks(cx) && self.scene(cx, takes_words);
+        let is_visible = self.wanted != State::Hidden && !self.is_busy(cx) && !takes_none;
         let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
             bar.hear(moment, window, cx);
         };
@@ -183,11 +186,21 @@ impl Overlay {
         self.type_again(cx);
     }
 
-    /// A task runs or waits for the person.
-    pub fn is_busy(&self, cx: &App) -> bool {
+    /// A task runs or is paused.
+    fn is_busy(&self, cx: &App) -> bool {
         self.scene(cx, |scene| {
             matches!(scene, Scene::Working(_) | Scene::Paused(_))
         })
+    }
+
+    /// A task waits for an answer. The bar may give the keyboard back, but not leave.
+    fn asks(&self, cx: &App) -> bool {
+        self.engine.is_working() && self.scene(cx, |scene| matches!(scene, Scene::Question { .. }))
+    }
+
+    /// Whether a task runs or waits, also one that shows nothing yet.
+    pub fn is_working(&self) -> bool {
+        self.engine.is_working()
     }
 
     /// Whether the bar shows a scene like that.
@@ -661,7 +674,6 @@ mod tests {
             assert_eq!(desk.state(cx), State::Typing);
             let words = "open calculator".to_string();
             assert!(hear(Moment::Over { words }, cx));
-            desk.keys("up enter", cx);
             assert_eq!(
                 desk.engine.submitted.borrow().last().unwrap(),
                 "open calculator"
@@ -803,6 +815,33 @@ mod tests {
         desk.press(1, cx);
         desk.keys("escape", cx);
         assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    /// Otherwise the task would wait for ten minutes, without a word and without its Stop button.
+    #[gpui::test]
+    fn a_question_of_a_running_task_cannot_be_hidden(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.engine.works.set(true);
+        desk.show(question(), cx);
+        let hear = |moment, cx: &mut TestAppContext| {
+            let hear = |overlay: &mut Overlay, cx: &mut Context<Overlay>| overlay.hear(moment, cx);
+            let seen = desk.overlay.update(cx, hear);
+            cx.run_until_parked();
+            seen
+        };
+        for _ in 0..3 {
+            desk.press(1, cx);
+            assert_ne!(desk.state(cx), State::Hidden);
+            desk.overlay.update(cx, Overlay::leave);
+            cx.run_until_parked();
+            assert_ne!(desk.state(cx), State::Hidden);
+        }
+        assert!(!hear(Moment::Starting, cx), "it takes no words");
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        desk.press(2, cx);
+        assert_eq!(desk.state(cx), State::Hidden);
     }
 
     #[gpui::test]

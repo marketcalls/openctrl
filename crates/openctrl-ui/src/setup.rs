@@ -445,7 +445,8 @@ impl SetupWindow {
 
     fn try_it(&self, cx: &mut Context<Self>) -> Page {
         let theme = &self.theme;
-        let keys = shortcut::name(self.preferences.read(cx).settings().shortcut);
+        let shortcut = self.preferences.read(cx).settings().shortcut;
+        let keys = shortcut::name(shortcut);
         let examples = EXAMPLES.into_iter().map(|(name, command)| {
             let open = self.button("Try it", cx, move |this, window, cx| {
                 this.finish(Some(Wants::Bar(command.into())), window, cx);
@@ -455,7 +456,7 @@ impl SetupWindow {
         let mut list: Vec<Div> = examples.collect();
         list.push(row(
             "Open the bar",
-            "From any app.",
+            shortcut::where_it_is(shortcut),
             theme,
             key_cap(keys.into(), false, theme),
         ));

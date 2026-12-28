@@ -3,6 +3,7 @@
 use openctrl_core::Part;
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
+use openctrl_core::spoken::written;
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment};
@@ -156,6 +157,10 @@ fn attend<B: Body>(
             Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
         }
     };
+    let words = match aim {
+        Aim::Bar => written(&words),
+        Aim::Field => words,
+    };
     let why = match end {
         Stop::Microphone(trouble) if words.is_empty() => return Err(no_sound(&trouble)),
         _ if words.is_empty() => return Ok(Moment::Over { words }),
@@ -165,9 +170,9 @@ fn attend<B: Body>(
         Stop::Key(End::Released) => "",
     };
     Ok(match field {
-        // They wait there for Return, and the person sees them.
+        // Perhaps not all that the person wanted to say. Nothing may happen with it until they have seen it.
+        _ if !why.is_empty() => kept(words, why),
         None => Moment::Over { words },
-        Some(_) if !why.is_empty() => kept(words, why),
         Some(field) => match body.write(field, &words) {
             Ending::Typed => Moment::Over { words },
             Ending::Nothing => Moment::Over {
@@ -510,6 +515,18 @@ mod tests {
     }
 
     #[test]
+    fn an_address_in_a_command_is_written_as_one_but_not_in_a_text() {
+        for (aim, expected) in [
+            (Aim::Bar, "open example.com"),
+            (Aim::Field, "open example dot com"),
+        ] {
+            let mut world = World::new([Next::Sound, RELEASED]);
+            world.final_words = "open example dot com";
+            assert_eq!(world.run(aim).0.last(), Some(&over(expected)));
+        }
+    }
+
+    #[test]
     fn nothing_is_typed_after_another_key_or_near_a_password() {
         for (why, problem) in [(Cancel::OtherKey, false), (Cancel::Password, true)] {
             let world = World::new([
@@ -563,18 +580,16 @@ mod tests {
     /// The screen may have been locked meanwhile, or the key is still down and letters would be shortcuts.
     #[test]
     fn words_wait_for_the_person_if_nobody_saw_the_key_go_up() {
-        for end in [End::Lost, End::TooLong] {
+        let all = [End::Lost, End::TooLong].into_iter();
+        for (end, aim) in all.flat_map(|end| [(end, Aim::Field), (end, Aim::Bar)]) {
             let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
-            let (shown, did) = world.run(Aim::Field);
+            let (shown, did) = world.run(aim);
             assert!(!did.iter().any(|it| it.contains("write")), "{did:?}");
             let Some(Moment::Kept { words, why }) = shown.last() else {
                 panic!("{shown:?}");
             };
             assert_eq!(words, "see you at five");
             assert!(!why.is_empty());
-            // In the line of the bar they do no harm.
-            let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
-            assert_eq!(world.run(Aim::Bar).0.last(), Some(&over("see you at five")));
         }
     }
 

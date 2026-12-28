@@ -35,17 +35,31 @@ pub struct Settings {
 }
 
 /// How a person speaks to openctrl.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Speech {
     /// Held to speak into the field with the caret. Nothing means the first of those that the system offers.
     pub key: Option<HoldKey>,
     /// Only the bar listens, no field.
     pub only_bar: bool,
+    /// A command that was spoken to the bar starts when the keys go up. Otherwise it waits for Return.
+    pub start_at_once: bool,
     /// By id. Nothing means the one that the system uses.
     pub microphone: Option<String>,
     /// As a code such as "hi-IN". Nothing means the language of the system.
     pub language: Option<String>,
+}
+
+impl Default for Speech {
+    fn default() -> Speech {
+        Speech {
+            key: None,
+            only_bar: false,
+            start_at_once: true,
+            microphone: None,
+            language: None,
+        }
+    }
 }
 
 /// Which keys open the bar.
@@ -190,6 +204,7 @@ mod tests {
             speech: Speech {
                 key: Some(HoldKey::RightAlt),
                 language: Some("hi-IN".into()),
+                start_at_once: false,
                 ..Speech::default()
             },
             ..Settings::default()

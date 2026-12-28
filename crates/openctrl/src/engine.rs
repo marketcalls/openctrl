@@ -268,6 +268,10 @@ impl<S: System> Engine for LocalEngine<S> {
         }
     }
 
+    fn is_working(&self) -> bool {
+        matches!(lock(&self.task).now, Now::Working(_) | Now::Opening(_))
+    }
+
     fn answer(&self, text: &str) {
         if let Now::Working(buttons) = &lock(&self.task).now {
             buttons.answer(text);
@@ -602,6 +606,16 @@ pub mod tests {
                 "problem: Calculator did not open"
             ]
         );
+    }
+
+    /// An update waits for the end of it.
+    #[test]
+    fn something_that_runs_is_known_until_it_ends() {
+        let desk = Desk::submit("open calculator");
+        assert!(desk.engine.is_working());
+        desk.finish(Ok(()));
+        assert!(!desk.engine.is_working());
+        assert!(!Desk::submit("open studio").engine.is_working());
     }
 
     #[test]

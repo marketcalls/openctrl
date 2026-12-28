@@ -44,7 +44,7 @@ pub fn run(
         let from_menu = overlay.clone();
         let (for_updates, bar) = (preferences.clone(), overlay.clone());
         let updates = cx.new(|cx| {
-            let busy = move |cx: &App| bar.read(cx).is_busy(cx);
+            let busy = move |cx: &App| bar.read(cx).is_working();
             Updates::new(Rc::new(updater), for_updates, busy, cx)
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;

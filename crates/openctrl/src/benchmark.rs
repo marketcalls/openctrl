@@ -234,6 +234,10 @@ fn answer(line: &str) -> Option<(u64, bool)> {
 }
 
 impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
+    fn is_working(&self) -> bool {
+        self.engine.is_working()
+    }
+
     fn suggest(&self, text: &str) -> Vec<Suggestion> {
         self.engine.suggest(text)
     }

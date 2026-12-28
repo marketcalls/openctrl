@@ -432,7 +432,7 @@ impl SettingsWindow {
             ),
             row(
                 "Open the bar",
-                "From any app.",
+                shortcut::where_it_is(self.preferences.read(cx).settings().shortcut),
                 theme,
                 self.shortcut.clone(),
             ),
@@ -1291,6 +1291,18 @@ pub mod tests {
             (speech.key, speech.only_bar),
             (Some(HoldKey::RightCommand), false)
         );
+    }
+
+    #[gpui::test]
+    fn spoken_commands_start_at_once_unless_the_person_wants_to_read_them_first(
+        cx: &mut TestAppContext,
+    ) {
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(desk.settings(cx).speech.start_at_once);
+        desk.click("Start when you let go", cx);
+        assert!(!desk.settings(cx).speech.start_at_once);
+        desk.click("Start when you let go", cx);
+        assert!(desk.settings(cx).speech.start_at_once);
     }
 
     #[gpui::test]
