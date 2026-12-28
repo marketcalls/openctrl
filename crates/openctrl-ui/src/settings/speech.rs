@@ -151,7 +151,7 @@ impl SettingsWindow {
         let Some(now) = &self.speech.now else {
             return div(); // for a moment
         };
-        let mut first = vec![self.speech_model(&now.model, cx)];
+        let mut first = vec![self.speech_model(now, cx)];
         if !now.microphone_allowed {
             let allow = self.button("Allow", "Allow the microphone", cx, |this, _, cx| {
                 this.preferences.read(cx).home().ask_for_microphone();
@@ -159,6 +159,15 @@ impl SettingsWindow {
             });
             let text = "The system lets openctrl hear you only after you allow it.";
             first.push(row("Use the microphone", text, theme, allow));
+        }
+        if !now.keys_allowed {
+            let name = "Allow noticing the key";
+            let allow = self.button("Allow", name, cx, |this, _, cx| {
+                this.preferences.read(cx).home().ask_for_keys();
+                this.look_at_speech(cx);
+            });
+            let text = "Without this, openctrl can’t tell that you hold the key.";
+            first.push(row("Notice the key", text, theme, allow));
         }
         let settings = self.preferences.read(cx).settings();
         let (shortcut, at_once) = (settings.shortcut, settings.speech.start_at_once);
@@ -205,7 +214,7 @@ impl SettingsWindow {
             .child(rows(list, theme))
     }
 
-    fn speech_model(&self, model: &SpeechModel, cx: &mut Context<Self>) -> Div {
+    fn speech_model(&self, now: &SpeechNow, cx: &mut Context<Self>) -> Div {
         let load = |label, cx: &mut Context<Self>| {
             self.button(label, label, cx, |this, _, cx| {
                 this.preferences.read(cx).home().load_speech();
@@ -224,7 +233,7 @@ impl SettingsWindow {
                 this.look_at_speech(cx);
             })
         };
-        let (text, button) = match model {
+        let (text, button) = match &now.model {
             SpeechModel::Never => ("This build of openctrl was made without it.".into(), None),
             SpeechModel::NoLanguage => (
                 "openctrl does not know the language of your system. Choose another one below."
@@ -243,15 +252,21 @@ impl SettingsWindow {
             }
             SpeechModel::Loading(percent) => (format!("{percent} % is here."), Some(stop(cx))),
             SpeechModel::Unpacking => ("Almost ready.".into(), Some(stop(cx))),
+            SpeechModel::Ready if !now.keys_allowed => (
+                "It is loaded. Allow what is missing below.".into(),
+                Some(delete(cx)),
+            ),
             SpeechModel::Ready => ("Ready, also without the internet.".into(), Some(delete(cx))),
             SpeechModel::NotDeleted(why) => (why.clone(), Some(delete(cx))),
             SpeechModel::Failed(why) => (why.clone(), Some(load("Try again", cx).main())),
         };
+        let shown = text.clone();
         row(
             "Understand speech",
             text,
             &self.theme,
             div().children(button),
         )
+        .debug_selector(|| shown)
     }
 }

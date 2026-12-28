@@ -4,7 +4,8 @@ use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
-use openctrl_core::settings::Settings;
+use openctrl_core::settings::{AiChoice, Settings};
+use openctrl_desktop::permissions;
 use openctrl_drivers::Provider;
 use openctrl_ui::{
     Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt, SpeechNow,
@@ -222,6 +223,10 @@ impl<C: Computer> Home for FileHome<C> {
         Purse::new(&self.folder).today()
     }
 
+    fn tells_cost(&self, ai: &AiChoice) -> bool {
+        tells_cost(ai)
+    }
+
     fn saved_tasks(&self) -> Vec<SavedTask> {
         Learned::new(&self.folder).list()
     }
@@ -263,6 +268,27 @@ impl<C: Computer> Home for FileHome<C> {
     fn ask_for_microphone(&self) {
         speech_page::ask_for_microphone();
     }
+
+    fn ask_for_keys(&self) {
+        if let Some(place) = place_of_keys() {
+            self.computer.ask_for(place);
+        }
+    }
+}
+
+/// In the list of what a person has to allow.
+fn place_of_keys() -> Option<usize> {
+    let mut all = permissions::Permission::ALL.iter();
+    all.position(|it| *it == permissions::Permission::WatchInput)
+}
+
+/// Of a service that openctrl does not know, nobody can say it either.
+fn tells_cost(ai: &AiChoice) -> bool {
+    let provider = match &ai.address {
+        Some(address) => Provider::at(address).ok(),
+        None => Provider::known(&ai.provider),
+    };
+    provider.is_some_and(|provider| provider.tells_cost(&ai.model))
 }
 
 /// Next to this program in every package.
@@ -382,6 +408,32 @@ mod tests {
         // From now on it is a file like any other.
         keep(&folder.0, &Settings::default(), &unread).unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
+    }
+
+    #[test]
+    fn a_service_whose_prices_nobody_knows_is_not_called_cheap() {
+        let tells = |provider: &str, address: Option<&str>| {
+            tells_cost(&AiChoice {
+                provider: provider.into(),
+                address: address.map(Into::into),
+                model: "small".into(),
+            })
+        };
+        assert!(tells("OpenRouter", None));
+        assert!(tells("localhost:9000", Some("http://localhost:9000/v1")));
+        assert!(!tells("Groq", None));
+        // The address counts, whatever the name says.
+        assert!(!tells("OpenRouter", Some("https://ai.example/v1")));
+        assert!(!tells("Somebody else", None));
+        assert!(!tells("", Some("no address")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_button_for_the_key_leads_to_the_right_permission() {
+        let permission = crate::permissions::all().swap_remove(place_of_keys().unwrap());
+        assert_eq!(permission.name, "Notice Esc and the mouse");
+        assert!(permission.reason.contains("speak"), "{}", permission.reason);
     }
 
     #[cfg(unix)]

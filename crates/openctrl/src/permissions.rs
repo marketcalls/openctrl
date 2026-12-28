@@ -66,7 +66,7 @@ pub fn all() -> Vec<openctrl_ui::Permission> {
         ),
         Permission::WatchInput => (
             "Notice Esc and the mouse",
-            "So you can stop it at any moment.",
+            "So you can stop it at any moment, and speak while you hold a key.",
         ),
         Permission::RecordScreen => (
             "See the screen",

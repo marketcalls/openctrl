@@ -260,6 +260,12 @@ impl Provider {
             .map(|known| known.prices)
     }
 
+    /// Whether openctrl learns what this model costs: from the service, from the price list, or because it runs on this computer.
+    /// If not, everything seems to cost nothing, and no limit can hold.
+    pub fn tells_cost(&self, model: &str) -> bool {
+        self.speaks == Speaks::OpenRouter || self.is_local() || self.prices(model).is_some()
+    }
+
     /// Whether it takes back what the AI thought. DeepSeek refuses requests without it. Of the others that share its format,
     /// some would refuse a field that they do not know, and none asks for it as strictly.
     pub(crate) fn wants_thinking(&self) -> bool {
@@ -371,6 +377,32 @@ mod tests {
             assert!(Provider::known(name).is_some(), "{name}");
         }
         assert_eq!(Provider::known("Somebody else"), None);
+    }
+
+    #[test]
+    fn what_nobody_tells_the_price_of_is_known() {
+        let tells = |name: &str, model| Provider::known(name).unwrap().tells_cost(model);
+        for known in &KNOWN {
+            for model in known.models {
+                assert!(tells(known.name, model.id), "{}", model.id);
+            }
+        }
+        for name in ["Anthropic", "OpenAI"] {
+            assert!(!tells(name, "a-newer-one"), "{name}");
+        }
+        for name in ["DeepSeek", "Groq", "Mistral", "Together"] {
+            assert!(!tells(name, "small"), "{name}");
+        }
+        for name in ["OpenRouter", "Ollama", "llama.cpp"] {
+            assert!(tells(name, "small"), "{name}");
+        }
+        let at = |address| {
+            Provider::at(address)
+                .unwrap()
+                .tells_cost("claude-haiku-5-5")
+        };
+        assert!(at("http://localhost:9000/v1"));
+        assert!(!at("https://ai.example/v1"), "nobody knows who that is");
     }
 
     #[test]

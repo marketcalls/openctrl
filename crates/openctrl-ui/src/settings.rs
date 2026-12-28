@@ -5,7 +5,7 @@ mod saved;
 mod speech;
 mod updates;
 
-use crate::ai_form::AiForm;
+use crate::ai_form::{AiForm, UNKNOWN_COSTS};
 use crate::controls::{Pick, Picked, field, notice, permission_rows, row, rows, small, switch};
 use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
@@ -819,6 +819,7 @@ pub mod tests {
     use super::*;
     use crate::home::SpeechModel;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::hold::HoldKey;
@@ -972,6 +973,31 @@ pub mod tests {
         assert_eq!(desk.did(), ["look", "look"]);
         desk.click("Update and reopen", cx);
         assert_eq!(desk.did(), ["look", "look", "install", "hand over"]);
+    }
+
+    /// What a person should know before they update often stands at the end.
+    #[gpui::test]
+    fn the_rest_of_long_notes_is_one_click_away(cx: &mut TestAppContext) {
+        const MORE: &str = "More on the download page";
+        let with_notes = |notes: String, cx: &mut TestAppContext| {
+            let updater = FakeUpdater {
+                finds: Ok(Some(NewVersion {
+                    notes,
+                    ..new_version()
+                })),
+                ..FakeUpdater::default()
+            };
+            let desk = Desk::with(updater, cx);
+            desk.click("Updates", cx);
+            desk.click("Check now", cx);
+            desk
+        };
+        let desk = with_notes("- **Faster.** Much.".into(), cx);
+        assert!(!desk.shows(MORE, cx));
+        let desk = with_notes("- **Faster.** Much.\n".repeat(60), cx);
+        desk.click(MORE, cx);
+        assert_eq!(desk.did(), ["look", "page"]);
+        assert!(desk.shows("Update and reopen", cx), "it is still offered");
     }
 
     #[gpui::test]
@@ -1166,6 +1192,36 @@ pub mod tests {
         assert_eq!(desk.settings(cx).daily_limit, None);
     }
 
+    /// The bill would be a surprise.
+    #[gpui::test]
+    fn no_limit_is_promised_that_openctrl_cannot_hold(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let about = |cx: &TestAppContext| {
+            let about = desk
+                .window
+                .read_with(cx, |window, cx| window.about_limit(cx));
+            about.unwrap()
+        };
+        let promise = "$0.42 used today. openctrl asks before going over.";
+        assert_eq!(about(cx), promise);
+        desk.home.hides_costs.set(true);
+        assert_eq!(about(cx), promise, "nobody chose a service yet");
+        let change = |change: fn(&mut Settings), cx: &mut TestAppContext| {
+            desk.preferences
+                .update(cx, |preferences, cx| preferences.change(change, cx));
+        };
+        change(|settings| settings.ai = Some(some_ai()), cx);
+        assert_eq!(about(cx), UNKNOWN_COSTS);
+        change(|settings| settings.daily_limit = None, cx);
+        assert_eq!(
+            about(cx),
+            UNKNOWN_COSTS,
+            "nothing is certain without one either"
+        );
+        desk.home.hides_costs.set(false);
+        assert_eq!(about(cx), "$0.42 used today. openctrl does not ask.");
+    }
+
     #[gpui::test]
     fn a_limit_from_the_file_is_shown_as_it_is(cx: &mut TestAppContext) {
         assert_eq!(
@@ -1351,6 +1407,27 @@ pub mod tests {
         look_again(cx);
         desk.click("Allow the microphone", cx);
         assert_eq!(*desk.home.about_speech.borrow(), ["microphone"]);
+    }
+
+    /// Holding the key does nothing without it, and nobody would know why.
+    #[gpui::test]
+    fn speaking_is_not_called_ready_while_nobody_notices_the_key(cx: &mut TestAppContext) {
+        const READY: &str = "Ready, also without the internet.";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.shows("Allow noticing the key", cx));
+        assert!(desk.shows(READY, cx));
+        desk.home.speech.borrow_mut().keys_allowed = false;
+        look_again(cx);
+        assert!(!desk.shows(READY, cx));
+        assert!(
+            desk.shows("Delete what was loaded", cx),
+            "it is loaded all the same"
+        );
+        desk.click("Allow noticing the key", cx);
+        assert_eq!(*desk.home.about_speech.borrow(), ["keys"]);
+        desk.home.speech.borrow_mut().keys_allowed = true;
+        look_again(cx);
+        assert!(!desk.shows("Allow noticing the key", cx) && desk.shows(READY, cx));
     }
 
     /// Many people use their messages in the browser.
