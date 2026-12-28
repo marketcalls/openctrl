@@ -158,6 +158,7 @@ impl Bar {
     /// What was said stands in the line, and Return starts it, as if the person had typed it.
     pub fn hear(&mut self, moment: Moment, window: &mut Window, cx: &mut Context<Self>) {
         self.about_words = None;
+        let is_all = matches!(moment, Moment::Over { .. });
         let words = match moment {
             Moment::Starting => {
                 self.listening = Some(Listening::default());
@@ -197,6 +198,10 @@ impl Bar {
         };
         if self.input.read(cx).text() != words {
             self.write(&words, cx);
+        }
+        if is_all && self.preferences.read(cx).settings().speech.start_at_once {
+            // Like Return, so after the suggestions for these words are there.
+            cx.defer_in(window, Self::submit_typed);
         }
         cx.notify();
     }
@@ -969,6 +974,39 @@ pub mod tests {
         assert!(desk.engine.submitted.borrow().is_empty());
         desk.keys("enter", cx);
         assert_eq!(*desk.engine.submitted.borrow(), ["open Calculator"]);
+    }
+
+    /// Only if the person wants that, and only what they said to the end.
+    #[gpui::test]
+    fn spoken_words_can_start_without_return(cx: &mut TestAppContext) {
+        let over = |words: &str| Moment::Over {
+            words: words.into(),
+        };
+        let kept = Moment::Kept {
+            words: "calc".into(),
+            why: "The microphone was disconnected while you spoke.".into(),
+        };
+        for (moment, started) in [
+            (over("calc"), vec!["open Calculator"]),
+            (
+                over("tell sam that i am late"),
+                vec!["tell sam that i am late"],
+            ),
+            (over(""), vec![]),
+            (kept, vec![]),
+        ] {
+            let desk = Desk::new(cx);
+            let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+                bar.preferences.update(cx, |preferences, cx| {
+                    preferences.change(|settings| settings.speech.start_at_once = true, cx);
+                });
+                bar.hear(Moment::Starting, window, cx);
+                bar.hear(moment, window, cx);
+            };
+            desk.window.update(cx, hear).unwrap();
+            cx.run_until_parked();
+            assert_eq!(*desk.engine.submitted.borrow(), started);
+        }
     }
 
     #[gpui::test]

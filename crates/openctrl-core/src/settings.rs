@@ -42,6 +42,8 @@ pub struct Speech {
     pub key: Option<HoldKey>,
     /// Only the bar listens, no field.
     pub only_bar: bool,
+    /// A command that was spoken to the bar does not wait for Return.
+    pub start_at_once: bool,
     /// By id. Nothing means the one that the system uses.
     pub microphone: Option<String>,
     /// As a code such as "hi-IN". Nothing means the language of the system.
@@ -190,6 +192,7 @@ mod tests {
             speech: Speech {
                 key: Some(HoldKey::RightAlt),
                 language: Some("hi-IN".into()),
+                start_at_once: true,
                 ..Speech::default()
             },
             ..Settings::default()

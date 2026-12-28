@@ -165,9 +165,9 @@ fn attend<B: Body>(
         Stop::Key(End::Released) => "",
     };
     Ok(match field {
-        // They wait there for Return, and the person sees them.
+        // Perhaps not all that the person wanted to say. Nothing may happen with it until they have seen it.
+        _ if !why.is_empty() => kept(words, why),
         None => Moment::Over { words },
-        Some(_) if !why.is_empty() => kept(words, why),
         Some(field) => match body.write(field, &words) {
             Ending::Typed => Moment::Over { words },
             Ending::Nothing => Moment::Over {
@@ -563,18 +563,16 @@ mod tests {
     /// The screen may have been locked meanwhile, or the key is still down and letters would be shortcuts.
     #[test]
     fn words_wait_for_the_person_if_nobody_saw_the_key_go_up() {
-        for end in [End::Lost, End::TooLong] {
+        let all = [End::Lost, End::TooLong].into_iter();
+        for (end, aim) in all.flat_map(|end| [(end, Aim::Field), (end, Aim::Bar)]) {
             let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
-            let (shown, did) = world.run(Aim::Field);
+            let (shown, did) = world.run(aim);
             assert!(!did.iter().any(|it| it.contains("write")), "{did:?}");
             let Some(Moment::Kept { words, why }) = shown.last() else {
                 panic!("{shown:?}");
             };
             assert_eq!(words, "see you at five");
             assert!(!why.is_empty());
-            // In the line of the bar they do no harm.
-            let world = World::new([Next::Sound, Next::Key(Change::End(end))]);
-            assert_eq!(world.run(Aim::Bar).0.last(), Some(&over("see you at five")));
         }
     }
 

@@ -1294,6 +1294,18 @@ pub mod tests {
     }
 
     #[gpui::test]
+    fn spoken_commands_wait_for_return_until_the_person_wants_it_otherwise(
+        cx: &mut TestAppContext,
+    ) {
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.settings(cx).speech.start_at_once);
+        desk.click("Start when you let go", cx);
+        assert!(desk.settings(cx).speech.start_at_once);
+        desk.click("Start when you let go", cx);
+        assert!(!desk.settings(cx).speech.start_at_once);
+    }
+
+    #[gpui::test]
     fn microphone_and_language_can_be_those_of_the_system_again(cx: &mut TestAppContext) {
         let desk = speech(SpeechModel::Ready, cx);
         desk.click("Microphone", cx);

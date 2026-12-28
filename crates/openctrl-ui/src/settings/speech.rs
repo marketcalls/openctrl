@@ -160,17 +160,27 @@ impl SettingsWindow {
             let text = "The system lets openctrl hear you only after you allow it.";
             first.push(row("Use the microphone", text, theme, allow));
         }
-        let shortcut = self.preferences.read(cx).settings().shortcut;
+        let settings = self.preferences.read(cx).settings();
+        let (shortcut, at_once) = (settings.shortcut, settings.speech.start_at_once);
+        let change = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.speech.start_at_once = !at_once);
+        });
         let list = vec![
             row(
-                "Speak to the bar",
-                "Hold the keys. Your words wait there for Return.",
+                "Give a command",
+                "Hold the keys, speak and let go.",
                 theme,
                 key_cap(shortcut::short_name(shortcut).into(), false, theme),
             ),
             row(
+                "Start when you let go",
+                "Otherwise your words wait in the bar for Return.",
+                theme,
+                switch("Start when you let go", at_once, theme, change),
+            ),
+            row(
                 "Speak into any text field",
-                "Hold the key, speak and let go.",
+                "This only types what you say. Hold the key, speak and let go.",
                 theme,
                 self.speech.key.clone(),
             ),

@@ -18,7 +18,7 @@ pub trait Ears {
 /// Where the words go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aim {
-    /// Into the line of the bar. The person starts them with Return.
+    /// Into the line of the bar. They start with Return, or by themselves if the person wants that.
     Bar,
     /// Into the field with the caret, in the app that the person uses.
     Field,
