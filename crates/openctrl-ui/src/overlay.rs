@@ -1,6 +1,6 @@
 //! Opens and closes the one window.
 
-use crate::command_window::CommandWindow;
+use crate::command_window::{CommandWindow, Dismissed};
 use crate::events::Events;
 use crate::panel::{self, Panel};
 use crate::place::SIZE;
@@ -111,6 +111,11 @@ impl Overlay {
         self.follow(cx);
     }
 
+    fn dismiss(&mut self, cx: &mut Context<Self>) {
+        self.visibility = Visibility::Hidden;
+        self.follow(cx);
+    }
+
     /// Brings the window to what the person asked for last.
     fn follow(&self, cx: &mut Context<Self>) {
         // Not at once: showing and hiding makes the system call back into GPUI, which must not be busy with an update then.
@@ -195,6 +200,10 @@ impl Overlay {
                     // Closed again before it was there.
                     self.slot = Slot::Empty;
                     let _ = window.update(cx, |_, window, _| window.remove_window());
+                }
+                if let Ok(view) = window.entity(cx) {
+                    cx.subscribe(&view, |this, _, _: &Dismissed, cx| this.dismiss(cx))
+                        .detach();
                 }
                 self.follow(cx);
             }
@@ -297,6 +306,22 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(visibility(&overlay, cx), Visibility::Shown);
             assert_eq!(cx.windows().len() - before, 1);
+        }
+    }
+
+    #[gpui::test]
+    fn escape_closes_and_the_next_press_opens_again(cx: &mut TestAppContext) {
+        for hide_by in [HideBy::Keep, HideBy::Close] {
+            let overlay = start(hide_by, Ok(()), cx);
+            overlay.update(cx, |overlay, cx| overlay.press(cx));
+            cx.run_until_parked();
+            let window = overlay
+                .read_with(cx, |overlay, _| overlay.window())
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "escape");
+            assert_eq!(visibility(&overlay, cx), Visibility::Hidden);
+            overlay.update(cx, |overlay, cx| overlay.press(cx));
+            assert_eq!(visibility(&overlay, cx), Visibility::Shown);
         }
     }
 

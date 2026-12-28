@@ -3,6 +3,7 @@
 
 mod command_window;
 mod events;
+mod line_input;
 mod overlay;
 mod panel;
 mod place;

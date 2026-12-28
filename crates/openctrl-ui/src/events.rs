@@ -18,6 +18,10 @@ impl Events {
         self.write(event, None);
     }
 
+    pub fn send_chars(self, event: &str, chars: usize) {
+        self.write(event, Some(chars));
+    }
+
     fn write(self, event: &str, chars: Option<usize>) {
         if !self.enabled {
             return;

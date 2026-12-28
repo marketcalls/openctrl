@@ -171,12 +171,12 @@ impl CommandWindow {
 
 **Produces:** `LineInput`, a view with `pub fn text(&self) -> &str` and `pub fn clear(&mut self, cx: &mut Context<Self>)`.
 
-- [ ] Write the failing tests with `simulate_input` and `simulate_keystrokes`:
+- [x] Write the failing tests with `simulate_input` and `simulate_keystrokes`:
   - `characters_arrive_once`: `é`, `ü`, `你好` and `👍🏽` give exactly that text.
   - `an_unfinished_input_method_text_is_replaced_not_added`: marked text `ni`, then committed `你`, gives `你`.
   - `backspace_removes_a_whole_emoji`: `a👍🏽` becomes `a`.
   - `return_submits_and_clears`: sends `submitted` with the number of characters a person sees, and the field is empty.
-- [ ] Implement `EntityInputHandler` with `unicode-segmentation`. Only typing, Backspace, Return and Escape. Selection, copy and
+- [x] Implement `EntityInputHandler` with `unicode-segmentation`. Only typing, Backspace, Return and Escape. Selection, copy and
       paste come with the real design in step 7.
 - [ ] Run the tests, then the acceptance tests on typing and Escape. Expected: passed.
 - [ ] Commit: "Type into the test window and give the focus back".

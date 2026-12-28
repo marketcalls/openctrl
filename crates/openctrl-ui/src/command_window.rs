@@ -1,19 +1,25 @@
 //! The window itself. Plain on purpose: the owner chooses the look before the real one is built.
 
 use crate::events::Events;
+use crate::line_input::{LineInput, Submitted};
 use crate::shortcut::ShortcutError;
 use gpui::{
-    Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window,
-    div, px, rgb,
+    AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Render, Styled, Window, div, px, rgb,
 };
 
+/// The person pressed Escape.
+pub struct Dismissed;
+
 pub struct CommandWindow {
-    focus: FocusHandle,
+    input: Entity<LineInput>,
     shortcut: Result<(), ShortcutError>,
     events: Events,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
 }
+
+impl EventEmitter<Dismissed> for CommandWindow {}
 
 impl CommandWindow {
     pub fn new(
@@ -22,10 +28,17 @@ impl CommandWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        let input = cx.new(|cx| {
+            let input = LineInput::new("What should be done?", cx);
+            window.focus(input.focus(), cx);
+            input
+        });
+        cx.subscribe(&input, |this, _, submitted: &Submitted, _| {
+            this.events.send_chars("submitted", submitted.chars);
+        })
+        .detach();
         CommandWindow {
-            focus,
+            input,
             shortcut,
             events,
             getting_ready: false,
@@ -44,13 +57,21 @@ impl CommandWindow {
 
     /// Call it just before the window is shown.
     pub fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
+        let focus = self.input.read(cx).focus().clone();
+        window.focus(&focus, cx);
         self.getting_ready = true;
         cx.notify();
     }
 
     pub fn hidden(&mut self) {
         self.getting_ready = false;
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+            cx.stop_propagation();
+            cx.emit(Dismissed);
+        }
     }
 
     /// Reports `ready` once a picture is on the screen and the window has the keyboard. Only then can a person type.
@@ -79,15 +100,22 @@ impl Render for CommandWindow {
         if self.getting_ready {
             self.look_again_after_this_frame(window, cx);
         }
-        let text = self.notice().unwrap_or("What should be done?").to_string();
+        let notice = self.notice().map(|notice| {
+            div()
+                .text_size(px(12.0))
+                .text_color(rgb(0xb00020))
+                .child(notice.to_string())
+        });
         div()
-            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
             .size_full()
             .flex()
-            .items_center()
+            .flex_col()
+            .justify_center()
             .px(px(20.0))
             .bg(rgb(0xffffff))
-            .text_color(rgb(0x606060))
-            .child(text)
+            .text_color(rgb(0x202020))
+            .child(self.input.clone())
+            .children(notice)
     }
 }
