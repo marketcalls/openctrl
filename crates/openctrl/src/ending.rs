@@ -4,6 +4,7 @@ use openctrl_core::ai::AiTrouble;
 use openctrl_core::screen::{Place, Trouble};
 use openctrl_core::task::Outcome;
 use openctrl_core::{Fix, Part, Progress, Scene, Way};
+use std::time::Duration;
 
 /// Longer than this is a text and no title.
 const LONGEST_TITLE: usize = 60;
@@ -115,7 +116,10 @@ pub fn ai_failed(trouble: AiTrouble) -> Problem {
             again,
         ),
         AiTrouble::Unreachable(words) => problem("Your AI service does not answer", &words, again),
-        AiTrouble::Wait(_, words) => problem("Your AI service needs a pause", &words, again),
+        AiTrouble::Wait(time, words) => {
+            let words = with_the_time(&words, time);
+            problem("Your AI service needs a pause", &words, again)
+        }
         AiTrouble::WrongChoice(words) => {
             problem("I cannot use the AI that you chose", &words, settings)
         }
@@ -125,6 +129,26 @@ pub fn ai_failed(trouble: AiTrouble) -> Problem {
         AiTrouble::Other(words) => problem("Your AI service has a problem", &words, again),
         AiTrouble::Stopped => problem("Stopped", "", None),
     }
+}
+
+/// A shorter pause is over soon, and most services did not ask for it themselves.
+const WORTH_NAMING: Duration = Duration::from_secs(20);
+
+/// Whoever tries again too early only gets the same card once more.
+fn with_the_time(words: &str, time: Duration) -> String {
+    if time < WORTH_NAMING {
+        return words.into();
+    }
+    let time = match time.as_secs() {
+        seconds @ ..=90 => format!("{seconds} seconds"),
+        seconds => format!("{} minutes", seconds.div_ceil(60)),
+    };
+    let point = if words.ends_with(['.', '!', '?']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{words}{point} It takes requests again in {time}.")
 }
 
 #[derive(Debug, PartialEq)]
@@ -165,7 +189,6 @@ pub fn problem(title: &str, text: &str, fix: Option<(&str, Way)>) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn end(outcome: Outcome) -> Scene {
         scene(outcome, None, Progress::default(), "$1.00")
@@ -298,6 +321,35 @@ mod tests {
                 "{name}: {title}\n{text}"
             );
             assert_eq!(fix.map(|fix| fix.way), way, "{name}");
+        }
+    }
+
+    #[test]
+    fn who_has_to_wait_longer_hears_how_long() {
+        for (seconds, said, expected) in [
+            (
+                240,
+                "Too many requests.",
+                "Too many requests. It takes requests again in 4 minutes.",
+            ),
+            (
+                61,
+                "Too many requests",
+                "Too many requests. It takes requests again in 61 seconds.",
+            ),
+            (
+                100,
+                "Slow down!",
+                "Slow down! It takes requests again in 2 minutes.",
+            ),
+            // Nobody knows whether that is enough.
+            (15, "Too many requests.", "Too many requests."),
+        ] {
+            let trouble = AiTrouble::Wait(Duration::from_secs(seconds), said.into());
+            let Scene::Problem { text, .. } = end(Outcome::AiFailed(trouble)) else {
+                panic!("{seconds}")
+            };
+            assert_eq!(text, expected);
         }
     }
 
