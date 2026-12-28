@@ -1,0 +1,109 @@
+//! Starts everything that a person sees, and keeps it as long as the app runs.
+
+use crate::engine::Engine;
+use crate::events::Events;
+use crate::home::{Changed, Home, Preferences};
+use crate::menu_bar::{MenuBar, MenuChoice};
+use crate::overlay::{Options, Overlay, WantsSettings};
+use crate::settings::{self, SettingsWindow};
+use crate::shortcut::Shortcut;
+use gpui::{
+    ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, WindowBounds,
+    WindowHandle,
+};
+use std::rc::Rc;
+
+/// Runs the app until it quits.
+pub fn run(options: Options, engine: impl Engine + 'static, home: impl Home + 'static) {
+    let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
+    app.run(move |cx| {
+        cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
+        let (shortcut, mut presses) = Shortcut::new();
+        let preferences = cx.new(|_| Preferences::new(Rc::new(home), Box::new(shortcut)));
+        let works = preferences.update(cx, |preferences, _| preferences.use_shortcut());
+        if works.is_ok() {
+            Events::new(options.events).send("started");
+        }
+        let keys = preferences.read(cx).settings().shortcut;
+        let (menu, mut choices) = MenuBar::new(keys);
+        let for_overlay = preferences.clone();
+        let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
+        let windows = cx.new(|cx| Windows::new(preferences, &overlay, menu, cx));
+        let from_menu = overlay.clone();
+        cx.spawn(async move |cx| {
+            while let Some(choice) = choices.next().await {
+                match choice {
+                    MenuChoice::Open => from_menu.update(cx, |overlay, cx| overlay.open(cx)),
+                    MenuChoice::Settings => windows.update(cx, |windows, cx| windows.settings(cx)),
+                    MenuChoice::Quit => cx.update(|cx| cx.quit()),
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            while let Some(()) = presses.next().await {
+                overlay.update(cx, |overlay, cx| overlay.press(cx));
+            }
+        })
+        .detach();
+    });
+}
+
+/// The windows besides the bar. They exist only while they are shown.
+struct Windows {
+    preferences: Entity<Preferences>,
+    settings: Option<WindowHandle<SettingsWindow>>,
+}
+
+impl Windows {
+    fn new(
+        preferences: Entity<Preferences>,
+        overlay: &Entity<Overlay>,
+        menu: MenuBar,
+        cx: &mut Context<Self>,
+    ) -> Windows {
+        cx.subscribe(&preferences, move |_, preferences, _: &Changed, cx| {
+            menu.show_keys(preferences.read(cx).settings().shortcut);
+        })
+        .detach();
+        cx.subscribe(overlay, |this, _, _: &WantsSettings, cx| this.settings(cx))
+            .detach();
+        Windows {
+            preferences,
+            settings: None,
+        }
+    }
+
+    /// Brings the window to the front, and makes a new one only if there is none.
+    fn settings(&mut self, cx: &mut Context<Self>) {
+        cx.activate(true);
+        let front = |_: &mut SettingsWindow, window: &mut gpui::Window, _: &mut Context<_>| {
+            window.activate_window();
+        };
+        if let Some(window) = self.settings
+            && window.update(cx, front).is_ok()
+        {
+            return;
+        }
+        let options = gpui::WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(centered(cx))),
+            ..settings::window_options()
+        };
+        let preferences = self.preferences.clone();
+        let opened = cx.open_window(options, |window, cx| {
+            cx.new(|cx| SettingsWindow::new(preferences, window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            let _ = this.update(cx, |this, _| match opened {
+                Ok(window) => this.settings = Some(window),
+                Err(error) => eprintln!("openctrl could not open its settings: {error}"),
+            });
+        })
+        .detach();
+    }
+}
+
+fn centered(cx: &App) -> Bounds<gpui::Pixels> {
+    Bounds::centered(None, settings::SIZE, cx)
+}

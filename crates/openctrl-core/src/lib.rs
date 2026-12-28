@@ -8,6 +8,7 @@ pub mod privacy;
 pub mod safety;
 mod scene;
 pub mod screen;
+pub mod settings;
 pub mod task;
 
 pub use address::{Address, Refused};

@@ -1,0 +1,19 @@
+# Settings and first start
+
+Date: 2026-12-28. Status: in progress. The owner approved the screens and said not to wait for a review of this plan.
+
+**Goal:** a person can set up openctrl without help, and change what it may do. Part of step 7 of [core.md](../design/core.md).
+
+**How:** `openctrl-core/src/settings.rs` says what can be set, `openctrl/src/home.rs` keeps it in a file, and `openctrl-ui` shows it.
+The windows ask everything through one trait, `Home`, so they are tested without a system.
+
+- [x] Settings in a file that only the person can read. A damaged entry does not take the others with it, and what a newer version wrote
+      survives going back to an older one.
+- [x] The window with General, Safety and Privacy. Everything works without a mouse.
+- [x] The keys that open the bar can be chosen. If another app has them, openctrl says so and keeps the ones that work.
+- [ ] By hand on both systems: open at login, light and dark while it is open, a second display, a screen reader.
+- [ ] Which apps count as encrypted mail and messaging comes from the safety rules. Until then the list is empty.
+- [ ] Your AI: provider, model, key, daily limit, coding agents. Needs the AI connection.
+- [ ] First start: choose the AI, connect, allow three things, try a command.
+- [ ] Updates, with the way back to the version before.
+- [ ] Saved tasks and Activity, together with learned tasks.

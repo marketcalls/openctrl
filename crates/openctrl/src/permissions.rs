@@ -1,6 +1,7 @@
 //! `openctrl --permissions`: what a person has to allow, and whether it really works.
 
 use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSString, NSURL};
 use openctrl_desktop::permissions::{Permission, ask, can_control, granted, wait};
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use std::fmt;
@@ -53,6 +54,50 @@ fn stop_text(stop: Option<StopProof>) -> &'static str {
         Some(StopProof::NoEvents) => "does not work. macOS passes no keys on.",
         Some(StopProof::SecureInput) => "waits, because a password is being typed somewhere.",
         None => "macOS does not allow it.",
+    }
+}
+
+/// For the settings window, in the order of [`Permission::ALL`].
+pub fn all() -> Vec<openctrl_ui::Permission> {
+    let words = |permission| match permission {
+        Permission::ControlApps => (
+            "Control other apps",
+            "So it can press buttons and type for you.",
+        ),
+        Permission::WatchInput => (
+            "Notice Esc and the mouse",
+            "So you can stop it at any moment.",
+        ),
+        Permission::RecordScreen => (
+            "See the screen",
+            "So it can find things. openctrl has to be opened again after this one.",
+        ),
+    };
+    let shown = |permission| {
+        let (name, reason) = words(permission);
+        openctrl_ui::Permission {
+            name: name.into(),
+            reason: reason.into(),
+            granted: granted(permission),
+        }
+    };
+    Permission::ALL.map(shown).into()
+}
+
+/// The system asks by itself only the first time. Afterwards the person has to find the switch, so openctrl opens that page.
+pub fn lead_to(permission: usize) {
+    let Some(permission) = Permission::ALL.get(permission) else {
+        return;
+    };
+    ask(*permission);
+    let page = match permission {
+        Permission::ControlApps => return, // here the system asks every time, with a button that leads there
+        Permission::WatchInput => "Privacy_ListenEvent",
+        Permission::RecordScreen => "Privacy_ScreenCapture",
+    };
+    let page = format!("x-apple.systempreferences:com.apple.preference.security?{page}");
+    if let Some(page) = NSURL::URLWithString(&NSString::from_str(&page)) {
+        NSWorkspace::sharedWorkspace().openURL(&page);
     }
 }
 

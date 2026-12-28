@@ -4,6 +4,8 @@
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod engine;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod home;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -16,7 +18,9 @@ fn main() -> std::process::ExitCode {
     use start::Start;
     match Start::read(std::env::args().skip(1)) {
         Ok(Start::App(options)) => {
-            openctrl_ui::run(options, engine::LocalEngine::new(system::ThisComputer));
+            let engine = engine::LocalEngine::new(system::ThisComputer);
+            let home = home::FileHome::new(system::settings_folder(), system::ThisComputer);
+            openctrl_ui::run(options, engine, home);
         }
         #[cfg(target_os = "macos")]
         Ok(Start::Permissions { watch }) => permissions::run(watch),

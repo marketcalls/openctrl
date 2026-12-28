@@ -1,50 +1,65 @@
-use crate::menu_bar::MenuChoice;
-use futures::StreamExt;
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use crate::menu_bar::{MenuChoice, MenuChoices};
+use crate::shortcut;
+use futures::channel::mpsc::unbounded;
+use openctrl_core::settings::Keys;
 use std::sync::Arc;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// The icon is there as long as this value lives.
-pub struct MenuBar {
-    choices: UnboundedReceiver<MenuChoice>,
-    _icon: Option<TrayIcon>,
+pub struct MenuBar(Option<Shown>);
+
+struct Shown {
+    _icon: TrayIcon,
+    open: MenuItem,
 }
 
 impl MenuBar {
-    pub fn new() -> MenuBar {
+    pub fn new(keys: Keys) -> (MenuBar, MenuChoices) {
         let (send, choices) = unbounded();
-        let icon = build(move |choice| {
+        let shown = build(move |choice| {
             let _ = send.unbounded_send(choice); // fails only while the app quits
         });
-        if let Err(error) = &icon {
+        if let Err(error) = &shown {
             eprintln!("openctrl could not show its icon next to the clock: {error}");
         }
-        MenuBar {
-            choices,
-            _icon: icon.ok(),
-        }
+        let menu = MenuBar(shown.ok());
+        menu.show_keys(keys);
+        (menu, MenuChoices(choices))
     }
 
-    /// A method and not the field, so that whoever waits for a choice also keeps the icon.
-    pub async fn chosen(&mut self) -> Option<MenuChoice> {
-        self.choices.next().await
+    /// The keys that open the bar stand next to its name.
+    pub fn show_keys(&self, keys: Keys) {
+        if let Some(shown) = &self.0 {
+            let keys = shortcut::name(keys).replace(' ', "");
+            shown.open.set_text(format!("Open openctrl\t{keys}"));
+        }
     }
 }
 
 fn build(
     chosen: impl Fn(MenuChoice) + Clone + Send + Sync + 'static,
-) -> Result<TrayIcon, Box<dyn std::error::Error>> {
-    let open = MenuItem::new("Open openctrl\tAlt+Space", true, None);
+) -> Result<Shown, Box<dyn std::error::Error>> {
+    let open = MenuItem::new("Open openctrl", true, None);
+    let settings = MenuItem::new("Settings…", true, None);
     let quit = MenuItem::new("Quit openctrl", true, None);
     let menu = Menu::new();
-    menu.append_items(&[&open, &PredefinedMenuItem::separator(), &quit])?;
-    let (open, quit, from_menu) = (open.id().clone(), quit.id().clone(), chosen.clone());
+    menu.append_items(&[
+        &open,
+        &PredefinedMenuItem::separator(),
+        &settings,
+        &PredefinedMenuItem::separator(),
+        &quit,
+    ])?;
+    let from_menu = chosen.clone();
+    let choices = [
+        (open.id().clone(), MenuChoice::Open),
+        (settings.id().clone(), MenuChoice::Settings),
+        (quit.id().clone(), MenuChoice::Quit),
+    ];
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-        if event.id == open {
-            from_menu(MenuChoice::Open);
-        } else if event.id == quit {
-            from_menu(MenuChoice::Quit);
+        if let Some((_, choice)) = choices.iter().find(|(id, _)| *id == event.id) {
+            from_menu(*choice);
         }
     })));
     TrayIconEvent::set_event_handler(Some(move |event| {
@@ -62,11 +77,11 @@ fn build(
     let picture = image::load_from_memory(picture)?.into_rgba8();
     let (width, height) = picture.dimensions();
     let icon = Icon::from_rgba(picture.into_raw(), width, height)?;
-    let tray = TrayIconBuilder::new()
+    let icon = TrayIconBuilder::new()
         .with_icon(icon)
         .with_tooltip("openctrl")
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
-    Ok(tray)
+    Ok(Shown { _icon: icon, open })
 }

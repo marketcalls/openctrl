@@ -1,0 +1,225 @@
+//! What a person can set, and how it is kept in a file.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Settings {
+    pub first_start_done: bool,
+    pub shortcut: Keys,
+    /// The bar stays when the work is done.
+    pub keep_visible: bool,
+    pub appearance: Appearance,
+    pub ai: Option<AiChoice>,
+    /// In cents. openctrl asks before a day costs more. Nothing means no limit.
+    pub daily_limit: Option<u32>,
+    /// Coding agents on this computer may work through openctrl.
+    pub agents: bool,
+    /// A script may hand over a command.
+    pub terminal: bool,
+    /// Apps by id, and websites by host, that openctrl stays out of, besides those that it always does.
+    pub hidden: Vec<String>,
+    /// Encrypted mail and messaging apps by id that openctrl may use.
+    pub messengers: Vec<String>,
+    /// Keep the conversation on this computer.
+    pub remember: bool,
+    pub check_for_updates: bool,
+    /// What a newer version wrote. It is still there after going back to this one and forward again.
+    #[serde(flatten)]
+    pub unknown: Map<String, Value>,
+}
+
+/// Which keys open the bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keys {
+    #[default]
+    AltSpace,
+    ControlAltSpace,
+    ShiftAltSpace,
+    /// With Command on a Mac, with Control elsewhere.
+    MainShiftSpace,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    LikeSystem,
+    Light,
+    Dark,
+}
+
+/// Never holds the key. That is in the key store of the system.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiChoice {
+    pub provider: String,
+    /// Only for a service that openctrl does not know by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    pub model: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            first_start_done: false,
+            shortcut: Keys::default(),
+            keep_visible: false,
+            appearance: Appearance::default(),
+            ai: None,
+            daily_limit: Some(500),
+            agents: false,
+            terminal: false,
+            hidden: Vec::new(),
+            messengers: Vec::new(),
+            remember: true,
+            check_for_updates: true,
+            unknown: Map::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// Also returns the names of what could not be read. Those have their first value again, the others stay.
+    pub fn read(text: &str) -> (Settings, Vec<String>) {
+        let Ok(Value::Object(entries)) = serde_json::from_str(text) else {
+            return (Settings::default(), vec!["everything".into()]);
+        };
+        let mut file = File {
+            entries,
+            lost: Vec::new(),
+        };
+        let first = Settings::default();
+        let settings = Settings {
+            first_start_done: file.take("first_start_done", first.first_start_done),
+            shortcut: file.take("shortcut", first.shortcut),
+            keep_visible: file.take("keep_visible", first.keep_visible),
+            appearance: file.take("appearance", first.appearance),
+            ai: file.take("ai", first.ai),
+            daily_limit: file.take("daily_limit", first.daily_limit),
+            agents: file.take("agents", first.agents),
+            terminal: file.take("terminal", first.terminal),
+            hidden: file.take_list("hidden"),
+            messengers: file.take_list("messengers"),
+            remember: file.take("remember", first.remember),
+            check_for_updates: file.take("check_for_updates", first.check_for_updates),
+            unknown: file.entries,
+        };
+        (settings, file.lost)
+    }
+
+    pub fn write(&self) -> String {
+        serde_json::to_string_pretty(self).expect("only text, numbers and lists")
+    }
+}
+
+struct File {
+    entries: Map<String, Value>,
+    lost: Vec<String>,
+}
+
+impl File {
+    fn take<T: DeserializeOwned>(&mut self, name: &str, first: T) -> T {
+        match self.entries.remove(name).map(serde_json::from_value) {
+            None => first,
+            Some(Ok(value)) => value,
+            Some(Err(_)) => {
+                self.lost.push(name.into());
+                first
+            }
+        }
+    }
+
+    /// Every entry counts for itself, because these lists say what openctrl must not touch.
+    fn take_list(&mut self, name: &str) -> Vec<String> {
+        let list: Vec<Value> = self.take(name, Vec::new());
+        let count = list.len();
+        let texts = list.into_iter().filter_map(|entry| match entry {
+            Value::String(text) => Some(text),
+            _ => None,
+        });
+        let texts: Vec<String> = texts.collect();
+        if texts.len() < count {
+            self.lost.push(name.into());
+        }
+        texts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn changed() -> Settings {
+        Settings {
+            first_start_done: true,
+            shortcut: Keys::ControlAltSpace,
+            appearance: Appearance::Dark,
+            ai: Some(AiChoice {
+                provider: "local".into(),
+                address: Some("http://localhost:8080".into()),
+                model: "small".into(),
+            }),
+            daily_limit: None,
+            hidden: vec!["com.example.diary".into(), "example.org".into()],
+            remember: false,
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn everything_comes_back_as_it_was_written() {
+        for settings in [Settings::default(), changed()] {
+            assert_eq!(Settings::read(&settings.write()), (settings, vec![]));
+        }
+    }
+
+    #[test]
+    fn one_damaged_entry_does_not_take_the_others_with_it() {
+        let text = changed().write().replace("\"control_alt_space\"", "7");
+        let (settings, lost) = Settings::read(&text);
+        assert_eq!(lost, ["shortcut"]);
+        assert_eq!(settings.shortcut, Keys::AltSpace);
+        assert_eq!(settings.hidden, changed().hidden);
+        assert_eq!(settings.appearance, Appearance::Dark);
+    }
+
+    #[test]
+    fn a_list_keeps_what_can_still_be_read() {
+        let text = r#"{"hidden": ["com.example.diary", 5, "example.org"]}"#;
+        let (settings, lost) = Settings::read(text);
+        assert_eq!(settings.hidden, changed().hidden);
+        assert_eq!(lost, ["hidden"]);
+    }
+
+    #[test]
+    fn a_file_that_is_no_settings_file_is_said_to_be_lost() {
+        for text in ["", "{", "[1]", "\u{0}\u{0}"] {
+            let (settings, lost) = Settings::read(text);
+            assert_eq!(settings, Settings::default());
+            assert_eq!(lost, ["everything"], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_missing_has_its_first_value_and_is_not_lost() {
+        assert_eq!(Settings::read("{}"), (Settings::default(), vec![]));
+    }
+
+    #[test]
+    fn going_back_to_an_older_version_keeps_what_the_newer_one_wrote() {
+        let (settings, lost) = Settings::read(r#"{"voice": {"on": true}}"#);
+        assert!(lost.is_empty());
+        assert!(settings.write().contains(r#""voice""#));
+    }
+
+    #[test]
+    fn nothing_risky_is_on_at_first() {
+        let first = Settings::default();
+        assert!(!first.agents && !first.terminal);
+        assert!(first.messengers.is_empty());
+        assert!(first.daily_limit.is_some());
+    }
+}

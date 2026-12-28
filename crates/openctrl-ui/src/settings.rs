@@ -1,0 +1,1006 @@
+//! The settings window. It shows only what already works.
+
+use crate::controls::{Pick, Picked, notice, row, rows, small, switch};
+use crate::home::{Changed, KnownApp, Permission, Preferences};
+use crate::icon::{self, Icon};
+use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
+use crate::shortcut;
+use crate::text_input::{TextEvent, TextInput};
+use crate::theme::Theme;
+use gpui::{
+    AnyElement, AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString, Size,
+    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
+    div, point, prelude::FluentBuilder, px, size,
+};
+use openctrl_core::Address;
+use openctrl_core::settings::Appearance;
+use std::time::Duration;
+
+const MAC: bool = cfg!(target_os = "macos");
+pub const SIZE: Size<gpui::Pixels> = size(px(760.0), px(520.0));
+
+/// A person allows things in the system's own settings. Nothing tells openctrl about it, so it looks.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// More would not fit below the field, and one more letter finds the right one.
+const MOST_FOUND: usize = 4;
+
+const APPEARANCES: [(Appearance, &str); 3] = [
+    (Appearance::LikeSystem, "Like the system"),
+    (Appearance::Light, "Light"),
+    (Appearance::Dark, "Dark"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    General,
+    Safety,
+    Privacy,
+}
+
+impl Page {
+    const ALL: [Page; 3] = [Page::General, Page::Safety, Page::Privacy];
+
+    fn name(self) -> &'static str {
+        match self {
+            Page::General => "General",
+            Page::Safety => "Safety",
+            Page::Privacy => "Privacy",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Page::General => Icon::Settings,
+            Page::Safety => Icon::Shield,
+            Page::Privacy => Icon::Lock,
+        }
+    }
+}
+
+/// What the window shows: a page, or a list that belongs to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Page(Page),
+    Permissions,
+    HiddenApps,
+    HiddenSites,
+    Messengers,
+}
+
+impl View {
+    fn page(self) -> Page {
+        match self {
+            View::Page(page) => page,
+            View::Permissions => Page::General,
+            View::HiddenApps | View::HiddenSites | View::Messengers => Page::Safety,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            View::Page(page) => page.name(),
+            View::Permissions => "Permissions",
+            View::HiddenApps => "Apps openctrl stays out of",
+            View::HiddenSites => "Sites openctrl stays out of",
+            View::Messengers => "Encrypted mail and messaging apps",
+        }
+    }
+}
+
+pub struct SettingsWindow {
+    preferences: Entity<Preferences>,
+    view: View,
+    theme: Theme,
+    shortcut: Entity<Pick>,
+    appearance: Entity<Pick>,
+    /// An app or a site to add to a list.
+    add: Entity<TextInput>,
+    /// Nothing until they are found.
+    apps: Option<Vec<KnownApp>>,
+    permissions: Vec<Permission>,
+    /// About what was typed last.
+    wrong: Option<SharedString>,
+    focus: FocusHandle,
+    _looking: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SettingsWindow {
+    pub fn new(
+        preferences: Entity<Preferences>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let theme = preferences.read(cx).theme(window);
+        let settings = preferences.read(cx).settings().clone();
+        let options = shortcut::CHOICES.map(|keys| shortcut::short_name(keys).into());
+        let chosen = shortcut::CHOICES
+            .iter()
+            .position(|keys| *keys == settings.shortcut);
+        let shortcut = Pick::new("Open the bar", options.to_vec(), chosen, &theme, cx);
+        let options = APPEARANCES.map(|(_, name)| name.into());
+        let chosen = APPEARANCES
+            .iter()
+            .position(|(appearance, _)| *appearance == settings.appearance);
+        let appearance = Pick::new("Appearance", options.to_vec(), chosen, &theme, cx);
+        let add = cx.new(|cx| TextInput::new("", &theme, cx).in_window());
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let subscriptions = vec![
+            cx.subscribe(&shortcut, |this, _, picked: &Picked, cx| {
+                let keys = shortcut::CHOICES[picked.0];
+                this.preferences
+                    .update(cx, |preferences, cx| preferences.choose_shortcut(keys, cx));
+            }),
+            cx.subscribe(&appearance, |this, _, picked: &Picked, cx| {
+                let appearance = APPEARANCES[picked.0].0;
+                this.change(cx, |settings| settings.appearance = appearance);
+            }),
+            cx.subscribe(&add, |this, _, event, cx| match event {
+                TextEvent::Changed => {
+                    this.wrong = None;
+                    cx.notify();
+                }
+                TextEvent::Submitted(text) => this.submitted(text, cx),
+            }),
+            cx.subscribe_in(&preferences, window, |this, _, _: &Changed, window, cx| {
+                this.follow(window, cx)
+            }),
+            cx.observe_window_appearance(window, |this, window, cx| this.follow(window, cx)),
+        ];
+        let permissions = preferences.read(cx).home().permissions();
+        SettingsWindow {
+            preferences,
+            view: View::Page(Page::General),
+            theme,
+            shortcut,
+            appearance,
+            add,
+            apps: None,
+            permissions,
+            wrong: None,
+            focus,
+            _looking: Self::look(cx),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn show(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = view;
+        self.wrong = None;
+        self.add.update(cx, |add, cx| {
+            add.set_placeholder(match view {
+                View::HiddenSites => "Add a site, such as example.com",
+                _ => "Add an app",
+            });
+            add.clear(cx);
+        });
+        let focus = match view {
+            View::HiddenApps | View::HiddenSites => self.add.read(cx).focus().clone(),
+            _ => self.focus.clone(),
+        };
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn change(
+        &self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut openctrl_core::settings::Settings),
+    ) {
+        self.preferences
+            .update(cx, |preferences, cx| preferences.change(change, cx));
+    }
+
+    /// Something was changed, here or in the system.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let preferences = self.preferences.read(cx);
+        let theme = preferences.theme(window);
+        let (settings, home) = (preferences.settings().clone(), preferences.home().clone());
+        self.theme = theme;
+        self.permissions = home.permissions();
+        let keys = |keys: &openctrl_core::settings::Keys| *keys == settings.shortcut;
+        let keys = shortcut::CHOICES.iter().position(keys);
+        let look = APPEARANCES
+            .iter()
+            .position(|(look, _)| *look == settings.appearance);
+        for (pick, chosen) in [(&self.shortcut, keys), (&self.appearance, look)] {
+            pick.update(cx, |pick, cx| {
+                pick.set_theme(&theme, cx);
+                pick.set(chosen, cx);
+            });
+        }
+        self.add.update(cx, |add, cx| add.set_theme(&theme, cx));
+        cx.notify();
+    }
+
+    /// Finds the apps, and from then on looks at the permissions.
+    fn look(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let find = this.update(cx, |this, cx| this.preferences.read(cx).home().apps());
+            let Ok(find) = find else { return };
+            let apps = cx.background_spawn(async move { find() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.apps = Some(apps);
+                cx.notify();
+            });
+            loop {
+                cx.background_executor().timer(LOOK_AGAIN).await;
+                let looked = this.update(cx, |this, cx| {
+                    if this.view != View::Permissions {
+                        return;
+                    }
+                    let now = this.preferences.read(cx).home().permissions();
+                    if now != this.permissions {
+                        this.permissions = now;
+                        cx.notify();
+                    }
+                });
+                if looked.is_err() {
+                    return; // the window is gone
+                }
+            }
+        })
+    }
+
+    /// Return was pressed in the field.
+    fn submitted(&mut self, text: &str, cx: &mut Context<Self>) {
+        let entry = match self.view {
+            View::HiddenSites => site(text).ok_or("That is not the address of a site."),
+            View::HiddenApps => {
+                let found = self.matching(text, cx);
+                let first = found.first().map(|app| app.id.clone());
+                first.ok_or("No app on this computer has that name.")
+            }
+            _ => return,
+        };
+        match entry {
+            Ok(entry) => self.hide(entry, cx),
+            Err(wrong) => self.wrong = Some(wrong.into()),
+        }
+        cx.notify();
+    }
+
+    fn hide(&mut self, entry: String, cx: &mut Context<Self>) {
+        self.wrong = None;
+        self.change(cx, |settings| {
+            if !settings.hidden.contains(&entry) {
+                settings.hidden.push(entry);
+            }
+        });
+    }
+
+    /// Apps with these words in their name that are not in the list yet. Nothing typed finds nothing.
+    fn matching(&self, text: &str, cx: &Context<Self>) -> Vec<KnownApp> {
+        let text = text.trim().to_lowercase();
+        let hidden = &self.preferences.read(cx).settings().hidden;
+        let fits = |app: &&KnownApp| {
+            !text.is_empty() && app.name.to_lowercase().contains(&text) && !hidden.contains(&app.id)
+        };
+        let apps = self.apps.iter().flatten().filter(fits);
+        apps.take(MOST_FOUND).cloned().collect()
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = event.keystroke.modifiers;
+        let main = if MAC { keys.platform } else { keys.control };
+        match event.keystroke.key.as_str() {
+            "tab" if keys.shift => window.focus_prev(cx),
+            "tab" => window.focus_next(cx),
+            "w" if main => window.remove_window(),
+            "escape" if !matches!(self.view, View::Page(_)) => {
+                self.show(View::Page(self.view.page()), window, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+}
+
+/// The site of an address, as a person means it: everything there, with and without "www".
+fn site(text: &str) -> Option<String> {
+    let address = Address::read(text.trim())?.ok()?;
+    let host = address.host().to_lowercase();
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+}
+
+impl SettingsWindow {
+    fn button(
+        &self,
+        label: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Button {
+        let press = cx.listener(move |this, _, window, cx| press(this, window, cx));
+        Button::new(label, Kind::Quiet, &self.theme, press)
+            .named(name)
+            .in_window()
+    }
+
+    fn leads_to(
+        &self,
+        label: &'static str,
+        name: &'static str,
+        view: View,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        self.button(label, name, cx, move |this, window, cx| {
+            this.show(view, window, cx)
+        })
+    }
+
+    fn general(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let preferences = self.preferences.read(cx);
+        let login = preferences.home().opens_at_login();
+        let keep_visible = preferences.settings().keep_visible;
+        let place = if MAC {
+            "in the menu bar"
+        } else {
+            "next to the clock"
+        };
+        let login_switch = cx.listener(move |this, _, _, cx| {
+            this.preferences
+                .update(cx, |preferences, cx| preferences.open_at_login(!login, cx));
+        });
+        let visible_switch = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.keep_visible = !keep_visible);
+        });
+        let mut list = vec![
+            row(
+                "Open at login",
+                format!("openctrl waits {place} until you call it."),
+                theme,
+                switch("Open at login", login, theme, login_switch),
+            ),
+            row(
+                "Open the bar",
+                "From any app.",
+                theme,
+                self.shortcut.clone(),
+            ),
+            row(
+                "Stop",
+                "From any app. This one can’t be changed.",
+                theme,
+                key_cap("esc esc".into(), false, theme),
+            ),
+            row(
+                "Keep the bar visible",
+                "Otherwise it goes away 6 seconds after the work is done.",
+                theme,
+                switch("Keep the bar visible", keep_visible, theme, visible_switch),
+            ),
+            row("Appearance", "", theme, self.appearance.clone()),
+        ];
+        if !self.permissions.is_empty() {
+            let missing = self.permissions.iter().filter(|p| !p.granted).count();
+            let text = match missing {
+                0 => "All are allowed.".to_string(),
+                1 => format!("1 of {} is missing.", self.permissions.len()),
+                missing => format!("{missing} of {} are missing.", self.permissions.len()),
+            };
+            let show = self.leads_to("Show", "Show the permissions", View::Permissions, cx);
+            list.push(row("Permissions", text, theme, show));
+        }
+        rows(list, theme)
+    }
+
+    fn safety(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let settings = self.preferences.read(cx).settings();
+        let sites = settings.hidden.iter().filter(|entry| is_site(entry, self));
+        let sites = sites.count();
+        let apps = settings.hidden.len() - sites;
+        let messengers = settings.messengers.len();
+        let added = |count: usize| match count {
+            0 => "You added none.".to_string(),
+            count => format!("You added {count} more."),
+        };
+        let allowed = match messengers {
+            0 => "Off until you allow one.".to_string(),
+            count => format!("You allowed {count}."),
+        };
+        let list = vec![
+            row(
+                "Apps openctrl stays out of",
+                format!("Password managers and wallets, always. {}", added(apps)),
+                theme,
+                self.leads_to("Change", "Change the apps", View::HiddenApps, cx),
+            ),
+            row(
+                "Sites openctrl stays out of",
+                format!(
+                    "Banks, investing, payments and crypto, always. {}",
+                    added(sites)
+                ),
+                theme,
+                self.leads_to("Change", "Change the sites", View::HiddenSites, cx),
+            ),
+            row(
+                "Encrypted mail and messaging apps",
+                format!("{allowed} Sending there always asks."),
+                theme,
+                self.leads_to("Allow one", "Allow one", View::Messengers, cx),
+            ),
+        ];
+        let check = Icon::Check.draw(icon::SIZE, theme.success);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(notice(
+                check.into_any_element(),
+                "Sending, paying and deleting always ask first",
+                "So does submitting a form. This can’t be turned off.",
+                theme,
+            ))
+            .child(rows(list, theme))
+    }
+
+    fn privacy(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let ai = self.preferences.read(cx).settings().ai.as_ref();
+        let ai = match ai {
+            Some(ai) => format!("Now that is {}.", ai.provider),
+            None => "You have not chosen one yet.".into(),
+        };
+        let info = Icon::Info.draw(icon::SIZE, theme.text);
+        div().child(notice(
+            info.into_any_element(),
+            "What openctrl sees goes only to the AI you chose",
+            format!(
+                "{ai} Keys, tokens, ID and card numbers are masked first. openctrl collects no usage data."
+            ),
+            theme,
+        ))
+    }
+
+    fn list_of_permissions(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let list = self
+            .permissions
+            .iter()
+            .enumerate()
+            .map(|(index, permission)| {
+                let end: AnyElement = if permission.granted {
+                    allowed(theme).into_any_element()
+                } else {
+                    let name = format!("Allow {}", permission.name);
+                    self.button("Allow", name, cx, move |this, _, cx| {
+                        this.preferences.read(cx).home().ask_for(index);
+                    })
+                    .into_any_element()
+                };
+                row(
+                    permission.name.clone(),
+                    permission.reason.clone(),
+                    theme,
+                    end,
+                )
+            });
+        let list = list.collect();
+        rows(list, theme)
+    }
+
+    fn hidden_apps(&self, cx: &mut Context<Self>) -> Div {
+        let hidden = self.preferences.read(cx).settings().hidden.clone();
+        let apps = hidden.into_iter().filter(|entry| !is_site(entry, self));
+        let list = apps.map(|id| {
+            let known = self.apps.iter().flatten().find(|app| app.id == id);
+            let name = known.map_or(id.clone(), |app| app.name.clone());
+            self.hidden_entry(name, id, cx)
+        });
+        let list = list.collect();
+        let text = self.add.read(cx).text().to_string();
+        let found = self.matching(&text, cx).into_iter().map(|app| {
+            let name = format!("Add {}", app.name);
+            let add = self.button("Add", name, cx, move |this, _, cx| {
+                this.add.update(cx, |add, cx| add.clear(cx));
+                this.hide(app.id.clone(), cx);
+            });
+            row(app.name, "", &self.theme, add)
+        });
+        let found = found.collect();
+        self.list_with_field("Password managers and wallets are always in it.", list)
+            .child(rows(found, &self.theme))
+    }
+
+    fn hidden_sites(&self, cx: &mut Context<Self>) -> Div {
+        let hidden = self.preferences.read(cx).settings().hidden.clone();
+        let sites = hidden.into_iter().filter(|entry| is_site(entry, self));
+        let list = sites.map(|site| self.hidden_entry(site.clone(), site, cx));
+        let list = list.collect();
+        self.list_with_field(
+            "Banks, investing, payments and crypto are always in it.",
+            list,
+        )
+    }
+
+    fn hidden_entry(&self, name: String, entry: String, cx: &mut Context<Self>) -> Div {
+        let remove = self.button(
+            "Remove",
+            format!("Remove {name}"),
+            cx,
+            move |this, _, cx| {
+                this.change(cx, |settings| {
+                    settings.hidden.retain(|other| *other != entry)
+                });
+            },
+        );
+        row(name, "", &self.theme, remove)
+    }
+
+    fn list_with_field(&self, text: &'static str, list: Vec<Div>) -> Div {
+        let theme = &self.theme;
+        let wrong = self.wrong.clone().map(|wrong| {
+            small(wrong, theme)
+                .debug_selector(|| "wrong".into())
+                .text_color(theme.danger)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(small(text, theme))
+            .child(field(self.add.clone(), theme))
+            .children(wrong)
+            .child(rows(list, theme))
+    }
+
+    fn messengers(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let on = self.preferences.read(cx).settings().messengers.clone();
+        let apps = self.apps.iter().flatten().filter(|app| app.messenger);
+        let list: Vec<_> = apps
+            .map(|app| {
+                let (id, on) = (app.id.clone(), on.contains(&app.id));
+                let click = cx.listener(move |this, _, _, cx| {
+                    let id = id.clone();
+                    this.change(cx, |settings| {
+                        settings.messengers.retain(|other| *other != id);
+                        if !on {
+                            settings.messengers.push(id);
+                        }
+                    });
+                });
+                row(
+                    app.name.clone(),
+                    "",
+                    theme,
+                    switch(app.name.clone(), on, theme, click),
+                )
+            })
+            .collect();
+        let text = match (&self.apps, list.is_empty()) {
+            (None, _) => "Looking for them.",
+            (_, true) => "There is none on this computer.",
+            _ => "What you allow here can be read and used, and sending still always asks.",
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(small(text, theme))
+            .child(rows(list, theme))
+    }
+
+    fn side(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let pages = Page::ALL.map(|page| {
+            let selected = self.view.page() == page;
+            let color = if selected { theme.text } else { theme.muted };
+            let item = pressable(page.name(), page.name())
+                .role(Role::Tab)
+                .aria_selected(selected)
+                .debug_selector(move || page.name().into())
+                .h(px(32.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(10.0))
+                .rounded(px(6.0))
+                .text_size(px(14.0))
+                .line_height(px(20.0))
+                .when(selected, |item| item.bg(theme.key).font_weight(SEMIBOLD))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show(View::Page(page), window, cx)),
+                )
+                .child(page.icon().draw(icon::SIZE, color))
+                .child(page.name());
+            reachable(item, &theme)
+        });
+        div()
+            .w(px(196.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .pt(px(if MAC { 50.0 } else { 14.0 }))
+            .px(px(10.0))
+            .bg(theme.side)
+            .border_r_1()
+            .border_color(theme.line)
+            .children(pages)
+    }
+
+    fn title(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let page = self.view.page();
+        let back = (self.view != View::Page(page)).then(|| {
+            let back = pressable("back", format!("Back to {}", page.name()))
+                .debug_selector(|| "back".into())
+                .size(px(26.0))
+                .ml(px(-6.0)) // so that the arrow stands above the text below
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.0))
+                .hover(|style| style.bg(theme.quiet))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show(View::Page(page), window, cx)),
+                )
+                .child(Icon::Back.draw(icon::SIZE, theme.text));
+            reachable(back, &theme)
+        });
+        div()
+            .h(px(60.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .children(back)
+            .child(
+                div()
+                    .text_size(px(20.0))
+                    .line_height(px(26.0))
+                    .font_weight(FontWeight::BOLD)
+                    .child(self.view.title()),
+            )
+    }
+}
+
+/// The list holds both. Ids of apps and hosts of sites look alike, so what is an app on this computer counts as one.
+fn is_site(entry: &str, window: &SettingsWindow) -> bool {
+    let known = window.apps.iter().flatten().any(|app| app.id == entry);
+    !known && site(entry).as_deref() == Some(entry)
+}
+
+fn allowed(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .text_color(theme.success)
+        .child(Icon::Check.draw(icon::SIZE, theme.success))
+        .child("Allowed")
+}
+
+fn field(input: Entity<TextInput>, theme: &Theme) -> Div {
+    div()
+        .min_h(px(36.0))
+        .flex()
+        .items_center()
+        .px(px(11.0))
+        .py(px(7.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(theme.edge)
+        .bg(theme.surface)
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .child(input)
+}
+
+impl Render for SettingsWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let content = match self.view {
+            View::Page(Page::General) => self.general(cx),
+            View::Page(Page::Safety) => self.safety(cx),
+            View::Page(Page::Privacy) => self.privacy(cx),
+            View::Permissions => self.list_of_permissions(cx),
+            View::HiddenApps => self.hidden_apps(cx),
+            View::HiddenSites => self.hidden_sites(cx),
+            View::Messengers => self.messengers(cx),
+        };
+        let problem = self.preferences.read(cx).problem().map(|problem| {
+            let warning = Icon::Warning.draw(icon::SIZE, theme.warning);
+            notice(
+                warning.into_any_element(),
+                "That was not saved",
+                problem.to_string(),
+                &theme,
+            )
+            .debug_selector(|| "problem".into())
+            .mb(px(14.0))
+        });
+        div()
+            .id("settings")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .size_full()
+            .flex()
+            .bg(theme.surface)
+            .text_color(theme.text)
+            .child(self.side(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .pl(px(28.0))
+                    .child(self.title(cx))
+                    .child(
+                        div()
+                            .id("page")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pr(px(28.0))
+                            .pb(px(26.0))
+                            .children(problem)
+                            .child(content),
+                    ),
+            )
+    }
+}
+
+pub fn window_options() -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some("openctrl settings".into()),
+            appears_transparent: MAC, // Windows draws its own above the content
+            traffic_light_position: Some(point(px(18.0), px(18.0))),
+        }),
+        is_resizable: false,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::home::tests::{FakeHome, FakeShortcuts};
+    use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+    use openctrl_core::settings::{Keys, Settings};
+    use std::rc::Rc;
+
+    struct Desk {
+        home: Rc<FakeHome>,
+        preferences: Entity<Preferences>,
+        window: WindowHandle<SettingsWindow>,
+    }
+
+    pub fn known_apps() -> Vec<KnownApp> {
+        let app = |name: &str, messenger| KnownApp {
+            id: format!("com.example.{}", name.to_lowercase()),
+            name: name.into(),
+            messenger,
+        };
+        vec![
+            app("Calendar", false),
+            app("Diary", false),
+            app("Letters", true),
+        ]
+    }
+
+    impl Desk {
+        fn new(cx: &mut TestAppContext) -> Desk {
+            let home = Rc::new(FakeHome {
+                known: known_apps(),
+                ..FakeHome::default()
+            });
+            let shortcuts = Box::new(FakeShortcuts {
+                taken: Some(Keys::ControlAltSpace),
+                ..FakeShortcuts::default()
+            });
+            let for_window = home.clone();
+            let preferences = cx.new(|_| Preferences::new(for_window, shortcuts));
+            let shown = preferences.clone();
+            let window = cx.add_window(|window, cx| SettingsWindow::new(shown, window, cx));
+            cx.run_until_parked();
+            Desk {
+                home,
+                preferences,
+                window,
+            }
+        }
+
+        fn view<'a>(&self, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
+            VisualTestContext::from_window(self.window.into(), cx).into_mut()
+        }
+
+        fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+            let view = self.view(cx);
+            let place = view.debug_bounds(name).expect(name).center();
+            view.simulate_click(place, Modifiers::none());
+            view.run_until_parked();
+        }
+
+        fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
+            self.view(cx).debug_bounds(name).is_some()
+        }
+
+        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+            cx.simulate_keystrokes(AnyWindowHandle::from(self.window), keys);
+        }
+
+        fn write(&self, text: &str, cx: &mut TestAppContext) {
+            cx.simulate_input(self.window.into(), text);
+            cx.run_until_parked();
+        }
+
+        fn settings(&self, cx: &TestAppContext) -> Settings {
+            self.preferences
+                .read_with(cx, |preferences, _| preferences.settings().clone())
+        }
+
+        fn problem(&self, cx: &TestAppContext) -> Option<String> {
+            self.preferences
+                .read_with(cx, |preferences, _| preferences.problem().map(String::from))
+        }
+    }
+
+    #[gpui::test]
+    fn a_switch_changes_the_setting_and_it_is_kept(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Keep the bar visible", cx);
+        assert!(desk.settings(cx).keep_visible);
+        assert!(desk.home.kept.borrow().last().unwrap().keep_visible);
+        desk.click("Open at login", cx);
+        assert!(desk.home.login.get());
+    }
+
+    #[gpui::test]
+    fn what_cannot_be_kept_goes_back_and_says_why(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.home.refuses.set(true);
+        desk.click("Keep the bar visible", cx);
+        assert!(!desk.settings(cx).keep_visible);
+        assert!(desk.shows("problem", cx));
+        desk.home.refuses.set(false);
+        desk.click("Keep the bar visible", cx);
+        assert!(!desk.shows("problem", cx));
+    }
+
+    #[gpui::test]
+    fn keys_that_another_app_uses_are_not_taken(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Open the bar", cx);
+        desk.click(shortcut::short_name(Keys::ControlAltSpace), cx);
+        assert_eq!(desk.settings(cx).shortcut, Keys::AltSpace);
+        let name = shortcut::name(Keys::ControlAltSpace);
+        assert!(desk.problem(cx).unwrap().contains(name));
+        let shown = |window: &SettingsWindow, cx: &gpui::App| window.shortcut.read(cx).chosen();
+        let shown = desk.window.read_with(cx, shown).unwrap();
+        assert_eq!(shown, Some(0), "the menu shows the keys that work");
+
+        desk.click("Open the bar", cx);
+        desk.click(shortcut::short_name(Keys::ShiftAltSpace), cx);
+        assert_eq!(desk.settings(cx).shortcut, Keys::ShiftAltSpace);
+        assert_eq!(desk.problem(cx), None);
+    }
+
+    #[gpui::test]
+    fn light_and_dark_can_be_chosen(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Appearance", cx);
+        desk.click("Dark", cx);
+        assert_eq!(desk.settings(cx).appearance, Appearance::Dark);
+        let theme = desk.window.read_with(cx, |window, _| window.theme).unwrap();
+        assert_eq!(theme.surface, Theme::new(true, None).surface);
+    }
+
+    #[gpui::test]
+    fn a_site_is_added_as_a_person_means_it_and_only_once(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Safety", cx);
+        desk.click("Change the sites", cx);
+        desk.write("https://www.Example.org/diary?day=1", cx);
+        desk.keys("enter", cx);
+        desk.write("example.org", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.settings(cx).hidden, ["example.org"]);
+        assert!(!desk.shows("wrong", cx));
+
+        desk.write("my bank", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.settings(cx).hidden, ["example.org"]);
+        assert!(desk.shows("wrong", cx));
+
+        desk.click("Remove example.org", cx);
+        assert!(desk.settings(cx).hidden.is_empty());
+    }
+
+    #[gpui::test]
+    fn an_app_is_found_by_its_name_and_added(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Safety", cx);
+        desk.click("Change the apps", cx);
+        desk.write("dia", cx);
+        assert!(!desk.shows("Add Calendar", cx));
+        desk.click("Add Diary", cx);
+        assert_eq!(desk.settings(cx).hidden, ["com.example.diary"]);
+        assert!(!desk.shows("Add Diary", cx));
+
+        desk.write("cal", cx);
+        desk.keys("enter", cx);
+        let both = ["com.example.diary", "com.example.calendar"];
+        assert_eq!(desk.settings(cx).hidden, both);
+        desk.click("Remove Diary", cx);
+        assert_eq!(desk.settings(cx).hidden, ["com.example.calendar"]);
+    }
+
+    #[gpui::test]
+    fn a_messenger_is_allowed_one_by_one(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Safety", cx);
+        desk.click("Allow one", cx);
+        assert!(!desk.shows("Calendar", cx));
+        desk.click("Letters", cx);
+        assert_eq!(desk.settings(cx).messengers, ["com.example.letters"]);
+        desk.click("Letters", cx);
+        assert!(desk.settings(cx).messengers.is_empty());
+    }
+
+    #[gpui::test]
+    fn a_permission_that_was_just_allowed_shows_by_itself(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.home.granted.set([true, false, false]);
+        desk.click("Show the permissions", cx);
+        desk.click("Allow Notice Esc and the mouse", cx);
+        assert_eq!(*desk.home.asked.borrow(), [1]);
+        desk.home.granted.set([true, true, false]);
+        cx.executor().advance_clock(LOOK_AGAIN);
+        cx.run_until_parked();
+        assert!(!desk.shows("Allow Notice Esc and the mouse", cx));
+        assert!(desk.shows("Allow See the screen", cx));
+    }
+
+    #[gpui::test]
+    fn everything_can_be_reached_without_a_mouse(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        // The three pages, and then the first control.
+        desk.keys("tab tab tab tab", cx);
+        let window = AnyWindowHandle::from(desk.window);
+        let press = |cx: &mut TestAppContext| {
+            // Letting go of the key is what presses the control.
+            let keystroke = gpui::Keystroke::parse("space").unwrap();
+            let view = VisualTestContext::from_window(window, cx).into_mut();
+            view.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            view.simulate_event(gpui::KeyUpEvent { keystroke });
+            view.run_until_parked();
+        };
+        press(cx);
+        assert!(desk.home.login.get());
+        desk.keys("shift-tab shift-tab", cx);
+        press(cx);
+        let view = desk.window.read_with(cx, |window, _| window.view).unwrap();
+        assert_eq!(view, View::Page(Page::Safety));
+    }
+
+    #[test]
+    fn only_a_site_is_a_site() {
+        for (text, host) in [
+            ("example.org", Some("example.org")),
+            (" WWW.example.org ", Some("example.org")),
+            ("http://news.example.org:80/a", Some("news.example.org")),
+            ("example", None),
+            ("two words", None),
+            ("", None),
+        ] {
+            assert_eq!(site(text).as_deref(), host, "{text:?}");
+        }
+    }
+}

@@ -3,8 +3,9 @@
 use crate::icon::{self, Icon};
 use crate::theme::Theme;
 use gpui::{
-    App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    App, BoxShadow, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, RenderOnce, Rgba, Role, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 pub const SEMIBOLD: FontWeight = FontWeight(590.0);
@@ -23,9 +24,12 @@ type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Button {
     label: SharedString,
+    /// For a screen reader, if several buttons have the same label.
+    name: SharedString,
     kind: Kind,
     icon: Option<Icon>,
     shortcut: Option<SharedString>,
+    in_window: bool,
     theme: Theme,
     click: Click,
 }
@@ -37,14 +41,22 @@ impl Button {
         theme: &Theme,
         click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Button {
+        let label = label.into();
         Button {
-            label: label.into(),
+            name: label.clone(),
+            label,
             kind,
             icon: None,
             shortcut: None,
+            in_window: false,
             theme: *theme,
             click: Box::new(click),
         }
+    }
+
+    pub fn named(mut self, name: impl Into<SharedString>) -> Button {
+        self.name = name.into();
+        self
     }
 
     pub fn icon(mut self, icon: Icon) -> Button {
@@ -59,6 +71,14 @@ impl Button {
     }
 }
 
+impl Button {
+    /// In a window with several controls, where Tab moves from one to the next. In the bar the field keeps the keyboard.
+    pub fn in_window(mut self) -> Button {
+        self.in_window = true;
+        self
+    }
+}
+
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let theme = self.theme;
@@ -68,9 +88,10 @@ impl RenderOnce for Button {
             Kind::Quiet => (theme.quiet, theme.quiet_hover, theme.text),
             Kind::Danger => (theme.quiet, theme.quiet_hover, theme.danger),
         };
-        let selector = self.label.to_string();
-        pressable(self.label.clone(), self.label.clone())
+        let selector = self.name.to_string();
+        pressable(self.name.clone(), self.name)
             .debug_selector(move || selector)
+            .when(self.in_window, |button| reachable(button, &theme))
             .h(px(34.0))
             .flex_none()
             .flex()
@@ -106,7 +127,18 @@ pub fn pressable(id: impl Into<SharedString>, label: impl Into<SharedString>) ->
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-fn key_cap(keys: SharedString, on_action: bool, theme: &Theme) -> Div {
+/// Reached with Tab, and then it shows that it has the keyboard.
+pub fn reachable(control: Stateful<Div>, theme: &Theme) -> Stateful<Div> {
+    let ring = |color: Rgba, width: f32| {
+        BoxShadow::new(px(0.0), px(0.0), color.into()).spread_radius(px(width))
+    };
+    let rings = vec![ring(theme.surface, 2.0), ring(theme.text, 4.0)];
+    control
+        .tab_index(0)
+        .focus_visible(|style| style.shadow(rings))
+}
+
+pub fn key_cap(keys: SharedString, on_action: bool, theme: &Theme) -> Div {
     let (ground, color) = if on_action {
         (theme.key_on_action, theme.on_action)
     } else {

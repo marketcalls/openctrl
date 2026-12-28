@@ -13,6 +13,11 @@ pub enum Icon {
     Down,
     Up,
     Warning,
+    Info,
+    Settings,
+    Shield,
+    Lock,
+    Back,
 }
 
 pub const SIZE: Pixels = px(16.0);
@@ -37,6 +42,20 @@ impl Icon {
             Icon::Down => ("M4 6L8 10L12 6", false),
             Icon::Up => ("M4 10L8 6L12 10", false),
             Icon::Warning => ("M8 2.5L14 13H2ZM8 6.5V9.3M8 11V11.2", false),
+            Icon::Info => (
+                "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M8 7.4V11M8 5V5.2",
+                false,
+            ),
+            Icon::Settings => (
+                "M2.5 5H7.5M11 5H13.5M2.5 11H5M8.5 11H13.5M7.5 5a1.75 1.75 0 1 0 3.5 0a1.75 1.75 0 1 0 -3.5 0M5 11a1.75 1.75 0 1 0 3.5 0a1.75 1.75 0 1 0 -3.5 0",
+                false,
+            ),
+            Icon::Shield => ("M8 2.2L13 4V8C13 11 10.8 13 8 14C5.2 13 3 11 3 8V4Z", false),
+            Icon::Lock => (
+                "M4 7.5H12V13H4ZM5.5 7.5V5.5A2.5 2.5 0 0 1 10.5 5.5V7.5",
+                false,
+            ),
+            Icon::Back => ("M10 4L6 8L10 12", false),
         };
         let paint = if filled {
             r#"fill="black""#

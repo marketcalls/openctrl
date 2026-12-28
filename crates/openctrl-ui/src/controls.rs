@@ -1,0 +1,479 @@
+//! What settings and first start are made of, besides the parts they share with the bar. Everything here also works without a mouse.
+
+use crate::icon::{self, Icon};
+use crate::parts::{SEMIBOLD, pressable, reachable};
+use crate::theme::Theme;
+use gpui::{
+    Anchor, AnyElement, App, AppContext, BoxShadow, ClickEvent, Context, Div, Entity, EventEmitter,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement, Pixels, Point, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Toggled, Window, anchored, deferred, div, point,
+    prelude::FluentBuilder, px, rgba,
+};
+
+/// On or off. It shows what is set, so whoever draws it changes the setting first.
+pub fn switch(
+    name: impl Into<SharedString>,
+    on: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let name = name.into();
+    let selector = name.to_string();
+    let (ground, knob) = if on {
+        (theme.action, theme.on_action)
+    } else {
+        (theme.switch_off, Theme::new(false, None).surface)
+    };
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    reachable(pressable(name.clone(), name), theme)
+        .role(Role::Switch)
+        .aria_toggled(toggled)
+        .debug_selector(move || selector)
+        .w(px(36.0))
+        .h(px(22.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .when(on, |switch| switch.justify_end())
+        .px(px(3.0))
+        .rounded(px(11.0))
+        .bg(ground)
+        .child(div().size(px(16.0)).rounded(px(8.0)).bg(knob))
+        .on_click(click)
+}
+
+/// One setting: what it is, a sentence about it, and the control.
+pub fn row(
+    title: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    theme: &Theme,
+    end: impl IntoElement,
+) -> Div {
+    let text = text.into();
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(14.0))
+                .line_height(px(20.0))
+                .font_weight(FontWeight::MEDIUM)
+                .child(title.into()),
+        )
+        .children((!text.is_empty()).then(|| small(text, theme)));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(24.0))
+        .py(px(13.0))
+        .child(words)
+        .child(end)
+}
+
+/// Rows with a line between them.
+pub fn rows(rows: Vec<Div>, theme: &Theme) -> Div {
+    let last = rows.len().saturating_sub(1);
+    let rows = rows.into_iter().enumerate().map(|(index, row)| {
+        row.when(index < last, |row| {
+            row.border_b_1().border_color(theme.line)
+        })
+    });
+    div().flex().flex_col().children(rows)
+}
+
+pub fn small(text: impl Into<SharedString>, theme: &Theme) -> Div {
+    div()
+        .text_size(px(13.0))
+        .line_height(px(18.0))
+        .text_color(theme.muted)
+        .child(text.into())
+}
+
+/// Something to know, not to press.
+pub fn notice(
+    icon: AnyElement,
+    title: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    theme: &Theme,
+) -> Div {
+    div()
+        .flex()
+        .gap(px(10.0))
+        .px(px(12.0))
+        .py(px(11.0))
+        .rounded(px(10.0))
+        .bg(theme.quiet)
+        .child(div().pt(px(2.0)).child(icon))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .line_height(px(20.0))
+                        .font_weight(SEMIBOLD)
+                        .child(title.into()),
+                )
+                .child(small(text, theme)),
+        )
+}
+
+/// One of several, chosen from a menu.
+pub struct Pick {
+    name: SharedString,
+    options: Vec<SharedString>,
+    chosen: Option<usize>,
+    /// Shown as long as nothing is chosen.
+    empty: SharedString,
+    /// The option that Return would take, while the menu is open.
+    marked: Option<usize>,
+    /// Where the mouse was pressed outside of the menu, which closed it.
+    closed_at: Option<Point<Pixels>>,
+    /// That was on the button, so the same click must not open it again.
+    just_closed: bool,
+    focus: FocusHandle,
+    theme: Theme,
+}
+
+/// The person chose this one, and it is not the one from before.
+pub struct Picked(pub usize);
+
+impl EventEmitter<Picked> for Pick {}
+
+impl Pick {
+    pub fn new(
+        name: impl Into<SharedString>,
+        options: Vec<SharedString>,
+        chosen: Option<usize>,
+        theme: &Theme,
+        cx: &mut App,
+    ) -> Entity<Pick> {
+        cx.new(|cx| Pick {
+            name: name.into(),
+            options,
+            chosen,
+            empty: "Choose".into(),
+            marked: None,
+            closed_at: None,
+            just_closed: false,
+            focus: cx.focus_handle().tab_index(0).tab_stop(true),
+            theme: *theme,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn chosen(&self) -> Option<usize> {
+        self.chosen
+    }
+
+    pub fn set(&mut self, chosen: Option<usize>, cx: &mut Context<Self>) {
+        self.chosen = chosen;
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
+        self.theme = *theme;
+        cx.notify();
+    }
+
+    fn open(&mut self, cx: &mut Context<Self>) {
+        self.marked = (!self.options.is_empty()).then(|| self.chosen.unwrap_or(0));
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn take(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.close(cx);
+        if self.chosen != Some(index) {
+            self.chosen = Some(index);
+            cx.emit(Picked(index));
+        }
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        if stroke.modifiers.modified() {
+            return;
+        }
+        let last = self.options.len().saturating_sub(1);
+        let marked = match (stroke.key.as_str(), self.marked) {
+            ("down" | "up", None) => return self.open(cx),
+            ("down", Some(marked)) => (marked + 1).min(last),
+            ("up", Some(marked)) => marked.saturating_sub(1),
+            ("home", Some(_)) => 0,
+            ("end", Some(_)) => last,
+            ("enter" | "space", Some(marked)) => {
+                window.prevent_default(); // or letting go of the key would open it again
+                return self.take(marked, cx);
+            }
+            ("escape", Some(_)) => {
+                cx.stop_propagation(); // or it would also close the window
+                return self.close(cx);
+            }
+            ("tab", Some(_)) => return self.close(cx),
+            (letter, Some(marked)) => {
+                let begins = |index: &usize| {
+                    let option = self.options[*index].to_lowercase();
+                    option.starts_with(letter)
+                };
+                let after = (marked + 1..=last).chain(0..=marked);
+                match after.into_iter().find(begins) {
+                    Some(next) => next,
+                    None => return,
+                }
+            }
+            _ => return,
+        };
+        self.marked = Some(marked);
+        cx.notify();
+    }
+
+    fn menu(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = self.theme;
+        let options = self.options.iter().enumerate().map(|(index, option)| {
+            let selector = option.to_string();
+            let chosen = self.chosen == Some(index);
+            div()
+                .id(("option", index))
+                .role(Role::ListBoxOption)
+                .aria_label(option.clone())
+                .aria_selected(chosen)
+                .debug_selector(move || selector)
+                .h(px(30.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .pl(px(8.0))
+                .pr(px(14.0))
+                .rounded(px(6.0))
+                .whitespace_nowrap()
+                .when(index == marked, |row| row.bg(theme.quiet))
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if this.marked.is_some_and(|marked| marked != index) {
+                        this.marked = Some(index);
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.take(index, cx)))
+                .child(
+                    div()
+                        .size(icon::SIZE)
+                        .flex_none()
+                        .children(chosen.then(|| Icon::Check.draw(icon::SIZE, theme.text))),
+                )
+                .child(option.clone())
+        });
+        let shadow =
+            BoxShadow::new(px(0.0), px(8.0), rgba(0x1f112633).into()).blur_radius(px(24.0));
+        div()
+            .id("menu")
+            .role(Role::ListBox)
+            .aria_label(self.name.clone())
+            .occlude()
+            .min_w(px(150.0))
+            .max_h(px(280.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .p(px(5.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(theme.line)
+            .bg(theme.surface)
+            .shadow(vec![shadow])
+            .text_size(px(14.0))
+            .line_height(px(20.0))
+            .text_color(theme.text)
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                this.closed_at = Some(event.position);
+                this.close(cx);
+            }))
+            .children(options)
+    }
+}
+
+impl Render for Pick {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let label = match self.chosen {
+            Some(index) => self.options[index].clone(),
+            None => self.empty.clone(),
+        };
+        let selector = self.name.to_string();
+        let menu = self.marked.map(|marked| {
+            deferred(
+                anchored()
+                    .anchor(Anchor::TopRight)
+                    .offset(point(px(0.0), px(4.0)))
+                    .child(self.menu(marked, cx)),
+            )
+            .with_priority(1)
+        });
+        let button = pressable(self.name.clone(), self.name.clone())
+            .role(Role::ComboBox)
+            .aria_value(label.clone())
+            .aria_expanded(self.marked.is_some())
+            .debug_selector(move || selector)
+            .h(px(34.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(13.0))
+            .pr(px(9.0))
+            .rounded(px(6.0))
+            .bg(theme.quiet)
+            .hover(|style| style.bg(theme.quiet_hover))
+            .text_size(px(14.0))
+            .line_height(px(20.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.text)
+            .whitespace_nowrap();
+        reachable(button, &theme)
+            .track_focus(&self.focus)
+            .flex_none()
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.just_closed = this.closed_at.take() == Some(event.position);
+                }),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus.clone(), cx);
+                if !std::mem::take(&mut this.just_closed) {
+                    this.open(cx);
+                }
+            }))
+            .child(label)
+            .child(Icon::Down.draw(icon::SIZE, theme.muted))
+            .children(menu.map(|menu| div().absolute().right_0().bottom_0().child(menu)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AnyWindowHandle, TestAppContext, VisualTestContext, WindowHandle};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Desk {
+        window: WindowHandle<Holder>,
+        picked: Rc<RefCell<Vec<usize>>>,
+    }
+
+    struct Holder(Entity<Pick>);
+
+    impl Render for Holder {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .p(px(20.0))
+                .child(div().flex().child(self.0.clone()))
+        }
+    }
+
+    impl Desk {
+        fn new(cx: &mut TestAppContext) -> Desk {
+            let window = cx.add_window(|window, cx| {
+                let options = ["Light", "Dark", "Like the system"].map(SharedString::from);
+                let theme = Theme::new(false, None);
+                let pick = Pick::new("Appearance", options.to_vec(), Some(0), &theme, cx);
+                window.focus(&pick.read(cx).focus.clone(), cx);
+                Holder(pick)
+            });
+            let picked = Rc::new(RefCell::new(Vec::new()));
+            let seen = picked.clone();
+            let pick = window.read_with(cx, |holder, _| holder.0.clone()).unwrap();
+            cx.update(|cx| {
+                cx.subscribe(&pick, move |_, picked: &Picked, _| {
+                    seen.borrow_mut().push(picked.0);
+                })
+                .detach();
+            });
+            cx.run_until_parked();
+            Desk { window, picked }
+        }
+
+        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+            cx.simulate_keystrokes(AnyWindowHandle::from(self.window), keys);
+        }
+
+        fn marked(&self, cx: &TestAppContext) -> Option<usize> {
+            let read = |holder: &Holder, cx: &App| holder.0.read(cx).marked;
+            self.window.read_with(cx, read).unwrap()
+        }
+
+        fn chosen(&self, cx: &TestAppContext) -> Option<usize> {
+            let read = |holder: &Holder, cx: &App| holder.0.read(cx).chosen;
+            self.window.read_with(cx, read).unwrap()
+        }
+
+        fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+            let mut view = VisualTestContext::from_window(self.window.into(), cx);
+            let place = view.debug_bounds(name).expect(name).center();
+            view.simulate_click(place, gpui::Modifiers::none());
+            view.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn a_menu_can_be_used_with_keys_alone(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.keys("down", cx);
+        assert_eq!(desk.marked(cx), Some(0), "opens on what is chosen");
+        desk.keys("down down down enter", cx);
+        assert_eq!(*desk.picked.borrow(), [2]);
+        assert_eq!((desk.marked(cx), desk.chosen(cx)), (None, Some(2)));
+    }
+
+    #[gpui::test]
+    fn escape_closes_the_menu_and_changes_nothing(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.keys("down down escape", cx);
+        assert_eq!((desk.marked(cx), desk.chosen(cx)), (None, Some(0)));
+        assert!(desk.picked.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn choosing_the_same_again_is_no_change(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.keys("down enter", cx);
+        assert_eq!(desk.marked(cx), None);
+        assert!(desk.picked.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_letter_goes_to_the_next_option_that_begins_with_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.keys("down l", cx);
+        assert_eq!(desk.marked(cx), Some(2));
+        desk.keys("l", cx);
+        assert_eq!(desk.marked(cx), Some(0));
+    }
+
+    #[gpui::test]
+    fn a_menu_can_be_used_with_the_mouse(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Appearance", cx);
+        assert_eq!(desk.marked(cx), Some(0));
+        desk.click("Dark", cx);
+        assert_eq!(*desk.picked.borrow(), [1]);
+        desk.click("Appearance", cx);
+        desk.click("Appearance", cx);
+        assert_eq!(desk.marked(cx), None, "a second click closes it");
+    }
+}

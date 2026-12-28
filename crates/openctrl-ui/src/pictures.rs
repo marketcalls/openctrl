@@ -7,13 +7,18 @@
 use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::events::Events;
+use crate::home::Preferences;
+use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
 use crate::scene_view::SceneView;
+use crate::settings::tests::known_apps;
+use crate::settings::{self, Page, SettingsWindow, View};
 use crate::theme::Theme;
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
     Render, Rgba, Styled, Window, div, px, rgb, size,
 };
 use gpui_platform_apple::AppleTextSystem;
+use openctrl_core::settings::{Appearance, Settings};
 use openctrl_core::{Choice, Progress, Scene, State, Step, Weight};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -171,10 +176,12 @@ fn typing() {
             "cal",
             "Reply to Priya that Thursday at 3 works, and add it to my calendar",
         ];
+        let home = preferences(Rc::default(), cx);
         let bars = words.map(|words| {
             cx.new(|cx| {
                 let engine = Rc::new(FakeEngine::default());
-                let mut bar = Bar::new(engine, Ok(()), Events::new(false), window, cx);
+                let mut bar =
+                    Bar::new(engine, home.clone(), Ok(()), Events::new(false), window, cx);
                 bar.write(words, cx);
                 bar
             })
@@ -198,4 +205,53 @@ fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
 fn states() {
     draw("states.png", None);
     draw("states-accent.png", Some(rgb(0x007aff)));
+}
+
+/// Every page of the settings, in light and in dark.
+#[test]
+#[ignore = "draws pictures to look at"]
+fn settings_pages() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let pages = [
+        ("general", View::Page(Page::General)),
+        ("safety", View::Page(Page::Safety)),
+        ("privacy", View::Page(Page::Privacy)),
+        ("permissions", View::Permissions),
+        ("apps", View::HiddenApps),
+        ("sites", View::HiddenSites),
+        ("messengers", View::Messengers),
+    ];
+    for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
+        for (name, page) in pages {
+            let home = FakeHome {
+                first: Settings {
+                    appearance,
+                    hidden: vec!["com.example.diary".into(), "example.org".into()],
+                    ..Settings::default()
+                },
+                known: known_apps(),
+                ..FakeHome::default()
+            };
+            home.login.set(true);
+            home.granted.set([true, false, false]);
+            let shown = |window: &mut Window, cx: &mut gpui::App| {
+                let shortcuts = Box::new(FakeShortcuts::default());
+                let preferences = cx.new(|_| Preferences::new(Rc::new(home), shortcuts));
+                cx.new(|cx| {
+                    let mut settings = SettingsWindow::new(preferences, window, cx);
+                    settings.show(page, window, cx);
+                    settings
+                })
+            };
+            let window = cx.open_window(settings::SIZE, shown).unwrap();
+            cx.run_until_parked();
+            save(
+                &mut cx,
+                window.into(),
+                &format!("settings-{name}-{look}.png"),
+            );
+        }
+    }
 }

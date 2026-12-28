@@ -5,6 +5,8 @@ use gpui::{Rgba, rgb, rgba};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub surface: Rgba,
+    /// Behind the list of pages in settings.
+    pub side: Rgba,
     /// Behind quiet buttons and quoted text.
     pub quiet: Rgba,
     pub quiet_hover: Rgba,
@@ -19,6 +21,10 @@ pub struct Theme {
     pub step: Rgba,
     pub danger: Rgba,
     pub warning: Rgba,
+    pub success: Rgba,
+    /// Around a field.
+    pub edge: Rgba,
+    pub switch_off: Rgba,
     /// Behind the name of a key, on a quiet button and on the main one.
     pub key: Rgba,
     pub key_on_action: Rgba,
@@ -75,6 +81,7 @@ const LIGHT_KEY: u32 = 0x1f112614;
 fn light_theme() -> Theme {
     Theme {
         surface: rgb(0xffffff),
+        side: rgb(0xf7f6f8),
         quiet: rgb(0xf2f0f3),
         quiet_hover: rgb(0xe9e6eb),
         line: rgb(0xe3dfe5),
@@ -86,6 +93,9 @@ fn light_theme() -> Theme {
         step: rgb(0xf68479),
         danger: rgb(0xb3261e),
         warning: rgb(0x8a5300),
+        success: rgb(0x1b7a4b),
+        edge: rgb(0x8d8394),
+        switch_off: rgb(0x8d8394),
         key: rgba(LIGHT_KEY),
         key_on_action: rgba(DARK_KEY),
         selection: rgba(0xff3b7433),
@@ -95,6 +105,7 @@ fn light_theme() -> Theme {
 fn dark_theme() -> Theme {
     Theme {
         surface: rgb(0x1d1721),
+        side: rgb(0x17121a),
         quiet: rgb(0x2c2531),
         quiet_hover: rgb(0x382f3e),
         line: rgb(0x3a3240),
@@ -106,6 +117,9 @@ fn dark_theme() -> Theme {
         step: rgb(0xf68479),
         danger: rgb(0xff8a80),
         warning: rgb(0xf2b84b),
+        success: rgb(0x6fd3a0),
+        edge: rgb(0x7d7185),
+        switch_off: rgb(0x7d7185),
         key: rgba(DARK_KEY),
         key_on_action: rgba(LIGHT_KEY),
         selection: rgba(0xff5c8a4d),
@@ -129,12 +143,27 @@ mod tests {
                 ("action", theme.on_action, theme.action),
                 ("danger", theme.danger, theme.quiet),
                 ("warning", theme.warning, theme.surface),
+                ("success", theme.success, theme.surface),
+                ("success on quiet", theme.success, theme.quiet),
+                ("text on the side", theme.text, theme.side),
+                ("muted on the side", theme.muted, theme.side),
             ] {
                 let contrast = contrast(text, ground);
                 assert!(
                     contrast >= READABLE,
                     "{name}, dark: {dark}, is {contrast:.1}"
                 );
+            }
+        }
+    }
+
+    /// What shows where a control is, and whether it is on. The guidelines ask for 3 there.
+    #[test]
+    fn fields_and_switches_can_be_seen_in_light_and_dark() {
+        for dark in [false, true] {
+            let theme = Theme::new(dark, None);
+            for color in [theme.edge, theme.switch_off] {
+                assert!(contrast(color, theme.surface) >= 3.0, "dark: {dark}");
             }
         }
     }

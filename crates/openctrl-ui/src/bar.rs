@@ -2,8 +2,8 @@
 
 use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
+use crate::home::{Changed, Preferences};
 use crate::icon::{self, Icon};
-use crate::panel;
 use crate::parts::{pressable, surface};
 use crate::place::SMALLEST;
 use crate::scene_view::{Pressed, SceneView, with_finished_steps};
@@ -14,7 +14,7 @@ use futures::StreamExt;
 use gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Size,
-    StatefulInteractiveElement, Styled, Task, Window, WindowAppearance, div, px,
+    StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use openctrl_core::{Action, Scene, Weight};
 use std::rc::Rc;
@@ -39,6 +39,7 @@ pub enum BarEvent {
     SceneChanged,
     /// The person wants to type.
     WantsKeyboard,
+    WantsSettings,
     /// Another window took the keyboard.
     KeyboardLost,
     /// What is shown got higher or lower.
@@ -47,6 +48,7 @@ pub enum BarEvent {
 
 pub struct Bar {
     engine: Rc<dyn Engine>,
+    preferences: Entity<Preferences>,
     events: Events,
     theme: Theme,
     input: Entity<TextInput>,
@@ -73,12 +75,13 @@ impl EventEmitter<BarEvent> for Bar {}
 impl Bar {
     pub fn new(
         engine: Rc<dyn Engine>,
+        preferences: Entity<Preferences>,
         shortcut: Result<(), ShortcutError>,
         events: Events,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let theme = theme(window);
+        let theme = preferences.read(cx).theme(window);
         let input = cx.new(|cx| TextInput::new("What should I do?", &theme, cx));
         cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
             TextEvent::Changed => this.text_changed(cx),
@@ -87,6 +90,10 @@ impl Bar {
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.renew_theme(window, cx))
             .detach();
+        cx.subscribe_in(&preferences, window, |this, _, _: &Changed, window, cx| {
+            this.renew_theme(window, cx);
+        })
+        .detach();
         cx.observe_window_activation(window, |_, window, cx| {
             if !window.is_window_active() {
                 cx.emit(BarEvent::KeyboardLost);
@@ -97,14 +104,18 @@ impl Bar {
         let scene = shortcut
             .err()
             .map(|ShortcutError::Refused(_)| Scene::Problem {
-                title: format!("{} is taken", shortcut::NAME),
+                title: format!(
+                    "{} is taken",
+                    shortcut::name(preferences.read(cx).settings().shortcut)
+                ),
                 text: format!(
                     "Another app uses this shortcut. You can open openctrl {ICON_PLACE}."
                 ),
-                fix: None,
+                fix: Some("Choose different keys".into()),
             });
         Bar {
             engine,
+            preferences,
             events,
             theme,
             input,
@@ -166,8 +177,8 @@ impl Bar {
     }
 
     fn renew_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.theme = theme(window);
-        let theme = self.theme;
+        let theme = self.preferences.read(cx).theme(window);
+        self.theme = theme;
         self.input
             .update(cx, |input, cx| input.set_theme(&theme, cx));
         cx.notify();
@@ -237,6 +248,10 @@ impl Bar {
                 if now.duration_since(self.shown_since) >= TOO_SOON {
                     self.engine.press(Action::Choose(choice));
                 }
+            }
+            // No task has run yet, so this is about the shortcut.
+            Pressed::Action(Action::Fix) if self.task.is_none() => {
+                cx.emit(BarEvent::WantsSettings);
             }
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
@@ -510,17 +525,10 @@ impl Render for Bar {
     }
 }
 
-fn theme(window: &Window) -> Theme {
-    let dark = matches!(
-        window.appearance(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark
-    );
-    Theme::new(dark, panel::chosen_accent())
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::home::tests::preferences;
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle};
     use openctrl_core::{Choice, Progress, State, Step};
     use std::cell::RefCell;
@@ -575,8 +583,9 @@ pub mod tests {
         fn new(cx: &mut TestAppContext) -> Desk {
             let engine = Rc::new(FakeEngine::default());
             let for_bar = engine.clone();
+            let home = cx.update(|cx| preferences(Rc::default(), cx));
             let window = cx.add_window(|window, cx| {
-                let mut bar = Bar::new(for_bar, Ok(()), Events::new(false), window, cx);
+                let mut bar = Bar::new(for_bar, home, Ok(()), Events::new(false), window, cx);
                 bar.type_now(window, cx);
                 bar
             });

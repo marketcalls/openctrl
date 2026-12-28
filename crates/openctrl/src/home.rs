@@ -1,0 +1,223 @@
+//! Keeps the settings in a file, and does what the settings window asks of the system.
+
+use openctrl_core::settings::Settings;
+use openctrl_ui::{Home, KnownApp, Permission};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// What the settings window needs from the system.
+pub trait Computer {
+    fn opens_at_login(&self) -> bool;
+    fn open_at_login(&self, on: bool) -> Result<(), String>;
+    fn permissions(&self) -> Vec<Permission>;
+    fn ask_for(&self, permission: usize);
+    fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send>;
+}
+
+pub struct FileHome<C> {
+    folder: PathBuf,
+    computer: C,
+}
+
+const FILE: &str = "settings.json";
+/// What could not be read, in case the person wants to repair it.
+const DAMAGED: &str = "settings-damaged.json";
+
+impl<C: Computer> FileHome<C> {
+    pub fn new(folder: PathBuf, computer: C) -> FileHome<C> {
+        FileHome { folder, computer }
+    }
+}
+
+/// Also says what is wrong with them, in words for the person. That is said once, because the damaged file is moved away.
+fn read(folder: &Path) -> (Settings, Option<String>) {
+    let file = folder.join(FILE);
+    let bytes = match fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return (Settings::default(), None);
+        }
+        Err(error) => {
+            let problem =
+                format!("Your settings could not be read, so the first ones apply. {error}");
+            return (Settings::default(), Some(problem));
+        }
+    };
+    let (settings, lost) = Settings::read(&String::from_utf8_lossy(&bytes));
+    if lost.is_empty() {
+        return (settings, None);
+    }
+    // First the copy, then the repaired file. Whatever goes wrong in between, nothing is lost.
+    let _ = fs::copy(&file, folder.join(DAMAGED));
+    let _ = write(folder, &settings);
+    let protects = |name: &String| ["everything", "hidden"].contains(&name.as_str());
+    let mut problem =
+        "Some of your settings were damaged and have their first value again.".to_string();
+    if lost.iter().any(protects) {
+        problem += " Please check under Safety which apps and sites openctrl stays out of.";
+    }
+    (settings, Some(problem))
+}
+
+/// Writes a new file and puts it in place of the old one, so that there is always a complete one.
+fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
+    make_folder(folder)?;
+    let new = folder.join("settings-new.json");
+    let mut file = only_for_the_person(&new)?;
+    file.write_all(settings.write().as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&new, folder.join(FILE))
+}
+
+#[cfg(unix)]
+fn make_folder(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)
+}
+
+#[cfg(unix)]
+fn only_for_the_person(file: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = fs::OpenOptions::new();
+    options
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(file)
+}
+
+/// On Windows the folder of a person is closed to others anyway.
+#[cfg(not(unix))]
+fn make_folder(folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder)
+}
+
+#[cfg(not(unix))]
+fn only_for_the_person(file: &Path) -> io::Result<fs::File> {
+    fs::File::create(file)
+}
+
+impl<C: Computer> Home for FileHome<C> {
+    fn settings(&self) -> (Settings, Option<String>) {
+        read(&self.folder)
+    }
+
+    fn keep(&self, settings: &Settings) -> Result<(), String> {
+        write(&self.folder, settings).map_err(|error| error.to_string())
+    }
+
+    fn opens_at_login(&self) -> bool {
+        self.computer.opens_at_login()
+    }
+
+    fn open_at_login(&self, on: bool) -> Result<(), String> {
+        self.computer.open_at_login(on)
+    }
+
+    fn permissions(&self) -> Vec<Permission> {
+        self.computer.permissions()
+    }
+
+    fn ask_for(&self, permission: usize) {
+        self.computer.ask_for(permission);
+    }
+
+    fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
+        self.computer.apps()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openctrl_core::settings::Appearance;
+
+    /// Its own folder for every test, gone at the end.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Folder {
+            let folder = format!("openctrl-test-{}-{name}", std::process::id());
+            Folder(std::env::temp_dir().join(folder).join("openctrl"))
+        }
+
+        fn file(&self, name: &str) -> String {
+            fs::read_to_string(self.0.join(name)).unwrap_or_default()
+        }
+
+        fn put(&self, text: &str) {
+            fs::create_dir_all(&self.0).unwrap();
+            fs::write(self.0.join(FILE), text).unwrap();
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    fn dark() -> Settings {
+        Settings {
+            appearance: Appearance::Dark,
+            hidden: vec!["example.org".into()],
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn settings_are_there_again_after_a_restart() {
+        let folder = Folder::new("restart");
+        assert_eq!(read(&folder.0), (Settings::default(), None));
+        write(&folder.0, &dark()).unwrap();
+        assert_eq!(read(&folder.0), (dark(), None));
+        let files: Vec<_> = fs::read_dir(&folder.0).unwrap().collect();
+        assert_eq!(files.len(), 1, "nothing else stays behind");
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_and_the_person_hears_about_it() {
+        let folder = Folder::new("damaged");
+        folder.put("{ half a fi");
+        let (settings, problem) = read(&folder.0);
+        assert_eq!(settings, Settings::default());
+        let problem = problem.unwrap();
+        assert!(problem.contains("stays out of"), "{problem}");
+        assert_eq!(folder.file(DAMAGED), "{ half a fi");
+        assert_eq!(read(&folder.0), (Settings::default(), None), "said once");
+    }
+
+    #[test]
+    fn one_damaged_entry_is_named_only_if_it_protects_something() {
+        let folder = Folder::new("entry");
+        folder.put(r#"{"appearance": "purple", "remember": false}"#);
+        let (settings, problem) = read(&folder.0);
+        assert!(!settings.remember);
+        assert!(!problem.unwrap().contains("stays out of"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_person_can_read_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new("mode");
+        write(&folder.0, &dark()).unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder.0.join(FILE)), 0o600);
+        assert_eq!(mode(&folder.0), 0o700);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_is_an_error_and_not_a_loss() {
+        let folder = Folder::new("blocked");
+        fs::create_dir_all(folder.0.parent().unwrap()).unwrap();
+        fs::write(&folder.0, "a file where the folder should be").unwrap();
+        assert!(write(&folder.0, &dark()).is_err());
+    }
+}

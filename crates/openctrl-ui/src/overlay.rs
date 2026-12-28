@@ -3,12 +3,12 @@
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
-use crate::menu_bar::{MenuBar, MenuChoice};
+use crate::home::Preferences;
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
-use crate::shortcut::{Shortcut, ShortcutError};
+use crate::shortcut::ShortcutError;
 use gpui::{
-    ActivationPolicy, AppContext, Bounds, Context, Pixels, Point, QuitMode, Task,
+    AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::Scene;
@@ -22,39 +22,6 @@ const DONE_STAYS: Duration = Duration::from_secs(6);
 pub struct Options {
     /// Reports what happens as JSON lines on standard output, for tests. Never what was typed.
     pub events: bool,
-}
-
-/// Runs the app until it quits.
-pub fn run(options: Options, engine: impl Engine + 'static) {
-    let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
-    app.run(move |cx| {
-        cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
-        let (shortcut, refused) = match Shortcut::register() {
-            Ok(shortcut) => (Some(shortcut), Ok(())),
-            Err(error) => (None, Err(error)),
-        };
-        let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), refused, cx));
-        let mut menu = MenuBar::new();
-        let from_menu = overlay.clone();
-        cx.spawn(async move |cx| {
-            while let Some(choice) = menu.chosen().await {
-                match choice {
-                    MenuChoice::Open => from_menu.update(cx, |overlay, cx| overlay.open(cx)),
-                    MenuChoice::Quit => cx.update(|cx| cx.quit()),
-                }
-            }
-        })
-        .detach();
-        if let Some(mut shortcut) = shortcut {
-            cx.spawn(async move |cx| {
-                Events::new(options.events).send("started");
-                while let Some(()) = shortcut.pressed().await {
-                    overlay.update(cx, |overlay, cx| overlay.press(cx));
-                }
-            })
-            .detach();
-        }
-    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,9 +53,10 @@ enum Step {
 
 /// The window is built once, hidden, and stays in memory. A new one each time would open slower and save next to nothing, see
 /// `docs/benchmarks/step-1-memory.md`.
-struct Overlay {
+pub struct Overlay {
     events: Events,
     engine: Rc<dyn Engine>,
+    preferences: Entity<Preferences>,
     shortcut: Result<(), ShortcutError>,
     /// What it should be. `slot` follows it.
     wanted: State,
@@ -102,10 +70,16 @@ struct Overlay {
     leaving: Option<Task<()>>,
 }
 
+/// The person wants to change something.
+pub struct WantsSettings;
+
+impl EventEmitter<WantsSettings> for Overlay {}
+
 impl Overlay {
-    fn new(
+    pub fn new(
         options: &Options,
         engine: Rc<dyn Engine>,
+        preferences: Entity<Preferences>,
         shortcut: Result<(), ShortcutError>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -116,6 +90,7 @@ impl Overlay {
         let overlay = Overlay {
             events: Events::new(options.events),
             engine,
+            preferences,
             shortcut,
             wanted,
             slot: Slot::Empty,
@@ -129,14 +104,14 @@ impl Overlay {
     }
 
     /// The shortcut.
-    fn press(&mut self, cx: &mut Context<Self>) {
+    pub fn press(&mut self, cx: &mut Context<Self>) {
         match self.wanted {
             State::Typing => self.want(State::Hidden, cx),
             State::Hidden | State::Watching => self.open(cx),
         }
     }
 
-    fn open(&mut self, cx: &mut Context<Self>) {
+    pub fn open(&mut self, cx: &mut Context<Self>) {
         // A running task keeps its place, with its Stop button.
         if !self.is_busy(cx) {
             self.want(State::Typing, cx);
@@ -183,9 +158,9 @@ impl Overlay {
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
-                self.leaving = self
-                    .scene(cx, |scene| matches!(scene, Scene::Done { .. }))
-                    .then(|| self.leave_soon(cx));
+                let leaves = !self.preferences.read(cx).settings().keep_visible
+                    && self.scene(cx, |scene| matches!(scene, Scene::Done { .. }));
+                self.leaving = leaves.then(|| self.leave_soon(cx));
             }
             BarEvent::WantsKeyboard => {
                 if let Slot::Open { now, .. } = &mut self.slot
@@ -194,6 +169,10 @@ impl Overlay {
                     *now = State::Watching; // so that it starts typing again
                 }
                 self.want(State::Typing, cx);
+            }
+            BarEvent::WantsSettings => {
+                self.want(State::Hidden, cx);
+                cx.emit(WantsSettings);
             }
             BarEvent::KeyboardLost => {
                 if let Slot::Open { now, .. } = &mut self.slot
@@ -241,8 +220,11 @@ impl Overlay {
                         let opened = this.update(cx, |this, cx| {
                             let (engine, events) = (this.engine.clone(), this.events);
                             let shortcut = this.shortcut.clone();
+                            let preferences = this.preferences.clone();
                             cx.open_window(hidden_window(), move |window, cx| {
-                                cx.new(|cx| Bar::new(engine, shortcut, events, window, cx))
+                                cx.new(|cx| {
+                                    Bar::new(engine, preferences, shortcut, events, window, cx)
+                                })
                             })
                         });
                         let Ok(opened) = opened else { return };
@@ -408,7 +390,9 @@ fn hidden_window() -> WindowOptions {
 mod tests {
     use super::*;
     use crate::bar::tests::FakeEngine;
-    use gpui::{Entity, TestAppContext};
+    use crate::home::tests::{FakeHome, preferences};
+    use gpui::TestAppContext;
+    use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{Progress, State as StepState, Step as TaskStep};
 
     struct Desk {
@@ -418,10 +402,25 @@ mod tests {
 
     impl Desk {
         fn new(shortcut: Result<(), ShortcutError>, cx: &mut TestAppContext) -> Desk {
+            Desk::with(Settings::default(), shortcut, cx)
+        }
+
+        fn with(
+            first: Settings,
+            shortcut: Result<(), ShortcutError>,
+            cx: &mut TestAppContext,
+        ) -> Desk {
             let options = Options { events: false };
             let engine = Rc::new(FakeEngine::default());
-            let overlay =
-                cx.update(|cx| cx.new(|cx| Overlay::new(&options, engine.clone(), shortcut, cx)));
+            let home = Rc::new(FakeHome {
+                first,
+                ..FakeHome::default()
+            });
+            let for_overlay = engine.clone();
+            let overlay = cx.update(|cx| {
+                let preferences = preferences(home, cx);
+                cx.new(|cx| Overlay::new(&options, for_overlay, preferences, shortcut, cx))
+            });
             Desk { overlay, engine }
         }
 
@@ -536,7 +535,10 @@ mod tests {
                 _ => String::new(),
             })
             .unwrap();
-        assert_eq!(title, format!("{} is taken", crate::shortcut::NAME));
+        assert_eq!(
+            title,
+            format!("{} is taken", crate::shortcut::name(Keys::AltSpace))
+        );
 
         desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
         cx.run_until_parked();
@@ -579,6 +581,40 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(600));
         cx.run_until_parked();
         assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn the_bar_stays_if_the_person_wants_that(cx: &mut TestAppContext) {
+        let settings = Settings {
+            keep_visible: true,
+            ..Settings::default()
+        };
+        let desk = Desk::with(settings, Ok(()), cx);
+        desk.submit(cx);
+        desk.show(done(), cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    #[gpui::test]
+    fn a_refused_shortcut_leads_to_the_settings(cx: &mut TestAppContext) {
+        let desk = Desk::new(Err(ShortcutError::Refused("in use".into())), cx);
+        cx.run_until_parked();
+        let asked = Rc::new(std::cell::Cell::new(false));
+        let seen = asked.clone();
+        cx.update(|cx| {
+            cx.subscribe(&desk.overlay, move |_, _: &WantsSettings, _| seen.set(true))
+                .detach();
+        });
+        let mut view = gpui::VisualTestContext::from_window(desk.window(cx).into(), cx);
+        view.simulate_resize(gpui::size(gpui::px(500.0), gpui::px(400.0))); // the real one grows by itself
+        view.run_until_parked();
+        let button = view.debug_bounds("Choose different keys").unwrap();
+        view.simulate_click(button.center(), gpui::Modifiers::none());
+        view.run_until_parked();
+        assert!(asked.get());
+        assert_eq!(desk.state(cx), State::Hidden);
     }
 
     #[gpui::test]

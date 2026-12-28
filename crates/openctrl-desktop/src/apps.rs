@@ -3,7 +3,7 @@
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
-use objc2_foundation::{NSError, NSFileManager, NSString, NSURL};
+use objc2_foundation::{NSBundle, NSError, NSFileManager, NSString, NSURL};
 use openctrl_core::{Address, App};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -27,6 +27,12 @@ pub fn installed() -> Vec<App> {
         "/System/Library/CoreServices/Finder.app",
     )));
     apps
+}
+
+/// What the system knows the app by, whatever its name and place.
+pub fn id(app: &Path) -> Option<String> {
+    let bundle = NSBundle::bundleWithPath(&NSString::from_str(app.to_str()?))?;
+    Some(bundle.bundleIdentifier()?.to_string())
 }
 
 /// The apps in these folders and in the folders inside them, but not the helpers inside other apps. Of two with the same name
@@ -108,6 +114,13 @@ fn once(then: impl FnOnce(Outcome) + Send + 'static) -> Finished {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn an_app_has_the_id_of_the_system_and_a_folder_has_none() {
+        let finder = Path::new("/System/Library/CoreServices/Finder.app");
+        assert_eq!(id(finder).as_deref(), Some("com.apple.finder"));
+        assert_eq!(id(Path::new("/there/is/no/such.app")), None);
+    }
 
     #[test]
     fn finds_apps_and_not_what_is_inside_them() {

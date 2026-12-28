@@ -1,6 +1,5 @@
-use crate::menu_bar::MenuChoice;
-use futures::StreamExt;
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use crate::menu_bar::{MenuChoice, MenuChoices};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use objc2::rc::Retained;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
@@ -10,12 +9,15 @@ use objc2_app_kit::{
     NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSData, NSObject, NSSize, NSString, ns_string};
+use openctrl_core::settings::Keys;
 
 /// The icon is there as long as this value lives.
-pub struct MenuBar {
-    choices: UnboundedReceiver<MenuChoice>,
-    _item: Option<Retained<NSStatusItem>>,
-    _target: Option<Retained<Target>>,
+pub struct MenuBar(Option<Shown>);
+
+struct Shown {
+    _icon: Retained<NSStatusItem>,
+    _target: Retained<Target>,
+    open: Retained<NSMenuItem>,
 }
 
 struct Choices(UnboundedSender<MenuChoice>);
@@ -32,6 +34,11 @@ define_class!(
         #[unsafe(method(open:))]
         fn open(&self, _: Option<&NSObject>) {
             self.send(MenuChoice::Open);
+        }
+
+        #[unsafe(method(settings:))]
+        fn settings(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Settings);
         }
 
         #[unsafe(method(quit:))]
@@ -54,68 +61,66 @@ impl Target {
 }
 
 impl MenuBar {
-    pub fn new() -> MenuBar {
+    pub fn new(keys: Keys) -> (MenuBar, MenuChoices) {
         let (send, choices) = unbounded();
-        let Some(main) = MainThreadMarker::new() else {
-            return MenuBar {
-                choices,
-                _item: None,
-                _target: None,
-            };
-        };
-        let target = Target::new(send, main);
-        let menu = NSMenu::new(main);
-        let add = |title: &str, action, key: &str, keys: NSEventModifierFlags| {
-            let (title, key) = (NSString::from_str(title), NSString::from_str(key));
-            // SAFETY: `target` has both methods and lives as long as the menu.
-            let item = unsafe {
-                let item = NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(main),
-                    &title,
-                    Some(action),
-                    &key,
-                );
-                item.setTarget(Some(&target));
-                item
-            };
-            item.setKeyEquivalentModifierMask(keys);
-            menu.addItem(&item);
-        };
-        add(
-            "Open openctrl",
-            sel!(open:),
-            " ",
-            NSEventModifierFlags::Option,
-        );
-        menu.addItem(&NSMenuItem::separatorItem(main));
-        add(
-            "Quit openctrl",
-            sel!(quit:),
-            "q",
-            NSEventModifierFlags::Command,
-        );
+        let shown = MainThreadMarker::new().map(|main| show(send, main));
+        let menu = MenuBar(shown);
+        menu.show_keys(keys);
+        (menu, MenuChoices(choices))
+    }
 
-        let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        item.setMenu(Some(&menu));
-        if let Some(button) = item.button(main) {
-            button.setAccessibilityLabel(Some(ns_string!("openctrl")));
-            match icon() {
-                Some(icon) => button.setImage(Some(&icon)),
-                None => button.setTitle(ns_string!("openctrl")),
-            }
-        }
-        MenuBar {
-            choices,
-            _item: Some(item),
-            _target: Some(target),
-        }
+    /// The keys that open the bar stand next to its name.
+    pub fn show_keys(&self, keys: Keys) {
+        let Some(shown) = &self.0 else { return };
+        shown.open.setKeyEquivalentModifierMask(match keys {
+            Keys::AltSpace => NSEventModifierFlags::Option,
+            Keys::ControlAltSpace => NSEventModifierFlags::Control | NSEventModifierFlags::Option,
+            Keys::ShiftAltSpace => NSEventModifierFlags::Shift | NSEventModifierFlags::Option,
+            Keys::MainShiftSpace => NSEventModifierFlags::Shift | NSEventModifierFlags::Command,
+        });
     }
 }
 
-impl MenuBar {
-    /// A method and not the field, so that whoever waits for a choice also keeps the icon.
-    pub async fn chosen(&mut self) -> Option<MenuChoice> {
-        self.choices.next().await
+fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
+    let target = Target::new(send, main);
+    let menu = NSMenu::new(main);
+    let add = |title: &str, action, key: &str| {
+        let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+        // SAFETY: `target` has all three methods and lives as long as the menu.
+        let item = unsafe {
+            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(main),
+                &title,
+                Some(action),
+                &key,
+            );
+            item.setTarget(Some(&target));
+            item
+        };
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+        menu.addItem(&item);
+        item
+    };
+    let open = add("Open openctrl", sel!(open:), " ");
+    menu.addItem(&NSMenuItem::separatorItem(main));
+    add("Settings…", sel!(settings:), ",");
+    menu.addItem(&NSMenuItem::separatorItem(main));
+    add("Quit openctrl", sel!(quit:), "q");
+
+    let icon_place =
+        NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+    icon_place.setMenu(Some(&menu));
+    if let Some(button) = icon_place.button(main) {
+        button.setAccessibilityLabel(Some(ns_string!("openctrl")));
+        match icon() {
+            Some(icon) => button.setImage(Some(&icon)),
+            None => button.setTitle(ns_string!("openctrl")),
+        }
+    }
+    Shown {
+        _icon: icon_place,
+        _target: target,
+        open,
     }
 }
 

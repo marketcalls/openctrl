@@ -46,6 +46,11 @@ fn list() -> windows::core::Result<Vec<App>> {
     }
 }
 
+/// What the Start menu knows the app by.
+pub fn id(app: &Path) -> Option<String> {
+    Some(app.to_str()?.to_string())
+}
+
 /// The Start menu also lists links to web pages, manuals and programs that remove others.
 fn is_app(name: &str, id: &str) -> bool {
     let (name, id) = (name.to_lowercase(), id.to_lowercase());

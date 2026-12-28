@@ -56,6 +56,16 @@ impl TextInput {
         }
     }
 
+    /// In a window with several controls, where Tab moves from one to the next.
+    pub fn in_window(mut self) -> TextInput {
+        self.focus = self.focus.tab_index(0).tab_stop(true);
+        self
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>) {
+        self.placeholder = placeholder.into();
+    }
+
     pub fn focus(&self) -> &FocusHandle {
         &self.focus
     }

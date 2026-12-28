@@ -1,8 +1,11 @@
-//! Connects the engine with the real system.
+//! Connects the app with the real system.
 
 use crate::engine::{System, Then};
+use crate::home::Computer;
 use openctrl_core::{Address, App};
-use openctrl_desktop::apps;
+use openctrl_desktop::{apps, login};
+use openctrl_ui::{KnownApp, Permission};
+use std::path::PathBuf;
 
 pub struct ThisComputer;
 
@@ -18,4 +21,56 @@ impl System for ThisComputer {
     fn open_address(&self, address: &Address, then: Then) {
         apps::visit(address, then);
     }
+}
+
+impl Computer for ThisComputer {
+    fn opens_at_login(&self) -> bool {
+        login::is_on()
+    }
+
+    fn open_at_login(&self, on: bool) -> Result<(), String> {
+        login::turn(on)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn permissions(&self) -> Vec<Permission> {
+        crate::permissions::all()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn ask_for(&self, permission: usize) {
+        crate::permissions::lead_to(permission);
+    }
+
+    /// Windows lets every app see and press the others, except those that run as administrator.
+    #[cfg(target_os = "windows")]
+    fn permissions(&self) -> Vec<Permission> {
+        Vec::new()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn ask_for(&self, _: usize) {}
+
+    fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
+        Box::new(|| {
+            let known = |app: App| {
+                Some(KnownApp {
+                    id: apps::id(&app.path)?,
+                    name: app.name,
+                    messenger: false, // the safety rules will say which ones are
+                })
+            };
+            apps::installed().into_iter().filter_map(known).collect()
+        })
+    }
+}
+
+/// Where the system wants an app to keep what belongs to the person.
+pub fn settings_folder() -> PathBuf {
+    let folder = if cfg!(target_os = "macos") {
+        std::env::home_dir().map(|home| home.join("Library/Application Support"))
+    } else {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    };
+    folder.unwrap_or_else(std::env::temp_dir).join("openctrl")
 }

@@ -1,0 +1,245 @@
+//! What the windows for settings and first start need from the app behind them.
+
+use crate::panel;
+use crate::shortcut::{self, ShortcutError, Shortcuts};
+use crate::theme::Theme;
+use gpui::{Context, EventEmitter, Window, WindowAppearance};
+use openctrl_core::settings::{Appearance, Keys, Settings};
+use std::rc::Rc;
+
+pub trait Home {
+    /// As they were kept, and what is wrong with them in words for the person, if anything is.
+    fn settings(&self) -> (Settings, Option<String>);
+
+    /// Keeps them for the next start too. Otherwise says why not, in words for the person.
+    fn keep(&self, settings: &Settings) -> Result<(), String>;
+
+    /// Asks the system, because the person can also change it there.
+    fn opens_at_login(&self) -> bool;
+    fn open_at_login(&self, on: bool) -> Result<(), String>;
+
+    /// Everything that the person has to allow in the system. Nothing on a system that needs no such thing.
+    fn permissions(&self) -> Vec<Permission>;
+    /// Leads the person to where they can allow it.
+    fn ask_for(&self, permission: usize);
+
+    /// All apps on this computer. Takes a moment, so it is not called on the main thread.
+    fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Permission {
+    pub name: String,
+    pub reason: String,
+    pub granted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownApp {
+    pub id: String,
+    pub name: String,
+    /// For encrypted mail or messages, so openctrl stays out until the person allows it.
+    pub messenger: bool,
+}
+
+/// The settings as every part of the UI sees them. It hears about every change.
+pub struct Preferences {
+    home: Rc<dyn Home>,
+    shortcuts: Box<dyn Shortcuts>,
+    settings: Settings,
+    problem: Option<String>,
+}
+
+pub struct Changed;
+
+impl EventEmitter<Changed> for Preferences {}
+
+impl Preferences {
+    pub fn new(home: Rc<dyn Home>, shortcuts: Box<dyn Shortcuts>) -> Preferences {
+        let (settings, problem) = home.settings();
+        Preferences {
+            home,
+            shortcuts,
+            settings,
+            problem,
+        }
+    }
+
+    pub fn home(&self) -> &Rc<dyn Home> {
+        &self.home
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// What went wrong last with keeping or reading them.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    /// Nothing changes if it cannot be kept. Otherwise a person would rely on something that is gone after the next start.
+    pub fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        let mut settings = self.settings.clone();
+        change(&mut settings);
+        self.problem = match self.home.keep(&settings) {
+            Ok(()) => {
+                self.settings = settings;
+                None
+            }
+            Err(problem) => Some(problem),
+        };
+        cx.emit(Changed);
+        cx.notify();
+    }
+
+    /// When the app starts.
+    pub fn use_shortcut(&mut self) -> Result<(), ShortcutError> {
+        self.shortcuts.choose(self.settings.shortcut)
+    }
+
+    pub fn choose_shortcut(&mut self, keys: Keys, cx: &mut Context<Self>) {
+        let before = self.settings.shortcut;
+        match self.shortcuts.choose(keys) {
+            Ok(()) => {
+                self.change(|settings| settings.shortcut = keys, cx);
+                if self.settings.shortcut != keys {
+                    let _ = self.shortcuts.choose(before); // it could not be kept
+                }
+            }
+            Err(ShortcutError::Refused(_)) => {
+                let name = shortcut::name(keys);
+                self.problem = Some(format!("Another app uses {name}. Choose different keys."));
+                cx.emit(Changed);
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn theme(&self, window: &Window) -> Theme {
+        let dark = match self.settings.appearance {
+            Appearance::Light => false,
+            Appearance::Dark => true,
+            Appearance::LikeSystem => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+        };
+        Theme::new(dark, panel::chosen_accent())
+    }
+
+    pub fn open_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.problem = self.home.open_at_login(on).err();
+        cx.emit(Changed);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use gpui::{AppContext, Entity, TestAppContext};
+    use std::cell::{Cell, RefCell};
+
+    #[derive(Default)]
+    pub struct FakeHome {
+        pub first: Settings,
+        /// Every time something was kept.
+        pub kept: RefCell<Vec<Settings>>,
+        /// The disk is full, for example.
+        pub refuses: Cell<bool>,
+        pub login: Cell<bool>,
+        pub granted: Cell<[bool; 3]>,
+        pub asked: RefCell<Vec<usize>>,
+        pub known: Vec<KnownApp>,
+    }
+
+    impl Home for FakeHome {
+        fn settings(&self) -> (Settings, Option<String>) {
+            (self.first.clone(), None)
+        }
+
+        fn keep(&self, settings: &Settings) -> Result<(), String> {
+            if self.refuses.get() {
+                return Err("The disk is full.".into());
+            }
+            self.kept.borrow_mut().push(settings.clone());
+            Ok(())
+        }
+
+        fn opens_at_login(&self) -> bool {
+            self.login.get()
+        }
+
+        fn open_at_login(&self, on: bool) -> Result<(), String> {
+            if self.refuses.get() {
+                return Err("The system does not allow it.".into());
+            }
+            self.login.set(on);
+            Ok(())
+        }
+
+        fn permissions(&self) -> Vec<Permission> {
+            let names = [
+                "Control other apps",
+                "Notice Esc and the mouse",
+                "See the screen",
+            ];
+            let permission = |(name, granted): (&str, bool)| Permission {
+                name: name.into(),
+                reason: format!("Why: {name}"),
+                granted,
+            };
+            names
+                .into_iter()
+                .zip(self.granted.get())
+                .map(permission)
+                .collect()
+        }
+
+        fn ask_for(&self, permission: usize) {
+            self.asked.borrow_mut().push(permission);
+        }
+
+        fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send> {
+            let known = self.known.clone();
+            Box::new(move || known)
+        }
+    }
+
+    /// Another app uses these keys.
+    #[derive(Default)]
+    pub struct FakeShortcuts {
+        pub taken: Option<Keys>,
+        pub now: Rc<Cell<Option<Keys>>>,
+    }
+
+    impl Shortcuts for FakeShortcuts {
+        fn choose(&mut self, keys: Keys) -> Result<(), ShortcutError> {
+            if self.taken == Some(keys) {
+                return Err(ShortcutError::Refused("in use".into()));
+            }
+            self.now.set(Some(keys));
+            Ok(())
+        }
+    }
+
+    pub fn preferences(home: Rc<FakeHome>, cx: &mut gpui::App) -> Entity<Preferences> {
+        cx.new(|_| Preferences::new(home, Box::new(FakeShortcuts::default())))
+    }
+
+    #[gpui::test]
+    fn keys_that_cannot_be_kept_do_not_stay_in_use(cx: &mut TestAppContext) {
+        let home = Rc::new(FakeHome::default());
+        home.refuses.set(true);
+        let shortcuts = FakeShortcuts::default();
+        let now = shortcuts.now.clone();
+        let preferences = cx.new(|_| Preferences::new(home, Box::new(shortcuts)));
+        preferences.update(cx, |preferences, cx| {
+            preferences.choose_shortcut(Keys::ShiftAltSpace, cx);
+            assert_eq!(preferences.settings().shortcut, Keys::AltSpace);
+            assert_eq!(preferences.problem(), Some("The disk is full."));
+        });
+        assert_eq!(now.get(), Some(Keys::AltSpace));
+    }
+}
