@@ -8,7 +8,7 @@ use super::{Outcome, Report, Worker, words};
 use crate::action::Action;
 use crate::ai::{Step, Usage};
 use crate::learned::Expected;
-use crate::safety::Told;
+use crate::safety::{Told, place_of};
 use crate::screen::{Look, Trouble};
 
 pub(crate) struct Replay<'w, 'a> {
@@ -69,9 +69,16 @@ impl<'w, 'a> Replay<'w, 'a> {
     pub(crate) fn act(&mut self, action: Action, expected: Expected) -> Result<bool, Outcome> {
         let run = &mut self.run;
         let memory = &mut run.memory;
+        if expected.foreign {
+            memory.told.has_read(None);
+        }
         let words = memory.told.words.as_deref().unwrap_or_default();
-        memory.told.read_foreign_text |=
-            expected.foreign || page::foreign(&memory.newest.look, words);
+        if page::foreign(&memory.newest.look, words) {
+            let look = &memory.newest.look;
+            memory
+                .told
+                .has_read(place_of(&look.front, look.window.as_ref()));
+        }
         run.shown = memory.newest.clone();
         run.expected = Some(expected);
         let ended = run.hear(Step::Do(action)).is_break();
@@ -99,6 +106,8 @@ impl<'w, 'a> Replay<'w, 'a> {
     /// For `Worker::go_on`. The AI hears what was done, and cannot do the same again by beginning anew.
     pub(crate) fn hand_over(self) -> Rest {
         let mut memory = self.run.memory;
+        // What the person added just before a step.
+        memory.talk.extend(self.run.reply.answers);
         if !self.tried {
             memory.notes.clear();
             return memory;

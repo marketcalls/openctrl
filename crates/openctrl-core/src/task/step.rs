@@ -6,7 +6,8 @@ use super::page::{self, Hidden};
 use super::run::Run;
 use super::words;
 use crate::action::Action;
-use crate::safety::{Question, Told, Verdict};
+use crate::address::Address;
+use crate::safety::{Question, Told, Verdict, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Settled, Target, Trouble};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -31,9 +32,19 @@ enum Fate {
 impl Run<'_, '_> {
     pub(super) fn carry_out(&mut self, action: Action) -> Result<ControlFlow<()>, Outcome> {
         let key = Key::of(&action, &self.shown.look);
-        self.reply.steps.push(key.clone());
         // For the AI in the words of the list that it knows. What `find` sees may be private.
         let known = words::doing(&action, &self.as_shown(&action));
+        if can_commit(&action) && self.memory.told.words.is_some() && self.expected.is_none() {
+            // "Wait, do not send it yet!" Whoever works for a coding agent has no such words, and a saved task listens by itself.
+            let added = self.take_added();
+            if !added.is_empty() {
+                self.reply.answers.extend(added);
+                self.tell_step(&known, ADDED);
+                self.note(NOTHING_AFTER.into());
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        self.reply.steps.push(key.clone());
         if self.memory.ran_before(&self.reply.steps) {
             self.tell_step(&known, RAN_BEFORE);
             return Ok(ControlFlow::Continue(()));
@@ -65,10 +76,14 @@ impl Run<'_, '_> {
         if self.memory.unsure.contains(key) {
             return Ok(not(Trouble::Unclear));
         }
-        match filled(action, |text| self.memory.masker.fill_in(text)) {
-            Some(action) => self.attempt(&action),
-            None => Ok(not(Trouble::Failed(NOT_FILLED.into()))),
-        }
+        let Some(real) = filled(action, |text| self.memory.masker.fill_in(text)) else {
+            return Ok(not(Trouble::Failed(NOT_FILLED.into())));
+        };
+        self.memory.told.fills_in_secret =
+            !matches!(action, Action::WaitFor(..)) && real != *action;
+        let fate = self.attempt(&real);
+        self.memory.told.fills_in_secret = false;
+        fate
     }
 
     /// The steps after this one were planned for a world in which it worked.
@@ -93,7 +108,7 @@ impl Run<'_, '_> {
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Unclear => self.ask_what_came_of_it(&doing, known, key)?,
         }
-        self.note("Nothing after that step was carried out.".into());
+        self.note(NOTHING_AFTER.into());
         Ok(())
     }
 
@@ -151,14 +166,24 @@ impl Run<'_, '_> {
                 self.memory.risky.push(doing);
             }
             // Whoever is asked about the same site again and again stops reading.
-            if let (Action::OpenUrl(address), Some(_)) = (action, &agreed) {
+            if let Some((_, target)) = &agreed
+                && let Some(site) = site(action, target)
+                && !self.memory.told.fills_in_secret
+            {
                 let sites = &mut self.memory.told.agreed_sites;
-                if !sites.iter().any(|site| site == address.host()) {
-                    sites.push(address.host().into());
+                if !sites.contains(&site) {
+                    sites.push(site);
                 }
             }
+            let harmless = !commits_late(action) || only_shows(action, approved.target());
             let memory = &mut self.memory;
-            let foreign = memory.told.read_foreign_text;
+            let here = place_of(&approved.target().app, approved.target().window.as_ref());
+            let foreign = match action {
+                Action::Type(..) | Action::SetValue(..) => {
+                    memory.told.read_elsewhere(&here.unwrap_or_default())
+                }
+                _ => memory.told.read_foreign_text,
+            };
             let look = &memory.newest.look;
             memory
                 .record
@@ -168,7 +193,8 @@ impl Run<'_, '_> {
                 Ok(text) => Ok(Fate::Ran(text)),
                 Err(Trouble::Paused) => Ok(Fate::Interrupted),
                 Err(Trouble::Unclear) => Ok(Fate::Unclear),
-                Err(Trouble::NoAnswer) if risky => Ok(Fate::Unclear),
+                // The app may still do it when it comes back.
+                Err(Trouble::NoAnswer) if risky || !harmless => Ok(Fate::Unclear),
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
@@ -209,8 +235,12 @@ impl Run<'_, '_> {
         if !can_commit(action) && !asked {
             return (verdict, false);
         }
+        // The person is there, and has said nothing. That is not the same as a coding agent, for which every site asks.
+        let sites = &self.memory.told.agreed_sites;
         let nobody_said = Told {
+            words: (!asked).then(String::new),
             read_foreign_text: asked,
+            agreed_sites: if asked { Vec::new() } else { sites.clone() },
             ..Told::default()
         };
         match (self.worker.judge)(action, target, &nobody_said) {
@@ -266,7 +296,11 @@ impl Run<'_, '_> {
 
     fn remember_reading(&mut self, text: &str) {
         let words = self.memory.told.words.as_deref().unwrap_or_default();
-        self.memory.told.read_foreign_text |= !words.contains(text.trim());
+        if !words.contains(text.trim()) {
+            let look = &self.shown.look;
+            let place = place_of(&look.front, look.window.as_ref());
+            self.memory.told.has_read(place);
+        }
         let mut hash = DefaultHasher::new();
         text.hash(&mut hash);
         self.memory.learned |= self.memory.read.insert(hash.finish());
@@ -350,6 +384,8 @@ const WHY: usize = 500;
 const WORKED: &str = "It worked";
 const DID_NOT: &str = "It did not work";
 
+const ADDED: &str = "not done, because the person has just added something. Read it first.";
+const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
@@ -411,12 +447,47 @@ fn can_commit(action: &Action) -> bool {
     }
 }
 
+/// Whether an app that hangs may still do it later, all at once.
+fn commits_late(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Press(_)
+            | Action::DoubleClick(_)
+            | Action::ClickAt { .. }
+            | Action::Menu(_)
+            | Action::Key(..)
+            | Action::Drag { .. }
+            | Action::CloseApp(_)
+    )
+}
+
+/// What the person agreed to with a yes to this step: to open the site, or to type there.
+fn site(action: &Action, target: &Target) -> Option<String> {
+    match action {
+        Action::OpenUrl(address) => Some(address.host().into()),
+        Action::Type(..) | Action::SetValue(..) => place_of(&target.app, target.window.as_ref()),
+        _ => None,
+    }
+}
+
 /// With the real values instead of the placeholders. Nothing if there is one that must not be filled in.
 fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Action> {
     Some(match action {
         Action::SetValue(id, text) => Action::SetValue(*id, fill(text)?),
         Action::Type(id, text) => Action::Type(*id, fill(text)?),
         Action::WaitFor(text, limit) => Action::WaitFor(fill(text)?, LONGEST_WAIT.min(*limit)),
+        Action::OpenUrl(address) => {
+            let text = fill(address.as_str())?;
+            match text == address.as_str() {
+                true => action.clone(),
+                false => Action::OpenUrl(Address::read(&text)?.ok()?),
+            }
+        }
+        Action::OpenApp(name) => Action::OpenApp(fill(name)?),
+        Action::CloseApp(name) => Action::CloseApp(fill(name)?),
+        Action::Menu(names) => {
+            Action::Menu(names.iter().map(|name| fill(name)).collect::<Option<_>>()?)
+        }
         other => other.clone(),
     })
 }
@@ -441,6 +512,9 @@ fn same_question(yes: &(Question, Target), question: &Question, target: &Target)
         && place(seen) == place(target)
         && controls(seen) == controls(target)
         && seen.menu_item == target.menu_item
+        && seen.fields == target.fields
+        && seen.inner_pages == target.inner_pages
+        && seen.selected == target.selected
         && around
 }
 

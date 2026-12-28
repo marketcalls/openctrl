@@ -2,6 +2,7 @@
 
 use super::world::{Moment, Shared, stopped};
 use crate::action::Action;
+use crate::address::Address;
 use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
 use crate::screen::{ControlId, Look, Signal};
@@ -100,6 +101,16 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
         let words = request.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
         let known = words.rev().find(|word| word.starts_with(text.as_str()));
         *text = known.expect("the placeholder in the request").into();
+    }
+    if let Step::Do(Action::OpenUrl(address)) = &mut step
+        && let Some(at) = address.as_str().find("HIDDEN_")
+    {
+        let (before, begins) = address.as_str().split_at(at);
+        let words = request.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        let known = words.rev().find(|word| word.starts_with(begins));
+        let known = known.expect("the placeholder in the request");
+        let whole = Address::read(&format!("{before}{known}"));
+        *address = whole.expect("an address").expect("a web page");
     }
     step
 }

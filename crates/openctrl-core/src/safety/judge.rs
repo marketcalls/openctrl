@@ -81,7 +81,13 @@ impl Judge<'_> {
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed_sites.iter().any(|site| site == host);
-        if agreed && !carries_data(url) {
+        if agreed && !carries_data(url) && !self.told.fills_in_secret {
+            return site;
+        }
+        if self.told.fills_in_secret && !named {
+            return site.and(|| self.fill_in_at(shown(host, 60), url));
+        }
+        if !agent && is_search(address) {
             return site;
         }
         site.and(|| {
@@ -143,6 +149,29 @@ impl Judge<'_> {
             .filter(|text| !text.trim().is_empty() && *text != control.name && !written(text))
             .collect()
     }
+}
+
+/// Only the search itself. Some of these sites also lead on to others.
+fn is_search(address: &Address) -> bool {
+    const SEARCHES: [(&str, &str); 7] = [
+        ("google.com", "/search"),
+        ("bing.com", "/search"),
+        ("duckduckgo.com", "/"),
+        ("ecosia.org", "/search"),
+        ("search.brave.com", "/search"),
+        ("startpage.com", "/do/search"),
+        ("qwant.com", "/"),
+    ];
+    let host = address.host();
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let url = address.as_str();
+    let path = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'));
+    let path = path.and_then(|(_, rest)| rest.split(['?', '#']).next());
+    SEARCHES
+        .iter()
+        .any(|(site, search)| *site == host && path == Some(&search[1..]))
 }
 
 /// Whether it could take something along that was read before. Even a site that the person agreed to must not get that.

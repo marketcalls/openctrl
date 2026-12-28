@@ -8,9 +8,9 @@ use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn};
 use crate::learned::Expected;
 use crate::privacy::Masked;
-use crate::safety::Verdict;
+use crate::safety::{Verdict, place_of};
 use crate::scene::Scene;
-use crate::screen::{Look, Running, Settled, Target, Trouble, Window};
+use crate::screen::{Control, Look, Running, Settled, Target, Trouble, Window};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -48,7 +48,7 @@ pub(super) struct Heard {
     pub(super) ran: bool,
     said: Vec<String>,
     /// From the person, to questions of the AI.
-    pub(super) answers: Vec<Masked>,
+    pub(super) answers: Vec<Turn>,
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,
@@ -156,11 +156,19 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Words that the person added are words of the request from now on, also for the safety rules.
     pub(super) fn hear_added(&mut self) -> bool {
+        let added = self.take_added();
+        let heard = !added.is_empty();
+        self.memory.talk.extend(added);
+        heard
+    }
+
+    /// For the talk with the AI.
+    pub(super) fn take_added(&mut self) -> Vec<Turn> {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
+        let mut turns = Vec::new();
         for words in &added {
-            let words_for_ai = memory.masker.person_said(words);
-            memory.talk.push(Turn::Person(words_for_ai));
+            turns.push(Turn::Person(memory.masker.person_said(words)));
             if let Some(known) = &mut memory.told.words {
                 *known += "\n";
                 *known += words;
@@ -168,14 +176,19 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.learned = true;
             memory.record.correct();
         }
-        !added.is_empty()
+        turns
     }
 
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
         let memory = &mut self.memory;
         let words = memory.told.words.as_deref().unwrap_or_default();
-        memory.told.read_foreign_text |= page::foreign(&seen.look, words);
+        if page::foreign(&seen.look, words) {
+            let look = &seen.look;
+            memory
+                .told
+                .has_read(place_of(&look.front, look.window.as_ref()));
+        }
         let mut text = String::new();
         if !memory.notes.is_empty() {
             text = format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
@@ -285,7 +298,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 let masker = &mut self.memory.masker;
                 let answer = masker.person_answered(&question, &answer);
                 let text = format!("My answer to your question: {}", answer.as_str());
-                self.reply.answers.push(masker.mask(&text));
+                self.reply.answers.push(Turn::Person(masker.mask(&text)));
                 self.memory.learned = true;
             }
             None => self.note("The person did not answer your question.".into()),
@@ -318,9 +331,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
         }
         let had_answers = !heard.answers.is_empty();
-        memory
-            .talk
-            .extend(heard.answers.into_iter().map(Turn::Person));
+        memory.talk.extend(heard.answers);
         for text in heard.said {
             if !memory.said.contains(&text) {
                 memory.said.push(text);
@@ -465,8 +476,20 @@ impl<'w, 'a> Run<'w, 'a> {
         look.others
             .retain(|w| self.private(&w.app, Some(w)).is_none());
         if front.is_some() {
+            // Whoever stands on a closed page of the system settings can still leave it.
+            let window = look.window.as_ref().filter(|w| w.address.is_none());
+            look.controls
+                .retain(|c| window.is_some() && self.leads_out(&look.front, window, c));
             look = Look {
                 number: look.number,
+                window: window
+                    .filter(|_| !look.controls.is_empty())
+                    .map(|w| Window {
+                        title: String::new(),
+                        address: None,
+                        ..w.clone()
+                    }),
+                controls: look.controls,
                 others: look.others,
                 ..Look::default()
             };
@@ -479,6 +502,17 @@ impl<'w, 'a> Run<'w, 'a> {
             look,
             hidden: front.map(Hidden::Private),
         }
+    }
+
+    fn leads_out(&self, app: &Running, window: Option<&Window>, control: &Control) -> bool {
+        let target = Target {
+            app: app.clone(),
+            window: window.cloned(),
+            control: Some(control.clone()),
+            ..Target::default()
+        };
+        let verdict = (self.worker.judge)(&Action::Press(control.id), &target, &self.memory.told);
+        matches!(verdict, Verdict::Go(_))
     }
 
     /// If the rules would not even let openctrl go to this window, the AI must not see it either.

@@ -4,7 +4,7 @@ use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
-use super::places;
+use super::{place_of, places};
 use crate::action::Keys;
 use crate::address::Address;
 use crate::screen::{Control, Role};
@@ -58,6 +58,13 @@ impl Judge<'_> {
 
     /// A planted text can ask the AI to put a card number somewhere else. So the place must be one that the person named.
     pub fn fill_in(&self) -> Decision {
+        let control = self.target.control.as_ref();
+        if self.told.fills_in_secret
+            && control.is_some_and(|control| is_address_field(self, control))
+        {
+            // From there it goes to a search site.
+            return self.fill_in_at("the address bar".into(), "");
+        }
         let hosts = self.hosts();
         let foreign = hosts.iter().find(|host| !self.told.names_site(host));
         let named = match hosts.is_empty() {
@@ -68,9 +75,15 @@ impl Judge<'_> {
             return Decision::Go;
         }
         let place = foreign.map_or(shown(&self.target.app.name, 40), |host| shown(host, 60));
+        self.fill_in_at(place, "")
+    }
+
+    pub fn fill_in_at(&self, place: String, address: &str) -> Decision {
+        let why =
+            "It is something that openctrl hides from the AI, such as a card number or a password.";
         ask(
             format!("Fill in your own data in {place}?"),
-            self.place("It is something that openctrl hides from the AI, such as a card number or a password."),
+            self.place(format!("{why}\n{address}").trim_end()),
             "Fill in",
             true,
         )
@@ -373,7 +386,27 @@ impl Judge<'_> {
         };
         let own_words =
             text.is_some_and(|text| text.trim().is_empty() || self.told.has_words(text));
-        if !self.told.read_foreign_text || named || own_words {
+        // Every place that the text would reach. A page can be inside another one.
+        let places = match hosts.is_empty() {
+            true => place_of(&self.target.app, self.target.window.as_ref())
+                .into_iter()
+                .collect(),
+            false => hosts,
+        };
+        // What was read there is no secret there.
+        let known =
+            !places.is_empty() && !places.iter().any(|place| self.told.read_elsewhere(place));
+        // A yes to typing there counts for the rest of a form, but not for a long text.
+        const SHORT: usize = 200;
+        let agreed = !places.is_empty()
+            && places
+                .iter()
+                .all(|place| self.told.agreed_sites.contains(place))
+            && text.is_some_and(|text| text.chars().count() < SHORT && !text.contains(is_break));
+        // What is no address goes to the search site that the person chose. An address is judged by itself.
+        let searches =
+            text.is_some() && control.is_some_and(|control| is_address_field(self, control));
+        if !self.told.read_foreign_text || named || own_words || known || agreed || searches {
             return Decision::Go;
         }
         let place = self

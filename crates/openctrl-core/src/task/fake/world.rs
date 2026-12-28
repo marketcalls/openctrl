@@ -263,7 +263,10 @@ impl World {
 
     /// Every risky step needs a yes of its own, for exactly what it does. Only for the first one, the request can be that yes.
     fn needs_a_yes(&mut self, approved: &Approved) {
-        let nobody_said = Told::default();
+        let nobody_said = Told {
+            words: Some(String::new()),
+            ..Told::default()
+        };
         let verdict = self.judge(approved.action(), approved.target(), &nobody_said);
         let Verdict::Ask(question) = verdict else {
             return;
@@ -406,6 +409,8 @@ impl World {
             }
             target.control = Some(self.again(seen)?);
             target.around = self.around();
+            let fields = target_fields(&self.front().things);
+            target.fields = fields;
         }
         if let Action::Key(_, keys) = action
             && keys.key == "return"
@@ -594,6 +599,16 @@ impl World {
         }
         Ok(())
     }
+}
+
+fn target_fields(things: &[Thing]) -> Vec<Field> {
+    let controls = things.iter().map(|thing| &thing.control);
+    let fields = controls.filter(|c| matches!(c.role, Role::TextField | Role::TextArea));
+    let field = |c: &Control| Field {
+        name: c.name.clone(),
+        content: c.value.clone().unwrap_or_default(),
+    };
+    fields.map(field).collect()
 }
 
 /// Without the numbers and the place, which are others every time.

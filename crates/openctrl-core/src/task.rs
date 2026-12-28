@@ -14,6 +14,8 @@ pub(crate) mod fake;
 #[cfg(test)]
 pub(crate) mod random;
 #[cfg(test)]
+mod real;
+#[cfg(test)]
 pub(crate) mod stage;
 #[cfg(test)]
 mod tests;

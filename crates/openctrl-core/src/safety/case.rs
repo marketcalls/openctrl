@@ -279,6 +279,12 @@ impl Case {
         self
     }
 
+    /// The text of somebody else was read in this place, by host or app id.
+    pub fn after_reading_in(mut self, place: &str) -> Case {
+        self.told.has_read(Some(place.into()));
+        self
+    }
+
     pub fn rules(mut self, rules: Rules) -> Case {
         self.rules = rules;
         self

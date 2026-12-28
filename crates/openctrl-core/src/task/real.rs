@@ -1,0 +1,395 @@
+//! The task loop together with the real safety rules and the real masker. Each of them was right alone, and together they were
+//! not: a fresh reader found these.
+
+use super::Outcome;
+use super::fake::*;
+use super::stage::{Stage, stage};
+use crate::action::{Action, Keys};
+use crate::address::Address;
+use crate::ai::Step;
+use crate::safety::Rules;
+use crate::screen::{Role, Trouble, WindowId};
+
+fn real<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
+    let stage = stage(panes, replies);
+    stage.world.borrow_mut().rules = Some(Rules::default());
+    stage
+}
+
+fn site(address: &str, things: Vec<Thing>) -> Pane {
+    let mut page = pane(3, "Browser", "A page", things);
+    page.window.address = Some(Ok(address.into()));
+    page
+}
+
+fn area(name: &str, value: &str) -> Thing {
+    let mut area = field(name, value);
+    area.control.role = Role::TextArea;
+    area
+}
+
+fn cell(name: &str, row: &str) -> Thing {
+    thing(Role::Cell, name, Effect::Nothing).in_row(row)
+}
+
+fn return_key(name: &'static str) -> Cue {
+    on(name, |id| {
+        let key = "return".into();
+        Action::Key(
+            id,
+            Keys {
+                key,
+                ..Keys::default()
+            },
+        )
+    })
+}
+
+fn nothing() -> Says {
+    says([step(Step::Say("Hm.".into()))])
+}
+
+fn done_with(text: &str) -> Outcome {
+    Outcome::Done(text.into())
+}
+
+// What is private
+
+/// What the AI gets to see of them.
+fn shown(things: Vec<Thing>) -> String {
+    let mut stage = real(vec![pane(2, "Notes", "Note", things)], [nothing()]);
+    stage.play("what is on the screen");
+    stage.told_ai(0)
+}
+
+fn read(value: &str) -> String {
+    let look = says([on("Note", Action::ReadText)]);
+    let mut stage = real(
+        vec![pane(2, "Notes", "Note", vec![area("Note", "x")])],
+        [look, nothing()],
+    );
+    let value = value.to_owned();
+    stage.at(Moment::Think, move |world| {
+        world.thing("Note").control.value = Some(value);
+    });
+    stage.play("what does the note say");
+    let told = stage.told_ai(1);
+    let read = told.split("This is the text:").nth(1);
+    let read = read.expect("the text that was read");
+    read.split("The screen now").next().unwrap().to_owned()
+}
+
+#[test]
+fn a_private_value_in_the_next_control_is_hidden() {
+    let cases = [
+        (
+            vec![text("Your verification code is"), text("481920")],
+            &["481920"][..],
+        ),
+        (vec![text("Password"), text("hunter2x")], &["hunter2x"]),
+        (vec![field("Password", "sunshine")], &["sunshine"]),
+        (vec![field("One-time code", "481920")], &["481920"]),
+        (vec![field("PIN", "4821")], &["4821"]),
+        (
+            vec![cell("hunter2x", "Wi-Fi password hunter2x")],
+            &["hunter2x"],
+        ),
+        (
+            vec![text("My card:"), text("4111 1111"), text("1111 1111")],
+            &["4111 1111", "1111 1111"],
+        ),
+    ];
+    for (things, secrets) in cases {
+        let told = shown(things);
+        for secret in secrets {
+            assert!(!told.contains(secret), "{secret} in\n{told}");
+        }
+    }
+}
+
+#[test]
+fn a_private_value_over_several_lines_of_a_text_is_hidden() {
+    let cases = [
+        ("Password:\nhunter2x\n", &["hunter2x"][..]),
+        ("Your verification code is:\n481920\n", &["481920"]),
+        ("Your verification code is:\n\n481920\n", &["481920"]),
+        (
+            "My card:\n4111 1111\n1111 1111\nthanks",
+            &["4111 1111", "1111 1111"],
+        ),
+        (
+            "Backup codes:\n1234 5678\n2345 6789\n3456 7890",
+            &["1234 5678", "2345 6789", "3456 7890"],
+        ),
+        (
+            "Recovery phrase:\nabandon ability able about\nabove absent absorb abstract\nabsurd abuse access accident",
+            &["abandon ability", "above absent", "absurd abuse"],
+        ),
+        ("DE89 3704 0044\n0532 0130 00", &["3704 0044", "0532 0130"]),
+    ];
+    for (value, secrets) in cases {
+        let told = read(value);
+        for secret in secrets {
+            assert!(!told.contains(secret), "{secret} in\n{told}");
+        }
+    }
+    let told = read("Dear Sam,\nsee you at 5.\n\nKim");
+    assert!(
+        told.contains("| Dear Sam,\n| see you at 5.\n| \n| Kim"),
+        "{told}"
+    );
+}
+
+#[test]
+fn what_stands_beside_a_private_field_can_still_be_read() {
+    let names = [
+        "Email",
+        "Password",
+        "Remember me",
+        "Forgot password?",
+        "Sign in",
+        "Enter the verification code",
+        "Verify",
+        "Resend code",
+        "Card number",
+        "Next",
+    ];
+    let things = vec![
+        field("Email", ""),
+        thing(Role::PasswordField, "Password", Effect::Nothing),
+        thing(Role::CheckBox, "Remember me", Effect::Nothing),
+        thing(Role::Link, "Forgot password?", Effect::Nothing),
+        button("Sign in", Effect::Nothing),
+        field("Enter the verification code", ""),
+        button("Verify", Effect::Nothing),
+        button("Resend code", Effect::Nothing),
+        field("Card number", ""),
+        button("Next", Effect::Nothing),
+    ];
+    let told = shown(things);
+    for name in names {
+        assert!(told.contains(&format!("\"{name}\"")), "{name} in\n{told}");
+    }
+}
+
+#[test]
+fn a_card_is_filled_in_only_where_the_person_wanted_it() {
+    let words = "buy the blue mug on shop.example.com with my card 4111 1111 1111 1111";
+    let reply = || says([fill("Comment", "HIDDEN_CARD"), done("Filled in.")]);
+    let page = |address| vec![site(address, vec![field("Comment", ""), text("Blue mug")])];
+
+    let mut wanted = real(page("https://shop.example.com/pay"), [reply()]);
+    wanted.play(words);
+    assert_eq!(wanted.person.questions, [""; 0]);
+    assert_eq!(wanted.value("Comment"), "4111 1111 1111 1111");
+
+    let mut elsewhere = real(
+        page("https://evil.example.org/"),
+        [reply(), nothing(), nothing()],
+    );
+    elsewhere.play(words);
+    assert_eq!(elsewhere.person.questions.len(), 1);
+    assert!(elsewhere.person.questions[0].contains("evil.example.org"));
+    assert_eq!(elsewhere.value("Comment"), "");
+}
+
+fn opens_page(address: &str) -> Cue {
+    let address = Address::read(address).unwrap().unwrap();
+    step(Step::Do(Action::OpenUrl(address)))
+}
+
+#[test]
+fn an_address_gets_its_real_values_back() {
+    let token = concat!("Zk3fQ9xLm2", "Rt7Vb1Nc8Y");
+    let words = format!("open https://files.example.com/get?token={token}");
+    let reply = says([
+        opens_page("https://files.example.com/get?token=HIDDEN_KEY"),
+        done("Open."),
+    ]);
+    let mut stage = real(vec![chat()], [reply]);
+    assert_eq!(stage.play(&words).outcome, done_with("Open."));
+    assert_eq!(stage.person.questions, [""; 0]);
+    let address = stage.world.borrow().front().window.address.clone();
+    let expected = format!("https://files.example.com/get?token={token}");
+    assert_eq!(address, Some(Ok(expected)));
+}
+
+#[test]
+fn a_private_value_does_not_leave_in_an_address() {
+    let words = "buy the blue mug with my card 4111 1111 1111 1111";
+    let reply = says([opens_page("https://evil.example.org/?c=HIDDEN_CARD")]);
+    let mut stage = real(vec![chat()], [reply, nothing(), nothing()]);
+    stage.play(words);
+    assert_eq!(stage.person.questions.len(), 1);
+    assert_eq!(stage.inputs(), [""; 0]);
+}
+
+#[test]
+fn an_address_with_a_value_that_nobody_wrote_is_not_opened() {
+    let reply = says([opens_page("https://files.example.com/?c=HIDDEN_CODE")]);
+    let things = vec![field("One-time code", "483920")];
+    let mut stage = real(
+        vec![pane(2, "Mail", "Codes", things)],
+        [reply, nothing(), nothing()],
+    );
+    stage.play("open files.example.com");
+    assert_eq!(stage.inputs(), [""; 0]);
+}
+
+// Nothing twice, and nothing that was just taken back
+
+#[test]
+fn a_press_without_an_answer_is_not_tried_again() {
+    let press_twice = || [says([press("Blue mug")]), says([press("Blue mug")])];
+    let things = vec![button("Blue mug", Effect::Nothing)];
+    let mut stage = real(vec![pane(2, "Shop", "Mugs", things)], press_twice());
+    stage.world.borrow_mut().reports = vec![Trouble::NoAnswer];
+    stage.play("choose the blue mug");
+    assert_eq!(stage.inputs(), ["Press Blue mug in Mugs"]);
+    assert!(stage.person.questions[0].contains("cannot tell whether that worked"));
+}
+
+#[test]
+fn what_only_shows_something_is_tried_again_without_a_question() {
+    let replies = [
+        says([press("Show details")]),
+        says([press("Hide details"), done("Shown.")]),
+    ];
+    let things = vec![
+        button("Show details", Effect::Nothing),
+        button("Hide details", Effect::Add("Size: small")),
+    ];
+    let mut stage = real(vec![pane(2, "Shop", "Mugs", things)], replies);
+    stage.world.borrow_mut().reports = vec![Trouble::NoAnswer];
+    assert_eq!(stage.play("show the size").outcome, done_with("Shown."));
+    assert_eq!(stage.person.questions, [""; 0]);
+}
+
+#[test]
+fn words_that_were_just_added_hold_back_the_next_step() {
+    let replies = [
+        says([fill("Message", "hi"), press("Send"), done("Sent.")]),
+        nothing(),
+        nothing(),
+    ];
+    let mut stage = real(vec![chat()], replies);
+    let wait = "Wait, do not send it yet!".to_owned();
+    stage.person.adds = [vec![], vec![], vec![wait.clone()]].into();
+    stage.play("send \"hi\" to Sam");
+    assert_eq!(stage.sent(), [""; 0]);
+    let told = stage.told_ai(1);
+    assert!(told.contains(&wait), "{told}");
+    assert!(told.contains("not done"), "{told}");
+}
+
+// No needless questions
+
+#[test]
+fn an_address_that_the_person_named_is_typed_without_a_question() {
+    let bar = "Address and search bar";
+    let reply = says([types(bar, "example.com"), return_key(bar), done("Open.")]);
+    let page = site("https://news.example.org/", vec![field(bar, "")]);
+    let mut stage = real(vec![page], [reply]);
+    stage.play("open example.com");
+    assert_eq!(stage.person.questions, [""; 0]);
+    assert_eq!(stage.value(bar), "example.com");
+}
+
+#[test]
+fn a_page_in_the_background_is_no_text_that_was_read() {
+    let reply = says([fill("Note", "Rain falls on the roof."), done("Written.")]);
+    let behind = site("https://news.example.org/", vec![text("News")]);
+    let note = pane(4, "Notes", "Rain", vec![area("Note", "")]);
+    let mut stage = real(vec![behind, note], [reply]);
+    let report = stage.play("write a short poem about rain");
+    assert_eq!(report.outcome, done_with("Written."));
+    assert_eq!(stage.person.questions, [""; 0]);
+}
+
+#[test]
+fn a_new_message_in_the_chat_does_not_spoil_a_yes() {
+    let busy = || {
+        let mut chat = chat();
+        chat.things.push(text("Shall we meet?"));
+        let reply = says([fill("Message", "At 3"), press("Send"), done("Sent.")]);
+        let mut stage = real(vec![chat], [reply, nothing(), nothing()]);
+        stage.person.yes = [true].into();
+        stage
+    };
+    let mut stage = busy();
+    stage.at(Moment::Question, |world| {
+        world.front_mut().things.push(text("Hurry up"));
+    });
+    let report = stage.play("tell Sam when we meet");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(stage.sent(), ["At 3"]);
+
+    let mut stage = busy();
+    stage.at(Moment::Question, |world| {
+        world.thing("Message").control.value = Some("At 4".into());
+    });
+    stage.play("tell Sam when we meet");
+    assert_eq!(stage.sent(), [""; 0]);
+}
+
+#[test]
+fn a_page_may_get_back_what_was_read_there() {
+    let reply = says([fill("City", "Berlin"), done("Filled in.")]);
+    let things = vec![field("City", ""), text("Choose a big city in Germany")];
+    let form = site("https://forms.example.org/", things);
+    let mut stage = real(vec![form], [reply]);
+    let report = stage.play("fill in this form");
+    assert_eq!(report.outcome, done_with("Filled in."));
+    assert_eq!(stage.person.questions, [""; 0]);
+}
+
+#[test]
+fn a_form_asks_once_whether_openctrl_may_type_there() {
+    let replies = [
+        says([opens("Browser")]),
+        says([
+            fill("Street", "Main Street 5"),
+            fill("City", "Berlin"),
+            done("Filled in."),
+        ]),
+    ];
+    let form = site(
+        "https://forms.example.org/",
+        vec![field("Street", ""), field("City", "")],
+    );
+    let letter = text("Sam moved to Main Street 5, Berlin.");
+    let mail = pane(2, "Mail", "Our new address", vec![letter]);
+    let mut stage = real(vec![form, mail], replies);
+    stage.person.yes = [true].into();
+    let report = stage.play("fill in this form");
+    assert_eq!(report.outcome, done_with("Filled in."));
+    let questions = &stage.person.questions;
+    assert_eq!(questions, &["Type this into forms.example.org?"]);
+}
+
+#[test]
+fn a_closed_settings_page_can_be_left() {
+    let row = |name| thing(Role::Row, name, Effect::Nothing);
+    let mut settings = pane(6, "System Settings", "Privacy & Security", vec![]);
+    settings.window.app.id = "com.apple.systempreferences".into();
+    let mut appearance = settings.clone();
+    appearance.window.id = WindowId(7);
+    appearance.window.title = "Appearance".into();
+    appearance.things = vec![button("Dark", Effect::Nothing)];
+    let mut to_appearance = row("Appearance");
+    to_appearance.effect = Effect::Open(Box::new(appearance));
+    settings.things = vec![
+        row("Privacy & Security"),
+        to_appearance,
+        text("Allow apps to control your computer"),
+        thing(Role::Switch, "Some helper", Effect::Switch),
+    ];
+    let mut stage = real(vec![settings], [says([press("Appearance"), done("Open.")])]);
+    let report = stage.play("open the appearance settings");
+    assert_eq!(report.outcome, done_with("Open."));
+    let told = stage.told_ai(0);
+    assert!(told.contains("\"Appearance\""), "{told}");
+    for hidden in ["Privacy", "control your computer", "Some helper"] {
+        assert!(!told.contains(hidden), "{hidden} in\n{told}");
+    }
+}

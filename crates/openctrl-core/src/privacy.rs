@@ -89,13 +89,30 @@ impl Masker {
 
     /// The same value always gets the same placeholder, so that the AI can still tell two of them apart.
     pub fn mask(&mut self, text: &str) -> Masked {
-        self.hide(text, false)
+        self.hide(text, false, false)
+    }
+
+    /// For things that stand below each other on the screen, none of them with a line break. What one is, often only the one
+    /// before it tells, and a number can go on in the next one. Every line stays a line.
+    pub fn mask_lines(&mut self, lines: &[String]) -> Vec<Masked> {
+        let text = lines.join("\n");
+        let masked = self.hide(&text, false, true);
+        let masked: Vec<_> = masked
+            .0
+            .split('\n')
+            .map(|line| Masked(line.into()))
+            .collect();
+        if masked.len() == lines.len() {
+            return masked;
+        }
+        let hide = |line: &String| Masked(self.placeholder(Kind::Text, line, None));
+        lines.iter().map(hide).collect()
     }
 
     /// Words that the person added while the task runs. They count like the first ones.
     pub fn person_said(&mut self, words: &str) -> Masked {
         self.words.push(words.into());
-        self.hide(words, true)
+        self.hide(words, true, false)
     }
 
     /// The person's answer to a question from the AI. It counts like their other words. Often the question holds the only word
@@ -113,7 +130,8 @@ impl Masker {
         masked
     }
 
-    fn hide(&mut self, text: &str, own: bool) -> Masked {
+    /// `lines`: what comes after something that went over several lines stays on its line.
+    fn hide(&mut self, text: &str, own: bool, lines: bool) -> Masked {
         let mut text = Cow::Borrowed(text);
         for _ in 0..ROUNDS {
             let plain = Plain::new(&text);
@@ -128,8 +146,12 @@ impl Masker {
                 masked.push_str(&text[end..written.start]);
                 end = written.end;
                 let seen = &plain.text()[place];
-                let own = own.then(|| as_typed(kind, seen, &text[written]));
+                let own = own.then(|| as_typed(kind, seen, &text[written.clone()]));
                 masked.push_str(&self.placeholder(kind, seen, own));
+                if lines {
+                    let breaks = text[written].matches('\n').count();
+                    masked.extend(std::iter::repeat_n('\n', breaks));
+                }
             }
             masked.push_str(&text[end..]);
             self.known.get_ready();

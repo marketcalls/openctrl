@@ -20,7 +20,7 @@ mod typing;
 mod ways_around;
 
 use crate::action::Action;
-use crate::screen::Target;
+use crate::screen::{Running, Target, Window};
 use decision::Decision;
 use judge::Judge;
 
@@ -54,10 +54,40 @@ pub struct Told {
     pub words: Option<String>,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
-    /// By host. The person said yes to opening them during this task.
+    /// Where it was read, by host, or by id for an app. Nothing if nobody knows, and then it may have been anywhere.
+    pub read_in: Vec<String>,
+    /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
     pub agreed_sites: Vec<String>,
     /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
     pub fills_in_secret: bool,
+}
+
+impl Told {
+    /// Text from somebody else was read, and at least part of it not in this place.
+    pub(crate) fn read_elsewhere(&self, place: &str) -> bool {
+        let here = !self.read_in.is_empty() && self.read_in.iter().all(|read| read == place);
+        self.read_foreign_text && !here
+    }
+
+    /// Without a place, it may have been anywhere.
+    pub(crate) fn has_read(&mut self, place: Option<String>) {
+        self.read_foreign_text = true;
+        let place = place.unwrap_or_default();
+        if !self.read_in.contains(&place) {
+            self.read_in.push(place);
+        }
+    }
+}
+
+/// How `Told` names it: by host, or by id for an app. Nothing for a page whose address nobody can read.
+pub(crate) fn place_of(app: &Running, window: Option<&Window>) -> Option<String> {
+    match window.and_then(|window| window.address.as_ref()) {
+        Some(address) => match places::page(address.as_ref().ok()?) {
+            places::Page::Web(host) => Some(host),
+            _ => None,
+        },
+        None => Some(app.id.clone()).filter(|id| !id.trim().is_empty()),
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -100,6 +130,16 @@ pub struct Rules {
     pub allowed_messengers: Vec<String>,
     /// The app that the connected coding agent runs in, by id. It must not be able to approve itself.
     pub agent_runs_in: Option<String>,
+}
+
+/// Whether pressing this again would do no harm, because all it does is show, hide or close something.
+pub(crate) fn only_shows(action: &Action, target: &Target) -> bool {
+    let name = match action {
+        Action::Menu(path) => path.last(),
+        Action::Key(..) => target.pressed_by_key.as_ref().map(|button| &button.name),
+        _ => target.control.as_ref().map(|control| &control.name),
+    };
+    name.is_some_and(|name| meaning::only_shows(&names::read(name)))
 }
 
 impl Rules {

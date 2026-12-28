@@ -131,8 +131,10 @@ impl Run<'_, '_> {
         }
         let answer = self.reply.answers.pop();
         let answered = answer.is_some();
-        let nothing = || Masked::fixed("The person did not answer.");
-        let text = answer.unwrap_or_else(nothing);
+        let text = match answer {
+            Some(Turn::Person(text)) => text,
+            _ => Masked::fixed("The person did not answer."),
+        };
         self.memory.talk.push(Turn::Screen(text));
         self.memory.notes.clear();
         Ok(answered)
