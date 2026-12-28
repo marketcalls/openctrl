@@ -568,16 +568,22 @@ fn text_goes_into_the_cell_of_a_sheet_that_has_the_focus() {
     assert_eq!(drawn[2].text("AXValue").as_deref(), Some("100"));
 }
 
-/// There a letter is a command, such as one that deletes the message.
+/// There a letter is a command, such as one that deletes the message. A website can also give its rows any names it likes.
 #[test]
 fn the_cell_of_any_other_list_takes_no_text() {
-    let (mut desk, drawn) = Desk::new("AXTable Inbox\n  AXRow\n    AXCell Q3\n    AXCell Today");
-    desk.app.focus(&drawn[2]);
-    let look = desk.look();
-    let hash = Action::Type(id(&look, "Q3"), "#".into());
-    let none = Err(Trouble::Failed("This control takes no text.".into()));
-    assert_eq!(desk.run(&look, hash), none);
-    assert_eq!(desk.sent(), [""; 0]);
+    let inbox = "AXTable Inbox\n  AXRow\n    AXCell Q3\n    AXCell Today";
+    let page = "AXWebArea\n  AXTable Inbox\n    AXRow\n      AXCell Q3\n      AXCell R3";
+    for (drawing, cell) in [(inbox, 2), (page, 3)] {
+        let (mut desk, drawn) = Desk::new(drawing);
+        fake::set(&drawn[0], "AXURL", fake::text("https://example.com/"));
+        desk.app.focus(&drawn[cell]);
+        let look = desk.look();
+        let shown = look.controls.iter().find(|it| it.name.starts_with("Q3"));
+        let hash = Action::Type(shown.unwrap().id, "#".into());
+        let none = Err(Trouble::Failed("This control takes no text.".into()));
+        assert_eq!(desk.run(&look, hash), none, "{drawing}");
+        assert_eq!(desk.sent(), [""; 0]);
+    }
 }
 
 /// Whether each of these runs something: a double click on a file, Return with files selected, and a menu command for them.

@@ -239,14 +239,18 @@ pub fn told_by(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
 }
 
 /// Whether this is a cell of a sheet to calculate in: "B2" beside "C2". In any other list a letter is a command, so this has to
-/// be certain, and "Q3" alone can be the name of a file.
+/// be certain, and "Q3" alone can be the name of a file. A website can name its rows as it likes, so there it never is.
 pub fn is_in_sheet(nodes: &[Node], index: usize) -> bool {
     let place = |it: usize| {
         let is_cell = nodes[it].role == Role::Cell;
         place_in_sheet(&nodes[it].name).filter(|_| is_cell)
     };
+    let Some((column, line)) = place(index) else {
+        return false;
+    };
     let row = above(nodes, index).find(|it| nodes[*it].part == Part::Row);
-    let (Some((column, line)), Some(row)) = (place(index), row) else {
+    let is_on_page = || above(nodes, index).any(|it| nodes[it].part == Part::Page);
+    let Some(row) = row.filter(|_| !is_on_page()) else {
         return false;
     };
     let mut others = (row + 1..nodes[row].end).filter_map(place);
