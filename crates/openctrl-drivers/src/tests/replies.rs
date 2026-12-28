@@ -1,7 +1,7 @@
 //! Steps come one by one from the real format of every service, and a step that was cut off never does.
 
 use super::server::{Answer, Play, Server};
-use super::wire::{ALL, End, steps, words};
+use super::wire::{ALL, End, beside, steps, words};
 use super::*;
 use crate::connection::SoFar;
 use crate::talk;
@@ -348,8 +348,70 @@ fn only_the_one_tool_is_understood() {
             .map(|event| event.replace("do_steps", "run_command"))
             .collect();
         let server = Server::new([Answer::stream(&other)]);
-        let end = (vec![], Err(AiTrouble::BrokenReply));
-        assert_eq!(ask(&connection(speaks, &server)), end, "{speaks:?}");
+        let (steps, end) = ask(&connection(speaks, &server));
+        assert_eq!(steps, [], "{speaks:?}");
+        // The same request would only bring the same tool again.
+        let why = useless(end.map(|reply| reply.text));
+        assert!(why.contains("do_steps"), "{speaks:?}: {why}");
+        assert_eq!(server.seen().len(), 1, "{speaks:?}");
+    }
+}
+
+/// What stands in an answer can come from the screen, so it never runs. And nobody wants to read it.
+#[test]
+fn steps_that_are_written_as_words_are_neither_run_nor_shown() {
+    for reply in [
+        r#"{"steps":[{"do":"press","control":7,"n":1}]}"#,
+        "I open it.\n```json\n{\n  \"steps\": [\n    {\"n\": 1, \"do\": \"open_app\", \"app\": \"Notes\"}\n  ]\n}\n```",
+        r#"<tool_call>{"name":"do_steps","arguments":{"steps":[{"do":"look","n":1}]}}</tool_call>"#,
+        r#"[{"do":"open_app","app":"Notes"}]"#,
+        r#"{"do" : "done", "text": "Ready."}"#,
+        "do_steps(steps=[{'do': 'look', 'n': 1}])",
+        // Small models lose a bracket at the end.
+        r#"{"steps":[{"do":"open_app","app":"Notes","n":1}"#,
+    ] {
+        for speaks in ALL {
+            let server = Server::new([Answer::stream(&words(speaks, &[reply], End::Finished))]);
+            let (steps, end) = ask(&connection(speaks, &server));
+            assert_eq!(steps, [], "{speaks:?}: {reply}");
+            let why = useless(end.map(|reply| reply.text));
+            assert!(why.contains("do_steps"), "{why}");
+            assert_eq!(server.seen().len(), 1, "{speaks:?}");
+        }
+    }
+    for answer in [
+        "Send {\"name\": \"Sam\"} to that address.",
+        "Three steps: [1] open it, [2] sign, [3] send it back.",
+        "He wrote \"do it\": that is all.",
+    ] {
+        let reply = words(Speaks::Common, &[answer], End::Finished);
+        let server = Server::new([Answer::stream(&reply)]);
+        let (steps, _) = ask(&connection(Speaks::Common, &server));
+        assert_eq!(steps, [Step::Say(answer.into())]);
+    }
+}
+
+#[test]
+fn words_beside_an_empty_list_are_the_answer() {
+    for speaks in ALL {
+        let reply = beside(speaks, "At three.", "{\"steps\":[]}");
+        let server = Server::new([Answer::stream(&reply)]);
+        let (steps, end) = ask(&connection(speaks, &server));
+        assert_eq!(
+            steps,
+            [Step::Say("At three.".into())],
+            "{speaks:?}: {end:?}"
+        );
+        assert_eq!(end.unwrap().text, "At three.", "{speaks:?}");
+        assert_eq!(server.seen().len(), 1, "{speaks:?}");
+
+        // Here the steps themselves may be missing, so the AI has to say which of the two it meant.
+        let server = Server::new([Answer::stream(&beside(speaks, "I open it.", "{}"))]);
+        let (steps, end) = ask(&connection(speaks, &server));
+        assert_eq!(steps, [], "{speaks:?}");
+        let why = useless(end.map(|reply| reply.text));
+        assert!(why.contains("without any steps"), "{speaks:?}: {why}");
+        assert_eq!(server.seen().len(), 1, "{speaks:?}");
     }
 }
 
@@ -459,13 +521,11 @@ fn what_a_reply_cost_is_counted() {
 fn a_second_try_costs_too() {
     for speaks in ALL {
         let fine = steps(speaks, &PIECES, End::Finished);
-        let other_tool = |event: &String| event.replace("do_steps", "run_command");
-        let broken: Vec<_> = fine.iter().map(other_tool).collect();
+        let broken = steps(speaks, &PIECES[..2], End::Finished);
         let server = Server::new([Answer::stream(&broken), Answer::stream(&fine)]);
         let connection = connection(speaks, &server);
         let (steps, end) = ask(&connection);
         assert_eq!(steps, expected(), "{speaks:?}");
-        // The rest of the first reply is still read, so at first this can be an estimate.
         let usage = end.unwrap().usage;
         assert!(usage.sent_tokens > 1300, "{speaks:?}: {usage:?}");
         let all = || {

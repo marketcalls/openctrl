@@ -24,6 +24,12 @@ const MOST_LETTERS: usize = 300;
 const TOO_LONG: &str = "Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.";
 const EMPTY: &str = "Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the \
     next steps.";
+const NO_STEPS: &str = "You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in \
+    words without calling it.";
+const NO_SUCH_TOOL: &str = "You called a tool that does not exist, so nothing from there on ran. do_steps is the only one. Put \
+    everything that you want to do into its list of steps.";
+const STEPS_AS_WORDS: &str = "You wrote steps into the text of your reply. There they do not count, so nothing ran, and the \
+    person did not see your reply. Call the tool do_steps with them. If you only wanted to answer, do it without them.";
 
 #[derive(Debug)]
 pub(crate) struct Failure {
@@ -66,6 +72,18 @@ impl Failure {
     /// AI models end a turn without a word when they take their work for done.
     pub(crate) fn empty() -> Failure {
         Failure::useless(EMPTY.into())
+    }
+
+    pub(crate) fn no_steps() -> Failure {
+        Failure::useless(NO_STEPS.into())
+    }
+
+    pub(crate) fn no_such_tool() -> Failure {
+        Failure::useless(NO_SUCH_TOOL.into())
+    }
+
+    pub(crate) fn steps_as_words() -> Failure {
+        Failure::useless(STEPS_AS_WORDS.into())
     }
 
     pub(crate) fn declined() -> Failure {

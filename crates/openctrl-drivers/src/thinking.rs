@@ -71,6 +71,10 @@ impl Arriving {
         }
         let mut parts: Vec<_> = self.parts.values().cloned().collect();
         let mut id = None;
+        if let [AssistantContent::Text(_)] = reply.content.as_slice() {
+            // An empty list of steps beside an answer. Services refuse a call without its result, and it has none.
+            parts.retain(|part| !matches!(part, AssistantContent::ToolCall(_)));
+        }
         if let [AssistantContent::ToolCall(ours)] = reply.content.as_slice() {
             match parts.last_mut() {
                 // Only the steps that were taken, if it was ended early.

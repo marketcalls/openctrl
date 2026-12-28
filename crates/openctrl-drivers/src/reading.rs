@@ -66,8 +66,10 @@ impl Reading {
                 kind: PartKind::ToolCall,
                 name,
             } => {
-                let known = name.is_some_and(|name| name == TOOL);
-                if !known || self.call.is_some() {
+                if name.as_ref().is_some_and(|name| name != TOOL) {
+                    return News::StepsAndFailure(vec![], Failure::no_such_tool());
+                }
+                if name.is_none() || self.call.is_some() {
                     return News::StepsAndFailure(vec![], Failure::broken());
                 }
                 self.call = Some(part);
@@ -118,6 +120,7 @@ impl Reading {
             return News::GaveUp(json!({ "error": error }));
         }
         let reason = response.finish_reason();
+        let is_silent = self.said.trim().is_empty();
         let failure = match (&reason, self.call) {
             (Some(FinishReason::ContentFilter), _) => Failure::declined(),
             (_, Some(_)) if self.list.is_whole() => {
@@ -125,16 +128,41 @@ impl Reading {
             }
             (Some(FinishReason::Length), _) => Failure::too_long(),
             (Some(FinishReason::Stop | FinishReason::ToolCalls), _)
-                if self.list.is_empty() && self.said.trim().is_empty() =>
+                if self.list.is_empty() && is_silent =>
             {
                 Failure::empty()
             }
-            (Some(FinishReason::Other(_)), _) | (_, Some(_)) => Failure::broken(),
-            (_, None) if self.said.trim().is_empty() => Failure::broken(),
-            (_, None) => {
-                return News::Whole(Some(Step::Say(self.said.trim().into())), self.said.clone());
+            (Some(FinishReason::Stop | FinishReason::ToolCalls), Some(_))
+                if self.list.is_empty() =>
+            {
+                match self.list.text() {
+                    "" => Failure::no_steps(),
+                    // It says that there is nothing to do, so what stands beside it is the answer.
+                    _ => return self.answer(),
+                }
             }
+            (Some(FinishReason::Other(_)), _) | (_, Some(_)) => Failure::broken(),
+            (_, None) if is_silent => Failure::broken(),
+            (_, None) => return self.answer(),
         };
         News::StepsAndFailure(vec![], failure)
     }
+
+    fn answer(&self) -> News {
+        match holds_steps(&self.said) {
+            true => News::StepsAndFailure(vec![], Failure::steps_as_words()),
+            false => News::Whole(Some(Step::Say(self.said.trim().into())), self.said.clone()),
+        }
+    }
+}
+
+/// Some models write their steps into the text. Nobody wants to read them, and they do not run either: an answer can repeat what
+/// stands on the screen, and that is data.
+fn holds_steps(words: &str) -> bool {
+    let bare: String = words
+        .chars()
+        .filter(|letter| !letter.is_whitespace())
+        .map(|letter| if letter == '\'' { '"' } else { letter })
+        .collect();
+    bare.contains(r#""steps":["#) || bare.contains(r#""do":""#)
 }

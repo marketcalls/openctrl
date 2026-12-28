@@ -44,6 +44,29 @@ pub fn words(speaks: Speaks, pieces: &[&str], end: End) -> Vec<String> {
     }
 }
 
+/// A reply in words that also calls the tool.
+pub fn beside(speaks: Speaks, said: &str, list: &str) -> Vec<String> {
+    let mut events = steps(speaks, &[list], End::Finished);
+    // Its place in the reply. The common format has none for words.
+    let place = match speaks {
+        Speaks::Anthropic => "\"index\":1",
+        Speaks::OpenAi => "\"output_index\":1",
+        _ => said,
+    };
+    let call = match speaks {
+        Speaks::OpenRouter | Speaks::Common => "\"tool_calls\":[",
+        _ => place,
+    };
+    let at = events.iter().position(|event| event.contains(call));
+    let at = at.expect("a call");
+    for event in &mut events {
+        *event = event.replace(place, &place.replace('1', "2"));
+    }
+    let said = words(speaks, &[said], End::Finished).into_iter();
+    events.splice(at..at, said.filter(|event| event.contains(place)));
+    events
+}
+
 /// How it gives up in the middle of a reply.
 pub fn failed(speaks: Speaks) -> String {
     let event = match speaks {

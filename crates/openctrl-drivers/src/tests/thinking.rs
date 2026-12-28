@@ -2,7 +2,7 @@
 //! up to there does, because some services refuse a request over it.
 
 use super::server::{Answer, Play};
-use super::wire::{End, THOUGHT, failed, steps, thought, words};
+use super::wire::{End, THOUGHT, beside, failed, steps, thought, words};
 use super::*;
 use crate::provider::KNOWN;
 use crate::talk;
@@ -179,6 +179,31 @@ fn assert_every_call_has_its_result(speaks: Speaks, body: &Value) {
     assert_eq!(different.len(), calls.len(), "{speaks:?}: {calls:?}");
     let arrived = body.to_string().matches(RESULT).count();
     assert_eq!(arrived, calls.len(), "{speaks:?}: {body}");
+}
+
+/// Services refuse a call without its result, and an empty list beside an answer has none.
+#[test]
+fn an_answer_goes_back_without_the_empty_list_beside_it() {
+    for speaks in THINKING {
+        let answer = Answer::stream(&beside(speaks, "At three.", "{\"steps\":[]}"));
+        let mut task = Task::new(speaks, [answer, reply(speaks, LOOK, 1)]);
+        task.round("At three.");
+        task.round(LOOK);
+        let sent = task.last_sent();
+        let turns = match speaks {
+            Speaks::OpenAi => &sent["input"],
+            _ => &sent["messages"],
+        };
+        let turns = turns.to_string();
+        assert!(
+            turns.contains("At three.") && turns.contains(THOUGHT),
+            "{speaks:?}: {turns}"
+        );
+        for call in ["tool_use", "function_call", "tool_calls"] {
+            assert!(!turns.contains(call), "{speaks:?}: {turns}");
+        }
+        assert_eq!(task.server.seen().len(), 2, "{speaks:?}");
+    }
 }
 
 #[test]
