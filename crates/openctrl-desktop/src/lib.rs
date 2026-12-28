@@ -17,6 +17,7 @@ pub mod mac;
 pub mod microphone;
 #[cfg(target_os = "macos")]
 pub mod permissions;
+mod press;
 /// Also on the other systems in tests, because it only computes.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod seen;
@@ -25,5 +26,6 @@ pub mod stop;
 /// In tests also on the other systems, because half of it only computes.
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
+pub use press::{Press, last_press};
 #[cfg(target_os = "windows")]
 pub use windows::{apps, permissions, stop};

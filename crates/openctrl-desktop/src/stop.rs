@@ -4,6 +4,7 @@
 //! sends itself a harmless key event with a marker, and looks whether the watcher sees it.
 
 use crate::mac::marker;
+use crate::press::{Press, Watching};
 use objc2_core_foundation::{CFMachPort, CFRetained, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -66,6 +67,8 @@ struct Watcher {
     since: Instant,
     /// Only while a task runs.
     takeover: RefCell<Option<Takeover>>,
+    /// The same.
+    presses: Option<Watching>,
     tap: OnceCell<CFRetained<CFMachPort>>,
 }
 
@@ -167,6 +170,28 @@ fn read(kind: CGEventType, marker: i64, ours: i64, key: i64, again: bool, way: f
     }
 }
 
+/// Whether something is pressed with this event, and by whom. `source` is the process that made it, and 0 for a device.
+///
+/// A mouse button counts also when it is let go, because a click does something only then.
+fn press(kind: CGEventType, ours: bool, again: bool, source: i64) -> Option<Press> {
+    let is_program = ours || source != 0;
+    match kind {
+        // A key that the person has held since before says nothing about now.
+        CGEventType::KeyDown if again && !is_program => None,
+        CGEventType::KeyDown
+        | CGEventType::LeftMouseDown
+        | CGEventType::LeftMouseUp
+        | CGEventType::RightMouseDown
+        | CGEventType::RightMouseUp
+        | CGEventType::OtherMouseDown
+        | CGEventType::OtherMouseUp => Some(match is_program {
+            true => Press::Program,
+            false => Press::Person,
+        }),
+        _ => None,
+    }
+}
+
 fn watch(
     marker: i64,
     seen: Sender<()>,
@@ -175,12 +200,21 @@ fn watch(
 ) {
     let mut kinds = vec![CGEventType::KeyDown, CGEventType::KeyUp];
     if task.is_some() {
-        kinds.push(CGEventType::MouseMoved);
-        kinds.push(CGEventType::LeftMouseDragged);
-        kinds.push(CGEventType::RightMouseDragged);
+        kinds.extend([
+            CGEventType::MouseMoved,
+            CGEventType::LeftMouseDragged,
+            CGEventType::RightMouseDragged,
+            CGEventType::LeftMouseDown,
+            CGEventType::LeftMouseUp,
+            CGEventType::RightMouseDown,
+            CGEventType::RightMouseUp,
+            CGEventType::OtherMouseDown,
+            CGEventType::OtherMouseUp,
+        ]);
     }
     let kinds = kinds.iter().fold(0, |all, kind| all | (1 << kind.0));
     let watcher = Watcher {
+        presses: task.is_some().then_some(Watching),
         marker,
         seen,
         since: Instant::now(),
@@ -233,12 +267,20 @@ unsafe extern "C-unwind" fn on_event(
     let field = |field| CGEvent::integer_value_field(Some(unsafe { event.as_ref() }), field);
     let way =
         field(CGEventField::MouseEventDeltaX).abs() + field(CGEventField::MouseEventDeltaY).abs();
+    let marker = field(CGEventField::EventSourceUserData);
+    let again = field(CGEventField::KeyboardEventAutorepeat) != 0;
+    let source = field(CGEventField::EventSourceUnixProcessID);
+    if let Some(presses) = &watcher.presses
+        && let Some(press) = press(kind, marker == watcher.marker, again, source)
+    {
+        presses.note(press);
+    }
     let seen = read(
         kind,
-        field(CGEventField::EventSourceUserData),
+        marker,
         watcher.marker,
         field(CGEventField::KeyboardEventKeycode),
-        field(CGEventField::KeyboardEventAutorepeat) != 0,
+        again,
         way as f32,
     );
     let now = watcher.since.elapsed();
@@ -273,6 +315,7 @@ fn secure_input() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::last_press;
     use std::cell::Cell;
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
@@ -307,6 +350,28 @@ mod tests {
         for kind in [CGEventType::MouseMoved, CGEventType::LeftMouseDragged] {
             assert_eq!(read(kind, 0, 4711, 0, false, 7.5), Seen::Mouse(7.5));
         }
+    }
+
+    #[test]
+    fn a_press_of_a_program_is_told_from_one_of_a_device() {
+        let device = |kind| press(kind, false, false, 0);
+        let program = |kind| press(kind, false, false, 4712);
+        for kind in [
+            CGEventType::KeyDown,
+            CGEventType::LeftMouseDown,
+            CGEventType::LeftMouseUp,
+            CGEventType::OtherMouseUp,
+        ] {
+            assert_eq!(device(kind), Some(Press::Person));
+            assert_eq!(program(kind), Some(Press::Program));
+            assert_eq!(press(kind, true, false, 0), Some(Press::Program), "ours");
+        }
+        for kind in [CGEventType::KeyUp, CGEventType::MouseMoved] {
+            assert_eq!((device(kind), program(kind)), (None, None));
+        }
+        let held = |source| press(CGEventType::KeyDown, false, true, source);
+        assert_eq!(held(0), None, "the person holds it since before");
+        assert_eq!(held(4712), Some(Press::Program));
     }
 
     /// Otherwise openctrl would stop itself as soon as it presses Escape twice.
@@ -367,6 +432,26 @@ mod tests {
             thread::sleep(Duration::from_millis(100));
             assert_eq!(signal.check(), expected);
         }
+    }
+
+    /// Presses F13, so only while nobody uses the computer.
+    #[test]
+    #[ignore = "needs the permissions to control apps and to watch input"]
+    fn a_key_from_a_program_is_not_taken_for_a_person() {
+        let watch = StopWatch::for_task(Signal::default()).unwrap();
+        assert_eq!(watch.prove(Duration::from_secs(1)), StopProof::Works);
+        assert_eq!(last_press(), Press::Unknown);
+        for down in [true, false] {
+            let event = CGEvent::new_keyboard_event(None, 105, down);
+            CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());
+        }
+        let end = Instant::now() + Duration::from_millis(500);
+        while last_press() == Press::Unknown && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(last_press(), Press::Program);
+        drop(watch);
+        assert_eq!(last_press(), Press::Unknown);
     }
 
     #[test]
