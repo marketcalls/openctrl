@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 tests, builds, signs and publishes that version. Started by hand, it only tests and builds, keeps
-# the packages for trying them out, and speaks to them: every job that signs or publishes runs only after a pushed tag.
+# Pushing a tag such as v0.1.0 tests, builds, signs and publishes that version. Started by hand, it only builds, keeps the
+# packages for trying them out, and speaks to them: every job that signs or publishes runs only after a pushed tag.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -46,15 +46,18 @@ jobs:
       - name: What has to stop a release stops it
         run: scripts/test-release.sh
 
+  # A try leaves this out: the same check runs for every commit, and a try should not wait until GitHub has a free Mac.
   test:
     name: Test
     needs: ready
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
   # Linux joins this list when its stage is finished.
   build:
     name: Build (${{ matrix.name }})
     needs: [ready, test]
+    if: ${{ !failure() && !cancelled() }} # also when the job before was left out
     strategy:
       fail-fast: false # what is wrong on one system says nothing about the other
       matrix:
@@ -99,7 +102,7 @@ jobs:
   speech:
     name: Speech (${{ matrix.name }})
     needs: [ready, build]
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:

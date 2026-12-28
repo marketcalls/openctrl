@@ -122,7 +122,7 @@ only_for_a_tag() {
 # What a try does more than a release loads a large model and listens to a computer voice. Neither may hold up a release.
 only_for_a_try() {
   local name
-  if ! job "$1" speech | grep -qx "    if: github.event_name == 'workflow_dispatch'"; then
+  if ! job "$1" speech | grep -qxF "    if: \${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}"; then
     echo "speech would run in a release"
     return 1
   fi
@@ -133,7 +133,19 @@ only_for_a_try() {
     fi
   done
 }
+# A try may leave the tests out, a release never.
+# shellcheck disable=SC2016 # ${{ }} belongs to GitHub, not to this script
+tests_first() {
+  job "$1" test | grep -qxF "    if: github.event_name == 'push'" || { echo "a release could go without tests"; return 1; }
+  job "$1" build | grep -qxF "    needs: [ready, test]" || { echo "packages would not wait for the tests"; return 1; }
+  job "$1" build | grep -qxF '    if: ${{ !failure() && !cancelled() }}' || { echo "packages would ignore the tests"; return 1; }
+}
 workflow=.github/workflows/release.yml
+passes "a release is tested before it is built" tests_first "$workflow"
+sed "s/!failure() \&\& !cancelled() }}/always() }}/" "$workflow" > "$work/open.yml"
+stops "a workflow in which packages ignore the tests" "would ignore the tests" tests_first "$work/open.yml"
+sed 's/^    needs: \[ready, test\]$/    needs: ready/' "$workflow" > "$work/open.yml"
+stops "a workflow in which packages do not wait for the tests" "would not wait" tests_first "$work/open.yml"
 passes "a release does not wait for what only a try does" only_for_a_try "$workflow"
 awk '/^  [a-z]+:$/ { inside = ($1 == "speech:") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
 stops "a workflow in which a release would try speech, too" "speech would run in a release" only_for_a_try "$work/open.yml"
