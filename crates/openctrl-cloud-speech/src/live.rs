@@ -105,6 +105,7 @@ pub(crate) struct Both {
     /// Changes only if nobody chose a language.
     before: Option<Before>,
     own: Option<Own>,
+    ready: bool,
     /// So far, from the first one. In any language, but in Latin letters.
     latin: String,
     /// So far, from the second one. Nothing if it is lost.
@@ -123,6 +124,7 @@ impl Both {
         Both {
             tell: Some(Box::new(tell)),
             before,
+            ready: false,
             latin: String::new(),
             letters: own.is_some().then(String::new),
             own,
@@ -134,7 +136,7 @@ impl Both {
 
     pub(crate) fn first_says(&mut self, now: Now) {
         match now {
-            Now::Ready => return self.say(Heard::Ready),
+            Now::Ready => return self.is_ready(),
             Now::SoFar(words) => self.latin = words,
             Now::Over(sentence) => self.first_end = Some(Ok(sentence)),
             Now::Lost(why) => self.first_end = Some(Err(why)),
@@ -144,7 +146,7 @@ impl Both {
 
     pub(crate) fn own_says(&mut self, now: Now) {
         match now {
-            Now::Ready => return,
+            Now::Ready => return self.is_ready(),
             Now::SoFar(words) => self.letters = Some(words),
             Now::Over(sentence) => self.own_end = Some(Ok(sentence)),
             Now::Lost(why) => {
@@ -153,6 +155,13 @@ impl Both {
             }
         }
         self.go_on();
+    }
+
+    /// The one that is slower gets everything a little later.
+    fn is_ready(&mut self) {
+        if !std::mem::replace(&mut self.ready, true) {
+            self.say(Heard::Ready);
+        }
     }
 
     fn go_on(&mut self) {
@@ -340,6 +349,18 @@ mod tests {
         ];
         let expected = [Heard::Ready, shows("மேப்பை"), shows("மேப்பை திற")];
         assert_eq!(live(all), expected);
+    }
+
+    /// Nobody knows which connection is faster.
+    #[test]
+    fn it_is_ready_once_and_before_the_first_word() {
+        let all = [
+            Second(Now::Ready),
+            Second(so_far("மேப்பை")),
+            First(Now::Ready),
+            First(so_far("mappai")),
+        ];
+        assert_eq!(live(all), [Heard::Ready, shows("மேப்பை")]);
     }
 
     #[test]
