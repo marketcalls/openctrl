@@ -3,9 +3,10 @@
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use openctrl_core::ai::Ai;
+use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
-use openctrl_core::task::{Budget, Outcome, Rest, Worker};
+use openctrl_core::task::{Budget, Hands, Outcome, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
 use std::any::Any;
 use std::sync::Arc;
@@ -33,6 +34,8 @@ pub trait Tools: Send + Sync + 'static {
 /// Can go on after some endings.
 pub struct Job {
     rest: Rest,
+    /// Needs no AI. With the person's words.
+    local: Option<(Local, Told)>,
     /// Dollars of this task that were already added to the day.
     counted: f64,
     /// Dollars that the person allowed in addition.
@@ -42,12 +45,17 @@ pub struct Job {
 impl Job {
     pub fn new(words: &str) -> Job {
         Job {
-            rest: Rest::new(Told {
-                words: Some(words.into()),
-                ..Told::default()
-            }),
+            rest: Rest::new(told(words)),
+            local: None,
             counted: 0.0,
             more: 0.0,
+        }
+    }
+
+    pub fn local(words: &str, local: Local) -> Job {
+        Job {
+            local: Some((local, told(words))),
+            ..Job::new(words)
         }
     }
 
@@ -76,6 +84,10 @@ impl Job {
         signal: &Signal,
         begins: &dyn Fn(),
     ) -> Result<(Scene, Option<Job>), Problem> {
+        if let Some((local, told)) = &self.local {
+            let scene = self.at_once(local, told, tools, face, signal, begins)?;
+            return Ok((scene, None));
+        }
         let ai = tools.ai()?.ok_or_else(no_ai)?;
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
@@ -99,6 +111,7 @@ impl Job {
         tools.spent(cost - self.counted);
         let job = report.rest.map(|rest| Job {
             rest,
+            local: None,
             counted: cost,
             more: match report.outcome {
                 Outcome::TooExpensive => self.more + first.per_command,
@@ -109,12 +122,43 @@ impl Job {
         let scene = ending::scene(report.outcome, face.progress().clone(), &more);
         Ok((scene, job))
     }
+
+    /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
+    /// person allowed openctrl to notice keys.
+    fn at_once(
+        &self,
+        local: &Local,
+        told: &Told,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(),
+    ) -> Result<Scene, Problem> {
+        let mut desktop = tools.desktop()?;
+        begins();
+        let rules = tools.rules();
+        let mut hands = Hands {
+            desktop: &mut *desktop,
+            person: face,
+            judge: &|action, target, told| rules.judge(action, target, told),
+            signal,
+        };
+        let outcome = local.carry_out(told, &mut hands);
+        Ok(ending::scene(outcome, self.progress(), ""))
+    }
+}
+
+fn told(words: &str) -> Told {
+    Told {
+        words: Some(words.into()),
+        ..Told::default()
+    }
 }
 
 fn no_ai() -> Problem {
     problem(
         "This needs an AI",
-        "I open apps and websites without one. For everything else, choose one in the settings.",
+        "Without one I open apps and websites, arrange windows and set the sound. For everything else, choose one in the settings.",
         Some(("Choose an AI", Way::Settings(Part::Ai))),
     )
 }
@@ -277,6 +321,14 @@ pub mod tests {
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
                 Action::Press(id) => *id,
+                Action::Adjust(_) => return Ok(Target::default()),
+                Action::Arrange(..) => {
+                    return Ok(Target {
+                        app: app(),
+                        window: look.window.clone(),
+                        ..Target::default()
+                    });
+                }
                 _ => return Err(Trouble::Gone),
             };
             Ok(Target {

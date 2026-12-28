@@ -1,6 +1,7 @@
 //! What a typed command means, as far as that is certain without any AI. English only.
 
 use crate::address::{Address, Refused};
+use crate::local::{self, Local};
 use std::path::PathBuf;
 
 /// An app on this computer, with the name that the person sees.
@@ -13,6 +14,8 @@ pub struct App {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Meaning {
     Open(App),
+    /// Something with the computer itself or with an app, without opening one.
+    Do(Local),
     Visit(Address),
     /// The words fit more than one app. The person chooses.
     Several(Vec<App>),
@@ -22,16 +25,21 @@ pub enum Meaning {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
-    let (named, wanted) = split(text);
+    if let Some(local) = local::read(text) {
+        return Meaning::Do(local);
+    }
+    if let (true, wanted) = split(text, &CLOSING) {
+        return match &called(&plain(&wanted), apps)[..] {
+            [only] => Meaning::Do(Local::Close(only.clone())),
+            _ => Meaning::Unknown,
+        };
+    }
+    let (named, wanted) = split(text, &OPENING);
     if wanted.is_empty() {
         return Meaning::Unknown;
     }
     let name = plain(&wanted);
-    let called = |app: &&App| {
-        let app = app.name.to_lowercase();
-        name == app || name.strip_suffix(".app") == Some(&app)
-    };
-    if let Some(app) = apps.iter().find(called) {
+    if let Some(app) = exactly(&name, apps) {
         return Meaning::Open(app.clone());
     }
     if let [address] = wanted[..]
@@ -42,25 +50,39 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     if !named {
         return Meaning::Unknown;
     }
+    let mut found = called(&name, apps);
+    match found.len() {
+        0 => Meaning::Unknown,
+        1 => Meaning::Open(found.remove(0)),
+        _ => Meaning::Several(found),
+    }
+}
+
+fn exactly<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
+    apps.iter().find(|app| {
+        let app = app.name.to_lowercase();
+        name == app || name.strip_suffix(".app") == Some(&app)
+    })
+}
+
+/// The app with this name, or else all that have these words in their name.
+fn called(name: &str, apps: &[App]) -> Vec<App> {
+    if let Some(app) = exactly(name, apps) {
+        return vec![app.clone()];
+    }
     let words: Vec<_> = name.split(' ').collect();
-    let mut found = apps.iter().filter(|app| {
+    let has_them = |app: &&App| {
         let app = app.name.to_lowercase();
         let app: Vec<_> = app.split_whitespace().collect();
         app.windows(words.len()).any(|part| part == words)
-    });
-    match (found.next(), found.next()) {
-        (None, _) => Meaning::Unknown,
-        (Some(only), None) => Meaning::Open(only.clone()),
-        (Some(first), Some(second)) => {
-            Meaning::Several([first, second].into_iter().chain(found).cloned().collect())
-        }
-    }
+    };
+    apps.iter().filter(has_them).cloned().collect()
 }
 
 /// Up to three apps that the person may be about to name, and whether their name begins with what was typed.
 pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
-    let begun = plain(&split(text).1);
-    if begun.is_empty() || VERBS.iter().any(|verb| verb.join(" ") == begun) {
+    let begun = plain(&split(text, &OPENING).1);
+    if begun.is_empty() || OPENING.iter().any(|verb| verb.join(" ") == begun) {
         return Vec::new();
     }
     // The smaller the number, the better the match.
@@ -87,7 +109,9 @@ pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
     found.map(|(rank, app)| (app, rank < 2)).collect()
 }
 
-const VERBS: [&[&str]; 6] = [
+const CLOSING: [&[&str]; 3] = [&["close"], &["quit"], &["exit"]];
+
+const OPENING: [&[&str]; 6] = [
     &["open"],
     &["start"],
     &["launch"],
@@ -98,7 +122,7 @@ const VERBS: [&[&str]; 6] = [
 
 /// Whether the person said what to do, and the words that say with what. Those keep their capitals, because the path of an
 /// address needs them.
-fn split(text: &str) -> (bool, Vec<&str>) {
+fn split<'a>(text: &'a str, verbs: &[&[&str]]) -> (bool, Vec<&'a str>) {
     let mut words: Vec<_> = text
         .trim()
         .trim_end_matches(['.', '!'])
@@ -110,7 +134,7 @@ fn split(text: &str) -> (bool, Vec<&str>) {
     {
         words.remove(0);
     }
-    let verb = VERBS.iter().find(|verb| {
+    let verb = verbs.iter().find(|verb| {
         words.len() > verb.len()
             && verb
                 .iter()
@@ -160,6 +184,8 @@ mod tests {
         match understand(text, &apps()) {
             Meaning::Open(app) => format!("open {}", app.name),
             Meaning::Visit(address) => format!("visit {}", address.as_str()),
+            Meaning::Do(Local::Close(app)) => format!("close {}", app.name),
+            Meaning::Do(local) => local.done(),
             Meaning::Several(apps) => {
                 let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
                 format!("which: {}", names.join(", "))
@@ -191,6 +217,39 @@ mod tests {
         }
         assert_eq!(understood("open éditeur"), "open Éditeur");
         assert_eq!(understood("open go"), "open Go");
+    }
+
+    #[test]
+    fn closes_an_app_that_it_knows() {
+        for text in [
+            "quit calculator",
+            "Close the Calculator app.",
+            "please exit calculator",
+        ] {
+            assert_eq!(understood(text), "close Calculator", "{text}");
+        }
+        assert_eq!(understood("close editor"), "close Text Editor");
+        for text in [
+            "close studio",
+            "close",
+            "quit",
+            "close this window",
+            "close mail and go",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
+    }
+
+    #[test]
+    fn the_computer_itself_comes_before_an_app_unless_the_person_says_open() {
+        let mut apps = apps();
+        apps.push(App {
+            name: "Mute".into(),
+            path: PathBuf::new(),
+        });
+        assert!(matches!(understand("mute", &apps), Meaning::Do(_)));
+        assert!(matches!(understand("open mute", &apps), Meaning::Open(_)));
+        assert_eq!(understood("switch to dark mode"), "Dark mode is on");
     }
 
     #[test]

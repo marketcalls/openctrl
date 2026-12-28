@@ -1,0 +1,711 @@
+//! Commands for the computer itself that are certain without any AI, such as "mute" or "put this window on the left". English
+//! only, and only if all the words fit.
+
+use crate::action::{Action, Dial, Direction, Position};
+use crate::command::App;
+use crate::safety::{Told, Verdict};
+use crate::screen::{Look, Trouble};
+use crate::task::{Hands, Outcome};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Local {
+    Adjust(Dial),
+    /// The window in front.
+    Arrange(Position),
+    /// The two windows that were used last.
+    SideBySide,
+    /// Most of a page, in the window in front.
+    Scroll(Direction),
+    Close(App),
+}
+
+/// Why there is nothing to do, in words for the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    Window,
+    SecondWindow,
+}
+
+impl Local {
+    /// What it does to the screen that the person sees now.
+    pub fn actions(&self, look: &Look) -> Result<Vec<Action>, Missing> {
+        // A dialog cannot be half of a screen.
+        let mut windows = look
+            .window
+            .iter()
+            .chain(&look.others)
+            .filter(|window| !window.dialog)
+            .map(|window| window.id);
+        Ok(match self {
+            Local::Adjust(dial) => vec![Action::Adjust(*dial)],
+            Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
+            Local::Arrange(position) => {
+                let window = windows.next().ok_or(Missing::Window)?;
+                vec![Action::Arrange(window, *position)]
+            }
+            Local::SideBySide => {
+                let left = windows.next().ok_or(Missing::Window)?;
+                let right = windows.next().ok_or(Missing::SecondWindow)?;
+                vec![
+                    Action::Arrange(left, Position::Left),
+                    Action::Arrange(right, Position::Right),
+                ]
+            }
+            Local::Scroll(direction) => {
+                look.window.as_ref().ok_or(Missing::Window)?;
+                vec![Action::Scroll {
+                    control: None,
+                    direction: *direction,
+                    pages: 0.8,
+                }]
+            }
+        })
+    }
+
+    /// Whether it depends on what is on the screen.
+    pub fn needs_look(&self) -> bool {
+        !matches!(self, Local::Adjust(_) | Local::Close(_))
+    }
+
+    /// Does it, by the same rules as everything else. Blocks, so never on the UI thread.
+    pub fn carry_out(&self, told: &Told, hands: &mut Hands) -> Outcome {
+        self.try_to(told, hands)
+            .map_or_else(|end| end, |()| Outcome::Done(self.done()))
+    }
+
+    fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<(), Outcome> {
+        let look = if self.needs_look() {
+            hands.desktop.look(false).map_err(stuck)?
+        } else {
+            Look::default()
+        };
+        let actions = self.actions(&look).map_err(|missing| {
+            let words = match missing {
+                Missing::Window => "There is no window in front that I could use.",
+                Missing::SecondWindow => "There is only one window. Open a second one first.",
+            };
+            Outcome::Said(words.into())
+        })?;
+        for action in &actions {
+            step(action, &look, told, hands)?;
+        }
+        Ok(())
+    }
+
+    /// What to say afterwards.
+    pub fn done(&self) -> String {
+        match self {
+            Local::Close(app) => return format!("Closed {}", app.name),
+            Local::Adjust(dial) => match dial {
+                Dial::Louder => "Louder",
+                Dial::Quieter => "Quieter",
+                Dial::SoundOff => "The sound is off",
+                Dial::SoundOn => "The sound is on",
+                Dial::Brighter => "Brighter",
+                Dial::Darker => "Darker",
+                Dial::PlayOrPause => "Pressed play or pause",
+                Dial::NextTrack => "Next song",
+                Dial::PreviousTrack => "Previous song",
+                Dial::DarkMode => "Dark mode is on",
+                Dial::LightMode => "Light mode is on",
+            },
+            Local::Arrange(Position::Left) => "The window is on the left",
+            Local::Arrange(Position::Right) => "The window is on the right",
+            Local::Arrange(Position::Full) => "The window fills the screen",
+            Local::Arrange(Position::Minimized) => "The window is minimized",
+            Local::SideBySide => "The windows are side by side",
+            Local::Scroll(Direction::Up) => "Scrolled up",
+            Local::Scroll(Direction::Down) => "Scrolled down",
+            Local::Scroll(Direction::Left) => "Scrolled left",
+            Local::Scroll(Direction::Right) => "Scrolled right",
+        }
+        .into()
+    }
+}
+
+fn step(action: &Action, look: &Look, told: &Told, hands: &mut Hands) -> Result<(), Outcome> {
+    loop {
+        let target = hands.desktop.find(action, look).map_err(stuck)?;
+        let approved = match (hands.judge)(action, &target, told) {
+            Verdict::Go(approved) => approved,
+            Verdict::Never(why) => return Err(Outcome::Said(why)),
+            Verdict::Ask(question) if hands.person.allows(&question, hands.signal) => {
+                question.person_said_yes()
+            }
+            Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
+                return Err(Outcome::Stopped);
+            }
+            Verdict::Ask(_) => return Err(Outcome::Refused),
+        };
+        match hands.desktop.act(approved, hands.signal) {
+            Ok(_) => return Ok(()),
+            // Nothing was sent yet, so this is no second time.
+            Err(Trouble::Paused) => hands.person.wait_for_resume(hands.signal),
+            Err(trouble) => return Err(stuck(trouble)),
+        }
+    }
+}
+
+fn stuck(trouble: Trouble) -> Outcome {
+    match trouble {
+        Trouble::Stopped => Outcome::Stopped,
+        trouble => Outcome::Stuck(trouble),
+    }
+}
+
+pub fn read(text: &str) -> Option<Local> {
+    let text = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+    // They change nothing about what is meant.
+    let mut words: Vec<_> = text
+        .split_whitespace()
+        .filter(|word| !matches!(*word, "please" | "the" | "my"))
+        .collect();
+    if let ["could" | "can" | "would", "you", ..] = words[..] {
+        words.drain(..2);
+    }
+    adjust(&words)
+        .map(Local::Adjust)
+        .or_else(|| arrange(&words))
+}
+
+fn adjust(words: &[&str]) -> Option<Dial> {
+    let dial = match words {
+        ["mute", rest @ ..] if rest.is_empty() || sound(rest) || computer(rest) => Dial::SoundOff,
+        ["unmute", rest @ ..] if rest.is_empty() || sound(rest) || computer(rest) => Dial::SoundOn,
+        ["louder"] => Dial::Louder,
+        ["quieter"] => Dial::Quieter,
+        ["brighter"] => Dial::Brighter,
+        ["darker" | "dim"] | ["dim", "screen" | "display"] => Dial::Darker,
+        ["make", "it" | "sound" | "volume" | "music", "louder"] => Dial::Louder,
+        ["make", "it" | "sound" | "volume" | "music", "quieter"] => Dial::Quieter,
+        ["make", "it" | "screen" | "display", "brighter"] => Dial::Brighter,
+        ["make", "it" | "screen" | "display", "darker"] => Dial::Darker,
+        ["play" | "pause"]
+        | ["play" | "pause", "music" | "song" | "track"]
+        | ["play", "or", "pause", "music"] => Dial::PlayOrPause,
+        ["next", "song" | "track"]
+        | ["play", "next", "song" | "track"]
+        | ["skip", "song" | "track"]
+        | ["skip", "this", "song" | "track"] => Dial::NextTrack,
+        ["previous", "song" | "track"] | ["play", "previous", "song" | "track"] => {
+            Dial::PreviousTrack
+        }
+        _ => return turn(words),
+    };
+    Some(dial)
+}
+
+/// "Turn the volume up", "turn up the volume", "volume up" and "increase the volume" are the same.
+fn turn(words: &[&str]) -> Option<Dial> {
+    let (way, thing) = match words {
+        ["switch" | "change" | "go", "to", thing @ ..] if mode(thing).is_some() => ("on", thing),
+        [
+            "turn" | "switch",
+            way @ ("on" | "off" | "up" | "down"),
+            thing @ ..,
+        ] => (*way, thing),
+        ["turn" | "switch", thing @ .., way] => (*way, thing),
+        ["enable", thing @ ..] => ("on", thing),
+        ["disable", thing @ ..] => ("off", thing),
+        ["increase" | "raise", thing @ ..] => ("up", thing),
+        ["decrease" | "lower" | "reduce", thing @ ..] => ("down", thing),
+        ["it", ..] => return None,
+        [thing @ .., way] if !thing.is_empty() && mode(words).is_none() => (*way, thing),
+        thing => ("on", thing),
+    };
+    let dial = match (way, mode(thing)) {
+        ("on", Some(dial)) => dial,
+        ("off", Some(Dial::DarkMode)) => Dial::LightMode,
+        ("off", Some(_)) => Dial::DarkMode,
+        ("up", None) if sound(thing) || matches!(thing, ["it" | "music"]) => Dial::Louder,
+        ("down", None) if sound(thing) || matches!(thing, ["it" | "music"]) => Dial::Quieter,
+        // The word alone does not say what to do with it.
+        ("on", None) if sound(thing) && words.len() > 1 => Dial::SoundOn,
+        ("off", None) if sound(thing) => Dial::SoundOff,
+        ("up", None) if brightness(thing) => Dial::Brighter,
+        ("down", None) if brightness(thing) => Dial::Darker,
+        _ => return None,
+    };
+    Some(dial)
+}
+
+fn sound(thing: &[&str]) -> bool {
+    matches!(thing, ["sound" | "volume" | "audio"])
+}
+
+fn computer(thing: &[&str]) -> bool {
+    matches!(thing, ["computer" | "mac" | "pc" | "laptop"])
+}
+
+fn brightness(thing: &[&str]) -> bool {
+    matches!(thing, ["brightness"] | ["screen", "brightness"])
+}
+
+fn mode(thing: &[&str]) -> Option<Dial> {
+    match thing {
+        ["dark", "mode"] => Some(Dial::DarkMode),
+        ["light", "mode"] => Some(Dial::LightMode),
+        _ => None,
+    }
+}
+
+fn arrange(words: &[&str]) -> Option<Local> {
+    let local = match words {
+        ["scroll" | "page", "up"] => Local::Scroll(Direction::Up),
+        ["scroll" | "page", "down"] => Local::Scroll(Direction::Down),
+        ["scroll", "left"] => Local::Scroll(Direction::Left),
+        ["scroll", "right"] => Local::Scroll(Direction::Right),
+        ["maximize" | "maximise"] | ["fill", "screen"] => Local::Arrange(Position::Full),
+        ["maximize" | "maximise", window @ ..] if this(window) => Local::Arrange(Position::Full),
+        ["minimize" | "minimise"] => Local::Arrange(Position::Minimized),
+        ["minimize" | "minimise" | "hide", window @ ..] if this(window) => {
+            Local::Arrange(Position::Minimized)
+        }
+        ["side", "by", "side"] => Local::SideBySide,
+        [
+            "put" | "place" | "show" | "arrange",
+            windows @ ..,
+            "side",
+            "by",
+            "side",
+        ] if two(windows) => Local::SideBySide,
+        [side, "half"] | ["snap", side] => Local::Arrange(half(side)?),
+        ["put" | "move" | "place" | "snap", rest @ ..] => {
+            let rest = rest.strip_suffix(&["side"]).unwrap_or(rest);
+            let rest = rest.strip_suffix(&["half"]).unwrap_or(rest);
+            let (side, window) = rest.split_last()?;
+            let window = match window {
+                [window @ .., "on" | "to"] => window,
+                window => window,
+            };
+            if !this(window) {
+                return None;
+            }
+            Local::Arrange(half(side)?)
+        }
+        _ => return None,
+    };
+    Some(local)
+}
+
+fn half(side: &str) -> Option<Position> {
+    match side {
+        "left" => Some(Position::Left),
+        "right" => Some(Position::Right),
+        _ => None,
+    }
+}
+
+/// The window in front.
+fn this(window: &[&str]) -> bool {
+    matches!(window, ["this" | "it" | "window"] | ["this", "window"])
+}
+
+fn two(windows: &[&str]) -> bool {
+    matches!(
+        windows,
+        ["windows"] | ["these" | "both" | "two", "windows"] | ["these", "two", "windows"]
+    )
+}
+
+const SUGGESTED: [&str; 18] = [
+    "Mute the sound",
+    "Turn on the sound",
+    "Turn up the volume",
+    "Turn down the volume",
+    "Turn on dark mode",
+    "Turn on light mode",
+    "Put this window on the left",
+    "Put this window on the right",
+    "Put two windows side by side",
+    "Maximize this window",
+    "Minimize this window",
+    "Make the screen brighter",
+    "Dim the screen",
+    "Play or pause the music",
+    "Next song",
+    "Previous song",
+    "Scroll down",
+    "Scroll up",
+];
+
+/// Up to three commands that the person may be about to type. Each of them is also understood.
+pub fn suggest(text: &str) -> Vec<&'static str> {
+    let words: Vec<_> = text.split_whitespace().collect();
+    let begun = words.join(" ").to_lowercase();
+    if begun.chars().count() < 2 {
+        return Vec::new();
+    }
+    let starts = |label: &&str| label.to_lowercase().starts_with(&begun);
+    // Also "dark", but not "the".
+    let inside = |label: &&str| {
+        let label = label.to_lowercase();
+        let mut later = label.match_indices(' ').map(|(at, _)| &label[at + 1..]);
+        begun.len() > 3 && later.any(|words| words.starts_with(&begun))
+    };
+    let first = SUGGESTED.into_iter().filter(starts);
+    let then = SUGGESTED
+        .into_iter()
+        .filter(|label| !starts(label) && inside(label));
+    first.chain(then).take(3).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::safety::{Approved, Question, fake};
+    use crate::scene::Scene;
+    use crate::screen::{Desktop, Settled, Signal, Target, Window, WindowId};
+    use crate::task::Person;
+    use std::time::Duration;
+
+    /// Two windows, and what happened.
+    #[derive(Default)]
+    struct Desk {
+        did: Vec<Action>,
+        looked: usize,
+        windows: usize,
+        /// What the next steps run into.
+        troubles: Vec<Trouble>,
+    }
+
+    impl Desktop for Desk {
+        fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+            self.looked += 1;
+            let mut windows = (1..=self.windows as u64).map(|id| window(id, false));
+            Ok(Look {
+                window: windows.next(),
+                others: windows.collect(),
+                ..Look::default()
+            })
+        }
+
+        fn find(&mut self, _: &Action, _: &Look) -> Result<Target, Trouble> {
+            Ok(Target::default())
+        }
+
+        fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+            signal.check()?;
+            if let Some(trouble) = self.troubles.pop() {
+                return Err(trouble);
+            }
+            self.did.push(approved.action().clone());
+            Ok(None)
+        }
+
+        fn settle(&mut self, _: Duration) -> Settled {
+            Settled::Quiet
+        }
+    }
+
+    #[derive(Default)]
+    struct Someone {
+        yes: bool,
+        asked: usize,
+        resumed: usize,
+    }
+
+    impl Person for Someone {
+        fn show(&mut self, _: Scene) {}
+
+        fn allows(&mut self, _: &Question, _: &Signal) -> bool {
+            self.asked += 1;
+            self.yes
+        }
+
+        fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<String> {
+            None
+        }
+
+        fn wait_for_resume(&mut self, signal: &Signal) {
+            self.resumed += 1;
+            signal.resume();
+        }
+
+        fn added(&mut self) -> Vec<String> {
+            vec![]
+        }
+    }
+
+    fn carry_out(
+        text: &str,
+        desk: &mut Desk,
+        person: &mut Someone,
+        judge: &dyn Fn(&Action, &Target, &Told) -> Verdict,
+    ) -> Outcome {
+        let told = Told {
+            words: Some(text.into()),
+            ..Told::default()
+        };
+        let mut hands = Hands {
+            desktop: desk,
+            person,
+            judge,
+            signal: &Signal::default(),
+        };
+        read(text).unwrap().carry_out(&told, &mut hands)
+    }
+
+    fn go(action: &Action, target: &Target, told: &Told) -> Verdict {
+        assert!(told.words.is_some());
+        fake::go(action, target)
+    }
+
+    #[test]
+    fn does_it_and_says_so() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        let outcome = carry_out("mute", &mut desk, &mut person, &go);
+        assert_eq!(outcome, Outcome::Done("The sound is off".into()));
+        assert_eq!(desk.did, [Action::Adjust(Dial::SoundOff)]);
+        // Reading the screen would only take time.
+        assert_eq!(desk.looked, 0);
+
+        desk.windows = 2;
+        carry_out("side by side", &mut desk, &mut person, &go);
+        assert_eq!((desk.did.len(), desk.looked), (3, 1));
+    }
+
+    #[test]
+    fn says_what_is_missing() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        for (windows, text, expected) in [
+            (0, "left half", "There is no window in front"),
+            (1, "side by side", "There is only one window"),
+        ] {
+            desk.windows = windows;
+            let outcome = carry_out(text, &mut desk, &mut person, &go);
+            let Outcome::Said(words) = outcome else {
+                panic!("{outcome:?}")
+            };
+            assert!(words.starts_with(expected), "{words}");
+        }
+        assert!(desk.did.is_empty());
+    }
+
+    #[test]
+    fn no_way_around_the_rules() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        let never = |_: &Action, _: &Target, _: &Told| Verdict::Never("You hid this app.".into());
+        let outcome = carry_out("mute", &mut desk, &mut person, &never);
+        assert_eq!(outcome, Outcome::Said("You hid this app.".into()));
+
+        let ask = |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Sure?");
+        assert_eq!(
+            carry_out("mute", &mut desk, &mut person, &ask),
+            Outcome::Refused
+        );
+        assert!(desk.did.is_empty());
+        person.yes = true;
+        let outcome = carry_out("mute", &mut desk, &mut person, &ask);
+        assert!(matches!(outcome, Outcome::Done(_)));
+        assert_eq!((desk.did.len(), person.asked), (1, 2));
+    }
+
+    #[test]
+    fn waits_while_the_person_has_the_mouse_and_never_repeats_what_may_have_worked() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        desk.troubles = vec![Trouble::Paused];
+        let outcome = carry_out("mute", &mut desk, &mut person, &go);
+        assert!(matches!(outcome, Outcome::Done(_)));
+        assert_eq!((desk.did.len(), person.resumed), (1, 1));
+
+        desk.troubles = vec![Trouble::Unclear];
+        let outcome = carry_out("next song", &mut desk, &mut person, &go);
+        assert_eq!(outcome, Outcome::Stuck(Trouble::Unclear));
+        assert_eq!(desk.did.len(), 1);
+
+        desk.troubles = vec![Trouble::Stopped];
+        let outcome = carry_out("next song", &mut desk, &mut person, &go);
+        assert_eq!(outcome, Outcome::Stopped);
+    }
+
+    fn window(id: u64, dialog: bool) -> Window {
+        Window {
+            id: WindowId(id),
+            dialog,
+            ..Window::default()
+        }
+    }
+
+    #[test]
+    fn understands_what_people_say() {
+        use Dial::*;
+        let all = [
+            (
+                Local::Adjust(SoundOff),
+                "mute, Mute the sound!, please mute my computer, turn off the sound, turn the volume off",
+            ),
+            (
+                Local::Adjust(SoundOn),
+                "unmute, turn the sound on, unmute my mac",
+            ),
+            (
+                Local::Adjust(Louder),
+                "louder, volume up, turn it up, turn up the volume, could you turn the volume up?",
+            ),
+            (
+                Local::Adjust(Quieter),
+                "quieter, volume down, turn it down, lower the volume, make it quieter",
+            ),
+            (
+                Local::Adjust(Brighter),
+                "brighter, increase the brightness, make the screen brighter",
+            ),
+            (
+                Local::Adjust(Darker),
+                "dim the screen, brightness down, make the screen darker",
+            ),
+            (
+                Local::Adjust(PlayOrPause),
+                "play, pause, pause the music, play music",
+            ),
+            (
+                Local::Adjust(NextTrack),
+                "next song, skip this song, next track",
+            ),
+            (
+                Local::Adjust(PreviousTrack),
+                "previous song, previous track",
+            ),
+            (
+                Local::Adjust(DarkMode),
+                "dark mode, turn on dark mode, Switch to dark mode., turn light mode off, enable dark mode",
+            ),
+            (
+                Local::Adjust(LightMode),
+                "light mode, turn dark mode off, switch to light mode",
+            ),
+            (
+                Local::Arrange(Position::Left),
+                "put this on the left, move this window to the left, left half, snap left, put it on the left side, put this window left",
+            ),
+            (
+                Local::Arrange(Position::Right),
+                "put this window on the right, move it right, right half",
+            ),
+            (
+                Local::Arrange(Position::Full),
+                "maximize, maximise this window, fill the screen",
+            ),
+            (
+                Local::Arrange(Position::Minimized),
+                "minimize, minimise this window, hide this window",
+            ),
+            (
+                Local::SideBySide,
+                "side by side, put these two windows side by side, put my windows side by side",
+            ),
+            (Local::Scroll(Direction::Down), "scroll down, page down"),
+            (Local::Scroll(Direction::Up), "scroll up"),
+        ];
+        for (local, texts) in all {
+            for text in texts.split(", ") {
+                assert_eq!(read(text), Some(local.clone()), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn anything_more_is_left_to_the_ai() {
+        for text in [
+            "",
+            "please",
+            "the",
+            "left",
+            "right",
+            "sound",
+            "volume",
+            "mode",
+            "put this in the trash",
+            "move this to the left folder",
+            "mute Sam",
+            "mute the call and leave",
+            "turn off dark mode in the editor",
+            "do not mute",
+            "play chess",
+            "scroll down to the comments",
+            "put mail left and notes right",
+            "minimize costs",
+            "turn off",
+            "turn on",
+            "go dark on social media",
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn works_on_the_windows_that_the_person_sees() {
+        let mut look = Look {
+            window: Some(window(1, false)),
+            others: vec![window(2, true), window(3, false), window(4, false)],
+            ..Look::default()
+        };
+        let left = Local::Arrange(Position::Left);
+        let arrange = |id, position| Action::Arrange(WindowId(id), position);
+        assert_eq!(left.actions(&look), Ok(vec![arrange(1, Position::Left)]));
+        // A dialog cannot be half of a screen.
+        assert_eq!(
+            Local::SideBySide.actions(&look),
+            Ok(vec![
+                arrange(1, Position::Left),
+                arrange(3, Position::Right)
+            ])
+        );
+        look.others.truncate(1);
+        assert_eq!(Local::SideBySide.actions(&look), Err(Missing::SecondWindow));
+        look.window = None;
+        assert_eq!(left.actions(&look), Err(Missing::Window));
+        let scroll = Local::Scroll(Direction::Down);
+        assert_eq!(scroll.actions(&look), Err(Missing::Window));
+        let mute = Local::Adjust(Dial::SoundOff);
+        assert_eq!(
+            mute.actions(&look),
+            Ok(vec![Action::Adjust(Dial::SoundOff)])
+        );
+        assert!(!mute.needs_look() && scroll.needs_look());
+    }
+
+    #[test]
+    fn suggests_only_what_it_understands() {
+        assert_eq!(suggest("dark"), ["Turn on dark mode"]);
+        assert_eq!(
+            suggest("Turn on"),
+            [
+                "Turn on the sound",
+                "Turn on dark mode",
+                "Turn on light mode"
+            ]
+        );
+        assert_eq!(
+            suggest("put"),
+            [
+                "Put this window on the left",
+                "Put this window on the right",
+                "Put two windows side by side"
+            ]
+        );
+        assert_eq!(suggest("mu"), ["Mute the sound"]);
+        for text in ["", " ", "m", "xyz", "mute the sound for Sam"] {
+            assert!(suggest(text).is_empty(), "{text}");
+        }
+        for letter in 'a'..='z' {
+            for second in 'a'..='z' {
+                for label in suggest(&format!("{letter}{second}")) {
+                    let local = read(label).unwrap_or_else(|| panic!("{label}"));
+                    assert!(!local.done().is_empty(), "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn says_what_was_done() {
+        let app = App {
+            name: "Notes".into(),
+            path: "/Apps/Notes.app".into(),
+        };
+        assert_eq!(Local::Close(app).done(), "Closed Notes");
+        assert_eq!(Local::Adjust(Dial::DarkMode).done(), "Dark mode is on");
+    }
+}

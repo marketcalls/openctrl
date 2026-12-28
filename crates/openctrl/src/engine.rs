@@ -8,6 +8,7 @@ use crate::job::{Job, Tools};
 use crate::services::LastAgent;
 use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::local::{self, Local};
 use openctrl_core::screen::Signal;
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
@@ -171,22 +172,40 @@ impl<S: System> LocalEngine<S> {
 impl<S: System> Engine for LocalEngine<S> {
     fn suggest(&self, text: &str) -> Vec<Suggestion> {
         let apps = self.known_apps().unwrap_or_default();
-        if let Meaning::Visit(address) = understand(text, &apps) {
-            return vec![Suggestion {
-                label: format!("Open {}", address.host()),
-                note: "Website".into(),
-                text: text.trim().into(),
-                likely: true,
-            }];
-        }
+        // What the words mean already. It comes first, or Return would do something else.
+        let meant = |label, note: &str| Suggestion {
+            label,
+            note: note.into(),
+            text: text.trim().into(),
+            likely: true,
+        };
+        let meant = match understand(text, &apps) {
+            Meaning::Visit(address) => {
+                return vec![meant(format!("Open {}", address.host()), "Website")];
+            }
+            Meaning::Do(Local::Close(_)) => return vec![meant(sentence(text), "App")],
+            Meaning::Do(_) => Some(meant(sentence(text), COMPUTER)),
+            _ => None,
+        };
         let found = suggest(text, &apps).into_iter();
-        let suggestions = found.map(|(app, likely)| Suggestion {
+        let apps = found.map(|(app, likely)| Suggestion {
             label: format!("Open {}", app.name),
             note: "App".into(),
             text: format!("open {}", app.name),
             likely,
         });
-        suggestions.collect()
+        let commands = match meant {
+            Some(_) => Vec::new(),
+            None => local::suggest(text),
+        };
+        let commands = commands.into_iter().map(|label| Suggestion {
+            label: label.into(),
+            note: COMPUTER.into(),
+            text: label.into(),
+            likely: true,
+        });
+        let all = meant.into_iter().chain(apps).chain(commands);
+        all.take(MOST_SUGGESTIONS).collect()
     }
 
     fn submit(&self, text: &str, show: Show) {
@@ -351,12 +370,24 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(local) => return worker.work(task, number, Job::local(text, local)),
         Meaning::Unknown => return worker.work(task, number, Job::new(text)),
     };
     let task = lock(task);
     if task.number == number {
         task.show(scene);
     }
+}
+
+const COMPUTER: &str = "This computer";
+const MOST_SUGGESTIONS: usize = 3;
+
+/// With a capital at the start and nothing at the end.
+fn sentence(text: &str) -> String {
+    let text = text.trim().trim_end_matches(['.', '!', '?']);
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
@@ -748,6 +779,52 @@ pub mod tests {
         assert!(matches!(desk.next(), Scene::Question { write: true, .. }));
         desk.engine.answer("Shopping");
         assert!(matches!(desk.next(), Scene::Done { .. }));
+    }
+
+    #[test]
+    fn commands_for_the_computer_need_no_ai() {
+        let tools = FakeTools::default();
+        *tools.0.no_ai.lock().unwrap() = true;
+        // Nor the permission that only the stop keys need: it is over before anybody could press them.
+        *tools.0.cannot_stop.lock().unwrap() = true;
+        let mut desk = Desk::with(tools.clone(), "mute");
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "The sound is off"));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+
+        let mut desk = Desk::with(tools.clone(), "put this window on the left");
+        assert!(matches!(desk.first(), Scene::Working(_)));
+        assert!(
+            matches!(desk.next(), Scene::Done { text, .. } if text == "The window is on the left")
+        );
+        let mut desk = Desk::with(tools.clone(), "side by side");
+        assert!(matches!(desk.next(), Scene::Answer { .. }));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 2);
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn suggests_commands_for_the_computer_after_the_apps() {
+        let desk = Desk::submit("open calculator");
+        let suggested = |text: &str| {
+            let found = desk.engine.suggest(text).into_iter();
+            let short = found.map(|s| (s.label, s.text, s.likely));
+            short.collect::<Vec<_>>()
+        };
+        let both = |label: &str, likely| (label.to_string(), label.to_string(), likely);
+        assert_eq!(suggested("mu"), [both("Mute the sound", true)]);
+        // What the words mean already comes first, or Return would do something else.
+        assert_eq!(
+            suggested("mute"),
+            [("Mute".to_string(), "mute".to_string(), true)]
+        );
+        let closing = suggested("close calculator");
+        assert_eq!(closing[0].0, "Close calculator");
+        let app = (
+            "Open Photo Studio".to_string(),
+            "open Photo Studio".to_string(),
+            true,
+        );
+        assert_eq!(suggested("ph"), [app]);
     }
 
     #[test]
