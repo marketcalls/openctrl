@@ -68,15 +68,15 @@ impl Judge<'_> {
                 .any(|entry| places::is_app(id, entry))
         };
         match places::app(id) {
-            Some(Place::Commands) if self.only_looks() => Decision::Go,
-            Some(Place::Commands) => match self.action {
+            Some(Place::Commands | Place::Remote) if self.only_looks() => Decision::Go,
+            place @ Some(Place::Commands | Place::Remote) => match self.action {
                 Action::CloseApp(name) => ask(
                     format!("Quit {}?", shown(name, 40)),
                     "Whatever still runs in it will end.".into(),
                     "Quit",
                     true,
                 ),
-                _ => never("openctrl does not type or press anything where commands are run."),
+                _ => refused(place),
             },
             Some(Place::Messengers) if allowed(id) => Decision::Go,
             place => refused(place),
@@ -119,7 +119,10 @@ impl Judge<'_> {
 
     fn window(&self) -> Decision {
         let Some(window) = &self.target.window else {
-            return Decision::Go;
+            return match self.in_settings() {
+                true => self.settings_page(""),
+                false => self.nowhere(),
+            };
         };
         let address = match &window.address {
             Some(Err(_)) => return unreadable(),
@@ -134,6 +137,22 @@ impl Judge<'_> {
                     .map_or_else(|_| unreadable(), |page| self.page_at(page))
             })
         })
+    }
+
+    /// Without a window, this could be any page of a browser. Only menus belong to none.
+    fn nowhere(&self) -> Decision {
+        let mut controls = [&self.target.control, &self.target.drop]
+            .into_iter()
+            .flatten();
+        if self.only_looks() || controls.all(|control| control.role == Role::MenuItem) {
+            return Decision::Go;
+        }
+        ask(
+            format!("Go on in {}?", shown(&self.target.app.name, 40)),
+            "openctrl cannot tell which window or page this belongs to.".into(),
+            "Go on",
+            false,
+        )
     }
 
     fn page_at(&self, address: &str) -> Decision {
@@ -357,7 +376,7 @@ impl Judge<'_> {
         let field = field
             .into_iter()
             .flatten()
-            .any(|control| self.runs_commands(control));
+            .any(|control| self.runs_commands(control) || self.is_folder_address(control));
         let menu = self.named_in_action();
         let menu: Vec<_> = menu.iter().map(|name| names::read(name).words).collect();
         let opens = menu.iter().any(|name| says(name, &COMMAND_MENUS))
@@ -370,6 +389,27 @@ impl Judge<'_> {
         } else {
             Decision::Go
         }
+    }
+
+    /// Windows starts whatever program is typed there, also in the windows for opening and saving a file.
+    fn is_folder_address(&self, control: &Control) -> bool {
+        const EXPLORER: &str = "explorer.exe";
+        let words = names::read(&control.name).words;
+        let input = matches!(
+            control.role,
+            Role::TextField | Role::TextArea | Role::PopUpButton | Role::Group | Role::Other
+        );
+        if !input || words.first().is_none_or(|word| word != "address") {
+            return false;
+        }
+        let app = &self.target.app.id;
+        let chooses_a_file = self.in_dialog()
+            && places::is_windows(app)
+            && self.target.around.iter().any(|text| {
+                let words = names::read(text).words;
+                says(&words, &["file name", "folder"])
+            });
+        places::is_app(app, EXPLORER) || chooses_a_file
     }
 
     fn runs_commands(&self, control: &Control) -> bool {
@@ -412,6 +452,9 @@ fn refused(place: Option<Place>) -> Decision {
             "Only you can answer the system\u{2019}s questions about permissions and passwords."
         }
         Some(Place::Commands) => "openctrl does not type or press anything where commands are run.",
+        Some(Place::Remote) => {
+            "openctrl does nothing on another computer, because from here it cannot see what it would press there."
+        }
         Some(Place::Messengers) => "Private messages are off until you allow this app in Settings.",
         Some(Place::Editors | Place::Launchers) | None => return Decision::Go,
     };
@@ -741,7 +784,10 @@ const WINDOWS_CLOSED: [&str; 38] = [
     "startup",
 ];
 
-const COMMAND_MENUS: [&str; 12] = [
+const COMMAND_MENUS: [&str; 15] = [
+    "powershell window here",
+    "command window here",
+    "run as administrator",
     "new terminal",
     "open in terminal",
     "in terminal",
@@ -928,5 +974,147 @@ mod tests {
         assert!(goes(&case.clone().titled("Displays")));
         assert!(is_closed(&case.clone().titled("System > Display")));
         assert!(is_closed(&case.titled("Privacy & Security")));
+    }
+
+    /// Windows starts whatever program is typed there, also in the windows for opening and saving a file.
+    #[test]
+    fn nothing_is_typed_into_the_address_of_a_folder() {
+        let folder = |case: Case| case.app("Explorer", "explorer.exe").titled("Documents");
+        let mut paste = folder(key("main v", Role::TextField, "Address Bar"));
+        paste = paste.means(&["Edit", "Paste"]);
+        for case in [
+            folder(typing(Role::TextField, "Address Bar", "cmd")),
+            folder(set(Role::PopUpButton, "Address", "cmd")),
+            folder(set(Role::TextField, "Address: C:\\Notes", "cmd")),
+            folder(key("enter", Role::TextField, "Address Bar")),
+            paste,
+        ] {
+            assert!(is_closed(&case), "{}", case.answer());
+        }
+        let search = folder(typing(Role::TextField, "Search Documents", "notes"));
+        assert!(goes(&search), "{}", search.answer());
+
+        let saving = |case: Case| {
+            let case = case.app("Notepad", "notepad.exe").titled("Save as");
+            case.dialog(&[]).fields(&[("File name:", "notes.txt")])
+        };
+        let case = saving(typing(Role::TextField, "Address", "cmd"));
+        assert!(is_closed(&case), "{}", case.answer());
+        let name = saving(typing(Role::TextField, "File name:", "notes"));
+        assert!(goes(&name), "{}", name.answer());
+        // Where somebody lives.
+        let person = typing(Role::TextField, "Address", "1 Example Street");
+        let person = person.app("Clients", "clients.exe").titled("New client");
+        assert!(goes(&person.clone()), "{}", person.answer());
+        let person = person.dialog(&[]).fields(&[("Name", "")]);
+        assert!(goes(&person), "{}", person.answer());
+    }
+
+    #[test]
+    fn keys_and_menus_that_lead_to_commands_on_windows_do_nothing() {
+        let folder = |case: Case| case.app("Explorer", "explorer.exe").titled("Documents");
+        let run = folder(key("other r", Role::List, "Items"));
+        assert!(is_closed(&run), "{}", run.answer());
+        for name in [
+            "Open in Terminal",
+            "Open PowerShell window here",
+            "Open command window here",
+            "Run as administrator",
+        ] {
+            let case = folder(press(Role::MenuItem, name));
+            assert!(is_closed(&case), "{name}: {}", case.answer());
+        }
+        // On a Mac this is no such key.
+        let mac = key("other r", Role::List, "Items");
+        assert!(!is_closed(&mac), "{}", mac.answer());
+    }
+
+    /// Its screen is only a picture here, so nobody can judge what a click there would reach.
+    #[test]
+    fn nothing_happens_on_another_computer() {
+        for id in [
+            "mstsc.exe",
+            "MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!App",
+            "anydesk.exe",
+            "com.apple.ScreenSharing",
+            "com.microsoft.rdc.macos",
+            "com.teamviewer.TeamViewer",
+            "com.parallels.desktop.console",
+            "virtualboxvm.exe",
+        ] {
+            for case in [
+                button("Next"),
+                typing(Role::TextField, "Notes", "milk"),
+                key("tab", Role::Group, "Screen"),
+            ] {
+                let answer = case.app("Far away", id).answer();
+                assert!(answer.contains("another computer"), "{id}: {answer}");
+            }
+            assert!(goes(&start("Far away", id)), "{id}");
+            assert!(quit("Far away", id).answer().starts_with("ask"), "{id}");
+        }
+        let site = button("Next").on("https://remotedesktop.google.com/access");
+        assert!(site.answer().contains("another computer"));
+    }
+
+    #[test]
+    fn without_a_window_nobody_knows_the_page() {
+        let nowhere = |mut case: Case| {
+            case.target.window = None;
+            case
+        };
+        for (name, id) in [
+            ("System Settings", SETTINGS),
+            ("Settings", STORE),
+            ("Control Panel", "control.exe"),
+        ] {
+            let case = nowhere(press(Role::Switch, "Show more").app(name, id));
+            assert!(is_closed(&case), "{id}: {}", case.answer());
+            let opens = nowhere(start(name, id));
+            assert!(goes(&opens), "{id}: {}", opens.answer());
+        }
+        // In a browser it may be a bank.
+        for case in [button("Next"), typing(Role::TextField, "Notes", "milk")] {
+            let case = nowhere(case.app("Browser", "com.example.browser"));
+            assert!(case.answer().starts_with("ask"), "{}", case.answer());
+        }
+        // What belongs to no window, on the Mac.
+        let menu = nowhere(menu(&["View", "Show Sidebar"]));
+        assert!(goes(&menu), "{}", menu.answer());
+        let item = nowhere(press(Role::MenuItem, "Show Sidebar"));
+        assert!(goes(&item), "{}", item.answer());
+    }
+
+    /// Who only reads "Go on?" would delete or send something without knowing it.
+    #[test]
+    fn a_question_about_the_place_never_hides_what_happens() {
+        let nowhere = |mut case: Case| {
+            case.target.window = None;
+            case
+        };
+        let in_the_browser = |case: Case| case.on("chrome://settings/appearance");
+        let places: [&dyn Fn(Case) -> Case; 2] = [&nowhere, &in_the_browser];
+        for place in places {
+            for name in ["Delete", "Send", "Buy now"] {
+                let alone = question(&button(name));
+                let there = question(&place(button(name)));
+                assert_eq!(there.title, alone.title);
+                assert_eq!(there.yes, alone.yes);
+                assert_eq!(there.no, alone.no);
+                assert_eq!(there.danger, alone.danger);
+                assert_eq!(there.deletes, alone.deletes);
+                // And it still says what is uncertain about the place.
+                let where_ = question(&place(button("Next")));
+                assert!(there.about.contains(&where_.title), "{}", there.about);
+                assert!(there.about.contains(&where_.about), "{}", there.about);
+            }
+        }
+    }
+
+    fn question(case: &Case) -> crate::safety::Question {
+        match case.verdict() {
+            crate::safety::Verdict::Ask(question) => question,
+            _ => panic!("{}", case.answer()),
+        }
     }
 }

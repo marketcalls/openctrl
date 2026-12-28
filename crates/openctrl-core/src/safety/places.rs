@@ -17,6 +17,8 @@ pub(super) enum Place {
     Security,
     /// Terminals and script editors
     Commands,
+    /// Shows the screen of another computer, or of one that runs inside this one
+    Remote,
     /// Editors with a terminal inside
     Editors,
     /// What is typed there can start anything
@@ -80,6 +82,7 @@ fn named(section: &str) -> Place {
         "wallets" => Place::Wallets,
         "money" => Place::Money,
         "commands" => Place::Commands,
+        "remote" => Place::Remote,
         "editors" => Place::Editors,
         "launchers" => Place::Launchers,
         "messengers" => Place::Messengers,
@@ -108,7 +111,9 @@ pub(super) fn app(id: &str) -> Option<Place> {
 }
 
 /// Windows names an app by its file, or by its package in the store. The id of an app on the Mac looks like neither.
-fn is_windows(id: &str) -> bool {
+pub(super) fn is_windows(id: &str) -> bool {
+    let id = id.trim().to_lowercase();
+    let id = id.as_str();
     id.ends_with(".exe") || id.contains('!') || is_family(id)
 }
 
@@ -157,6 +162,22 @@ fn is_version(part: &str) -> bool {
 pub(super) fn is_run_window(id: &str, title: &str) -> bool {
     let is = |text: &str, wanted| text.trim().eq_ignore_ascii_case(wanted);
     is(id, "explorer.exe") && is(title, "run")
+}
+
+/// Whether openctrl stays out of this app until the person allows it.
+pub fn is_messenger(id: &str) -> bool {
+    app(id) == Some(Place::Messengers)
+}
+
+/// The websites for which the same is true, by host.
+pub fn messenger_sites() -> Vec<&'static str> {
+    let sites = lists().sites.iter();
+    let mut found: Vec<_> = sites
+        .filter(|(_, place)| **place == Place::Messengers)
+        .map(|(host, _)| *host)
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 /// Whether an app is this one or belongs to it, such as a helper or another app of the same package.
@@ -600,6 +621,23 @@ mod tests {
         for (host, place) in &lists().sites {
             assert_eq!(site(host), Some(*place), "{host}");
             assert!(host.contains('.') && !host.starts_with("www."), "{host}");
+        }
+    }
+
+    /// The settings offer these, because nobody could allow them otherwise.
+    #[test]
+    fn everything_that_needs_a_permission_can_be_found() {
+        for id in ["org.whispersystems.signal-desktop", "signal.exe"] {
+            assert!(is_messenger(id), "{id}");
+        }
+        for id in ["com.apple.mail", "com.apple.Terminal", "bitwarden.exe", ""] {
+            assert!(!is_messenger(id), "{id}");
+        }
+        let sites = messenger_sites();
+        assert!(sites.contains(&"web.telegram.org"), "{sites:?}");
+        assert!(sites.is_sorted());
+        for host in &sites {
+            assert_eq!(site(host), Some(Place::Messengers), "{host}");
         }
     }
 }

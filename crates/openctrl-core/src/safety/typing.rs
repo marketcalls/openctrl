@@ -567,6 +567,10 @@ impl Judge<'_> {
         if self.in_browser() && CONSOLES.contains(&name) || self.in_editor() && name == "other `" {
             return never("openctrl does not type or press anything where commands are run.");
         }
+        // Opens the window that starts whatever is typed into it.
+        if name == "other r" && places::is_windows(&self.target.app.id) {
+            return never("openctrl does not type or press anything where commands are run.");
+        }
         let copies = matches!(name, "main c" | "main x");
         if copies && is_secret(control) {
             return never("openctrl does not read passwords.");

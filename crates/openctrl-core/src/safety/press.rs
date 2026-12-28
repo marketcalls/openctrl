@@ -7,7 +7,11 @@ use super::names::{self, Name, shown};
 use super::places;
 use crate::screen::{Control, Role};
 
-const CALCULATOR: &str = "com.apple.calculator";
+const CALCULATORS: [&str; 3] = [
+    "com.apple.calculator",
+    "calculatorapp.exe",
+    "microsoft.windowscalculator_8wekyb3d8bbwe",
+];
 
 impl Judge<'_> {
     pub fn press(&self, control: Option<&Control>) -> Decision {
@@ -28,7 +32,9 @@ impl Judge<'_> {
         if self.in_launcher() && !types {
             return self.unknown(control);
         }
-        let calculates = places::is_app(&self.target.app.id, CALCULATOR);
+        let calculates = CALCULATORS
+            .iter()
+            .any(|entry| places::is_app(&self.target.app.id, entry));
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
             return self.does(risk.kind, Some(control));

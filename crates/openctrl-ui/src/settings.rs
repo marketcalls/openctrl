@@ -21,6 +21,7 @@ use gpui::{
     prelude::FluentBuilder, px, size,
 };
 use openctrl_core::Address;
+use openctrl_core::safety::messenger_sites;
 use openctrl_core::settings::Appearance;
 use std::time::Duration;
 
@@ -613,38 +614,51 @@ impl SettingsWindow {
     fn messengers(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let on = self.preferences.read(cx).settings().messengers.clone();
-        let apps = self.apps.iter().flatten().filter(|app| app.messenger);
-        let list: Vec<_> = apps
-            .map(|app| {
-                let (id, on) = (app.id.clone(), on.contains(&app.id));
-                let click = cx.listener(move |this, _, _, cx| {
-                    let id = id.clone();
-                    this.change(cx, |settings| {
-                        settings.messengers.retain(|other| *other != id);
-                        if !on {
-                            settings.messengers.push(id);
-                        }
-                    });
+        let entry = |name: String, id: String| {
+            let (label, on) = (name.clone(), on.contains(&id));
+            let click = cx.listener(move |this, _, _, cx| {
+                this.change(cx, |settings| {
+                    settings.messengers.retain(|other| *other != id);
+                    if !on {
+                        settings.messengers.push(id.clone());
+                    }
                 });
-                row(
-                    app.name.clone(),
-                    "",
-                    theme,
-                    switch(app.name.clone(), on, theme, click),
-                )
-            })
+            });
+            row(name, "", theme, switch(label, on, theme, click))
+        };
+        let apps = self.apps.iter().flatten().filter(|app| app.messenger);
+        let apps: Vec<_> = apps
+            .map(|app| entry(app.name.clone(), app.id.clone()))
             .collect();
-        let text = match (&self.apps, list.is_empty()) {
-            (None, _) => "Looking for them.",
-            (_, true) => "There is none on this computer.",
-            _ => "What you allow here can be read and used, and sending still always asks.",
+        let sites = messenger_sites().into_iter();
+        let sites = sites.map(|host| entry(host.into(), host.into())).collect();
+        let found = match (&self.apps, apps.is_empty()) {
+            (None, _) => Some("Looking for them."),
+            (_, true) => Some("There is none on this computer."),
+            _ => None,
+        };
+        let found = found.map(|found| small(found, theme));
+        let heading = |text: &'static str| {
+            div()
+                .pt(px(14.0))
+                .text_size(px(14.0))
+                .line_height(px(20.0))
+                .font_weight(SEMIBOLD)
+                .child(text)
         };
         div()
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(small(text, theme))
-            .child(rows(list, theme))
+            .child(small(
+                "What you allow here can be read and used, and sending still always asks.",
+                theme,
+            ))
+            .child(heading("Apps"))
+            .children(found)
+            .child(rows(apps, theme))
+            .child(heading("Websites"))
+            .child(rows(sites, theme))
     }
 
     fn side(&self, cx: &mut Context<Self>) -> Div {
@@ -1325,5 +1339,18 @@ pub mod tests {
         look_again(cx);
         desk.click("Allow the microphone", cx);
         assert_eq!(*desk.home.about_speech.borrow(), ["microphone"]);
+    }
+
+    /// Many people use their messages in the browser.
+    #[gpui::test]
+    fn a_website_for_messages_can_be_allowed_as_well(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Safety", cx);
+        desk.click("Allow one", cx);
+        let first = openctrl_core::safety::messenger_sites()[0];
+        desk.click(first, cx);
+        assert_eq!(desk.settings(cx).messengers, [first]);
+        desk.click(first, cx);
+        assert!(desk.settings(cx).messengers.is_empty());
     }
 }

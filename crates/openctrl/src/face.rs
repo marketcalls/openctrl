@@ -266,6 +266,15 @@ mod tests {
         }
     }
 
+    /// If the person finds something else than expected, the test ends at once instead of waiting for an answer.
+    struct Ends(Signal);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.stop();
+        }
+    }
+
     struct Desk {
         face: Face,
         buttons: Buttons,
@@ -291,7 +300,9 @@ mod tests {
             let (_, unused) = Show::new();
             let mut scenes = std::mem::replace(&mut self.scenes, unused);
             let buttons = self.buttons.clone();
+            let ends = Ends(self.signal.clone());
             thread::spawn(move || {
+                let ends = ends;
                 let scene = block_on(async {
                     loop {
                         match scenes.next().await.expect("a question") {
@@ -301,6 +312,7 @@ mod tests {
                     }
                 });
                 what(&buttons, scene);
+                std::mem::forget(ends);
                 // Someone keeps looking until the end.
                 block_on(async { while scenes.next().await.is_some() {} });
             });

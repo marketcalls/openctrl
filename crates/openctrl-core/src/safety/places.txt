@@ -47,6 +47,14 @@ com.googlecode.iterm2 com.mitchellh.ghostty net.kovidgoyal.kitty org.alacritty c
 co.zeit.hyper org.tabby dev.commandline.waveterm com.raphaelamorim.rio com.termius.mac com.termius-dmg.mac
 com.panic.prompt.3 com.appliedphasor.secure-shellfish com.itimeteo.webssh tech.baye.servercat io.coressh.shell
 
+# They show the screen of another computer, or of one that runs inside this one. From here that is only a picture.
+[apps: remote]
+com.apple.screensharing com.microsoft.rdc com.teamviewer com.philandro.anydesk com.carriez.rustdesk com.realvnc.vncviewer
+com.realvnc.rvncconnect com.tigervnc.tigervnc com.p5sys.jump com.citrix.icaclient com.citrix.receiver
+com.omnissa.horizon.client.mac com.vmware.horizon com.nomachine com.lemonmojo.royaltsx.app com.splashtop
+tv.parsec.www com.moonlight-stream.moonlight com.amazon.workspaces com.parallels.desktop.console com.vmware.fusion
+org.virtualbox.app com.utmapp.utm
+
 [apps: editors]
 com.microsoft.vscode com.microsoft.vscodeinsiders com.visualstudio.code.oss com.vscodium com.apple.dt.xcode com.jetbrains
 com.google.android.studio com.google.antigravity dev.zed dev.kiro.desktop com.sublimetext.4 com.panic.nova co.posit.positron
@@ -72,6 +80,9 @@ authy.com auth.ente.com auth.ente.io
 [sites: messengers]
 web.whatsapp.com web.telegram.org web.threema.com web.threema.ch app.wire.com app.element.io messages.google.com
 mail.proton.me app.tuta.com mail.tutanota.com messenger.com
+
+[sites: remote]
+remotedesktop.google.com windows.cloud.microsoft client.wvd.microsoft.com
 
 # Banks, brokers, payment and crypto. For the United States see banks-us.txt as well.
 [sites: money]
