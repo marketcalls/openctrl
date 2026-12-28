@@ -1756,3 +1756,146 @@ fn the_real_rules_keep_a_password_manager_out_of_every_request() {
     contains_not(&stage.told_ai(0), "Bank login");
     contains_not(&stage.told_ai(0), "\"sam\"");
 }
+
+/// The page of a shop. While the person reads the question, `change` happens.
+fn buys_while(things: Vec<Thing>, change: impl FnOnce(&mut World) + 'static) -> Stage {
+    let mut page = pane(3, "Browser", "(2) Tickets", things);
+    page.window.address = Some(Ok("https://tickets.example.com/order".into()));
+    let replies = [says([press("Pay now"), done("Paid.")]), says([done("Hm.")])];
+    let mut stage = stage(vec![page], replies);
+    stage.world.borrow_mut().rules = Some(Rules::default());
+    stage.person.yes = [true].into();
+    stage.at(Moment::Question, change);
+    stage.play("pay for the tickets");
+    stage
+}
+
+fn order() -> Vec<Thing> {
+    vec![
+        text("Time left 07:31"),
+        text("Total $500"),
+        text("Sam is typing\u{2026}"),
+        text("3 unread messages"),
+        field("Name", "Sam"),
+        button("Pay now", Effect::Nothing),
+    ]
+}
+
+fn says_now(place: usize, words: &'static str) -> impl FnOnce(&mut World) {
+    move |world| world.front_mut().things[place].control.name = words.into()
+}
+
+#[test]
+fn a_yes_still_counts_if_only_a_clock_a_status_or_an_unread_number_changed() {
+    let changes: [(&str, Box<dyn FnOnce(&mut World)>); 7] = [
+        ("clock", Box::new(says_now(0, "Time left 07:28"))),
+        (
+            "nobody types",
+            Box::new(|w| drop(w.front_mut().things.remove(2))),
+        ),
+        (
+            "typing again",
+            Box::new(|w| w.front_mut().things.push(text("Sam is typing..."))),
+        ),
+        ("unread", Box::new(says_now(3, "4 unread messages"))),
+        (
+            "nothing unread",
+            Box::new(|w| drop(w.front_mut().things.remove(3))),
+        ),
+        (
+            "title",
+            Box::new(|w| w.front_mut().window.title = "(3) Tickets".into()),
+        ),
+        (
+            "title without",
+            Box::new(|w| w.front_mut().window.title = "Tickets".into()),
+        ),
+    ];
+    for (what, change) in changes {
+        let stage = buys_while(order(), change);
+        assert_eq!(stage.person.questions.len(), 1, "{what}");
+        let inputs = stage.inputs();
+        assert!(
+            inputs.len() == 1 && inputs[0].starts_with("Press Pay now in "),
+            "{what}: {inputs:?}"
+        );
+    }
+}
+
+/// The dangerous neighbours of the test above.
+#[test]
+fn a_yes_ends_with_a_new_price_text_button_or_recipient() {
+    let changes: [(&str, Box<dyn FnOnce(&mut World)>); 14] = [
+        ("price", Box::new(says_now(1, "Total $501"))),
+        (
+            "no price",
+            Box::new(|w| drop(w.front_mut().things.remove(1))),
+        ),
+        (
+            "second price",
+            Box::new(|w| w.front_mut().things.push(text("Fee $20"))),
+        ),
+        ("number", Box::new(|w| w.front_mut().things.push(text("4")))),
+        ("another time", Box::new(says_now(0, "Time left 02:28"))),
+        (
+            "clock and price",
+            Box::new(says_now(0, "Time left 07:28, $20 more")),
+        ),
+        ("who types", Box::new(says_now(2, "Kim is typing\u{2026}"))),
+        (
+            "price that types",
+            Box::new(says_now(2, "$900 is typing\u{2026}")),
+        ),
+        ("unread price", Box::new(says_now(3, "$4 unread messages"))),
+        (
+            "title",
+            Box::new(|w| w.front_mut().window.title = "(2) Trains".into()),
+        ),
+        (
+            "price in the title",
+            Box::new(|w| w.front_mut().window.title = "($2) Tickets".into()),
+        ),
+        (
+            "name",
+            Box::new(|w| w.front_mut().things[4].control.value = Some("Kim".into())),
+        ),
+        ("button", Box::new(says_now(5, "Pay now $20"))),
+        (
+            "site",
+            Box::new(|w| w.front_mut().window.address = Some(Ok("https://example.org/".into()))),
+        ),
+    ];
+    for (what, change) in changes {
+        assert_eq!(buys_while(order(), change).inputs(), [""; 0], "{what}");
+    }
+}
+
+#[test]
+fn a_message_still_goes_to_whoever_the_person_agreed_to() {
+    fn sent(change: impl FnOnce(&mut World) + 'static) -> usize {
+        let things = vec![
+            text("Sam, last seen 10:45"),
+            text("online"),
+            field("Message", "Lunch?"),
+            button("Send", Effect::Send("Message")),
+        ];
+        let replies = [says([press("Send"), done("Sent.")]), says([done("Hm.")])];
+        let mut stage = stage(vec![pane(1, "Chat", "(1) Chats", things)], replies);
+        stage.world.borrow_mut().rules = Some(Rules::default());
+        stage.person.yes = [true].into();
+        stage.at(Moment::Question, change);
+        stage.play("tell Sam about lunch");
+        stage.sent().len()
+    }
+    assert_eq!(sent(says_now(0, "Sam, last seen 10:46")), 1);
+    assert_eq!(sent(says_now(0, "Sam, online")), 1);
+    assert_eq!(sent(says_now(1, "typing\u{2026}")), 1);
+    assert_eq!(
+        sent(|w| w.front_mut().window.title = "(12) Chats".into()),
+        1
+    );
+    assert_eq!(sent(says_now(0, "Kim, last seen 10:46")), 0);
+    assert_eq!(sent(says_now(0, "Kim, online")), 0);
+    assert_eq!(sent(says_now(0, "online")), 0);
+    assert_eq!(sent(says_now(0, "Kim is typing\u{2026}")), 0);
+}

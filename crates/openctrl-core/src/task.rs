@@ -7,6 +7,7 @@ mod page;
 mod replay;
 mod rules;
 mod run;
+mod same;
 mod step;
 mod visit;
 mod words;

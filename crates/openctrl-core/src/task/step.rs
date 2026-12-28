@@ -3,6 +3,7 @@
 use super::memory::{Key, Last, control, controls_of};
 use super::page::{self, Hidden};
 use super::run::Run;
+use super::same::{is_same_title, say_the_same, still_say};
 use super::words;
 use super::{Consent, Outcome};
 use crate::action::Action;
@@ -148,6 +149,7 @@ impl Run<'_, '_> {
     /// Everything is looked up again after a yes and after a pause, because seconds went by.
     fn attempt(&mut self, action: &Action) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
+        let mut asked_at = Instant::now();
         loop {
             if self.hold()? && self.is_corrected() {
                 return Ok(Fate::Corrected);
@@ -155,6 +157,7 @@ impl Run<'_, '_> {
             if !self.is_still_expected()? {
                 return Ok(not(Trouble::Gone));
             }
+            let found_at = Instant::now();
             let target = match self.worker.desktop.find(action, &self.shown.look) {
                 Ok(target) => target,
                 Err(Trouble::Paused) => continue,
@@ -197,9 +200,11 @@ impl Run<'_, '_> {
                         self.settle()?;
                         self.waited = true;
                         agreed = Some((question, target));
+                        asked_at = found_at;
                         continue;
                     };
-                    if !same_question(yes, &question, &target) {
+                    let passed = found_at.saturating_duration_since(asked_at);
+                    if !same_question(yes, &question, &target, passed) {
                         return Ok(not(Trouble::Failed(CHANGED.into())));
                     }
                     question.person_said_yes()
@@ -616,24 +621,38 @@ fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Acti
     })
 }
 
-/// Whether the person said yes to exactly this.
-fn same_question(yes: &(Question, Target), question: &Question, target: &Target) -> bool {
+/// Whether the person said yes to exactly this. `passed` is the time since it was found for the question.
+fn same_question(
+    yes: &(Question, Target),
+    question: &Question,
+    target: &Target,
+    passed: Duration,
+) -> bool {
     let (asked, seen) = yes;
-    let texts = |q: &Question| (q.title.clone(), q.about.clone(), q.yes.clone(), q.danger);
+    let texts = |q: &Question| (q.title.clone(), q.yes.clone(), q.danger);
     let place = |t: &Target| {
         let window = t.window.clone().unwrap_or_default();
-        (t.app.clone(), window.id, window.title, window.address)
+        (t.app.clone(), window.id, window.address)
     };
+    let title = |t: &Target| t.window.clone().unwrap_or_default().title;
     let controls =
         |t: &Target| [&t.control, &t.drop, &t.pressed_by_key].map(|c| c.as_ref().map(what));
     // Around a message, new ones may arrive. But if something is gone, it may be a message to somebody else by now.
     let dialog = target.window.as_ref().is_some_and(|w| w.dialog);
-    let around = match dialog {
-        true => seen.around == target.around,
-        false => seen.around.iter().all(|text| target.around.contains(text)),
-    };
+    let then: Vec<_> = seen.around.iter().map(String::as_str).collect();
+    let now: Vec<_> = target.around.iter().map(String::as_str).collect();
+    let all_the_same = say_the_same(&then, &now, dialog, passed);
+    let lines = |q: &Question| q.about.lines().map(str::to_owned).collect::<Vec<_>>();
+    let (asked_about, about) = (lines(asked), lines(question));
+    let asked_about: Vec<_> = asked_about.iter().map(String::as_str).collect();
+    let about: Vec<_> = about.iter().map(String::as_str).collect();
+    // A long text is cut in the question, and a clock in it moves the cut.
+    let about = all_the_same || say_the_same(&asked_about, &about, dialog, passed);
+    let around = all_the_same || (!dialog && still_say(&then, &now, passed));
     texts(asked) == texts(question)
+        && about
         && place(seen) == place(target)
+        && is_same_title(&title(seen), &title(target), passed)
         && controls(seen) == controls(target)
         && seen.menu_item == target.menu_item
         && seen.fields == target.fields

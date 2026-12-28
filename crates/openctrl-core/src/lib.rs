@@ -5,6 +5,7 @@ mod address;
 pub mod agent;
 pub mod ai;
 pub mod answer;
+pub mod clock;
 mod command;
 pub mod dictation;
 pub mod drawing;
