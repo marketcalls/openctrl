@@ -225,6 +225,9 @@ impl Agents {
         let (face, buttons) = face(show.clone(), signal, PATIENCE);
         let tools = self.worker.tools.clone();
         let face = face.only_from_a_person(move || tools.last_press());
+        if let Now::Unfinished(job) = std::mem::take(&mut task.now) {
+            task.left = Some((task.number, job)); // the person can still say "go on"
+        }
         task.number += 1;
         task.show = Some(show);
         task.now = Now::Working(buttons);
@@ -684,6 +687,34 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         drop(thinking);
+    }
+
+    /// Between a task that broke off and the "go on" of the person.
+    #[test]
+    fn an_agent_does_not_throw_away_what_the_person_began() {
+        let desk = Desk::allowed();
+        let task = |text: &str| {
+            let (show, mut scenes) = Show::new();
+            desk.engine.submit(&text.into(), show);
+            block_on(async {
+                loop {
+                    match scenes.next().await {
+                        Some(Scene::Working(_)) => {}
+                        other => return other,
+                    }
+                }
+            })
+        };
+        // Nothing is prepared, so the AI has a problem.
+        assert!(matches!(
+            task("make a new note"),
+            Some(Scene::Problem { .. })
+        ));
+        assert!(!desk.call(steps([press()])).join().unwrap().failed);
+        task("go on");
+        let told = desk.tools.0.told.lock().unwrap();
+        let last = told.last().unwrap();
+        assert!(last.starts_with("make a new note"), "{last}");
     }
 
     #[test]

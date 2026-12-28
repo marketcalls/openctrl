@@ -8,10 +8,10 @@ use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Control, Desktop, Running, Signal};
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
 };
 use openctrl_core::touch::{How, Touch, Touched};
-use openctrl_core::{Part, Progress, Scene, Way, Wish};
+use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
 use std::cell::Cell;
@@ -65,7 +65,7 @@ pub trait Tools: Send + Sync + 'static {
 pub struct Ended {
     /// The last one.
     pub scene: Scene,
-    /// If it can go on.
+    /// If it can go on, also if it could not even start.
     pub job: Option<Job>,
     /// For the next request, which may go on from here.
     pub end: End,
@@ -95,6 +95,8 @@ pub struct Job {
     counted: f64,
     /// Dollars that the person allowed in addition.
     more: f64,
+    /// What came of it until now.
+    end: End,
 }
 
 enum AtOnce {
@@ -112,6 +114,7 @@ impl Job {
             local: None,
             counted: 0.0,
             more: 0.0,
+            end: End::nothing(),
         }
     }
 
@@ -130,10 +133,17 @@ impl Job {
         }
     }
 
-    /// With what the person asked for in the last minutes.
+    /// With what the person asked for in the last minutes. A task that goes on has heard of it already.
     pub fn after(mut self, earlier: Vec<Earlier>) -> Job {
-        self.rest = self.rest.after(earlier);
+        if self.fresh.is_some() {
+            self.rest = self.rest.after(earlier);
+        }
         self
+    }
+
+    /// What came of it until now, for the next request.
+    pub fn end(&self) -> &End {
+        &self.end
     }
 
     /// Whether it can still take in words. A command that needs no AI is over before anyone has said them.
@@ -149,18 +159,26 @@ impl Job {
     /// Blocks until the task ends. Calls `begins` once nothing is missing any more, and says whether it hears from then on what
     /// the person adds.
     pub fn run(
-        self,
+        mut self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
     ) -> Ended {
-        self.try_to_run(tools, face, signal, begins)
-            .unwrap_or_else(Ended::from)
+        match self.try_to_run(tools, face, signal, begins) {
+            Ok(ended) => ended,
+            // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
+            // that is done already would be done twice.
+            Err(problem) => Ended {
+                end: self.end.clone(),
+                job: self.local.is_none().then_some(self),
+                ..Ended::from(problem)
+            },
+        }
     }
 
     fn try_to_run(
-        self,
+        &mut self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
@@ -176,8 +194,10 @@ impl Job {
             {
                 return Ok(not_here(name));
             }
+            self.local = None; // from here on, it is a task like any other
         }
-        let known = self.fresh.and_then(|words| tools.learned(&words));
+        let known = self.fresh.as_ref();
+        let known = known.and_then(|words| tools.learned(words));
         let ai = || tools.ai()?.ok_or_else(no_ai);
         // Without one, only what is known already can be done.
         let ready = known.is_none().then(ai).transpose()?;
@@ -187,7 +207,6 @@ impl Job {
         let rules = tools.rules();
         let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
         let first = tools.budget();
-        let mut rest = self.rest;
         if let Some(task) = known {
             let mut player = Player {
                 desktop: &mut *desktop,
@@ -207,7 +226,11 @@ impl Job {
                         numbered: Vec::new(),
                     });
                 }
-                Played::NeedsAi(so_far) => rest = *so_far,
+                Played::NeedsAi(so_far) => {
+                    self.end = done_so_far(so_far.progress());
+                    self.rest = *so_far;
+                    self.fresh = None;
+                }
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
@@ -225,6 +248,7 @@ impl Job {
             },
             computer: computer(),
         };
+        let rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         let report = worker.go_on(rest);
         // The day may be far over its limit, and then a little more than the limit would still be nothing.
         let over_the_limits = |command: f64| {
@@ -244,6 +268,7 @@ impl Job {
                 Outcome::TooExpensive => first.per_command + over_the_limits(meter.counted.get()),
                 _ => self.more,
             },
+            end: end.clone(),
         });
         let more = format!("${:.2}", first.per_command);
         let progress = face.progress().clone();
@@ -388,6 +413,21 @@ fn told(wish: &Wish) -> Told {
     }
 }
 
+/// Of a saved task that needs the AI in the middle.
+fn done_so_far(progress: &Progress) -> End {
+    let steps = progress.steps.iter();
+    let done = steps.filter(|step| matches!(step.state, State::Done(_)));
+    let done: Vec<_> = done.map(|step| step.text.as_str()).collect();
+    if done.is_empty() {
+        return End::nothing();
+    }
+    End::NotDone(Words {
+        text: done.join("\n"),
+        read_in: vec![String::new()], // it may have been anywhere
+        draws: false,
+    })
+}
+
 fn not_here(name: &str) -> Ended {
     let text = format!(
         "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
@@ -457,6 +497,8 @@ pub mod tests {
         pub memory: Mutex<Memory>,
         /// Of the window, if it is not "Notes".
         pub title: Mutex<String>,
+        /// What is added to it as soon as something was pressed.
+        pub changes: Mutex<String>,
         /// While the test holds it, the AI thinks.
         pub thinking: Mutex<()>,
     }
@@ -652,6 +694,8 @@ pub mod tests {
         fn act(&mut self, _: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
             *self.0.pressed.lock().unwrap() += 1;
+            let changes = std::mem::take(&mut *self.0.changes.lock().unwrap());
+            *self.0.title.lock().unwrap() += &changes;
             if *self.0.stops.lock().unwrap() {
                 signal.stop();
             }
@@ -671,12 +715,15 @@ pub mod tests {
         }
     }
 
-    fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
-        let (show, scenes) = Show::new();
+    fn run_all(job: Job, tools: &FakeTools) -> Ended {
+        let (show, _scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
-        let ended = job.run(tools, &mut face, &signal, &|_| {});
-        drop(scenes);
+        job.run(tools, &mut face, &signal, &|_| {})
+    }
+
+    fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
+        let ended = run_all(job, tools);
         (ended.scene, ended.job)
     }
 
@@ -833,6 +880,33 @@ pub mod tests {
         assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
     }
 
+    /// Somebody types a password, or the new key is not in yet. Whoever began anew would do everything twice.
+    #[test]
+    fn a_task_that_cannot_go_on_yet_is_not_lost() {
+        for obstacle in [
+            |tools: &FakeTools, on| *tools.0.cannot_stop.lock().unwrap() = on,
+            |tools: &FakeTools, on| *tools.0.no_ai.lock().unwrap() = on,
+        ] {
+            let tools = FakeTools::default();
+            *tools.0.replies.lock().unwrap() = VecDeque::from([
+                Ok(vec![press()]),
+                Err(AiTrouble::KeyRefused),
+                Ok(vec![Step::Done("Done".into())]),
+            ]);
+            let (_, mut job) = run(Job::new("make a new note"), &tools);
+            obstacle(&tools, true);
+            for _ in 0..2 {
+                let (scene, left) = run(job.unwrap(), &tools);
+                assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
+                job = left;
+            }
+            obstacle(&tools, false);
+            let (scene, _) = run(job.expect("the task"), &tools);
+            assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+            assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+        }
+    }
+
     const LIGHT: &str = "Turn on the light";
 
     fn light_on() -> Vec<Step> {
@@ -887,5 +961,32 @@ pub mod tests {
         };
         assert_eq!(title, "This needs an AI");
         assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn what_a_saved_task_has_done_is_not_lost_without_an_ai() {
+        const BOTH: &str = "Turn on the light and make a note";
+        let both = || {
+            let [light, _] = <[Step; 2]>::try_from(light_on()).ok().unwrap();
+            vec![light, press(), Step::Done("Both are done.".into())]
+        };
+        let tools = FakeTools::saying([both(), both(), vec![Step::Done("Done".into())]]);
+        for _ in 0..2 {
+            run(Job::new(BOTH), &tools);
+            *tools.0.pressed.lock().unwrap() = 0;
+        }
+        *tools.0.changes.lock().unwrap() = " of Sam".into();
+        *tools.0.no_ai.lock().unwrap() = true;
+        let ended = run_all(Job::new(BOTH), &tools);
+        assert!(matches!(ended.scene, Scene::Problem { .. }));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1, "the light is on");
+        let End::NotDone(words) = ended.end else {
+            panic!("it is not done")
+        };
+        assert!(words.text.contains("Light"), "{}", words.text);
+        *tools.0.no_ai.lock().unwrap() = false;
+        let (scene, _) = run(ended.job.expect("the task"), &tools);
+        assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
     }
 }
