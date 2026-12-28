@@ -172,6 +172,27 @@ impl Reader<'_> {
             if limits.all && is_list && has_unmade(&children) {
                 self.complete = false;
             }
+            if understood.kind == is::DOCUMENT {
+                println!(
+                    "TRY {} {:?} {:?} {} {}",
+                    self.nodes.len(),
+                    next.parent,
+                    next.element
+                        .now(UIA_ValueValuePropertyId)
+                        .map(|it| text(&it)),
+                    understood.nameless,
+                    children.len()
+                );
+                for child in &children {
+                    println!(
+                        "TRY   {:?} {:?} {:?} {:?}",
+                        child.number(UIA_ControlTypePropertyId),
+                        child.text(UIA_NamePropertyId),
+                        child.text(UIA_AriaRolePropertyId),
+                        child.text(UIA_ClassNamePropertyId)
+                    );
+                }
+            }
             if understood.nameless && children.len() == 1 {
                 self.frames.push(self.nodes.len());
             }
@@ -451,7 +472,7 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
     let said = may_be_page.then(|| element.now(UIA_ValueValuePropertyId));
     let gap = failure(said.as_ref().and_then(|it| it.as_ref().err()));
     let said = said.and_then(Result::ok).and_then(|it| text(&it));
-    let nameless = said.as_ref().is_some_and(String::is_empty);
+    let nameless = may_be_page && gap.is_none() && said.as_ref().is_none_or(String::is_empty);
     let address = said.filter(|it| looks_like_an_address(it));
     told.page = may_be_page && (browser || !told.aria.is_empty() || address.is_some());
     // The text that stands in an empty field tells what it is for as well as its name.

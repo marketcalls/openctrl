@@ -7,7 +7,9 @@ use super::act::bring;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, window};
 use openctrl_core::action::{Action, Keys};
-use openctrl_core::screen::{Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId};
+use openctrl_core::screen::{
+    Control, Desktop, Field, Look, Role, Signal, Unreadable, Window, WindowId,
+};
 use std::io::{stderr, stdout};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -169,12 +171,10 @@ const INSIDE: &str = "title openctrl & ping -n 60 127.0.0.1";
 #[test]
 #[ignore = "opens a console"]
 fn a_program_in_a_console_is_reported_as_the_console() {
-    let mut inside = None;
+    // Not the terminal that Windows would choose. Without anything else to start it shows the command line.
     let opened = open(system::CONSOLE, || {
-        // Not the terminal that Windows would choose.
-        let mut console = Command::new("conhost.exe");
-        console.args(["cmd.exe", "/c", INSIDE]);
-        inside = Some(Program::start(console.creation_flags(OWN_CONSOLE)));
+        let folder = env::var("SystemRoot").unwrap();
+        explorer(&format!("{folder}\\System32\\conhost.exe"));
     });
     let window = describe(opened.0);
     println!("{window:?}");
@@ -185,7 +185,6 @@ fn a_program_in_a_console_is_reported_as_the_console() {
     assert_eq!(look.front.id, "conhost.exe");
     let shell = super::apps::of_process(window.app.pid);
     assert_eq!(shell.map(|it| it.id).as_deref(), Some("conhost.exe"));
-    drop(inside);
 }
 
 #[test]
@@ -277,9 +276,8 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     });
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();
-    let look = look_until(&mut windows, |it| {
-        it.controls.iter().any(|it| it.name.contains("letter-02"))
-    });
+    let is_it = |it: &&Control| it.name.contains("letter-02") && it.value.is_some();
+    let look = look_until(&mut windows, |it| it.controls.iter().any(|it| is_it(&it)));
     println!("the first look came after {:?}", start.elapsed());
     let start = Instant::now();
     let again = windows.look(false).unwrap();
