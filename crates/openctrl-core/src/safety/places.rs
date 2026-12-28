@@ -26,7 +26,9 @@ pub(super) enum Place {
 }
 
 struct Lists {
+    /// On the Mac
     apps: HashMap<&'static str, Place>,
+    windows: HashMap<&'static str, Place>,
     sites: HashMap<&'static str, Place>,
 }
 
@@ -35,25 +37,39 @@ fn lists() -> &'static Lists {
     LISTS.get_or_init(|| {
         let mut lists = Lists {
             apps: HashMap::new(),
+            windows: HashMap::new(),
             sites: HashMap::new(),
         };
         for host in entries(include_str!("banks-us.txt")) {
             lists.sites.insert(host, Place::Money);
         }
-        let mut section = None;
-        for line in include_str!("places.txt").lines() {
-            if let Some(title) = line.strip_prefix('[') {
-                section = title.trim_end_matches(']').split_once(": ");
-            } else if let Some((sort, place)) = section {
-                let place = named(place);
-                let list = match sort {
-                    "apps" => &mut lists.apps,
-                    _ => &mut lists.sites,
-                };
-                list.extend(entries(line).map(|entry| (entry, place)));
-            }
+        for (sort, place, line) in sections(include_str!("places.txt")) {
+            let list = match sort {
+                "apps" => &mut lists.apps,
+                _ => &mut lists.sites,
+            };
+            list.extend(entries(line).map(|entry| (entry, place)));
+        }
+        for (_, place, line) in sections(include_str!("places-windows.txt")) {
+            // Names of files can hold spaces.
+            let entries = line.split(',').map(str::trim);
+            let entries = entries.filter(|entry| !entry.is_empty());
+            lists.windows.extend(entries.map(|entry| (entry, place)));
         }
         lists
+    })
+}
+
+/// Every line with the two words of the title above it.
+fn sections(text: &'static str) -> impl Iterator<Item = (&'static str, Place, &'static str)> {
+    let mut section = None;
+    let lines = text.lines().filter(|line| !line.starts_with('#'));
+    lines.filter_map(move |line| {
+        if let Some(title) = line.strip_prefix('[') {
+            section = title.trim_end_matches(']').split_once(": ");
+            return None;
+        }
+        section.map(|(sort, place)| (sort, named(place), line))
     })
 }
 
@@ -79,6 +95,9 @@ fn entries(text: &'static str) -> impl Iterator<Item = &'static str> {
 
 pub(super) fn app(id: &str) -> Option<Place> {
     let id = id.trim().to_lowercase();
+    if is_windows(&id) {
+        return windows_app(&id);
+    }
     let mut start = id.as_str();
     loop {
         if let Some(place) = lists().apps.get(start) {
@@ -88,11 +107,64 @@ pub(super) fn app(id: &str) -> Option<Place> {
     }
 }
 
-/// Whether an app is this one or belongs to it, such as a helper.
+/// Windows names an app by its file, or by its package in the store. The id of an app on the Mac looks like neither.
+fn is_windows(id: &str) -> bool {
+    id.ends_with(".exe") || id.contains('!') || is_family(id)
+}
+
+/// The family name of a package ends with 13 letters and digits that stand for who signed it.
+fn is_family(id: &str) -> bool {
+    id.rsplit_once('_').is_some_and(|(_, signed)| {
+        signed.len() == 13 && signed.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+fn windows_app(id: &str) -> Option<Place> {
+    let apps = &lists().windows;
+    let id = id.rsplit(['\\', '/']).next()?;
+    if let Some(place) = apps.get(id) {
+        return Some(*place);
+    }
+    if let Some((family, _)) = id.split_once('!') {
+        return apps.get(family).copied();
+    }
+    // "example-1.2-portable.exe" and "example (1).exe" are copies of "example.exe".
+    let parted = ['-', '_', ' ', '.', '('];
+    let mut name = id.strip_suffix(".exe")?;
+    loop {
+        let at = name.rfind(parted)?;
+        if !is_version(&name[at + 1..]) {
+            return None;
+        }
+        name = name[..at].trim_end_matches(parted);
+        if let Some(place) = apps.get(format!("{name}.exe").as_str()) {
+            return Some(*place);
+        }
+    }
+}
+
+/// What a file has behind its name when it was downloaded or unpacked by hand.
+fn is_version(part: &str) -> bool {
+    let words = [
+        "portable", "personal", "beta", "preview", "win", "win32", "win64", "windows", "x64",
+        "x86", "arm64", "amd64",
+    ];
+    let number = part.strip_prefix('v').unwrap_or(part);
+    number.starts_with(|c: char| c.is_ascii_digit()) || words.contains(&part)
+}
+
+/// Whatever is typed into the "Run" window of Windows gets started. It belongs to the same app as the folders and the desktop.
+pub(super) fn is_run_window(id: &str, title: &str) -> bool {
+    let is = |text: &str, wanted| text.trim().eq_ignore_ascii_case(wanted);
+    is(id, "explorer.exe") && is(title, "run")
+}
+
+/// Whether an app is this one or belongs to it, such as a helper or another app of the same package.
 pub(super) fn is_app(id: &str, entry: &str) -> bool {
     let (id, entry) = (id.trim().to_lowercase(), entry.trim().to_lowercase());
     let rest = id.strip_prefix(&entry);
-    !entry.is_empty() && rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
+    !entry.is_empty()
+        && rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-', '!']))
 }
 
 /// First parts of a host that only banks use.
@@ -266,6 +338,32 @@ mod tests {
         }
     }
 
+    /// A company that makes tractors or cars can own a bank, and the register then names its general website.
+    #[test]
+    fn a_company_that_owns_a_bank_is_open_except_for_its_banking_part() {
+        for host in ["shop.deere.com", "www.deere.com", "bmwusa.com"] {
+            assert_eq!(site(host), None, "{host}");
+        }
+        for host in ["myfinancialaccounts.deere.com", "myaccount.bmwfs.com"] {
+            assert_eq!(site(host), Some(Place::Money), "{host}");
+        }
+    }
+
+    #[test]
+    fn a_bank_that_moved_is_known_at_both_addresses() {
+        for host in [
+            "renasant.com",
+            "renasantbank.com",
+            "familybank.com",
+            "familybankonline.com",
+            // The register has these two with a typing mistake in front.
+            "fmsbscotland.com",
+            "fsbforrest.com",
+        ] {
+            assert_eq!(site(host), Some(Place::Money), "{host}");
+        }
+    }
+
     #[test]
     fn what_a_person_hides_may_be_written_in_any_way() {
         for entry in [
@@ -300,6 +398,196 @@ mod tests {
         }
         let hides_its_host = ["https://chase.com", "example.org"].join("@");
         assert_eq!(page(&hides_its_host), Page::Unreadable);
+    }
+
+    #[test]
+    fn an_app_of_windows_is_known_by_its_file_or_its_package() {
+        for (id, place) in [
+            ("cmd.exe", Place::Commands),
+            ("CMD.EXE", Place::Commands),
+            // Without the folder, whoever forgot to leave it out.
+            ("C:\\Windows\\System32\\cmd.exe", Place::Commands),
+            ("regedit.exe", Place::Commands),
+            ("mmc.exe", Place::Commands),
+            (
+                "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+                Place::Commands,
+            ),
+            ("consent.exe", Place::Security),
+            ("credentialuibroker.exe", Place::Security),
+            ("bitwarden.exe", Place::Passwords),
+            ("authenticator.exe", Place::Codes),
+            ("electrum.exe", Place::Wallets),
+            ("terminal64.exe", Place::Money),
+            ("code - insiders.exe", Place::Editors),
+            ("searchhost.exe", Place::Launchers),
+            ("signal.exe", Place::Messengers),
+            (
+                "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                Place::Messengers,
+            ),
+            // The id of an app inside a package can look like a file.
+            (
+                "haukegtze.passwordsafepoweredbyweatherlights.com_6bk20wvc8rfx2!pwsafe.exe",
+                Place::Passwords,
+            ),
+        ] {
+            assert_eq!(app(id), Some(place), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_copy_with_a_version_in_its_name_is_the_same_app() {
+        for (id, place) in [
+            ("electrum-4.5.8-portable.exe", Place::Wallets),
+            ("electrum-v4.exe", Place::Wallets),
+            ("putty (1).exe", Place::Commands),
+            ("mobaxterm_personal_25.0.exe", Place::Commands),
+            ("signal beta.exe", Place::Messengers),
+        ] {
+            assert_eq!(app(id), Some(place), "{id}");
+        }
+        for id in [
+            "electrum-viewer.exe",
+            "my-electrum.exe",
+            "electrums.exe",
+            "4.5.8.exe",
+            "-.exe",
+            ".exe",
+            "!",
+            "_",
+        ] {
+            assert_eq!(app(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn harmless_programs_of_windows_stay_open() {
+        for name in [
+            "update",
+            "updater",
+            "launcher",
+            "electron",
+            "setup",
+            "install",
+            "installer",
+            "uninstall",
+            "app",
+            "main",
+            "client",
+            "start",
+            "helper",
+            "service",
+            "host",
+            "explorer",
+            "applicationframehost",
+            "msedgewebview2",
+            "dllhost",
+            "javaw",
+            "pythonw",
+            "notepad",
+            "notepad++",
+            "mspaint",
+            "calculatorapp",
+            "snippingtool",
+            "winword",
+            "excel",
+            "outlook",
+            "chrome",
+            "msedge",
+            "firefox",
+            "photos",
+            "vlc",
+        ] {
+            assert_eq!(app(&format!("{name}.exe")), None, "{name}");
+        }
+        for id in [
+            "microsoft.windowsnotepad_8wekyb3d8bbwe!app",
+            "microsoft.windowscalculator_8wekyb3d8bbwe!app",
+            "appleinc.icloud_nzyj5cx40ttqa!icloudphotos",
+            "microsoft.windowsterminal_example!app",
+        ] {
+            assert_eq!(app(id), None, "{id}");
+        }
+        let passwords = "appleinc.icloud_nzyj5cx40ttqa!icloudpasswords";
+        assert_eq!(app(passwords), Some(Place::Passwords));
+    }
+
+    #[test]
+    fn every_kind_of_app_is_listed_for_both_systems() {
+        for place in [
+            Place::Passwords,
+            Place::Codes,
+            Place::Wallets,
+            Place::Money,
+            Place::Security,
+            Place::Commands,
+            Place::Editors,
+            Place::Launchers,
+            Place::Messengers,
+        ] {
+            for apps in [&lists().apps, &lists().windows] {
+                assert!(apps.values().any(|&listed| listed == place), "{place:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_id_of_one_system_never_matches_one_of_the_other() {
+        for id in lists().windows.keys() {
+            assert!(is_windows(id), "{id}");
+            assert!(!lists().apps.contains_key(id), "{id}");
+        }
+        for id in lists().apps.keys() {
+            assert!(!is_windows(id), "{id}");
+            assert_eq!(windows_app(id), None, "{id}");
+        }
+        // "electrum" and "dev.zed" are ids on the Mac, and cover what goes on with a dot or a hyphen there.
+        for id in ["electrum.setup.exe", "dev.zed.exe", "electrum-notes.exe"] {
+            assert_eq!(app(id), None, "{id}");
+        }
+    }
+
+    /// An entry with a capital letter or without its comma would be switched off without a word.
+    #[test]
+    fn every_entry_for_windows_can_be_found() {
+        let text = include_str!("places-windows.txt");
+        let lines = text.lines().filter(|line| !line.starts_with(['#', '[']));
+        let written = lines.flat_map(|line| line.split(',')).map(str::trim);
+        let written: Vec<_> = written.filter(|entry| !entry.is_empty()).collect();
+        assert!(written.len() > 400);
+        assert_eq!(
+            written.len(),
+            lists().windows.len(),
+            "one stands there twice"
+        );
+        for entry in written {
+            assert_eq!(app(entry), Some(lists().windows[entry]), "{entry}");
+            let package = is_family(entry.split('!').next().unwrap_or_default());
+            let odd = entry.contains(['\\', '/', '[', '#', '*']) || entry.contains(".exe ");
+            assert!((package || entry.ends_with(".exe")) && !odd, "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_hidden_package_is_hidden_with_all_its_apps() {
+        let package = "example.mail_8wekyb3d8bbwe";
+        assert!(is_app("Example.Mail_8wekyb3d8bbwe!App", package));
+        assert!(is_app("example.exe", "Example.exe"));
+        assert!(!is_app("example.exe", "exam"));
+        assert!(!is_app(
+            "example.mail_8wekyb3d8bbwe!app",
+            "example.mail_8wekyb3d8bbwe!other"
+        ));
+    }
+
+    #[test]
+    fn whoever_types_into_the_run_window_starts_programs() {
+        assert!(is_run_window("explorer.exe", "Run"));
+        assert!(is_run_window("Explorer.EXE", " run "));
+        assert!(!is_run_window("explorer.exe", "Documents"));
+        assert!(!is_run_window("explorer.exe", "Run list"));
+        assert!(!is_run_window("notepad.exe", "Run"));
     }
 
     /// A capital letter or a missing dot in the list would switch an entry off without a word.

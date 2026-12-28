@@ -1,0 +1,182 @@
+# The same as the apps in places.txt, for Windows. December 2026.
+#
+# An app is listed by the file that runs, such as example.exe, or, if it comes from the store, by the family name of its
+# package. Such a name covers every app in the package. With an exclamation mark and the id of an app it covers only that one.
+# An entry for a file also covers copies with a version in the name, such as example-1.2-portable.exe. Entries stand between
+# commas, because names of files can hold spaces. All in lower case.
+#
+# The word at the start of each group says where its names come from:
+#   system    Files that Microsoft's own updates contain, and Microsoft's documentation of its system apps
+#   store     The catalog of the Microsoft Store
+#   packages  The public manifests of package managers for Windows, which say what gets installed and what gets started
+#   maker     The source code, documentation or support forum of the maker
+#
+# A name that could just as well belong to a harmless program is missing on purpose.
+
+[apps: passwords]
+# packages
+bitwarden.exe, keepass.exe, keepassxc.exe, keeweb.exe, enpass.exe, nordpass.exe, protonpass.exe, buttercup.exe, authpass.exe
+pwsafe.exe, pass-winmenu.exe, keeperpasswordmanager.exe, agilebits.1password_amwd9z03whsfe
+8bitsolutionsllc.bitwardendesktop_jhp7wx9v9pf64, keepersecurityinc.keeperpasswordmanager_zwgt23r867e2p
+protonpass_158qdr94jw63p
+# store
+stpass.exe, dc5c6510.2032887045529_2v019pwa6amcg, 8bitsolutionsllc.bitwardendesktop_h4e712dmw3xyy
+sinewsoftwaresystems.enpasspasswordmanager_fwdy0m65qb6h2, codeux.design.authpass_fn5n0rfxj1zw6
+keepersecurityinc.keeperpasswordmanager_kejf07qmg0jnm, lastpass.lastpassfordesktop_qq0fmhteeht3j
+51041safeincloud.passwordmanagersafeincloud_wh7zearnzvtm6, msevensoftware.msecure10_z2ejxf6qbnb72
+zohocorp.zohovaultwindows_hfrrf6a1akhx2, 89e2df08.passwarden_6bkczb78q4msy
+samsungelectronicsco.ltd.samsungpass_3c1yjt4zspk6g, haukegtze.passwordsafepoweredbyweatherlights.com_6bk20wvc8rfx2
+passbolt.passbolt_knr9d7csm7gng, wismna.modernkeepass_e3ms010x8ggt0, 54036worthysheep.570664e9bbbb1_v4aqx288w81qr
+38234companova.1passwordmanager_c6a74c6exw408, 26577sergiopedri.onelocker_bkmwp5a68shk0
+51133uwekgel.keepasspasskey_2xyhjw5z6d8g4, 7704myflashcards.mylockedpasswords_axacrkz5e81vt
+64360velersoftware.pazword_j80j2txgjg9dj, 44500securitydevelopment.passwordmanager-newpasswo_bwnhf38m94m8e
+whatstickerappss.r.l.passwordmanagersecurevaultgen_v6f2shm0th3de, mudassir123.securepasswordvault_qx4cwjhbnnahm
+# store: of this package only the app for passwords
+appleinc.icloud_nzyj5cx40ttqa!icloudpasswords
+# maker
+1password.exe
+
+[apps: codes]
+# packages
+authenticator.exe, auth.exe, proton-authenticator.exe, winauth.exe, authme.exe, steam desktop authenticator.exe, ykman-gui.exe
+# store
+yubicoab.yubicoauthenticator_pjam772p9bs2g, deepthink.authenticatorpasswordmanager_4t9hnzgm2r2bg
+27822longwindows.2faauthenticatorotpapp_1een5yy86et3p, firstorder.ai.authenticatorapp_8vmr2j06510pw
+38343janphilippweber.2fasttwofactorauthenticatorsu_nxr4mypqfqb9c, 05eb1cfa.safenetmobilepass_bnm8hg3x9na9j
+05eb1cfa.safenetfidokeymanager_bnm8hg3x9na9j, topdatingapps.authenticator-2fa_97fq8r4qbptew
+9601semiviotechnologies.authguard_jh0ejak2s0zzt, zohocorp.44386d730e544_hfrrf6a1akhx2, 15612aftnet.otpmanager_wgtwcdjmkkg0e
+oracleamericainc.oraclemobileauthenticator_38grz4h39c9p4, 28736b4cstudio.2faauthenticator_wprqjetw51v4m
+timokssler.2faguard_d615dpb13503t, 44500securitydevelopment.totpauthenticator2fawithl_bwnhf38m94m8e
+34135vladimirakopyan.winotpauthenticator_2pzdtnkq902vy, fortinetinc.fortitokenwindows_sq9g7krz3c65j
+2505firecubestudios.protecc_k45w5yt88e21j, gemirycompanylimited.authik_vxz92s250kgz0
+32411skyost.openauthenticator_yhymjcmmmq0ba, rsasecurityllc.rsasecuridauthenticate_1ze70x1yhyay8
+2436vcapps.trustauthenticator2faotp_fqw3ykx66eb9c, sapag.sapauthenticator_j9d5akq8073h6
+inwebo.inweboauthenticator6_w5tsbdy5jdsxj, 56424roast247.otp2fa_tvnndvqfdvvsa, ccd7b6d7.securitykeydesktop_ryhvpf98a35rp
+goldkeycorporation.goldkeyvault_v2rn50m687qry
+
+[apps: wallets]
+# packages
+electrum.exe, electron-cash.exe, cakewallet.exe, ethereum wallet.exe, feather.exe, monero-wallet-gui.exe, stack_wallet.exe
+wassabee.exe, bitcoin-qt.exe, dogecoin-qt.exe, coinomi.exe, ledger wallet.exe, trezor suite.exe
+zecwallet lite.exe
+# maker
+litecoin-qt.exe, dash-qt.exe, sparrow.exe, bitbox.exe
+# store
+skyjam.coinspace_xg0xtbb0gxgj8, ownrwalleto.ownrwallet_wq05t6mxa3pzp, 45404fhmgamingllc.bridgewallet_5k1hc6wjredk8
+chainbowco.ltd.8951b06b2934_0hzm8qfkntjz6, stathasbroso.e.bolwallet_s3vq2zscnhxmm, 18c7659d.bitpayforwindows_tq51jcq72mbzw
+cjsccomputingforces.webmoneyuwpbeta_fw8qfes92qt6m
+
+[apps: money]
+# packages
+binance.exe, tradingview.exe, tradingview.desktop_n534cwy3pjxzj
+# maker
+terminal64.exe, terminal.exe, ninjatrader.exe, qw.exe, qbw.exe, qbw32.exe
+# store
+31178tradingviewinc.tradingview_q4jpyh43s5mv6, plus500.23104288bf318_pssm8hpqmkeyc, theinfinitekind.moneydance_fw8mzbpvhe89m
+sterreichischevolksbanken.volksbankid_a2hsyrfskbvg6, firststatebanklynnville.fsbankiamobile_t1h5pcr6f2tq4
+tworivercommunitybank.tworivercommunitybank_c46n910j3731a, innerfence.creditcardterminal_0mbyxksw3w1fr
+18324cryptoenthusiast.cryptotradinghelper_rcqbah9qn68x8, rawtradingltd.55652e61dcbc1_ykntrxycmq6yw
+fortexinc.fortex7_scmqhz3zk9cba
+
+# The system's windows for permissions, sign-in, passwords and encryption, and the ones that let someone else in from afar.
+[apps: security]
+# system
+consent.exe, credentialuibroker.exe, localservicecreduibroker.exe, credentialenrollmentmanager.exe, creddialoghost.exe
+accountscontrolhost.exe, microsoft.aad.brokerplugin.exe, microsoft.aad.brokerplugin.win32host.exe, authhost.exe, logonui.exe
+winlogon.exe, lockapp.exe, lockapphost.exe, bioenrollmenthost.exe, win32bioenrollmenthost.exe, pinenrollmentbroker.exe
+cloudexperiencehostbroker.exe, passwordonwakesettingflyout.exe, approvechildrequest.exe, ehstorauthn.exe
+smartscreen.exe, chxsmartscreen.exe, smartscreensettings.exe, sechealthui.exe, securityhealthhost.exe
+securityhealthsystray.exe, msascui.exe, wscadminui.exe
+useraccountcontrolsettings.exe, useraccountbroker.exe, netplwiz.exe, credwiz.exe, syskey.exe, systemsettingsadminflows.exe
+rekeywiz.exe, efsui.exe, dpapimig.exe, certenrollctrl.exe, tpminit.exe
+bdeunlock.exe, bitlockerwizard.exe, bitlockerwizardelev.exe, bitlockertogo.exe, bdechangepin.exe, fveprompt.exe, fvenotify.exe
+msra.exe, quickassist.exe
+microsoft.aad.brokerplugin_cw5n1h2txyewy, microsoft.accountscontrol_cw5n1h2txyewy, microsoft.creddialoghost_cw5n1h2txyewy
+microsoft.bioenrollment_cw5n1h2txyewy, microsoft.lockapp_cw5n1h2txyewy
+microsoft.windows.cloudexperiencehost_cw5n1h2txyewy, microsoft.windows.apprep.chxapp_cw5n1h2txyewy
+microsoft.windows.sechealthui_cw5n1h2txyewy, microsoft.sechealthui_8wekyb3d8bbwe
+# store
+microsoftcorporationii.quickassist_8wekyb3d8bbwe
+
+[apps: commands]
+# system: shells, hosts of consoles and scripts
+cmd.exe, conhost.exe, openconsole.exe, windowsterminal.exe, wt.exe, powershell.exe, powershell_ise.exe, wscript.exe, cscript.exe
+mshta.exe, bash.exe, wsl.exe, wslg.exe, wslhost.exe, ssh.exe, telnet.exe, ftp.exe, netsh.exe, wmic.exe, diskpart.exe, runas.exe
+# system: registry, management consoles (also the task scheduler, services and group policy), and what else starts programs
+regedit.exe, regedt32.exe, reg.exe, mmc.exe, compmgmtlauncher.exe, eventvwr.exe, servermanager.exe, inetmgr.exe, dcomcnfg.exe
+taskmgr.exe, msconfig.exe, wbemtest.exe, pad.console.host.exe
+# store and packages
+microsoft.windowsterminal_8wekyb3d8bbwe, microsoft.windowsterminalpreview_8wekyb3d8bbwe
+microsoft.intelligentterminal_8wekyb3d8bbwe, microsoft.powershell_8wekyb3d8bbwe, microsoft.powershell-lts_8wekyb3d8bbwe
+microsoft.powershellpreview_8wekyb3d8bbwe, microsoftcorporationii.windowssubsystemforlinux_8wekyb3d8bbwe
+microsoft.powerautomatedesktop_8wekyb3d8bbwe, pythonsoftwarefoundation.python.3.12_qbz5n2kfra8p0
+pythonsoftwarefoundation.python.3.13_qbz5n2kfra8p0, pythonsoftwarefoundation.pythonmanager_qbz5n2kfra8p0
+python3.exe, py.exe, 53721descolada.autohotkeyv2storeedition_m6g97a4f38wd4, canonicalgrouplimited.ubuntu_79rhkp1fndgsc
+canonicalgrouplimited.ubuntu18.04lts_79rhkp1fndgsc, canonicalgrouplimited.ubuntu20.04lts_79rhkp1fndgsc
+canonicalgrouplimited.ubuntu22.04lts_79rhkp1fndgsc, canonicalgrouplimited.ubuntu24.04lts_79rhkp1fndgsc
+canonicalgrouplimited.ubuntupro_79rhkp1fndgsc, thedebianproject.debiangnulinux_76v4gfsz19hv4
+kalilinux.54290c8133fee_ey8k8hqnwqnmg, 46932suse.opensusetumbleweed_022rs5jcyhyac
+46932suse.suselinuxenterprise15sp6_022rs5jcyhyac, almalinuxosfoundation.almalinux8wsl_dx92scvka9p9g
+almalinuxosfoundation.almalinux9_dx92scvka9p9g, almalinuxosfoundation.almalinuxos10_dx92scvka9p9g
+whitewaterfoundryltd.co.16571368d6cff_kd1vv0z0vy70w, 22955vineelsai.archwsl_qz230bc1wsk9j
+crystalnix.termius_0m0t0j9spf6x8, 53621fsapps.fluentterminal_87x1pks76srcp, 64354nxshell.nxshell_s8t1ypfwbvrwp
+75078698.sshterm_q9h3nt3z3jvsy, brianpencedbacelestialsof.absolutetelnetsshclient_633x8zbq30v6j
+26960zoudaokou.tinyterm_wg38h4cyyf6kw, 48894p-stsoftware.winsshtermmsix_3msa6qe6cnpke, quard.qiao.quardcrtbeta_786rxpr3e0296
+49014shompinice.tempestdesktop_a5kpqdt79c0r2, 49f146f3.30993da6b7746_ncreqdmq023na
+# packages
+windbg.exe, pwsh.exe, alacritty.exe, wezterm-gui.exe, wezterm.exe, hyper.exe, tabby.exe, warp.exe, wave.exe, rio.exe
+contour.exe, console.exe, conemu.exe, conemu64.exe, conemuc.exe, conemuc64.exe, cmder.exe, mintty.exe, git-bash.exe, git-cmd.exe
+msys2.exe, mingw32.exe, mingw64.exe, ucrt64.exe, clang64.exe, clangarm64.exe, putty.exe, puttytel.exe, kitty.exe, pietty.exe
+mobaxterm.exe, termius.exe, electerm.exe, extratermqt.exe, smartty.exe, superputty.exe, ttermpro.exe, terminalpp.exe
+windterm.exe, mremoteng.exe, xpiped.exe, securecrt.exe, xshell.exe, con-app.exe, herdr-app.exe, nyaterm.exe
+oxideterm-native.exe, pebrel.exe, tty7-app.exe, yori.exe, zellij-terminal.exe, nu.exe, konsole.exe, hatoba.exe, netcatty.exe
+motty.exe, python.exe, node.exe, julia.exe, autohotkey32.exe, autohotkeyu32.exe, autohotkeyu64.exe, autohotkeyux.exe
+autoit3.exe, autoit3_x64.exe, registryfinder.exe, registryexplorer.exe, totalreg.exe, regjump.exe, ooregedt.exe
+systeminformer.exe, autoruns.exe, autoruns64.exe
+
+[apps: editors]
+# packages
+code.exe, code - insiders.exe, vscodium.exe, cursor.exe, windsurf.exe, trae.exe, kiro.exe, positron.exe, antigravity ide.exe
+zed.exe, sublime_text.exe, theiaide.exe, idea.exe, idea64.exe, pycharm.exe, pycharm64.exe, webstorm.exe, webstorm64.exe
+phpstorm.exe, phpstorm64.exe, rubymine.exe, rubymine64.exe, clion64.exe, goland.exe, goland64.exe, rider64.exe, datagrip.exe
+datagrip64.exe, dataspell64.exe, rustrover64.exe, studio64.exe, eclipse.exe, rstudio.exe, lapce.exe, kate.exe, geany.exe
+atom.exe, brackets.exe, emacs.exe, claude.exe, codex.exe, opencode-desktop.exe, docker desktop.exe, podman desktop.exe
+gitkraken.exe, claude_pzs8sxrjxfjjc
+# maker
+devenv.exe
+# store
+anthropicpbc.claude_fnn82j28hfe8t, openai.codex_2p2nqsd0c76g0, openai.codexbeta_2p2nqsd0c76g0, kdee.v.kate_7vt06qxq7ptv8
+
+[apps: launchers]
+# system
+startmenuexperiencehost.exe, shellexperiencehost.exe, searchhost.exe, searchapp.exe, searchui.exe, minisearchhost.exe
+cortana.exe, microsoft.windows.startmenuexperiencehost_cw5n1h2txyewy, microsoft.windows.shellexperiencehost_cw5n1h2txyewy
+microsoft.windows.search_cw5n1h2txyewy, microsoft.windows.cortana_cw5n1h2txyewy, microsoftwindows.client.cbs_cw5n1h2txyewy
+# maker
+powertoys.powerlauncher.exe, microsoft.cmdpal.ui.exe
+# packages
+flow.launcher.exe, wox.exe, listary.exe, keypirinha.exe, ueli.exe, launchy.exe, everything.exe, fluentsearch.exe, golauncher.exe
+hain.exe
+# store
+microsoft.549981c3f5f10_8wekyb3d8bbwe, raycast.raycast_qypenmj9wpt2a, 21814blastapps.blastsearch_pdn8zwjh47aq4
+abuahnaf.flow-launcher_hca6ekz1x9r58, 2505firecubestudios.runbyfirecubenotbymicrosoft_k45w5yt88e21j
+quicklauncher.quickapplauncher_f5wsxveveg30j, samsungelectronicsco.ltd.samsungquicksearch_3c1yjt4zspk6g
+18910softikusworx.simplestartmenu_3gynsb9qeen6r, 23361blossom.verysearchtool_kdm7mxzqnyqzw
+4789zerobyte.anythingsearch_gvheqymwk6zrr
+
+[apps: messengers]
+# packages
+signal.exe, whatsapp.exe, telegram.exe, ayugram.exe, 64gram.exe, kotatogram.exe, materialgram.exe, altus.exe, threema-web.exe
+threema.desktop.consumer_cvh4qa9n1gk2r, threema.desktop.onprem_cvh4qa9n1gk2r, threema.desktop.work_cvh4qa9n1gk2r, wire.exe
+element.exe, session.exe, deltachat.exe, beeper.exe, jami.exe, qtox.exe, briar.exe, ricochet.exe, nheko.exe, cinny.exe
+neochat.exe, proton mail.exe, proton-bridge.exe, tuta.exe, caprine.exe, zalo.exe
+# maker
+whatsapp.root.exe, keybase.exe, simplex.exe
+# system: the messages of a connected phone
+phoneexperiencehost.exe, yourphone.exe
+# store
+5319275a.whatsappdesktop_cv1g1gvanyjgm, 5319275a.51895fa4ea97f_cv1g1gvanyjgm, facebook.317180b0bb486_8xx8rvfyw5nnt
+telegrammessengerllp.telegramdesktop_t4vj0pshhgkwm, 38833ff26ba1d.unigrampreview_g9c9v27vpyspw
+25020elchinorujov.333365f7b700f_z8tzx3s0y0v34, merlinux.deltachat_v2ry5hvxhdhyy
+wuxxu.messaginghuball-in-onechatapp_3scsf2wvvzy2y, oleksandrhalahan.msec-securemessenger_x7myffhpf2txg
+blueriscinc.eprivo_5z9xng6b7atg6, microsoft.yourphone_8wekyb3d8bbwe

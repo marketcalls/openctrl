@@ -1,4 +1,5 @@
-# Places where openctrl does nothing, or less than elsewhere. December 2026.
+# Places where openctrl does nothing, or less than elsewhere. December 2026. The apps here are those of the Mac, and the ones
+# of Windows are in places-windows.txt.
 #
 # Apps are listed by what the system calls them, never by the name they show. An entry also covers what begins with it and goes
 # on with a dot or a hyphen, such as helpers and test versions. Websites are listed by host. An entry also covers everything

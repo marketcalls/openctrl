@@ -11,6 +11,15 @@ use crate::screen::{Control, Role};
 const OWN: &str = "io.github.marketcalls.openctrl";
 const SETTINGS: &str = "com.apple.systempreferences";
 
+/// Which settings a window belongs to.
+#[derive(Clone, Copy)]
+enum Settings {
+    Mac,
+    Windows,
+    /// The old control panel of Windows, and what belongs to it. Always closed.
+    ControlPanel,
+}
+
 impl Judge<'_> {
     /// Everything about the apps it would reach.
     pub fn app(&self) -> Decision {
@@ -19,7 +28,18 @@ impl Judge<'_> {
         for app in [Some(&self.target.app), window].into_iter().flatten() {
             decision = decision.and(|| self.app_with(&app.id));
         }
-        decision.and(|| self.known_app())
+        decision.and(|| self.run_window()).and(|| self.known_app())
+    }
+
+    fn run_window(&self) -> Decision {
+        let window = self.target.window.as_ref();
+        let runs =
+            window.is_some_and(|window| places::is_run_window(&window.app.id, &window.title));
+        if runs && !self.only_looks() {
+            refused(Some(Place::Commands))
+        } else {
+            Decision::Go
+        }
     }
 
     fn app_with(&self, id: &str) -> Decision {
@@ -227,17 +247,47 @@ impl Judge<'_> {
     // The system settings
 
     pub fn in_settings(&self) -> bool {
-        places::is_app(&self.target.app.id, SETTINGS)
+        self.settings().is_some()
+    }
+
+    fn settings(&self) -> Option<Settings> {
+        let is = |entry: &&str| places::is_app(&self.target.app.id, entry);
+        let window = self.target.window.as_ref();
+        if is(&SETTINGS) {
+            Some(Settings::Mac)
+        } else if WINDOWS_SETTINGS.iter().any(is) {
+            Some(Settings::Windows)
+        } else if CONTROL_PANEL.iter().any(is)
+            || (is(&"explorer.exe") && window.is_some_and(|window| is_control_panel(&window.title)))
+        {
+            Some(Settings::ControlPanel)
+        } else {
+            None
+        }
     }
 
     /// Only pages that are known to be harmless. Pages about privacy are too many to list, and some of them have the same name
     /// as other pages.
     fn settings_page(&self, title: &str) -> Decision {
+        let Some(settings) = self.settings() else {
+            return Decision::Go;
+        };
         let goes_to = self.named_in_action();
-        if goes_to
-            .iter()
-            .any(|name| is_settings_page(&CLOSED_PAGES, name))
-        {
+        let closed = |name: &&str| match settings {
+            Settings::Mac => is_settings_page(&CLOSED_PAGES, name),
+            _ => is_closed_on_windows(name),
+        };
+        let leads_out = |name: &&str| match settings {
+            Settings::Mac => is_settings_page(&OPEN_PAGES, name),
+            Settings::Windows => is_settings_page(&WINDOWS_CATEGORIES, name),
+            Settings::ControlPanel => false,
+        };
+        let open = match settings {
+            Settings::Mac => is_settings_page(&OPEN_PAGES, title),
+            Settings::Windows => is_open_on_windows(title),
+            Settings::ControlPanel => false,
+        };
+        if goes_to.iter().any(closed) {
             return never(
                 "openctrl stays away from the settings for security, privacy, passwords and accounts.",
             );
@@ -251,12 +301,9 @@ impl Judge<'_> {
             Action::Menu(_) => true,
             _ => false,
         };
-        let leaves = navigates
-            && goes_to
-                .last()
-                .is_some_and(|name| is_settings_page(&OPEN_PAGES, name));
+        let leaves = navigates && goes_to.last().is_some_and(leads_out);
         let app = matches!(self.action, Action::OpenApp(_) | Action::CloseApp(_));
-        if leaves || is_settings_page(&OPEN_PAGES, title) || app {
+        if leaves || open || app {
             Decision::Go
         } else {
             never(
@@ -388,6 +435,46 @@ fn is_settings_page(pages: &[&str], title: &str) -> bool {
     pages.contains(&title.as_str())
 }
 
+/// The title holds the headings of the window from the top down, such as "Settings > System > Display". The upper ones count as
+/// well, because "Notifications" is harmless below "System", and about privacy below "Privacy & security".
+fn is_open_on_windows(title: &str) -> bool {
+    let mut path = headings(title);
+    if path.first().is_some_and(|first| first == "settings") {
+        path.remove(0);
+    }
+    match path.as_slice() {
+        [] => false,
+        [category] => WINDOWS_CATEGORIES.contains(&category.as_str()),
+        [category, pages @ ..] => WINDOWS_PAGES.iter().any(|(name, open)| {
+            name == category && pages.iter().all(|page| open.contains(&page.as_str()))
+        }),
+    }
+}
+
+/// Also with a description behind the name.
+fn is_closed_on_windows(name: &str) -> bool {
+    let name = names::read(name).words.join(" ");
+    WINDOWS_CLOSED.iter().any(|page| {
+        let rest = name.strip_prefix(page);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    })
+}
+
+/// The control panel belongs to the same app as the folders. Only the title tells which it is.
+fn is_control_panel(title: &str) -> bool {
+    let pages = headings(title);
+    pages
+        .iter()
+        .any(|page| CONTROL_PANEL_PAGES.contains(&page.as_str()))
+}
+
+fn headings(title: &str) -> Vec<String> {
+    let parts = title.split(['>', '\u{203a}', '\\']);
+    parts
+        .map(|part| names::read(part).words.join(" "))
+        .collect()
+}
+
 /// As the system settings of macOS 26 name them. "Accessibility", "Bluetooth" and "Focus" are missing on purpose: pages about
 /// privacy have the same names.
 const OPEN_PAGES: [&str; 32] = [
@@ -448,6 +535,212 @@ const CLOSED_PAGES: [&str; 20] = [
     "full disk access",
 ];
 
+const WINDOWS_SETTINGS: [&str; 2] = [
+    "windows.immersivecontrolpanel_cw5n1h2txyewy",
+    "systemsettings.exe",
+];
+
+/// They open windows of the control panel, or change the system as a whole.
+const CONTROL_PANEL: [&str; 12] = [
+    "control.exe",
+    "rundll32.exe",
+    "systempropertiesadvanced.exe",
+    "systempropertiescomputername.exe",
+    "systempropertiesdataexecutionprevention.exe",
+    "systempropertieshardware.exe",
+    "systempropertiesperformance.exe",
+    "systempropertiesprotection.exe",
+    "systempropertiesremote.exe",
+    "optionalfeatures.exe",
+    "systemreset.exe",
+    "rstrui.exe",
+];
+
+/// The pages about permissions, security, accounts, passwords and remote access, and the names of the whole.
+const CONTROL_PANEL_PAGES: [&str; 19] = [
+    "control panel",
+    "all control panel items",
+    "system and security",
+    "security and maintenance",
+    "action center",
+    "administrative tools",
+    "biometric devices",
+    "bitlocker drive encryption",
+    "credential manager",
+    "family safety",
+    "internet options",
+    "location settings",
+    "network and sharing center",
+    "recovery",
+    "remoteapp and desktop connections",
+    "user accounts",
+    "windows defender",
+    "windows defender firewall",
+    "windows firewall",
+];
+
+/// The categories on the left in the settings of Windows 10 and 11, without the ones about accounts and privacy.
+const WINDOWS_CATEGORIES: [&str; 11] = [
+    "system",
+    "bluetooth devices",
+    "devices",
+    "network internet",
+    "personalization",
+    "apps",
+    "time language",
+    "gaming",
+    "accessibility",
+    "ease of access",
+    "windows update",
+];
+
+/// What is known to be harmless in each category.
+const WINDOWS_PAGES: [(&str, &[&str]); 11] = [
+    (
+        "system",
+        &[
+            "display",
+            "advanced display",
+            "night light",
+            "graphics",
+            "sound",
+            "volume mixer",
+            "notifications",
+            "notifications actions",
+            "focus",
+            "focus assist",
+            "power",
+            "power battery",
+            "power sleep",
+            "battery",
+            "energy recommendations",
+            "storage",
+            "storage sense",
+            "multitasking",
+            "tablet mode",
+            "about",
+        ],
+    ),
+    (
+        "bluetooth devices",
+        &[
+            "devices",
+            "printers scanners",
+            "mouse",
+            "touchpad",
+            "touch",
+            "pen windows ink",
+            "autoplay",
+            "usb",
+        ],
+    ),
+    (
+        "devices",
+        &[
+            "bluetooth other devices",
+            "printers scanners",
+            "mouse",
+            "touchpad",
+            "typing",
+            "pen windows ink",
+            "autoplay",
+            "usb",
+        ],
+    ),
+    ("network internet", &["wi fi", "airplane mode"]),
+    (
+        "personalization",
+        &[
+            "background",
+            "colors",
+            "themes",
+            "dynamic lighting",
+            "text input",
+            "touch keyboard",
+            "start",
+            "taskbar",
+            "fonts",
+        ],
+    ),
+    ("apps", &["default apps", "offline maps", "video playback"]),
+    (
+        "time language",
+        &[
+            "date time",
+            "language region",
+            "region",
+            "language",
+            "typing",
+        ],
+    ),
+    ("gaming", &["game bar", "game mode"]),
+    ("accessibility", &EASE_OF_ACCESS),
+    ("ease of access", &EASE_OF_ACCESS),
+    // The category of Windows 10 itself is closed, because most of it is about security.
+    ("update security", &["windows update"]),
+];
+
+const EASE_OF_ACCESS: [&str; 17] = [
+    "text size",
+    "display",
+    "visual effects",
+    "mouse pointer",
+    "mouse pointer and touch",
+    "text cursor",
+    "magnifier",
+    "color filters",
+    "contrast themes",
+    "high contrast",
+    "narrator",
+    "audio",
+    "hearing devices",
+    "captions",
+    "closed captions",
+    "keyboard",
+    "mouse",
+];
+
+const WINDOWS_CLOSED: [&str; 38] = [
+    "accounts",
+    "your info",
+    "sign in options",
+    "email accounts",
+    "email app accounts",
+    "family",
+    "other users",
+    "access work or school",
+    "passkeys",
+    "password",
+    "passwords",
+    "windows backup",
+    "sync your settings",
+    "windows hello",
+    "windows security",
+    "privacy",
+    "security",
+    "device encryption",
+    "encryption",
+    "find my device",
+    "location",
+    "camera",
+    "microphone",
+    "lock screen",
+    "remote desktop",
+    "projecting to this pc",
+    "nearby sharing",
+    "shared experiences",
+    "mobile devices",
+    "phone link",
+    "mobile hotspot",
+    "vpn",
+    "proxy",
+    "manage known networks",
+    "for developers",
+    "recovery",
+    "activation",
+    "startup",
+];
+
 const COMMAND_MENUS: [&str; 12] = [
     "new terminal",
     "open in terminal",
@@ -472,3 +765,168 @@ const COMMAND_FIELDS: [&str; 7] = [
     "shell prompt",
     "run command",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::super::case::*;
+    use super::*;
+
+    const STORE: &str =
+        "Windows.ImmersiveControlPanel_cw5n1h2txyewy!Microsoft.Windows.ImmersiveControlPanel";
+
+    /// In the settings of Windows, where the title holds the headings from the top down.
+    fn settings(case: Case, page: &str) -> Case {
+        case.app("Settings", STORE).titled(page)
+    }
+
+    fn goes(case: &Case) -> bool {
+        case.answer() == "go"
+    }
+
+    fn is_closed(case: &Case) -> bool {
+        case.answer().starts_with("never")
+    }
+
+    #[test]
+    fn harmless_pages_of_the_windows_settings_are_open() {
+        for page in [
+            "Settings > System",
+            "Settings > System > Display",
+            "Settings > System > Display > Night light",
+            "System > Sound",
+            "System \u{203a} Notifications",
+            "Settings > Personalization > Colors",
+            "Settings > Bluetooth & devices > Mouse",
+            "Settings > Time & language > Date & time",
+            "Settings > Accessibility > Text size",
+            "Settings > Windows Update",
+            "Settings > Devices > Printers & scanners",
+            "Settings > Ease of Access > Magnifier",
+            "Settings > Update & Security > Windows Update",
+        ] {
+            let case = settings(press(Role::Switch, "Show more"), page);
+            assert!(goes(&case), "{page}: {}", case.answer());
+        }
+        let case = press(Role::Switch, "Show more").titled("Settings > System > Display");
+        assert!(goes(&case.app("Settings", "SystemSettings.exe")));
+    }
+
+    #[test]
+    fn unknown_and_private_pages_of_the_windows_settings_are_closed() {
+        for page in [
+            "",
+            "Settings",
+            "Settings > Home",
+            "Display",
+            "Settings > Accounts",
+            "Settings > Accounts > Sign-in options",
+            "Settings > Accounts > Windows backup",
+            "Settings > Privacy & security",
+            "Settings > Privacy & security > Notifications",
+            "Settings > Privacy & security > Speech",
+            "Settings > Privacy > General",
+            "Settings > System > Remote Desktop",
+            "Settings > System > For developers",
+            "Settings > System > Recovery",
+            "Settings > System > Something new",
+            "Settings > System > Something new > Display",
+            "Settings > Network & internet > VPN",
+            "Settings > Network & internet > Proxy",
+            "Settings > Apps > Startup",
+            "Settings > Update & Security",
+            "Settings > Update & Security > Windows Security",
+            "Settings > Personalization > Lock screen",
+            "Einstellungen > System > Anzeige",
+        ] {
+            let case = settings(press(Role::Switch, "Show more"), page);
+            assert!(is_closed(&case), "{page}: {}", case.answer());
+        }
+    }
+
+    #[test]
+    fn a_closed_page_of_the_windows_settings_is_not_opened_and_can_be_left() {
+        for name in [
+            "Accounts",
+            "Privacy & security",
+            "Remote Desktop",
+            "Mobile hotspot",
+            "VPN",
+            // With the text below it.
+            "Remote Desktop, connect to this device from another one",
+        ] {
+            for role in [Role::Row, Role::Button, Role::Switch] {
+                let case = settings(press(role, name), "Settings > System");
+                assert!(is_closed(&case), "{name}: {}", case.answer());
+            }
+        }
+        let private = "Settings > Privacy & security > Camera";
+        assert!(goes(&settings(
+            press(Role::Row, "Personalization"),
+            private
+        )));
+        assert!(goes(&settings(quit("Settings", STORE), private)));
+        // It is the name of a page there as well.
+        for name in ["Notifications", "Speech", "Camera", "Home", "Accounts"] {
+            let case = settings(press(Role::Row, name), private);
+            assert!(is_closed(&case), "{name}: {}", case.answer());
+        }
+        let switch = settings(press(Role::Switch, "Personalization"), private);
+        assert!(is_closed(&switch));
+    }
+
+    #[test]
+    fn the_old_control_panel_is_closed() {
+        for id in [
+            "control.exe",
+            "rundll32.exe",
+            "SystemPropertiesRemote.exe",
+            "rstrui.exe",
+        ] {
+            for title in ["System Properties", "Settings > System > Display", ""] {
+                let case = button("Apply").app("Control Panel", id).titled(title);
+                assert!(is_closed(&case), "{id}, {title}: {}", case.answer());
+            }
+        }
+        for title in [
+            "Control Panel",
+            "Credential Manager",
+            "Control Panel\\User Accounts\\Credential Manager",
+            "Control Panel > Hardware and Sound",
+            "BitLocker Drive Encryption",
+            "User Accounts",
+            "Windows Defender Firewall",
+        ] {
+            let case = button("Back").app("Explorer", "explorer.exe").titled(title);
+            assert!(is_closed(&case), "{title}: {}", case.answer());
+        }
+        for title in ["Documents", "C:\\Notes", "System", "Sound"] {
+            let case = button("Back").app("Explorer", "explorer.exe").titled(title);
+            assert!(goes(&case), "{title}: {}", case.answer());
+        }
+    }
+
+    #[test]
+    fn nothing_is_typed_into_the_run_window() {
+        let run = |case: Case| case.app("Explorer", "explorer.exe").titled("Run");
+        for case in [
+            typing(Role::TextField, "Open:", "notepad"),
+            set(Role::TextField, "Open:", "notepad"),
+            key("enter", Role::TextField, "Open:"),
+            button("OK"),
+        ] {
+            let case = run(case);
+            assert!(is_closed(&case), "{}", case.answer());
+        }
+        let folder = button("Back").app("Explorer", "explorer.exe");
+        assert!(goes(&folder.titled("Documents")));
+    }
+
+    #[test]
+    fn a_page_of_the_mac_settings_is_judged_as_before() {
+        let mac = |case: Case| case.app("System Settings", SETTINGS);
+        let case = mac(press(Role::Switch, "Show more"));
+        assert!(goes(&case.clone().titled("Displays")));
+        assert!(is_closed(&case.clone().titled("System > Display")));
+        assert!(is_closed(&case.titled("Privacy & Security")));
+    }
+}

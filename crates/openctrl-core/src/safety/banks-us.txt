@@ -1,5 +1,9 @@
 # Websites of the banks in the register of the Federal Deposit Insurance Corporation of the United States, December 2026.
 # https://api.fdic.gov/banks/institutions, field WEBADDR of all active institutions. Without those that end in .bank.
+#
+# Changed by hand, so do it again after taking over a newer register:
+# - Left out are deere.com and bmwusa.com. People go there for tractors and cars, and the bank is only a part of the company.
+# - The last two blocks are not in the register.
 1776bank.com
 1cb.com
 1fbusa.com
@@ -529,7 +533,6 @@ bluegrassbank.com
 bluegrassvalleybank.com
 blueharborbank.com
 bluffviewbank.com
-bmwusa.com
 bncbank.com
 bnkwest.com
 bny.com
@@ -995,7 +998,6 @@ dcbsc.com
 deanbank.com
 decaturcountybank.com
 dedhamsavings.com
-deere.com
 deerwoodbank.com
 defiancestatebank.com
 deforestbank.com
@@ -3320,8 +3322,6 @@ wtnb.com
 wtsb.com
 wvnb.net
 wvsbank.com
-wwwfmsbscotland.com
-wwwfsbforrest.com
 wypinnbank.com
 yacenter.org
 yakimafed.com
@@ -3345,3 +3345,84 @@ yourstatebank.com
 zcbank.com
 zenithprivate.com
 zionsbancorporation.com
+# The banking part of the companies that are left out.
+bmwfs.com
+myfinancial.deere.com
+myfinancialaccounts.deere.com
+# Where the address in the register leads to, or the right one where the register has a typing mistake.
+albank.com
+amblersavingsbank.com
+annanational.com
+bankofwhittier.com
+bankonwsb.com
+bankwithstifel.com
+barclaycardus.com
+bayfirst.com
+baystatebank.com
+bedfed.onlinebank.com
+blissfieldstatebank.com
+bosw.com
+breadfinancial.com
+bsnb.com
+capitalgroup.com
+carrolltonbank.com
+cbhou.com
+cbokla.com
+cbtbankco.com
+cbtfl.com
+centerbankmn.com
+citizensbankofamsterdam.com
+claretbank.com
+cnbthebankonline.com
+cogentbank.com
+corefirstbank.com
+crossriver.com
+deweystatebank.com
+familybankonline.com
+fbnj.com
+fgbusa.com
+firstamericanstatebank.com
+firstfederalwisconsin.com
+firstsavingsmebane.com
+firststatebankofforrest.com
+firstwestern.com
+floridacapitalbank.com
+fmsbscotland.com
+fnbpeterstown.com
+fsbforrest.com
+fsbsouth.com
+fusb.com
+homestbk.com
+hometownbankal.com
+hpbgo.com
+huronnationalbank.com
+hustisfordbank.com
+ifsb.com
+increase.com
+lamarnationalbank.com
+lsbcb.com
+myfccb.com
+myiralender.com
+nbsail.net
+pbofca.com
+pocahontasstatebank.com
+redwoodcapitalbank.com
+renasantbank.com
+salyersvillebank2.com
+sherburnebank.com
+ssbtx.com
+statebank-spencer.com
+thebankofmauston.com
+theequitablebank.com
+theseymourbank.com
+towncenterbank.com
+tpbeatonton.com
+trailmarkbank.com
+tristatecapitalbank.com
+unionbankandtrust.com
+us.versabank.com
+utb.com
+valleystatebank2.com
+vvb91.com
+wcbank.com
+wsbt.onlineaurora.com
