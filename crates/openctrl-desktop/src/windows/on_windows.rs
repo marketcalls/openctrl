@@ -453,10 +453,14 @@ fn a_program_on_the_desktop_is_known_too() {
     let window = system::windows()
         .into_iter()
         .find(|it| class(*it) == "Progman");
-    let start = Instant::now();
     let which = Which::Called(name);
-    let told = wait_for(|| files::runs_something(window?, which.clone()));
-    println!("after {:?}", start.elapsed());
+    // The desktop shows a new file only after a moment.
+    let told = wait_for(|| {
+        let start = Instant::now();
+        let told = files::runs_something(window?, which.clone());
+        println!("{told:?} after {:?}", start.elapsed());
+        told
+    });
     fs::remove_file(&file).unwrap();
     assert_eq!(told, Some(true));
 }

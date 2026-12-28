@@ -180,7 +180,7 @@ impl Desk {
         let scale = system::scale(window);
         let place = scale.pixel(x, y);
         self.end_last_click(place, signal)?;
-        // A picture shows not every window that lies over another one.
+        // A picture does not show everything that lies over something else.
         let is_the_same = || {
             let hit = found.hit.as_ref();
             hit.map_or(Ok(()), |it| self.reaches(it, place))?;

@@ -4,20 +4,21 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Folder,
-    /// Opens something else, and does not show what.
+    /// Opens something else, and does not show what. Only Windows says so.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     Link,
     File,
 }
 
 /// Nothing if nobody knows, such as for a file without an ending or a document with macros. `name` is the whole one, with its
 /// ending, and `programs` are the endings that run something on this system.
-pub fn runs(item: Item, name: &str, programs: &[&str]) -> Option<bool> {
+pub fn runs(item: Item, name: &str, programs: &str) -> Option<bool> {
     match item {
         Item::Folder => Some(false),
         Item::Link => Some(true),
         Item::File => {
             let ending = ending(name)?;
-            let is_in = |list: &[&str]| list.contains(&ending.as_str());
+            let is_in = |list: &str| list.split_whitespace().any(|it| it == ending);
             match (is_in(programs), is_in(DOCUMENTS)) {
                 (true, _) => Some(true),
                 (false, true) => Some(false),
@@ -65,103 +66,21 @@ pub fn ending(name: &str) -> Option<String> {
     (is_one && has_letter).then(|| ending.to_ascii_lowercase())
 }
 
+/// Programs, scripts, installers, shortcuts, and what changes the system.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub const WINDOWS: &[&str] = &[
-    // Programs
-    "exe",
-    "com",
-    "scr",
-    "pif",
-    "cpl",
-    "msc",
-    "gadget",
-    "jar",
-    "xll",
-    // Scripts
-    "bat",
-    "cmd",
-    "ps1",
-    "psm1",
-    "vbs",
-    "vbe",
-    "js",
-    "jse",
-    "wsf",
-    "wsh",
-    "wsc",
-    "sct",
-    "hta",
-    "chm",
-    "py",
-    "pyw",
-    "pyz",
-    "pl",
-    "rb",
-    "sh", // Installers
-    "msi",
-    "msp",
-    "mst",
-    "msix",
-    "msixbundle",
-    "appx",
-    "appxbundle",
-    "appinstaller",
-    "application",
-    "diagcab", // Shortcuts
-    "lnk",
-    "url",
-    "appref-ms",
-    "scf",
-    "shb",
-    "shs",
-    "settingcontent-ms",
-    // They change the system
-    "reg",
-    "inf",
-];
+pub const WINDOWS: &str = "exe com scr pif cpl msc gadget jar xll bat cmd ps1 psm1 vbs vbe js jse wsf wsh wsc sct hta chm \
+    py pyw pyz pl rb sh msi msp mst msix msixbundle appx appxbundle appinstaller application diagcab lnk url appref-ms scf \
+    shb shs settingcontent-ms reg inf";
 
+/// The same.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub const MAC: &[&str] = &[
-    // Programs
-    "app",
-    "action",
-    "workflow",
-    "prefpane",
-    "saver",
-    "jar", // Scripts
-    "command",
-    "tool",
-    "terminal",
-    "scpt",
-    "scptd",
-    "applescript",
-    "sh",
-    "py",
-    "pyw",
-    "rb",
-    "pl",
-    // Installers
-    "pkg",
-    "mpkg", // Shortcuts
-    "webloc",
-    "inetloc",
-    "fileloc",
-    "ftploc",
-    "afploc",
-    "shortcut",
-    // They change the system
-    "mobileconfig",
-    "kext",
-];
+pub const MAC: &str = "app action workflow prefpane saver jar command tool terminal scpt scptd applescript sh py pyw rb pl \
+    pkg mpkg webloc inetloc fileloc ftploc afploc shortcut mobileconfig kext";
 
 /// What people open every day. Everything that can bring macros along is left out.
-const DOCUMENTS: &[&str] = &[
-    "txt", "log", "md", "csv", "tsv", "rtf", "pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt",
-    "pptx", "odt", "ods", "odp", "pages", "numbers", "key", "json", "xml", "yaml", "yml", "ini",
-    "htm", "html", "eml", "msg", "ics", "vcf", "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff",
-    "webp", "heic", "heif", "svg", "ico", "psd", "mp3", "wav", "m4a", "aac", "flac", "ogg", "wma",
-    "mp4", "m4v", "mov", "avi", "mkv", "webm", "wmv", "zip", "7z", "rar", "tar", "gz",
-];
+const DOCUMENTS: &str = "txt log md csv tsv rtf pdf epub docx xlsx pptx odt ods odp pages numbers key json xml yaml yml ini \
+    htm html eml msg ics vcf jpg jpeg png gif bmp tif tiff webp heic heif svg ico psd mp3 wav m4a aac flac ogg wma mp4 m4v \
+    mov avi mkv webm wmv zip 7z rar tar gz";
 
 #[cfg(test)]
 mod tests {
@@ -187,7 +106,15 @@ mod tests {
         for name in ["letter.txt", "Offer.PDF", "setup.exe.zip", "photo 1.2.jpg"] {
             assert_eq!(file(name), Some(false), "{name}");
         }
-        for name in ["setup", "sheet.xlsm", "disk.iso", "a.b c", "", "."] {
+        for name in [
+            "setup",
+            "sheet.xlsm",
+            "old.doc",
+            "disk.iso",
+            "a.b c",
+            "",
+            ".",
+        ] {
             assert_eq!(file(name), None, "{name}");
         }
     }
