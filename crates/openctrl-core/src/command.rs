@@ -5,6 +5,7 @@ use crate::address::{Address, Refused};
 use crate::indian;
 use crate::local::{self, Local};
 use crate::spoken::plain_words;
+use crate::touch::{self, Touch};
 use crate::wish::Wish;
 use std::path::PathBuf;
 
@@ -15,11 +16,13 @@ pub struct App {
     pub path: PathBuf,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Meaning {
     Open(App),
     /// Something with the computer itself or with an app, without opening one.
     Do(Local),
+    /// Something in the window in front. Whether it is there shows only when it is done.
+    Touch(Touch),
     Visit(Address),
     /// The words fit more than one app. The person chooses.
     Several(Vec<App>),
@@ -31,6 +34,13 @@ pub enum Meaning {
 pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
     match understand(wish.in_english(), apps) {
         Meaning::Unknown if wish.english.is_some() => understand(&wish.words, apps),
+        // Whoever dictates in Tamil does not want to read it in English.
+        Meaning::Touch(Touch::Type(..)) if wish.english.is_some() => {
+            match understand(&wish.words, apps) {
+                Meaning::Touch(touch) => Meaning::Touch(touch),
+                _ => Meaning::Unknown,
+            }
+        }
         meaning => meaning,
     }
 }
@@ -50,6 +60,9 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
 fn exact(text: &str, apps: &[App]) -> Meaning {
     if let Some(local) = local::read(text) {
         return Meaning::Do(local);
+    }
+    if let Some(touch) = touch::read(text) {
+        return Meaning::Touch(touch);
     }
     if let Some(name) = local::read_pictured(text) {
         return match &called(&name, apps)[..] {
@@ -315,6 +328,7 @@ mod tests {
             Meaning::Do(Local::Photograph(Some(app))) => format!("photograph {}", app.name),
             Meaning::Do(Local::Photograph(None)) => "photograph what is in front".into(),
             Meaning::Do(local) => local.done(),
+            Meaning::Touch(touch) => format!("{touch:?}"),
             Meaning::Several(apps) => {
                 let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
                 format!("which: {}", names.join(", "))
@@ -388,6 +402,17 @@ mod tests {
         ] {
             assert_eq!(understood(text), "unknown", "{text}");
         }
+    }
+
+    #[test]
+    fn a_text_is_typed_in_the_language_it_was_said_in() {
+        let typed = |words, english| match meant(&Wish::spoken(words, Some(english)), &apps()) {
+            Meaning::Touch(Touch::Type(text, _)) => text,
+            other => format!("{other:?}"),
+        };
+        assert_eq!(typed("Type வணக்கம்", "Type hello."), "வணக்கம்");
+        assert_eq!(typed("Type hello.", "Type hello."), "hello");
+        assert_eq!(typed("வணக்கம் type பண்ணு", "Type hello."), "Unknown");
     }
 
     /// What a service for speech says in English is as certain as if the person had typed it.

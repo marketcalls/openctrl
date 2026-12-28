@@ -86,7 +86,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | The same only for unclear speech | 4 |
 | Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
 | Sound cues | 4 |
-| "Show numbers" on everything clickable; press or drag by number | 4 |
+| "Show numbers" on everything clickable, and press by number (built); drag by number | 1, 4 |
+| Clicks by name, keys, common shortcuts and typed words by voice, without AI (built) | 1 |
 | Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, select, insert, capitalize, new line or paragraph | 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |

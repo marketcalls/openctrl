@@ -29,6 +29,9 @@ pub trait Engine {
         false
     }
 
+    /// The numbers are gone from the screen. From now on a number is only a number.
+    fn numbers_left(&self) {}
+
     /// The person speaks to the task that runs, so it waits, until `add` or Resume.
     fn wait(&self);
 

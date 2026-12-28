@@ -11,6 +11,7 @@ use crate::events::Events;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
 use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel};
 use crate::note::{Card, Frame, Words};
+use crate::numbers::Sheet;
 use crate::place::{Display, Mark, Spot};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
@@ -63,6 +64,7 @@ fn scenes() -> Vec<(Scene, bool)> {
         (Scene::Working(progress.clone()), false),
         (Scene::Working(progress.clone()), true),
         (Scene::Paused(progress.clone()), false),
+        (Scene::Numbers(Vec::new()), false),
         (
             Scene::Question {
                 progress: progress.clone(),
@@ -290,6 +292,74 @@ fn notes() {
     let window = cx.open_window(size(px(1400.0), px(640.0)), board).unwrap();
     cx.run_until_parked();
     save(&mut cx, window.into(), "notes.png");
+}
+
+/// A window of an app with numbers on what can be pressed.
+struct Numbered([(bool, Entity<Sheet>); 2], Vec<Place>, Bounds<Pixels>);
+
+impl Render for Numbered {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let at = |place: Bounds<Pixels>| {
+            let corner = place.origin;
+            let at = div().absolute().left(corner.x).top(corner.y);
+            at.w(place.size.width).h(place.size.height)
+        };
+        let page = |(dark, sheet): &(bool, Entity<Sheet>)| {
+            let (ground, thing) = match dark {
+                true => (rgb(0x2a2a2c), rgb(0x48484a)),
+                false => (rgb(0xffffff), rgb(0xe3dfe5)),
+            };
+            let things = self.1.iter().map(|place| {
+                let corner = gpui::point(px(place.x), px(place.y));
+                let size = size(px(place.width), px(place.height));
+                at(Bounds::new(corner, size)).rounded(px(6.0)).bg(thing)
+            });
+            let page = div().relative().w(px(400.0)).h_full().bg(ground);
+            page.children(things).child(at(self.2).child(sheet.clone()))
+        };
+        div().size_full().flex().children(self.0.iter().map(page))
+    }
+}
+
+#[test]
+#[ignore = "draws pictures to look at"]
+fn numbers() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let mut places: Vec<_> = (0..12)
+        .map(|it| Place {
+            x: 20.0 + 125.0 * (it % 3) as f32,
+            y: 20.0 + 50.0 * (it / 3) as f32,
+            width: 110.0,
+            height: 32.0,
+        })
+        .collect();
+    // Small ones, close together, and one with three digits.
+    places.extend((0..100).map(|it| Place {
+        x: 20.0 + 36.0 * (it % 10) as f32,
+        y: 230.0 + 26.0 * (it / 10) as f32,
+        width: 24.0,
+        height: 18.0,
+    }));
+    let board = |_: &mut Window, cx: &mut gpui::App| {
+        let corner = gpui::Point::default();
+        let display = Display {
+            area: Bounds::new(corner, size(px(400.0), px(500.0))),
+            corner,
+            scale: 1.0,
+        };
+        let marks = crate::place::marks(&[display], &places).remove(0);
+        let window = marks.window;
+        let sheets = [false, true].map(|dark| {
+            let (theme, marks) = (Theme::new(dark, None), marks.clone());
+            (dark, cx.new(|_| Sheet { theme, marks }))
+        });
+        cx.new(|_| Numbered(sheets, places.clone(), window))
+    };
+    let window = cx.open_window(size(px(800.0), px(500.0)), board).unwrap();
+    cx.run_until_parked();
+    save(&mut cx, window.into(), "numbers.png");
 }
 
 /// The line to type into: empty, with words, and with suggestions.

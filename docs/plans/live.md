@@ -13,6 +13,7 @@ after 0.1.
 | Starts by itself when the person has finished speaking | Yes, when the keys go up | done |
 | Simple commands, such as opening a site, run at once | Yes, on the computer, without AI | done |
 | Can be corrected while it works | Yes, with the keys or hands-free | done |
+| Clicks, keys and typing work by voice at once | Yes, without AI. See [Without keyboard and mouse](hands-free.md) | done |
 | "Stop" works by voice | Yes, in English, and always with Esc twice or the button | done |
 | Listens without a key being held, for as long as the person wants | Yes, as soon as the bar opens | done |
 | Stays out of the way when it is done | Yes. Answers and results leave by themselves, without a button to press | done |

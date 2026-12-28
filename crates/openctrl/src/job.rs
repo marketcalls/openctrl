@@ -6,10 +6,11 @@ use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, Running, Signal};
+use openctrl_core::screen::{Control, Desktop, Running, Signal};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
+use openctrl_core::touch::{How, Touch, Touched};
 use openctrl_core::{Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -68,6 +69,8 @@ pub struct Ended {
     pub job: Option<Job>,
     /// For the next request, which may go on from here.
     pub end: End,
+    /// What has a number on the screen now, in this order.
+    pub numbered: Vec<Control>,
 }
 
 impl From<Problem> for Ended {
@@ -76,6 +79,7 @@ impl From<Problem> for Ended {
             scene: problem.into(),
             job: None,
             end: End::nothing(),
+            numbered: Vec::new(),
         }
     }
 }
@@ -85,12 +89,18 @@ pub struct Job {
     rest: Rest,
     /// The person's words, as long as nothing was done yet.
     fresh: Option<String>,
-    /// Needs no AI. With the person's words.
-    local: Option<(Local, Told)>,
+    /// Comes before the AI, or instead of it. With the person's words.
+    local: Option<(AtOnce, Told)>,
     /// Dollars of this task that were already added to the day.
     counted: f64,
     /// Dollars that the person allowed in addition.
     more: f64,
+}
+
+enum AtOnce {
+    Local(Local),
+    /// If nothing on the screen fits, the AI gets the words.
+    Touch(Touch),
 }
 
 impl Job {
@@ -106,6 +116,14 @@ impl Job {
     }
 
     pub fn local(wish: Wish, local: Local) -> Job {
+        Job::at_once_or(wish, AtOnce::Local(local))
+    }
+
+    pub fn touch(wish: Wish, touch: Touch) -> Job {
+        Job::at_once_or(wish, AtOnce::Touch(touch))
+    }
+
+    fn at_once_or(wish: Wish, local: AtOnce) -> Job {
         Job {
             local: Some((local, told(&wish))),
             ..Job::new(wish)
@@ -128,13 +146,14 @@ impl Job {
         self.rest.progress().clone()
     }
 
-    /// Blocks until the task ends. Calls `begins` once nothing is missing any more.
+    /// Blocks until the task ends. Calls `begins` once nothing is missing any more, and says whether it hears from then on what
+    /// the person adds.
     pub fn run(
         self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
-        begins: &dyn Fn(),
+        begins: &dyn Fn(bool),
     ) -> Ended {
         self.try_to_run(tools, face, signal, begins)
             .unwrap_or_else(Ended::from)
@@ -145,10 +164,18 @@ impl Job {
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
-        begins: &dyn Fn(),
+        begins: &dyn Fn(bool),
     ) -> Result<Ended, Problem> {
         if let Some((local, told)) = &self.local {
-            return self.at_once(local, told, tools, face, signal, begins);
+            let ended = self.at_once(local, told, tools, face, signal, begins)?;
+            if let Some(ended) = ended {
+                return Ok(ended);
+            }
+            if let AtOnce::Touch(Touch::Named(name, How::Press)) = local
+                && tools.ai()?.is_none()
+            {
+                return Ok(not_here(name));
+            }
         }
         let known = self.fresh.and_then(|words| tools.learned(&words));
         let ai = || tools.ai()?.ok_or_else(no_ai);
@@ -156,7 +183,7 @@ impl Job {
         let ready = known.is_none().then(ai).transpose()?;
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
-        begins();
+        begins(true);
         let rules = tools.rules();
         let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
         let first = tools.budget();
@@ -177,6 +204,7 @@ impl Job {
                         end: End::from(&*report),
                         scene: ending::scene(report.outcome, report.about, progress, ""),
                         job: None,
+                        numbered: Vec::new(),
                     });
                 }
                 Played::NeedsAi(so_far) => rest = *so_far,
@@ -221,22 +249,28 @@ impl Job {
         let progress = face.progress().clone();
         let scene = ending::scene(report.outcome, report.about, progress, &more);
         let scene = with_what_was_found(scene, report.so_far.found_out);
-        Ok(Ended { scene, job, end })
+        let numbered = Vec::new();
+        Ok(Ended {
+            scene,
+            job,
+            end,
+            numbered,
+        })
     }
 
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
-    /// person allowed openctrl to notice keys.
+    /// person allowed openctrl to notice keys. Nothing if the AI has to do it.
     fn at_once(
         &self,
-        local: &Local,
+        local: &AtOnce,
         told: &Told,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
-        begins: &dyn Fn(),
-    ) -> Result<Ended, Problem> {
+        begins: &dyn Fn(bool),
+    ) -> Result<Option<Ended>, Problem> {
         let mut desktop = tools.desktop()?;
-        begins();
+        begins(false);
         let rules = tools.rules();
         let mut hands = Hands {
             desktop: &mut *desktop,
@@ -244,9 +278,26 @@ impl Job {
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
         };
-        let outcome = local.carry_out(told, &mut hands);
+        let touched = match local {
+            AtOnce::Local(local) => Touched::Over(local.carry_out(told, &mut hands)),
+            AtOnce::Touch(touch) => touch.carry_out(told, computer().system, &mut hands),
+        };
+        let outcome = match touched {
+            Touched::Over(outcome) => outcome,
+            Touched::Nothing => return Ok(None),
+            Touched::Which(numbered) => {
+                let places = numbered.iter().map(|control| control.place);
+                tools.ended(&Outcome::Done(String::new()), false);
+                return Ok(Some(Ended {
+                    scene: Scene::Numbers(places.collect()),
+                    job: None,
+                    end: End::nothing(),
+                    numbered,
+                }));
+            }
+        };
         tools.ended(&outcome, false);
-        Ok(Ended {
+        Ok(Some(Ended {
             end: match &outcome {
                 Outcome::Done(text) => End::Done(text.clone().into()),
                 Outcome::Said(text) => End::Answered(text.clone().into()),
@@ -254,7 +305,8 @@ impl Job {
             },
             scene: ending::scene(outcome, None, self.progress(), ""),
             job: None,
-        })
+            numbered: Vec::new(),
+        }))
     }
 }
 
@@ -333,6 +385,19 @@ fn told(wish: &Wish) -> Told {
         english: wish.english.clone(),
         spoken: wish.spoken,
         ..Told::default()
+    }
+}
+
+fn not_here(name: &str) -> Ended {
+    let text = format!(
+        "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
+         number."
+    );
+    Ended {
+        scene: ending::scene(Outcome::Said(text.clone()), None, Progress::default(), ""),
+        job: None,
+        end: End::Answered(text.into()),
+        numbered: Vec::new(),
     }
 }
 
@@ -523,11 +588,18 @@ pub mod tests {
 
     impl Desktop for FakeTools {
         fn look(&mut self, _: bool) -> Result<Look, Trouble> {
-            let control = |id, role, name: String| Control {
+            let place = |y, width, height| Place {
+                x: 0.0,
+                y,
+                width,
+                height,
+            };
+            let control = |id: u32, role, name: String| Control {
                 id: ControlId(id),
                 role,
                 name,
                 enabled: true,
+                place: place(100.0 * id as f32, 80.0, 30.0),
                 ..Control::default()
             };
             let notes = *self.0.pressed.lock().unwrap();
@@ -535,7 +607,7 @@ pub mod tests {
                 id: WindowId(1),
                 app: app(),
                 title: format!("Notes{}", self.0.title.lock().unwrap()),
-                place: Place::default(),
+                place: place(0.0, 800.0, 600.0),
                 ..Window::default()
             };
             Ok(Look {
@@ -603,7 +675,7 @@ pub mod tests {
         let (show, scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
-        let ended = job.run(tools, &mut face, &signal, &|| {});
+        let ended = job.run(tools, &mut face, &signal, &|_| {});
         drop(scenes);
         (ended.scene, ended.job)
     }

@@ -1,0 +1,365 @@
+//! Keys and shortcuts by the names that people have for them. What to press for "go back" differs from system to system.
+
+use crate::action::Keys;
+use crate::answer;
+use crate::task::System;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stroke {
+    /// Exactly these keys.
+    Keys(Printed),
+    /// Whatever does this here.
+    Wanted(Wanted),
+}
+
+/// What is printed on the keys, because Command does on the Mac what Control does elsewhere.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Printed {
+    key: String,
+    shift: bool,
+    alt: bool,
+    control: bool,
+    /// Or the Windows key.
+    command: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    Back,
+    Forward,
+    Reload,
+    NewTab,
+    CloseTab,
+    NextTab,
+    PreviousTab,
+    ReopenTab,
+    AddressField,
+    Copy,
+    Cut,
+    Paste,
+    Undo,
+    Redo,
+    SelectAll,
+    Save,
+    Find,
+    Print,
+    ZoomIn,
+    ZoomOut,
+    NormalSize,
+    Top,
+    Bottom,
+    DeleteWord,
+}
+
+/// More than this is a mistake of the speech to text.
+const MOST_TIMES: u32 = 20;
+
+pub(super) fn read(words: &[&str]) -> Option<(Stroke, u8)> {
+    if let Some(wanted) = wanted(words) {
+        return Some((Stroke::Wanted(wanted), 1));
+    }
+    let (words, times) = times(words);
+    let keys = match words {
+        ["press" | "hit" | "push" | "tap", keys @ ..] => keys,
+        // Nobody says these alone and means something else.
+        ["enter" | "escape" | "backspace"] => words,
+        _ => return None,
+    };
+    let keys = keys.strip_suffix(&["key"]).unwrap_or(keys);
+    Some((Stroke::Keys(printed(keys)?), times))
+}
+
+fn times<'a>(words: &'a [&'a str]) -> (&'a [&'a str], u8) {
+    let (rest, times) = match words {
+        [rest @ .., "once"] => (rest, Some(1)),
+        [rest @ .., "twice"] => (rest, Some(2)),
+        [rest @ .., number, "times"] => (rest, answer::only_number(&[number])),
+        _ => (words, Some(1)),
+    };
+    let times = times.filter(|times| (1..=MOST_TIMES).contains(times));
+    match times.and_then(|times| u8::try_from(times).ok()) {
+        Some(times) => (rest, times),
+        None => (words, 1),
+    }
+}
+
+fn printed(words: &[&str]) -> Option<Printed> {
+    let mut keys = Printed::default();
+    let mut rest = words;
+    while let [first, others @ ..] = rest
+        && !others.is_empty()
+    {
+        match *first {
+            "shift" => keys.shift = true,
+            "alt" | "option" => keys.alt = true,
+            "control" | "ctrl" => keys.control = true,
+            "command" | "cmd" | "windows" | "win" => keys.command = true,
+            "plus" | "and" => {}
+            _ => break,
+        }
+        rest = others;
+    }
+    let key = match rest {
+        ["enter" | "return"] => "return",
+        ["escape" | "esc"] => "escape",
+        ["tab"] => "tab",
+        ["space" | "spacebar"] | ["space", "bar"] => "space",
+        ["backspace"] | ["back", "space"] => "backspace",
+        ["delete"] => "delete",
+        ["up" | "down" | "left" | "right"] => rest[0],
+        [way @ ("up" | "down" | "left" | "right"), "arrow"] => way,
+        ["arrow", way @ ("up" | "down" | "left" | "right")] => way,
+        ["page", "up"] => "page up",
+        ["page", "down"] => "page down",
+        ["home" | "end"] => rest[0],
+        // A letter alone could be the name of a button.
+        [letter] if is_letter(letter) && keys != Printed::default() => letter,
+        [key] if is_function_key(key) => key,
+        ["f", number] if is_function_key(&format!("f{number}")) => {
+            return Some(Printed {
+                key: format!("f{number}"),
+                ..keys
+            });
+        }
+        _ => return None,
+    };
+    Some(Printed {
+        key: key.into(),
+        ..keys
+    })
+}
+
+fn is_letter(word: &str) -> bool {
+    word.len() == 1 && word.bytes().all(|it| it.is_ascii_alphanumeric())
+}
+
+fn is_function_key(word: &str) -> bool {
+    let number = word.strip_prefix('f').and_then(|it| it.parse::<u8>().ok());
+    number.is_some_and(|number| (1..=12).contains(&number))
+}
+
+fn wanted(words: &[&str]) -> Option<Wanted> {
+    use Wanted::*;
+    const THIS: [&[&str]; 5] = [&[], &["it"], &["this"], &["that"], &["here"]];
+    let is_this = |rest: &[&str]| THIS.contains(&rest);
+    let is_page = |rest: &[&str]| {
+        is_this(rest)
+            || matches!(
+                rest,
+                ["page" | "tab"] | ["this" | "current", "page" | "tab"]
+            )
+    };
+    Some(match words {
+        ["back"] | ["go", "back"] | ["go", "back", "one", "page"] | ["previous", "page"] => Back,
+        ["go", "forward"] | ["go", "forward", "one", "page"] => Forward,
+        ["reload" | "refresh", rest @ ..] if is_page(rest) => Reload,
+        ["new", "tab"] | ["open", "new", "tab"] | ["open", "a", "new", "tab"] => NewTab,
+        ["close", "tab"] | ["close", "this" | "current", "tab"] => CloseTab,
+        ["next", "tab"] | ["go" | "switch", "to", "next", "tab"] => NextTab,
+        ["previous", "tab"] | ["go" | "switch", "to", "previous", "tab"] => PreviousTab,
+        ["reopen", "tab"] | ["reopen", "last" | "closed", "tab"] => ReopenTab,
+        ["address", "bar" | "field"] | ["go", "to", "address", "bar" | "field"] => AddressField,
+        ["copy", rest @ ..] if is_this(rest) => Copy,
+        ["cut", rest @ ..] if is_this(rest) => Cut,
+        ["paste", rest @ ..] if is_this(rest) => Paste,
+        ["undo", rest @ ..] if is_this(rest) => Undo,
+        ["redo", rest @ ..] if is_this(rest) => Redo,
+        ["select", "all" | "everything"] => SelectAll,
+        ["save"] | ["save", "it" | "this" | "file" | "document"] => Save,
+        ["find", "on" | "in", "page"] | ["find", "on" | "in", "this", "page"] => Find,
+        ["print"] | ["print", "it" | "this" | "page" | "document"] => Print,
+        ["zoom", "in"] => ZoomIn,
+        ["zoom", "out"] => ZoomOut,
+        ["normal" | "actual", "size"] | ["reset", "zoom"] => NormalSize,
+        ["go" | "scroll", "to", "top"] => Top,
+        ["go" | "scroll", "to", "bottom" | "end"] => Bottom,
+        ["delete", "word"] | ["delete", "last" | "that", "word"] => DeleteWord,
+        _ => return None,
+    })
+}
+
+impl Stroke {
+    /// Whether it makes sense only where there are pages. Elsewhere the same keys do something else, such as moving a line of
+    /// a text or closing the window.
+    pub(super) fn is_for_pages(&self) -> bool {
+        use Wanted::*;
+        matches!(
+            self,
+            Stroke::Wanted(
+                Back | Forward
+                    | Reload
+                    | NewTab
+                    | CloseTab
+                    | NextTab
+                    | PreviousTab
+                    | ReopenTab
+                    | AddressField
+            )
+        )
+    }
+
+    /// Nothing if nobody knows which system this is.
+    pub(super) fn keys(&self, system: Option<System>) -> Option<Keys> {
+        let is_mac = system? == System::Mac;
+        Some(match self {
+            Stroke::Keys(printed) => Keys {
+                key: printed.key.clone(),
+                shift: printed.shift,
+                alt: printed.alt,
+                main: if is_mac {
+                    printed.command
+                } else {
+                    printed.control
+                },
+                other: if is_mac {
+                    printed.control
+                } else {
+                    printed.command
+                },
+            },
+            Stroke::Wanted(wanted) => spelled(wanted.keys(is_mac)),
+        })
+    }
+
+    pub(super) fn done(&self) -> String {
+        match self {
+            Stroke::Keys(printed) => format!("Pressed {}", printed.name()),
+            Stroke::Wanted(wanted) => wanted.done().into(),
+        }
+    }
+}
+
+impl Wanted {
+    #[cfg(test)]
+    pub(super) const ALL: [Wanted; 24] = {
+        use Wanted::*;
+        [
+            Back,
+            Forward,
+            Reload,
+            NewTab,
+            CloseTab,
+            NextTab,
+            PreviousTab,
+            ReopenTab,
+            AddressField,
+            Copy,
+            Cut,
+            Paste,
+            Undo,
+            Redo,
+            SelectAll,
+            Save,
+            Find,
+            Print,
+            ZoomIn,
+            ZoomOut,
+            NormalSize,
+            Top,
+            Bottom,
+            DeleteWord,
+        ]
+    };
+
+    /// As in the rules for the AI: `main` is Command on the Mac and Control elsewhere.
+    fn keys(self, is_mac: bool) -> &'static str {
+        use Wanted::*;
+        match (self, is_mac) {
+            (Back, true) => "main [",
+            (Back, false) => "alt left",
+            (Forward, true) => "main ]",
+            (Forward, false) => "alt right",
+            (Reload, _) => "main r",
+            (NewTab, _) => "main t",
+            (CloseTab, _) => "main w",
+            (NextTab, true) => "other tab",
+            (NextTab, false) => "main tab",
+            (PreviousTab, true) => "other shift tab",
+            (PreviousTab, false) => "main shift tab",
+            (ReopenTab, _) => "main shift t",
+            (AddressField, _) => "main l",
+            (Copy, _) => "main c",
+            (Cut, _) => "main x",
+            (Paste, _) => "main v",
+            (Undo, _) => "main z",
+            (Redo, true) => "main shift z",
+            (Redo, false) => "main y",
+            (SelectAll, _) => "main a",
+            (Save, _) => "main s",
+            (Find, _) => "main f",
+            (Print, _) => "main p",
+            (ZoomIn, true) => "main +",
+            (ZoomIn, false) => "main =",
+            (ZoomOut, _) => "main -",
+            (NormalSize, _) => "main 0",
+            (Top, true) => "main up",
+            (Top, false) => "main home",
+            (Bottom, true) => "main down",
+            (Bottom, false) => "main end",
+            (DeleteWord, true) => "alt backspace",
+            (DeleteWord, false) => "main backspace",
+        }
+    }
+
+    fn done(self) -> &'static str {
+        use Wanted::*;
+        match self {
+            Back => "Went back",
+            Forward => "Went forward",
+            Reload => "Loaded again",
+            NewTab => "Opened a new tab",
+            CloseTab => "Closed the tab",
+            NextTab => "This is the next tab",
+            PreviousTab => "This is the tab before",
+            ReopenTab => "Opened the tab again",
+            AddressField => "Ready for an address",
+            Copy => "Copied",
+            Cut => "Cut",
+            Paste => "Pasted",
+            Undo => "Undone",
+            Redo => "Done again",
+            SelectAll => "Selected all",
+            Save => "Saved",
+            Find => "What should I find?",
+            Print => "Ready to print",
+            ZoomIn => "Zoomed in",
+            ZoomOut => "Zoomed out",
+            NormalSize => "Back to the normal size",
+            Top => "This is the top",
+            Bottom => "This is the end",
+            DeleteWord => "Deleted the word",
+        }
+    }
+}
+
+impl Printed {
+    /// "Control C"
+    fn name(&self) -> String {
+        let held = [
+            (self.control, "Control"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+            (self.command, "Command"),
+        ];
+        let held = held.iter().filter(|it| it.0).map(|it| it.1.to_owned());
+        let mut key = self.key.clone();
+        if let Some(first) = key.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        held.chain([key]).collect::<Vec<_>>().join(" ")
+    }
+}
+
+fn spelled(text: &str) -> Keys {
+    let mut keys = Keys::default();
+    for part in text.split(' ') {
+        match part {
+            "main" => keys.main = true,
+            "shift" => keys.shift = true,
+            "alt" => keys.alt = true,
+            "other" => keys.other = true,
+            key => keys.key = key.into(),
+        }
+    }
+    keys
+}

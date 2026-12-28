@@ -135,7 +135,10 @@ impl Observer {
                 now.asked = Some(asked);
                 Event::Question { number, safety }
             }
-            Scene::Answer { .. } | Scene::Done { .. } | Scene::Problem { .. } => {
+            Scene::Answer { .. }
+            | Scene::Numbers(_)
+            | Scene::Done { .. }
+            | Scene::Problem { .. } => {
                 let end = now.ended.take();
                 let end = end.unwrap_or_else(|| End::without_task(scene, now.stopped));
                 Event::Finished {
@@ -289,6 +292,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
 
     fn asked_back(&self) -> bool {
         self.engine.asked_back()
+    }
+
+    fn numbers_left(&self) {
+        self.engine.numbers_left();
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {

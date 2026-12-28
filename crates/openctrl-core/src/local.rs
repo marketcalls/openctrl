@@ -148,7 +148,7 @@ fn saved_in(folder: String) -> String {
     format!("The screenshot is in {folder}")
 }
 
-fn step(
+pub(crate) fn step(
     action: &Action,
     look: &Look,
     told: &Told,
@@ -178,7 +178,7 @@ fn step(
     }
 }
 
-fn stuck(trouble: Trouble) -> Outcome {
+pub(crate) fn stuck(trouble: Trouble) -> Outcome {
     match trouble {
         Trouble::Stopped => Outcome::Stopped,
         trouble => Outcome::Stuck(trouble),

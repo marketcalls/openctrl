@@ -176,6 +176,48 @@ impl Spot {
     }
 }
 
+/// All marks on one display, in a window that covers just them. In it, they count in points from its top left corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marks {
+    pub window: Bounds<Pixels>,
+    /// The number, and the corner where it stands.
+    pub numbers: Vec<(usize, Point<Pixels>)>,
+}
+
+type OnDisplay<'a> = (&'a Display, Vec<(usize, Bounds<Pixels>)>);
+
+/// Room for a number with three digits.
+pub const NUMBER: Size<Pixels> = size(px(30.0), px(18.0));
+
+/// At the top left corner of each thing, half over its edge, so that most of what it says can still be read.
+pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
+    let displays = displays.iter().map(|display| (display, Vec::new()));
+    let mut found: Vec<OnDisplay> = displays.collect();
+    for (number, place) in (1..).zip(places) {
+        let here = found
+            .iter_mut()
+            .find(|(display, _)| display.area.contains(&on(display, *place).center()));
+        let Some((display, marks)) = here else {
+            continue;
+        };
+        let size = in_units(NUMBER, display.scale);
+        let corner = on(display, *place).origin - point(size.width / 4.0, size.height / 2.0);
+        let mark = Bounds::new(inside(display.area, corner, size), size);
+        marks.push((number, mark));
+    }
+    let of_display = |(display, marks): OnDisplay| {
+        let all = marks.iter().map(|(_, mark)| *mark);
+        let window = all.reduce(|all, mark| all.union(&mark))?;
+        let in_window = |(number, mark): &(usize, Bounds<Pixels>)| {
+            let corner = (mark.origin - window.origin).map(|side| side / display.scale);
+            (*number, corner)
+        };
+        let numbers = marks.iter().map(in_window).collect();
+        Some(Marks { window, numbers })
+    };
+    found.into_iter().filter_map(of_display).collect()
+}
+
 /// From points, as the core counts them, to units of the system.
 fn on(display: &Display, place: Place) -> Bounds<Pixels> {
     let from_corner = point(px(place.x), px(place.y)) - display.corner;
@@ -274,6 +316,46 @@ mod tests {
             open_at(&small, at(10.0, 40.0), put),
             at(1000.0 - 433.0, 630.0 - 63.0)
         );
+    }
+
+    fn thing(x: f32, y: f32) -> Place {
+        Place {
+            x,
+            y,
+            width: 80.0,
+            height: 30.0,
+        }
+    }
+
+    #[test]
+    fn every_display_has_its_own_numbers() {
+        let places = [
+            thing(100.0, 200.0),
+            thing(1600.0, 0.0),
+            thing(300.0, 400.0),
+            thing(9000.0, 0.0),
+        ];
+        let marks = marks(&displays(), &places);
+        let [first, second] = &marks[..] else {
+            panic!("{marks:?}")
+        };
+        // The window covers just the numbers, from the first to the last one.
+        assert_eq!(first.window.origin, at(100.0 - 7.5, 200.0 - 9.0));
+        assert_eq!(first.window.size, size(px(230.0), px(218.0)));
+        assert_eq!(first.numbers, [(1, at(0.0, 0.0)), (3, at(200.0, 200.0))]);
+        assert_eq!(second.numbers, [(2, at(0.0, 0.0))]);
+    }
+
+    #[test]
+    fn a_number_at_the_edge_is_moved_inside_and_grows_with_the_display() {
+        let mut one = [area(0.0, 30.0, 1500.0, 900.0)];
+        let corner = marks(&one, &[thing(0.0, 20.0)]);
+        assert_eq!(corner[0].window.origin, at(0.0, 30.0));
+        one[0].scale = 2.0;
+        let large = marks(&one, &[thing(100.0, 200.0), thing(200.0, 200.0)]);
+        assert_eq!(large[0].window.size, size(px(260.0), px(36.0)));
+        // In the window everything counts in points again.
+        assert_eq!(large[0].numbers[1], (2, at(100.0, 0.0)));
     }
 
     #[test]

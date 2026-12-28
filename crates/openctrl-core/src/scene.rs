@@ -27,6 +27,8 @@ pub enum Scene {
         /// What on the screen it is about, if it is one thing there.
         about: Option<Place>,
     },
+    /// Each of these places has its number on the screen, from 1. The person says or types one of them.
+    Numbers(Vec<Place>),
     Done {
         progress: Progress,
         text: String,

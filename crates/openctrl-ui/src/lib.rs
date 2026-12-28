@@ -13,6 +13,7 @@ mod home;
 mod icon;
 mod menu_bar;
 mod note;
+mod numbers;
 mod overlay;
 mod panel;
 mod parts;

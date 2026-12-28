@@ -395,6 +395,11 @@ impl RenderOnce for SceneView {
                 self.question(title, about, choices, field),
             ),
             Scene::Answer { title, text, .. } => (0, self.answer(title, text)),
+            Scene::Numbers(_) => {
+                let close = self.button("Hide", Kind::Quiet, Pressed::Close);
+                let bar = self.bar(Icon::Pointer, "Which number?").child(close);
+                (0, surface(&self.theme).child(bar))
+            }
             Scene::Done {
                 progress,
                 text,

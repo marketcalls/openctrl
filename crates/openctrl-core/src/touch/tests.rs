@@ -1,0 +1,544 @@
+use super::keys::Wanted;
+use super::*;
+use crate::action::Keys;
+use crate::safety::{Approved, Question, Rules, Verdict, fake};
+use crate::scene::Scene;
+use crate::screen::{ControlId, Desktop, Role, Running, Settled, Signal, Target, Trouble, Window};
+use crate::task::{Consent, Person};
+use std::time::Duration;
+
+/// A window with some controls, and what happened to them.
+#[derive(Default)]
+struct Desk {
+    controls: Vec<Control>,
+    app: &'static str,
+    address: Option<&'static str>,
+    looked: usize,
+    did: Vec<Action>,
+}
+
+impl Desk {
+    fn new(controls: Vec<Control>) -> Desk {
+        Desk {
+            controls,
+            app: "com.example.notes",
+            ..Desk::default()
+        }
+    }
+
+    fn browser(controls: Vec<Control>) -> Desk {
+        Desk {
+            app: "com.example.browser",
+            address: Some("https://example.com/news"),
+            ..Desk::new(controls)
+        }
+    }
+
+    fn app(&self) -> Running {
+        Running {
+            name: "Notes".into(),
+            id: self.app.into(),
+            pid: 1,
+        }
+    }
+
+    fn window(&self) -> Window {
+        Window {
+            app: self.app(),
+            address: self.address.map(|it| Ok(it.into())),
+            place: Place {
+                x: 0.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
+            ..Window::default()
+        }
+    }
+
+    fn pressed(&self) -> Vec<&str> {
+        let name = |id: &ControlId| {
+            let control = self.controls.iter().find(|it| it.id == *id);
+            control.map_or("", |it| it.name.as_str())
+        };
+        let id = |action: &Action| match action {
+            Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
+            Action::Key(id, _) => *id,
+            other => panic!("{other:?}"),
+        };
+        self.did.iter().map(|action| name(&id(action))).collect()
+    }
+}
+
+impl Desktop for Desk {
+    fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+        self.looked += 1;
+        Ok(Look {
+            front: self.app(),
+            window: Some(self.window()),
+            controls: self.controls.clone(),
+            ..Look::default()
+        })
+    }
+
+    fn find(&mut self, action: &Action, _: &Look) -> Result<Target, Trouble> {
+        let id = match action {
+            Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
+            Action::Key(id, _) | Action::Type(id, _) => *id,
+            other => panic!("{other:?}"),
+        };
+        Ok(Target {
+            app: self.app(),
+            window: Some(self.window()),
+            control: self.controls.iter().find(|it| it.id == id).cloned(),
+            language: Some("en".into()),
+            complete: true,
+            ..Target::default()
+        })
+    }
+
+    fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+        signal.check()?;
+        self.did.push(approved.action().clone());
+        Ok(None)
+    }
+
+    fn settle(&mut self, _: Duration) -> Settled {
+        Settled::Quiet
+    }
+}
+
+struct Nobody;
+
+impl Person for Nobody {
+    fn show(&mut self, _: Scene) {}
+
+    fn allows(&mut self, _: &Question, _: &Signal) -> Consent {
+        Consent::No
+    }
+
+    fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
+        None
+    }
+
+    fn wait_for_resume(&mut self, _: &Signal) {}
+
+    fn added(&mut self) -> Vec<crate::Wish> {
+        vec![]
+    }
+}
+
+type Judge = dyn Fn(&Action, &Target, &Told) -> Verdict;
+
+fn carry_out(touch: &Touch, desk: &mut Desk, system: Option<System>, judge: &Judge) -> Touched {
+    let mut hands = Hands {
+        desktop: desk,
+        person: &mut Nobody,
+        judge,
+        signal: &Signal::default(),
+    };
+    let told = Told {
+        words: Some("as I said".into()),
+        ..Told::default()
+    };
+    touch.carry_out(&told, system, &mut hands)
+}
+
+fn says(text: &str, desk: &mut Desk) -> Touched {
+    let touch = read(text).unwrap_or_else(|| panic!("{text}"));
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    carry_out(&touch, desk, Some(System::Mac), &go)
+}
+
+/// Each below the one before.
+fn controls(names: &[(Role, &str)]) -> Vec<Control> {
+    let control = |(at, (role, name)): (usize, &(Role, &str))| Control {
+        id: ControlId(u32::try_from(at).unwrap() + 1),
+        role: *role,
+        name: (*name).into(),
+        enabled: true,
+        place: Place {
+            x: 10.0,
+            y: at as f32 * 40.0,
+            width: 100.0,
+            height: 30.0,
+        },
+        ..Control::default()
+    };
+    names.iter().enumerate().map(control).collect()
+}
+
+fn done(text: &str) -> Touched {
+    Touched::Over(Outcome::Done(text.into()))
+}
+
+#[test]
+fn a_click_is_understood_in_the_ways_that_people_say_it() {
+    for text in [
+        "click save",
+        "Click Save.",
+        "click on the Save",
+        "Press save, please",
+        "please tap on save",
+        "Can you click on save?",
+        "hit save now",
+    ] {
+        let expected = Touch::Named("save".into(), How::Press);
+        assert_eq!(read(text), Some(expected), "{text}");
+    }
+    for (text, name, how) in [
+        ("double click the report", "report", How::DoubleClick),
+        ("Right-click on the report", "report", How::RightClick),
+        ("press the search field", "search field", How::Press),
+    ] {
+        assert_eq!(read(text), Some(Touch::Named(name.into(), how)), "{text}");
+    }
+    for text in ["show numbers", "Show me the numbers.", "Numbers"] {
+        assert_eq!(read(text), Some(Touch::ShowNumbers), "{text}");
+    }
+}
+
+#[test]
+fn text_goes_where_the_caret_is_or_into_the_named_field() {
+    let fields = || {
+        let mut controls = controls(&[
+            (Role::TextField, "Search"),
+            (Role::TextArea, "Note"),
+            (Role::Button, "Save"),
+        ]);
+        controls[1].focused = true;
+        controls
+    };
+    let typed = |text: &str, controls: Vec<Control>| {
+        let mut desk = Desk::new(controls);
+        let end = says(text, &mut desk);
+        let field = |action: &Action| match action {
+            Action::Type(id, text) => (id.0, text.clone()),
+            other => panic!("{other:?}"),
+        };
+        (end, desk.did.iter().map(field).collect::<Vec<_>>())
+    };
+    let hello = |field| (done("Typed it"), vec![(field, "Hello".to_string())]);
+    assert_eq!(typed("type Hello", fields()), hello(2));
+    assert_eq!(
+        typed("type Hello into the search field", fields()),
+        hello(1)
+    );
+    // On a button, letters are shortcuts.
+    let mut on_a_button = fields();
+    on_a_button[1].focused = false;
+    on_a_button[2].focused = true;
+    let nothing = (Touched::Nothing, vec![]);
+    assert_eq!(typed("type Hello", on_a_button), nothing);
+    assert_eq!(typed("type Hello into the title field", fields()), nothing);
+    let mut off = fields();
+    off[1].enabled = false;
+    assert_eq!(typed("type Hello", off), nothing);
+}
+
+#[test]
+fn what_only_sounds_like_it_is_left_to_the_ai() {
+    for text in [
+        "click",
+        "click on it",
+        "press this",
+        "click here",
+        "back up my files",
+        "copy the file to the desktop",
+        "save the date in my calendar",
+        "print two copies of the letter",
+        "undo the last three changes",
+        "paste it into the note below",
+        "go back to the mail from Sam",
+        "open a new tab and search for shoes",
+        "enter my name",
+        "escape from the city",
+        "show numbers from last year",
+        "find Sam",
+        "",
+    ] {
+        assert_eq!(read(text), None, "{text}");
+    }
+}
+
+#[test]
+fn keys_have_the_names_that_are_printed_on_them() {
+    let key = |text: &str, system| {
+        let Some(Touch::Keys(stroke, times)) = read(text) else {
+            panic!("{text}")
+        };
+        (stroke.keys(Some(system)).unwrap(), times)
+    };
+    let keys = |key: &str| Keys {
+        key: key.into(),
+        ..Keys::default()
+    };
+    for (text, name, times) in [
+        ("press enter", "return", 1),
+        ("Press the Return key.", "return", 1),
+        ("enter", "return", 1),
+        ("hit escape", "escape", 1),
+        ("press tab three times", "tab", 3),
+        ("press tab twice", "tab", 2),
+        ("press the down arrow 5 times", "down", 5),
+        ("press arrow up", "up", 1),
+        ("press page down", "page down", 1),
+        ("press space bar", "space", 1),
+        ("press F5", "f5", 1),
+        ("press f 11", "f11", 1),
+    ] {
+        assert_eq!(key(text, System::Mac), (keys(name), times), "{text}");
+        assert_eq!(key(text, System::Windows), (keys(name), times), "{text}");
+    }
+    // Command on the Mac is Control elsewhere, and the keys are meant as they are printed.
+    let copy = "press control C";
+    let with = |main, other| Keys {
+        main,
+        other,
+        ..keys("c")
+    };
+    assert_eq!(key(copy, System::Mac).0, with(false, true));
+    assert_eq!(key(copy, System::Windows).0, with(true, false));
+    let expected = Keys {
+        main: true,
+        shift: true,
+        ..keys("t")
+    };
+    assert_eq!(key("press command shift T", System::Mac).0, expected);
+    // Neither a letter alone nor a hundred times.
+    for text in ["press a", "press f13", "press tab 100 times"] {
+        assert!(!matches!(read(text), Some(Touch::Keys(_, 1..)) if text != "press tab 100 times"));
+    }
+    assert!(!matches!(
+        read("press tab 100 times"),
+        Some(Touch::Keys(..))
+    ));
+}
+
+#[test]
+fn the_whole_name_counts_more_than_a_part_of_it() {
+    use Role::*;
+    let all = controls(&[
+        (Button, "Save as\u{2026}"),
+        (Button, "Save"),
+        (Text, "Save"),
+        (Button, "Don\u{2019}t save"),
+        (Link, "Login"),
+        (TextField, "Search"),
+        (Button, "Search"),
+        (Row, "Sam Miller"),
+        (Text, "Sam Miller"),
+        (Tab, "Step 2"),
+        (Text, "Prices"),
+        (Link, "Our prices for schools"),
+    ]);
+    for (name, expected) in [
+        ("save", &[2][..]),
+        ("save as", &[1]),
+        ("dont save", &[4]),
+        ("don't save", &[4]),
+        ("log in", &[5]),
+        ("search", &[6, 7]),
+        ("search field", &[6]),
+        ("search button", &[7]),
+        ("button search", &[7]),
+        ("sam", &[8]),
+        ("step two", &[10]),
+        ("prices", &[11]),
+        ("schools", &[12]),
+        ("weather", &[]),
+        ("sav", &[]),
+    ] {
+        let found = names::called(name, &all);
+        let found: Vec<_> = found.iter().map(|it| it.id.0).collect();
+        assert_eq!(found, expected, "{name}");
+    }
+}
+
+#[test]
+fn a_thing_that_is_in_the_list_twice_is_one_thing() {
+    let mut all = controls(&[(Role::Link, "Sam Miller"), (Role::Link, "Sam Miller")]);
+    assert_eq!(names::called("sam miller", &all).len(), 2);
+    all[1].place = Place {
+        width: 60.0,
+        height: 20.0,
+        ..all[0].place
+    };
+    assert_eq!(names::called("sam miller", &all).len(), 1);
+}
+
+#[test]
+fn it_presses_what_was_named_and_nothing_else() {
+    let buttons = controls(&[(Role::Button, "Save"), (Role::Button, "Delete")]);
+    let mut desk = Desk::new(buttons);
+    assert_eq!(says("click save", &mut desk), done("Pressed Save"));
+    let right = done("Right-clicked Delete");
+    assert_eq!(says("right click delete", &mut desk), right);
+    assert_eq!(desk.pressed(), ["Save", "Delete"]);
+    assert_eq!(says("click weather", &mut desk), Touched::Nothing);
+    desk.controls[0].enabled = false;
+    let off = Outcome::Said("\u{201c}Save\u{201d} is switched off.".into());
+    assert_eq!(says("click save", &mut desk), Touched::Over(off));
+    assert_eq!(desk.did.len(), 2);
+}
+
+#[test]
+fn if_more_than_one_fits_the_person_chooses_by_its_number() {
+    use Role::*;
+    let names = [
+        (Button, "Reply"),
+        (Text, "Hello"),
+        (Button, "Reply"),
+        (Button, "Reply"),
+    ];
+    let mut desk = Desk::new(controls(&names));
+    let Touched::Which(which) = says("click reply", &mut desk) else {
+        panic!("pressed one of them")
+    };
+    assert_eq!((which.len(), desk.did.len()), (3, 0));
+    for (text, id, how) in [
+        ("2", 3, How::Press),
+        ("Two.", 3, How::Press),
+        ("too", 3, How::Press),
+        ("number three", 4, How::Press),
+        ("click on number 1", 1, How::Press),
+        ("double click 3", 4, How::DoubleClick),
+    ] {
+        let Some(Touch::Numbered(control, said)) = read_number(text, &which) else {
+            panic!("{text}")
+        };
+        assert_eq!((control.id.0, said), (id, how), "{text}");
+    }
+    for text in [
+        "4",
+        "zero",
+        "reply to Sam",
+        "2 and 3",
+        "remind me at 3",
+        "scroll down",
+        "",
+    ] {
+        assert_eq!(read_number(text, &which), None, "{text}");
+    }
+}
+
+#[test]
+fn the_number_is_for_the_same_thing_and_not_for_what_came_into_its_place() {
+    let names = [(Role::Button, "Reply"), (Role::Button, "Reply")];
+    let mut desk = Desk::new(controls(&names));
+    let second = Touch::Numbered(Box::new(desk.controls[1].clone()), How::Press);
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    let press = |desk: &mut Desk| carry_out(&second, desk, Some(System::Mac), &go);
+    // The list has new numbers by now.
+    desk.controls[0].id = ControlId(8);
+    desk.controls[1].id = ControlId(9);
+    assert_eq!(press(&mut desk), done("Pressed Reply"));
+    assert_eq!(desk.did, [Action::Press(ControlId(9))]);
+    for change in [
+        |it: &mut Control| it.name = "Delete".into(),
+        |it: &mut Control| it.place.y += 40.0,
+        |it: &mut Control| it.row = Some("Sam".into()),
+    ] {
+        let before = desk.controls[1].clone();
+        change(&mut desk.controls[1]);
+        let Touched::Over(Outcome::Said(why)) = press(&mut desk) else {
+            panic!("pressed something else")
+        };
+        assert!(why.starts_with("It is not there any more"), "{why}");
+        desk.controls[1] = before;
+    }
+    assert_eq!(desk.did.len(), 1);
+}
+
+#[test]
+fn numbers_go_line_by_line_to_all_that_can_be_pressed() {
+    use Role::*;
+    let names = [
+        (Button, "B"),
+        (Button, "A"),
+        (Text, "Only text"),
+        (Link, "C"),
+        (Button, "Out of view"),
+        (Button, "Off"),
+        (Row, "D"),
+        (Link, "D"),
+    ];
+    let mut all = controls(&names);
+    all[0].place = Place {
+        x: 300.0,
+        y: 42.0,
+        ..all[1].place
+    };
+    all[4].place.y = 900.0;
+    all[5].enabled = false;
+    all[7].place = all[6].place;
+    let mut desk = Desk::new(all);
+    let Touched::Which(which) = says("show numbers", &mut desk) else {
+        panic!("no numbers")
+    };
+    let names: Vec<_> = which.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["A", "B", "C", "D"]);
+    desk.controls.clear();
+    let nothing = Outcome::Said("I see nothing here to press.".into());
+    assert_eq!(says("show numbers", &mut desk), Touched::Over(nothing));
+}
+
+#[test]
+fn keys_go_to_whatever_has_the_focus() {
+    let names = [(Role::Button, "New"), (Role::TextArea, "Text")];
+    let mut desk = Desk::new(controls(&names));
+    says("press enter", &mut desk);
+    desk.controls[1].focused = true;
+    assert_eq!(says("press tab twice", &mut desk), done("Pressed Tab"));
+    assert_eq!(says("copy that", &mut desk), done("Copied"));
+    assert_eq!(desk.pressed(), ["New", "Text", "Text", "Text"]);
+    // After each key something else can have the focus.
+    assert_eq!(desk.looked, 4);
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    let unknown = carry_out(&read("undo").unwrap(), &mut desk, None, &go);
+    assert_eq!(unknown, Touched::Nothing, "nobody knows the keys there");
+}
+
+#[test]
+fn pages_turn_only_where_there_are_pages() {
+    let one = || controls(&[(Role::Link, "News")]);
+    for text in ["go back", "reload", "close tab", "next tab"] {
+        let mut notes = Desk::new(one());
+        assert_eq!(says(text, &mut notes), Touched::Nothing, "{text}");
+        assert!(notes.did.is_empty());
+        let mut browser = Desk::browser(one());
+        assert!(matches!(says(text, &mut browser), Touched::Over(_)));
+        assert_eq!(browser.did.len(), 1, "{text}");
+    }
+    let mut files = Desk::new(one());
+    files.app = "com.apple.finder";
+    assert_eq!(says("go back", &mut files), done("Went back"));
+}
+
+/// Whoever has to say yes to "go back" uses the mouse again.
+#[test]
+fn everyday_keys_need_no_yes_and_what_they_press_is_judged() {
+    let real = |action: &Action, target: &Target, told: &Told| {
+        Rules::default().judge(action, target, told)
+    };
+    for system in [System::Mac, System::Windows] {
+        for wanted in Wanted::ALL {
+            let mut field = controls(&[(Role::TextField, "Title")]);
+            field[0].focused = true;
+            let mut desk = Desk::browser(field);
+            let touch = Touch::Keys(Stroke::Wanted(wanted), 1);
+            let end = carry_out(&touch, &mut desk, Some(system), &real);
+            let expected = matches!(end, Touched::Over(Outcome::Done(_)));
+            assert!(expected, "{wanted:?} on {system:?}: {end:?}");
+        }
+    }
+    let mut chat = Desk::new(controls(&[
+        (Role::Button, "Send"),
+        (Role::Button, "Pay now"),
+    ]));
+    for text in ["click send", "click pay now"] {
+        let end = carry_out(&read(text).unwrap(), &mut chat, Some(System::Mac), &real);
+        assert_eq!(end, Touched::Over(Outcome::Refused), "{text}");
+    }
+    assert!(chat.did.is_empty());
+}

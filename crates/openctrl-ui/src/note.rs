@@ -215,7 +215,10 @@ impl Notes {
 }
 
 /// Not at once: hiding makes the system call back into GPUI, which must not be busy with an update then.
-fn close<T: 'static>(window: &mut Option<WindowHandle<T>>, cx: &mut Context<Notes>) {
+pub(crate) fn close<T: 'static, V: 'static>(
+    window: &mut Option<WindowHandle<T>>,
+    cx: &mut Context<V>,
+) {
     let Some(window) = window.take().map(AnyWindowHandle::from) else {
         return;
     };
@@ -360,7 +363,7 @@ impl Render for Frame {
     }
 }
 
-fn hidden_window() -> WindowOptions {
+pub(crate) fn hidden_window() -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Point::default(),
@@ -403,6 +406,11 @@ pub(crate) mod tests {
             },
             touches: || TOUCHES.get(),
         }
+    }
+
+    /// The person clicks somewhere.
+    pub fn touch() {
+        TOUCHES.set(TOUCHES.get() + 1);
     }
 
     pub const ABOUT: Place = Place {
@@ -512,7 +520,7 @@ pub(crate) mod tests {
     fn after_a_click_or_a_scroll_the_frame_leaves_and_the_note_stays(cx: &mut TestAppContext) {
         let notes = notes(cx);
         show(&notes, "The dentist is at 4:30.", STAYS, cx);
-        TOUCHES.set(TOUCHES.get() + 1);
+        touch();
         wait(1, cx);
         assert_eq!(shown(&notes, cx), (true, false, 1));
         wait(6, cx);

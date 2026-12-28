@@ -10,9 +10,11 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
+use openctrl_core::screen::Control;
 use openctrl_core::screen::Signal;
 use openctrl_core::short::Short;
 use openctrl_core::task::{Earlier, End};
+use openctrl_core::touch::{self, Touch};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     meant, suggest, understand,
@@ -94,6 +96,8 @@ enum Now {
     Working(Buttons),
     /// It ended early, and the person can let it go on.
     Unfinished(Box<Job>),
+    /// These have their numbers on the screen.
+    Numbered(Vec<Control>),
 }
 
 struct Opening {
@@ -243,7 +247,10 @@ impl<S: System> Engine for LocalEngine<S> {
             Meaning::Do(Local::Close(_) | Local::Photograph(Some(_))) => {
                 return vec![meant(sentence(text), "App")];
             }
-            Meaning::Do(_) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Do(_)
+            | Meaning::Touch(Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers) => {
+                Some(meant(sentence(text), COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, &apps).into_iter();
@@ -270,6 +277,17 @@ impl<S: System> Engine for LocalEngine<S> {
     fn submit(&self, wish: &Wish, show: Show) {
         let mut task = lock(&self.task);
         task.show = Some(show);
+        if let Now::Numbered(numbered) = &task.now {
+            let read = |words| touch::read_number(words, numbered);
+            if let Some(touch) = read(wish.in_english()).or_else(|| read(&wish.words)) {
+                task.begin(wish);
+                let number = task.number;
+                drop(task);
+                return self
+                    .worker
+                    .work(&self.task, number, Job::touch(wish.clone(), touch));
+            }
+        }
         match (&mut task.now, wish.short()) {
             (Now::Unfinished(_), Some(Short::GoOn | Short::Yes)) => {
                 drop(task);
@@ -369,6 +387,13 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(task.now, Now::Unfinished(_)) || task.asked_back()
     }
 
+    fn numbers_left(&self) {
+        let mut task = lock(&self.task);
+        if let Now::Numbered(_) = task.now {
+            task.now = Now::Finished;
+        }
+    }
+
     fn wait(&self) {
         if let Now::Working(buttons) = &lock(&self.task).now {
             buttons.wait();
@@ -430,16 +455,19 @@ impl Worker {
             let progress = job.progress();
             // Not earlier, because this gives the keyboard back to the app in front. If something is missing, the person's next
             // Return belongs to the bar.
-            let begins = || {
-                let task = lock(&task);
+            let begins = |hears: bool| {
+                let mut task = lock(&task);
                 if task.number == number {
+                    if let Now::Working(buttons) = &mut task.now {
+                        buttons.hears = hears;
+                    }
                     task.show(Scene::Working(progress.clone()));
                 }
             };
             let turn = match worker.turn.try_lock() {
                 Ok(turn) => turn,
                 Err(_) => {
-                    begins(); // the task before has to end first, and that can take a moment
+                    begins(false); // the task before has to end first, and that can take a moment
                     lock(&worker.turn)
                 }
             };
@@ -451,8 +479,11 @@ impl Worker {
             drop(turn);
             let mut task = lock(&task);
             if task.number == number {
-                let job = ended.job.map(|job| Now::Unfinished(Box::new(job)));
-                task.now = job.unwrap_or(Now::Finished);
+                task.now = match ended.job {
+                    Some(job) => Now::Unfinished(Box::new(job)),
+                    None if !ended.numbered.is_empty() => Now::Numbered(ended.numbered),
+                    None => Now::Finished,
+                };
                 task.over(ended.end);
                 task.show(ended.scene);
             }
@@ -485,7 +516,9 @@ impl Task {
                 self.now = last;
                 Some("Say “go on” when I should continue")
             }
-            (Some(Short::Stop | Short::No), Now::Unfinished(_)) => Some("Left as it is"),
+            (Some(Short::Stop | Short::No), Now::Unfinished(_) | Now::Numbered(_)) => {
+                Some("Left as it is")
+            }
             (Some(Short::Stop), Now::Working(_)) => Some("Stopped"),
             (Some(Short::Stop | Short::Wait), _) => Some("Nothing is running"),
             (Some(Short::No), _) if !self.asked_back() => Some("What should I do instead?"),
@@ -552,6 +585,11 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
+        Meaning::Touch(touch) => {
+            let before = lock(task).just_before(Instant::now());
+            let job = Job::touch(wish.clone(), touch).after(before);
+            return worker.work(task, number, job);
+        }
         Meaning::Unknown => {
             let before = lock(task).just_before(Instant::now());
             return worker.work(task, number, Job::new(wish.clone()).after(before));
@@ -1221,6 +1259,115 @@ pub mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    fn pressed(tools: &FakeTools) -> usize {
+        *tools.0.pressed.lock().unwrap()
+    }
+
+    #[test]
+    fn a_click_by_name_needs_no_ai() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "click new note");
+        assert_eq!(desk.answer(), "Pressed New note");
+        assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 0));
+    }
+
+    #[test]
+    fn if_nothing_has_that_name_the_ai_gets_the_words() {
+        let tools = FakeTools::saying([new_note()]);
+        let mut desk = Desk::with(tools.clone(), "click the pink elephant");
+        assert_eq!(desk.answer(), "A new note is open");
+        assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 1));
+        assert!(told(&tools, 0).contains("click the pink elephant"));
+    }
+
+    #[test]
+    fn without_an_ai_it_says_what_helps() {
+        let tools = FakeTools::default();
+        *tools.0.no_ai.lock().unwrap() = true;
+        let mut desk = Desk::with(tools, "click pink elephant");
+        let said = desk.answer();
+        assert!(said.contains("pink elephant"), "{said}");
+        let numbers = Desk::with(FakeTools::default(), "show numbers").next();
+        assert!(matches!(numbers, Scene::Numbers(places) if places.len() == 3));
+    }
+
+    /// The person adds something while a click has turned into a task.
+    #[test]
+    fn a_click_that_the_ai_takes_over_hears_what_is_added() {
+        let tools = FakeTools::saying([new_note(), new_note()]);
+        let thinks = tools.clone();
+        let thinking = thinks.0.thinking.lock().unwrap();
+        let mut desk = Desk::with(tools.clone(), "click pink elephant");
+        while *tools.0.asked.lock().unwrap() == 0 {
+            std::thread::yield_now();
+        }
+        desk.engine.wait();
+        assert!(desk.engine.add(&"no, the new note".into()));
+        drop(thinking);
+        assert!(matches!(desk.after_the_pause(), Scene::Done { .. }));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_number_presses_what_it_stands_on() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "show numbers");
+        let Scene::Numbers(places) = desk.next() else {
+            panic!("no numbers")
+        };
+        // The text between them has none.
+        let lines: Vec<_> = places.iter().map(|place| place.y).collect();
+        assert_eq!(lines, [100.0, 300.0, 400.0]);
+        desk.then("two");
+        assert_eq!(desk.answer(), "Pressed Light");
+        assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 0));
+        // The numbers have left. Now it is only a number.
+        desk.then("one");
+        desk.next();
+        assert_eq!(pressed(&tools), 1);
+    }
+
+    #[test]
+    fn a_number_that_left_the_screen_presses_nothing() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "show numbers");
+        desk.next();
+        desk.engine.numbers_left();
+        desk.then("two");
+        desk.next();
+        assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (0, 1));
+    }
+
+    #[test]
+    fn deleting_by_number_asks_like_everything_else() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "show numbers");
+        desk.next();
+        desk.then("number three");
+        assert!(matches!(desk.next(), Scene::Question { .. }));
+        assert_eq!(pressed(&tools), 0);
+    }
+
+    #[test]
+    fn numbers_do_not_stand_in_the_way_of_anything_else() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "show numbers");
+        desk.next();
+        desk.then("stop");
+        assert_eq!(desk.answer(), "Left as it is");
+        desk.then("show numbers");
+        assert!(matches!(desk.next(), Scene::Numbers(_)));
+        // There are only three.
+        desk.then("four");
+        desk.next();
+        assert_eq!(pressed(&tools), 0);
+        desk.then("show numbers");
+        desk.next();
+        desk.then("open calculator");
+        desk.finish(Ok(()));
+        assert_eq!(desk.answer(), "Opened Calculator");
     }
 
     fn told(tools: &FakeTools, request: usize) -> String {

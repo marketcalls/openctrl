@@ -178,7 +178,8 @@ pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
     let mut found: Vec<_> = (0..nodes.len())
         .filter_map(|index| {
             let area = areas.contains(&index).then_some(2);
-            let rank = area.or_else(|| rank(nodes, index))?;
+            let focus = nodes[index].focused.then_some(2);
+            let rank = area.or_else(|| rank(nodes, index)).or(focus)?;
             Some((rank, !nodes[index].focused, index))
         })
         .collect();
@@ -371,6 +372,15 @@ pub mod tests {
     fn at(nodes: &[Node], name: &str) -> usize {
         let found = nodes.iter().position(|node| node.name == name);
         found.unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// Keys go there, also if it has no name.
+    #[test]
+    fn what_has_the_focus_is_always_shown() {
+        let drawing = "group\n  group *\n    button A\n    button B\n  text C";
+        assert_eq!(chosen(drawing, 9), ["", "A", "B", "C"]);
+        assert_eq!(chosen(drawing, 1), [""]);
+        assert_eq!(chosen("group\n  group\n    button A", 9), ["A"]);
     }
 
     fn row_of(nodes: &[Node], index: usize) -> Option<String> {

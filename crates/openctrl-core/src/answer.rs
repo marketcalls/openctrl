@@ -154,6 +154,37 @@ fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
     quiet().nth(place).map(|(at, _)| at)
 }
 
+/// Nothing if there is more in the words than one number, or none.
+pub(crate) fn only_number(words: &[&str]) -> Option<u32> {
+    const TEENS: [&str; 10] = [
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    let words = match words {
+        ["number", words @ ..] => words,
+        words => words,
+    };
+    if let [word] = words {
+        let teen = TEENS.iter().position(|teen| teen == word);
+        let teen = teen.and_then(|teen| u32::try_from(teen + 10).ok());
+        if let Some(number) = teen.or_else(|| sounds_like(word)) {
+            return Some(number);
+        }
+    }
+    match (numbers(words), words) {
+        ((found, rest), _) if rest.is_empty() && found.len() == 1 => found.first().copied(),
+        _ => None,
+    }
+}
+
 /// The numbers among the words, whether as digits or spoken, and the words that are left.
 fn numbers<'a>(words: &[&'a str]) -> (Vec<u32>, Vec<&'a str>) {
     let (mut numbers, mut rest) = (Vec::new(), Vec::new());

@@ -5,6 +5,7 @@ use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::Preferences;
 use crate::note::{Notes, Words};
+use crate::numbers::{self, Numbers};
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
@@ -80,6 +81,7 @@ pub struct Overlay {
     moved: Moved,
     /// An answer about something on the screen stands next to that, and not in the bar.
     notes: Entity<Notes>,
+    numbers: Entity<Numbers>,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
@@ -125,7 +127,8 @@ impl Overlay {
         };
         let for_notes = preferences.clone();
         let overlay = Overlay {
-            notes: cx.new(|_| Notes::new(for_notes)),
+            notes: cx.new(|_| Notes::new(for_notes.clone())),
+            numbers: cx.new(|_| Numbers::new(for_notes)),
             events: Events::new(options.events),
             engine,
             preferences,
@@ -141,6 +144,10 @@ impl Overlay {
             news: None,
         };
         overlay.follow(cx);
+        cx.subscribe(&overlay.numbers, |this, _, _: &numbers::Left, cx| {
+            this.numbers_left(cx);
+        })
+        .detach();
         if let Some(visits) = overlay.engine.visits() {
             show_visits(visits, cx).detach();
         }
@@ -275,9 +282,17 @@ impl Overlay {
         match event {
             BarEvent::Dismissed => {
                 self.notes.update(cx, |notes, cx| notes.leave(cx));
+                if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
+                    self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
+                    self.engine.numbers_left();
+                }
                 self.leave(cx);
             }
             BarEvent::Update(now) => cx.emit(Update(*now)),
+            BarEvent::SceneChanged if self.puts_numbers(cx) => {
+                self.notes.update(cx, |notes, cx| notes.leave(cx));
+                self.want(State::Watching, cx);
+            }
             BarEvent::SceneChanged if self.puts_note(cx) => {}
             BarEvent::SceneChanged => {
                 let needs_answer = self.scene(cx, |scene| {
@@ -307,6 +322,38 @@ impl Overlay {
             BarEvent::Resized => self.place_again(cx),
             BarEvent::Listen(true) => cx.emit(Listens::Asked),
             BarEvent::Listen(false) | BarEvent::Typed => cx.emit(Listens::Not),
+        }
+    }
+
+    /// Whether numbers now stand on the screen. With anything else that the bar shows, the last ones leave.
+    fn puts_numbers(&mut self, cx: &mut Context<Self>) -> bool {
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        let places = window.read(cx).ok().and_then(|bar| match bar.scene() {
+            Some(Scene::Numbers(places)) => Some(places.clone()),
+            _ => None,
+        });
+        self.numbers.update(cx, |numbers, cx| match &places {
+            Some(places) => numbers.show(places, cx),
+            None => numbers.leave(cx),
+        });
+        places.is_some()
+    }
+
+    /// The person clicked themselves, or has not said a number for long.
+    fn numbers_left(&mut self, cx: &mut Context<Self>) {
+        self.engine.numbers_left();
+        let Slot::Open { window, .. } = self.slot else {
+            return;
+        };
+        let _ = window.update(cx, |bar, _, cx| {
+            if let Some(Scene::Numbers(_)) = bar.scene() {
+                bar.answered_elsewhere(cx);
+            }
+        });
+        if self.wanted == State::Watching {
+            self.leaving = Some(self.leave_after(DONE_STAYS, cx));
         }
     }
 
@@ -961,6 +1008,76 @@ mod tests {
         desk.show(working(), cx);
         assert_eq!(note(&desk, cx), (false, false));
         assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    fn numbers(desk: &Desk, cx: &mut TestAppContext) -> Entity<Numbers> {
+        let numbers = |overlay: &Overlay, _: &App| overlay.numbers.clone();
+        let numbers = desk.overlay.read_with(cx, numbers);
+        numbers.update(cx, |it, _| it.system = crate::note::tests::system());
+        numbers
+    }
+
+    fn numbered() -> Scene {
+        Scene::Numbers(vec![crate::note::tests::ABOUT; 3])
+    }
+
+    #[gpui::test]
+    fn numbers_stay_until_the_next_command_and_the_bar_with_them(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx));
+        desk.show(numbered(), cx);
+        assert_eq!(shown(cx), [1, 2, 3]);
+        assert_eq!(
+            desk.state(cx),
+            State::Watching,
+            "the app keeps its keyboard"
+        );
+        cx.executor().advance_clock(Duration::from_secs(50));
+        cx.run_until_parked();
+        assert_eq!(shown(cx).len(), 3);
+        assert_eq!(desk.state(cx), State::Watching);
+        desk.show(working(), cx);
+        assert!(shown(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn numbers_leave_by_themselves_with_a_click_and_with_the_bar(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        desk.show(numbered(), cx);
+        cx.executor()
+            .advance_clock(numbers::STAY + Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), 0);
+        cx.executor().advance_clock(DONE_STAYS);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+        assert_eq!(desk.engine.forgotten.get(), 1);
+
+        desk.show(numbered(), cx);
+        assert_eq!(shown(cx), 3);
+        crate::note::tests::touch();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), 0, "they would stand on something else");
+        assert_eq!(desk.engine.forgotten.get(), 2);
+        let is_empty = desk
+            .window(cx)
+            .read_with(cx, |bar, _| bar.scene().is_none());
+        assert!(is_empty.unwrap());
+
+        desk.show(numbered(), cx);
+        assert_eq!(shown(cx), 3);
+        let bar = desk.window(cx);
+        bar.update(cx, |_, _, cx| cx.emit(BarEvent::Dismissed))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!((shown(cx), desk.state(cx)), (0, State::Hidden));
+        assert_eq!(desk.engine.forgotten.get(), 3);
     }
 
     #[gpui::test]

@@ -1,0 +1,305 @@
+//! What a person does with the mouse and the keyboard, said in words: "click Save", "press enter", "go back", "show numbers".
+//! None of it needs an AI. If the words fit nothing on the screen, the AI gets them.
+
+mod keys;
+mod names;
+mod text;
+
+pub use keys::Stroke;
+
+use crate::action::Action;
+use crate::answer;
+use crate::local;
+use crate::safety::Told;
+use crate::screen::{Control, Look, Place};
+use crate::spoken::plain_words;
+use crate::task::{Hands, Outcome, System};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Touch {
+    /// What it is called, as the person says it.
+    Named(String, How),
+    /// One of those that had a number on the screen a moment ago.
+    Numbered(Box<Control>, How),
+    /// So many times.
+    Keys(Stroke, u8),
+    /// Just these letters, into the field with the caret or into the one with this name.
+    Type(String, Option<String>),
+    ShowNumbers,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Press,
+    DoubleClick,
+    RightClick,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Touched {
+    Over(Outcome),
+    /// The person has to say which one. In the order in which they are numbered, from 1.
+    Which(Vec<Control>),
+    /// Nothing here fits the words.
+    Nothing,
+}
+
+/// Up to this number. More would cover each other, and nobody can read them.
+const MOST_NUMBERS: usize = 200;
+
+pub fn read(text: &str) -> Option<Touch> {
+    if let Some((text, field)) = text::read(text) {
+        return Some(Touch::Type(text, field));
+    }
+    let words = said(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    if let ["show", "numbers"] | ["show", "me", "numbers"] | ["numbers"] = words[..] {
+        return Some(Touch::ShowNumbers);
+    }
+    if let Some((stroke, times)) = keys::read(&words) {
+        return Some(Touch::Keys(stroke, times));
+    }
+    let (how, name) = how(&words)?;
+    let is_only_pointed_at = matches!(name, ["it" | "this" | "that" | "here" | "there" | "one"]);
+    (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
+}
+
+/// The one that the person means, by the number that it had: "7", "click 7", "right click on number 7".
+pub fn read_number(text: &str, numbered: &[Control]) -> Option<Touch> {
+    let words = said(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let (how, rest) = how(&words).unwrap_or((How::Press, &words));
+    let number = answer::only_number(rest)?;
+    let control = numbered.get(usize::try_from(number).ok()?.checked_sub(1)?)?;
+    Some(Touch::Numbered(Box::new(control.clone()), how))
+}
+
+/// Without the words that say nothing about what is meant.
+fn said(text: &str) -> Vec<String> {
+    const SAYS_NOTHING: [&str; 6] = ["please", "the", "now", "just", "um", "uh"];
+    let mut words = plain_words(text);
+    words.retain(|word| !SAYS_NOTHING.contains(&word.as_str()));
+    let asks = ["can", "could", "would", "will"];
+    if let [ask, you, _, ..] = &words[..]
+        && asks.contains(&ask.as_str())
+        && you == "you"
+    {
+        words.drain(..2);
+    }
+    words
+}
+
+fn how<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
+    let (how, name) = match words {
+        ["double", "click" | "tap", name @ ..] => (How::DoubleClick, name),
+        ["right", "click", name @ ..] => (How::RightClick, name),
+        ["click" | "press" | "tap" | "hit" | "push", name @ ..] => (How::Press, name),
+        _ => return None,
+    };
+    let name = match name {
+        ["on" | "at", name @ ..] => name,
+        name => name,
+    };
+    Some((how, name))
+}
+
+impl Touch {
+    /// By the same rules as everything else. Blocks, so never on the UI thread.
+    pub fn carry_out(&self, told: &Told, system: Option<System>, hands: &mut Hands) -> Touched {
+        let look = match hands.desktop.look(false) {
+            Ok(look) => look,
+            Err(trouble) => return Touched::Over(local::stuck(trouble)),
+        };
+        let (action, done) = match self {
+            Touch::ShowNumbers => {
+                let numbered = numbered(&look);
+                return match numbered.is_empty() {
+                    true => Touched::Over(Outcome::Said("I see nothing here to press.".into())),
+                    false => Touched::Which(numbered),
+                };
+            }
+            Touch::Keys(stroke, times) => {
+                return press_keys(stroke, *times, look, told, system, hands);
+            }
+            Touch::Type(text, field) => {
+                let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
+                let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
+                let found = match field {
+                    Some(name) => names::called(name, &fields),
+                    None => fields.iter().filter(|it| it.focused).collect(),
+                };
+                let [field] = found[..] else {
+                    return Touched::Nothing;
+                };
+                (Action::Type(field.id, text.clone()), "Typed it".into())
+            }
+            Touch::Named(name, how) => {
+                let found = names::called(name, &look.controls);
+                let control = match &found[..] {
+                    [] => return Touched::Nothing,
+                    [control] => *control,
+                    _ => return Touched::Which(in_order(found)),
+                };
+                if !control.enabled {
+                    let why = format!("\u{201c}{}\u{201d} is switched off.", shown(control));
+                    return Touched::Over(Outcome::Said(why));
+                }
+                (how.action(control), how.done(control))
+            }
+            Touch::Numbered(before, how) => {
+                let Some(control) = same(before, &look.controls) else {
+                    let why = "It is not there any more. Say \u{201c}show numbers\u{201d} again.";
+                    return Touched::Over(Outcome::Said(why.into()));
+                };
+                (how.action(control), how.done(control))
+            }
+        };
+        let pressed = local::step(&action, &look, told, hands);
+        Touched::Over(pressed.map_or_else(|end| end, |_| Outcome::Done(done)))
+    }
+}
+
+impl How {
+    fn action(self, control: &Control) -> Action {
+        match self {
+            How::Press => Action::Press(control.id),
+            How::DoubleClick => Action::DoubleClick(control.id),
+            How::RightClick => Action::RightClick(control.id),
+        }
+    }
+
+    fn done(self, control: &Control) -> String {
+        let does = match self {
+            How::Press => "Pressed",
+            How::DoubleClick => "Double-clicked",
+            How::RightClick => "Right-clicked",
+        };
+        match shown(control) {
+            name if name.is_empty() => format!("{does} it"),
+            name => format!("{does} {name}"),
+        }
+    }
+}
+
+/// A name can be a whole paragraph.
+fn shown(control: &Control) -> String {
+    const LONGEST: usize = 40;
+    let name = control.name.trim();
+    if name.chars().count() <= LONGEST {
+        return name.into();
+    }
+    let short: String = name.chars().take(LONGEST).collect();
+    format!("{}\u{2026}", short.trim_end())
+}
+
+fn press_keys(
+    stroke: &Stroke,
+    times: u8,
+    mut look: Look,
+    told: &Told,
+    system: Option<System>,
+    hands: &mut Hands,
+) -> Touched {
+    for time in 0..times {
+        if time > 0 {
+            // The key before may have moved the focus.
+            look = match hands.desktop.look(false) {
+                Ok(look) => look,
+                Err(trouble) => return Touched::Over(local::stuck(trouble)),
+            };
+        }
+        let Some(action) = key(stroke, system, &look) else {
+            return Touched::Nothing;
+        };
+        if let Err(end) = local::step(&action, &look, told, hands) {
+            return Touched::Over(end);
+        }
+    }
+    Touched::Over(Outcome::Done(stroke.done()))
+}
+
+fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
+    let has_pages = look.window.as_ref()?.address.is_some()
+        || matches!(look.front.id.as_str(), "com.apple.finder" | "explorer.exe");
+    if stroke.is_for_pages() && !has_pages {
+        return None;
+    }
+    // The keys go to whatever has the focus. If nothing has it, any control stands for the window.
+    let has_focus = look.controls.iter().find(|it| it.focused);
+    let control = has_focus.or_else(|| look.controls.first())?;
+    Some(Action::Key(control.id, stroke.keys(system)?))
+}
+
+/// All that a person could press, as they stand on the screen.
+fn numbered(look: &Look) -> Vec<Control> {
+    let is_for_pressing = |control: &&Control| {
+        let area = look.window.as_ref().map(|window| window.place);
+        names::can_be_pressed(control.role)
+            && control.enabled
+            && area.is_none_or(|area| area.holds_middle_of(control.place))
+    };
+    let mut found: Vec<&Control> = Vec::new();
+    for control in look.controls.iter().filter(is_for_pressing) {
+        // A row and the only link in it, for example.
+        let is_same_place = |other: &&Control| other.place.is_nearly(control.place);
+        if found.len() < MOST_NUMBERS && !found.iter().any(is_same_place) {
+            found.push(control);
+        }
+    }
+    in_order(found)
+}
+
+/// From the top left to the bottom right, line by line.
+fn in_order(mut controls: Vec<&Control>) -> Vec<Control> {
+    const LINE: f32 = 16.0;
+    let top = |it: &Control| it.place.y + it.place.height / 2.0;
+    controls.sort_by(|a, b| top(a).total_cmp(&top(b)));
+    let mut lines: Vec<Vec<&Control>> = Vec::new();
+    for control in controls {
+        match lines.last_mut() {
+            Some(line) if top(control) - top(line[0]) < LINE => line.push(control),
+            _ => lines.push(vec![control]),
+        }
+    }
+    for line in &mut lines {
+        line.sort_by(|a, b| a.place.x.total_cmp(&b.place.x));
+    }
+    lines.into_iter().flatten().cloned().collect()
+}
+
+/// The one that had the number, in a newer look.
+fn same<'a>(before: &Control, now: &'a [Control]) -> Option<&'a Control> {
+    let is_same = |it: &&Control| {
+        it.role == before.role
+            && it.name == before.name
+            && it.row == before.row
+            && it.place.is_nearly(before.place)
+    };
+    now.iter().find(is_same)
+}
+
+impl Place {
+    /// So close that a person sees no difference.
+    fn is_nearly(self, other: Place) -> bool {
+        const NEAR: f32 = 4.0;
+        let differences = [
+            self.x - other.x,
+            self.y - other.y,
+            self.width - other.width,
+            self.height - other.height,
+        ];
+        differences.iter().all(|it| it.abs() <= NEAR)
+    }
+
+    /// Nothing holds something without a size.
+    fn holds_middle_of(self, other: Place) -> bool {
+        let (x, y) = (other.x + other.width / 2.0, other.y + other.height / 2.0);
+        other.width > 0.0
+            && other.height > 0.0
+            && (self.x..self.x + self.width).contains(&x)
+            && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -563,7 +563,6 @@ impl Bar {
         }
     }
 
-    /// Call it when the window is gone. Nothing that was typed stays.
     /// The answer stands somewhere else, so there is room for the next words.
     pub fn answered_elsewhere(&mut self, cx: &mut Context<Self>) {
         self.scene = None;
@@ -573,6 +572,7 @@ impl Bar {
         cx.notify();
     }
 
+    /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.scene = None;
         self.starting = false;
@@ -1027,6 +1027,7 @@ impl Bar {
         let says: SharedString = match scene {
             Scene::Working(_) | Scene::Paused(_) => "Say “stop”, or what to change".into(),
             Scene::Question { .. } => self.can_be_said(has_keys).unwrap_or_default().into(),
+            Scene::Numbers(_) => "Say a number, such as “7” or “right click 7”".into(),
             _ => "What should I do next?".into(),
         };
         let says = match self.open {
@@ -1289,6 +1290,8 @@ pub mod tests {
         pub works: std::cell::Cell<bool>,
         pub asked_back: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
+        /// How often numbers have left.
+        pub forgotten: std::cell::Cell<u32>,
     }
 
     impl Engine for FakeEngine {
@@ -1332,6 +1335,10 @@ pub mod tests {
 
         fn asked_back(&self) -> bool {
             self.asked_back.get()
+        }
+
+        fn numbers_left(&self) {
+            self.forgotten.set(self.forgotten.get() + 1);
         }
 
         fn wait(&self) {
