@@ -1,0 +1,49 @@
+[package]
+name = "openctrl-speech"
+description = "Turns speech into text on the person's own computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The library that recognizes speech. It is 23 to 130 MB to load for a build, so everything else works without it.
+# How to get it: cargo run -p openctrl-speech --example engine-files
+engine = ["dep:sherpa-onnx"]
+
+[dependencies]
+bzip2 = "0.6.1"
+# The same one that the connection to the AI uses, so it is in the app only once.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "system-proxy"] }
+sha2 = "0.11"
+# Its libraries are checked by our build, which knows only the ones of this version.
+sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["static"], optional = true }
+tar = { version = "0.4", default-features = false }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem"] }
+
+[build-dependencies]
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Only for the tests, which need a second program to talk to. No package of the app has them.
+[[bin]]
+name = "try-speech-helper"
+path = "tests/programs/helper.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fake-speech-helper"
+path = "tests/programs/fake_helper.rs"
+test = false
+doc = false
