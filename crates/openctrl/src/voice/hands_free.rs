@@ -299,7 +299,7 @@ fn reason(problem: Moment) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{Next, World, over, so_far};
+    use super::super::tests::{Next, World, asked, over, so_far};
     use super::*;
     use openctrl_core::hold::Cancel;
     use openctrl_desktop::microphone::Trouble;
@@ -384,7 +384,7 @@ mod tests {
             (shown.first(), shown.last()),
             (Some(&open()), Some(&closed("")))
         );
-        let after = shown.iter().position(|it| *it == over("see you at five"));
+        let after = shown.iter().position(|it| *it == asked("see you at five"));
         assert_eq!(shown[after.unwrap() + 1], open(), "it says that it goes on");
         assert!(
             shown
@@ -432,7 +432,7 @@ mod tests {
         let mut world = world(voice(3).chain(room(13)).chain([STOP]));
         world.final_words = "stop";
         let (shown, _) = run(world);
-        let at = shown.iter().position(|it| *it == over("stop")).unwrap();
+        let at = shown.iter().position(|it| *it == asked("stop")).unwrap();
         let before = &shown[at - 1];
         assert!(
             matches!(before, Moment::Listening(now) if now.words == "stop"),

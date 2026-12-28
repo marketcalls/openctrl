@@ -189,6 +189,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         outcome: Outcome::Said(planted.into()),
         about: None,
         read_in: vec!["evil.example.org".into()],
+        draws: false,
         turns: 1,
         usage: Usage::default(),
         rest: None,
@@ -1489,11 +1490,27 @@ fn the_ai_gets_the_own_words_and_what_they_mean() {
         &stage.told_ai(0),
         "விளக்கு போடு\n(In English: Turn on the light)",
     );
+    contains_not(&stage.told_ai(0), "(I said this aloud.)");
     contains(
         &stage.told_ai(1),
         "வேண்டாம், attic\n(In English: No, the attic",
     );
+    contains(&stage.told_ai(1), "(I said this aloud.)");
     contains_not(&stage.told_ai(1), "4111 1111");
+}
+
+/// Otherwise it takes a name that was heard wrong for a real one, and asks.
+#[test]
+fn the_ai_knows_which_words_were_spoken() {
+    let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+    let told = Told {
+        words: Some("light".into()),
+        spoken: true,
+        ..Told::default()
+    };
+    stage.world.borrow_mut().words = "light".into();
+    stage.with(|worker| worker.work(told));
+    contains(&stage.told_ai(0), "light\n(I said this aloud.)");
 }
 
 #[test]

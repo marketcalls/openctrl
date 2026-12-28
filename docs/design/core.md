@@ -255,7 +255,7 @@ by itself, whether by the AI, a learned task or the last look at the end. If its
 
 - Apps and windows: `open_app`, `close_app`, `open_url`, `focus_window`, `arrange_window`, `switch_tab`, `close_tab`,
   `open_settings_page`, `system_control`
-- Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `scroll`
+- Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `draw`, `scroll`
 - Text: `type`, `key`, `replace_selection`, `read_text`, `copy_text`, `clipboard`
 - Seeing: `look`, `zoom`, `press_text` (text found by OCR), `click_at`
 - Flow: `wait_for`, `ask`, `say`, `done`

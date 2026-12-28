@@ -52,6 +52,8 @@ pub enum Event {
         count: u8,
         down: bool,
     },
+    /// To this point, with the left button held down.
+    Drag { x: f32, y: f32 },
     /// How far the content moves, in points.
     Wheel {
         x: f32,
@@ -104,6 +106,37 @@ pub fn clicks(button: Button, x: f32, y: f32, times: u8) -> Vec<Input> {
         vec![event(true), event(false)]
     };
     (1..=times).map(click).collect()
+}
+
+/// A line without letting go of the button. Every movement is an input of its own, so that Stop does not have to wait for the end.
+pub fn stroke(line: &[(f32, f32)]) -> Vec<Input> {
+    let (Some(&(x, y)), Some(&end)) = (line.first(), line.last()) else {
+        return Vec::new();
+    };
+    let down = Event::Mouse {
+        button: Button::Left,
+        x,
+        y,
+        count: 1,
+        down: true,
+    };
+    let ways = line.windows(2).filter(|two| two[0] != two[1]);
+    let moves = ways.map(|two| Event::Drag {
+        x: two[1].0,
+        y: two[1].1,
+    });
+    let events = std::iter::once(down).chain(moves).chain([up(end.0, end.1)]);
+    events.map(|event| vec![event]).collect()
+}
+
+pub fn up(x: f32, y: f32) -> Event {
+    Event::Mouse {
+        button: Button::Left,
+        x,
+        y,
+        count: 1,
+        down: false,
+    }
 }
 
 /// Sends one input after the other. Before each, the person must not have stopped it, and `check` must say that the target
@@ -180,6 +213,10 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
             };
             mouse_event(kind, *x, *y, *count, window)
         }),
+        Event::Drag { x, y } => {
+            let kind = NSEventType::LeftMouseDragged;
+            window.and_then(|window| mouse_event(kind, *x, *y, 1, window))
+        }
         Event::Wheel { x, y, down, right } => {
             window.and_then(|window| wheel_event(*x, *y, *down, *right, window))
         }

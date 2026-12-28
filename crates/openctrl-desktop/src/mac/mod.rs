@@ -31,7 +31,7 @@ mod window;
 mod without_screen;
 
 use crate::permissions::{Permission, granted};
-use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
+use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
 use ax::{ANSWER, Element, Failed, Value, sure};
 use find::Found;
 use matching::Note;

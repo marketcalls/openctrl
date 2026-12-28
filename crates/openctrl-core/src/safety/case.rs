@@ -3,8 +3,9 @@
 use super::{Rules, Told, Verdict};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
+use crate::drawing::Drawing;
 use crate::screen::{
-    Control, ControlId, Field, Look, Role, Running, Target, Unreadable, Window, WindowId,
+    Control, ControlId, Field, Look, Place, Role, Running, Target, Unreadable, Window, WindowId,
 };
 use std::time::Duration;
 
@@ -110,6 +111,22 @@ pub fn drag(role: Role, name: &str, onto: Role, called: &str) -> Case {
     let mut case = case(Action::Drag { from: ID, to }).with(control(role, name));
     case.target.drop = Some(control(onto, called));
     case
+}
+
+/// In a large area without anything in it.
+pub fn draw(name: &str) -> Case {
+    let sheet = Place {
+        width: 600.0,
+        height: 400.0,
+        ..Place::default()
+    };
+    let area = Control {
+        place: sheet,
+        free: Some(sheet),
+        ..control(Role::Image, name)
+    };
+    let line = Drawing::read("M 10 10 L 90 60").unwrap();
+    case(Action::Draw(ID, line)).with(area)
 }
 
 pub fn scroll() -> Case {
@@ -269,6 +286,18 @@ impl Case {
 
     pub fn said(mut self, words: &str) -> Case {
         self.told.words = Some(words.into());
+        self
+    }
+
+    /// What the words mean in English.
+    pub fn english(mut self, words: &str) -> Case {
+        self.told.english = Some(words.into());
+        self
+    }
+
+    /// The command before this one asked for a drawing.
+    pub fn goes_on_drawing(mut self) -> Case {
+        self.told.draws = true;
         self
     }
 

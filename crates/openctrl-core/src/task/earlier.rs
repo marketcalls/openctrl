@@ -27,13 +27,15 @@ pub enum End {
 pub struct Words {
     pub text: String,
     pub read_in: Vec<String>,
+    /// The person wanted a drawing, so what comes next may well be about it.
+    pub draws: bool,
 }
 
 impl<T: Into<String>> From<T> for Words {
     fn from(text: T) -> Words {
         Words {
             text: text.into(),
-            read_in: Vec::new(),
+            ..Words::default()
         }
     }
 }
@@ -43,6 +45,7 @@ impl From<&Report> for End {
         let words = |text: &String| Words {
             text: text.clone(),
             read_in: report.read_in.clone(),
+            draws: report.draws,
         };
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text)),
@@ -58,6 +61,10 @@ impl End {
             End::Done(words) | End::Answered(words) => Some(words),
             End::NotDone => None,
         }
+    }
+
+    pub(super) fn draws(&self) -> bool {
+        self.words().is_some_and(|words| words.draws)
     }
 
     /// Where the AI may have got its words from.

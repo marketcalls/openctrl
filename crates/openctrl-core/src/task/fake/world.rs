@@ -269,6 +269,8 @@ impl World {
         let nobody_said = Told {
             words: Some(String::new()),
             agreed_to_delete: self.deletes.clone(),
+            // A drawing can be undone, so the person agrees to it once. That leaves the ones that are a signature.
+            draws: matches!(approved.action(), Action::Draw(..)),
             ..Told::default()
         };
         if !matches!(approved.action(), Action::WaitFor(..)) {
@@ -531,6 +533,7 @@ impl World {
                 return Ok(Some(control.value.clone().unwrap_or(name)));
             }
             Action::Hover(_) => self.arrived("Hover", &name),
+            Action::Draw(..) => self.arrived("Draw", &name),
             _ => return Err(Trouble::Failed("This world cannot do that.".into())),
         }
         self.report()
@@ -657,7 +660,7 @@ fn control_of(action: &Action) -> Option<ControlId> {
         | Action::Type(id, _)
         | Action::Key(id, _)
         | Action::ReadText(id) => Some(*id),
-        Action::Drag { from, .. } => Some(*from),
+        Action::Drag { from, .. } | Action::Draw(from, _) => Some(*from),
         Action::Scroll { control, .. } => *control,
         _ => None,
     }

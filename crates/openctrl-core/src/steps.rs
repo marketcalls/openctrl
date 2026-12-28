@@ -5,6 +5,7 @@ mod keys;
 use crate::Address;
 use crate::action::{Action, Dial, Direction, Position};
 use crate::ai::Step;
+use crate::drawing::Drawing;
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -19,10 +20,11 @@ Windows key on Windows, such as `main+shift+t`, `return` or `page down`.";
 
 const MOST_PAGES: f64 = 100.0;
 const MOST_SECONDS: f64 = 60.0;
+const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 23] = [
+static OFFERS: [Offer; 24] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -46,6 +48,11 @@ static OFFERS: [Offer; 23] = [
     ),
     ("menu", "Chooses from the menu bar.", &["path"]),
     ("drag", "Drags one control onto another.", &["from", "to"]),
+    (
+        "draw",
+        "Draws lines with the mouse, in an area that is listed with its size.",
+        &["control", "lines"],
+    ),
     (
         "scroll",
         "Scrolls a control, or the window.",
@@ -160,6 +167,7 @@ fn kind(part: &str) -> Value {
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
         "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
         "what" => json!({"type": "string", "enum": DIALS.map(|(word, _)| word)}),
+        "lines" => json!({"type": "string", "description": LINES}),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
     }
@@ -203,6 +211,10 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             from: parts.control("from")?,
             to: parts.control("to")?,
         },
+        "draw" => Action::Draw(
+            parts.control("control")?,
+            Drawing::read(&parts.words("lines")?)?,
+        ),
         "scroll" => Action::Scroll {
             control: match parts.has("control") {
                 true => Some(parts.control("control")?),
@@ -449,6 +461,10 @@ mod tests {
                 }),
             ),
             (
+                r#"{"n":1,"do":"draw","control":7,"lines":"M 10 10 H 90"}"#,
+                Step::Do(Action::Draw(seven, Drawing::read("M 10 10 H 90").unwrap())),
+            ),
+            (
                 r#"{"n":1,"do":"scroll","control":7,"direction":"down","pages":0.5}"#,
                 Step::Do(Action::Scroll {
                     control: Some(seven),
@@ -534,6 +550,7 @@ mod tests {
         assert_eq!(offered.next(), None);
         for wrong in [
             json!({"do": "press"}),
+            json!({"do": "draw", "control": 7, "lines": "a house"}),
             json!({"do": "press", "control": 7, "force": true}),
             json!("press"),
         ] {

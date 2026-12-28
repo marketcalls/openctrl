@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 mod drawn;
+mod sheet;
 
 /// Says that the window is wanted, and what is special about it. Without it, a run of all tests opens no window.
 const WANTED: &str = "OPENCTRL_TEST_WINDOW";
@@ -188,6 +189,8 @@ struct Special {
     late: bool,
     /// Such a field that at least shows a caret.
     caret: bool,
+    /// Below everything else is a large empty area that tells what the mouse does there.
+    sheet: bool,
     /// Its fields select all of their text when they get the focus.
     eager: bool,
     /// Its fields lose their old text when somebody types.
@@ -221,6 +224,7 @@ impl Special {
             blind: has("blind"),
             late: has("late"),
             caret: has("caret"),
+            sheet: has("sheet"),
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
@@ -300,7 +304,7 @@ fn run(special: Special) {
             60,
             60,
             680,
-            360,
+            if special.sheet { 700 } else { 360 },
             None,
             Some(menus()),
             None,
@@ -321,6 +325,11 @@ fn run(special: Special) {
                 &(drawn::DRAWN, drawn::CLASS, w!(""), BUTTON, place),
                 font,
             );
+        }
+        if special.sheet {
+            sheet::register();
+            let place = [10, 330, 600, 280];
+            draw(main, &(0, sheet::CLASS, w!(""), 0, place), font);
         }
         for number in 1..=40 {
             add(main, LINES, LB_ADDSTRING, &format!("Line {number}"));

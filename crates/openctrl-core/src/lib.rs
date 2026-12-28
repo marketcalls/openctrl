@@ -6,6 +6,7 @@ pub mod agent;
 pub mod ai;
 mod command;
 pub mod dictation;
+pub mod drawing;
 pub mod hold;
 mod indian;
 pub mod learned;

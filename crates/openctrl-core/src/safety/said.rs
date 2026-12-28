@@ -24,7 +24,35 @@ pub(super) fn doubtful(text: &str) -> bool {
     words.iter().any(|word| DOUBTS.contains(&word.as_str()))
 }
 
+/// Whether this asks for a drawing: "draw a cat without a tail", but not "do not draw".
+pub(crate) fn asks_for_drawing(text: &str) -> bool {
+    const DRAWS: [&str; 8] = [
+        "draw",
+        "drawing",
+        "sketch",
+        "paint",
+        "doodle",
+        "scribble",
+        "diagram",
+        "flowchart",
+    ];
+    /// So many words before it can turn it around: "I do not want you to draw".
+    const NEAR: usize = 5;
+    let words = read(text).words;
+    let is_one_of = |list: &[&str], word: &String| list.contains(&word.as_str());
+    words.iter().enumerate().any(|(at, word)| {
+        let before = &words[at.saturating_sub(NEAR)..at];
+        is_one_of(&DRAWS, word) && !before.iter().any(|word| is_one_of(&REFUSALS, word))
+    })
+}
+
 impl Told {
+    /// Whether the person wants a drawing, by this command or one directly before it.
+    pub(crate) fn wants_drawing(&self) -> bool {
+        let says = |text: &Option<String>| text.as_deref().is_some_and(asks_for_drawing);
+        self.draws || says(&self.words) || self.words.is_some() && says(&self.english)
+    }
+
     /// Whether the request may mean the opposite of the names in it.
     fn doubts(&self) -> bool {
         self.words.as_deref().is_some_and(doubtful) || self.doubts_in_english()

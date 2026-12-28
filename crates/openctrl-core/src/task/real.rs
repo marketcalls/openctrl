@@ -1,14 +1,15 @@
 //! The task loop together with the real safety rules and the real masker. Each of them was right alone, and together they were
 //! not: a fresh reader found these.
 
-use super::Outcome;
 use super::fake::*;
 use super::stage::{Stage, stage};
+use super::{Earlier, End, Outcome, Rest, Words};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::ai::Step;
-use crate::safety::Rules;
-use crate::screen::{Role, Trouble, WindowId};
+use crate::drawing::Drawing;
+use crate::safety::{Rules, Told};
+use crate::screen::{Place, Role, Trouble, WindowId};
 
 fn real<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
     let stage = stage(panes, replies);
@@ -102,6 +103,108 @@ fn without_a_yes_a_private_app_stays_closed_and_unseen() {
     let stage = asks_for_letters("make Letters quiet", &[false]);
     assert_eq!(stage.person.questions, ["Allow Letters?"]);
     assert!(!stage.told_ai(1).contains("Quiet"));
+}
+
+// Drawing
+
+fn sheet() -> Thing {
+    let mut sheet = thing(Role::Image, "Sheet", Effect::Nothing);
+    sheet.control.free = Some(Place {
+        width: 600.0,
+        height: 400.0,
+        ..Place::default()
+    });
+    sheet
+}
+
+/// Two steps of drawing in the same sheet.
+fn draws(words: &str, before: Vec<Earlier>) -> Stage {
+    let line = || {
+        on("Sheet", |id| {
+            Action::Draw(id, Drawing::read("M 10 10 H 90").unwrap())
+        })
+    };
+    let replies = [says([line(), press("Red"), line(), done("Drawn.")])];
+    let things = vec![sheet(), button("Red", Effect::Nothing)];
+    let mut stage = real(vec![pane(2, "Notes", "Note", things)], replies);
+    stage.person.yes = [true].into();
+    let told = Told {
+        words: Some(words.into()),
+        ..Told::default()
+    };
+    let report = stage.with(|worker| worker.go_on(Rest::new(told).after(before)));
+    assert_eq!(report.outcome, done_with("Drawn."), "{words}");
+    // No control shows a drawing. A doubt about it could end in the same drawing twice.
+    assert_eq!(stage.requests(), 1, "{words}");
+    let lines = stage.inputs();
+    let lines = lines.iter().filter(|it| it.starts_with("Draw ")).count();
+    assert_eq!(lines, 2, "{words}");
+    stage
+}
+
+/// No control shows any of it. So it must not look as if the task stood still.
+#[test]
+fn a_drawing_can_take_many_replies() {
+    let line = |to: f32| {
+        says([on("Sheet", move |id| {
+            let path = format!("M 10 10 H {to}");
+            Action::Draw(id, Drawing::read(&path).unwrap())
+        })])
+    };
+    let replies = [
+        line(50.0),
+        line(60.0),
+        line(70.0),
+        line(80.0),
+        line(90.0),
+        says([done("Drawn.")]),
+    ];
+    let mut stage = real(vec![pane(2, "Notes", "Note", vec![sheet()])], replies);
+    assert_eq!(stage.play("draw a house").outcome, done_with("Drawn."));
+    assert_eq!(stage.inputs().len(), 5);
+}
+
+#[test]
+fn who_asks_for_a_drawing_gets_no_question() {
+    let stage = draws("draw a house", vec![]);
+    assert!(stage.person.questions.is_empty());
+}
+
+#[test]
+fn one_yes_counts_for_all_lines_of_a_task() {
+    let stage = draws("make it nicer", vec![]);
+    assert_eq!(stage.person.questions, ["Draw here?"]);
+}
+
+#[test]
+fn who_goes_on_with_a_drawing_gets_no_question() {
+    let before = |wish: &str, draws| Earlier {
+        wish: wish.into(),
+        end: End::Done(Words {
+            draws,
+            ..Words::from("Drawn.")
+        }),
+    };
+    // Directly after it, and after a command that already went on with it.
+    for earlier in [before("draw a house", true), before("add a door", true)] {
+        let stage = draws("now a red roof", vec![earlier]);
+        assert!(stage.person.questions.is_empty());
+    }
+    let stopped = Earlier {
+        wish: "draw a house".into(),
+        end: End::NotDone,
+    };
+    assert!(
+        draws("a red roof", vec![stopped])
+            .person
+            .questions
+            .is_empty()
+    );
+    let other = before("what time is it", false);
+    assert_eq!(
+        draws("now a red roof", vec![other]).person.questions.len(),
+        1
+    );
 }
 
 // What is private

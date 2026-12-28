@@ -15,7 +15,7 @@ mod pixels;
 mod points;
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
-use crate::seen::{around, matching, near, page, quiet, reading, tree, typed};
+use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
 
 #[cfg(target_os = "windows")]
 mod act;

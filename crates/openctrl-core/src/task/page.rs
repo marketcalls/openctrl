@@ -164,6 +164,10 @@ fn line(control: &Control, quote: &mut Quote) -> String {
     if let Some(row) = control.row.as_ref().filter(|row| **row != control.name) {
         line += &format!(" in row {}", quote(row, NAME));
     }
+    if let Some(free) = control.free {
+        let (width, height) = (free.width.floor(), free.height.floor());
+        line += &format!(", can be drawn in, {width} by {height} points");
+    }
     if control.focused {
         line += ", has the focus";
     }
@@ -329,6 +333,20 @@ mod tests {
             "[window ] \"Sam\" of \"Chat\"",
         ];
         assert_eq!(lines, expected);
+    }
+
+    #[test]
+    fn an_area_to_draw_in_tells_the_size_of_its_free_part() {
+        let mut sheet = control(1, Role::Image, "");
+        sheet.free = Some(Place {
+            x: 10.0,
+            y: 90.0,
+            width: 640.9,
+            height: 480.0,
+        });
+        let text = told(&seen(vec![sheet]));
+        let line = "[1] image without a name, can be drawn in, 640 by 480 points";
+        assert!(text.contains(line), "{text}");
     }
 
     #[test]

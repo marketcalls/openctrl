@@ -4342,6 +4342,7 @@ name = "openctrl-core"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "kurbo",
  "png",
  "serde",
  "serde_json",

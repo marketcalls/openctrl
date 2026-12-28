@@ -9,6 +9,8 @@ use std::fmt;
 pub struct Wish {
     pub words: String,
     pub english: Option<String>,
+    /// They said it aloud, so some of the words may have been heard wrong.
+    pub spoken: bool,
 }
 
 impl Wish {
@@ -17,6 +19,7 @@ impl Wish {
         Wish {
             words: written(words),
             english: english.map(written),
+            spoken: true,
         }
     }
 
@@ -26,6 +29,7 @@ impl Wish {
             self.english = Some(format!("{}\n{}", self.in_english(), more.in_english()));
         }
         self.words = format!("{}\n{}", self.words, more.words);
+        self.spoken |= more.spoken;
     }
 
     pub fn in_english(&self) -> &str {
@@ -47,6 +51,7 @@ impl<T: Into<String>> From<T> for Wish {
         Wish {
             words: words.into(),
             english: None,
+            spoken: false,
         }
     }
 }
@@ -92,6 +97,9 @@ mod tests {
         let mut wish = Wish::from("play music");
         wish.add(&"but quietly".into());
         assert_eq!(wish.english, None);
+        assert!(!wish.spoken);
+        wish.add(&Wish::spoken("very quietly", None));
+        assert!(wish.spoken, "a part of it may have been heard wrong");
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub struct Wishes {
     pub ticking: bool,
     /// A window that can get any size and go away into the Dock.
     pub movable: bool,
+    /// A large empty area with a button over it. It tells where the mouse was.
+    pub sheet: bool,
 }
 
 struct Parts {
@@ -96,6 +98,43 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    // SAFETY: NSView may be subclassed, and this type has no Drop.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    struct Sheet;
+
+    /// Reports the place of the mouse, from the top left corner.
+    impl Sheet {
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.tell("sheet_down", event);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.tell("sheet_held", event);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            self.tell("sheet_up", event);
+        }
+
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl Sheet {
+    fn tell(&self, what: &str, event: &NSEvent) {
+        let at = self.convertPoint_fromView(event.locationInWindow(), None);
+        report_about(what, &format!("{} {}", at.x.round(), at.y.round()), None);
+    }
+}
 
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and this type has no Drop.
@@ -297,7 +336,9 @@ impl Delegate {
     fn open(&self) {
         let main = self.mtm();
         let things = &self.ivars().main;
-        let window = self.window("openctrl test controls", rect(180.0, 160.0, 640.0, 600.0));
+        let sheet = self.ivars().wishes.sheet;
+        let width = if sheet { 1160.0 } else { 640.0 };
+        let window = self.window("openctrl test controls", rect(180.0, 160.0, width, 600.0));
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
         window.setAcceptsMouseMovedEvents(true);
         let Some(content) = window.contentView() else {
@@ -425,6 +466,20 @@ impl Delegate {
         };
         canvas.addTrackingArea(&area);
         add(&canvas);
+        if sheet {
+            let sheet: Retained<Sheet> = {
+                let this = Sheet::alloc(main).set_ivars(());
+                // SAFETY: the usual way to create a view.
+                unsafe { msg_send![super(this), initWithFrame: rect(660.0, 100.0, 480.0, 400.0)] }
+            };
+            sheet.setAccessibilityElement(true);
+            // SAFETY: a constant of the system.
+            sheet.setAccessibilityRole(Some(unsafe { NSAccessibilityImageRole }));
+            add(&sheet);
+            let pencil = self.button("Pencil", sel!(pressed:));
+            pencil.setFrame(rect(850.0, 460.0, 100.0, 26.0));
+            add(&pencil);
+        }
 
         let status = NSTextField::labelWithString(ns_string!("Waiting"), main);
         status.setFrame(rect(20.0, 90.0, 120.0, 20.0));

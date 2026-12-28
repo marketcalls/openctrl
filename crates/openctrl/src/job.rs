@@ -291,6 +291,7 @@ fn told(wish: &Wish) -> Told {
     Told {
         words: Some(wish.words.clone()),
         english: wish.english.clone(),
+        spoken: wish.spoken,
         ..Told::default()
     }
 }

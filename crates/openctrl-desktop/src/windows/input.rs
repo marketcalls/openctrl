@@ -140,6 +140,33 @@ pub fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<Input> {
     inputs
 }
 
+/// A line without letting go of the button. Every movement is an input of its own, so that Stop does not have to wait for the end.
+pub fn stroke(line: &[(i32, i32)]) -> Vec<Input> {
+    let (Some(&(x, y)), Some(&end)) = (line.first(), line.last()) else {
+        return Vec::new();
+    };
+    let down = Event::Mouse {
+        button: Button::Left,
+        down: true,
+    };
+    let mut inputs = vec![vec![Event::Move { x, y }, down]];
+    let ways = line.windows(2).filter(|two| two[0] != two[1]);
+    inputs.extend(ways.map(|two| {
+        let (x, y) = two[1];
+        vec![Event::Move { x, y }]
+    }));
+    let (x, y) = end;
+    inputs.push(vec![Event::Move { x, y }, up()]);
+    inputs
+}
+
+pub fn up() -> Event {
+    Event::Mouse {
+        button: Button::Left,
+        down: false,
+    }
+}
+
 /// Gives up a drag that has begun: Escape, and then the thing goes back to where it was.
 pub fn undo_drag((x, y): (i32, i32)) -> Vec<Input> {
     let up = Event::Mouse {
@@ -207,7 +234,7 @@ pub fn send(
 }
 
 /// Once a part of it is there, trying again would do that part twice.
-fn half_done(begun: bool, trouble: Trouble) -> Trouble {
+pub fn half_done(begun: bool, trouble: Trouble) -> Trouble {
     if begun && trouble != Trouble::Stopped {
         Trouble::Unclear
     } else {
@@ -437,6 +464,30 @@ mod tests {
         half.extend(undo_drag((10, 10)).concat());
         assert!(all_up(&half));
         assert_eq!(half[half.len() - 2], Event::Move { x: 10, y: 10 });
+    }
+
+    #[test]
+    fn a_line_is_drawn_in_one_go_and_lets_go() {
+        let inputs = stroke(&[(5, 6), (9, 6), (9, 6), (9, 8)]);
+        let moves = |input: &Input| match input[0] {
+            Event::Move { x, y } => (x, y),
+            other => panic!("{other:?}"),
+        };
+        let ways: Vec<_> = inputs.iter().map(moves).collect();
+        assert_eq!(ways, [(5, 6), (9, 6), (9, 8), (9, 8)]);
+        assert!(all_up(&inputs.concat()));
+        for taken in 1..inputs.len() {
+            assert!(!all_up(&inputs[..taken].concat()), "{taken}");
+        }
+        // A dot is a click.
+        let dot = stroke(&[(5, 6), (5, 6)]).concat();
+        assert_eq!(
+            dot.iter()
+                .filter(|it| matches!(it, Event::Mouse { .. }))
+                .count(),
+            2
+        );
+        assert!(stroke(&[]).is_empty());
     }
 
     #[test]

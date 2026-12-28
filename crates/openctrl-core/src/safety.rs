@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod case;
 mod decision;
+mod draw;
 mod families;
 mod formula;
 mod judge;
@@ -31,6 +32,7 @@ use crate::screen::{Running, Target, Window};
 use decision::Decision;
 use judge::Judge;
 pub use places::{is_messenger, messenger_sites};
+pub(crate) use said::asks_for_drawing;
 pub use visited::Visited;
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
@@ -62,8 +64,13 @@ pub struct Told {
     /// The person's own words. Nothing if a coding agent or another program asks, because then nobody knows them.
     pub words: Option<String>,
     /// What they mean in English, if they are in another language and a service translated them. It is for the AI. A rule may take
-    /// a doubt from it, but no permission, because the person has not seen it.
+    /// a doubt from it, but no permission, because the person has not seen it. Only that they want a drawing is believed, because
+    /// that saves a question and allows nothing else.
     pub english: Option<String>,
+    /// They said it aloud. It is for the AI, and no rule becomes milder by it.
+    pub spoken: bool,
+    /// They asked for a drawing already, in a command directly before this one.
+    pub draws: bool,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
     /// Where it was read, by host, or by id for an app. Nothing if nobody knows, and then it may have been anywhere.

@@ -28,6 +28,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 |---|---|
 | Open and close apps and sites, reusing an open tab | 1 |
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus | 1 |
+| Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text | 1 |
 | List, focus, tile, minimize and hide windows; show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings | 1 |

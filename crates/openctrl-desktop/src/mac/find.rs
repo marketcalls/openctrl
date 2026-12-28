@@ -2,6 +2,7 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
+use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER};
 use super::matching::{self, Focus, Seen, Wanted};
 use super::near::near;
@@ -98,6 +99,7 @@ impl Mac {
             | Action::SetValue(id, _)
             | Action::Type(id, _)
             | Action::Key(id, _)
+            | Action::Draw(id, _)
             | Action::ReadText(id)
             | Action::Scroll {
                 control: Some(id), ..
@@ -352,6 +354,16 @@ impl Mac {
         found.element = Some(read.elements[index].clone());
         found.content = read.nodes[index].value.clone();
         self.fill(&mut found, front, &read, index, window)?;
+        if let Action::Draw(_, drawing) = action {
+            let now = found.target.control.as_ref().and_then(|it| it.free);
+            let now = now.ok_or_else(no_sheet)?;
+            let seen = fits(drawing, remembered.control.free)?;
+            let place = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
+            let before = remembered.window;
+            let moved = (place.x - before.x, place.y - before.y);
+            still_fits(drawing, seen, moved, now)?;
+            found.target.around.extend(beside(&read.nodes, index));
+        }
         let keys = match action {
             Action::Key(_, keys) => Some(keys.clone()),
             Action::Type(_, text) if keys::pieces(text).contains(&keys::Piece::Return) => {

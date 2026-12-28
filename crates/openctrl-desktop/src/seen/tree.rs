@@ -1,5 +1,6 @@
 //! What a window holds, and which of it openctrl shows. Everything here only computes, so it is tested without a screen.
 
+use super::drawing::{self, free};
 use super::words::{self, Part, cut, tidy};
 use openctrl_core::screen::{Control, ControlId, Place, Role};
 
@@ -173,8 +174,13 @@ fn texts_with(nodes: &[Node], inside: usize, without: Option<usize>, fields: Fie
 
 /// The most useful ones first, with their position in the list, and whether some did not fit.
 pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
+    let areas = drawing::areas(nodes);
     let mut found: Vec<_> = (0..nodes.len())
-        .filter_map(|index| Some((rank(nodes, index)?, !nodes[index].focused, index)))
+        .filter_map(|index| {
+            let area = areas.contains(&index).then_some(2);
+            let rank = area.or_else(|| rank(nodes, index))?;
+            Some((rank, !nodes[index].focused, index))
+        })
         .collect();
     found.sort_unstable();
     let cut = found.len() > most;
@@ -230,6 +236,7 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         focused: node.focused,
         place: node.place,
         row: row(nodes, index),
+        free: free(nodes, index),
     }
 }
 
@@ -279,6 +286,23 @@ pub fn above(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
 pub mod tests {
     use super::*;
 
+    #[test]
+    fn an_area_to_draw_in_is_shown_without_a_name() {
+        let mut nodes = tree("group\n  image\n  image");
+        let place = Place {
+            width: 500.0,
+            height: 400.0,
+            ..Place::default()
+        };
+        nodes[0].place = place;
+        nodes[1].place = place;
+        let (shown, _) = choose(&nodes, 10);
+        let [(1, area)] = shown.as_slice() else {
+            panic!("{shown:?}")
+        };
+        assert_eq!(area.free, Some(place));
+    }
+
     /// Two spaces more on the left mean inside the line above. `button Save` is a button with this name, and `*` the focus.
     pub fn tree(drawing: &str) -> Vec<Node> {
         let mut nodes: Vec<Node> = Vec::new();
@@ -313,6 +337,7 @@ pub mod tests {
                 "cell" => (Role::Cell, Part::Plain),
                 "list" => (Role::List, Part::Plain),
                 "group" => (Role::Group, Part::Plain),
+                "image" => (Role::Image, Part::Plain),
                 other => panic!("no kind {other}"),
             };
             let (name, focused) = name

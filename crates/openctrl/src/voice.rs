@@ -517,6 +517,11 @@ pub mod tests {
         Moment::Over(words.into())
     }
 
+    /// The same as a command. The AI hears that somebody said it.
+    pub fn asked(words: &str) -> Moment {
+        Moment::Over(Wish::spoken(words, None))
+    }
+
     fn listening(moment: &Moment) -> Option<&Listening> {
         match moment {
             Moment::Listening(now) => Some(now),
@@ -564,19 +569,19 @@ pub mod tests {
     #[test]
     fn words_for_the_bar_go_nowhere_else() {
         let (shown, did) = World::new([Next::Sound, RELEASED]).run(Aim::Bar);
-        assert_eq!(shown.last(), Some(&over("see you at five")));
+        assert_eq!(shown.last(), Some(&asked("see you at five")));
         assert!(!did.iter().any(|it| it == "field" || it.contains("write")));
     }
 
     #[test]
     fn an_address_in_a_command_is_written_as_one_but_not_in_a_text() {
         for (aim, expected) in [
-            (Aim::Bar, "open example.com"),
-            (Aim::Field, "open example dot com"),
+            (Aim::Bar, asked("open example.com")),
+            (Aim::Field, over("open example dot com")),
         ] {
             let mut world = World::new([Next::Sound, RELEASED]);
             world.final_words = "open example dot com";
-            assert_eq!(world.run(aim).0.last(), Some(&over(expected)));
+            assert_eq!(world.run(aim).0.last(), Some(&expected));
         }
     }
 
@@ -588,6 +593,7 @@ pub mod tests {
         let expected = Wish {
             words: "example.com திற".into(),
             english: Some("Open example.com.".into()),
+            spoken: true,
         };
         assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
     }

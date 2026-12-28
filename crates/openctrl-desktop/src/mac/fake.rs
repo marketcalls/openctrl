@@ -3,7 +3,10 @@
 
 use super::ax::{Answer, Element, Failed, Value};
 use super::input::Event;
-use openctrl_core::screen::Running;
+use super::page::overlap;
+use super::read::place;
+use super::system::Listed;
+use openctrl_core::screen::{Place, Running};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
@@ -33,7 +36,7 @@ struct Keys {
     waiting: VecDeque<Event>,
     /// What a field makes of what is typed.
     makes: Option<fn(&str) -> String>,
-    /// So many texts from now on, and what happens then.
+    /// So many texts or movements from now on, and what happens then.
     sent: Option<(usize, Spring)>,
     taken: Option<(usize, Spring)>,
 }
@@ -326,6 +329,45 @@ pub fn running(pid: u32) -> Option<Running> {
     })
 }
 
+fn place_of(element: &Element) -> Place {
+    place(own(element, "AXPosition"), own(element, "AXSize"))
+}
+
+/// The window that has the focus.
+pub fn windows() -> Option<Vec<Listed>> {
+    screen(|_| ())?;
+    let window = Element::app(APP).one("AXFocusedWindow");
+    let listed = |window: Element| Listed {
+        number: 1,
+        pid: APP,
+        layer: 0,
+        place: place_of(&window),
+    };
+    Some(window.map(listed).into_iter().collect())
+}
+
+/// What lies on top there. What is drawn later lies over what was there before.
+pub fn at(x: f32, y: f32) -> Option<Result<Element, Failed>> {
+    fn topmost(element: Element, dot: Place) -> Option<Element> {
+        let children = element.many("AXChildren").into_iter().rev();
+        let inside = children.filter_map(|it| topmost(it, dot)).next();
+        inside.or_else(|| overlap(place_of(&element), dot).map(|_| element))
+    }
+    let dot = Place {
+        x,
+        y,
+        width: 1.0,
+        height: 1.0,
+    };
+    screen(|_| ())?;
+    let window = Element::app(APP).one("AXFocusedWindow");
+    Some(
+        window
+            .and_then(|it| topmost(it, dot))
+            .ok_or(Failed::Unknown),
+    )
+}
+
 pub fn pid(element: &Element) -> Option<Option<u32>> {
     screen(|it| it.things.contains_key(element).then_some(APP))
 }
@@ -401,11 +443,12 @@ pub fn post(event: &Event) -> Option<()> {
     screen(|it| it.keys.waiting.push_back(event.clone()))?;
     if matches!(
         event,
-        Event::Key {
-            text: Some(_),
-            down: true,
-            ..
-        }
+        Event::Drag { .. }
+            | Event::Key {
+                text: Some(_),
+                down: true,
+                ..
+            }
     ) {
         count(|it| &mut it.sent);
     }
@@ -458,7 +501,11 @@ fn take(event: &Event) -> Option<()> {
         Event::Key {
             code, down: true, ..
         } => format!("key {code}"),
-        Event::Mouse { down: true, .. } => "click".into(),
+        Event::Mouse { x, y, down, .. } => {
+            let way = if *down { "down" } else { "up" };
+            format!("{way} {x} {y}")
+        }
+        Event::Drag { x, y } => format!("drag {x} {y}"),
         _ => return Some(()),
     };
     let to = focus.unwrap_or_else(|| Element::app(APP));

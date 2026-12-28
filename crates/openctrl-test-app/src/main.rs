@@ -4,7 +4,8 @@
 //! when `--full-screen` was given and the change is complete.
 //!
 //! With `--controls` the window has one of every kind of control instead, and every event names the control that it is about.
-//! `--many` adds 200 buttons, `--ticking` a text that never rests, and `--movable` lets the window change its size.
+//! `--many` adds 200 buttons, `--ticking` a text that never rests, `--sheet` an empty area to draw in, and `--movable` lets the
+//! window change its size.
 
 #[cfg(target_os = "macos")]
 mod controls;
@@ -20,6 +21,7 @@ fn main() {
                 many: wants("--many"),
                 ticking: wants("--ticking"),
                 movable: wants("--movable"),
+                sheet: wants("--sheet"),
             });
         } else {
             mac::run(wants("--full-screen"));

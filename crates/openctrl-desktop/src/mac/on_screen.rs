@@ -8,6 +8,7 @@
 
 use super::*;
 use openctrl_core::action::{Direction, Keys, Position};
+use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::Role;
 use std::env;
@@ -637,6 +638,76 @@ fn a_list_scrolls_and_a_place_in_a_picture_can_be_clicked() {
     desk.expect("clicked", "Canvas");
     let elsewhere = desk.mac.find(&Action::ClickAt { x: 1.0, y: 1.0 }, &look);
     assert!(elsewhere.is_err());
+}
+
+/// The points that the test app told, seen from the corner of its sheet.
+fn ways(lines: &[String], event: &str) -> Vec<(f32, f32)> {
+    let way = |line: &String| {
+        let told = line.split_once(&format!(r#""event":"{event}""#))?.1;
+        let told = told.split_once(r#""control":""#)?.1.split_once('"')?.0;
+        let (x, y) = told.split_once(' ')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    };
+    lines.iter().filter_map(way).collect()
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_drawing_arrives_as_it_was_meant_and_the_pointer_stays() {
+    let mut desk = Desk::new(&["--sheet"]);
+    let look = desk.look();
+    let sheet = look.controls.iter().find(|it| it.free.is_some());
+    let sheet = sheet.unwrap_or_else(|| panic!("no area in {:#?}", look.controls));
+    let free = sheet.free.unwrap();
+    assert!(
+        free.height < sheet.place.height - 30.0,
+        "the button lies over it: {free:?}"
+    );
+    let corner = (free.x - sheet.place.x, free.y - sheet.place.y);
+    let lines = Drawing::read("M 20 30 L 220 30 L 220 130 M 300 40 h 100").unwrap();
+    let pointer = || objc2_app_kit::NSEvent::mouseLocation();
+    let before = pointer();
+    assert_eq!(desk.run(&look, Action::Draw(sheet.id, lines)), Ok(None));
+    let told = desk.rest();
+    let after = pointer();
+    let is_near = |a: &(f32, f32), (x, y): (f32, f32)| {
+        (a.0 - x - corner.0).abs() < 2.0 && (a.1 - y - corner.1).abs() < 2.0
+    };
+    let (down, up) = (ways(&told, "sheet_down"), ways(&told, "sheet_up"));
+    assert_eq!((down.len(), up.len()), (2, 2), "{told:?}");
+    assert!(is_near(&down[0], (20.0, 30.0)), "{told:?}");
+    assert!(is_near(&up[0], (220.0, 130.0)), "{told:?}");
+    assert!(is_near(&down[1], (300.0, 40.0)), "{told:?}");
+    assert!(is_near(&up[1], (400.0, 40.0)), "{told:?}");
+    // The app has to see the corner and enough of the way, not only the ends.
+    let held = ways(&told, "sheet_held");
+    assert!(held.len() > 20, "{told:?}");
+    assert!(held.iter().any(|it| is_near(it, (220.0, 30.0))), "{told:?}");
+    assert_eq!((before.x, before.y), (after.x, after.y));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
+    let mut desk = Desk::new(&["--sheet"]);
+    let look = desk.look();
+    let sheet = look.controls.iter().find(|it| it.free.is_some()).unwrap();
+    let line = Drawing::read("M 10 10 H 460 V 300 H 10 Z").unwrap();
+    let line = Action::Draw(sheet.id, line);
+    let target = desk.mac.find(&line, &look).unwrap();
+    let signal = Signal::default();
+    let person = signal.clone();
+    let stopping = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(400));
+        person.stop();
+    });
+    let drawn = desk.mac.act(approve(&line, &target), &signal);
+    stopping.join().unwrap();
+    assert_eq!(drawn, Err(Trouble::Stopped));
+    let told = desk.rest();
+    assert_eq!(ways(&told, "sheet_down").len(), 1, "{told:?}");
+    assert_eq!(ways(&told, "sheet_up").len(), 1, "{told:?}");
+    assert!(ways(&told, "sheet_held").len() > 3, "{told:?}");
 }
 
 #[test]

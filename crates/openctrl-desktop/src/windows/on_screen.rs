@@ -14,6 +14,7 @@ use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, program};
 use super::{Windows, apps, permissions, system, text};
 use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Approved, Rules, Told, Verdict};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Look, Role, Settled, Signal, Target, Trouble,
@@ -674,6 +675,65 @@ fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
     assert_eq!(bench.run(&look, line), Ok(None));
     person.join().unwrap();
     bench.expect("double_clicked Lines");
+}
+
+/// The points where the button went down, was held and went up, seen from the corner of the area.
+fn ways(lines: &[String], what: &str) -> Vec<(i32, i32)> {
+    let way = |line: &String| {
+        let (x, y) = line.strip_prefix(what)?.trim().split_once(' ')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    };
+    lines.iter().filter_map(way).collect()
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_drawing_arrives_as_it_was_meant() {
+    let mut bench = Bench::with("sheet");
+    let look = bench.look();
+    let sheet = look.controls.iter().find(|it| it.free.is_some());
+    let sheet = sheet.unwrap_or_else(|| panic!("no area in {:#?}", look.controls));
+    let lines = Drawing::read("M 20 30 L 220 30 L 220 130 M 300 40 h 100").unwrap();
+    let drawing = Action::Draw(sheet.id, lines);
+    let scale = system::scale(bench.handle).factor;
+    assert_eq!(bench.run(&look, drawing), Ok(None));
+    let told = bench.rest();
+    let pixel = |x: f32, y: f32| ((x * scale) as i32, (y * scale) as i32);
+    let is_near = |a: &(i32, i32), b: (i32, i32)| a.0.abs_diff(b.0) < 3 && a.1.abs_diff(b.1) < 3;
+    let (down, up) = (ways(&told, "sheet down"), ways(&told, "sheet up"));
+    assert_eq!((down.len(), up.len()), (2, 2), "{told:?}");
+    assert!(is_near(&down[0], pixel(20.0, 30.0)), "{told:?}");
+    assert!(is_near(&up[0], pixel(220.0, 130.0)), "{told:?}");
+    assert!(is_near(&down[1], pixel(300.0, 40.0)), "{told:?}");
+    assert!(is_near(&up[1], pixel(400.0, 40.0)), "{told:?}");
+    // The app has to see the corner and enough of the way, not only the ends.
+    let held = ways(&told, "sheet held");
+    assert!(held.len() > 20, "{told:?}");
+    assert!(
+        held.iter().any(|it| is_near(it, pixel(220.0, 30.0))),
+        "{told:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
+    let mut bench = Bench::with("sheet");
+    let look = bench.look();
+    let sheet = look.controls.iter().find(|it| it.free.is_some()).unwrap();
+    let line = Drawing::read("M 10 10 H 500 V 200 H 10 Z").unwrap();
+    let signal = Signal::default();
+    let person = signal.clone();
+    let stopping = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(900));
+        person.stop();
+    });
+    let drawn = bench.run_until(&look, Action::Draw(sheet.id, line), &signal);
+    assert_eq!(drawn, Err(Trouble::Stopped));
+    stopping.join().unwrap();
+    let told = bench.rest();
+    assert_eq!(ways(&told, "sheet down").len(), 1, "{told:?}");
+    assert_eq!(ways(&told, "sheet up").len(), 1, "{told:?}");
 }
 
 #[test]

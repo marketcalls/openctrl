@@ -92,6 +92,8 @@ pub struct Bar {
     wrote: String,
     /// What those words mean, if they were spoken in another language.
     english: Option<String>,
+    /// Whether they were spoken, in any language.
+    spoken: bool,
     /// Why the words may not be all.
     about_words: Option<String>,
     /// Those words say why it does not listen, and the settings can change that.
@@ -198,6 +200,7 @@ impl Bar {
             open: None,
             wrote: String::new(),
             english: None,
+            spoken: false,
             about_words: None,
             needs_settings: false,
             asked_to_listen: false,
@@ -243,6 +246,7 @@ impl Bar {
         }
         let is_all = matches!(moment, Moment::Over(_));
         let mut english = None;
+        let is_kept = matches!(moment, Moment::Kept { .. });
         let words = match moment {
             Moment::Starting => {
                 self.listening = Some(Listening::default());
@@ -286,6 +290,7 @@ impl Bar {
             self.write(&words, cx);
             self.english = english;
         }
+        self.spoken = (is_all || is_kept) && !words.is_empty();
         let at_once = self.preferences.read(cx).settings().speech.start_at_once;
         if is_all && (at_once || self.open.is_some()) {
             // Like Return, so after the suggestions for these words are there.
@@ -443,6 +448,7 @@ impl Bar {
     pub fn write(&mut self, words: &str, cx: &mut Context<Self>) {
         self.wrote = words.into();
         self.english = None;
+        self.spoken = false;
         self.input.update(cx, |input, cx| input.set_text(words, cx));
     }
 
@@ -535,6 +541,7 @@ impl Bar {
         Wish {
             words: text.into(),
             english: self.english.clone().filter(|_| text == self.wrote),
+            spoken: self.spoken && text == self.wrote,
         }
     }
 
@@ -1151,6 +1158,7 @@ pub mod tests {
         pub added: RefCell<Vec<String>>,
         /// What the last words mean.
         pub english: RefCell<Option<String>>,
+        pub spoken: std::cell::Cell<bool>,
         pub waits: std::cell::Cell<bool>,
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
@@ -1175,6 +1183,7 @@ pub mod tests {
         fn submit(&self, wish: &Wish, show: Show) {
             self.submitted.borrow_mut().push(wish.words.clone());
             *self.english.borrow_mut() = wish.english.clone();
+            self.spoken.set(wish.spoken);
             *self.show.borrow_mut() = Some(show);
         }
 
@@ -1199,6 +1208,7 @@ pub mod tests {
                 self.waits.set(false);
                 self.added.borrow_mut().push(wish.words.clone());
                 *self.english.borrow_mut() = wish.english.clone();
+                self.spoken.set(wish.spoken);
             }
             self.works.get()
         }
@@ -1389,6 +1399,7 @@ pub mod tests {
             desk.keys(key, cx);
             assert_eq!(submitted(&desk), [words]);
             assert_eq!(desk.engine.english.borrow().as_deref(), english);
+            assert_eq!(desk.engine.spoken.get(), english.is_some(), "{key}");
         }
         let desk = Desk::new(cx);
         let calculator = Moment::Over(Wish::spoken("கால்குலேட்டர்", Some("calculator")));

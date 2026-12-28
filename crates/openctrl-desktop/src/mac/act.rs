@@ -1,7 +1,8 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
-use super::find::{Found, is_inside, switched_off, unknown_keyboard};
+use super::drawing::{PAUSE, covers, fits, strokes};
+use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
 use super::keys::{Piece, code, pieces};
 use super::page::overlap;
@@ -19,6 +20,7 @@ use crate::apps;
 use crate::seen::shown::{Wanted, settle, until_shown};
 use objc2_app_kit::NSRunningApplication;
 use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -68,6 +70,7 @@ impl Mac {
             Action::Scroll {
                 direction, pages, ..
             } => scroll(found, *direction, *pages, signal),
+            Action::Draw(_, drawing) => draw(found, drawing, signal),
             Action::Hover(_) | Action::Drag { .. } => {
                 Err(Trouble::Failed("Not on this Mac yet.".into()))
             }
@@ -532,6 +535,56 @@ fn send_clicks(found: &Found, button: Button, x: f32, y: f32, times: u8, signal:
     send_mouse(found, &clicks, x, y, signal).map(|()| None)
 }
 
+/// As with a mouse: down, along the line, and up again. The movements go to the app alone, so the person keeps their pointer.
+fn draw(found: &Found, drawing: &Drawing, signal: &Signal) -> Done {
+    let Aim::Control(seen, _) = &found.aim else {
+        return Err(Trouble::Gone);
+    };
+    let free = fits(drawing, seen.control.free)?;
+    let window = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
+    let moved = (window.x - seen.window.x, window.y - seen.window.y);
+    for (done, line) in strokes(drawing, free, moved).iter().enumerate() {
+        draw_line(found, line, signal).map_err(|trouble| half_done(done > 0, trouble))?;
+    }
+    Ok(None)
+}
+
+fn draw_line(found: &Found, line: &[Spot], signal: &Signal) -> Result<(), Trouble> {
+    let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
+        return Ok(());
+    };
+    let sheet = found.element()?;
+    for (x, y) in [first, last] {
+        let hit = found.owner().at(x, y)?;
+        let is_layer = || covers(place_of(&hit), place_of(sheet));
+        if !is_inside(&hit, sheet) && !is_inside(sheet, &hit) && !is_layer() {
+            return Err(Trouble::Failed("Something else covers it.".into()));
+        }
+    }
+    let (pid, window) = under_mouse(found, first.0, first.1)?;
+    let mut at = None;
+    let post = |event: &Event| input::post(event, pid, Some(&window));
+    let check = || found.is_in_front();
+    let sent = input::send(&input::stroke(line), signal, check, |event| {
+        post(event)?;
+        at = match *event {
+            Event::Mouse { down: false, .. } => None,
+            Event::Mouse { x, y, .. } | Event::Drag { x, y } => Some((x, y)),
+            _ => at,
+        };
+        let next = Instant::now() + PAUSE;
+        while let Some(left) = next.checked_duration_since(Instant::now()) {
+            listen(left);
+        }
+        Ok(())
+    });
+    if let Some((x, y)) = at {
+        // Whatever ended it. Otherwise the app would go on drawing.
+        let _ = post(&input::up(x, y));
+    }
+    sent
+}
+
 fn send_mouse(
     found: &Found,
     inputs: &[Input],
@@ -539,13 +592,19 @@ fn send_mouse(
     y: f32,
     signal: &Signal,
 ) -> Result<(), Trouble> {
-    let pid = found.window.as_ref().and_then(Element::pid);
-    let pid = pid.unwrap_or(found.target.app.pid);
-    let window = window_at(pid, x, y).ok_or(Trouble::Gone)?;
+    let (pid, window) = under_mouse(found, x, y)?;
     let check = || found.is_in_front();
     input::send(inputs, signal, check, |event| {
         input::post(event, pid, Some(&window))
     })
+}
+
+/// The process and the window that get what the mouse does at this point.
+fn under_mouse(found: &Found, x: f32, y: f32) -> Result<(u32, Listed), Trouble> {
+    let pid = found.window.as_ref().and_then(Element::pid);
+    let pid = pid.unwrap_or(found.target.app.pid);
+    let window = window_at(pid, x, y).ok_or(Trouble::Gone)?;
+    Ok((pid, window))
 }
 
 /// The front window of this process at a point.
@@ -849,6 +908,10 @@ fn scroll(found: &Found, direction: Direction, pages: f32, signal: &Signal) -> D
     send_mouse(found, &inputs, x, y, signal).map(|()| None)
 }
 
+fn place_of(element: &Element) -> Place {
+    place(element.get("AXPosition").ok(), element.get("AXSize").ok())
+}
+
 /// The place of the nearest thing around it that scrolls.
 fn scrolled_by(element: &Element) -> Option<Place> {
     let mut next = Some(element.clone());
@@ -856,9 +919,7 @@ fn scrolled_by(element: &Element) -> Option<Place> {
         let element = next?;
         let role = element.text("AXRole").unwrap_or_default();
         if matches!(role.as_str(), "AXScrollArea" | "AXWebArea") {
-            let place =
-                super::read::place(element.get("AXPosition").ok(), element.get("AXSize").ok());
-            return Some(place);
+            return Some(place_of(&element));
         }
         next = element.one("AXParent");
     }

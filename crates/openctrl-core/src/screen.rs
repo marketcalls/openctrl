@@ -102,6 +102,8 @@ pub struct Control {
     pub place: Place,
     /// The text of the row it belongs to, in a list, a table or a repeated group.
     pub row: Option<String>,
+    /// Only for a large area in which nothing can be read or pressed: the part of it that nothing covers. One can draw there.
+    pub free: Option<Place>,
 }
 
 /// The front window at one moment.

@@ -11,6 +11,8 @@ use std::cell::Cell;
 use std::env;
 use std::rc::Rc;
 
+mod drawing;
+
 struct Desk {
     app: Fake,
     mac: Mac,

@@ -1,6 +1,7 @@
 //! What openctrl can do on the screen. The AI, a saved task and a coding agent all use these.
 
 use crate::address::Address;
+use crate::drawing::Drawing;
 use crate::screen::{ControlId, WindowId};
 use std::time::Duration;
 
@@ -23,6 +24,8 @@ pub enum Action {
         from: ControlId,
         to: ControlId,
     },
+    /// With the mouse, from the top left corner of the free part of this area.
+    Draw(ControlId, Drawing),
     Scroll {
         control: Option<ControlId>,
         direction: Direction,

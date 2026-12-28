@@ -7,7 +7,7 @@ use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::Masker;
-use crate::safety::{Told, place_of};
+use crate::safety::{Told, asks_for_drawing, place_of};
 use crate::scene::Progress;
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
 use std::collections::HashSet;
@@ -96,6 +96,9 @@ impl Rest {
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
             self.told.has_read(Some(place.clone()));
         }
+        self.told.draws |= earlier
+            .iter()
+            .any(|earlier| earlier.end.draws() || asks_for_drawing(earlier.wish.in_english()));
         self.earlier = earlier;
         self
     }
@@ -187,6 +190,7 @@ impl Key {
             Action::Adjust(dial) => format!("{dial:?}"),
             Action::Menu(names) => names.join("\n"),
             Action::Key(_, keys) => format!("{keys:?}"),
+            Action::Draw(_, drawing) => format!("{drawing:?}"),
             Action::Scroll {
                 direction, pages, ..
             } => format!("{direction:?} {pages}"),
@@ -231,6 +235,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::SetValue(id, _)
         | Action::Type(id, _)
         | Action::Key(id, _)
+        | Action::Draw(id, _)
         | Action::ReadText(id) => (Some(*id), None),
         Action::Drag { from, to } => (Some(*from), Some(*to)),
         Action::Scroll { control, .. } => (*control, None),

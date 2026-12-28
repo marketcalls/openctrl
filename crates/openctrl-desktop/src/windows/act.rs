@@ -5,8 +5,9 @@ mod keyboard;
 
 use super::around;
 use super::desk::{Desk, LOOK, MOST_NODES};
-use super::find::{Found, covered, switched_off, visible};
-use super::input::{self, Button, Event, Input, clicks, drag, undo_drag};
+use super::drawing::{PAUSE, covers, fits, strokes};
+use super::find::{Aim, Found, covered, switched_off, visible};
+use super::input::{self, Button, Event, Input, clicks, drag, half_done, stroke, undo_drag, up};
 use super::kind::{self, Part};
 use super::menu::{self, How};
 use super::names::is_app_window;
@@ -21,6 +22,7 @@ use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{apps, dials};
 use openctrl_core::action::{Action, Direction, Position};
+use openctrl_core::drawing::Drawing;
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -79,6 +81,7 @@ impl Desk {
                     .map(|()| None)
             }
             Action::Drag { .. } => self.drag(found, signal),
+            Action::Draw(_, drawing) => self.draw(found, drawing, signal),
             Action::SetValue(_, value) => self.set_value(found, value, signal),
             Action::Type(_, text) => self.type_text(found, text, signal),
             Action::Key(_, keys) => self.press_keys(found, keys, signal),
@@ -408,6 +411,75 @@ impl Desk {
         // It is over only when the app has seen the end of it.
         let is_taken = has_taken(window, 2, BUSY);
         is_taken.then_some(None).ok_or(Trouble::Unclear)
+    }
+
+    /// As with a mouse: down, along the line, and up again. Windows has only one pointer, so it moves by itself meanwhile.
+    fn draw(&mut self, found: &Found, drawing: &Drawing, signal: &Signal) -> Done {
+        let Aim::Control(seen, ..) = &found.aim else {
+            return Err(Trouble::Gone);
+        };
+        let free = fits(drawing, seen.control.free)?;
+        let window = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
+        let moved = (window.x - seen.window.x, window.y - seen.window.y);
+        let scale = system::scale(found.window()?);
+        for (done, line) in strokes(drawing, free, moved).iter().enumerate() {
+            let line: Vec<_> = line.iter().map(|(x, y)| scale.pixel(*x, *y)).collect();
+            let drawn = self.draw_line(found, &line, scale, signal);
+            drawn.map_err(|trouble| half_done(done > 0, trouble))?;
+        }
+        Ok(None)
+    }
+
+    fn draw_line(
+        &mut self,
+        found: &Found,
+        line: &[(i32, i32)],
+        scale: Scale,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
+            return Ok(());
+        };
+        let window = found.window()?;
+        if !has_kept_up(window, SIGN) {
+            return Err(Trouble::NoAnswer);
+        }
+        nobody_holds(signal)?;
+        self.end_last_click(first, signal)?;
+        // Only now, because all of that can take a while.
+        let sheet = found.element()?;
+        for at in [first, last] {
+            let hit = self.uia.at(at)?;
+            let is_layer = || covers(scale.place(hit.area()), scale.place(sheet.area()));
+            if !self.uia.is_inside(&hit, sheet) && !self.uia.is_inside(sheet, &hit) && !is_layer() {
+                return Err(covered());
+            }
+        }
+        let mut is_down = false;
+        let sent = input::send(
+            &stroke(line),
+            signal,
+            || nobody_holds(signal).and_then(|()| found.is_in_front()),
+            |input| {
+                is_down = true;
+                post(input)?;
+                is_down = !input.contains(&up());
+                let next = Instant::now() + PAUSE;
+                while let Some(left) = next.checked_duration_since(Instant::now()) {
+                    listen(left);
+                }
+                Ok(())
+            },
+        );
+        if is_down {
+            // Whatever ended it. Otherwise the app would go on drawing.
+            let _ = post(&vec![up()]);
+        }
+        sent?;
+        self.clicked = Some((Instant::now(), first));
+        // It is over only when the app has seen the end of it.
+        let is_taken = has_taken(window, 2, BUSY);
+        is_taken.then_some(()).ok_or(Trouble::Unclear)
     }
 
     fn set_value(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {

@@ -53,6 +53,10 @@ pub fn is_front(pid: u32) -> bool {
 
 /// All that are on the screen now.
 pub fn windows() -> Vec<Listed> {
+    #[cfg(test)]
+    if let Some(windows) = super::fake::windows() {
+        return windows;
+    }
     let option = CGWindowListOption::OptionOnScreenOnly;
     let Some(list) = CGWindowListCopyWindowInfo(option, kCGNullWindowID) else {
         return Vec::new();

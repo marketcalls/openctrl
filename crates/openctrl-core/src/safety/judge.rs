@@ -44,6 +44,7 @@ impl Judge<'_> {
                     .and(|| named.map_or(Decision::Go, |control| self.press(Some(control))))
             }
             Action::Drag { .. } => self.drop(),
+            Action::Draw(..) => self.draw(control),
             Action::ReadText(_) => match control {
                 Some(control) if is_secret(control) => never("openctrl does not read passwords."),
                 _ => Decision::Go,

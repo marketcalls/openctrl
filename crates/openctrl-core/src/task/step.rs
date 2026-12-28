@@ -271,6 +271,7 @@ impl Run<'_, '_> {
             nobody_said.agreed_sites = told.agreed_sites.clone();
             nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
+            nobody_said.draws = told.wants_drawing();
         }
         match (self.worker.judge)(action, target, &nobody_said) {
             Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true),
@@ -287,6 +288,7 @@ impl Run<'_, '_> {
         text: Option<String>,
     ) -> Result<(), Outcome> {
         let is_adjusted = matches!(action, Action::Adjust(_));
+        let is_drawn = matches!(action, Action::Draw(..));
         let (place, text) = if is_adjusted {
             (text, None)
         } else {
@@ -306,12 +308,14 @@ impl Run<'_, '_> {
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
             Some(Hidden::Unreadable(_)) => Last::Unseen,
-            // No window shows how loud it is. The system said that it worked.
-            _ if is_adjusted => Last::Changed,
+            // No window shows how loud it is, and no control what is drawn. The system said that it worked.
+            _ if is_adjusted || is_drawn => Last::Changed,
             _ if seen.same(&self.memory.newest) => Last::Unchanged,
             _ => Last::Changed,
         };
         self.memory.see(seen);
+        // Without this, a drawing in many replies would look like a task that stands still.
+        self.memory.learned |= is_drawn;
         // To wait is not to do something, but it can show that the step before it worked after all.
         if !matches!(action, Action::WaitFor(..)) || last == Last::Changed {
             self.memory.last = last;
@@ -319,6 +323,8 @@ impl Run<'_, '_> {
         let mut result = match last {
             Last::Unchanged => "done, but nothing changed on the screen.",
             Last::Unseen => "done, but the screen could not be read afterwards.",
+            // Otherwise the AI could think that nothing came of it, and draw it a second time.
+            _ if is_drawn => "done. The list of controls does not show what is drawn.",
             _ => "done.",
         }
         .to_owned();
@@ -480,6 +486,7 @@ fn can_commit(action: &Action) -> bool {
         | Action::SetValue(..)
         | Action::Menu(_)
         | Action::Drag { .. }
+        | Action::Draw(..)
         | Action::Type(..)
         | Action::Key(..)
         | Action::ClickAt { .. } => true,
@@ -496,15 +503,18 @@ fn commits_late(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::Key(..)
             | Action::Drag { .. }
+            | Action::Draw(..)
             | Action::CloseApp(_)
     )
 }
 
-/// What the person agreed to with a yes to this step: to open the site, or to type there.
+/// What the person agreed to with a yes to this step: to open the site, or to type or draw there.
 fn site(action: &Action, target: &Target) -> Option<String> {
     match action {
         Action::OpenUrl(address) => Some(address.host().into()),
-        Action::Type(..) | Action::SetValue(..) => place_of(&target.app, target.window.as_ref()),
+        Action::Type(..) | Action::SetValue(..) | Action::Draw(..) => {
+            place_of(&target.app, target.window.as_ref())
+        }
         _ => None,
     }
 }

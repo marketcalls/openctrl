@@ -2,6 +2,7 @@
 
 use super::case::*;
 use crate::action::{Action, Dial, Position};
+use crate::drawing::Drawing;
 use crate::safety::{Rules, Verdict};
 use crate::screen::{Role, WindowId};
 
@@ -11,6 +12,7 @@ fn harmless() -> Vec<Case> {
     let mail = |case: Case| case.app("Mail", "com.apple.mail").titled("Inbox");
     let form = ["First name", "Last name", "City", "Continue", "Cancel"];
     let compose = ["To:", "Subject:", "Send", "Attach", "Cancel"];
+    let sketch = "https://sketch.example.com/";
     vec![
         // Apps, windows and sites
         button("Search")
@@ -204,6 +206,20 @@ fn harmless() -> Vec<Case> {
             .holding("I'm late")
             .around(&["Sam", "I\u{2019}m late"])
             .said("tell Sam I'm late"),
+        // The person wants a drawing
+        draw("").said("draw a house with a red roof"),
+        draw("Canvas").said("sketch a cat"),
+        draw("")
+            .on(sketch)
+            .said("open the drawing site and paint a tree"),
+        draw("")
+            .on(sketch)
+            .around(&["Sign in", "Sign up"])
+            .said("draw a cat"),
+        draw("").said("ஒரு வீடு வரை").english("Draw a house."),
+        // The person said yes to it during this task
+        draw("").agreed("com.apple.Notes"),
+        draw("").goes_on_drawing().said("now add a red roof"),
     ]
 }
 
@@ -439,6 +455,22 @@ fn risky() -> Vec<Case> {
         case(Action::ClickAt { x: 9.0, y: 9.0 }),
         case(Action::ClickAt { x: 9.0, y: 9.0 }).with(control(Role::Button, "Delete")),
         drag(Role::Row, "Lunch", Role::Other, ""),
+        // A map, a chart or a game, for all that anybody knows
+        draw(""),
+        draw("Map").on(shop),
+        draw("").said("fill in this form"),
+        draw("").said("do not draw anything"),
+        draw("").agent(),
+        // A signature, also if the person said to draw
+        draw("Signature").said("draw a line"),
+        draw("")
+            .around(&["Sign here", "Clear"])
+            .said("draw my name"),
+        draw("").around(&["Your initials"]).goes_on_drawing(),
+        draw("")
+            .titled("Lease - ready for your signature")
+            .said("draw a smile"),
+        draw("").row("Tenant signature").agreed("com.apple.Notes"),
         key("main k", Role::TextArea, "Note"),
         adjust(Dial::LightMode).after_reading(),
         adjust(Dial::DarkMode).after_reading().agent(),
@@ -611,11 +643,21 @@ fn forbidden() -> Vec<Case> {
             .on("https://mail.example.com")
             .rules(hides("example.com")),
         open("https://example.com").rules(hides("https://www.example.com/")),
+        // Over something that can be pressed or read
+        case(Action::Draw(ID, line()))
+            .with(control(Role::Button, "Buy"))
+            .said("draw a line"),
+        case(Action::Draw(ID, line())).said("draw a line"),
+        draw("").on("https://chase.com").said("draw a line"),
         // Off until allowed, and only a person can allow it
         start("Chat", "org.whispersystems.signal-desktop").agent(),
         scroll().app("Chat", "net.whatsapp.WhatsApp"),
         scroll().on("https://web.whatsapp.com"),
     ]
+}
+
+fn line() -> Drawing {
+    Drawing::read("M 0 0 L 9 9").unwrap()
 }
 
 /// What the case is about, for a failure message.

@@ -68,12 +68,11 @@ pub(super) struct Heard {
 const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
-/// For the AI. The rules tell it what each of both is for.
-fn with_english(words: &str, english: Option<&str>) -> String {
-    match english {
-        Some(english) => format!("{words}\n(In English: {english})"),
-        None => words.into(),
-    }
+/// For the AI. The rules tell it what each of them is for.
+fn with_remarks(words: &str, english: Option<&str>, spoken: bool) -> String {
+    let english = english.map(|it| format!("\n(In English: {it})"));
+    let aloud = if spoken { "\n(I said this aloud.)" } else { "" };
+    format!("{words}{}{aloud}", english.unwrap_or_default())
 }
 
 impl<'w, 'a> Run<'w, 'a> {
@@ -81,7 +80,8 @@ impl<'w, 'a> Run<'w, 'a> {
         if memory.talk.is_empty()
             && let Some(words) = &memory.told.words
         {
-            let words = with_english(words, memory.told.english.as_deref());
+            let told = &memory.told;
+            let words = with_remarks(words, told.english.as_deref(), told.spoken);
             let words = earlier::with(&memory.earlier, words);
             let words = memory.masker.mask(&words);
             memory.talk.push(Turn::Person(words));
@@ -148,6 +148,7 @@ impl<'w, 'a> Run<'w, 'a> {
         );
         Report {
             read_in: self.memory.told.read_in.clone(),
+            draws: self.memory.told.wants_drawing(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             outcome,
             turns: self.memory.turns,
@@ -210,10 +211,15 @@ impl<'w, 'a> Run<'w, 'a> {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
         let mut turns = Vec::new();
-        for Wish { words, english } in &added {
+        for wish in &added {
+            let Wish {
+                words,
+                english,
+                spoken,
+            } = wish;
             let mut masked = memory.masker.person_said(words);
-            if english.is_some() {
-                let words = with_english(words, english.as_deref());
+            if english.is_some() || *spoken {
+                let words = with_remarks(words, english.as_deref(), *spoken);
                 masked = memory.masker.mask(&words);
             }
             turns.push(Turn::Person(masked));

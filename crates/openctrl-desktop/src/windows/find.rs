@@ -3,6 +3,7 @@
 use super::apps;
 use super::around::{self, Said};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
+use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER, Which};
 use super::habits::is_english;
 use super::keys::{Piece, may_be_a_shortcut, pieces};
@@ -116,6 +117,7 @@ impl Desk {
             | Action::SetValue(id, _)
             | Action::Type(id, _)
             | Action::Key(id, _)
+            | Action::Draw(id, _)
             | Action::ReadText(id)
             | Action::Scroll {
                 control: Some(id), ..
@@ -352,6 +354,16 @@ impl Desk {
             found.drop = Some(read.elements[index].clone());
         }
         self.fill(&mut found, front, &read, index)?;
+        if let Action::Draw(_, drawing) = action {
+            let now = found.target.control.as_ref().and_then(|it| it.free);
+            let now = now.ok_or_else(no_sheet)?;
+            let seen = fits(drawing, remembered.control.free)?;
+            let place = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
+            let before = remembered.window;
+            let moved = (place.x - before.x, place.y - before.y);
+            still_fits(drawing, seen, moved, now)?;
+            found.target.around.extend(beside(&read.nodes, index));
+        }
         let keys = match action {
             Action::Key(_, keys) => Some(keys.clone()),
             Action::Type(_, text) if pieces(text).contains(&Piece::Return) => Some(Keys {

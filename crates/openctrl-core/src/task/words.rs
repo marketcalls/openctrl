@@ -25,6 +25,7 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
             None => format!("Choosing {}", short(&names.join(", "), NAME)),
         },
         Action::Drag { .. } => format!("Dragging {control} to {}", name(target.drop.as_ref())),
+        Action::Draw(..) => format!("Drawing in {}", window(target)),
         Action::Scroll { direction, .. } => format!("Scrolling {}", way(*direction)),
         Action::Key(_, keys) => match (&target.pressed_by_key, target.menu_item.last()) {
             (Some(button), _) => format!("Pressing {}", name(Some(button))),

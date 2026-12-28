@@ -108,6 +108,8 @@ pub struct Report {
     pub about: Option<Place>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
+    /// The person wanted a drawing, as `Told` has it.
+    pub draws: bool,
     /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,

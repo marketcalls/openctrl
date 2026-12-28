@@ -278,6 +278,10 @@ impl Element {
 
     /// What this app shows at a point.
     pub fn at(&self, x: f32, y: f32) -> Result<Element, Failed> {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::at(x, y) {
+            return answer;
+        }
         let mut found: *const AXUIElement = ptr::null();
         // SAFETY: `found` is a valid place for the answer.
         let error = unsafe {
