@@ -3,9 +3,10 @@
 use super::apps;
 use super::around::{self, Said};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
+use super::files::{self, FILE_MANAGER, Which};
 use super::habits::is_english;
 use super::keys::{Piece, may_be_a_shortcut, pieces};
-use super::kind::Part;
+use super::kind::{Part, is};
 use super::matching::{self, Focus, Seen, Wanted};
 use super::menu::{self, How};
 use super::names::DIALOG;
@@ -14,7 +15,7 @@ use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::points::Area;
 use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, read};
-use super::selected::selected;
+use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::{known, system};
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 use windows::Win32::UI::Accessibility::{
-    UIA_CulturePropertyId, UIA_LegacyIAccessibleStatePropertyId,
+    UIA_ControlTypePropertyId, UIA_CulturePropertyId, UIA_LegacyIAccessibleStatePropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DC_HASDEFID, DM_GETDEFID, GetDlgItem, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
@@ -74,6 +75,8 @@ pub struct Found {
     pub root: Option<Element>,
     pub element: Option<Element>,
     pub drop: Option<Element>,
+    /// What is at the point that is clicked.
+    pub hit: Option<Element>,
     pub menu: Option<How>,
     /// Of the app that opens.
     pub path: Option<PathBuf>,
@@ -157,6 +160,7 @@ impl Desk {
                 found.target.menu_item = item.path;
                 found.menu = Some(item.how);
                 found.target.selected = self.in_focus(&front)?;
+                self.see_what_runs(&mut found, &front, None);
                 Ok(found)
             }
             Aim::Front(here) => {
@@ -290,6 +294,7 @@ impl Desk {
             Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
             hit => hit.ok().and_then(|it| self.position(&read, it)),
         };
+        found.hit = hit.map(|it| read.elements[it].clone());
         let index = hit.unwrap_or(0);
         let mut near = std::iter::once(index).chain(above(&read.nodes, index));
         let usable = near.find(|&it| {
@@ -308,6 +313,7 @@ impl Desk {
             };
             found.target.inner_pages = inner_pages_at(&read.nodes, dot);
         }
+        self.see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
     }
 
@@ -363,7 +369,43 @@ impl Desk {
             let like = front.only(element);
             found.target.selected = self.selected_for(element, front.focus.as_ref(), &like)?;
         }
+        self.see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
+    }
+
+    /// Whether opening the row, or else what is selected, runs something. Only the file manager opens files, and it hides their
+    /// endings. `at` is the control that was found.
+    fn see_what_runs(&self, found: &mut Found, front: &Front, at: Option<(&Reading, usize)>) {
+        if front.app.id != FILE_MANAGER {
+            return;
+        }
+        let is_key = matches!(found.action, Action::Key(..));
+        let is_command = at.is_none_or(|(read, index)| is_for_selection(&read.nodes, index));
+        let row = at.and_then(|(read, index)| {
+            let mut near = std::iter::once(index).chain(above(&read.nodes, index));
+            let row = near.find(|&it| read.nodes[it].role == Role::Row)?;
+            Some(&read.elements[row])
+        });
+        // The list on the left holds only folders.
+        let in_tree =
+            row.is_some_and(|it| it.number(UIA_ControlTypePropertyId) == Some(is::TREE_ITEM));
+        if in_tree && !is_command {
+            found.target.runs = Some(false);
+            return;
+        }
+        let which = match row {
+            // A menu that is open has the focus itself, so the names may be missing.
+            _ if is_command => Which::Selected(found.target.selected.clone()),
+            // Without anything selected, a key opens nothing.
+            _ if is_key && found.target.selected.is_empty() => return,
+            _ if is_key => Which::Selected(found.target.selected.clone()),
+            Some(row) => {
+                let until = Instant::now() + SELECTED;
+                Which::Called(name(&self.uia, row, &front.only(row), until))
+            }
+            None => return,
+        };
+        found.target.runs = files::runs_something(front.handle, which);
     }
 
     /// Where a control of an earlier look is now.
@@ -597,6 +639,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         root: None,
         element: None,
         drop: None,
+        hit: None,
         menu: None,
         path: None,
         said: Vec::new(),

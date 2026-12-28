@@ -479,10 +479,13 @@ fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
                 wrong.push(format!("{special} {named:?}: {result:?} {lines:?}"));
                 continue;
             }
-            // Now that something is selected, the question names it, and then the key goes out.
+            // A question that names what is selected now counts, and then the key goes out.
             let look = bench.look();
             let named = bench.windows.find(&delete, &look).unwrap().selected;
-            assert_eq!(named.len(), 1, "{named:?}");
+            let [selected] = &named[..] else {
+                panic!("{named:?}");
+            };
+            let delete = Action::Key(id(&look, Role::Row, selected), keys("delete", false));
             assert_eq!(bench.run(&look, delete), Ok(None));
             bench.expect("key Lines");
         }

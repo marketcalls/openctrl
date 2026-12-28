@@ -97,6 +97,10 @@ fn listed(window: &CFDictionary<CFString, CFType>) -> Option<Listed> {
 
 /// The app with this process. One that has just started can be missing from the system's list. Then its files tell who it is.
 pub fn running(pid: u32) -> Running {
+    #[cfg(test)]
+    if let Some(app) = super::fake::running(pid) {
+        return app;
+    }
     let listed = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed());
     let text = |it: Option<objc2::rc::Retained<NSString>>| it.map(|it| it.to_string());
     let name = listed.as_ref().and_then(|it| text(it.localizedName()));

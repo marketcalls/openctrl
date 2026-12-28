@@ -180,7 +180,7 @@ fn text(item: &IShellItem, kind: SIGDN) -> Option<String> {
 
 /// # Safety
 /// `text` comes from the system, which leaves it to the caller to give it back.
-unsafe fn own(text: PWSTR) -> Option<String> {
+pub unsafe fn own(text: PWSTR) -> Option<String> {
     // SAFETY: as promised by the caller.
     unsafe {
         let copy = text.to_string().ok();
@@ -229,7 +229,7 @@ fn execute(what: String, then: impl FnOnce(Outcome) + Send + 'static) {
     });
 }
 
-fn with_com<T>(work: impl FnOnce() -> T) -> T {
+pub fn with_com<T>(work: impl FnOnce() -> T) -> T {
     // SAFETY: every success is paired with one `CoUninitialize` on the same thread.
     unsafe {
         let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);

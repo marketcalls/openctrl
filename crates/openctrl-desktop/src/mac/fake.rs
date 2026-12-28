@@ -3,6 +3,7 @@
 
 use super::ax::{Answer, Element, Failed, Value};
 use super::input::Event;
+use openctrl_core::screen::Running;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
@@ -17,6 +18,8 @@ struct Screen {
     done: Vec<(String, Element)>,
     made: u32,
     keys: Keys,
+    /// The app that it plays, if that matters.
+    id: Option<String>,
     /// Fields that take a text without showing it.
     quiet: Vec<Element>,
 }
@@ -83,6 +86,11 @@ impl Fake {
         let bar = thing("AXMenuBar", None);
         set(&self.app, "AXMenuBar", Value::One(bar.clone()));
         draw(&bar, drawing)
+    }
+
+    /// From now on it plays the app with this id.
+    pub fn is_app(&self, id: &str) {
+        screen(|it| it.id = Some(id.into()));
     }
 
     pub fn focus(&self, element: &Element) {
@@ -306,6 +314,15 @@ pub fn get(element: &Element, name: &str) -> Option<Answer> {
     screen(|it| match it.things.get(element) {
         Some(known) => known.get(name).cloned().unwrap_or(Err(Failed::Unknown)),
         None => Err(Failed::Gone),
+    })
+}
+
+pub fn running(pid: u32) -> Option<Running> {
+    let id = screen(|it| it.id.clone())??;
+    Some(Running {
+        name: "Things".into(),
+        id,
+        pid,
     })
 }
 

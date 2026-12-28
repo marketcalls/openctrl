@@ -180,8 +180,13 @@ impl Desk {
         let scale = system::scale(window);
         let place = scale.pixel(x, y);
         self.end_last_click(place, signal)?;
-        let looks_the_same = || self.looks_the_same(window, scale, place);
-        found.send(&[clicks(Button::Left, place, 1)], looks_the_same, signal)?;
+        // A picture shows not every window that lies over another one.
+        let is_the_same = || {
+            let hit = found.hit.as_ref();
+            hit.map_or(Ok(()), |it| self.reaches(it, place))?;
+            self.looks_the_same(window, scale, place)
+        };
+        found.send(&[clicks(Button::Left, place, 1)], is_the_same, signal)?;
         self.clicked = Some((Instant::now(), place));
         Ok(None)
     }

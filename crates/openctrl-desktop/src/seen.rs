@@ -6,6 +6,7 @@
 
 pub mod around;
 pub mod clock;
+pub mod files;
 pub mod matching;
 pub mod near;
 pub mod page;

@@ -534,6 +534,65 @@ fn a_command_names_the_files_that_are_selected_and_counts_only_for_them() {
     );
 }
 
+/// Whether each of these runs something: a double click on a file, Return with files selected, and a menu command for them.
+#[test]
+fn an_app_in_the_file_manager_is_known_although_its_ending_is_hidden() {
+    let files = "
+AXOutline Files
+  AXRow
+    AXCell
+      AXTextField =Letter
+  AXRow
+    AXCell
+      AXTextField =Setup
+  AXRow
+    AXCell
+      AXTextField =Other";
+    let (mut desk, all) = Desk::new(files);
+    let [letter, setup, other] = [1, 4, 7];
+    let say = |row: usize, name: &str, what: &str| {
+        fake::set(&all[row + 2], name, fake::text(what));
+    };
+    say(letter, "AXURL", "file:///Volumes/Disk/Letter.txt");
+    say(setup, "AXURL", "file:///Volumes/Disk/Setup.app/");
+    // Without an address nobody knows, unless the name shows that it is a program.
+    say(other, "AXFilename", "Other.txt");
+    desk.app.focus(&all[0]);
+    desk.app.is_app("com.apple.finder");
+    let look = desk.look();
+    let runs = |desk: &mut Desk, action: &Action| desk.mac.find(action, &look).unwrap().runs;
+
+    for (name, wanted) in [
+        ("Letter", Some(false)),
+        ("Setup", Some(true)),
+        ("Other", None),
+    ] {
+        let open = Action::DoubleClick(id(&look, name));
+        assert_eq!(runs(&mut desk, &open), wanted, "{name}");
+    }
+    for (rows, wanted) in [
+        (vec![], None),
+        (vec![letter], Some(false)),
+        (vec![letter, setup], Some(true)),
+        (vec![letter, other], None),
+    ] {
+        let chosen = rows.iter().map(|&it| all[it].clone()).collect();
+        fake::set(&all[0], "AXSelectedRows", Value::Many(chosen));
+        // What is selected counts, and not the row that the key is meant for.
+        let open = Action::Key(id(&look, "Letter"), keys("return", false));
+        assert_eq!(runs(&mut desk, &open), wanted, "{rows:?}");
+        assert_eq!(runs(&mut desk, &to_the_trash()), wanted, "{rows:?}");
+    }
+    say(other, "AXFilename", "Other.command");
+    let open = Action::DoubleClick(id(&look, "Other"));
+    assert_eq!(runs(&mut desk, &open), Some(true));
+
+    // In every other app a double click opens a message or a row.
+    desk.app.is_app("com.example.mail");
+    let open = Action::DoubleClick(id(&look, "Setup"));
+    assert_eq!(runs(&mut desk, &open), None);
+}
+
 #[test]
 fn something_selected_without_a_readable_name_is_not_left_out() {
     let (mut desk, files) = Desk::new(FILES);
