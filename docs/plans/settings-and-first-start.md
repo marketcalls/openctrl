@@ -14,6 +14,6 @@ The windows ask everything through one trait, `Home`, so they are tested without
 - [ ] By hand on both systems: open at login, light and dark while it is open, a second display, a screen reader.
 - [ ] Which apps count as encrypted mail and messaging comes from the safety rules. Until then the list is empty.
 - [ ] Your AI: provider, model, key, daily limit, coding agents. Needs the AI connection.
-- [ ] First start: choose the AI, connect, allow three things, try a command.
+- [x] First start: choose the AI, connect, allow three things, try a command.
 - [ ] Updates, with the way back to the version before.
 - [ ] Saved tasks and Activity, together with learned tasks.

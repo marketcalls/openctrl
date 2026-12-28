@@ -1,7 +1,8 @@
 //! What settings and first start are made of, besides the parts they share with the bar. Everything here also works without a mouse.
 
+use crate::home::Permission;
 use crate::icon::{self, Icon};
-use crate::parts::{SEMIBOLD, pressable, reachable};
+use crate::parts::{Button, SEMIBOLD, pressable, reachable};
 use crate::text_input::TextInput;
 use crate::theme::Theme;
 use gpui::{
@@ -108,6 +109,99 @@ pub fn field(input: Entity<TextInput>, theme: &Theme) -> Div {
         .text_size(px(14.0))
         .line_height(px(20.0))
         .child(input)
+}
+
+/// One of a few ways to go on, each with a sentence about it.
+pub fn choice_row(
+    name: &'static str,
+    text: &'static str,
+    icon: Icon,
+    chosen: bool,
+    theme: &Theme,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let line = if chosen { theme.action } else { theme.edge };
+    let toggled = if chosen {
+        Toggled::True
+    } else {
+        Toggled::False
+    };
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(px(15.0))
+                .line_height(px(20.0))
+                .font_weight(SEMIBOLD)
+                .child(name),
+        )
+        .child(small(text, theme));
+    let radio = div()
+        .size(px(18.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.0))
+        .border(px(if chosen { 2.0 } else { 1.0 }))
+        .border_color(line)
+        .when(chosen, |radio| {
+            radio.child(div().size(px(8.0)).rounded(px(4.0)).bg(theme.action))
+        });
+    reachable(pressable(name, name), theme)
+        .role(Role::RadioButton)
+        .aria_toggled(toggled)
+        .debug_selector(move || name.into())
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .p(px(if chosen { 13.0 } else { 14.0 })) // the line takes the rest
+        .rounded(px(10.0))
+        .border(px(if chosen { 2.0 } else { 1.0 }))
+        .border_color(line)
+        .child(icon.draw(px(20.0), theme.text))
+        .child(words)
+        .child(radio)
+        .on_click(click)
+}
+
+/// What the person allowed in the system, and a button for what is missing.
+pub fn permission_rows(
+    permissions: &[Permission],
+    theme: &Theme,
+    allow: impl Fn(usize) -> Button,
+) -> Div {
+    let list = permissions.iter().enumerate().map(|(index, permission)| {
+        let end = match permission.granted {
+            true => allowed(theme).into_any_element(),
+            false => allow(index)
+                .named(format!("Allow {}", permission.name))
+                .into_any_element(),
+        };
+        row(
+            permission.name.clone(),
+            permission.reason.clone(),
+            theme,
+            end,
+        )
+    });
+    rows(list.collect(), theme)
+}
+
+fn allowed(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .text_color(theme.success)
+        .child(Icon::Check.draw(icon::SIZE, theme.success))
+        .child("Allowed")
 }
 
 /// Something to know, not to press.

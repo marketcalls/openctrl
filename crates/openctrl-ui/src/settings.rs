@@ -4,7 +4,7 @@ mod ai;
 mod updates;
 
 use crate::ai_form::AiForm;
-use crate::controls::{Pick, Picked, field, notice, row, rows, small, switch};
+use crate::controls::{Pick, Picked, field, notice, permission_rows, row, rows, small, switch};
 use crate::home::{Changed, KnownApp, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
@@ -13,10 +13,10 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::Updates;
 use gpui::{
-    AnyElement, AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString, Size,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
-    div, point, prelude::FluentBuilder, px, size,
+    AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Render, Role, SharedString, Size, StatefulInteractiveElement,
+    Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions, div, point,
+    prelude::FluentBuilder, px, size,
 };
 use openctrl_core::Address;
 use openctrl_core::settings::Appearance;
@@ -506,30 +506,16 @@ impl SettingsWindow {
     }
 
     fn list_of_permissions(&self, cx: &mut Context<Self>) -> Div {
-        let theme = &self.theme;
-        let list = self
-            .permissions
-            .iter()
-            .enumerate()
-            .map(|(index, permission)| {
-                let end: AnyElement = if permission.granted {
-                    allowed(theme).into_any_element()
-                } else {
-                    let name = format!("Allow {}", permission.name);
-                    self.button("Allow", name, cx, move |this, _, cx| {
-                        this.preferences.read(cx).home().ask_for(index);
-                    })
-                    .into_any_element()
-                };
-                row(
-                    permission.name.clone(),
-                    permission.reason.clone(),
-                    theme,
-                    end,
-                )
-            });
-        let list = list.collect();
-        rows(list, theme)
+        let weak = cx.weak_entity();
+        permission_rows(&self.permissions, &self.theme, |index| {
+            let weak = weak.clone();
+            let ask = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.preferences.read(cx).home().ask_for(index);
+                });
+            };
+            Button::new("Allow", Kind::Quiet, &self.theme, ask).in_window()
+        })
     }
 
     fn hidden_apps(&self, cx: &mut Context<Self>) -> Div {
@@ -713,18 +699,6 @@ impl SettingsWindow {
 fn is_site(entry: &str, window: &SettingsWindow) -> bool {
     let known = window.apps.iter().flatten().any(|app| app.id == entry);
     !known && site(entry).as_deref() == Some(entry)
-}
-
-fn allowed(theme: &Theme) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .text_size(px(14.0))
-        .line_height(px(20.0))
-        .text_color(theme.success)
-        .child(Icon::Check.draw(icon::SIZE, theme.success))
-        .child("Allowed")
 }
 
 impl Render for SettingsWindow {

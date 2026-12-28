@@ -8,8 +8,8 @@ use crate::parts::{Button, Kind};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use gpui::{
-    App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Task, Window, div, px,
+    App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use openctrl_core::settings::AiChoice;
 
@@ -45,6 +45,11 @@ enum State {
     WantsKey(Option<SharedString>),
     Works(Connected),
 }
+
+/// The service answered, and a model is chosen.
+pub struct Works;
+
+impl EventEmitter<Works> for AiForm {}
 
 impl AiForm {
     pub fn new(
@@ -143,6 +148,12 @@ impl AiForm {
         }
     }
 
+    /// Whether openctrl can ask this AI now.
+    pub fn works(&self, cx: &App) -> bool {
+        let ai = self.preferences.read(cx).settings().ai.as_ref();
+        matches!(self.state, State::Works(_)) && ai.map(place) == self.at
+    }
+
     fn choose_service(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = false;
         self.offered.clear();
@@ -231,7 +242,10 @@ impl AiForm {
     fn offer_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let first = self.models().iter().find(|model| model.first).cloned();
         match (self.chosen(cx), first) {
-            (Some(_), _) => self.show_models(cx),
+            (Some(_), _) => {
+                self.show_models(cx);
+                cx.emit(Works);
+            }
             (None, Some(first)) => self.choose_model(first, cx),
             (None, None) => self.look_for_model(window, cx),
         }
@@ -300,6 +314,7 @@ impl AiForm {
             preferences.change(|settings| settings.ai = Some(choice), cx)
         });
         self.show_models(cx);
+        cx.emit(Works);
     }
 
     // What it looks like

@@ -20,6 +20,7 @@ pub enum Icon {
     Back,
     Download,
     Key,
+    Terminal,
 }
 
 pub const SIZE: Pixels = px(16.0);
@@ -61,6 +62,10 @@ impl Icon {
             Icon::Download => ("M8 2.5V9.5M5 7L8 10L11 7M3 13H13", false),
             Icon::Key => (
                 "M2.5 10.5a2.75 2.75 0 1 0 5.5 0a2.75 2.75 0 1 0 -5.5 0M7.3 8.6L13 3M10.6 5.4L12.6 7.4",
+                false,
+            ),
+            Icon::Terminal => (
+                "M2.5 3.5H13.5V12.5H2.5ZM5 6.3L6.8 8L5 9.7M8.5 9.8H11",
                 false,
             ),
         };

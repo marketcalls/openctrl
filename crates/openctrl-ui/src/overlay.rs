@@ -70,6 +70,8 @@ pub struct Overlay {
     moved: Moved,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
+    /// Stands in the bar when it opens next.
+    first_words: Option<String>,
 }
 
 /// The person wants to change something, perhaps something certain.
@@ -100,6 +102,7 @@ impl Overlay {
             placed: Point::default(),
             moved: None,
             leaving: None,
+            first_words: None,
         };
         overlay.follow(cx);
         if let Some(visits) = overlay.engine.visits() {
@@ -121,6 +124,11 @@ impl Overlay {
         if !self.is_busy(cx) {
             self.want(State::Typing, cx);
         }
+    }
+
+    pub fn open_with(&mut self, words: String, cx: &mut Context<Self>) {
+        self.first_words = Some(words);
+        self.open(cx);
     }
 
     /// A task runs or waits for the person.
@@ -250,9 +258,13 @@ impl Overlay {
                     }
                     Step::Show(window, state) => {
                         let keyboard = state == State::Typing;
+                        let words = this.update(cx, |this, _| this.first_words.take());
                         let panel = window.update(cx, |bar, window, cx| {
                             if keyboard {
                                 bar.type_now(window, cx);
+                                if let Ok(Some(words)) = words {
+                                    bar.write(&words, cx);
+                                }
                             }
                             (Panel::of(window), bar.size())
                         });
@@ -270,8 +282,12 @@ impl Overlay {
                         }
                     }
                     Step::TakeKeyboard(window) => {
+                        let words = this.update(cx, |this, _| this.first_words.take());
                         let panel = window.update(cx, |bar, window, cx| {
                             bar.take_keyboard(window, cx);
+                            if let Ok(Some(words)) = words {
+                                bar.write(&words, cx);
+                            }
                             Panel::of(window)
                         });
                         if let Ok(Some(panel)) = panel {
@@ -559,6 +575,24 @@ mod tests {
         assert_eq!(desk.state(cx), State::Hidden);
         desk.press(1, cx);
         assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    /// From the first start. Return is left to the person.
+    #[gpui::test]
+    fn the_bar_can_open_with_words_to_try(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay.open_with("open calculator".into(), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Typing);
+        assert!(desk.engine.submitted.borrow().is_empty());
+        desk.keys("up enter", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open calculator"]);
+        desk.press(1, cx);
+        desk.press(1, cx);
+        desk.keys("x enter", cx);
+        assert_eq!(desk.engine.submitted.borrow()[1..], ["x"], "only once");
     }
 
     #[gpui::test]

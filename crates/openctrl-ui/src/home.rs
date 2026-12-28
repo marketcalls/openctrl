@@ -223,6 +223,8 @@ pub mod tests {
         pub refuses: Cell<bool>,
         pub login: Cell<bool>,
         pub granted: Cell<[bool; 3]>,
+        /// Like Windows.
+        pub allows_everything: bool,
         pub asked: RefCell<Vec<usize>>,
         pub known: Vec<KnownApp>,
         /// What a service answers, by its name or address.
@@ -269,9 +271,15 @@ pub mod tests {
                 reason: format!("Why: {name}"),
                 granted,
             };
+            let asked_for = if self.allows_everything {
+                0
+            } else {
+                names.len()
+            };
             names
                 .into_iter()
                 .zip(self.granted.get())
+                .take(asked_for)
                 .map(permission)
                 .collect()
         }

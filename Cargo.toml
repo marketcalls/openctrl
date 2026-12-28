@@ -13,6 +13,9 @@ publish = false
 [profile.dev]
 debug = "line-tables-only" # saves disk
 
+[profile.dev.package."*"]
+debug = false # saves more of it
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -160,6 +160,11 @@ impl Bar {
         cx.notify();
     }
 
+    /// Puts words into the line that the person can change or send.
+    pub fn write(&mut self, words: &str, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_text(words, cx));
+    }
+
     /// Call it just before a window that is already shown gets the keyboard. A question stays, so that keys can answer it.
     pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.scene {
@@ -617,13 +622,6 @@ pub mod tests {
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle};
     use openctrl_core::{Choice, Progress, State, Step};
     use std::cell::RefCell;
-
-    #[cfg(target_os = "macos")] // only the pictures need it
-    impl Bar {
-        pub fn write(&mut self, text: &str, cx: &mut Context<Self>) {
-            self.input.update(cx, |input, cx| input.set_text(text, cx));
-        }
-    }
 
     /// Knows two apps, and keeps what the bar told it.
     #[derive(Default)]

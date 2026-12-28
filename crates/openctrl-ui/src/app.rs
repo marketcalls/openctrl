@@ -6,6 +6,7 @@ use crate::home::{Changed, Home, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice};
 use crate::overlay::{Options, Overlay, WantsSettings};
 use crate::settings::{self, Page, SettingsWindow, View};
+use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
 use crate::updates::{Leaving, Updater, Updates};
 use gpui::{
@@ -42,7 +43,11 @@ pub fn run(
             let busy = move |cx: &App| bar.read(cx).is_busy(cx);
             Updates::new(Rc::new(updater), for_updates, busy, cx)
         });
+        let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
         let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
+        if first_start {
+            windows.update(cx, |windows, cx| windows.setup(cx));
+        }
         cx.spawn(async move |cx| {
             while let Some(choice) = choices.next().await {
                 match choice {
@@ -70,6 +75,7 @@ pub fn run(
 struct Windows {
     preferences: Entity<Preferences>,
     updates: Entity<Updates>,
+    overlay: Entity<Overlay>,
     settings: Option<WindowHandle<SettingsWindow>>,
     menu: Option<MenuBar>,
 }
@@ -110,8 +116,44 @@ impl Windows {
         Windows {
             preferences,
             updates,
+            overlay: overlay.clone(),
             settings: None,
             menu: Some(menu),
+        }
+    }
+
+    /// The first start.
+    fn setup(&mut self, cx: &mut Context<Self>) {
+        cx.activate(true);
+        let bounds = Bounds::centered(None, setup::SIZE, cx);
+        let options = gpui::WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..setup::window_options()
+        };
+        let preferences = self.preferences.clone();
+        let opened = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| SetupWindow::new(preferences, window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            let _ = this.update(cx, |_, cx| {
+                match opened.and_then(|window| window.entity(cx)) {
+                    Ok(setup) => cx.subscribe(&setup, Self::wants).detach(),
+                    Err(error) => eprintln!("openctrl could not open its first window: {error}"),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn wants(&mut self, _: Entity<SetupWindow>, wants: &Wants, cx: &mut Context<Self>) {
+        match wants {
+            Wants::Settings => self.settings(None, cx),
+            Wants::Bar(words) => {
+                let words = words.clone();
+                self.overlay
+                    .update(cx, |overlay, cx| overlay.open_with(words, cx));
+            }
         }
     }
 

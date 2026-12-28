@@ -12,6 +12,7 @@ use crate::home::{Connected, Model, NotConnected, Preferences};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
+use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
 use gpui::{
@@ -20,7 +21,7 @@ use gpui::{
 };
 use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::settings::{AiChoice, Appearance, Settings};
-use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step, Way, Weight};
+use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use std::time::Duration;
 
 /// The examples of the design.
 fn scenes() -> Vec<(Scene, bool)> {
-    let step = |text: &str, state| Step {
+    let step = |text: &str, state| TaskStep {
         text: text.into(),
         state,
     };
@@ -221,6 +222,64 @@ fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
 fn states() {
     draw("states.png", None);
     draw("states-accent.png", Some(rgb(0x007aff)));
+}
+
+/// Every step of the first start, in light and in dark.
+#[test]
+#[ignore = "draws pictures to look at"]
+fn first_start() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let steps = [
+        ("1-choose", Step::Choose),
+        ("2-key", Step::Key),
+        ("2-agent", Step::Agent),
+        ("3-allow", Step::Allow),
+        ("4-try", Step::Try),
+    ];
+    for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
+        for (name, step) in steps {
+            let home = FakeHome {
+                first: Settings {
+                    appearance,
+                    ai: Some(AiChoice {
+                        provider: "Big AI".into(),
+                        address: None,
+                        model: "small".into(),
+                    }),
+                    ..Settings::default()
+                },
+                ..FakeHome::default()
+            };
+            home.granted.set([true, false, false]);
+            let model = Model {
+                id: "small".into(),
+                name: "Small 5.5".into(),
+                sees: Some(true),
+                uses_tools: Some(true),
+                price: Some((0.1, 0.5)),
+                first: true,
+            };
+            let works = Connected {
+                models: vec![model],
+                has_key: true,
+            };
+            home.answers.borrow_mut().insert("Big AI".into(), Ok(works));
+            let shown = |window: &mut Window, cx: &mut gpui::App| {
+                let shortcuts = Box::new(FakeShortcuts::default());
+                let preferences = cx.new(|_| Preferences::new(Rc::new(home), shortcuts));
+                cx.new(|cx| {
+                    let mut setup = SetupWindow::new(preferences, window, cx);
+                    setup.show_step(step, window, cx);
+                    setup
+                })
+            };
+            let window = cx.open_window(setup::SIZE, shown).unwrap();
+            cx.run_until_parked();
+            save(&mut cx, window.into(), &format!("setup-{name}-{look}.png"));
+        }
+    }
 }
 
 /// Every page of the settings, in light and in dark.

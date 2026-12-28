@@ -19,6 +19,7 @@ mod pictures;
 mod place;
 mod scene_view;
 mod settings;
+mod setup;
 mod shortcut;
 mod text_input;
 mod theme;
