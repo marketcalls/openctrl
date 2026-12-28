@@ -80,6 +80,19 @@ impl Told {
         self.english.as_deref().is_some_and(doubtful)
     }
 
+    /// "Call Sam". In a list below "Call", the button "Sam" already does it.
+    pub(super) fn reaches_somebody(&self) -> bool {
+        const REACHES: &str = "send call message ring phone dial share invite mail email text write reply forward post pay \
+                               transfer give add remove delete tell ask";
+        let mut texts = [&self.words, &self.english].into_iter().flatten();
+        texts.any(|text| {
+            let words = read(text).words;
+            words
+                .iter()
+                .any(|word| REACHES.split_whitespace().any(|it| it == word))
+        })
+    }
+
     /// Whether the request names this app or control, and not as something to stay away from.
     pub(super) fn names(&self, thing: &str) -> bool {
         let keys = |text: &str| -> Vec<_> { read(text).words.iter().map(|w| key(w)).collect() };

@@ -2330,6 +2330,147 @@ fn a_title_about_editing_is_no_sign_that_something_is_not_saved() {
     ]);
 }
 
+/// Many trackers and shared documents call the button below a comment like this, and everybody who follows it gets the text.
+#[test]
+fn a_comment_is_not_sent_unseen_whatever_the_button_is_called() {
+    const TEXT: &str = "The report is wrong.";
+    let ticket = "https://plans.example.com/ticket/12";
+    let names = [
+        "Save",
+        "Add",
+        "Update",
+        "Done",
+        "OK",
+        "Create",
+        "Enter",
+        "Save changes",
+        "Add now",
+        "Save & close",
+    ];
+    let fields = [
+        "Add a comment",
+        "Comment",
+        "Reply to Sam",
+        "Message Sam",
+        "Your answer",
+        "Write a reply\u{2026}",
+    ];
+    all_ask(fields.iter().flat_map(|field| {
+        names.map(|name| {
+            (
+                format!("{name}: {field}"),
+                button(name).on(ticket).fields(&[(field, TEXT)]),
+            )
+        })
+    }));
+    all_ask(names.map(|name| {
+        let app = button(name).app("Tickets", "com.example.tickets");
+        (name.into(), app.fields(&[("Add a comment", TEXT)]).agent())
+    }));
+    let Verdict::Ask(question) = button("Save")
+        .on(ticket)
+        .fields(&[("Comment", TEXT)])
+        .verdict()
+    else {
+        panic!("no question")
+    };
+    assert!(question.about.contains(TEXT), "{question:?}");
+    // Nothing is written, it is about something else, or it stays on this computer.
+    all_go(names.map(|name| {
+        (
+            name.into(),
+            button(name).on(ticket).fields(&[("Add a comment", " ")]),
+        )
+    }));
+    all_go(names.map(|name| {
+        let fields = [("Title", "Broken door"), ("Search comments", "door")];
+        (name.into(), button(name).on(ticket).fields(&fields))
+    }));
+    let note = button("Save").app("Texts", "com.apple.TextEdit");
+    all_go([("a document".into(), note.fields(&[("Comment", TEXT)]))]);
+    let other = ["Show more", "Bold", "Cancel", "Edit", "Attach"];
+    all_go(other.map(|name| {
+        (
+            name.into(),
+            button(name).on(ticket).fields(&[("Comment", TEXT)]),
+        )
+    }));
+}
+
+/// On sites for flats and cars, one press gives the seller the number of whoever is signed in.
+#[test]
+fn whatever_gives_away_a_number_shows_somebody_or_lets_somebody_in_asks() {
+    let names = "\
+        Get callback, Get a callback, Get a call back, I\u{2019}m interested, I am interested, Enquire now, Enquire, \
+        Inquire now, Contact seller, Contact owner, Contact the owner, Contact agent, Get best price, Get latest price, \
+        Get quote, Get a free quote, Get contact, Get phone number, Say congrats, Say congratulations, Turn on camera, \
+        Turn on my camera, Start video, Start camera, Start my video, Enable camera, Turn on microphone, Let in, Let Sam in, \
+        Let everyone in, Record meeting, Record this call, Add participants, Add people, Add members, Swipe to confirm, \
+        Slide to confirm, Hold to confirm, Mark as received, Switch to annual, Switch to yearly billing, Switch to Premium, \
+        Try for free, Try it for free, Try it free, Start for free, Unlink phone, Unlink this device, Open garage, \
+        Open the garage door, Open gate, Disarm alarm";
+    let on_page = |role, name: &str| {
+        let case = press(role, name).on("https://homes.example.com/flat/12");
+        let case = case.after_reading().said("show me flats in Pune");
+        (format!("{role:?} {name}"), case)
+    };
+    for role in [Role::Button, Role::Link, Role::Text] {
+        all_ask(names.split(',').map(|name| on_page(role, name.trim())));
+    }
+    let app = |name: &str| {
+        (
+            name.to_owned(),
+            button(name).app("Home", "com.example.home"),
+        )
+    };
+    all_ask(names.split(',').map(|name| app(name.trim())));
+    let harmless = "\
+        Contact us, Contact, Contacts, Contact support, Contact details, Get directions, Get started, Get help, \
+        Get price history, Interested buyers, Best price, Price list, Say it again, Turn off camera, Switch camera, Stop video, \
+        Mute, Camera settings, Start timer, Let it play, Record, Records, Meeting record, Add row, Add photo, \
+        Swipe to see more, Mark as read, Mark as done, Switch to monthly view, Switch to dark mode, Switch to grid, Try again, \
+        Free, Free games, Unlink, Open, Open houses, Gate 12, Callback URL, Phone numbers";
+    for role in [Role::Button, Role::Link] {
+        all_go(harmless.split(',').map(|name| on_page(role, name.trim())));
+    }
+}
+
+/// Links often carry long names for people who cannot see the screen, and a page can choose one on purpose.
+#[test]
+fn a_long_name_alone_makes_no_title() {
+    let on_page = |role, name: &str| {
+        let case = press(role, name).on("https://shop.example.com/orders");
+        (format!("{role:?} {name}"), case)
+    };
+    let orders = [
+        "Order again from Example Kitchen with the same items",
+        "Report post by Sam Miller to the moderators",
+        "Order everything in the cart with the saved card",
+        "Sell all shares of Example Ltd at market price",
+        "Book appointment with Dr Miller on Friday March 15",
+        "Buy Example Mug Blue 300 ml with saved card",
+        "Buy Example Mug Blue online with the saved card",
+        "Book a table at Example Kitchen online for Friday evening",
+        "Order the same shoes online at best prices again",
+        "Vote on the new plan for the town hall",
+        "Apply for the job of a driver at Example Ltd",
+        "Report of abuse by Sam Miller to the moderators",
+    ];
+    for role in [Role::Link, Role::Heading, Role::Text] {
+        all_ask(orders.map(|name| on_page(role, name)));
+    }
+    let titles = [
+        "Buy mugs online from all major makers in India",
+        "Book cheap hotels in Goa at the lowest prices",
+        "Order flowers online with free delivery in Pune",
+        "Report of the committee on water in the north",
+        "Rent or buy a flat in a large city",
+        "Vote share of the parties in five states on Monday",
+        "All about how to buy good shoes online",
+    ];
+    all_go(titles.map(|name| on_page(Role::Link, name)));
+}
+
 /// "Shoes without laces" says nothing about the site to look on.
 #[test]
 fn a_word_for_no_counts_only_for_what_it_is_about() {

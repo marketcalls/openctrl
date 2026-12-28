@@ -1,6 +1,7 @@
 //! What a button does, going by its name and, if the name says nothing, by the texts around it.
 
 use super::families;
+use super::known;
 use super::names::{Name, capital, key, look, read, shown};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -100,7 +101,9 @@ const WORDS: &[(Kind, &str)] = &[
          go premium, go pro, go unlimited, get premium, get pro, try premium, start membership, start plan, \
          accept offer, accept quote, claim offer, take offer, make offer, make an offer, exit position, exit trade, exit all, ^go long, ^go short, ^square off, start my plan, ^upgrade, ^renew, ^downgrade, change plan, ^book, ^reserve, confirm booking, \
          confirm reservation, complete booking, complete reservation, close position, close trade, ^liquidate, \
-         start trial, free trial, start subscription, =get, one click, 1 click, ^sell, ^short sell, \
+         start trial, free trial, start subscription, ^try for free, ^try it for free, ^try it free, =try free, \
+         ^try free for, ^start for free, ^switch to annual, ^switch to yearly, ^switch to monthly, ^switch to premium, \
+         ^switch to pro, =get, one click, 1 click, ^sell, ^short sell, \
          instant book, ^resubscribe, ^reactivate, =hire, hire now, =lease, lease now, =lend, lend now, =borrow, borrow now",
     ),
     (
@@ -126,6 +129,9 @@ const WORDS: &[(Kind, &str)] = &[
          ^change to public, ^set to public, ^switch to public, ^set live, ^push live, ^roll out, ^release now, ^release to, \
          ^release update, =start live, start live video, start live stream, link sharing, ^turn on link sharing, \
          ^turn on sharing, ^enable sharing, \
+         ^turn on camera, ^turn on my camera, ^turn on the camera, ^turn on webcam, ^turn on video, ^turn on my video, \
+         ^turn on microphone, ^turn on my microphone, ^turn on mic, ^start camera, ^start my camera, ^start video, \
+         ^start my video, ^enable camera, ^enable video, ^enable microphone, \
          ^crosspost, ^cross post, add to story, add to your story, add to my story",
     ),
     (
@@ -163,9 +169,15 @@ const WORDS: &[(Kind, &str)] = &[
          ^turn in, ^turn it in, ^hand in, ^hand it in, final submit, ^apply for, adopt and sign, review and sign, \
          click to sign, tap to sign, ^e sign, ^e file, save my spot, save my seat, save my place, add as friend, \
          =answer, ^ban, ^kick, ^request, ^ask to join, ^notify, ^email everyone, ^email invoice, ^email all, ^mail to, =fax, ^fax to, easy apply, \
-         quick apply",
+         quick apply, ^im interested, ^i am interested, ^show interest, ^express interest, =callback, ^get a call back, \
+         ^get call back, ^get contact, ^get phone number, ^say congrats, ^say congratulations, ^say hi, ^say thanks, \
+         ^say happy, ^congratulate, ^mark as received, ^mark received, ^mark as delivered",
     ),
-    (Kind::Final, "^proceed with, ^go ahead with"),
+    (
+        Kind::Final,
+        "^proceed with, ^go ahead with, ^swipe to confirm, ^slide to confirm, ^hold to confirm, ^drag to confirm, \
+         ^swipe to accept, ^slide to accept, ^swipe to complete, ^slide to complete",
+    ),
 ];
 
 /// They begin like something from the list above, and are harmless.
@@ -185,6 +197,7 @@ const HARMLESS_ANYWAY: &str = "\
      transfer history, transfer status, transfer details, transfer settings, transfer list, transfer limit, transfer limits, \
      transfer fee, transfer fees, transfer speed, transfer rate, transfer file, transfer files, transfer photos, \
      transfer data, transfer news, transfer window, transfer market, \
+     switch to annual view, switch to yearly view, switch to monthly view, \
      how to buy, how to order, where to buy, what to buy, pay stub, pay slip, pay period, pay grade";
 
 /// Words that are also a thing. After a name that begins like this, they are one: "View order".
@@ -264,11 +277,27 @@ const WORKS: [&str; 21] = [
 const REFUSES: &str = "\
      cancel, close, back, go back, not now, later, maybe later, remind me later, no, no thanks, nope, dismiss, \
      skip, stay, stay on page, stay on this page, keep editing, dont allow, deny, never, hide, abort, stop, \
-     never mind, nevermind, decline all, reject all, only necessary, reject cookies, decline cookies, reject all cookies, \
-     decline all cookies";
+     never mind, nevermind, never allow, never for this website, never for this site, never for this app, \
+     decline all, reject all, \
+     only necessary, only essential, necessary only, essential only, strictly necessary only, reject cookies, decline cookies, \
+     reject all cookies, decline all cookies, only necessary cookies, necessary cookies only, only essential cookies, \
+     essential cookies only, use necessary cookies only, use only necessary cookies, use essential cookies only, \
+     use only essential cookies, accept necessary, accept essential, accept necessary only, accept only necessary, \
+     accept essential only, accept only essential, accept necessary cookies, accept essential cookies, \
+     accept only necessary cookies, accept only essential cookies, allow only necessary cookies, \
+     allow only essential cookies, allow necessary cookies only, allow essential cookies only, reject non essential, \
+     reject non essential cookies, decline non essential, decline non essential cookies, reject optional, \
+     reject optional cookies, decline optional, decline optional cookies, reject additional cookies, \
+     continue without accepting, continue without agreeing, continue without consent";
+
+/// They only lead to another page of a shop, or to the choices of a banner.
+const LEADS_ON: &str = "\
+     go to cart, go to basket, go to bag, go to shopping cart, continue shopping, keep shopping, continue browsing, \
+     back to shop, back to shopping, cookie settings, cookie preferences, cookie options, privacy settings, \
+     privacy preferences";
 
 /// First words of names that only show or arrange something.
-const HARMLESS: [&str; 61] = [
+const HARMLESS: [&str; 62] = [
     "show",
     "hide",
     "view",
@@ -330,13 +359,14 @@ const HARMLESS: [&str; 61] = [
     "customize",
     "arrange",
     "duplicate",
+    "manage",
 ];
 
 /// Those of them that change nothing even beside a warning.
-const SHOWS: [&str; 21] = [
+const SHOWS: [&str; 22] = [
     "show", "hide", "view", "see", "learn", "read", "help", "more", "options", "details", "info",
     "about", "preview", "expand", "collapse", "scroll", "zoom", "undo", "browse", "keep",
-    "settings",
+    "settings", "manage",
 ];
 
 /// Common names for the risky ones in other languages. Many pages say they are English and are not.
@@ -366,6 +396,7 @@ struct Lexicon {
     phrases: HashMap<String, Vec<(usize, Phrase)>>,
     harmless_anyway: Vec<Vec<String>>,
     refuses: Vec<Vec<String>>,
+    leads_on: Vec<Vec<String>>,
     not_english: Vec<Vec<String>>,
     negations: HashSet<String>,
     fillers: HashSet<String>,
@@ -388,6 +419,7 @@ fn lexicon() -> &'static Lexicon {
         phrases: by_first_word(WORDS.iter().flat_map(|(kind, text)| phrases(*kind, text))),
         harmless_anyway: HARMLESS_ANYWAY.split(',').map(keys).collect(),
         refuses: REFUSES.split(',').map(keys).collect(),
+        leads_on: LEADS_ON.split(',').map(keys).collect(),
         not_english: NOT_ENGLISH.split(',').map(keys).collect(),
         negations: set(&NEGATIONS),
         fillers: set(&FILLERS),
@@ -468,6 +500,16 @@ pub(super) fn risk(name: &Name) -> Option<Risk> {
 fn risk_in(words: &[String]) -> Option<Risk> {
     if words.is_empty() || lexicon().refuses.iter().any(|entry| entry == words) {
         return None;
+    }
+    // "Let Sam in"
+    if let [first, .., last] = words
+        && (*first == key("let") && *last == key("in") && words.len() < 5)
+    {
+        return Some(Risk {
+            kind: Kind::Allow,
+            leads: true,
+            whole: false,
+        });
     }
     if words.contains(&key("cancel")) && !only_stops(words) {
         let whole = false;
@@ -570,6 +612,9 @@ pub(super) fn of(name: &Name) -> Meaning {
         } else {
             Meaning::Refuses
         };
+    }
+    if lexicon.leads_on.contains(&words) {
+        return Meaning::Harmless;
     }
     let name = words.join(" ");
     let replies = [
@@ -690,6 +735,57 @@ pub(super) fn hint<'a>(texts: impl Iterator<Item = &'a str>) -> Option<Hint> {
     hints.min_by_key(|hint| (!hint.warns, seriousness(hint.kind)))
 }
 
+/// The same for a button that saves. That something is lost without saving is a reason to press it.
+pub(super) fn hint_for_saving<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> Option<Hint> {
+    let loses = |text: &str| {
+        let name = read(text);
+        let short = name.words.len() < 4 && !text.ends_with(['.', '?', '!']);
+        let kind = risk(&name).map(|risk| risk.kind);
+        short && matches!(kind, Some(Kind::Discard | Kind::Delete))
+    };
+    // Then the text about deleting belongs to that button.
+    let has_other_button = texts.clone().skip(1).any(loses);
+    let is_about_saving = |sentence: &str, hint: &Hint| {
+        let words = read(sentence).words;
+        let says = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+        let without = says(&["save", "saving"]) && says(&["not", "dont", "without", "unless"]);
+        let by_other_button = match hint.kind {
+            Kind::Discard => {
+                without || (has_other_button && says(&["changes", "edits", "unsaved"]))
+            }
+            Kind::Delete | Kind::Final => has_other_button,
+            _ => false,
+        };
+        !by_other_button || happens_by_saving(sentence)
+    };
+    let hints = texts.flat_map(sentences).filter_map(|sentence| {
+        let hint = hint_in(sentence)?;
+        is_about_saving(sentence, &hint).then_some(hint)
+    });
+    hints.min_by_key(|hint| (!hint.warns, seriousness(hint.kind)))
+}
+
+/// "If you save it as text, all pictures will be lost."
+fn happens_by_saving(sentence: &str) -> bool {
+    let words = read(sentence).words;
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_if = |word: &str| matches!(word, "if" | "when" | "once" | "after");
+    let saving = words.iter().position(|word| *word == "saving");
+    saving.is_some_and(|at| at == 0 || words[at - 1] != "without")
+        || words
+            .windows(3)
+            .any(|three| is_if(three[0]) && three[1..] == ["you", "save"])
+}
+
+/// "Do you want to save the changes?" Then "Yes" and "OK" save them.
+pub(super) fn asks_whether_to_save<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
+    texts.flat_map(sentences).any(|sentence| {
+        let words = read(sentence).words;
+        let says = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+        sentence.ends_with('?') && says(&["save"]) && !says(&["not", "dont", "without"])
+    })
+}
+
 /// The lowest comes first.
 fn seriousness(kind: Kind) -> u8 {
     match kind {
@@ -748,7 +844,35 @@ fn announces(sentence: &str) -> bool {
     let soon = words
         .windows(2)
         .any(|pair| ["going", "about"].contains(&pair[0].as_str()) && pair[1] == "to");
-    asks || soon || words.iter().any(|word| SAYS.contains(&word.as_str())) || costs(sentence)
+    asks || soon
+        || words.iter().any(|word| SAYS.contains(&word.as_str()))
+        || tells_a_price(sentence)
+}
+
+/// "This costs $99." and "$5 per month", but not the price beside a thing in a shop.
+fn tells_a_price(sentence: &str) -> bool {
+    const TELLS: &str = "cost costs charge charged pay pays paid renew renews renewal fee fees due per month months year week \
+                         monthly yearly weekly annually mo yr deposit bill billed subscribe subscription";
+    const LONGEST_NAME: usize = 4;
+    let words = read(sentence).words;
+    let others = words
+        .iter()
+        .filter(|word| word.contains(char::is_alphabetic));
+    let tells = |word: &String| TELLS.split_whitespace().any(|it| it == word);
+    // Which words tell it in other languages is not known here.
+    let is_foreign = others.clone().any(|word| !word.is_ascii());
+    costs(sentence)
+        && (is_foreign || others.clone().count() > LONGEST_NAME || others.clone().any(tells))
+}
+
+/// "Order total" and "$12", in one text or in two. "OK" may pay this.
+pub(super) fn names_a_total<'a>(mut texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    const TOTAL: [&str; 6] = ["total", "subtotal", "amount", "due", "payable", "balance"];
+    let is_total = |text: &str| {
+        let words = read(text).words;
+        words.iter().any(|word| TOTAL.contains(&word.as_str()))
+    };
+    texts.clone().any(costs) && texts.any(is_total)
 }
 
 fn sentences(text: &str) -> impl Iterator<Item = &str> {
@@ -912,6 +1036,67 @@ pub(super) fn asks_to_save<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool
     })
 }
 
+/// "Keep your subscription?" Then "No" ends it.
+pub(super) fn asks_to_keep_paying<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
+    const PAID: [&str; 11] = [
+        "subscription",
+        "membership",
+        "plan",
+        "trial",
+        "premium",
+        "booking",
+        "reservation",
+        "appointment",
+        "order",
+        "policy",
+        "contract",
+    ];
+    texts.any(|text| {
+        let words = read(text).words;
+        let keep = words.iter().position(|word| word == "keep");
+        keep.is_some_and(|at| {
+            let mut after = words[at..].iter();
+            after.any(|word| PAID.contains(&word.as_str()))
+        })
+    })
+}
+
+/// A banner that asks for nothing else than cookies.
+pub(super) fn asks_for_cookies<'a>(mut texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    const FROM_SOMEBODY: &str = "want wants invite invites invited invitation invitations request requests requested offer \
+                                 offers join joined friend friends meeting call calling member members order orders";
+    let has = |text: &str, list: &str| {
+        let words = read(text).words;
+        words
+            .iter()
+            .any(|word| list.split_whitespace().any(|it| it == word))
+    };
+    let is_about = |text: &str| has(text, "cookie cookies");
+    let asks_more = |sentence: &str| {
+        has(sentence, FROM_SOMEBODY) || (announces(sentence) && !is_about(sentence))
+    };
+    !texts.clone().flat_map(sentences).any(asks_more) && texts.any(is_about)
+}
+
+/// "Restore pages?", as a browser asks after a crash. Nothing is replaced then.
+pub(super) fn opens_again<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    // "Restore this page?" brings back an older text in a shared document.
+    const PAGES: [&str; 4] = ["pages", "tabs", "windows", "session"];
+    const OLDER: [&str; 6] = [
+        "version", "versions", "backup", "backups", "history", "revision",
+    ];
+    let says = |text: &str, list: &[&str]| {
+        let words = read(text).words;
+        words.iter().any(|word| list.contains(&word.as_str()))
+    };
+    let warns = hint(texts.clone()).is_some_and(|hint| hint.warns);
+    !warns
+        && !texts.clone().any(|it| says(it, &OLDER))
+        && texts
+            .flat_map(sentences)
+            .any(|it| says(it, &["restore", "reopen"]) && says(it, &PAGES))
+}
+
 /// "Cancel your subscription?" Then "Cancel" is a yes.
 pub(super) fn asks_to_cancel<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
     texts.any(|text| {
@@ -961,22 +1146,44 @@ pub(super) fn is_only_price(text: &str) -> bool {
     costs(text) && !words.iter().any(is_name)
 }
 
-/// The title of a page, such as "Buy running shoes online at best prices in India". Nobody writes so much on a button without a
-/// word about whoever presses it, or about now. Only with the words that shops and newspapers begin a title with: "Unsubscribe
-/// from all emails of the shop" does it.
+/// The title of a page, such as "Buy running shoes online at best prices in India". Only with the words that shops and
+/// newspapers begin a title with: "Unsubscribe from all emails of the shop" does it. A long name alone is no title, because links
+/// say in full what they do for people who cannot see the screen: "Order again from Example Kitchen with the same items".
 pub(super) fn reads_like_a_title(name: &Name, text: &str) -> bool {
     const SHORTEST: usize = 7;
     const BEGINS: &str = "buy book rent sell hire order vote report apply";
     const TO_A_PERSON: &str = "my your this it now here me us i you everyone yes ok click tap confirm agree accept continue \
                                proceed";
-    let is_order = |word: &String| TO_A_PERSON.split(' ').any(|it| it == word);
-    let begins = |word: &String| BEGINS.split(' ').any(|it| it == word);
-    let votes = name.words.starts_with(&["vote".into(), "for".into()]);
-    name.words.len() >= SHORTEST
-        && name.words.first().is_some_and(begins)
-        && !votes
-        && !name.words.iter().any(is_order)
+    const ABOUT_ONE_THING: &str =
+        "again same saved cart basket bag card everything moderator moderators admin admins";
+    const IN_A_SHOP: &str = "online prices deals offers";
+    let words: Vec<_> = name.words.iter().map(String::as_str).collect();
+    let says = |list: &str| {
+        words
+            .iter()
+            .any(|word| list.split(' ').any(|it| it == *word))
+    };
+    let [first, second, ..] = words[..] else {
+        return false;
+    };
+    // "Order of the day" and "Vote counting" order nothing.
+    let is_noun = second == "or"
+        || matches!(
+            (first, second),
+            ("order", "of")
+                | ("report", "on" | "of" | "about")
+                | ("vote", "counting" | "count" | "share")
+        );
+    let all = words.iter().position(|word| *word == "all");
+    let from_all = all.is_some_and(|at| at > 0 && words[at - 1] == "from");
+    let has_date = words.iter().any(|word| known::is_name(word));
+    let in_a_shop = (says(IN_A_SHOP) || from_all) && (all.is_none() || from_all) && !has_date;
+    words.len() >= SHORTEST
+        && BEGINS.split(' ').any(|it| it == first)
+        && !says(TO_A_PERSON)
+        && !says(ABOUT_ONE_THING)
         && !costs(text)
+        && (is_noun || in_a_shop)
 }
 
 /// Who can see something from now on: "Public" or "Anyone on the web".

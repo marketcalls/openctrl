@@ -9,23 +9,25 @@ const EDITOR: &str = "com.apple.TextEdit";
 const CLUB: &str = "https://club.example.org/contact";
 
 fn go<const N: usize>(cases: [Case; N]) {
-    for case in cases {
-        assert!(
-            matches!(case.verdict(), Verdict::Go(_)),
-            "{case:?}\n{}",
-            case.answer()
-        );
-    }
+    all_are(&cases, |verdict| matches!(verdict, Verdict::Go(_)));
 }
 
 fn asks<const N: usize>(cases: [Case; N]) {
-    for case in cases {
-        assert!(
-            matches!(case.verdict(), Verdict::Ask(_)),
-            "{case:?}\n{}",
-            case.answer()
-        );
-    }
+    all_are(&cases, |verdict| matches!(verdict, Verdict::Ask(_)));
+}
+
+#[track_caller]
+fn all_are(cases: &[Case], is_right: impl Fn(&Verdict) -> bool) {
+    let wrong = cases.iter().filter(|case| !is_right(&case.verdict()));
+    let wrong: Vec<_> = wrong
+        .map(|case| {
+            let (target, words) = (&case.target, &case.told.words);
+            let control = target.control.as_ref().map(|it| (it.role, &it.name));
+            let answer = case.answer();
+            format!("{control:?} {:?} {words:?}: {answer}", target.around)
+        })
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
@@ -372,5 +374,390 @@ fn digits_go_into_a_part_of_a_date() {
         part("2")
             .on("https://club.example.org/settings")
             .after_reading(),
+    ]);
+}
+
+/// The question must never say the opposite of what the button does.
+#[test]
+fn saving_and_forbidding_do_not_ask_in_a_dialog_about_the_loss() {
+    const LOST: &str = "Your changes will be lost if you don\u{2019}t save them.";
+    let sheet = |name| {
+        let texts = [
+            "Do you want to save the changes made to the document?",
+            LOST,
+        ];
+        let buttons = ["Don\u{2019}t Save", "Cancel", "Save"];
+        button(name).dialog(&[texts, [buttons[0], buttons[2]]].concat())
+    };
+    let new = |name| {
+        let texts = [
+            "Do you want to keep this new document \u{201c}Untitled\u{201d}?",
+            "You can choose to save your changes, or delete this document immediately. You can\u{2019}t undo this action.",
+        ];
+        button(name).dialog(&[&texts[..], &["Delete", "Cancel", "Save"]].concat())
+    };
+    let access = "Do you want to allow downloads on \u{201c}example.org\u{201d}?";
+    let password = "Would you like to save this password?";
+    go([
+        sheet("Save"),
+        sheet("Save changes"),
+        sheet("Save & close"),
+        new("Save"),
+        button("Never allow").dialog(&[access, "Allow", "Never allow"]),
+        button("Never for This Website").dialog(&[password, "Not Now", "Save Password"]),
+        button("Never for this site").dialog(&[access, "Allow"]),
+        button("Never").dialog(&[access, "Allow"]),
+    ]);
+    asks([
+        sheet("Don\u{2019}t Save"),
+        sheet("Discard"),
+        sheet("OK"),
+        new("Delete"),
+        new("Don\u{2019}t Save"),
+        button("Save").dialog(&[
+            "\u{201c}Budget\u{201d} already exists. Replace it?",
+            LOST,
+            "Cancel",
+            "Save",
+        ]),
+        button("Save").dialog(&["Saving will delete the older versions.", "Cancel", "Save"]),
+        button("Save").dialog(&["3 photos will be deleted.", "Cancel", "Save"]),
+        button("Save").dialog(&["The version on the server will be lost.", "Cancel", "Save"]),
+        button("Save").dialog(&[
+            "The version of Sam will be lost.",
+            "Don\u{2019}t Save",
+            "Cancel",
+            "Save",
+        ]),
+        button("Save").dialog(&[
+            "Delete old photos",
+            "3 photos will be deleted.",
+            "Cancel",
+            "Save",
+        ]),
+        button("Save").dialog(&[
+            "If you save it as text, all pictures will be lost.",
+            "Cancel",
+            "Save",
+        ]),
+        button("Save").dialog(&["Your card will be charged $20.", LOST, "Cancel", "Save"]),
+        button("Allow").dialog(&[access, "Never allow"]),
+        button("Always allow").dialog(&[access]),
+        button("Yes").dialog(&[access, "Never allow"]),
+    ]);
+    // Whatever still asks says what happens.
+    for (case, title) in [
+        (
+            button("Yes").dialog(&["Do you want to save your changes?", LOST, "Yes", "No"]),
+            "ask: Press \u{201c}Yes\u{201d}?",
+        ),
+        (
+            button("No").dialog(&["Do you want to save your changes?", LOST, "Yes", "No"]),
+            "ask: Go on without saving?",
+        ),
+        (
+            button("No").dialog(&["Do you want to keep this new document?", "Yes"]),
+            "ask: Go on without saving?",
+        ),
+        (
+            button("No").dialog(&["Keep your subscription?", "Yes", "No"]),
+            "ask: Cancel this?",
+        ),
+        (
+            button("No").dialog(&["Do you want to keep your booking?", "Yes", "No"]),
+            "ask: Cancel this?",
+        ),
+    ] {
+        assert_eq!(case.answer(), title, "{case:?}");
+    }
+}
+
+/// A button beside it only says what that other button does.
+#[test]
+fn apply_and_done_do_not_ask_the_question_of_the_button_beside_them() {
+    let shop = |name, texts: &[&str]| {
+        button(name)
+            .on("https://shop.example.com/")
+            .certain()
+            .around(texts)
+    };
+    go([
+        shop("Apply", &["Filters", "Brand", "Size", "Clear all", "Apply"]),
+        shop(
+            "Done",
+            &["Bookmark added", "Name", "Folder", "Remove", "Done"],
+        ),
+        shop("Apply", &["Have a coupon?", "Code", "Apply", "Buy Now"]),
+        shop(
+            "Apply",
+            &["Your order", "Total $20", "Code", "Apply", "Place order"],
+        ),
+        button("Done").dialog(&["Edit alarm", "07:30", "Label", "Delete alarm", "Done"]),
+        button("Done").dialog(&["Choose a photo", "Upload from your phone", "Done"]),
+    ]);
+    asks([
+        // What stands above all others is what it is about.
+        shop("Apply", &["Clear all lists", "Brand", "Apply"]),
+        button("Done").dialog(&["Delete account", "Password", "Done"]),
+        button("Done")
+            .dialog(&["Password", "Done"])
+            .titled("Delete account"),
+        // What will happen counts wherever it stands.
+        shop(
+            "Apply",
+            &["Filters", "This will delete 3 files.", "Clear all", "Apply"],
+        ),
+        shop("Done", &["Plan", "You will pay $5 each month.", "Done"]),
+        shop("Apply", &["Filters", "Are you sure?", "Clear all", "Apply"]),
+        shop("Clear all", &["Filters", "Brand", "Clear all", "Apply"]),
+        shop("Done", &["Your order", "Total $20", "Done"]),
+        shop("OK", &["Delete account", "Cancel", "OK"]),
+        shop("Next", &["Your order", "Pay with card", "Next"]),
+    ]);
+}
+
+#[test]
+fn what_the_person_just_said_is_chosen() {
+    let choose = |name: &str, words: &str| {
+        let case = button(name).on("https://shop.example.com/").certain();
+        case.around(&["Choose one", name]).said(words)
+    };
+    let tidy = "tidy up a little";
+    for name in [
+        "10:30 AM",
+        "10:30",
+        "9 AM",
+        "9:30 pm",
+        "AM",
+        "PM",
+        "10:30 AM - 11:00 AM",
+        "Small",
+        "XL",
+        "Blue",
+        "Size 8",
+        "UK 8",
+        "Dark blue",
+        "Quantity: 1",
+    ] {
+        go([choose(name, tidy)]);
+    }
+    go([
+        choose("Economy", "book a flight to Goa in economy"),
+        choose("12A", "take seat 12A"),
+        choose("Newest first", "show me the newest first"),
+        choose("English", "switch it to English"),
+        choose("Every day", "remind me every day at ten"),
+        choose("Economy", "book a flight in economy").after_reading(),
+    ]);
+    let with = |name: &str, text: &str| {
+        let mut case = choose(name, &format!("choose {name}"));
+        case.target.around.push(text.into());
+        case
+    };
+    asks([
+        choose("Economy", tidy),
+        choose("Business", "book a flight in economy"),
+        choose("Economy", "book a flight, but not in economy"),
+        choose("Economy", "book a flight in economy").agent(),
+        choose("A", "book a flight to Goa"),
+        with("Economy", "Are you sure?"),
+        with("Economy", "This will cancel your booking."),
+        with("10:30 AM", "Move your appointment?"),
+        with("10:30 AM", "You will pay $5."),
+        with("Small", "Delete 3 files?"),
+        with("Economy", "This costs $99."),
+        choose("10:30 AM, $20", tidy),
+        choose("Pay now", "pay now"),
+        // Here the name alone may already send, call or pay.
+        button("Sam")
+            .dialog(&["Send to", "Sam", "Alex"])
+            .said("send the photo to Sam"),
+        button("Sam")
+            .dialog(&["Call", "Sam", "Alex"])
+            .said("call Sam"),
+        button("Blue card")
+            .dialog(&["Pay with", "Blue card"])
+            .said("pay with the blue card"),
+        choose("Send", "send"),
+        choose("45:30", tidy),
+        choose("Small print agreed", tidy),
+    ]);
+}
+
+#[test]
+fn the_way_out_of_a_banner_about_cookies_does_not_ask() {
+    let banner = |name: &str| {
+        let texts = [
+            "We use cookies to make this site better.",
+            "Accept all",
+            name,
+        ];
+        button(name)
+            .on("https://news.example.com/")
+            .certain()
+            .around(&texts)
+    };
+    for name in [
+        "Reject all",
+        "Reject",
+        "Decline",
+        "Necessary cookies only",
+        "Only necessary cookies",
+        "Reject non-essential",
+        "Reject non-essential cookies",
+        "Use necessary cookies only",
+        "Continue without accepting",
+        "Essential only",
+        "Accept only essential cookies",
+        "Accept necessary",
+        "Deny all",
+        "Refuse all",
+        "Decline optional cookies",
+        "Manage",
+        "Manage preferences",
+        "Cookie settings",
+        "Customize",
+    ] {
+        go([banner(name)]);
+    }
+    asks([
+        banner("Accept all"),
+        banner("Allow all"),
+        banner("I agree"),
+        banner("Continue"),
+        banner("Accept & continue"),
+        banner("Reject the offer"),
+        button("Reject").on(CLUB).certain().around(&[
+            "We use cookies.",
+            "Sam wants to join",
+            "Reject",
+        ]),
+        button("Reject").on(CLUB).certain().around(&[
+            "We use cookies.",
+            "Request of Sam",
+            "Reject",
+        ]),
+        button("Deny all")
+            .on(CLUB)
+            .certain()
+            .around(&["3 people want to join", "Deny all"]),
+        button("Refuse all")
+            .on(CLUB)
+            .certain()
+            .around(&["3 invitations", "Refuse all"]),
+        button("Reject")
+            .on(CLUB)
+            .certain()
+            .around(&["Sam wants to join", "Accept", "Reject"]),
+        button("Decline").on(CLUB).around(&[
+            "We use cookies.",
+            "Sam invites you",
+            "Accept",
+            "Decline",
+        ]),
+        button("Decline").on(CLUB).certain().around(&[
+            "We use cookies.",
+            "Decline the invitation?",
+            "Decline",
+        ]),
+    ]);
+}
+
+#[test]
+fn a_price_beside_a_thing_in_a_shop_decides_nothing() {
+    let shop = |name: &str, price: &str| {
+        let texts = ["Blue mug", price, "In stock"];
+        button(name)
+            .on("https://shop.example.com/mug")
+            .certain()
+            .around(&texts)
+    };
+    for name in [
+        "Add to Cart",
+        "Add to bag",
+        "Small",
+        "Blue",
+        "+",
+        "\u{2212}",
+        "Quantity: 1",
+        "Go to Cart",
+        "View cart",
+        "Continue shopping",
+        "Keep shopping",
+        "Save for later",
+        "Next month",
+    ] {
+        for price in ["$12", "Blue mug $12.99", "$12 $15", "\u{20b9}499"] {
+            go([shop(name, price)]);
+        }
+    }
+    asks([
+        shop("Buy Now", "$12"),
+        shop("Place order", "$12"),
+        shop("$12", "$12"),
+        shop("Add to Cart", "This costs $99."),
+        shop("Add to Cart", "Your card will be charged $12."),
+        shop("Add to Cart", "$12 per month"),
+        shop("Add to Cart", "$12/mo"),
+        shop("Add to Cart", "$12 deposit"),
+        shop(
+            "Add to Cart",
+            "\u{0915}\u{0940}\u{092e}\u{0924} \u{20b9}499",
+        ),
+        shop("Add to Cart", "You pay $12 now and $12 in May"),
+        shop("+", "This costs $99."),
+        shop("Continue", "$12"),
+        shop("Yes", "$12"),
+        // Somebody may be paying here.
+        shop("OK", "Total $12"),
+        shop("Next", "Total: $12"),
+        shop("Use this card", "Amount due $12"),
+        shop("Go", "Subtotal $12"),
+    ]);
+    let apart = |name: &str| {
+        let texts = ["Order total", "$12", name];
+        button(name)
+            .on("https://shop.example.com/pay")
+            .certain()
+            .around(&texts)
+    };
+    asks([apart("OK"), apart("Next"), apart("Use this card")]);
+}
+
+/// After a crash, a browser offers to open again what was open.
+#[test]
+fn what_a_crash_closed_is_opened_again() {
+    let restore = |texts: &[&str]| {
+        button("Restore")
+            .on("https://news.example.com/")
+            .dialog(texts)
+    };
+    go([
+        restore(&[
+            "Restore pages?",
+            "The browser didn\u{2019}t shut down correctly.",
+            "Restore",
+        ]),
+        restore(&[
+            "The browser quit unexpectedly.",
+            "Restore your tabs?",
+            "Restore",
+        ]),
+    ]);
+    asks([
+        restore(&["Backup of Monday", "Restore"]),
+        restore(&[
+            "The computer did not shut down correctly.",
+            "Restore the backup of Monday?",
+        ]),
+        restore(&[
+            "Restore pages?",
+            "This will replace the pages that are open now.",
+        ]),
+        restore(&["Restore all settings?", "Restore"]),
+        restore(&["Restore this page?", "Restore"]),
+        restore(&["Restore pages?", "Version of Monday", "Restore"]),
+        restore(&["Restore the windows from the backup?", "Restore"]),
+        restore(&["Restore tabs?", "You will pay $5."]),
     ]);
 }

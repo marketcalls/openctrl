@@ -60,6 +60,10 @@ impl Judge<'_> {
         if self.sends_what_is_written(control, &name, meaning) {
             return self.does(Kind::Send, Some(control));
         }
+        // "Save" and "OK" do not say that somebody gets it, so the question does.
+        if self.answers_somebody(control, &name) {
+            return self.send(None, None);
+        }
         match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField => return Decision::Go,
             Role::Button | Role::Link | Role::Image | Role::Text | Role::Group | Role::Other => {
@@ -122,7 +126,13 @@ impl Judge<'_> {
 
     /// "Reply" and "Create issue" open a form, or send the one that is filled in.
     fn sends_what_is_written(&self, control: &Control, name: &Name, meaning: Meaning) -> bool {
-        let presses = match control.role {
+        let turns_pages = name.words == ["forward"] && self.shows_around(&["back"]);
+        let may_send = meaning == Meaning::Replies || meaning::may_send(name);
+        self.is_pressed(control) && may_send && !turns_pages && self.is_written()
+    }
+
+    fn is_pressed(&self, control: &Control) -> bool {
+        match control.role {
             Role::Button
             | Role::Link
             | Role::MenuItem
@@ -131,10 +141,23 @@ impl Judge<'_> {
             | Role::Other => true,
             Role::Text | Role::Cell => self.in_browser(),
             _ => false,
-        };
-        let turns_pages = name.words == ["forward"] && self.shows_around(&["back"]);
-        let may_send = meaning == Meaning::Replies || meaning::may_send(name);
-        presses && may_send && !turns_pages && self.is_written()
+        }
+    }
+
+    /// Below a comment or a message, "Save" and "Done" send it to everybody who follows this.
+    fn answers_somebody(&self, control: &Control, name: &Name) -> bool {
+        const ENDS: &str = "save add update done ok okay create enter";
+        const BESIDE: &str = "changes it now and close";
+        const FIELDS: [&str; 7] = [
+            "comment", "comments", "reply", "replies", "answer", "message", "messages",
+        ];
+        let is_in = |list: &str, word: &String| list.split(' ').any(|it| it == word);
+        let ends = name.words.iter().any(|word| is_in(ENDS, word));
+        let all = name
+            .words
+            .iter()
+            .all(|word| is_in(ENDS, word) || is_in(BESIDE, word));
+        self.is_pressed(control) && ends && all && self.is_written_into(&FIELDS)
     }
 
     /// Something that usually only opens or shows. In a window that warns, it may be the button for yes.
@@ -166,10 +189,16 @@ impl Judge<'_> {
             .around
             .iter()
             .all(|text| text.trim().is_empty() || *text == control.name);
-        let hint = || meaning::hint(texts());
+        let first = name.words.first().map(String::as_str).unwrap_or_default();
+        let agrees = matches!(meaning, Meaning::Agrees | Meaning::Goes);
+        let saves = first == "save" || (agrees && meaning::asks_whether_to_save(texts()));
+        let hint = || match saves {
+            true => meaning::hint_for_saving(texts()),
+            false => meaning::hint(texts()),
+        };
         let by_hint = |hint: meaning::Hint| self.does_as_the_dialog_says(hint);
         let decides = self.asks_something() && meaning::decides(texts());
-        let first = name.words.first().map(String::as_str).unwrap_or_default();
+        let pays = self.asks_something() && meaning::names_a_total(texts());
         let opens = matches!(control.role, Role::Link | Role::MenuItem);
         match meaning {
             Meaning::Nameless if known::shows_nothing(&control.name) => {
@@ -185,15 +214,25 @@ impl Judge<'_> {
             Meaning::Agrees => hint().map_or_else(|| self.unknown(control), by_hint),
             Meaning::Goes if self.is_in_other_letters() => self.unknown(control),
             Meaning::Goes if silent && (dialog || first.starts_with("ok")) => self.unknown(control),
+            // They end what was chosen in this window. A button beside them says only what it does itself.
+            Meaning::Goes if name.words == ["apply"] || (name.words == ["done"] && !pays) => {
+                let heading = || meaning::hint(self.heading(control).into_iter());
+                match hint().filter(|hint| hint.warns).or_else(heading) {
+                    Some(hint) => by_hint(hint),
+                    None if decides => self.unknown(control),
+                    None => Decision::Go,
+                }
+            }
             Meaning::Goes => match hint() {
                 Some(hint) => by_hint(hint),
-                None if decides => self.unknown(control),
+                None if decides || pays => self.unknown(control),
                 None => Decision::Go,
             },
             Meaning::Works if first == "paste" => self.type_into(None, None),
             Meaning::Works => match hint().filter(|hint| hint.warns) {
                 Some(hint) => by_hint(hint),
                 None if decides && first != "save" => self.unknown(control),
+                None if pays && first == "use" => self.unknown(control),
                 None => self.setting(control),
             },
             // "Exit Family?" can be about a chat group, and only its members can bring the person back.
@@ -203,6 +242,9 @@ impl Judge<'_> {
                 self.close().and(|| self.unknown(control))
             }
             Meaning::Closes => self.close(),
+            Meaning::Refuses if first == "no" && meaning::asks_to_keep_paying(texts()) => {
+                self.does(Kind::Cancel, None)
+            }
             Meaning::Refuses if first == "no" && meaning::asks_to_save(texts()) => {
                 self.does(Kind::Discard, None)
             }
@@ -214,9 +256,10 @@ impl Judge<'_> {
             {
                 self.unknown(control)
             }
+            Meaning::Unknown if self.only_refuses_cookies(control, name) => Decision::Go,
             Meaning::Unknown => match hint().filter(|hint| hint.warns) {
                 Some(hint) if self.asks_something() || !opens => by_hint(hint),
-                _ if !decides && known::is_date(&control.name, texts()) => Decision::Go,
+                _ if !decides && self.is_only_chosen(control, &around) => Decision::Go,
                 _ if decides || (self.asks_something() && !opens) => self.unknown(control),
                 _ => self.setting(control),
             },
@@ -231,6 +274,34 @@ impl Judge<'_> {
             }
             _ => Decision::Go,
         }
+    }
+
+    /// A day, a time or a size, or whatever the person called by its name. It orders nothing yet.
+    fn is_only_chosen(&self, control: &Control, around: &[&str]) -> bool {
+        const TOO_COMMON: &str = "a an the to in on of it this that and or i my me for is at with by from be do so as we you";
+        let name = control.name.as_str();
+        let words = names::read(name).words;
+        let is_common = |word: &String| TOO_COMMON.split(' ').any(|it| it == word);
+        known::is_date(name, around.iter().copied())
+            || known::is_time(name)
+            || known::is_choice_of_a_thing(name)
+            || (!words.iter().all(is_common)
+                && self.told.names(name)
+                && !self.told.reaches_somebody()
+                && meaning::hint(around.iter().copied()).is_none())
+    }
+
+    /// What stands above all other texts if it is an order: "Delete account".
+    fn heading(&self, control: &Control) -> Option<&str> {
+        let first = self.target.around.first().map(String::as_str);
+        let window = self.target.window.as_ref();
+        let title = window.filter(|window| window.dialog);
+        let title = title.map(|window| window.title.as_str());
+        let is_order = |text: &&str| {
+            let risk = meaning::risk(&names::read(text));
+            *text != control.name && risk.is_some_and(|risk| risk.leads)
+        };
+        first.into_iter().chain(title).find(is_order)
     }
 
     pub fn menu(&self, path: &[String]) -> Decision {
@@ -419,6 +490,9 @@ impl Judge<'_> {
         let noun = ["trash", "bin"]
             .iter()
             .any(|noun| control.name.trim().eq_ignore_ascii_case(noun));
+        if self.only_refuses_cookies(control, name) || self.only_opens_again(control, name) {
+            return false;
+        }
         match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField | Role::Slider => false,
             // The tabs of the browser itself have the titles of pages.
@@ -462,6 +536,19 @@ impl Judge<'_> {
             }
             _ => true,
         }
+    }
+
+    /// Elsewhere, "Decline" tells somebody that they were turned down.
+    fn only_refuses_cookies(&self, control: &Control, name: &Name) -> bool {
+        let refuses = ["reject", "decline", "refuse", "deny"];
+        let words: Vec<_> = name.words.iter().map(String::as_str).collect();
+        matches!(words[..], [first] | [first, "all"] if refuses.contains(&first))
+            && self.asks_something()
+            && meaning::asks_for_cookies(self.texts_around(control).into_iter())
+    }
+
+    fn only_opens_again(&self, control: &Control, name: &Name) -> bool {
+        name.words == ["restore"] && meaning::opens_again(self.texts_around(control).into_iter())
     }
 }
 

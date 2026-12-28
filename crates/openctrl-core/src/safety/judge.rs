@@ -198,12 +198,21 @@ impl Judge<'_> {
 
     /// Something stands in a field beside it that a button could send. A text that only stays in a document does not count.
     pub fn is_written(&self) -> bool {
+        self.is_written_if(|_| true)
+    }
+
+    /// The same for a field with one of these words in its name.
+    pub fn is_written_into(&self, fields: &[&str]) -> bool {
+        self.is_written_if(|name| says(name, fields))
+    }
+
+    fn is_written_if(&self, counts: impl Fn(&[String]) -> bool) -> bool {
         let mut fields = self.target.fields.iter();
         !self.writes_documents()
             && fields.any(|field| {
                 let name = names::read(&field.name).words;
                 let searches = says(&name, &["search", "find", "filter", "document"]);
-                !field.content.trim().is_empty() && !searches
+                !field.content.trim().is_empty() && !searches && counts(&name)
             })
     }
 

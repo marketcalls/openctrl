@@ -153,6 +153,33 @@ const FAMILIES: &[(Kind, &str, &str)] = &[
     ),
     (Kind::Send, "cast", "vote ballot"),
     (Kind::Send, "add", "friend"),
+    // The other side gets the name and the number of whoever is signed in.
+    (Kind::Send, "get", "callback quote quotes price"),
+    (
+        Kind::Send,
+        "contact",
+        "seller sellers owner agent dealer broker builder landlord advertiser buyer",
+    ),
+    (
+        Kind::Share,
+        "add",
+        "participant participants people member members collaborator collaborators attendee attendees",
+    ),
+    (
+        Kind::Allow,
+        "record",
+        "meeting call session conversation class lecture",
+    ),
+    (
+        Kind::SignOut,
+        "unlink",
+        "phone device devices account accounts number computer card bank watch",
+    ),
+    (
+        Kind::Final,
+        "open unlock disarm",
+        "garage gate door doors alarm",
+    ),
 ];
 
 /// Orders without a thing, which are also the beginning of the name of a page: "Refund policy".
@@ -165,7 +192,8 @@ const ALONE: &[(Kind, &str)] = &[
     ),
     (
         Kind::Send,
-        "enroll enrol reschedule nominate announce certify countersign cosign esign efile dispute upvote downvote",
+        "enroll enrol reschedule nominate announce certify countersign cosign esign efile dispute upvote downvote \
+         enquire inquire",
     ),
 ];
 

@@ -18,6 +18,7 @@ that can be drawn in. Make it large, in the middle, and with enough lines that a
 give way to the one that selects, so take the tool for drawing by hand where there is one.
 - If you do not know where something is in an app, look in its menus, its settings and its search field before you say that it \
 cannot be done.
+- If a banner about cookies is in the way, press the button that refuses them or allows only the necessary ones.
 - If a step failed, find out why from the new list and choose another way. The same step failing twice ends the task.
 
 Who decides

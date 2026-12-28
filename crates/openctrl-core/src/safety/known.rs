@@ -77,6 +77,50 @@ pub(super) fn is_date<'a>(name: &str, mut around: impl Iterator<Item = &'a str>)
     is_day(&words) && (names_month_or_day(&words) || around.any(is_heading))
 }
 
+/// "10:30 AM", "9 pm" or "AM", also two of them with a dash between.
+pub(super) fn is_time(name: &str) -> bool {
+    const MOST: usize = 4;
+    let halves = |word: &str| matches!(word, "am" | "pm");
+    let name = name.trim().to_lowercase();
+    let words: Vec<_> = name
+        .split(|c: char| c.is_whitespace() || "-\u{2013}\u{2014}".contains(c))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let fits = |at: usize| {
+        let half = ["am", "pm"]
+            .iter()
+            .find_map(|half| words[at].strip_suffix(half));
+        let has_half = half.is_some() || words.get(at + 1).is_some_and(|next| halves(next));
+        let number =
+            |text: &str, most: u8| text.len() < 3 && text.parse().is_ok_and(|it: u8| it <= most);
+        halves(words[at])
+            || match half.unwrap_or(words[at]).split_once(':') {
+                Some((hour, minute)) => number(hour, 23) && minute.len() == 2 && number(minute, 59),
+                None => has_half && number(half.unwrap_or(words[at]), 12),
+            }
+    };
+    (1..=MOST).contains(&words.len()) && (0..words.len()).all(fits)
+}
+
+/// The size, the color or the number of a thing in a shop. It orders nothing yet.
+pub(super) fn is_choice_of_a_thing(name: &str) -> bool {
+    const SIZES: &str = "xs s m l xl xxl xxxl small medium large";
+    const COLORS: &str =
+        "black white grey gray red blue green yellow orange pink purple brown beige navy";
+    const COUNTED: &str = "size quantity qty uk us eu";
+    const BESIDE: &str = "color colour extra dark light selected available";
+    let words = read(name).words;
+    let is_number = |word: &str| word.len() < 4 && word.bytes().all(|it| it.is_ascii_digit());
+    let has = |list: &str| words.iter().any(|word| is_in(list, word));
+    let has_number = words.iter().any(|word| is_number(word));
+    let known = [SIZES, COLORS, COUNTED, BESIDE];
+    words
+        .iter()
+        .all(|word| is_number(word) || known.iter().any(|list| is_in(list, word)))
+        && (has(COUNTED) && (has_number || has(SIZES))
+            || !has_number && (has(SIZES) || has(COLORS)))
+}
+
 fn is_day(words: &[String]) -> bool {
     const BESIDE: &str = "selected available today of the";
     let fits = |word: &String| is_name(word) || is_number(word) || is_in(BESIDE, word);
@@ -93,7 +137,8 @@ fn names_month_or_day(words: &[String]) -> bool {
     words.iter().any(|word| is_name(word))
 }
 
-fn is_name(word: &str) -> bool {
+/// Of a month or a day
+pub(super) fn is_name(word: &str) -> bool {
     is_in(MONTHS, word) || is_in(DAYS, word)
 }
 
