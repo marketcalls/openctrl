@@ -4,12 +4,45 @@ use super::page::{passage, quote};
 use super::{Outcome, Report};
 use crate::Wish;
 use crate::privacy::Masker;
+use crate::safety::asks_for_drawing;
+use std::time::Duration;
 
 /// A command that is over.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Earlier {
     pub wish: Wish,
     pub end: End,
+    /// How long that has been over.
+    pub ago: Duration,
+}
+
+/// After a longer time, only the person's own words and openctrl's own answers stay. Somebody else's text would go on making the
+/// rules stricter, for something that nobody thinks of any more.
+const FRESH: Duration = Duration::from_secs(5 * 60);
+const MOST_FRESH: usize = 3;
+
+/// Without what is too old to count in full. The newest is the last.
+pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
+    let old = earlier.len().saturating_sub(MOST_FRESH);
+    for (at, earlier) in earlier.iter_mut().enumerate() {
+        if at >= old && earlier.ago < FRESH {
+            continue;
+        }
+        if let End::Done(words) | End::Answered(words) = &mut earlier.end {
+            if !words.read_in.is_empty() {
+                *words = Words::default();
+            }
+            words.draws = false;
+        }
+    }
+    earlier
+}
+
+impl Earlier {
+    pub(super) fn wants_drawing(&self) -> bool {
+        let asked = asks_for_drawing(self.wish.in_english());
+        self.end.draws() || self.ago < FRESH && asked
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -84,9 +117,9 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
     }
     let mut text = String::from(
         "What I asked for before, and what came of it. All of that is over, so do none of it again. It only tells you what I \
-         mean now.\n",
+         mean now, and most often that is about the last ones.\n",
     );
-    for Earlier { wish, end } in earlier {
+    for Earlier { wish, end, ago } in earlier {
         let own = |words: &Words| words.read_in.is_empty() && !words.text.trim().is_empty();
         let came_of_it = match end {
             End::Done(words) if own(words) => format!("done, {}", quoted(&words.text)),
@@ -100,7 +133,12 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
         let english = wish.english.as_deref();
         let english = english.map(|it| format!(" (in English: {})", quoted(it)));
         let english = english.unwrap_or_default();
-        text += &format!("- {}{english}: {came_of_it}\n", quoted(&wish.words));
+        let ago = match ago.as_secs() / 60 {
+            0 => String::new(),
+            1 => " (a minute ago)".into(),
+            minutes => format!(" ({minutes} minutes ago)"),
+        };
+        text += &format!("- {}{english}{ago}: {came_of_it}\n", quoted(&wish.words));
     }
     format!("{text}\nWhat I want now: {now}")
 }
@@ -108,7 +146,7 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
 /// What is missing there, marked like everything from the screen.
 pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Option<String> {
     let mut text = String::new();
-    for Earlier { wish, end } in earlier {
+    for Earlier { wish, end, .. } in earlier {
         if let Some(words) = end.words()
             && !words.read_in.is_empty()
             && !words.text.trim().is_empty()

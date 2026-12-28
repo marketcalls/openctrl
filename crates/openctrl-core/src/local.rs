@@ -5,7 +5,7 @@ use crate::action::{Action, Dial, Direction, Position};
 use crate::command::App;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Look, Trouble};
-use crate::task::{Hands, Outcome};
+use crate::task::{Consent, Hands, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
@@ -154,7 +154,9 @@ fn step(
         let approved = match (hands.judge)(action, &target, told) {
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
-            Verdict::Ask(question) if hands.person.allows(&question, hands.signal) => {
+            Verdict::Ask(question)
+                if hands.person.allows(&question, hands.signal) == Consent::Yes =>
+            {
                 question.person_said_yes()
             }
             Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
@@ -531,9 +533,9 @@ mod tests {
     impl Person for Someone {
         fn show(&mut self, _: Scene) {}
 
-        fn allows(&mut self, _: &Question, _: &Signal) -> bool {
+        fn allows(&mut self, _: &Question, _: &Signal) -> Consent {
             self.asked += 1;
-            self.yes
+            if self.yes { Consent::Yes } else { Consent::No }
         }
 
         fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<String> {

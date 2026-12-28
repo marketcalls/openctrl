@@ -227,6 +227,7 @@ fn a_question_is_over_as_soon_as_the_person_pressed_something() {
         about: String::new(),
         choices: vec![choice(Weight::Danger), choice(Weight::No)],
         write: false,
+        by_voice: Default::default(),
     };
     for pressed in [Action::Choose(1), Action::Stop] {
         let (send, told) = channel();

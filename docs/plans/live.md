@@ -19,7 +19,7 @@ after 0.1.
 | Only a small sign on the screen while it works | Nearly. The bar can be smaller | 3 |
 | Shows where it is about to press, with a pointer of its own | No | 3 |
 | Puts its answer next to what it is about, with a frame around that | Yes, if the AI names the control | 3 |
-| Goes on from what was said before: "18 - 23", then "add 11 to that" | Yes, for five minutes and three commands | done |
+| Goes on from what was said before: "18 - 23", then "add 11 to that" | Yes, for an hour and twelve commands. "Forget that" begins anew | done |
 | Draws on the screen to explain something | No | 3 |
 | Sees the screen all the time | It reads the controls after every step, and gets no video | see below |
 
@@ -28,7 +28,9 @@ after 0.1.
 - **No video.** openctrl reads the list of controls, which is exact and small. One AI call carries many steps, and each step runs
   as soon as it arrives. That works with any model, and should cost far less than video. Both are claims until they are measured.
 - **Speech stays on the computer.** Only the words go to the AI, never the sound.
-- **A yes to sending, paying or deleting is never given by voice.** A video that plays in the room could say it, too.
+- **A yes to sending, paying or deleting needs a number that only the question shows,** such as "yes 47". A video that plays in the
+  room could say yes, but it cannot see the number. After two wrong ones only a hand can say yes. The owner wants to work without
+  keyboard and mouse, so on 2026-12-29 this took the place of "never by voice".
 - **It listens only while the bar is open,** after the person has set up speech, and they can always see that it listens. The owner
   decided on 2026-12-29 that nobody has to turn this on.
 

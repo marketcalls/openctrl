@@ -1,10 +1,10 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
-use super::Outcome;
 use super::memory::{Key, Last, control, controls_of};
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::words;
+use super::{Consent, Outcome};
 use crate::action::Action;
 use crate::address::Address;
 use crate::safety::{Question, Told, Verdict, only_shows, place_of};
@@ -155,8 +155,17 @@ impl Run<'_, '_> {
                         if self.memory.risky.contains(&doing) {
                             self.begin(format!("{doing} again"));
                         }
-                        if !self.worker.person.allows(&question, self.worker.signal) {
-                            return Ok(Fate::Refused);
+                        match self.worker.person.allows(&question, self.worker.signal) {
+                            Consent::Yes => {}
+                            Consent::No => return Ok(Fate::Refused),
+                            Consent::Instead => {
+                                // What they said is no yes, not even if it names this step. So the rules ask again.
+                                if risky && can_commit(action) {
+                                    self.memory.risky.push(doing);
+                                }
+                                self.is_corrected();
+                                return Ok(Fate::Corrected);
+                            }
                         }
                         // The app comes back to the front, because the question had the focus.
                         self.settle()?;
@@ -426,8 +435,8 @@ impl Run<'_, '_> {
 }
 
 const WHY: usize = 500;
-const WORKED: &str = "It worked";
-const DID_NOT: &str = "It did not work";
+const WORKED: &str = "Yes, it worked";
+const DID_NOT: &str = "No, it did not";
 
 const ADDED: &str = "not done, because the person has just added something. Read it first.";
 const NOTHING_AFTER: &str = "Nothing after that step was carried out.";

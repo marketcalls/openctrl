@@ -1,5 +1,6 @@
 //! What a task can show, and what the person can answer. How it looks is up to the UI.
 
+use crate::answer::ByVoice;
 use crate::screen::Place;
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ pub enum Scene {
         choices: Vec<Choice>,
         /// The person can also answer in their own words.
         write: bool,
+        /// How they can say yes.
+        by_voice: ByVoice,
     },
     Answer {
         title: String,

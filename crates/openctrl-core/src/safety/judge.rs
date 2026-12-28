@@ -1,6 +1,6 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
-use super::decision::{Decision, ask, never};
+use super::decision::{Decision, ask, harmless, never};
 use super::names::{self, shown};
 use super::{Rules, Told};
 use crate::action::{Action, Dial};
@@ -121,13 +121,18 @@ impl Judge<'_> {
                 || (self.told.read_foreign_text && (!named || extra))
                 || (hides_letters && !named)
             {
-                ask(
+                let asked = ask(
                     format!("Open {}?", shown(host, 60)),
                     // Whole, because at its end it can carry something along.
                     url.into(),
                     "Open",
                     false,
-                )
+                );
+                // If they say the name of a site, it opens at once. What comes after the name can tell somebody something.
+                match extra || hides_letters || tells() {
+                    true => asked,
+                    false => harmless(asked),
+                }
             } else {
                 Decision::Go
             }

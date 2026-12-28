@@ -1,13 +1,13 @@
 //! What a task remembers from its first turn to its last one.
 
-use super::Earlier;
+use super::earlier::{Earlier, remembered};
 use super::page::Seen;
 use super::words::title;
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::Masker;
-use crate::safety::{Told, asks_for_drawing, place_of};
+use crate::safety::{Told, place_of};
 use crate::scene::Progress;
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
 use std::collections::HashSet;
@@ -97,12 +97,11 @@ impl Rest {
 
     /// With what the person asked for before that. What was read then counts as read now, because the AI hears of it.
     pub fn after(mut self, earlier: Vec<Earlier>) -> Rest {
+        let earlier = remembered(earlier);
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
             self.told.has_read(Some(place.clone()));
         }
-        self.told.draws |= earlier
-            .iter()
-            .any(|earlier| earlier.end.draws() || asks_for_drawing(earlier.wish.in_english()));
+        self.told.draws |= earlier.iter().any(Earlier::wants_drawing);
         self.earlier = earlier;
         self
     }

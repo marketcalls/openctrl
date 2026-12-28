@@ -8,8 +8,10 @@ use crate::job::{Job, Tools};
 use crate::services::LastAgent;
 use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::Signal;
+use openctrl_core::spoken::starts_afresh;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
@@ -75,9 +77,10 @@ struct Task {
     before: Vec<(Instant, Earlier)>,
 }
 
-/// After a longer time, nobody means what was said before. More commands would only make each one slower and dearer.
-const STILL_MEANT: Duration = Duration::from_secs(5 * 60);
-const MOST_BEFORE: usize = 3;
+/// Like a talk that goes on. After a longer time, nobody means what was said before, and more would only make each command slower
+/// and dearer. It is never written to the disk.
+const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
+const MOST_BEFORE: usize = 12;
 
 #[derive(Default)]
 enum Now {
@@ -388,16 +391,20 @@ impl Task {
 
     fn over(&mut self, end: End) {
         let Some(wish) = self.wish.take() else { return };
-        self.before.push((Instant::now(), Earlier { wish, end }));
+        let ago = Duration::ZERO;
+        self.before
+            .push((Instant::now(), Earlier { wish, end, ago }));
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
     }
 
     /// What the next command may go on from.
     fn just_before(&self, now: Instant) -> Vec<Earlier> {
-        let before = self.before.iter();
-        let before = before.filter(|(since, _)| now.duration_since(*since) < STILL_MEANT);
-        before.map(|(_, earlier)| earlier.clone()).collect()
+        let before = self.before.iter().map(|(since, earlier)| Earlier {
+            ago: now.duration_since(*since),
+            ..earlier.clone()
+        });
+        before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
 }
 
@@ -410,6 +417,19 @@ fn start<S: System>(
     wish: &Wish,
     apps: &[App],
 ) {
+    if starts_afresh(wish.in_english()) {
+        let mut task = lock(task);
+        if task.number == number {
+            task.wish = None;
+            task.before.clear();
+            task.show(Scene::Done {
+                progress: Progress::default(),
+                text: "Forgotten. We start afresh".into(),
+                undo: None,
+            });
+        }
+        return;
+    }
     let scene = match meant(wish, apps) {
         Meaning::Open(app) => return open_app(system, task, number, &app),
         Meaning::Visit(address) => {
@@ -475,6 +495,7 @@ fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
             about: text.into(),
             choices,
             write: false,
+            by_voice: ByVoice::Plainly,
         });
     }
 }
@@ -993,10 +1014,10 @@ pub mod tests {
     }
 
     #[test]
-    fn what_was_said_long_ago_or_before_three_others_is_over() {
+    fn what_was_said_long_ago_or_before_many_others_is_over() {
         let mut task = Task::default();
-        for words in ["one", "two", "three", "four"] {
-            task.wish = Some(words.into());
+        for number in 1..=MOST_BEFORE + 1 {
+            task.wish = Some(number.to_string().into());
             task.over(End::Done("".into()));
         }
         let words = |before: Vec<Earlier>| -> Vec<_> {
@@ -1006,8 +1027,25 @@ pub mod tests {
                 .collect()
         };
         let now = Instant::now();
-        assert_eq!(words(task.just_before(now)), ["two", "three", "four"]);
+        let known = words(task.just_before(now));
+        assert_eq!((known.len(), &known[0][..]), (MOST_BEFORE, "2"));
+        let later = task.just_before(now + STILL_MEANT / 2);
+        assert_eq!(later.len(), MOST_BEFORE);
+        assert!(later[0].ago >= STILL_MEANT / 2);
         assert!(task.just_before(now + STILL_MEANT).is_empty());
+    }
+
+    #[test]
+    fn a_person_can_begin_anew() {
+        let says = |text: &str| vec![AiStep::Say(text.into())];
+        let tools = FakeTools::saying([says("It is -5"), says("It is 6")]);
+        let mut desk = Desk::with(tools.clone(), "18 - 23");
+        desk.answer();
+        desk.then("forget that");
+        assert_eq!(desk.answer(), "Forgotten. We start afresh");
+        desk.then("add 11 to the answer");
+        desk.answer();
+        assert!(!told(&tools, 1).contains("18 - 23"));
     }
 
     /// Going on after a problem is still the same command.

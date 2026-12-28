@@ -10,6 +10,7 @@ use crate::ai::Step;
 use crate::drawing::Drawing;
 use crate::safety::{Rules, Told};
 use crate::screen::{Place, Role, Trouble, WindowId};
+use std::time::Duration;
 
 fn real<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
     let stage = stage(panes, replies);
@@ -184,6 +185,7 @@ fn who_goes_on_with_a_drawing_gets_no_question() {
             draws,
             ..Words::from("Drawn.")
         }),
+        ago: Duration::ZERO,
     };
     // Directly after it, and after a command that already went on with it.
     for earlier in [before("draw a house", true), before("add a door", true)] {
@@ -193,6 +195,7 @@ fn who_goes_on_with_a_drawing_gets_no_question() {
     let stopped = Earlier {
         wish: "draw a house".into(),
         end: End::NotDone,
+        ago: Duration::ZERO,
     };
     assert!(
         draws("a red roof", vec![stopped])

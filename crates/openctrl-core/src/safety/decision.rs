@@ -14,6 +14,8 @@ pub(super) struct Asked {
     pub yes: String,
     pub no: String,
     pub danger: bool,
+    /// Nothing comes of a yes that the person could not have asked for in the same breath.
+    pub harmless: bool,
     /// The name of the one thing that would be deleted.
     pub deletes: Option<String>,
     /// The private app or site, as the rules name it, that would be open from then on.
@@ -40,6 +42,7 @@ impl Asked {
     /// first where something happens and then what.
     fn with(self, second: Asked) -> Asked {
         let danger = self.danger || second.danger;
+        let harmless = self.harmless && second.harmless;
         let (leads, follows) = if self.danger && !second.danger {
             (self, second)
         } else {
@@ -56,6 +59,7 @@ impl Asked {
         Asked {
             about,
             danger,
+            harmless,
             allows: leads.allows.or(follows.allows),
             ..leads
         }
@@ -65,6 +69,17 @@ impl Asked {
 /// A question about something with a name that a person can see.
 pub(super) fn ask(title: String, about: String, verb: &str, danger: bool) -> Decision {
     ask_by_name(title, about, verb, verb, danger)
+}
+
+/// The same decision about something that the person could as well have asked for.
+pub(super) fn harmless(decision: Decision) -> Decision {
+    match decision {
+        Decision::Ask(asked) => Decision::Ask(Asked {
+            harmless: true,
+            ..asked
+        }),
+        other => other,
+    }
 }
 
 /// The same decision, with the name of what a yes deletes.

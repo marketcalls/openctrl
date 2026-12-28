@@ -137,6 +137,7 @@ fn the_next_words_can_go_on_from_the_ones_before() {
     let earlier = |words: &str, end| Earlier {
         wish: words.into(),
         end,
+        ago: Duration::ZERO,
     };
     let before = vec![
         earlier("18 - 23", End::Done("The answer is -5".into())),
@@ -163,6 +164,58 @@ fn the_next_words_can_go_on_from_the_ones_before() {
     contains(&request, "do none of it again");
 }
 
+/// Like in a talk, "the second one" can be about something from half an hour ago. Somebody else's text from then is gone, or it
+/// would make every later command ask more.
+#[test]
+fn a_longer_talk_is_remembered_in_the_own_words() {
+    let earlier = |words: &str, answer: &str, read_in: &[&str], minutes: u64| Earlier {
+        wish: words.into(),
+        end: End::Answered(Words {
+            text: answer.into(),
+            read_in: read_in.iter().map(|place| (*place).into()).collect(),
+            draws: true,
+        }),
+        ago: Duration::from_secs(minutes * 60),
+    };
+    let told = || Told {
+        words: Some("and that in euros".into()),
+        ..Told::default()
+    };
+    let before = vec![
+        earlier("what is 12 times 12", "It is 144", &[], 40),
+        earlier(
+            "what does the page say",
+            "Prices went up",
+            &["news.example.org"],
+            30,
+        ),
+        earlier("draw a cat", "", &[], 6),
+    ];
+    let rest = Rest::new(told()).after(before.clone());
+    assert!(!rest.told.read_foreign_text && !rest.told.draws);
+    let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+    stage.with(|worker| worker.go_on(rest));
+    let request = stage.told_ai(0);
+    contains(
+        &request,
+        "\"what is 12 times 12\" (40 minutes ago): your answer was \"It is 144\"\n",
+    );
+    contains(
+        &request,
+        "\"what does the page say\" (30 minutes ago): you answered it\n",
+    );
+    contains_not(&request, "Prices went up");
+    // The last three count in full, but only while they are fresh.
+    let many = |count: u64| {
+        let one = |_| earlier("what does it say", "Prices", &["news.example.org"], 0);
+        (0..count).map(one).collect::<Vec<_>>()
+    };
+    let rest = Rest::new(told()).after(many(5));
+    assert!(rest.told.read_foreign_text);
+    let kept = |earlier: &&Earlier| !earlier.end.read_in().is_empty();
+    assert_eq!(rest.earlier.iter().filter(kept).count(), 3);
+}
+
 /// The earlier words tell the AI what is meant. They are no permission for something new.
 #[test]
 fn what_was_asked_for_before_allows_nothing_now() {
@@ -180,6 +233,7 @@ fn what_was_asked_for_before_allows_nothing_now() {
     let before = vec![Earlier {
         wish: "send hi to Sam".into(),
         end: End::Done("".into()),
+        ago: Duration::ZERO,
     }];
     assert_eq!(ask(before, "and now the light"), 1);
 }
@@ -196,6 +250,7 @@ fn a_command_after_another_one_can_still_be_learned() {
     let before = vec![Earlier {
         wish: "find the light".into(),
         end: End::Answered("".into()),
+        ago: Duration::ZERO,
     }];
     let report = stage.with(|worker| worker.go_on(Rest::new(told).after(before)));
     assert_eq!(report.outcome, done_with("On."));
@@ -219,6 +274,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
     let before = vec![Earlier {
         wish: "what does it say".into(),
         end,
+        ago: Duration::ZERO,
     }];
     let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
     let told = Told {
@@ -247,6 +303,7 @@ fn an_answer_of_its_own_changes_no_rule() {
     let before = vec![Earlier {
         wish: "18 - 23".into(),
         end: End::Answered("-5".into()),
+        ago: Duration::ZERO,
     }];
     let rest = Rest::new(Told::default()).after(before);
     assert!(!rest.told.read_foreign_text);
@@ -257,6 +314,7 @@ fn private_values_of_earlier_words_are_masked_too() {
     let before = vec![Earlier {
         wish: "my card is 4111 1111 1111 1111".into(),
         end: End::Done("Typed \"4111 1111 1111 1111\"\nand more".into()),
+        ago: Duration::ZERO,
     }];
     let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
     let told = Told {
@@ -845,6 +903,29 @@ fn after_any_risky_step_the_words_are_no_yes_any_more() {
     assert_eq!(stage.sent(), [""; 0]);
 }
 
+/// A person who only speaks wants to correct it right there. A video could say the same words, so they are no yes.
+#[test]
+fn words_instead_of_an_answer_are_heard_and_are_neither_a_yes_nor_a_no() {
+    let send = |text: &'static str| says([fill("Message", text), press("Send")]);
+    let replies = [
+        send("hi"),
+        send("hello"),
+        send("hey"),
+        says([done("A draft.")]),
+    ];
+    let mut stage = stage(vec![chat()], replies);
+    stage.person.in_question = ["no, send hello to Sam", "yes, send it to Sam"]
+        .map(Some)
+        .into();
+    assert_eq!(stage.play("write to Sam").outcome, done_with("A draft."));
+    assert_eq!(stage.sent(), [""; 0]);
+    let asked = ["hi", "hello", "hey"].map(|text| format!("Send Message: {text}?"));
+    assert_eq!(stage.person.questions, asked);
+    contains(&stage.told_ai(1), "PERSON no, send hello to Sam");
+    contains(&stage.told_ai(1), "has just added something");
+    contains(&stage.told_ai(3), "The person said no");
+}
+
 #[test]
 fn after_a_question_the_app_gets_time_to_come_back_to_the_front() {
     let mut stage = stage(page(), [says([press("Delete"), done("Gone.")])]);
@@ -871,7 +952,7 @@ fn every_yes_is_for_one_press() {
 
 #[test]
 fn if_nobody_can_say_what_came_of_a_step_the_person_is_asked() {
-    for answer in ["It worked", "It did not work"] {
+    for answer in ["Yes, it worked", "No, it did not"] {
         let replies = [
             says([fill("Message", "hi"), press("Send"), press("Emoji")]),
             says([fill("Message", "hi"), press("Send")]),

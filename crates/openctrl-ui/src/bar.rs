@@ -1,5 +1,7 @@
 //! The bar: a line to type into, and in its place whatever a task has to show.
 
+mod asked;
+
 use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
 use crate::home::{Changed, Preferences};
@@ -12,12 +14,13 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{Listening, Moment, NOTHING_HEARD, Open, PLAYS, SOON_OVER, SPEAK_NOW, meter};
+use asked::Asked;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyElement, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, Render, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
+    Pixels, Render, SharedString, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use openctrl_core::{Action, Fix, Part, Scene, Way, Weight, Wish};
 use std::rc::Rc;
@@ -104,6 +107,8 @@ pub struct Bar {
     speaks_to: Option<To>,
     /// What stands above Resume, if it is not only that the person took the mouse.
     your_turn: Option<String>,
+    /// For the question that is shown.
+    asked: Asked,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -206,6 +211,7 @@ impl Bar {
             asked_to_listen: false,
             speaks_to: None,
             your_turn: None,
+            asked: Asked::new(),
         }
     }
 
@@ -240,6 +246,9 @@ impl Bar {
             To::Nobody => return,
             To::Task { paused } if is_last => return self.task_hears(moment, paused, window, cx),
             To::Task { .. } => self.engine.wait(),
+            To::Question if !matches!(self.scene, Some(Scene::Question { write: true, .. })) => {
+                return self.question_hears(moment, window, cx);
+            }
             // What was done before is over. With a key, opening the bar does this.
             To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
@@ -587,10 +596,14 @@ impl Bar {
 
     fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
         let write = matches!(scene, Scene::Question { write: true, .. });
-        if matches!(scene, Scene::Question { .. }) && self.hears_for_task() {
-            self.speaks_to = Some(To::Nobody);
-            self.done_listening(cx);
-            self.write("", cx);
+        if matches!(scene, Scene::Question { .. }) {
+            // What they are saying was meant for something else.
+            if self.listening.is_some() {
+                self.speaks_to = Some(To::Nobody);
+                self.done_listening(cx);
+                self.write("", cx);
+            }
+            self.asked = Asked::new();
         }
         if !matches!(scene, Scene::Paused(_)) {
             self.your_turn = None;
@@ -914,14 +927,17 @@ impl Bar {
 
     /// Below what a task shows: whom the words would go to.
     fn listens_below(&self, scene: &Scene, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let says = match scene {
-            Scene::Working(_) | Scene::Paused(_) => "Say “stop”, or what to change",
-            Scene::Question { write: true, .. } => "Say it or type it",
-            // Someone else in the room could say it, or a video.
-            Scene::Question { .. } => "I listen, but only a click or a key answers this",
-            _ => "What should I do next?",
+        let says: SharedString = match scene {
+            Scene::Working(_) | Scene::Paused(_) => "Say “stop”, or what to change".into(),
+            Scene::Question { .. } => self.can_be_said().unwrap_or_default().into(),
+            _ => "What should I do next?".into(),
         };
-        let says = trouble(self.open?).unwrap_or(says);
+        let says = match self.open {
+            Some(open) => trouble(open).map_or(says, Into::into),
+            // With the key that they hold.
+            None if matches!(scene, Scene::Question { .. }) && self.is_listening() => says,
+            None => return None,
+        };
         let theme = &self.theme;
         let line = div()
             .flex()
@@ -1146,6 +1162,7 @@ pub mod tests {
     use super::*;
     use crate::home::tests::preferences;
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle};
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::{Choice, Progress, State, Step};
     use std::cell::RefCell;
 
@@ -1218,9 +1235,9 @@ pub mod tests {
         }
     }
 
-    struct Desk {
-        engine: Rc<FakeEngine>,
-        window: WindowHandle<Bar>,
+    pub struct Desk {
+        pub engine: Rc<FakeEngine>,
+        pub window: WindowHandle<Bar>,
         events: Rc<RefCell<Vec<BarEvent>>>,
     }
 
@@ -1262,7 +1279,7 @@ pub mod tests {
             cx.simulate_keystrokes(self.any(), keys);
         }
 
-        fn show(&self, scene: Scene, cx: &mut TestAppContext) {
+        pub fn show(&self, scene: Scene, cx: &mut TestAppContext) {
             assert!(self.engine.show.borrow().as_ref().unwrap().scene(scene));
             cx.run_until_parked();
         }
@@ -1294,6 +1311,7 @@ pub mod tests {
                 choice("Don’t send", Weight::No),
             ],
             write: false,
+            by_voice: ByVoice::WithNumber,
         }
     }
 
@@ -1425,12 +1443,14 @@ pub mod tests {
             let desk = Desk::new(cx);
             desk.write("plan it", cx);
             desk.keys("enter", cx);
+            desk.engine.works.set(true);
             let asked = Scene::Question {
                 progress: Progress::default(),
                 title: "When?".into(),
                 about: String::new(),
                 choices: vec![],
                 write,
+                by_voice: ByVoice::Plainly,
             };
             desk.show(asked.clone(), cx);
             let words = "in the afternoon".into();
@@ -1445,7 +1465,7 @@ pub mod tests {
         }
     }
 
-    fn hear(desk: &Desk, moments: impl IntoIterator<Item = Moment>, cx: &mut TestAppContext) {
+    pub fn hear(desk: &Desk, moments: impl IntoIterator<Item = Moment>, cx: &mut TestAppContext) {
         for moment in moments {
             let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
                 bar.hear(moment, window, cx);
@@ -1455,12 +1475,12 @@ pub mod tests {
         }
     }
 
-    fn over(words: &str) -> Moment {
+    pub fn over(words: &str) -> Moment {
         Moment::Over(words.into())
     }
 
     /// A task that runs, and what the person sees of it.
-    fn at_work(cx: &mut TestAppContext) -> Desk {
+    pub fn at_work(cx: &mut TestAppContext) -> Desk {
         let desk = Desk::new(cx);
         desk.write("plan it", cx);
         desk.keys("enter", cx);
@@ -1784,6 +1804,7 @@ pub mod tests {
             about: String::new(),
             choices: vec![],
             write: true,
+            by_voice: ByVoice::Plainly,
         };
         desk.show(asked, cx);
         let now = Listening {
@@ -1972,6 +1993,7 @@ pub mod tests {
                 weight: Weight::No,
             }],
             write: true,
+            by_voice: ByVoice::Plainly,
         };
         desk.show(scene.clone(), cx);
         desk.keys("enter", cx);

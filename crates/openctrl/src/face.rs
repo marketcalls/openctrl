@@ -1,8 +1,9 @@
 //! The person in front of the screen, as a task sees them: it shows what happens in the bar, asks, and waits for the answer.
 
+use openctrl_core::answer::ByVoice;
 use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
-use openctrl_core::task::Person;
+use openctrl_core::task::{Consent, Person};
 use openctrl_core::{Action, Choice, Progress, Scene, Weight, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::Show;
@@ -52,15 +53,27 @@ struct Shared {
 #[derive(Default)]
 struct Now {
     /// Only then an answer counts.
-    asking: bool,
+    asking: Option<Takes>,
     answer: Option<Answer>,
     /// What the person said meanwhile, until the task asks for it.
     added: Vec<Wish>,
 }
 
+/// What the words of the person mean while a question waits, if they are no answer to it.
+#[derive(Clone, Copy, PartialEq)]
+enum Takes {
+    /// They are the answer.
+    Words,
+    /// They want something else, so the question is over and the task hears them.
+    Wishes,
+    Nothing,
+}
+
 enum Answer {
     Choice(usize),
     Words(String),
+    /// The person wants something else than what they were asked about.
+    Wish,
 }
 
 pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) {
@@ -103,8 +116,19 @@ impl Buttons {
     /// Returns whether the task can hear it.
     pub fn add(&self, wish: &Wish) -> bool {
         if self.hears {
-            // Before the task goes on, or it would take one more step without them.
-            self.shared.now().added.push(wish.clone());
+            let mut now = self.shared.now();
+            match now.asking {
+                Some(Takes::Words) => now.end(Answer::Words(wish.words.clone())),
+                Some(Takes::Nothing) => {}
+                asking => {
+                    // Before the task goes on, or it would take one more step without them.
+                    now.added.push(wish.clone());
+                    if asking.is_some() {
+                        now.end(Answer::Wish);
+                    }
+                }
+            }
+            drop(now);
             self.signal.resume();
             self.shared.answered.notify_all();
         }
@@ -117,6 +141,14 @@ impl Buttons {
     }
 }
 
+impl Now {
+    fn end(&mut self, answer: Answer) {
+        if self.asking.take().is_some() {
+            self.answer = Some(answer);
+        }
+    }
+}
+
 impl Shared {
     /// A thread that panicked leaves nothing half done here.
     fn now(&self) -> MutexGuard<'_, Now> {
@@ -124,11 +156,7 @@ impl Shared {
     }
 
     fn answered_with(&self, answer: Answer) {
-        let mut now = self.now();
-        if now.asking {
-            now.asking = false;
-            now.answer = Some(answer);
-        }
+        self.now().end(answer);
     }
 
     /// Sleeps until something may have changed.
@@ -159,6 +187,8 @@ impl Face {
             about,
             choices,
             write: false,
+            by_voice: ByVoice::Never,
+            takes: Takes::Nothing,
         };
         self.ask(asked, signal)
             .map(|answer| matches!(answer, Answer::Choice(0)))
@@ -184,7 +214,7 @@ impl Face {
                     let choice = question.choices.get(number);
                     choice.is_none_or(|choice| choice.weight == Weight::No)
                 }
-                Answer::Words(_) => true, // they are never a yes
+                Answer::Words(_) | Answer::Wish => true, // they are never a yes
             };
             if is_no || self.is_from_a_person() {
                 return Some(answer);
@@ -211,7 +241,7 @@ impl Face {
         {
             let mut now = self.shared.now();
             now.answer = None;
-            now.asking = true;
+            now.asking = Some(question.takes);
         }
         let scene = Scene::Question {
             progress: self.progress.clone(),
@@ -219,6 +249,7 @@ impl Face {
             about: question.about,
             choices: question.choices,
             write: question.write,
+            by_voice: question.by_voice,
         };
         if !self.show.scene(scene) {
             signal.stop();
@@ -231,7 +262,7 @@ impl Face {
         {
             now = self.shared.wait(now);
         }
-        now.asking = false;
+        now.asking = None;
         let answer = now.answer.take();
         drop(now);
         // The way to the button also moved the mouse. That was no wish to pause.
@@ -246,6 +277,8 @@ struct Asked {
     about: String,
     choices: Vec<Choice>,
     write: bool,
+    by_voice: ByVoice,
+    takes: Takes,
 }
 
 fn choice(label: impl Into<String>, weight: Weight) -> Choice {
@@ -265,7 +298,7 @@ impl Person for Face {
         }
     }
 
-    fn allows(&mut self, question: &Question, signal: &Signal) -> bool {
+    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent {
         let weight = if question.danger {
             Weight::Danger
         } else {
@@ -279,12 +312,24 @@ impl Person for Face {
                 choice(&question.no, Weight::No),
             ],
             write: false,
+            by_voice: match question.harmless {
+                // Any program can play a sound.
+                _ if self.who.is_some() => ByVoice::Never,
+                true => ByVoice::Plainly,
+                false => ByVoice::WithNumber,
+            },
+            takes: Takes::Wishes,
         };
-        let yes = matches!(self.ask(asked, signal), Some(Answer::Choice(0)));
-        if yes && let (Some(place), Some(keep)) = (&question.allows, &self.keep) {
-            keep(place);
+        match self.ask(asked, signal) {
+            Some(Answer::Choice(0)) => {
+                if let (Some(place), Some(keep)) = (&question.allows, &self.keep) {
+                    keep(place);
+                }
+                Consent::Yes
+            }
+            Some(Answer::Wish) => Consent::Instead,
+            _ => Consent::No,
         }
-        yes
     }
 
     fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String> {
@@ -294,10 +339,13 @@ impl Person for Face {
             about: String::new(),
             choices: buttons.chain([choice("Skip", Weight::No)]).collect(),
             write: choices.is_empty(),
+            by_voice: ByVoice::Plainly,
+            takes: Takes::Words,
         };
         match self.ask(asked, signal)? {
             Answer::Choice(number) => choices.get(number).cloned(),
             Answer::Words(words) => Some(words),
+            Answer::Wish => None,
         }
     }
 
@@ -377,7 +425,8 @@ mod tests {
             let list = said.clone();
             let keep = move |place: &str| list.lock().unwrap().push(place.into());
             let mut face = desk.face.keeps_a_yes(keep);
-            assert_eq!(face.allows(&question, &signal), answer == 0);
+            let yes = face.allows(&question, &signal) == Consent::Yes;
+            assert_eq!(yes, answer == 0);
             assert_eq!(*said.lock().unwrap(), kept);
         }
     }
@@ -470,7 +519,7 @@ mod tests {
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
-        assert!(desk.face.allows(&question(), &signal));
+        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
     }
 
     #[test]
@@ -479,13 +528,21 @@ mod tests {
             let mut desk = Desk::new(PATIENCE);
             desk.then(move |buttons, _| buttons.press(answer));
             let signal = desk.signal.clone();
-            assert!(!desk.face.allows(&question(), &signal), "{answer:?}");
+            assert_eq!(
+                desk.face.allows(&question(), &signal),
+                Consent::No,
+                "{answer:?}"
+            );
             assert_eq!(signal.check().is_err(), answer == Action::Stop);
         }
         let mut desk = Desk::new(Duration::from_millis(80));
         desk.then(|_, _| {});
         let signal = desk.signal.clone();
-        assert!(!desk.face.allows(&question(), &signal), "nobody answered");
+        assert_eq!(
+            desk.face.allows(&question(), &signal),
+            Consent::No,
+            "nobody answered"
+        );
         let mut desk = Desk::new(PATIENCE);
         desk.then(|buttons, _| buttons.answer("yes"));
         let stop = desk.signal.clone();
@@ -494,7 +551,11 @@ mod tests {
             stop.stop(); // Escape twice
         });
         let signal = desk.signal.clone();
-        assert!(!desk.face.allows(&question(), &signal), "words are no yes");
+        assert_eq!(
+            desk.face.allows(&question(), &signal),
+            Consent::No,
+            "words are no yes"
+        );
     }
 
     /// The coding agent runs on the same computer, and could press the button itself.
@@ -529,7 +590,7 @@ mod tests {
             block_on(async { while scenes.next().await.is_some() {} });
         });
         let signal = desk.signal.clone();
-        assert!(desk.face.allows(&question(), &signal));
+        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
     }
 
     #[test]
@@ -548,7 +609,8 @@ mod tests {
             });
             desk.then(move |buttons, _| buttons.press(Action::Choose(choice)));
             let signal = desk.signal.clone();
-            assert_eq!(desk.face.allows(&question(), &signal), yes);
+            let said = desk.face.allows(&question(), &signal);
+            assert_eq!(said == Consent::Yes, yes);
         }
     }
 
@@ -558,7 +620,7 @@ mod tests {
         desk.buttons.press(Action::Choose(0));
         desk.then(|_, _| {});
         let signal = desk.signal.clone();
-        assert!(!desk.face.allows(&question(), &signal));
+        assert_eq!(desk.face.allows(&question(), &signal), Consent::No);
     }
 
     #[test]
@@ -569,7 +631,7 @@ mod tests {
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
-        assert!(desk.face.allows(&question(), &signal));
+        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
         assert_eq!(signal.check(), Ok(()));
     }
 
@@ -588,6 +650,63 @@ mod tests {
         assert_eq!(signal.check(), Ok(()));
         assert_eq!(desk.face.added(), ["no, the attic".into()]);
         assert!(desk.face.added().is_empty());
+    }
+
+    /// Before, a question on the screen made everything that was said go nowhere.
+    #[test]
+    fn other_words_end_a_question_and_reach_the_task() {
+        let mut desk = Desk::new(PATIENCE);
+        let signal = desk.signal.clone();
+        desk.then(|buttons, _| assert!(buttons.add(&"no, the attic".into())));
+        let said = desk.face.allows(&question(), &signal);
+        assert_eq!(said, Consent::Instead);
+        assert_eq!(desk.face.added(), ["no, the attic".into()]);
+        // To the AI they are the answer.
+        let mut desk = Desk::new(PATIENCE);
+        desk.then(|buttons, _| assert!(buttons.add(&"the blue one".into())));
+        let choices = ["Work".to_owned(), "Home".to_owned()];
+        let answer = desk.face.answers("Which one?", &choices, &signal);
+        assert_eq!(answer.as_deref(), Some("the blue one"));
+        assert!(desk.face.added().is_empty());
+        // Whether a program may work here has nothing to do with them.
+        let mut desk = Desk::new(PATIENCE);
+        desk.then(|buttons, _| {
+            assert!(buttons.add(&"the blue one".into()));
+            thread::sleep(LOOK_AGAIN);
+            buttons.press(Action::Choose(0));
+        });
+        let title = "Let it work?".to_owned();
+        let yes = desk
+            .face
+            .confirms(title, String::new(), "Yes", "No", &signal);
+        assert_eq!(yes, Some(true));
+        assert!(desk.face.added().is_empty());
+    }
+
+    #[test]
+    fn a_yes_by_voice_needs_the_number_and_from_a_program_it_never_counts() {
+        let shown = |harmless, by_program| {
+            let mut desk = Desk::new(PATIENCE);
+            if by_program {
+                desk.face = desk.face.only_from_a_person(|| Press::Person);
+            }
+            let (send, seen) = std::sync::mpsc::channel();
+            desk.then(move |buttons, scene| {
+                let Scene::Question { by_voice, .. } = scene else {
+                    panic!("{scene:?}");
+                };
+                send.send(by_voice).unwrap();
+                buttons.press(Action::Choose(1));
+            });
+            let mut question = question();
+            question.harmless = harmless;
+            let signal = desk.signal.clone();
+            desk.face.allows(&question, &signal);
+            seen.recv().unwrap()
+        };
+        assert_eq!(shown(false, false), ByVoice::WithNumber);
+        assert_eq!(shown(true, false), ByVoice::Plainly);
+        assert_eq!(shown(true, true), ByVoice::Never);
     }
 
     #[test]

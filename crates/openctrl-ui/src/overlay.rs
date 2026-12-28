@@ -192,8 +192,6 @@ impl Overlay {
         let Slot::Open { window, .. } = self.slot else {
             return false;
         };
-        let takes_words = |scene: &Scene| !matches!(scene, Scene::Question { write: true, .. });
-        let takes_none = self.asks(cx) && self.scene(cx, takes_words);
         let is_visible = match moment {
             // It is over, and there is nothing to stop. Someone may hold a key by now.
             Moment::Closed { .. } => {
@@ -203,9 +201,7 @@ impl Overlay {
             // During a long task the person may still want to say something.
             Moment::Quiet => return self.is_working(),
             Moment::Open(_) => self.wanted != State::Hidden,
-            // The words are dropped, and it goes on listening for what comes after the question.
-            _ if takes_none && self.is_open(cx) => return self.wanted != State::Hidden,
-            _ => self.wanted != State::Hidden && !takes_none,
+            _ => self.wanted != State::Hidden,
         };
         let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
             bar.hear(moment, window, cx);
@@ -620,7 +616,7 @@ mod tests {
     use crate::home::tests::{FakeHome, preferences};
     use gpui::TestAppContext;
     use openctrl_core::settings::{Keys, Settings};
-    use openctrl_core::{Progress, State as StepState, Step as TaskStep};
+    use openctrl_core::{Action, Choice, Progress, State as StepState, Step as TaskStep, Weight};
 
     struct Desk {
         overlay: Entity<Overlay>,
@@ -719,8 +715,12 @@ mod tests {
             progress: Progress::default(),
             title: "Which one?".into(),
             about: String::new(),
-            choices: vec![],
+            choices: vec![Choice {
+                label: "Skip".into(),
+                weight: Weight::No,
+            }],
             write: false,
+            by_voice: Default::default(),
         }
     }
 
@@ -1079,9 +1079,9 @@ mod tests {
         assert_eq!(desk.state(cx), State::Watching, "the task keeps its place");
     }
 
-    /// A video that plays in the room could say it, too. But it goes on listening, or the next correction would be lost.
+    /// It goes on listening while a question waits, and other words than an answer reach the task.
     #[gpui::test]
-    fn a_yes_that_is_spoken_answers_no_question(cx: &mut TestAppContext) {
+    fn what_is_said_to_a_question_is_heard(cx: &mut TestAppContext) {
         let desk = Desk::new(Ok(()), cx);
         desk.press(1, cx);
         desk.submit(cx);
@@ -1089,15 +1089,16 @@ mod tests {
         desk.show(working(), cx);
         hear(&desk, open(), cx);
         desk.show(question(), cx);
-        assert!(hear(&desk, says("yes"), cx));
-        let words = "yes".to_string();
-        assert!(hear(&desk, Moment::Over(words.into()), cx));
+        assert!(hear(&desk, Moment::Starting, cx));
+        assert!(hear(&desk, says("no"), cx));
+        assert!(hear(&desk, Moment::Over("no".into()), cx));
         assert!(hear(&desk, open(), cx));
         let engine = &desk.engine;
-        assert!(engine.pressed.borrow().is_empty() && engine.answered.borrow().is_empty());
-        assert!(engine.added.borrow().is_empty() && !engine.waits.get());
+        assert_eq!(*engine.pressed.borrow(), [Action::Choose(0)]);
+        assert!(engine.answered.borrow().is_empty() && engine.added.borrow().is_empty());
         assert_eq!(engine.submitted.borrow().len(), 1);
-        desk.show(working(), cx);
+        desk.show(question(), cx);
+        assert!(hear(&desk, Moment::Starting, cx));
         assert!(hear(&desk, says("no, the attic"), cx));
         let words = "no, the attic".to_string();
         assert!(hear(&desk, Moment::Over(words.into()), cx));
@@ -1250,7 +1251,7 @@ mod tests {
             cx.run_until_parked();
             assert_ne!(desk.state(cx), State::Hidden);
         }
-        assert!(!hear(Moment::Starting, cx), "it takes no words");
+        assert!(hear(Moment::Starting, cx), "words can answer it");
         desk.engine.works.set(false);
         desk.show(done(), cx);
         desk.press(2, cx);

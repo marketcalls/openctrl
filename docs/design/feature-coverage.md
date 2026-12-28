@@ -17,7 +17,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Add to or correct a task while it runs. By voice this is built; by typing not yet | 1 |
 | Answers about what is on screen, next to what they are about | 1 |
 | Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed | 1 |
-| Remembers the conversation; start afresh at any time; history can be turned off. Built: the next command knows the last three of the last five minutes | 1 |
+| Remembers the conversation; start afresh at any time; history can be turned off. Built: the next command knows the last twelve of the last hour, and "forget that" begins anew; nothing of it is written to the disk | 1 |
 | Understands "this" and "here": what is under the pointer, the selected text or the selected files | 1 |
 | Personal memory: say "remember that ..." to add; open, clear or turn off | 5 |
 | Personality, and what to call the user | 5 |
@@ -76,7 +76,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned off (built) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
-| Stop by voice in English and eleven Indian languages (built); confirm and cancel by voice, and more languages | 1, 4 |
+| Stop by voice in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
 | Choice of microphone and language for it | 1 |

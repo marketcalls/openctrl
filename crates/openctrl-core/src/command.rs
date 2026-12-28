@@ -4,6 +4,7 @@
 use crate::address::{Address, Refused};
 use crate::indian;
 use crate::local::{self, Local};
+use crate::spoken::plain_words;
 use crate::wish::Wish;
 use std::path::PathBuf;
 
@@ -38,6 +39,15 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
     let english = indian::in_english(text);
     let text = english.as_deref().unwrap_or(text);
+    // A question mark is none of the address before it.
+    let text = text.trim_end_matches(|c: char| c.is_whitespace() || ".,!?".contains(c));
+    match exact(text, apps) {
+        Meaning::Unknown => exact(&bare(text), apps),
+        meaning => meaning,
+    }
+}
+
+fn exact(text: &str, apps: &[App]) -> Meaning {
     if let Some(local) = local::read(text) {
         return Meaning::Do(local);
     }
@@ -170,6 +180,87 @@ fn split<'a>(text: &'a str, verbs: &[&[&str]]) -> (bool, Vec<&'a str>) {
         }
     }
     (verb.is_some(), words)
+}
+
+/// What people put before a command and behind it. It changes nothing about what they want.
+const POLITE: [&[&str]; 41] = [
+    &["please"],
+    &["kindly"],
+    &["hey"],
+    &["hi"],
+    &["hello"],
+    &["ok"],
+    &["okay"],
+    &["now"],
+    &["so"],
+    &["just"],
+    &["also"],
+    &["and"],
+    &["then"],
+    &["yes"],
+    &["no"],
+    &["well"],
+    &["um"],
+    &["uh"],
+    &["actually"],
+    &["lets"],
+    &["can", "you"],
+    &["could", "you"],
+    &["would", "you"],
+    &["will", "you"],
+    &["can", "we"],
+    &["can", "i"],
+    &["i", "want", "to"],
+    &["i", "want", "you", "to"],
+    &["i", "need", "to"],
+    &["i", "need", "you", "to"],
+    &["i", "would", "like", "to"],
+    &["i", "would", "like", "you", "to"],
+    &["id", "like", "to"],
+    &["id", "like", "you", "to"],
+    &["i", "wanna"],
+    &["go", "ahead", "and"],
+    &["try", "to"],
+    &["help", "me"],
+    &["next"],
+    &["quickly"],
+    &["first"],
+];
+const THANKS: [&[&str]; 7] = [
+    &["please"],
+    &["for", "me"],
+    &["now"],
+    &["right", "now"],
+    &["thanks"],
+    &["thank", "you"],
+    &["quickly"],
+];
+
+/// "Can you open the calculator, please?" is "open the calculator". Alone, each of these words may be a name.
+fn bare(text: &str) -> String {
+    let words: Vec<_> = text.split_whitespace().collect();
+    let plain: Vec<_> = words
+        .iter()
+        .map(|word| plain_words(word).concat())
+        .collect();
+    let is = |part: &[String], known: &[&str]| part.iter().eq(known.iter());
+    let (mut begin, mut end) = (0, words.len());
+    loop {
+        let rest = &plain[begin..end];
+        let starts = |known: &&&[&str]| rest.len() > known.len() && is(&rest[..known.len()], known);
+        let ends = |known: &&&[&str]| {
+            rest.len() > known.len() && is(&rest[rest.len() - known.len()..], known)
+        };
+        if let Some(known) = POLITE.iter().filter(starts).map(|known| known.len()).max() {
+            begin += known;
+        } else if let Some(known) = THANKS.iter().find(ends) {
+            end -= known.len();
+        } else {
+            break;
+        }
+    }
+    let rest = words[begin..end].join(" ");
+    rest.trim_end_matches(['.', ',']).into()
 }
 
 /// Without "in the browser" and "in a new tab", because that is where every page opens.
@@ -506,6 +597,39 @@ mod tests {
             "HidesItsHost"
         );
         assert_eq!(understood("open file:///etc/hosts"), "NotAWebPage");
+    }
+
+    /// Whoever speaks says more than whoever types.
+    #[test]
+    fn a_polite_command_needs_no_ai_either() {
+        for (text, meaning) in [
+            ("Can you open the calculator?", "open Calculator"),
+            ("Could you please open Calculator for me", "open Calculator"),
+            ("Hey, can you open calculator please?", "open Calculator"),
+            ("Okay now close the calculator, thanks.", "close Calculator"),
+            ("Now open the calculator.", "open Calculator"),
+            ("I want you to open the calculator", "open Calculator"),
+            ("No, open the calculator", "open Calculator"),
+            ("Can you mute the sound?", "The sound is off"),
+            ("would you scroll down please", "Scrolled down"),
+            (
+                "Can you open sketch.example.in?",
+                "visit https://sketch.example.in/",
+            ),
+            (
+                "please open example.com, please.",
+                "visit https://example.com/",
+            ),
+            // "Next" is a part of this one.
+            ("Next song.", "Next song"),
+            ("and now the next song please", "Next song"),
+            ("Can you see the calculator?", "unknown"),
+            ("can you", "unknown"),
+            ("please", "unknown"),
+            ("Can you open the calculator and add 2 and 3?", "unknown"),
+        ] {
+            assert_eq!(understood(text), meaning, "{text}");
+        }
     }
 
     #[test]

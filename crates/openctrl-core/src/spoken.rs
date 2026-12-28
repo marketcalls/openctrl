@@ -20,9 +20,17 @@ const IN_AFTERWARDS: [&str; 10] = [
     "la", "le", "lo", "il", "alli", "me", "mein", "par", "pe", "ma",
 ];
 /// They may belong to a name, but not where a command begins.
-const VERBS: [&str; 18] = [
+const VERBS: [&str; 23] = [
     "open", "go", "visit", "show", "search", "browse", "launch", "start", "load", "close", "try",
-    "check", "type", "write", "enter", "rename", "click", "press",
+    "check", "type", "write", "enter", "rename", "click", "press", "opening", "visiting", "bring",
+    "pull", "take",
+];
+/// What people say before a command, as in "can you open example dot com". Behind it, a command begins.
+const LEADS: [&str; 41] = [
+    "can", "could", "would", "will", "shall", "you", "we", "i", "me", "us", "want", "need", "like",
+    "let", "lets", "let's", "just", "now", "also", "again", "next", "first", "quickly", "kindly",
+    "hey", "hi", "hello", "ok", "okay", "yes", "yeah", "no", "well", "so", "um", "uh", "actually",
+    "instead", "wait", "sorry", "mind",
 ];
 /// What a command goes on with after an address.
 const AFTER: [&str; 9] = [
@@ -111,6 +119,33 @@ pub fn stops(spoken: &str) -> bool {
     (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
 }
 
+/// Whether the person wants to begin anew, so that nothing they said before counts.
+pub fn starts_afresh(words: &str) -> bool {
+    const AFRESH: [&[&str]; 14] = [
+        &["forget", "that"],
+        &["forget", "it"],
+        &["forget", "everything"],
+        &["forget", "all", "that"],
+        &["forget", "what", "i", "said"],
+        &["forget", "the", "conversation"],
+        &["start", "over"],
+        &["start", "afresh"],
+        &["start", "fresh"],
+        &["start", "again", "from", "scratch"],
+        &["new", "conversation"],
+        &["new", "chat"],
+        &["start", "a", "new", "conversation"],
+        &["clear", "the", "conversation"],
+    ];
+    let words = plain_words(words);
+    let words: Vec<_> = words
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !["please", "ok", "okay", "now", "and"].contains(word))
+        .collect();
+    AFRESH.contains(&&words[..])
+}
+
 struct Found {
     text: String,
     /// Its first word, and the one after its last.
@@ -187,25 +222,58 @@ fn begin(words: &[&str]) -> Option<usize> {
     let is_afterwards = |word: &&str| IN_AFTERWARDS.contains(&word.to_lowercase().as_str());
     let has_verb =
         before.iter().any(|word| is_verb(word)) || before.last().is_some_and(is_afterwards);
+    let begins = commands(words, has_verb);
     // Nobody mixes the letters of two languages in one name.
     let letters = words.last()?.is_ascii();
     let is_part = |at: usize| {
         let word = words[at].to_lowercase();
-        let begins = (at == 0 && !has_verb)
-            || at > 0 && {
-                let before = words[at - 1].to_lowercase();
-                let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
-                to || !is_name(&before) || ["and", "then", "please"].contains(&before.as_str())
-            };
+        let is_one = |of: &[&str]| of.contains(&word.as_str());
+        let is_last = at + 1 == words.len();
+        let leads = begins[at] && (is_verb(&word) || is_one(&LEADS) && !is_last);
+        // "Open up", "show me" and "open the link".
+        let follows = at > 0 && !is_last && {
+            let after_verb = begins[at - 1] && is_verb(words[at - 1]);
+            let after_article = WHICH.contains(&words[at - 1].to_lowercase().as_str());
+            after_verb && is_one(&["up", "me", "us"]) || after_article && word == "link"
+        };
         is_name(&word)
             && word.is_ascii() == letters
-            && !BEFORE.contains(&word.as_str())
-            && !(begins && is_verb(&word))
+            && !is_one(&BEFORE)
+            && !leads
+            && !follows
+            && !opens_browser(words, at)
     };
     let parts = (0..words.len()).rev().take_while(|at| is_part(*at));
     let count = parts.count();
     let begin = place + words.len() - count;
     (1..=MOST).contains(&count).then_some(begin)
+}
+
+/// At which words a command can begin.
+fn commands(words: &[&str], has_verb: bool) -> Vec<bool> {
+    let mut begins = Vec::with_capacity(words.len());
+    for at in 0..words.len() {
+        let Some(last) = at.checked_sub(1) else {
+            begins.push(!has_verb);
+            continue;
+        };
+        let before = words[last].to_lowercase();
+        let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
+        let after_lead = begins[last] && LEADS.contains(&before.as_str());
+        let next = ["and", "then", "please"].contains(&before.as_str());
+        begins.push(to || next || after_lead || !is_name(&before) || opens_browser(words, last));
+    }
+    begins
+}
+
+/// The browser in "open the browser open example dot com", which is a command of its own.
+fn opens_browser(words: &[&str], at: usize) -> bool {
+    let is_one = |of: &[&str], at: usize| of.contains(&words[at].to_lowercase().as_str());
+    let before = (0..at).rev().find(|at| !is_one(&WHICH, *at));
+    is_one(&BROWSERS, at)
+        && at + 1 < words.len()
+        && is_one(&VERBS, at + 1)
+        && before.is_some_and(|before| is_one(&VERBS, before))
 }
 
 /// Another one that belongs to the same address.
@@ -222,6 +290,17 @@ fn is(word: &str, other: &str) -> bool {
 
 fn is_name(word: &str) -> bool {
     word.chars().all(|c| c.is_alphanumeric() || c == '-')
+}
+
+/// Without signs and capital letters. What an apostrophe joins stays one word.
+pub(crate) fn plain_words(text: &str) -> Vec<String> {
+    let text = text.replace(['\'', '\u{2019}'], "").to_lowercase();
+    let is_sign =
+        |c: char| c.is_ascii_punctuation() || MARKS.contains(&c) || "“”‘…–—¿¡".contains(c);
+    text.split(|c: char| c.is_whitespace() || is_sign(c))
+        .filter(|word| !word.is_empty())
+        .map(Into::into)
+        .collect()
 }
 
 /// The last ones end a sentence in Hindi, Bengali and Urdu.
@@ -460,6 +539,78 @@ mod tests {
             ("Read it on the edge dot com", "Read it on theedge.com"),
         ] {
             assert_eq!(written(spoken), expected);
+        }
+    }
+
+    /// The words of the person do not become a part of the address, however they ask.
+    #[test]
+    fn a_polite_command_is_no_part_of_the_name() {
+        for before in [
+            "Can you open",
+            "can you please open",
+            "Could you just open",
+            "Would you kindly open",
+            "Hey, can you open",
+            "Hey can you open",
+            "Okay now open",
+            "Also open",
+            "and also open",
+            "Now go to",
+            "I want you to open",
+            "I want to visit",
+            "I need you to quickly open",
+            "Let's open",
+            "No, open",
+            "no wait open",
+            "Would you mind opening",
+            "Next open",
+            "Open the calculator and then also open",
+            "Can we visit",
+            "Please bring up",
+            "Can you open up",
+            "Open Chrome and open",
+            "Open the browser open",
+            "Open Chrome go to",
+            "Open the link",
+            "Can you open the website",
+        ] {
+            let spoken = format!("{before} sketch dot open field dot in");
+            let expected = format!("{before} sketch.openfield.in");
+            assert_eq!(written(&spoken), expected);
+        }
+        // Names can hold these words, too.
+        for (spoken, expected) in [
+            ("Open you field dot com", "Open youfield.com"),
+            ("Open up field dot com", "Open up field.com"),
+            ("Open we field dot com", "Open wefield.com"),
+            ("Open next field dot com", "Open nextfield.com"),
+            ("Open the next field dot com", "Open thenextfield.com"),
+            ("Open now dot com", "Open now.com"),
+            ("Open field up now dot com", "Open fieldupnow.com"),
+            ("Open chrome field dot com", "Open chromefield.com"),
+        ] {
+            assert_eq!(written(spoken), expected);
+        }
+    }
+
+    #[test]
+    fn a_new_beginning_is_only_that() {
+        for words in [
+            "Forget that.",
+            "Okay, forget it",
+            "Start over please",
+            "New conversation",
+        ] {
+            assert!(starts_afresh(words), "{words}");
+        }
+        for words in [
+            "",
+            "forget",
+            "Forget that meeting",
+            "Start over the video",
+            "new chat with Sam",
+        ] {
+            assert!(!starts_afresh(words), "{words}");
         }
     }
 

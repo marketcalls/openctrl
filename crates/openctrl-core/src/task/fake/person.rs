@@ -5,7 +5,7 @@ use crate::Wish;
 use crate::safety::Question;
 use crate::scene::Scene;
 use crate::screen::Signal;
-use crate::task::Person;
+use crate::task::{Consent, Person};
 use std::collections::VecDeque;
 
 pub struct FakePerson {
@@ -16,6 +16,8 @@ pub struct FakePerson {
     pub adds: VecDeque<Vec<Wish>>,
     /// What the person says while openctrl waits for them, one for every time.
     pub in_pause: VecDeque<String>,
+    /// What they say to each safety question instead of a yes or a no, if anything.
+    pub in_question: VecDeque<Option<&'static str>>,
     pub scenes: Vec<Scene>,
     pub questions: Vec<String>,
 }
@@ -25,16 +27,20 @@ impl Person for FakePerson {
         self.scenes.push(scene);
     }
 
-    fn allows(&mut self, question: &Question, signal: &Signal) -> bool {
+    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent {
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
         self.questions.push(question.title.clone());
         world.old = true;
         world.now(Moment::Question);
+        if let Some(Some(words)) = self.in_question.pop_front() {
+            self.adds.push_front(vec![words.into()]);
+            return Consent::Instead;
+        }
         let yes = self.yes.pop_front().unwrap_or(false) && !stopped(signal);
         world.allowed = yes.then(|| question.title.clone());
         world.noes += u32::from(!yes && !stopped(signal));
-        yes
+        if yes { Consent::Yes } else { Consent::No }
     }
 
     fn answers(&mut self, question: &str, _choices: &[String], signal: &Signal) -> Option<String> {

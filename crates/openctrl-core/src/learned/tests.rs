@@ -509,7 +509,7 @@ fn a_step_that_may_not_have_worked_is_not_remembered() {
             );
             let then = trouble.clone();
             stage.after(1, Moment::Act, |w| w.reports.push(then));
-            stage.person.answers = ["It worked".into()].into();
+            stage.person.answers = ["Yes, it worked".into()].into();
             memory.learn(&stage.play("send hi to Sam"), at(1));
         }
         assert!(memory.find("send hi to Sam").is_none(), "{trouble:?}");

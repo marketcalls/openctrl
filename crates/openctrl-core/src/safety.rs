@@ -146,6 +146,8 @@ pub struct Question {
     pub no: String,
     /// Destroys or costs something. So no key presses yes by accident.
     pub danger: bool,
+    /// A yes only opens something that the person could as well have asked for. So they can say it aloud.
+    pub harmless: bool,
     /// The name of the one thing that a yes deletes.
     pub(crate) deletes: Option<String>,
     /// The private app or site that a yes allows, not only for this task. It belongs into `Rules::allowed_messengers`.
@@ -201,6 +203,7 @@ impl Rules {
                 yes: asked.yes,
                 no: asked.no,
                 danger: asked.danger,
+                harmless: asked.harmless,
                 deletes: asked.deletes,
                 allows: asked.allows,
                 pending: approved(),
@@ -227,6 +230,7 @@ pub(crate) mod fake {
             yes: "Yes".into(),
             no: "No".into(),
             danger: false,
+            harmless: false,
             deletes: None,
             pending: approved(action, target),
         })

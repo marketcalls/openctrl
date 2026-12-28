@@ -341,6 +341,10 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
   safety question.
+- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open it
+  as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
+  video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
+  end the question, go to the task, and are never a yes to that step.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses

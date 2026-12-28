@@ -25,6 +25,7 @@ use gpui::{
     ParentElement, Pixels, Render, Rgba, Styled, Window, div, px, rgb, size,
 };
 use gpui_platform_apple::AppleTextSystem;
+use openctrl_core::answer::ByVoice;
 use openctrl_core::screen::Place;
 use openctrl_core::settings::{AiChoice, Appearance, Settings, SpeechBy};
 use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
@@ -73,6 +74,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                     choice("Don’t send", Weight::No),
                 ],
                 write: false,
+                by_voice: ByVoice::WithNumber,
             },
             false,
         ),
@@ -88,6 +90,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                     choice("Cancel", Weight::No),
                 ],
                 write: false,
+                by_voice: ByVoice::Plainly,
             },
             false,
         ),
@@ -98,6 +101,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                 about: String::new(),
                 choices: vec![choice("Skip", Weight::No)],
                 write: true,
+                by_voice: ByVoice::Plainly,
             },
             false,
         ),

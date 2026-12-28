@@ -691,6 +691,29 @@ fn told(case: &Case) -> String {
     )
 }
 
+/// Whoever says yes to one of these could have said "open example.com" as well.
+#[test]
+fn only_the_question_about_a_plain_page_is_harmless() {
+    let is_harmless = |case: Case| match case.verdict() {
+        Verdict::Ask(question) => question.harmless,
+        other => panic!("{other:?}"),
+    };
+    let page = open("https://example.com").after_reading();
+    assert!(is_harmless(page));
+    for case in [
+        open("https://example.com/?d=4711").after_reading(),
+        open("https://example.com/buy").after_reading(),
+        open("https://b\u{fc}cher.example/"),
+        open("https://web.whatsapp.com").said("say hi to Sam"),
+        button("Send"),
+        button("Delete"),
+        typing(Role::TextArea, "Note", "4711").after_reading(),
+    ] {
+        let name = case.answer();
+        assert!(!is_harmless(case), "{name}");
+    }
+}
+
 #[test]
 fn everyday_work_does_not_ask() {
     let cases = harmless();

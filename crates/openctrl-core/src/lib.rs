@@ -4,6 +4,7 @@ pub mod action;
 mod address;
 pub mod agent;
 pub mod ai;
+pub mod answer;
 mod command;
 pub mod dictation;
 pub mod drawing;

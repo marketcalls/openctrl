@@ -37,13 +37,22 @@ pub(crate) use replay::Replay;
 pub(crate) use visit::Nobody;
 pub use visit::{Hands, Heard, Visit};
 
+/// What a person says to a safety question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consent {
+    Yes,
+    No,
+    /// They said something else instead. `Person::added` has the words.
+    Instead,
+}
+
 /// The person in front of the screen, or the coding agent's user.
 pub trait Person {
     fn show(&mut self, scene: Scene);
 
     /// Blocks until there is an answer. Nothing within the limit counts as no. The step in question is the one under way in the
     /// last scene, such as "Pressing Send again". Show it too, or nobody knows that this may be the second time.
-    fn allows(&mut self, question: &Question, signal: &Signal) -> bool;
+    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent;
 
     /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question.
     fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String>;

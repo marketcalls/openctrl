@@ -199,7 +199,7 @@ fn random_stage(seed: u64) -> Stage {
     drop(world);
     let agreeable = [30, 80, 100][chance.below(3)];
     stage.person.yes = (0..99).map(|_| chance.percent(agreeable)).collect();
-    let answers = ["It worked", "It did not work", "The first"];
+    let answers = ["Yes, it worked", "No, it did not", "The first"];
     let answers = (0..chance.below(9)).filter_map(|_| chance.one(&answers));
     stage.person.answers = answers.map(|answer| answer.to_string()).collect();
     let add = |_| match chance.percent(4) {
@@ -207,6 +207,8 @@ fn random_stage(seed: u64) -> Stage {
         false => Vec::new(),
     };
     stage.person.adds = (0..40).map(add).collect();
+    let instead = |_| chance.percent(10).then_some("yes, send hi to Sam");
+    stage.person.in_question = (0..40).map(instead).collect();
     stage.ai.does_not_listen.set(chance.percent(30));
     stage.ai.hears_stop.set(chance.percent(50));
     stage.seed = seed;
