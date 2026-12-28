@@ -18,29 +18,9 @@ TEXT
   exit 1
 fi
 
-cargo build --release --package openctrl
+cargo build --release --package openctrl --package openctrl-agent
 version=$(cargo pkgid --package openctrl | sed -E 's/.*[#@]//')
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
-cp target/release/openctrl "$app/Contents/MacOS/openctrl"
-cat > "$app/Contents/Info.plist" << TEXT
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>io.github.marketcalls.openctrl.dev</string>
-  <key>CFBundleName</key><string>openctrl (development)</string>
-  <key>CFBundleExecutable</key><string>openctrl</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-</dict>
-</plist>
-TEXT
-codesign --force --sign "$certificate" --options runtime "$app"
-codesign --verify --strict "$app"
+bash scripts/bundle-macos.sh "$app" io.github.marketcalls.openctrl.dev "openctrl (development)" "$version" "$certificate"
 echo "Built and signed $app"
 echo "Start it with 'open', not directly: otherwise macOS asks about your terminal instead of openctrl. For example:"
 echo "  open -n -W --stdout /tmp/openctrl.txt $app --args --permissions; cat /tmp/openctrl.txt"
