@@ -94,12 +94,14 @@ impl Judge<'_> {
         let host = address.host();
         let site = self.site(host);
         let named = self.told.names_site(host);
+        let called = named || self.told.calls_site(host);
+        let searches = self.told.looks_for_own_words(address);
         let url = address.as_str();
         let extra = url
             .split_once("://")
             .and_then(|(_, rest)| rest.split_once('/'));
-        let extra =
-            extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
+        let extra = !searches
+            && extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed_sites.iter().any(|site| site == host);
@@ -107,10 +109,10 @@ impl Judge<'_> {
             let named = |part: &str| self.told.has_words(part);
             carries_data(url) || self.told.visited.tells(address, named)
         };
-        if agreed && !self.told.fills_in_secret && !tells() {
+        if agreed && !self.told.fills_in_secret && (searches || !tells()) {
             return site;
         }
-        if self.told.fills_in_secret && !named {
+        if self.told.fills_in_secret && (!named || self.told.doubts()) {
             return site.and(|| self.fill_in_at(shown(host, 60), url));
         }
         if !agent && is_search(address) {
@@ -118,7 +120,7 @@ impl Judge<'_> {
         }
         site.and(|| {
             if agent
-                || (self.told.read_foreign_text && (!named || extra))
+                || (self.told.read_foreign_text && (!called || extra))
                 || (hides_letters && !named)
             {
                 let asked = ask(

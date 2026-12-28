@@ -54,8 +54,20 @@ impl Told {
     }
 
     /// Whether the request may mean the opposite of the names in it.
-    fn doubts(&self) -> bool {
+    pub(super) fn doubts(&self) -> bool {
         self.words.as_deref().is_some_and(doubtful) || self.doubts_in_english()
+    }
+
+    /// "First open it, then look" and "check there if it rains" still name it. "Never open it" does not.
+    pub(super) fn refuses(&self) -> bool {
+        let refuses = |text: &str| {
+            let words = read(text).words;
+            words.iter().any(|word| REFUSALS.contains(&word.as_str()))
+        };
+        [&self.words, &self.english]
+            .into_iter()
+            .flatten()
+            .any(|text| refuses(text))
     }
 
     fn doubts_in_english(&self) -> bool {
@@ -70,7 +82,7 @@ impl Told {
         let keys = |text: &str| -> Vec<_> { read(text).words.iter().map(|w| key(w)).collect() };
         let thing = keys(thing);
         !thing.is_empty()
-            && !self.doubts()
+            && !self.refuses()
             && keys(words).windows(thing.len()).any(|part| part == thing)
     }
 
@@ -115,8 +127,6 @@ impl Told {
         let words = self.words.as_deref().unwrap_or_default();
         let words = read(words).words;
         let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
-        let english = read(self.english.as_deref().unwrap_or_default()).words;
-        let refuses = english.iter().any(|word| REFUSALS.contains(&word.as_str()));
         let points = |to: &str| {
             THINGS
                 .iter()
@@ -125,8 +135,7 @@ impl Told {
         let more = if page { &[][..] } else { &IN[..] };
         self.began_in.as_deref() == Some(place)
             && has(&VERBS)
-            && !has(&REFUSALS)
-            && !refuses
+            && !self.refuses()
             && INTO.iter().chain(more).any(|to| points(to))
     }
 
@@ -138,7 +147,7 @@ impl Told {
             let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
             Address::read(word)?.ok()
         });
-        !self.doubts() && sites.into_iter().any(|site| is_site(host, site.host()))
+        !self.refuses() && sites.into_iter().any(|site| is_site(host, site.host()))
     }
 
     /// Whether the person wrote exactly this somewhere in the request.

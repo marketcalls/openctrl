@@ -1720,3 +1720,118 @@ fn the_way_out_fits_the_name_on_the_button() {
         assert_eq!(question.no, no, "{name}");
     }
 }
+
+#[test]
+fn a_site_called_by_its_name_opens_and_one_that_only_looks_like_it_asks() {
+    let opens = |address: &str, words: &str| {
+        (
+            format!("{address}: {words}"),
+            open(address).after_reading().said(words),
+        )
+    };
+    let said = "open Example and look for red shoes";
+    all_go([
+        opens("https://www.example.com/", said),
+        opens("https://example.co.in/", said),
+        opens("https://example.in", "Go to example, please"),
+        opens("https://www.example.com/", "look for red shoes on Example"),
+        opens("https://www.example.com/", "open the Example website"),
+        opens("https://www.example.com/", "open example dot com"),
+        opens(
+            "https://www.bluemug.com/",
+            "open blue mug and look for a mug",
+        ),
+        // With nothing but words of the request
+        opens("https://www.example.com/search?q=red+shoes", said),
+        opens("https://www.example.com/s?k=red%20shoes", said),
+        opens(
+            "https://example.com/search?q=red+shoes",
+            "open example.com and look for red shoes",
+        ),
+    ]);
+    all_ask([
+        opens("https://example.evil.org/", said),
+        opens("https://example-login.com/", said),
+        opens("https://examplelogin.com/", "open Example login"),
+        opens("https://examplesupport.com/", "open example support"),
+        opens("https://login.example.com/", said),
+        opens("https://example.com.evil.org/", said),
+        opens("https://example.evil/", said),
+        opens("https://xn--exmple-cua.com/", said),
+        opens("https://www.example.com/buy", said),
+        opens("https://www.example.com/?d=4711", said),
+        opens("https://www.example.com/search?q=4711", said),
+        opens("https://www.example.com/search?q=rEd+shoes", said),
+        opens("https://www.example.com/search?q=red+shoes&id=4711", said),
+        opens("https://www.example.com/4711/search?q=red+shoes", said),
+        opens("https://www.example.com/search?q=red+shoes#4711", said),
+        opens("https://www.example.com/", "never open Example"),
+        opens("https://www.example.com/", "tell Sam about the example"),
+        opens("https://example.org/", "open example.com"),
+        opens("https://example.org/", "open example dot com"),
+        opens("https://ab.com/", "open ab"),
+        opens("https://www.open.com/", "open the open file"),
+        opens("https://shop.com/", "open the shop"),
+        opens("https://mail.com/", "open mail"),
+        opens("https://sunday.com/", "remind me on Sunday"),
+    ]);
+    // A card number goes only where the person wrote the whole address.
+    let secret = |words: &str| {
+        let case = typing(Role::TextField, "Card number", "4711").on("https://www.example.com/");
+        case.said(words).secret()
+    };
+    assert_eq!(
+        secret("open Example and pay with my card").answer(),
+        "ask: Fill in your own data in www.example.com?"
+    );
+    let agreed = |address: &str| {
+        open(address)
+            .after_reading()
+            .said(said)
+            .agreed("shop.example.org")
+    };
+    assert_eq!(
+        agreed("https://shop.example.org/search?q=red+shoes").answer(),
+        "go"
+    );
+    all_ask([(
+        "other words".into(),
+        agreed("https://shop.example.org/search?q=blue+shoes"),
+    )]);
+}
+
+#[test]
+fn words_of_order_and_time_do_not_take_back_a_name() {
+    let site = |words: &str| {
+        (
+            words.to_owned(),
+            open("https://example.com").after_reading().said(words),
+        )
+    };
+    all_go([
+        site("first open example.com, then look for red shoes"),
+        site("check on example.com if my train is late"),
+        site("open example.com when you are done"),
+        site("after that open example.com"),
+    ]);
+    all_ask([
+        site("stay away, never open example.com"),
+        site("look for it, but not on example.com"),
+        site("use another one instead of example.com"),
+    ]);
+    let note = |words: &str| {
+        let case = typing(Role::TextArea, "", "Dear Sam").app("Notes", "com.example.notes");
+        (
+            words.to_owned(),
+            case.after_reading_in("example.com").said(words),
+        )
+    };
+    all_go([note("read this and after that write it into Notes")]);
+    all_ask([note("read this and do not write it into Notes")]);
+    // For somebody's own data and for sending, a doubt is still a doubt.
+    let secret = typing(Role::TextField, "Card number", "4711").on("https://example.com/");
+    let secret = secret
+        .said("maybe pay with my card on example.com")
+        .secret();
+    all_ask([("secret".into(), secret)]);
+}

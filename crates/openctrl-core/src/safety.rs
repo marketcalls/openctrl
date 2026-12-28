@@ -1,5 +1,6 @@
 //! Decides about every single action. Judges what the action would really reach on the screen, never what the AI says about it.
 
+mod called;
 #[cfg(test)]
 mod case;
 mod decision;
@@ -265,6 +266,7 @@ mod tests {
     #[test]
     fn only_this_file_makes_an_approval() {
         for source in [
+            include_str!("safety/called.rs"),
             include_str!("safety/decision.rs"),
             include_str!("safety/families.rs"),
             include_str!("safety/formula.rs"),

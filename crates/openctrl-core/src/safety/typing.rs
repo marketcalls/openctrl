@@ -74,7 +74,7 @@ impl Judge<'_> {
             true => self.told.names(&self.target.app.name),
             false => foreign.is_none(),
         };
-        if !self.told.fills_in_secret || named {
+        if !self.told.fills_in_secret || (named && !self.told.doubts()) {
             return Decision::Go;
         }
         let place = foreign.map_or(shown(&self.target.app.name, 40), |host| shown(host, 60));
