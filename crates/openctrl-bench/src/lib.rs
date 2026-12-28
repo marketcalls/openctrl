@@ -3,6 +3,8 @@
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
+pub mod drive;
+#[cfg(target_os = "macos")]
 mod usage;
 
 #[cfg(target_os = "macos")]
