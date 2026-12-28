@@ -260,7 +260,7 @@ impl Provider {
             .map(|known| known.prices)
     }
 
-    /// Whether openctrl learns what this model costs: from the service, from the price list, or because it runs on this computer.
+    /// Whether openctrl learns what this model costs: from the service, from the price list, or because it runs here for nothing.
     /// If not, everything seems to cost nothing, and no limit can hold.
     pub fn tells_cost(&self, model: &str) -> bool {
         self.speaks == Speaks::OpenRouter || self.is_local() || self.prices(model).is_some()
