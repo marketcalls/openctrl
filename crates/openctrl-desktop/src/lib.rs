@@ -3,6 +3,8 @@
 #[cfg(target_os = "macos")]
 pub mod apps;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod hold;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod keys;
 pub mod link;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
