@@ -68,6 +68,11 @@ pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
     system::ask(answer);
 }
 
+/// Whether some other program plays sound right now. The microphone hears a video as well, and takes it for the person.
+pub fn computer_plays() -> bool {
+    system::computer_plays()
+}
+
 /// Why there is no sound, or no more of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trouble {

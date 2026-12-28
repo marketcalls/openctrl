@@ -32,8 +32,8 @@ pub use engine::{Engine, Show, Suggestion};
 pub use events::Events;
 pub use home::{
     Choice, Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission,
-    SavedTask, Service, ServiceAt, SpeechModel, SpeechNow,
+    SavedTask, Service, ServiceAt, SpeechModel, SpeechNow, SpeechService,
 };
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};
-pub use voice::{Aim, Ears, Listening, Moment};
+pub use voice::{Aim, Ears, Listening, Moment, Open};

@@ -5,7 +5,7 @@ use crate::shortcut::{self, ShortcutError, Shortcuts};
 use crate::theme::Theme;
 use gpui::{Context, EventEmitter, Window, WindowAppearance};
 use openctrl_core::hold::HoldKey;
-use openctrl_core::settings::{Appearance, Keys, Settings};
+use openctrl_core::settings::{AiChoice, Appearance, Keys, Settings};
 use std::rc::Rc;
 
 pub trait Home {
@@ -36,6 +36,8 @@ pub trait Home {
     fn forget_key(&self, of: &ServiceAt) -> Result<(), String>;
     /// In dollars, by all tasks.
     fn spent_today(&self) -> f64;
+    /// Whether openctrl learns what this AI costs. If not, it cannot hold any limit.
+    fn tells_cost(&self, ai: &AiChoice) -> bool;
 
     /// What can be done again without the AI, last used first.
     fn saved_tasks(&self) -> Vec<SavedTask>;
@@ -54,8 +56,13 @@ pub trait Home {
     fn stop_loading_speech(&self);
     /// Everything that was loaded for any language.
     fn delete_speech(&self);
+    /// Asks the service for speech whether it takes this key, and keeps it only then. If not, it says why. Not for the main thread.
+    fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
+    fn forget_speech_key(&self) -> Result<(), String>;
     /// Leads the person to where they can allow it.
     fn ask_for_microphone(&self);
+    /// The same for noticing that a key is held.
+    fn ask_for_keys(&self);
 }
 
 /// What the page about speech shows, besides what is set.
@@ -65,12 +72,22 @@ pub struct SpeechNow {
     /// Who made the model, and under which terms people may use it.
     pub license: String,
     pub microphone_allowed: bool,
+    /// Without it nobody notices that a key is held, so speaking does nothing at all.
+    pub keys_allowed: bool,
     /// Those that can be held to speak into a field, the best one first.
     pub keys: Vec<HoldKey>,
     pub microphones: Vec<Choice>,
     pub languages: Vec<Choice>,
     /// The name of the language of the system, if openctrl understands it.
     pub system_language: Option<String>,
+    pub service: SpeechService,
+}
+
+/// What the page shows if a service turns the speech into text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpeechService {
+    pub has_key: bool,
+    pub languages: Vec<Choice>,
 }
 
 /// What turns speech into text, for the chosen language.
@@ -209,6 +226,12 @@ impl Preferences {
         &self.settings
     }
 
+    /// Whether openctrl learns what the chosen AI costs. True as long as there is none.
+    pub fn knows_costs(&self) -> bool {
+        let ai = self.settings.ai.as_ref();
+        ai.is_none_or(|ai| self.home.tells_cost(ai))
+    }
+
     /// What went wrong last with keeping or reading them.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
@@ -313,6 +336,11 @@ pub mod tests {
         pub speech: RefCell<SpeechNow>,
         /// What was asked for on the page about speech.
         pub about_speech: RefCell<Vec<&'static str>>,
+        /// What the service for speech says about a key.
+        pub refuses_speech_key: RefCell<Option<String>>,
+        pub speech_keys: RefCell<Vec<String>>,
+        /// No service tells what it costs.
+        pub hides_costs: Cell<bool>,
     }
 
     impl Default for SpeechNow {
@@ -333,12 +361,17 @@ pub mod tests {
                 },
                 license: "From a maker, under a license".into(),
                 microphone_allowed: true,
+                keys_allowed: true,
                 keys: vec![HoldKey::RightCommand, HoldKey::RightAlt],
                 microphones: [("inside", "Built-in"), ("cable", "Headset")]
                     .map(choice)
                     .into(),
                 languages: languages.map(choice).into(),
                 system_language: Some("English".into()),
+                service: SpeechService {
+                    has_key: false,
+                    languages: [("hi-IN", "Hindi"), ("ta-IN", "Tamil")].map(choice).into(),
+                },
             }
         }
     }
@@ -431,6 +464,10 @@ pub mod tests {
             0.416
         }
 
+        fn tells_cost(&self, _: &AiChoice) -> bool {
+            !self.hides_costs.get()
+        }
+
         fn saved_tasks(&self) -> Vec<SavedTask> {
             self.saved.borrow().clone()
         }
@@ -477,8 +514,24 @@ pub mod tests {
             self.about_speech.borrow_mut().push("delete");
         }
 
+        fn connect_speech(&self, key: String) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
+            self.speech_keys.borrow_mut().push(key);
+            let refuses = self.refuses_speech_key.borrow().clone();
+            self.speech.borrow_mut().service.has_key = refuses.is_none();
+            Box::new(move || refuses.map_or(Ok(()), Err))
+        }
+
+        fn forget_speech_key(&self) -> Result<(), String> {
+            self.speech.borrow_mut().service.has_key = false;
+            Ok(())
+        }
+
         fn ask_for_microphone(&self) {
             self.about_speech.borrow_mut().push("microphone");
+        }
+
+        fn ask_for_keys(&self) {
+            self.about_speech.borrow_mut().push("keys");
         }
     }
 

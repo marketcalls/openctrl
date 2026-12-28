@@ -11,13 +11,13 @@ use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
-use crate::voice::{Listening, Moment, NOTHING_HEARD, SOON_OVER, SPEAK_NOW, meter};
+use crate::voice::{Listening, Moment, NOTHING_HEARD, Open, PLAYS, SOON_OVER, SPEAK_NOW, meter};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Size,
-    StatefulInteractiveElement, Styled, Task, Window, div, px,
+    AnyElement, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, Render, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use openctrl_core::{Action, Fix, Part, Scene, Way, Weight};
 use std::rc::Rc;
@@ -35,6 +35,7 @@ const TOO_SOON: Duration = Duration::from_secs(1);
 
 const WHAT_TO_DO: &str = "What should I do?";
 const ONE_MOMENT: &str = "One moment";
+const LISTENS: &str = "I’m listening. What should I do?";
 
 /// What the window around the bar has to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +49,10 @@ pub enum BarEvent {
     WantsSettings(Option<Part>),
     /// The answer to the news: whether to install the new version now.
     Update(bool),
+    /// A click on the microphone: whether to listen from now on, without a key.
+    Listen(bool),
+    /// The person writes. What they say meanwhile is not for openctrl, and it would replace their text.
+    Typed,
     /// Another window took the keyboard.
     KeyboardLost,
     /// What is shown got higher or lower.
@@ -81,8 +86,16 @@ pub struct Bar {
     news: Option<News>,
     /// The person holds the key and speaks, or the last words are on their way.
     listening: Option<Listening>,
+    /// It listens without a key.
+    open: Option<Open>,
+    /// What the bar itself put into the line last. Anything else there was typed.
+    wrote: String,
     /// Why the words may not be all.
     about_words: Option<String>,
+    /// Those words say why it does not listen, and the settings can change that.
+    needs_settings: bool,
+    /// The person clicked on the microphone, and it is not on yet.
+    asked_to_listen: bool,
     /// Whom the person speaks to. It is certain from the moment when they begin.
     speaks_to: Option<To>,
     /// What stands above Resume, if it is not only that the person took the mouse.
@@ -104,6 +117,15 @@ enum To {
 
 /// Half a sentence can mean the opposite, so the task gets nothing of it.
 const SAY_AGAIN: &str = "Please say that again";
+
+/// Why it does not hear anything now.
+fn trouble(open: Open) -> Option<&'static str> {
+    match open {
+        Open { plays: true, .. } => Some(PLAYS),
+        Open { muted: true, .. } => Some(NOTHING_HEARD),
+        _ => None,
+    }
+}
 
 impl EventEmitter<BarEvent> for Bar {}
 
@@ -171,7 +193,11 @@ impl Bar {
             getting_ready: false,
             news: None,
             listening: None,
+            open: None,
+            wrote: String::new(),
             about_words: None,
+            needs_settings: false,
+            asked_to_listen: false,
             speaks_to: None,
             your_turn: None,
         }
@@ -179,7 +205,22 @@ impl Bar {
 
     /// What was said stands in the line, and Return starts it, as if the person had typed it. During a task it is for that task.
     pub fn hear(&mut self, moment: Moment, window: &mut Window, cx: &mut Context<Self>) {
+        self.asked_to_listen = false;
+        match moment {
+            Moment::Open(now) => return self.keep_open(Some(now), window, cx),
+            Moment::Closed { why } => {
+                self.keep_open(None, window, cx);
+                if !why.is_empty() {
+                    self.about_words = Some(why);
+                    self.needs_settings = true;
+                }
+                return;
+            }
+            Moment::Quiet => return,
+            _ => {}
+        }
         self.about_words = None;
+        self.needs_settings = false;
         let to = match self.speaks_to {
             Some(to) if !matches!(moment, Moment::Starting) => to,
             _ => self.who_listens(),
@@ -193,6 +234,8 @@ impl Bar {
             To::Nobody => return,
             To::Task { paused } if is_last => return self.task_hears(moment, paused, window, cx),
             To::Task { .. } => self.engine.wait(),
+            // What was done before is over. With a key, opening the bar does this.
+            To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
         }
         let is_all = matches!(moment, Moment::Over { .. });
@@ -232,11 +275,13 @@ impl Bar {
                 let fix = fix.map(way);
                 return self.show(Scene::Problem { title, text, fix }, window, cx);
             }
+            Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => return,
         };
         if self.input.read(cx).text() != words {
             self.write(&words, cx);
         }
-        if is_all && self.preferences.read(cx).settings().speech.start_at_once {
+        let at_once = self.preferences.read(cx).settings().speech.start_at_once;
+        if is_all && (at_once || self.open.is_some()) {
             // Like Return, so after the suggestions for these words are there.
             cx.defer_in(window, move |this, window, cx| match (to, &this.scene) {
                 (To::Question, _) => this.answer(&words, window, cx),
@@ -252,8 +297,46 @@ impl Bar {
             Some(Scene::Question { .. }) => To::Question,
             Some(Scene::Working(_)) => To::Task { paused: false },
             Some(Scene::Paused(_)) => To::Task { paused: true },
+            _ if self.starting => To::Task { paused: false },
             _ => To::Bar,
         }
+    }
+
+    /// Nobody speaks now, whether it goes on listening or not.
+    fn keep_open(&mut self, now: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.listening.is_some() {
+            let words = String::new(); // the end of the sentence got lost
+            self.hear(Moment::Over { words }, window, cx);
+        }
+        self.speaks_to = None;
+        if now.is_some() && self.needs_settings {
+            self.about_words = None;
+            self.needs_settings = false;
+        }
+        self.open = now;
+        if !matches!(self.scene, Some(Scene::Question { .. })) {
+            self.ask_for(self.invites(), cx);
+        }
+        cx.notify();
+    }
+
+    fn invites(&self) -> &'static str {
+        match self.open {
+            Some(_) => LISTENS,
+            None if self.asked_to_listen => ONE_MOMENT,
+            None => WHAT_TO_DO,
+        }
+    }
+
+    /// The click on the microphone.
+    fn turn_listening(&mut self, cx: &mut Context<Self>) {
+        let on = !(self.asked_to_listen || self.is_open());
+        self.asked_to_listen = on;
+        if !self.is_open() {
+            self.ask_for(self.invites(), cx);
+        }
+        cx.emit(BarEvent::Listen(on));
+        cx.notify();
     }
 
     /// The last of what the person said while a task runs. It waited for that.
@@ -265,7 +348,11 @@ impl Bar {
         cx: &mut Context<Self>,
     ) {
         self.done_listening(cx);
-        self.write("", cx);
+        let still = match self.starting {
+            true => self.submitted.clone(), // an empty line would look as if it was lost
+            false => String::new(),
+        };
+        self.write(&still, cx);
         let goes_on = match moment {
             Moment::Over { words } if words.is_empty() => {
                 if !paused {
@@ -301,6 +388,11 @@ impl Bar {
         self.listening.is_some() && matches!(self.speaks_to, Some(To::Task { .. }))
     }
 
+    /// It listens hands-free, whether someone speaks or not.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// The person speaks right now.
     pub fn is_listening(&self) -> bool {
         self.listening.is_some()
@@ -308,7 +400,7 @@ impl Bar {
 
     fn done_listening(&mut self, cx: &mut Context<Self>) {
         self.listening = None;
-        self.ask_for(WHAT_TO_DO, cx);
+        self.ask_for(self.invites(), cx);
     }
 
     pub fn set_news(&mut self, news: Option<News>, cx: &mut Context<Self>) {
@@ -334,7 +426,7 @@ impl Bar {
         self.scene = None;
         self.starting = false;
         if self.listening.is_none() {
-            self.ask_for(WHAT_TO_DO, cx);
+            self.ask_for(self.invites(), cx);
         }
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
@@ -344,6 +436,7 @@ impl Bar {
 
     /// Puts words into the line that the person can change or send.
     pub fn write(&mut self, words: &str, cx: &mut Context<Self>) {
+        self.wrote = words.into();
         self.input.update(cx, |input, cx| input.set_text(words, cx));
     }
 
@@ -386,7 +479,10 @@ impl Bar {
         self.steps_open = false;
         self.getting_ready = false;
         self.listening = None;
+        self.open = None;
         self.about_words = None;
+        self.needs_settings = false;
+        self.asked_to_listen = false;
         self.speaks_to = None;
         self.your_turn = None;
         self.input.update(cx, |input, cx| input.clear(cx));
@@ -403,6 +499,7 @@ impl Bar {
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text();
+        let is_typed = !text.is_empty() && text != self.wrote;
         let nothing = text.trim().is_empty() || self.starting || self.listening.is_some();
         self.suggestions = if nothing {
             Vec::new()
@@ -411,6 +508,9 @@ impl Bar {
         };
         let likely = self.suggestions.first().is_some_and(|first| first.likely);
         self.selected = likely.then_some(0);
+        if is_typed {
+            cx.emit(BarEvent::Typed);
+        }
         cx.notify();
     }
 
@@ -425,7 +525,7 @@ impl Bar {
         self.follow(text.clone(), scenes, window, cx);
         if self.starting {
             // An empty line would look as if the words were lost.
-            self.input.update(cx, |input, cx| input.set_text(&text, cx));
+            self.write(&text, cx);
         }
     }
 
@@ -653,9 +753,11 @@ impl Bar {
             .self_start()
             .child(match &self.listening {
                 Some(now) => meter(now.level, theme).into_any_element(),
-                None => Icon::Pointer
-                    .draw(icon::SIZE, theme.pointer)
-                    .into_any_element(),
+                None => self.ear().unwrap_or_else(|| {
+                    Icon::Pointer
+                        .draw(icon::SIZE, theme.pointer)
+                        .into_any_element()
+                }),
             });
         let line = div()
             .flex()
@@ -676,6 +778,7 @@ impl Bar {
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::click_into_text))
                     .child(self.input.clone()),
             )
+            .children(self.microphone(has_text, cx))
             .child(go);
         let rows = self.suggestions.iter().enumerate();
         let rows: Vec<_> = rows
@@ -695,10 +798,10 @@ impl Bar {
         let news = self.news.as_ref().filter(|_| !has_text);
         let news = news.map(|news| self.card(news, cx));
         let about = self.about_words.clone().or_else(|| {
-            let now = self.listening.as_ref()?;
-            let about = match now {
-                _ if now.muted => NOTHING_HEARD,
-                _ if now.soon_over => SOON_OVER,
+            let about = match (&self.listening, self.open) {
+                (Some(now), _) if now.muted => NOTHING_HEARD,
+                (Some(now), _) if now.soon_over => SOON_OVER,
+                (None, Some(open)) => trouble(open)?,
                 _ => return None,
             };
             Some(about.into())
@@ -706,18 +809,97 @@ impl Bar {
         let about = about.map(|about| {
             div()
                 .debug_selector(|| "about the words".into())
-                .px(px(15.0))
-                .pb(px(10.0))
+                .pl(px(15.0))
+                .pr(px(if self.needs_settings { 7.0 } else { 15.0 }))
+                .pb(px(if self.needs_settings { 7.0 } else { 10.0 }))
                 .text_size(px(13.0))
                 .line_height(px(18.0))
                 .text_color(theme.muted)
-                .child(about)
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(div().flex_1().min_w_0().child(about))
+                .children(self.needs_settings.then(|| self.speech_settings(cx)))
         });
         surface(theme)
             .child(line)
             .children(about)
             .children(list)
             .children(news)
+    }
+
+    /// Not beside words that were typed, because what is said would replace them.
+    fn microphone(&self, has_text: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = &self.theme;
+        let is_on = self.is_open() || self.asked_to_listen;
+        if !is_on && (has_text || self.listening.is_some()) {
+            return None;
+        }
+        let (label, ground, color) = match is_on {
+            true => ("Stop listening", theme.pointer, theme.surface),
+            false => ("Listen", theme.quiet, theme.text),
+        };
+        let button = pressable("microphone", label)
+            .debug_selector(|| "microphone".into())
+            .size(px(34.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .bg(ground)
+            .active(|style| style.opacity(0.85))
+            .on_click(cx.listener(|this, _, _, cx| this.turn_listening(cx)))
+            .child(Icon::Microphone.draw(icon::SIZE, color));
+        Some(button.into_any_element())
+    }
+
+    fn speech_settings(&self, cx: &mut Context<Self>) -> Button {
+        let this = cx.weak_entity();
+        Button::new(
+            "Speech settings",
+            Kind::Quiet,
+            &self.theme,
+            move |_, _, cx| {
+                let _ = this.update(cx, |_, cx| {
+                    cx.emit(BarEvent::WantsSettings(Some(Part::Speech)));
+                });
+            },
+        )
+    }
+
+    /// The sign that it listens without a key.
+    fn ear(&self) -> Option<AnyElement> {
+        let open = self.open?;
+        let meter = meter(open.level, &self.theme).debug_selector(|| "it listens".into());
+        Some(meter.into_any_element())
+    }
+
+    /// Below what a task shows: whom the words would go to.
+    fn listens_below(&self, scene: &Scene, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let says = match scene {
+            Scene::Working(_) | Scene::Paused(_) => "Say “stop”, or what to change",
+            Scene::Question { write: true, .. } => "Say it or type it",
+            // Someone else in the room could say it, or a video.
+            Scene::Question { .. } => "I listen, but only a click or a key answers this",
+            _ => "What should I do next?",
+        };
+        let says = trouble(self.open?).unwrap_or(says);
+        let theme = &self.theme;
+        let line = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .pl(px(15.0))
+            .pr(px(7.0))
+            .pb(px(7.0))
+            .text_size(px(13.0))
+            .line_height(px(18.0))
+            .text_color(theme.muted)
+            .children(self.ear())
+            .child(div().flex_1().min_w_0().child(says))
+            .children(self.microphone(false, cx));
+        Some(line.into_any_element())
     }
 
     /// No key presses its buttons, because Return and Escape belong to the line above.
@@ -889,6 +1071,7 @@ impl Render for Bar {
                 let view = view
                     .field(field)
                     .your_turn(self.your_turn.clone())
+                    .foot(self.listens_below(scene, cx))
                     .steps_open(self.steps_open)
                     .has_keyboard(window.is_window_active());
                 div().child(view)
@@ -1248,6 +1431,232 @@ pub mod tests {
             assert_eq!(shows(&desk, "Resume", cx), paused);
             assert!(desk.engine.added.borrow().is_empty());
         }
+    }
+
+    fn open() -> Moment {
+        Moment::Open(Open::default())
+    }
+
+    fn says(words: &str) -> Moment {
+        Moment::Listening(Listening {
+            words: words.into(),
+            ..Listening::default()
+        })
+    }
+
+    fn closed(why: &str) -> Moment {
+        Moment::Closed { why: why.into() }
+    }
+
+    fn submitted(desk: &Desk) -> Vec<String> {
+        desk.engine.submitted.borrow().clone()
+    }
+
+    /// Whoever talks without a key has no Return either, whatever they chose for the keys.
+    #[gpui::test]
+    fn hands_free_each_sentence_is_the_next_command(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let wait = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+            bar.preferences.update(cx, |preferences, cx| {
+                preferences.change(|settings| settings.speech.start_at_once = false, cx);
+            });
+        };
+        desk.window.update(cx, wait).unwrap();
+        hear(
+            &desk,
+            [open(), says("open the"), over("open the attic")],
+            cx,
+        );
+        assert_eq!(submitted(&desk), ["open the attic"]);
+        for scene in [
+            Scene::Done {
+                progress: Progress::default(),
+                text: "It is open".into(),
+                undo: None,
+            },
+            Scene::Problem {
+                title: "I can’t do that".into(),
+                text: String::new(),
+                fix: None,
+            },
+        ] {
+            desk.show(scene, cx);
+            hear(&desk, [open(), says("now the")], cx);
+            assert_eq!(desk.text(cx), "now the", "they see their words");
+            hear(&desk, [over("now the cellar")], cx);
+            assert_eq!(submitted(&desk).last().unwrap(), "now the cellar");
+        }
+        assert_eq!(submitted(&desk).len(), 3);
+        assert!(!desk.has_said(BarEvent::Typed));
+    }
+
+    #[gpui::test]
+    fn hands_free_a_task_stops_for_words_but_not_for_a_noise(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        let loud = Moment::Open(Open {
+            level: 0.8,
+            ..Open::default()
+        });
+        hear(&desk, [open(), loud], cx);
+        assert!(!desk.engine.waits.get());
+        assert!(shows(&desk, "Stop", cx));
+        hear(&desk, [says("no, the")], cx);
+        assert!(desk.engine.waits.get());
+        hear(&desk, [over("no, the attic"), open()], cx);
+        assert_eq!(*desk.engine.added.borrow(), ["no, the attic"]);
+        assert_eq!(submitted(&desk), ["plan it"]);
+    }
+
+    /// The first command has begun, but nothing of it can be seen yet.
+    #[gpui::test]
+    fn words_right_after_a_command_belong_to_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        hear(&desk, [open(), says("plan it"), over("plan it")], cx);
+        desk.engine.works.set(true);
+        hear(&desk, [open(), says("for"), over("for Friday")], cx);
+        assert_eq!(submitted(&desk), ["plan it"]);
+        assert_eq!(*desk.engine.added.borrow(), ["for Friday"]);
+        assert_eq!(desk.text(cx), "plan it", "it still runs");
+    }
+
+    /// Or the task would wait for the rest of a sentence that never comes.
+    #[gpui::test]
+    fn a_task_goes_on_if_listening_ends_in_the_middle_of_a_sentence(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [open(), says("no, the"), closed("")], cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume]);
+        assert!(desk.engine.added.borrow().is_empty());
+        assert!(shows(&desk, "Stop", cx) && !shows(&desk, "Resume", cx));
+    }
+
+    #[gpui::test]
+    fn everyone_can_see_whether_it_listens(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let is_open = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.is_open();
+            desk.window.update(cx, read).unwrap()
+        };
+        let line = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.input.read(cx).placeholder().to_string()
+            };
+            desk.window.update(cx, read).unwrap()
+        };
+        assert!(!is_open(cx) && !shows(&desk, "it listens", cx));
+        hear(&desk, [open()], cx);
+        assert!(is_open(cx) && shows(&desk, "it listens", cx));
+        assert_eq!(line(cx), LISTENS);
+        let plays = Moment::Open(Open {
+            plays: true,
+            ..Open::default()
+        });
+        assert!(!shows(&desk, "about the words", cx));
+        hear(&desk, [plays], cx);
+        assert!(shows(&desk, "about the words", cx), "nobody would know why");
+        hear(&desk, [open(), closed("")], cx);
+        assert!(!is_open(cx) && !shows(&desk, "it listens", cx));
+        assert!(!shows(&desk, "about the words", cx));
+        assert_eq!(line(cx), WHAT_TO_DO);
+        hear(&desk, [closed("No microphone is connected.")], cx);
+        assert!(shows(&desk, "about the words", cx));
+        assert_eq!(desk.text(cx), "");
+    }
+
+    fn click(desk: &Desk, name: &'static str, cx: &mut TestAppContext) {
+        let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+        view.simulate_resize(gpui::size(px(500.0), px(400.0)));
+        view.run_until_parked();
+        let place = view.debug_bounds(name).expect(name).center();
+        view.simulate_click(place, gpui::Modifiers::none());
+        view.run_until_parked();
+    }
+
+    /// Nobody has to know a key, or hold one.
+    #[gpui::test]
+    fn a_click_on_the_microphone_listens_until_the_next_click(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let line = |cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.input.read(cx).placeholder().to_string()
+            };
+            desk.window.update(cx, read).unwrap()
+        };
+        let wishes = || {
+            let events = desk.events.borrow();
+            let wishes = events.iter().filter_map(|event| match event {
+                BarEvent::Listen(on) => Some(*on),
+                _ => None,
+            });
+            wishes.collect::<Vec<_>>()
+        };
+        click(&desk, "microphone", cx);
+        assert_eq!(wishes(), [true]);
+        assert_eq!(line(cx), ONE_MOMENT, "the microphone is not on yet");
+        hear(&desk, [open()], cx);
+        assert_eq!(line(cx), LISTENS);
+        hear(&desk, [says("open the")], cx);
+        assert!(shows(&desk, "microphone", cx), "also between the words");
+        click(&desk, "microphone", cx);
+        assert_eq!(wishes(), [true, false]);
+        hear(&desk, [closed("")], cx);
+        assert_eq!(line(cx), WHAT_TO_DO);
+        // Whoever changes their mind at once.
+        click(&desk, "microphone", cx);
+        click(&desk, "microphone", cx);
+        assert_eq!(wishes(), [true, false, true, false]);
+        assert_eq!(line(cx), WHAT_TO_DO);
+    }
+
+    /// What is said replaces what stands there, and a held key has the microphone already.
+    #[gpui::test]
+    fn the_microphone_is_offered_only_where_it_can_be_used(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        assert!(shows(&desk, "microphone", cx));
+        desk.write("cal", cx);
+        assert!(!shows(&desk, "microphone", cx));
+        let desk = Desk::new(cx);
+        hear(&desk, [Moment::Starting], cx);
+        assert!(!shows(&desk, "microphone", cx));
+    }
+
+    #[gpui::test]
+    fn whoever_cannot_be_heard_gets_to_the_place_that_repairs_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        click(&desk, "microphone", cx);
+        hear(&desk, [closed("Speech has to be loaded first.")], cx);
+        click(&desk, "Speech settings", cx);
+        assert!(desk.has_said(BarEvent::WantsSettings(Some(Part::Speech))));
+        hear(&desk, [open()], cx);
+        assert!(!shows(&desk, "Speech settings", cx));
+    }
+
+    #[gpui::test]
+    fn listening_can_be_turned_off_while_a_task_runs(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [open()], cx);
+        click(&desk, "microphone", cx);
+        assert!(desk.has_said(BarEvent::Listen(false)));
+        assert!(desk.engine.pressed.borrow().is_empty(), "the task goes on");
+    }
+
+    /// Also while a task shows something.
+    #[gpui::test]
+    fn a_task_shows_that_it_can_be_spoken_to(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        assert!(!shows(&desk, "it listens", cx));
+        hear(&desk, [open()], cx);
+        assert!(shows(&desk, "it listens", cx) && shows(&desk, "Stop", cx));
+        desk.show(question(), cx);
+        assert!(shows(&desk, "it listens", cx) && shows(&desk, "Send", cx));
+    }
+
+    #[gpui::test]
+    fn whoever_types_does_not_want_to_be_heard(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        hear(&desk, [open(), says("open the"), over("")], cx);
+        assert!(!desk.has_said(BarEvent::Typed));
+        desk.write("c", cx);
+        assert!(desk.has_said(BarEvent::Typed));
     }
 
     /// Half a sentence can mean the opposite.

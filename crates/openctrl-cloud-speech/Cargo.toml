@@ -1,0 +1,23 @@
+[package]
+name = "openctrl-cloud-speech"
+description = "Turns speech into text with a service that the person chose"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
+openctrl-speech = { path = "../openctrl-speech" }
+# The same one that the connection to the AI uses, so it is in the app only once, and with it the proxy of the system.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "system-proxy"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+# Only the messages. The connection comes from the one above.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["net"] }

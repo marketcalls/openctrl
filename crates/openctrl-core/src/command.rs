@@ -1,6 +1,8 @@
-//! What a typed command means, as far as that is certain without any AI. English only.
+//! What a typed command means, as far as that is certain without any AI. In English, and to open and close something also
+//! in Indian languages.
 
 use crate::address::{Address, Refused};
+use crate::indian;
 use crate::local::{self, Local};
 use std::path::PathBuf;
 
@@ -25,6 +27,8 @@ pub enum Meaning {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    let english = indian::in_english(text);
+    let text = english.as_deref().unwrap_or(text);
     if let Some(local) = local::read(text) {
         return Meaning::Do(local);
     }
@@ -217,6 +221,48 @@ mod tests {
         }
         assert_eq!(understood("open éditeur"), "open Éditeur");
         assert_eq!(understood("open go"), "open Go");
+    }
+
+    /// The verb comes last there, and many people say "open" and "close" in English.
+    #[test]
+    fn opens_and_closes_an_app_in_indian_languages() {
+        for text in [
+            "Calculator खोलो।",
+            "calculator kholo",
+            "Calculator खोल दो",
+            "Calculator open करो।",
+            "Calculator open பண்ணு.",
+            "Calculator open பண்ணுங்க",
+            "calculator open pannu",
+            "Calculator teruvu.",
+            "Calculator open చెయ్యి",
+            "Calculator open ಮಾಡಿ.",
+            "Calculator খোলো।",
+            "कृपया Calculator खोलिए",
+        ] {
+            assert_eq!(understood(text), "open Calculator", "{text}");
+        }
+        assert_eq!(understood("Calculator बंद करो।"), "close Calculator");
+        assert_eq!(understood("Calculator close பண்ணு"), "close Calculator");
+        assert_eq!(understood("example.com खोलो"), "visit https://example.com/");
+        assert_eq!(
+            understood("Studio खोलो"),
+            "which: Photo Studio, Sound Studio"
+        );
+        for text in [
+            "Calculator open பண்ணி mail பாரு",
+            "Mail और Calculator खोलो",
+            "Mail खोलो और Sam को लिखो",
+            "Calculator मत खोलो",
+            "Calculator बंद मत करो",
+            "Mail delete करो",
+            "Mail करो",
+            "खोलो",
+            "open करो",
+            "बंद करो",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
     }
 
     #[test]

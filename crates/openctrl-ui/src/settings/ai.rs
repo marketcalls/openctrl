@@ -1,7 +1,7 @@
 //! The page about the AI: what the bar asks, what a day may cost, and coding agents.
 
 use super::*;
-use gpui::ClipboardItem;
+use gpui::{App, ClipboardItem};
 
 /// In cents.
 const LIMITS: [u32; 6] = [100, 200, 500, 1000, 2000, 5000];
@@ -31,16 +31,21 @@ impl SettingsWindow {
             .update(cx, |limit, cx| limit.set_options(names, chosen, cx));
     }
 
-    pub(super) fn your_ai(&self, cx: &mut Context<Self>) -> Div {
-        let theme = &self.theme;
+    pub(super) fn about_limit(&self, cx: &App) -> String {
         let preferences = self.preferences.read(cx);
-        let settings = preferences.settings();
+        if !preferences.knows_costs() {
+            return UNKNOWN_COSTS.into();
+        }
         let used = format!("${:.2} used today.", preferences.home().spent_today());
-        let limit = match settings.daily_limit {
+        match preferences.settings().daily_limit {
             Some(_) => format!("{used} openctrl asks before going over."),
             None => format!("{used} openctrl does not ask."),
-        };
-        let agents = settings.agents;
+        }
+    }
+
+    pub(super) fn your_ai(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let agents = self.preferences.read(cx).settings().agents;
         let click = cx.listener(move |this, _, _, cx| {
             this.change(cx, |settings| settings.agents = !agents);
         });
@@ -61,7 +66,7 @@ impl SettingsWindow {
             .child(self.ai.clone())
             .child(div().border_t_1().border_color(theme.line).child(row(
                 "Daily limit",
-                limit,
+                self.about_limit(cx),
                 theme,
                 self.limit.clone(),
             )))

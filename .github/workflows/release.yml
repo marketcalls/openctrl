@@ -53,11 +53,18 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
+  # Stop, the focus and typing, in a real window on a real Windows screen. The job before cannot do that.
+  screen:
+    name: Windows screen
+    needs: ready
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/windows-desktop.yml
+
   # Linux joins this list when its stage is finished.
   build:
     name: Build (${{ matrix.name }})
-    needs: [ready, test]
-    if: ${{ !failure() && !cancelled() }} # also when the job before was left out
+    needs: [ready, test, screen]
+    if: ${{ !failure() && !cancelled() }} # also when the jobs before were left out
     strategy:
       fail-fast: false # what is wrong on one system says nothing about the other
       matrix:

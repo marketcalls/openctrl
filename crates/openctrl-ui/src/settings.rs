@@ -5,8 +5,10 @@ mod saved;
 mod speech;
 mod updates;
 
-use crate::ai_form::AiForm;
-use crate::controls::{Pick, Picked, field, notice, permission_rows, row, rows, small, switch};
+use crate::ai_form::{AiForm, UNKNOWN_COSTS};
+use crate::controls::{
+    Pick, Picked, field, notice, permission_rows, row, rows, small, switch, with,
+};
 use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
@@ -206,7 +208,7 @@ impl SettingsWindow {
             appearance,
             ai,
             limit,
-            speech: speech::SpeechPage::new(&theme, cx),
+            speech: speech::SpeechPage::new(&theme, window, cx),
             copied: None,
             add,
             apps: None,
@@ -819,10 +821,11 @@ pub mod tests {
     use super::*;
     use crate::home::SpeechModel;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::hold::HoldKey;
-    use openctrl_core::settings::{Keys, Settings};
+    use openctrl_core::settings::{Keys, Settings, SpeechBy};
     use std::rc::Rc;
 
     struct Desk {
@@ -972,6 +975,31 @@ pub mod tests {
         assert_eq!(desk.did(), ["look", "look"]);
         desk.click("Update and reopen", cx);
         assert_eq!(desk.did(), ["look", "look", "install", "hand over"]);
+    }
+
+    /// What a person should know before they update often stands at the end.
+    #[gpui::test]
+    fn the_rest_of_long_notes_is_one_click_away(cx: &mut TestAppContext) {
+        const MORE: &str = "More on the download page";
+        let with_notes = |notes: String, cx: &mut TestAppContext| {
+            let updater = FakeUpdater {
+                finds: Ok(Some(NewVersion {
+                    notes,
+                    ..new_version()
+                })),
+                ..FakeUpdater::default()
+            };
+            let desk = Desk::with(updater, cx);
+            desk.click("Updates", cx);
+            desk.click("Check now", cx);
+            desk
+        };
+        let desk = with_notes("- **Faster.** Much.".into(), cx);
+        assert!(!desk.shows(MORE, cx));
+        let desk = with_notes("- **Faster.** Much.\n".repeat(60), cx);
+        desk.click(MORE, cx);
+        assert_eq!(desk.did(), ["look", "page"]);
+        assert!(desk.shows("Update and reopen", cx), "it is still offered");
     }
 
     #[gpui::test]
@@ -1166,6 +1194,36 @@ pub mod tests {
         assert_eq!(desk.settings(cx).daily_limit, None);
     }
 
+    /// The bill would be a surprise.
+    #[gpui::test]
+    fn no_limit_is_promised_that_openctrl_cannot_hold(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let about = |cx: &TestAppContext| {
+            let about = desk
+                .window
+                .read_with(cx, |window, cx| window.about_limit(cx));
+            about.unwrap()
+        };
+        let promise = "$0.42 used today. openctrl asks before going over.";
+        assert_eq!(about(cx), promise);
+        desk.home.hides_costs.set(true);
+        assert_eq!(about(cx), promise, "nobody chose a service yet");
+        let change = |change: fn(&mut Settings), cx: &mut TestAppContext| {
+            desk.preferences
+                .update(cx, |preferences, cx| preferences.change(change, cx));
+        };
+        change(|settings| settings.ai = Some(some_ai()), cx);
+        assert_eq!(about(cx), UNKNOWN_COSTS);
+        change(|settings| settings.daily_limit = None, cx);
+        assert_eq!(
+            about(cx),
+            UNKNOWN_COSTS,
+            "nothing is certain without one either"
+        );
+        desk.home.hides_costs.set(false);
+        assert_eq!(about(cx), "$0.42 used today. openctrl does not ask.");
+    }
+
     #[gpui::test]
     fn a_limit_from_the_file_is_shown_as_it_is(cx: &mut TestAppContext) {
         assert_eq!(
@@ -1305,6 +1363,28 @@ pub mod tests {
         assert!(desk.settings(cx).speech.start_at_once);
     }
 
+    /// The microphone is on for longer than a person may expect, so nobody gets that without asking for it.
+    #[gpui::test]
+    fn listening_without_a_key_is_a_choice_for_whoever_can_be_understood(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Listen while the bar is open";
+        let missing = SpeechModel::Missing { size: 9, here: 0 };
+        assert!(!speech(missing, cx).shows(SWITCH, cx));
+    }
+
+    #[gpui::test]
+    fn listening_without_a_key_can_be_turned_on_and_off(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Listen while the bar is open";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.settings(cx).speech.hands_free);
+        // A click on the microphone in the bar listens also without the switch.
+        let when = "only while you hold the key or the bar shows that it listens";
+        assert!(desk.shows(when, cx));
+        desk.click(SWITCH, cx);
+        assert!(desk.settings(cx).speech.hands_free);
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).speech.hands_free);
+    }
+
     #[gpui::test]
     fn microphone_and_language_can_be_those_of_the_system_again(cx: &mut TestAppContext) {
         let desk = speech(SpeechModel::Ready, cx);
@@ -1351,6 +1431,82 @@ pub mod tests {
         look_again(cx);
         desk.click("Allow the microphone", cx);
         assert_eq!(*desk.home.about_speech.borrow(), ["microphone"]);
+    }
+
+    /// Holding the key does nothing without it, and nobody would know why.
+    #[gpui::test]
+    fn speaking_is_not_called_ready_while_nobody_notices_the_key(cx: &mut TestAppContext) {
+        const READY: &str = "Ready, also without the internet.";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.shows("Allow noticing the key", cx));
+        assert!(desk.shows(READY, cx));
+        desk.home.speech.borrow_mut().keys_allowed = false;
+        look_again(cx);
+        assert!(!desk.shows(READY, cx));
+        assert!(
+            desk.shows("Delete what was loaded", cx),
+            "it is loaded all the same"
+        );
+        desk.click("Allow noticing the key", cx);
+        assert_eq!(*desk.home.about_speech.borrow(), ["keys"]);
+        desk.home.speech.borrow_mut().keys_allowed = true;
+        look_again(cx);
+        assert!(!desk.shows("Allow noticing the key", cx) && desk.shows(READY, cx));
+    }
+
+    fn with_service(cx: &mut TestAppContext) -> Desk {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click("What understands speech", cx);
+        desk.click("Sarvam, for Indian languages", cx);
+        desk
+    }
+
+    /// A voice cannot be masked before it leaves the computer.
+    #[gpui::test]
+    fn whoever_chooses_a_service_reads_where_the_voice_goes(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::ThisComputer);
+        assert!(!desk.shows("goes to the service", cx));
+        let desk = with_service(cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::Sarvam);
+        assert!(desk.shows("goes to the service", cx));
+        assert!(!desk.shows("Delete what was loaded", cx), "it is not used");
+        desk.click("What understands speech", cx);
+        desk.click("This computer", cx);
+        assert_eq!(desk.settings(cx).speech.by, SpeechBy::ThisComputer);
+        assert!(!desk.shows("goes to the service", cx));
+    }
+
+    #[gpui::test]
+    fn the_key_for_speech_counts_only_if_the_service_takes_it(cx: &mut TestAppContext) {
+        let desk = with_service(cx);
+        let no = "Sarvam does not take this key.".to_string();
+        *desk.home.refuses_speech_key.borrow_mut() = Some(no);
+        desk.click("speech key", cx);
+        desk.write("wrong", cx);
+        desk.click("Connect to Sarvam", cx);
+        assert!(desk.shows("wrong speech key", cx));
+        assert!(!desk.shows("Remove the speech key", cx));
+        *desk.home.refuses_speech_key.borrow_mut() = None;
+        desk.write("right", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.home.speech_keys.borrow(), ["wrong", "right"]);
+        assert!(!desk.shows("wrong speech key", cx) && !desk.shows("speech key", cx));
+        desk.click("Remove the speech key", cx);
+        assert!(desk.shows("speech key", cx));
+    }
+
+    #[gpui::test]
+    fn the_service_has_languages_of_its_own_and_notices_them(cx: &mut TestAppContext) {
+        let desk = with_service(cx);
+        desk.click("Language", cx);
+        desk.click("Tamil", cx);
+        let speech = desk.settings(cx).speech;
+        assert_eq!(speech.service_language.as_deref(), Some("ta-IN"));
+        assert_eq!(speech.language, None, "for the model on this computer");
+        desk.click("Language", cx);
+        desk.click("Whatever you speak", cx);
+        assert_eq!(desk.settings(cx).speech.service_language, None);
     }
 
     /// Many people use their messages in the browser.

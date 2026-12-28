@@ -33,6 +33,7 @@ pub struct SceneView {
     has_keyboard: bool,
     /// Where the person types their answer.
     field: Option<AnyElement>,
+    foot: Option<AnyElement>,
     /// What stands above Resume.
     your_turn: Option<String>,
     theme: Theme,
@@ -50,6 +51,7 @@ impl SceneView {
             steps_open: false,
             has_keyboard: false,
             field: None,
+            foot: None,
             your_turn: None,
             theme: *theme,
             press: Rc::new(press),
@@ -68,6 +70,12 @@ impl SceneView {
 
     pub fn your_turn(mut self, says: Option<String>) -> SceneView {
         self.your_turn = says;
+        self
+    }
+
+    /// Below everything else.
+    pub fn foot(mut self, foot: Option<AnyElement>) -> SceneView {
+        self.foot = foot;
         self
     }
 
@@ -308,6 +316,7 @@ impl SceneView {
 impl RenderOnce for SceneView {
     fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let field = self.field.take();
+        let foot = self.foot.take();
         let (finished, ground) = match &self.scene {
             Scene::Working(progress) => (progress.finished(), self.working(progress)),
             Scene::Paused(progress) => {
@@ -344,7 +353,7 @@ impl RenderOnce for SceneView {
             } => (progress.finished(), self.done(text, undo.as_deref())),
             Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_ref())),
         };
-        with_finished_steps(finished, ground, &self.theme)
+        with_finished_steps(finished, ground.children(foot), &self.theme)
     }
 }
 

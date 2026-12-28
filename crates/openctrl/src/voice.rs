@@ -1,5 +1,8 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
+mod hands_free;
+
+pub use hands_free::listen_on;
 use openctrl_core::Part;
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
@@ -24,6 +27,8 @@ pub trait Body {
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble>;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
+    /// Whether this computer plays sound right now. The microphone would take a video for the person.
+    fn plays(&mut self) -> bool;
 }
 
 /// One that is on.
@@ -123,7 +128,7 @@ fn attend<B: Body>(
                     break Stop::Key(End::TooLong);
                 }
                 now.level = level;
-                now.muted = false;
+                now.muted &= !microphone.hears(); // plain silence arrives, too
             }
             Some(Event::OnlySilence) => now.muted = true,
             Some(Event::Ended(trouble)) => break Stop::Microphone(trouble),
@@ -238,8 +243,11 @@ fn lost(why: Lost) -> Moment {
         }
         Lost::Crashed => "Recognizing your words stopped by itself. Please try again.",
         Lost::NoAnswer => "This computer is too busy at the moment. Please try again.",
+        Lost::KeyRefused => "Sarvam does not take your key any more. Please enter a new one.",
+        Lost::NoCredit => "Your credit at Sarvam is used up. You can buy more on its website.",
+        Lost::Offline => "I can’t reach Sarvam. Please check your internet connection.",
     };
-    let fix = (why == Lost::CannotLoad).then_some("Open the settings");
+    let fix = matches!(why, Lost::CannotLoad | Lost::KeyRefused).then_some("Open the settings");
     problem("I could not understand you", text, fix)
 }
 
@@ -270,7 +278,7 @@ fn not_here(why: &Refused) -> Moment {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::VecDeque;
@@ -281,36 +289,43 @@ mod tests {
     type Tell = Arc<Mutex<Option<Box<dyn FnMut(Heard) + Send>>>>;
 
     /// What happens next in the pretend world, one after the other.
-    enum Next {
+    pub enum Next {
         Sound,
+        /// Only the room.
+        Room,
+        /// What a muted microphone delivers.
+        Nothing,
         Silence,
         Unplugged,
         Key(Change),
         Hears(Heard),
         /// A bank came to the front.
         Bank,
+        /// The computer begins or stops to play something.
+        Plays(bool),
     }
 
     /// What was done, in order. Shared by all pretend parts.
     type Did = Rc<RefCell<Vec<String>>>;
 
-    struct World {
+    pub struct World {
         did: Did,
-        next: Rc<RefCell<VecDeque<Next>>>,
+        pub next: Rc<RefCell<VecDeque<Next>>>,
         keys: Option<Sender<Change>>,
         tell: Tell,
-        problem: Option<Moment>,
+        pub problem: Option<Moment>,
         refused: Option<Refused>,
-        no_microphone: Option<Trouble>,
+        pub no_microphone: Option<Trouble>,
         bank: Rc<RefCell<bool>>,
+        plays: Rc<RefCell<bool>>,
         ending: Ending,
-        final_words: &'static str,
+        pub final_words: &'static str,
         /// How many samples come at once.
-        piece: usize,
+        pub piece: usize,
     }
 
     impl World {
-        fn new(next: impl IntoIterator<Item = Next>) -> World {
+        pub fn new(next: impl IntoIterator<Item = Next>) -> World {
             World {
                 did: Rc::default(),
                 next: Rc::new(RefCell::new(next.into_iter().collect())),
@@ -320,6 +335,7 @@ mod tests {
                 refused: None,
                 no_microphone: None,
                 bank: Rc::default(),
+                plays: Rc::default(),
                 ending: Ending::Typed,
                 final_words: "see you at five",
                 piece: 160,
@@ -335,6 +351,17 @@ mod tests {
             let did = self.did.borrow().clone();
             (shown, did)
         }
+
+        /// The same without a key being held.
+        pub fn run_hands_free(mut self) -> (Vec<Moment>, Vec<String>) {
+            let (keys, changes) = channel();
+            self.keys = Some(keys);
+            let mut shown = Vec::new();
+            let mut show = |moment| shown.push(moment);
+            listen_on(&mut self, &changes, Duration::ZERO, &mut show);
+            let did = self.did.borrow().clone();
+            (shown, did)
+        }
     }
 
     struct Sound {
@@ -343,6 +370,7 @@ mod tests {
         keys: Sender<Change>,
         tell: Tell,
         bank: Rc<RefCell<bool>>,
+        plays: Rc<RefCell<bool>>,
         piece: usize,
         heard: bool,
     }
@@ -389,6 +417,7 @@ mod tests {
                 keys: self.keys.clone().unwrap(),
                 tell: self.tell.clone(),
                 bank: self.bank.clone(),
+                plays: self.plays.clone(),
                 piece: self.piece,
                 heard: false,
             }))
@@ -401,6 +430,10 @@ mod tests {
                 tell: self.tell.clone(),
                 last: self.final_words,
             }))
+        }
+
+        fn plays(&mut self) -> bool {
+            *self.plays.borrow()
         }
     }
 
@@ -415,11 +448,30 @@ mod tests {
                         level: 0.5,
                     });
                 }
+                Next::Room => {
+                    self.heard = true;
+                    return Some(Event::Sound {
+                        samples: vec![0.0; self.piece],
+                        level: 0.0,
+                    });
+                }
+                Next::Nothing => {
+                    return Some(Event::Sound {
+                        samples: vec![0.0; self.piece],
+                        level: 0.0,
+                    });
+                }
                 Next::Silence => return Some(Event::OnlySilence),
                 Next::Unplugged => return Some(Event::Ended(Trouble::Gone)),
                 Next::Key(change) => self.keys.send(change).unwrap(),
-                Next::Hears(heard) => (self.tell.lock().unwrap().as_mut().unwrap())(heard),
+                // Without a recording nobody recognizes anything.
+                Next::Hears(heard) => {
+                    if let Some(tell) = self.tell.lock().unwrap().as_mut() {
+                        tell(heard);
+                    }
+                }
                 Next::Bank => *self.bank.borrow_mut() = true,
+                Next::Plays(plays) => *self.plays.borrow_mut() = plays,
             }
             None
         }
@@ -453,11 +505,11 @@ mod tests {
 
     const RELEASED: Next = Next::Key(Change::End(End::Released));
 
-    fn so_far(words: &str) -> Next {
+    pub fn so_far(words: &str) -> Next {
         Next::Hears(Heard::SoFar(words.into()))
     }
 
-    fn over(words: &str) -> Moment {
+    pub fn over(words: &str) -> Moment {
         Moment::Over {
             words: words.into(),
         }
@@ -643,8 +695,12 @@ mod tests {
 
     #[test]
     fn a_muted_microphone_is_noticed_and_forgiven() {
-        let world = World::new([Next::Silence, Next::Sound, RELEASED]);
-        let (shown, _) = world.run(Aim::Bar);
+        let still_muted = World::new([Next::Silence, Next::Nothing, RELEASED]);
+        let (shown, _) = still_muted.run(Aim::Bar);
+        let last = shown.iter().filter_map(listening).next_back().unwrap();
+        assert!(last.muted, "the reason vanished");
+        let (shown, _) =
+            World::new([Next::Silence, Next::Nothing, Next::Sound, RELEASED]).run(Aim::Bar);
         let now = shown.iter().filter_map(listening);
         let muted: Vec<_> = now.map(|now| now.muted).collect();
         assert_eq!(muted, [true, false]);

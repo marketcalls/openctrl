@@ -6,15 +6,18 @@ use cpal::traits::DeviceTrait;
 use objc2::runtime::Bool;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_core_audio::{
-    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
-    AudioObjectPropertySelector, kAudioDevicePropertyTransportType,
+    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
+    AudioObjectPropertyAddress, AudioObjectPropertySelector,
+    kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioDevicePropertyTransportType,
     kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
     kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeDisplayPort,
     kAudioDeviceTransportTypeFireWire, kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypePCI,
     kAudioDeviceTransportTypeThunderbolt, kAudioDeviceTransportTypeUSB,
     kAudioDeviceTransportTypeUnknown, kAudioHardwareNoError,
+    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyProcessObjectList,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioObjectUnknown,
+    kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
 };
 use objc2_core_foundation::CFString;
 use objc2_foundation::{NSBundle, ns_string};
@@ -64,7 +67,63 @@ fn transport(id: &str) -> Option<u32> {
     property(device, kAudioDevicePropertyTransportType, None)
 }
 
-/// Both properties that are read here are one number of 32 bits.
+/// Programs that only have a player open, but are silent, do not count.
+pub fn computer_plays() -> bool {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let own = std::process::id();
+    let programs = numbers(system, kAudioHardwarePropertyProcessObjectList);
+    let Some(programs) = programs else {
+        // Before macOS 14.2. Our own microphone can be a part of the same device, so this may say yes too often.
+        let speaker = property(system, kAudioHardwarePropertyDefaultOutputDevice, None);
+        let runs = |id| property(id, kAudioDevicePropertyDeviceIsRunningSomewhere, None);
+        return speaker.and_then(runs) == Some(1);
+    };
+    programs.into_iter().any(|program| {
+        property(program, kAudioProcessPropertyIsRunningOutput, None) == Some(1)
+            && property(program, kAudioProcessPropertyPID, None) != Some(own)
+    })
+}
+
+/// Nothing if this macOS does not know the property.
+fn numbers(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<Vec<u32>> {
+    let address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut size = 0_u32;
+    // SAFETY: every pointer is valid during the call.
+    let status = unsafe {
+        AudioObjectGetPropertyDataSize(
+            object,
+            NonNull::from(&address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+        )
+    };
+    if status != kAudioHardwareNoError {
+        return None;
+    }
+    let mut numbers = vec![0_u32; size as usize / size_of::<u32>()];
+    let mut size = size_of_val(&numbers[..]) as u32;
+    // SAFETY: every pointer is valid during the call, and `size` says how much room there is.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut numbers[..]).cast(),
+        )
+    };
+    // It can have become shorter between the two questions.
+    numbers.truncate(size as usize / size_of::<u32>());
+    (status == kAudioHardwareNoError).then_some(numbers)
+}
+
+/// All properties that are read here are one number of 32 bits.
 fn property(
     object: AudioObjectID,
     selector: AudioObjectPropertySelector,

@@ -17,13 +17,13 @@ use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::updates::tests::{FakeUpdater, new_version, updates};
-use crate::voice::{Listening, Moment};
+use crate::voice::{Listening, Moment, Open};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
     Render, Rgba, Styled, Window, div, px, rgb, size,
 };
 use gpui_platform_apple::AppleTextSystem;
-use openctrl_core::settings::{AiChoice, Appearance, Settings};
+use openctrl_core::settings::{AiChoice, Appearance, Settings, SpeechBy};
 use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -262,8 +262,27 @@ fn listening() {
             fix: Some(("Open the settings".into(), Part::Speech)),
         },
     ];
-    for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
-        let moments = moments.clone();
+    let why = "Speech has to be loaded once. The settings do that.".to_string();
+    let hands_free = [
+        Moment::Quiet,
+        Moment::Open(Open::default()),
+        Moment::Open(Open {
+            level: 0.7,
+            ..Open::default()
+        }),
+        Moment::Open(Open {
+            plays: true,
+            ..Open::default()
+        }),
+        Moment::Closed { why },
+    ];
+    let looks = [("light", Appearance::Light), ("dark", Appearance::Dark)];
+    let looks = looks.into_iter().flat_map(|(look, appearance)| {
+        let hands_free = (format!("hands-free-{look}.png"), hands_free.to_vec());
+        let held = (format!("listening-{look}.png"), moments.to_vec());
+        [hands_free, held].map(|(name, moments)| (name, appearance, moments))
+    });
+    for (name, appearance, moments) in looks {
         let board = move |window: &mut Window, cx: &mut gpui::App| {
             let home = FakeHome {
                 first: Settings {
@@ -296,7 +315,7 @@ fn listening() {
         };
         let window = cx.open_window(size(px(1000.0), px(1500.0)), board).unwrap();
         cx.run_until_parked();
-        save(&mut cx, window.into(), &format!("listening-{look}.png"));
+        save(&mut cx, window.into(), &name);
     }
 }
 
@@ -433,6 +452,8 @@ fn settings_pages() {
         ("ai-search", View::Page(Page::Ai)),
         ("speech", View::Page(Page::Speech)),
         ("speech-ready", View::Page(Page::Speech)),
+        ("speech-service", View::Page(Page::Speech)),
+        ("speech-service-key", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
@@ -444,7 +465,7 @@ fn settings_pages() {
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
         for (name, page) in pages {
-            let home = FakeHome {
+            let mut home = FakeHome {
                 first: Settings {
                     appearance,
                     hidden: vec!["com.example.diary".into(), "example.org".into()],
@@ -497,6 +518,10 @@ fn settings_pages() {
                 let mut speech = home.speech.borrow_mut();
                 speech.model = SpeechModel::Ready;
                 speech.microphone_allowed = false;
+            }
+            if name.starts_with("speech-service") {
+                home.first.speech.by = SpeechBy::Sarvam;
+                home.speech.borrow_mut().service.has_key = name == "speech-service";
             }
             home.login.set(true);
             home.granted.set([true, false, false]);

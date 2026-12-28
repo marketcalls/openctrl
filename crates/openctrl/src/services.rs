@@ -195,13 +195,13 @@ impl LastAgent {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
 
     #[derive(Default)]
-    struct FakeStore {
+    pub struct FakeStore {
         keys: RefCell<HashMap<String, String>>,
         closed: bool,
     }

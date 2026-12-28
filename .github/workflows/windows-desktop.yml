@@ -1,13 +1,17 @@
 name: Windows desktop
 
 # Works a small window of its own on a real Windows screen: reads it, presses, types, and stops. Apart from the other checks,
-# because it needs a screen and its answer is wanted soon.
+# because it needs a screen and its answer is wanted soon. A release starts it, too, and waits for it.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths: &paths
       - crates/openctrl-core/**
       - crates/openctrl-desktop/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
       - .github/workflows/windows-desktop.yml
   push:
     branches: [main]

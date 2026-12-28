@@ -345,7 +345,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test
   event: if stop does not see it, no task starts. The newest macOS can leave stop without any events while every permission check
   still looks fine.
-- **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive.
+- **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
+  is unknown neither can work, and the settings say so.
 
 ### Privacy
 
@@ -353,7 +354,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 - Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
   is a coding agent, to that agent's company. No telemetry.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
-  and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR.
+  and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
+  voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.
 - **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
   task with anything masked in it is never saved.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.

@@ -1,6 +1,7 @@
-//! Spoken commands as a person would have typed them. English only.
+//! Spoken commands as a person would have typed them. Addresses in English only, "stop" also in Indian languages.
 
 use crate::address::Address;
+use crate::indian;
 
 /// They are never part of a name, so it begins after them.
 const BEFORE: [&str; 20] = [
@@ -22,6 +23,28 @@ const WORDS: [&str; 14] = [
 ];
 /// In one part of an address. More of them are a sentence.
 const MOST: usize = 4;
+
+/// Nobody ends a sentence with one of these. They take a breath.
+const UNFINISHED: [&str; 27] = [
+    "and", "or", "but", "then", "to", "the", "a", "an", "in", "on", "at", "of", "for", "from",
+    "with", "into", "about", "my", "your", "is", "that", "because", "called", "named", "say",
+    "dot", "slash",
+];
+
+/// Whether the person will probably go on after a breath.
+pub fn is_unfinished(spoken: &str) -> bool {
+    // The model sets a full stop after every pause, so it says nothing.
+    let mut words = spoken
+        .split_whitespace()
+        .rev()
+        .map(|word| without_mark(word).0.to_lowercase());
+    let last = words.next();
+    let ends_an_address = words.next().is_some_and(|before| before == "dot");
+    let goes_on = |last: String| {
+        UNFINISHED.contains(&last.as_str()) || indian::GOES_ON.contains(&last.as_str())
+    };
+    last.is_some_and(goes_on) && !ends_an_address
+}
 
 const STOP: [&str; 2] = ["stop", "cancel"];
 /// They change nothing about it.
@@ -66,11 +89,15 @@ pub fn written(spoken: &str) -> String {
 pub fn stops(spoken: &str) -> bool {
     let words = spoken.split_whitespace().map(|word| without_mark(word).0);
     let words: Vec<_> = words.map(str::to_lowercase).collect();
-    let is_any = |of: &[&str], word: &String| of.contains(&word.as_str());
-    words.iter().any(|word| is_any(&STOP, word))
-        && words
-            .iter()
-            .all(|word| is_any(&STOP, word) || is_any(&AROUND_STOP, word))
+    let is_any = |of: &[&[&str]]| {
+        let is = |word: &&String| of.iter().any(|of| of.contains(&word.as_str()));
+        words.iter().filter(is).count()
+    };
+    let stops = is_any(&[&STOP, indian::STOP]);
+    let closed = is_any(&[indian::CLOSED]);
+    let does = is_any(&[indian::DO]);
+    let around = is_any(&[&AROUND_STOP, indian::POLITE]);
+    (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
 }
 
 struct Found {
@@ -146,15 +173,47 @@ fn is_name(word: &str) -> bool {
     word.chars().all(|c| c.is_alphanumeric() || c == '-')
 }
 
+/// The last ones end a sentence in Hindi, Bengali and Urdu.
+const MARKS: [char; 8] = ['.', ',', ';', '!', '?', '।', '۔', '؟'];
+
 /// The word, and the sign that ends the sentence.
 fn without_mark(word: &str) -> (&str, &str) {
-    word.split_at(word.trim_end_matches(['.', ',', ';', '!', '?']).len())
+    word.split_at(word.trim_end_matches(MARKS).len())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Meaning, understand};
+
+    #[test]
+    fn a_sentence_that_stops_in_the_middle_is_not_finished() {
+        for words in [
+            "Open the calculator and",
+            "Send a message to.",
+            "open example dot",
+            "Rename it to a file called",
+        ] {
+            assert!(is_unfinished(words), "{words}");
+        }
+        for words in [
+            "",
+            "Open the calculator.",
+            "Turn it on again",
+            "Stop.",
+            "Scroll down",
+        ] {
+            assert!(!is_unfinished(words), "{words}");
+        }
+        // Some countries are called "in" and "to".
+        for words in [
+            "Open example dot in",
+            "go to example dot to.",
+            "visit example.in",
+        ] {
+            assert!(!is_unfinished(words), "{words}");
+        }
+    }
 
     #[test]
     fn only_a_plain_stop_stops() {
@@ -187,6 +246,69 @@ mod tests {
             "Non-stop.",
         ] {
             assert!(!stops(words), "{words}");
+        }
+    }
+
+    /// Nobody can wait for a translation while something goes wrong.
+    #[test]
+    fn a_plain_stop_stops_in_indian_languages_too() {
+        for words in [
+            "रुको।",
+            "रुक जाओ",
+            "कृपया रुकिए।",
+            "बंद करो।",
+            "stop करो",
+            "நிறுத்து.",
+            "நிறுத்துங்க",
+            "stop பண்ணு.",
+            "ఆపు.",
+            "ఆపండి",
+            "ನಿಲ್ಲಿಸು.",
+            "ನಿಲ್ಲಿಸಿ",
+            "നിർത്തൂ.",
+            "നിര്‍ത്തൂ",
+            "থামো।",
+            "বন্ধ করো",
+            "थांबा.",
+            "રોકો",
+            "ਰੁਕੋ।",
+            "ବନ୍ଦ କର।",
+            "رکو۔",
+            "بند کرو",
+        ] {
+            assert!(stops(words), "{words}");
+        }
+        for words in [
+            "Chrome बंद करो।",
+            "गाना बंद करो",
+            "करो",
+            "மியூசிக்கை நிறுத்து.",
+            "பண்ணு",
+            "TV বন্ধ করো",
+            // "Closed" in Hindi, and something else in English.
+            "band",
+        ] {
+            assert!(!stops(words), "{words}");
+        }
+    }
+
+    /// The words so far come in Latin letters from the service, and in their own ones at the end.
+    #[test]
+    fn a_breath_is_no_end_in_indian_languages_either() {
+        for words in [
+            "Chrome open karke",
+            "Chrome open करके",
+            "Chrome open panni",
+            "Chrome open பண்ணி",
+            "calculator kholo aur",
+            "Chrome open chesi",
+            "Chrome খোলো আর",
+        ] {
+            assert!(is_unfinished(words), "{words}");
+        }
+        for words in ["Chrome open karo.", "Chrome open பண்ணு.", "Chrome खोलो।"]
+        {
+            assert!(!is_unfinished(words), "{words}");
         }
     }
 

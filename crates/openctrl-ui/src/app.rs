@@ -5,7 +5,7 @@ use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::{Changed, Home, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice};
-use crate::overlay::{Options, Overlay, Update, WantsSettings};
+use crate::overlay::{Listens, Options, Overlay, Update, WantsSettings};
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -102,6 +102,12 @@ fn listen(
     let Some(mut moments) = ears.moments() else {
         return;
     };
+    let wishes = ears.clone();
+    cx.subscribe(overlay, move |_, Listens(on): &Listens, _| match on {
+        true => wishes.listen(),
+        false => wishes.rest(),
+    })
+    .detach();
     let (preferences, overlay) = (preferences.clone(), overlay.clone());
     let bubbles = cx.new(|_| Bubbles::new(preferences));
     let settings = overlay.clone();

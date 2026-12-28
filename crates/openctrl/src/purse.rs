@@ -1,5 +1,6 @@
 //! What the AI has cost today, by the service's published prices. It outlives a restart, or the daily limit would mean little.
 
+use crate::home;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,13 +31,12 @@ impl Purse {
         dollars.unwrap_or_default()
     }
 
+    /// Less than nothing takes back what an estimate had too much. That can be from the day before.
     fn add_on(&self, day: &str, dollars: f64) {
-        let kept = json!({ "day": day, "dollars": self.on(day) + dollars });
-        if let Some(folder) = self.file.parent() {
-            let _ = fs::create_dir_all(folder);
-        }
+        let dollars = (self.on(day) + dollars).max(0.0);
+        let kept = json!({ "day": day, "dollars": dollars });
         // If the disk is full, the limit for a single command still holds.
-        let _ = fs::write(&self.file, kept.to_string());
+        let _ = home::replace(&self.file, &kept.to_string());
     }
 }
 
@@ -76,15 +76,39 @@ mod tests {
         assert_eq!(purse.today(), 1.0);
     }
 
+    /// openctrl can quit at any moment, also while it writes. Half a file would count as nothing.
+    #[test]
+    fn the_file_is_whole_at_any_moment() {
+        let purse = purse("whole");
+        purse.add_on("2020-01-01", 0.5);
+        let before = purse.file.with_file_name("before");
+        fs::hard_link(&purse.file, &before).unwrap();
+        purse.add_on("2020-01-01", 0.25);
+        let before = fs::read_to_string(before).unwrap();
+        assert!(before.contains("0.5"), "it was written over: {before}");
+        assert_eq!(purse.on("2020-01-01"), 0.75);
+    }
+
+    /// An estimate from before midnight can turn out too high after it.
+    #[test]
+    fn a_day_never_costs_less_than_nothing() {
+        let purse = purse("less");
+        purse.add_on("2020-01-01", 0.5);
+        purse.add_on("2020-01-02", -0.25);
+        assert_eq!(purse.on("2020-01-02"), 0.0);
+        purse.add_on("2020-01-02", 0.5);
+        assert_eq!(purse.on("2020-01-02"), 0.5);
+    }
+
     #[test]
     fn a_damaged_file_is_no_reason_to_stop() {
         let purse = purse("damaged");
         fs::create_dir_all(purse.file.parent().unwrap()).unwrap();
-        for text in ["", "{", "[1]", r#"{"day":"2026-12-28","dollars":"many"}"#] {
+        for text in ["", "{", "[1]", r#"{"day":"2020-01-01","dollars":"many"}"#] {
             fs::write(&purse.file, text).unwrap();
-            assert_eq!(purse.on("2026-12-28"), 0.0);
+            assert_eq!(purse.on("2020-01-01"), 0.0);
         }
-        purse.add_on("2026-12-28", 0.5);
-        assert_eq!(purse.on("2026-12-28"), 0.5);
+        purse.add_on("2020-01-01", 0.5);
+        assert_eq!(purse.on("2020-01-01"), 0.5);
     }
 }

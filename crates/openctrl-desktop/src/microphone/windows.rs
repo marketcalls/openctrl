@@ -5,7 +5,8 @@ use std::sync::Once;
 use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
 };
-use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::core::{HSTRING, Result};
@@ -42,6 +43,23 @@ fn properties(id: &str) -> Result<IPropertyStore> {
             .GetDevice(&HSTRING::from(id))?
             .OpenPropertyStore(STGM_READ)
     }
+}
+
+/// How loud the speakers are at this moment. Below this nobody hears anything.
+const SILENT: f32 = 0.000_5;
+
+pub fn computer_plays() -> bool {
+    prepare();
+    // SAFETY: `prepare` made this part of the system ready for every thread, and only a number is read.
+    let peak = unsafe {
+        let devices: Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL);
+        devices
+            .and_then(|devices| devices.GetDefaultAudioEndpoint(eRender, eMultimedia))
+            .and_then(|speaker| speaker.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None))
+            .and_then(|meter| meter.GetPeakValue())
+    };
+    peak.is_ok_and(|peak| peak > SILENT) // without speakers nothing plays
 }
 
 /// `by` is the part of the system that found the device.

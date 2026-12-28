@@ -2,7 +2,7 @@
 
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
-use openctrl_core::ai::Ai;
+use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
@@ -11,6 +11,8 @@ use openctrl_core::task::{Budget, Hands, Outcome, Report, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
 use openctrl_desktop::Press;
 use std::any::Any;
+use std::cell::Cell;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
@@ -31,7 +33,7 @@ pub trait Tools: Send + Sync + 'static {
     fn app_of(&self, process: u32) -> Option<Running>;
     /// With what was spent today.
     fn budget(&self) -> Budget;
-    /// Adds it to what was spent today.
+    /// Adds it to what was spent today. Less than nothing takes something back.
     fn spent(&self, dollars: f64);
     /// What worked before for exactly these words, unless the person switched that off.
     fn learned(&self, words: &str) -> Option<Task>;
@@ -135,9 +137,10 @@ impl Job {
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
+        let meter = Meter::new(&*ai, tools, self.counted);
         let mut worker = Worker {
             desktop: &mut *desktop,
-            ai: &*ai,
+            ai: &meter,
             person: face,
             judge: &judge,
             signal,
@@ -148,15 +151,14 @@ impl Job {
             },
         };
         let report = worker.go_on(rest);
+        meter.count(); // the service may have told more by now
         tools.learn(&report);
         tools.ended(&report.outcome, false);
-        let cost = report.usage.dollars.unwrap_or_default();
-        tools.spent(cost - self.counted);
         let job = report.rest.map(|rest| Job {
             rest,
             fresh: None,
             local: None,
-            counted: cost,
+            counted: meter.counted.get(),
             more: match report.outcome {
                 Outcome::TooExpensive => self.more + first.per_command,
                 _ => self.more,
@@ -193,6 +195,58 @@ impl Job {
     }
 }
 
+/// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
+struct Meter<'a> {
+    ai: &'a dyn Ai,
+    tools: &'a dyn Tools,
+    /// Dollars of this task that are not on the bill of this AI.
+    before: f64,
+    /// Dollars of this task that were added to the day.
+    counted: Cell<f64>,
+}
+
+impl<'a> Meter<'a> {
+    fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
+        Meter {
+            ai,
+            tools,
+            before: counted - ai.used().dollars.unwrap_or_default(),
+            counted: Cell::new(counted),
+        }
+    }
+
+    /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
+    /// back like this, too.
+    fn count(&self) {
+        let cost = self.before + self.ai.used().dollars.unwrap_or_default();
+        let new = cost - self.counted.replace(cost);
+        if new != 0.0 {
+            self.tools.spent(new);
+        }
+    }
+}
+
+impl Ai for Meter<'_> {
+    fn warm_up(&self) {
+        self.ai.warm_up();
+    }
+
+    fn ask(
+        &self,
+        request: &Request,
+        signal: &Signal,
+        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Reply, AiTrouble> {
+        let reply = self.ai.ask(request, signal, each);
+        self.count();
+        reply
+    }
+
+    fn used(&self) -> Usage {
+        self.ai.used()
+    }
+}
+
 fn told(words: &str) -> Told {
     Told {
         words: Some(words.into()),
@@ -213,7 +267,6 @@ pub mod tests {
     use super::*;
     use crate::face::{PATIENCE, face};
     use openctrl_core::action::Action;
-    use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Usage};
     use openctrl_core::learned::Memory;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
@@ -221,7 +274,6 @@ pub mod tests {
     };
     use openctrl_ui::Show;
     use std::collections::VecDeque;
-    use std::ops::ControlFlow;
     use std::sync::Mutex;
     use std::time::{Duration, SystemTime};
 
@@ -239,6 +291,8 @@ pub mod tests {
         pub asked: Mutex<usize>,
         pub pressed: Mutex<usize>,
         pub spent: Mutex<Vec<f64>>,
+        /// What the day had cost each time the AI was asked.
+        pub day: Mutex<Vec<f64>>,
         pub no_ai: Mutex<bool>,
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
@@ -260,6 +314,12 @@ pub mod tests {
             let tools = FakeTools::default();
             *tools.0.replies.lock().unwrap() = replies.into_iter().map(Ok).collect();
             tools
+        }
+    }
+
+    impl FakeTools {
+        fn day(&self) -> f64 {
+            self.0.spent.lock().unwrap().iter().sum()
         }
     }
 
@@ -312,7 +372,7 @@ pub mod tests {
             Budget {
                 per_day: 5.0,
                 per_command: 1.0,
-                spent_today: self.0.spent.lock().unwrap().iter().sum(),
+                spent_today: self.day(),
             }
         }
 
@@ -338,6 +398,7 @@ pub mod tests {
             each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         ) -> Result<Reply, AiTrouble> {
             *self.0.asked.lock().unwrap() += 1;
+            self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
             if signal.check() == Err(Trouble::Stopped) {
                 return Err(AiTrouble::Stopped);
@@ -484,6 +545,33 @@ pub mod tests {
         let (scene, _) = run(Job::new("make a new note"), &tools);
         assert_eq!(scene, problem("The stop keys do not work", "", None).into());
         assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+    }
+
+    /// openctrl can quit in the middle of a task, and the money is gone all the same.
+    #[test]
+    fn what_a_reply_has_cost_counts_before_the_next_one() {
+        let done = vec![Step::Done("Two new notes are open.".into())];
+        let tools = FakeTools::saying([vec![press()], vec![press()], done]);
+        *tools.0.price.lock().unwrap() = 0.125;
+        let (scene, _) = run(Job::new("make two new notes"), &tools);
+        assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        assert_eq!(*tools.0.day.lock().unwrap(), [0.0, 0.125, 0.25]);
+        assert_eq!(tools.day(), 0.375);
+    }
+
+    /// Until the service tells the price, it is an estimate.
+    #[test]
+    fn a_bill_that_changes_later_counts_only_once() {
+        let tools = FakeTools::default();
+        let bill = |dollars| *tools.0.paid.lock().unwrap() = Some(dollars);
+        bill(4.0); // of other tasks
+        let meter = Meter::new(&tools, &tools, 0.25);
+        for (paid, day) in [(4.0, 0.0), (4.5, 0.5), (4.5, 0.5), (4.375, 0.375)] {
+            bill(paid);
+            meter.count();
+            assert_eq!(tools.day(), day);
+        }
+        assert_eq!(meter.counted.get(), 0.25 + 0.375);
     }
 
     /// The person can let it go on. That allows one more helping, not everything.

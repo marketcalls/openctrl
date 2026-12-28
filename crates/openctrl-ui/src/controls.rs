@@ -87,6 +87,12 @@ pub fn rows(rows: Vec<Div>, theme: &Theme) -> Div {
     div().flex().flex_col().children(rows)
 }
 
+/// A row with something below it that needs its whole width.
+pub fn with(row: Div, below: Option<Div>) -> Div {
+    let below = below.map(|below| div().pb(px(13.0)).child(below));
+    div().flex().flex_col().child(row).children(below)
+}
+
 pub fn small(text: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
         .text_size(px(13.0))
