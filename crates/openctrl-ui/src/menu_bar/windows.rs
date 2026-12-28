@@ -42,12 +42,14 @@ fn build(
 ) -> Result<Shown, Box<dyn std::error::Error>> {
     let open = MenuItem::new("Open openctrl", true, None);
     let settings = MenuItem::new("Settings…", true, None);
+    let updates = MenuItem::new("Check for updates…", true, None);
     let quit = MenuItem::new("Quit openctrl", true, None);
     let menu = Menu::new();
     menu.append_items(&[
         &open,
         &PredefinedMenuItem::separator(),
         &settings,
+        &updates,
         &PredefinedMenuItem::separator(),
         &quit,
     ])?;
@@ -55,6 +57,7 @@ fn build(
     let choices = [
         (open.id().clone(), MenuChoice::Open),
         (settings.id().clone(), MenuChoice::Settings),
+        (updates.id().clone(), MenuChoice::Updates),
         (quit.id().clone(), MenuChoice::Quit),
     ];
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {

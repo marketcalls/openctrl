@@ -12,15 +12,23 @@ mod permissions;
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod update;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
     use start::Start;
     match Start::read(std::env::args().skip(1)) {
-        Ok(Start::App(options)) => {
-            let engine = engine::LocalEngine::new(system::ThisComputer);
-            let home = home::FileHome::new(system::settings_folder(), system::ThisComputer);
-            openctrl_ui::run(options, engine, home);
+        Ok(Start::App(options)) => run(options, false, || {}),
+        Ok(Start::UpdateFailed(options)) => run(options, true, || {}),
+        Ok(Start::Updated(options, folder)) => {
+            // Without its sign, the old version takes its place again. So this is not worth more than a line in the log.
+            let signs = openctrl_update::Signs::begin(&folder);
+            run(options, false, || {
+                if let Err(error) = signs.and_then(openctrl_update::Signs::ready) {
+                    eprintln!("openctrl could not tell the old version that it runs: {error}");
+                }
+            });
         }
         #[cfg(target_os = "macos")]
         Ok(Start::Permissions { watch }) => permissions::run(watch),
@@ -32,6 +40,15 @@ fn main() -> std::process::ExitCode {
         }
     }
     std::process::ExitCode::SUCCESS
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() + 'static) {
+    let folder = system::settings_folder();
+    let engine = engine::LocalEngine::new(system::ThisComputer);
+    let updater = update::Releases::new(&folder, update_failed);
+    let home = home::FileHome::new(folder, system::ThisComputer);
+    openctrl_ui::run(options, engine, home, updater, ready);
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

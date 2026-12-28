@@ -17,6 +17,7 @@ pub use windows::MenuBar;
 pub enum MenuChoice {
     Open,
     Settings,
+    Updates,
     Quit,
 }
 

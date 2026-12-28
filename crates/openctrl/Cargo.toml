@@ -12,6 +12,7 @@ publish.workspace = true
 openctrl-core = { path = "../openctrl-core" }
 openctrl-desktop = { path = "../openctrl-desktop" }
 openctrl-ui = { path = "../openctrl-ui" }
+openctrl-update = { path = "../openctrl-update" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3.2"

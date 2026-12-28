@@ -21,8 +21,10 @@ mod settings;
 mod shortcut;
 mod text_input;
 mod theme;
+mod updates;
 
 pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
 pub use home::{Home, KnownApp, Permission};
 pub use overlay::Options;
+pub use updates::{Job, NewVersion, Updater};

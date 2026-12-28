@@ -1,0 +1,455 @@
+//! Looks for a new version once a day, and installs it when the person says so.
+
+use crate::home::Preferences;
+use futures::StreamExt;
+use futures::channel::mpsc::unbounded;
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
+use std::rc::Rc;
+use std::time::Duration;
+
+/// Takes a while, so it never runs on the main thread.
+pub type Job<T> = Box<dyn FnOnce() -> T + Send>;
+
+/// What the app does about new versions. Every problem is in words for the person.
+pub trait Updater {
+    /// The one that runs, such as `0.1.0`.
+    fn version(&self) -> String;
+
+    /// What went wrong when the last update was installed, if it was a moment ago.
+    fn failed(&self) -> Option<String>;
+
+    /// Within the last day, also before this start.
+    fn looked_today(&self) -> bool;
+
+    fn look(&self) -> Job<Result<Option<NewVersion>, String>>;
+
+    /// Loads the version that was found and puts it in the place of this one. Tells how many percent are here.
+    fn install(&self, so_far: Box<dyn Fn(u8) + Send>) -> Job<Result<(), String>>;
+
+    /// Starts what is in this place now, and waits until it runs. Afterwards this process has to end.
+    fn hand_over(&self) -> Job<()>;
+
+    fn open_download_page(&self);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewVersion {
+    pub version: String,
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Known {
+    Nothing,
+    Looking,
+    /// There is no newer one.
+    Newest,
+    New(NewVersion),
+    Loading(NewVersion, u8),
+    /// It is in its place, and waits for the end of a task.
+    Waiting(NewVersion),
+    Problem(String),
+}
+
+/// The new version starts in a moment. It needs the keys and the icon that this one still holds.
+pub struct Leaving;
+
+pub struct Updates {
+    updater: Rc<dyn Updater>,
+    known: Known,
+    /// Whether a task runs now.
+    busy: Box<dyn Fn(&App) -> bool>,
+    work: Task<()>,
+    _daily: Task<()>,
+}
+
+impl EventEmitter<Leaving> for Updates {}
+
+/// Not at once, because the first moments belong to the person.
+const FIRST_LOOK: Duration = Duration::from_secs(60);
+const NEXT_LOOK: Duration = Duration::from_secs(60 * 60);
+const TASK_ENDED: Duration = Duration::from_millis(500);
+
+impl Updates {
+    pub fn new(
+        updater: Rc<dyn Updater>,
+        preferences: Entity<Preferences>,
+        busy: impl Fn(&App) -> bool + 'static,
+        cx: &mut Context<Self>,
+    ) -> Updates {
+        let known = match updater.failed() {
+            Some(problem) => Known::Problem(problem),
+            None => Known::Nothing,
+        };
+        Updates {
+            updater,
+            known,
+            busy: Box::new(busy),
+            work: Task::ready(()),
+            _daily: Self::daily(preferences, cx),
+        }
+    }
+
+    fn daily(preferences: Entity<Preferences>, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut wait = FIRST_LOOK;
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = NEXT_LOOK;
+                let looked = this.update(cx, |this, cx| {
+                    let wanted = preferences.read(cx).settings().check_for_updates;
+                    let free = matches!(this.known, Known::Nothing | Known::Newest | Known::New(_));
+                    if wanted && free && !this.updater.looked_today() {
+                        this.look_as(false, cx);
+                    }
+                });
+                if looked.is_err() {
+                    return; // the app quits
+                }
+            }
+        })
+    }
+
+    pub fn known(&self) -> &Known {
+        &self.known
+    }
+
+    pub fn updater(&self) -> &Rc<dyn Updater> {
+        &self.updater
+    }
+
+    /// The person wants to know now.
+    pub fn look(&mut self, cx: &mut Context<Self>) {
+        let working = matches!(
+            self.known,
+            Known::Looking | Known::Loading(..) | Known::Waiting(_)
+        );
+        if !working {
+            self.look_as(true, cx);
+        }
+    }
+
+    /// If nobody asked, nobody sees it either, and a problem changes nothing.
+    fn look_as(&mut self, asked: bool, cx: &mut Context<Self>) {
+        let look = self.updater.look();
+        if asked {
+            self.set(Known::Looking, cx);
+        }
+        self.work = cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async move { look() }).await;
+            let known = match found {
+                Ok(Some(new)) => Known::New(new),
+                Ok(None) => Known::Newest,
+                Err(problem) if asked => Known::Problem(problem),
+                Err(_) => return,
+            };
+            let _ = this.update(cx, |this, cx| this.set(known, cx));
+        });
+    }
+
+    /// Only ever after a click.
+    pub fn install(&mut self, cx: &mut Context<Self>) {
+        let Known::New(new) = self.known.clone() else {
+            return;
+        };
+        let (send, mut parts) = unbounded();
+        let install = self.updater.install(Box::new(move |percent| {
+            let _ = send.unbounded_send(percent); // fails only while the app quits
+        }));
+        self.set(Known::Loading(new.clone(), 0), cx);
+        self.work = cx.spawn(async move |this, cx| {
+            let installed = cx.background_spawn(async move { install() });
+            while let Some(percent) = parts.next().await {
+                let known = Known::Loading(new.clone(), percent);
+                let _ = this.update(cx, |this, cx| this.set(known, cx));
+            }
+            if let Err(problem) = installed.await {
+                let _ = this.update(cx, |this, cx| this.set(Known::Problem(problem), cx));
+                return;
+            }
+            let _ = this.update(cx, |this, cx| this.set(Known::Waiting(new), cx));
+            while let Ok(true) = this.read_with(cx, |this, cx| (this.busy)(cx)) {
+                cx.background_executor().timer(TASK_ENDED).await;
+            }
+            let hand_over = this.update(cx, |this, cx| {
+                cx.emit(Leaving);
+                this.updater.hand_over()
+            });
+            if let Ok(hand_over) = hand_over {
+                cx.background_spawn(async move { hand_over() }).await;
+                cx.update(|cx| cx.quit());
+            }
+        });
+    }
+
+    pub fn not_now(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.known, Known::New(_) | Known::Problem(_)) {
+            self.set(Known::Nothing, cx);
+        }
+    }
+
+    fn set(&mut self, known: Known, cx: &mut Context<Self>) {
+        self.known = known;
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::home::tests::{FakeHome, preferences};
+    use gpui::TestAppContext;
+    use openctrl_core::settings::Settings;
+    use std::cell::Cell;
+    use std::sync::{Arc, Mutex};
+
+    pub struct FakeUpdater {
+        pub finds: Result<Option<NewVersion>, String>,
+        pub installs: Result<(), String>,
+        pub looked: Cell<bool>,
+        /// Everything it did, in order.
+        pub did: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl Default for FakeUpdater {
+        fn default() -> Self {
+            FakeUpdater {
+                finds: Ok(None),
+                installs: Ok(()),
+                looked: Cell::new(false),
+                did: Arc::default(),
+            }
+        }
+    }
+
+    impl Updater for FakeUpdater {
+        fn version(&self) -> String {
+            "0.1.0".into()
+        }
+
+        fn failed(&self) -> Option<String> {
+            None
+        }
+
+        fn looked_today(&self) -> bool {
+            self.looked.get()
+        }
+
+        fn look(&self) -> Job<Result<Option<NewVersion>, String>> {
+            self.looked.set(true);
+            let (finds, did) = (self.finds.clone(), self.did.clone());
+            Box::new(move || {
+                did.lock().unwrap().push("look");
+                finds
+            })
+        }
+
+        fn install(&self, so_far: Box<dyn Fn(u8) + Send>) -> Job<Result<(), String>> {
+            let (installs, did) = (self.installs.clone(), self.did.clone());
+            Box::new(move || {
+                so_far(40);
+                did.lock().unwrap().push("install");
+                installs
+            })
+        }
+
+        fn hand_over(&self) -> Job<()> {
+            let did = self.did.clone();
+            Box::new(move || did.lock().unwrap().push("hand over"))
+        }
+
+        fn open_download_page(&self) {
+            self.did.lock().unwrap().push("page");
+        }
+    }
+
+    pub fn new_version() -> NewVersion {
+        NewVersion {
+            version: "0.1.1".into(),
+            notes: "Faster.".into(),
+        }
+    }
+
+    /// For windows that show them. No task runs.
+    pub fn updates(
+        updater: Rc<FakeUpdater>,
+        preferences: &Entity<Preferences>,
+        cx: &mut App,
+    ) -> Entity<Updates> {
+        cx.new(|cx| Updates::new(updater, preferences.clone(), |_| false, cx))
+    }
+
+    struct Desk {
+        updates: Entity<Updates>,
+        updater: Rc<FakeUpdater>,
+        busy: Rc<Cell<bool>>,
+        left: Rc<Cell<usize>>,
+    }
+
+    impl Desk {
+        fn new(updater: FakeUpdater, settings: Settings, cx: &mut TestAppContext) -> Desk {
+            let updater = Rc::new(updater);
+            let busy = Rc::new(Cell::new(false));
+            let left = Rc::new(Cell::new(0));
+            let (for_updates, is_busy) = (updater.clone(), busy.clone());
+            let updates = cx.update(|cx| {
+                let home = FakeHome {
+                    first: settings,
+                    ..FakeHome::default()
+                };
+                let preferences = preferences(Rc::new(home), cx);
+                cx.new(|cx| Updates::new(for_updates, preferences, move |_| is_busy.get(), cx))
+            });
+            let count = left.clone();
+            cx.update(|cx| {
+                cx.subscribe(&updates, move |_, _: &Leaving, _| {
+                    count.set(count.get() + 1)
+                })
+                .detach();
+            });
+            Desk {
+                updates,
+                updater,
+                busy,
+                left,
+            }
+        }
+
+        fn known(&self, cx: &TestAppContext) -> Known {
+            self.updates
+                .read_with(cx, |updates, _| updates.known().clone())
+        }
+
+        fn did(&self) -> Vec<&'static str> {
+            self.updater.did.lock().unwrap().clone()
+        }
+
+        fn wait(&self, time: Duration, cx: &mut TestAppContext) {
+            cx.executor().advance_clock(time);
+            cx.run_until_parked();
+        }
+
+        fn look(&self, cx: &mut TestAppContext) {
+            self.updates.update(cx, |updates, cx| updates.look(cx));
+            cx.run_until_parked();
+        }
+
+        fn install(&self, cx: &mut TestAppContext) {
+            self.updates.update(cx, |updates, cx| updates.install(cx));
+            cx.run_until_parked();
+        }
+    }
+
+    fn with_new_version() -> FakeUpdater {
+        FakeUpdater {
+            finds: Ok(Some(new_version())),
+            ..FakeUpdater::default()
+        }
+    }
+
+    #[gpui::test]
+    fn looks_once_a_day_by_itself(cx: &mut TestAppContext) {
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        desk.wait(Duration::from_secs(30), cx);
+        assert!(desk.did().is_empty());
+        desk.wait(Duration::from_secs(31), cx);
+        assert_eq!(desk.did(), ["look"]);
+        assert_eq!(desk.known(cx), Known::New(new_version()));
+        for _ in 0..5 {
+            desk.wait(NEXT_LOOK, cx);
+        }
+        assert_eq!(
+            desk.did(),
+            ["look"],
+            "not twice on the same day, and nothing installed"
+        );
+        desk.updater.looked.set(false); // the next day
+        desk.wait(NEXT_LOOK, cx);
+        assert_eq!(desk.did(), ["look", "look"]);
+    }
+
+    #[gpui::test]
+    fn never_looks_by_itself_when_that_is_off(cx: &mut TestAppContext) {
+        let settings = Settings {
+            check_for_updates: false,
+            ..Settings::default()
+        };
+        let desk = Desk::new(with_new_version(), settings, cx);
+        for _ in 0..30 {
+            desk.wait(NEXT_LOOK, cx);
+        }
+        assert!(desk.did().is_empty());
+        desk.look(cx);
+        assert_eq!(desk.known(cx), Known::New(new_version()));
+    }
+
+    #[gpui::test]
+    fn only_the_person_hears_that_a_look_failed(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            finds: Err("Are you online?".into()),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.wait(FIRST_LOOK, cx);
+        assert_eq!(desk.did(), ["look"]);
+        assert_eq!(desk.known(cx), Known::Nothing);
+        desk.look(cx);
+        assert_eq!(desk.known(cx), Known::Problem("Are you online?".into()));
+    }
+
+    #[gpui::test]
+    fn installs_after_a_click_and_makes_room_for_the_new_one(cx: &mut TestAppContext) {
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        desk.install(cx);
+        assert!(desk.did().is_empty(), "there is nothing to install yet");
+        desk.look(cx);
+        desk.install(cx);
+        assert_eq!(desk.did(), ["look", "install", "hand over"]);
+        assert_eq!(desk.left.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_task_can_finish_first(cx: &mut TestAppContext) {
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        desk.look(cx);
+        desk.busy.set(true);
+        desk.install(cx);
+        desk.wait(Duration::from_secs(600), cx);
+        assert_eq!(desk.did(), ["look", "install"]);
+        assert_eq!(desk.known(cx), Known::Waiting(new_version()));
+        assert_eq!(desk.left.get(), 0);
+        desk.busy.set(false);
+        desk.wait(TASK_ENDED, cx);
+        assert_eq!(desk.did(), ["look", "install", "hand over"]);
+        assert_eq!(desk.left.get(), 1);
+    }
+
+    #[gpui::test]
+    fn nothing_changes_if_it_cannot_be_installed(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            installs: Err("Not the one we signed.".into()),
+            ..with_new_version()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.look(cx);
+        desk.install(cx);
+        assert_eq!(
+            desk.known(cx),
+            Known::Problem("Not the one we signed.".into())
+        );
+        assert_eq!(desk.did(), ["look", "install"]);
+        assert_eq!(desk.left.get(), 0);
+        // And the person can try it again.
+        desk.look(cx);
+        assert_eq!(desk.known(cx), Known::New(new_version()));
+    }
+
+    #[gpui::test]
+    fn not_now_leaves_it_alone(cx: &mut TestAppContext) {
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        desk.look(cx);
+        desk.updates.update(cx, |updates, cx| updates.not_now(cx));
+        assert_eq!(desk.known(cx), Known::Nothing);
+        assert_eq!(desk.did(), ["look"]);
+    }
+}

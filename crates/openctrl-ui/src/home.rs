@@ -116,6 +116,11 @@ impl Preferences {
         }
     }
 
+    /// A new version of openctrl is about to start and needs the keys.
+    pub fn let_go_of_shortcut(&mut self) {
+        self.shortcuts.let_go();
+    }
+
     pub fn theme(&self, window: &Window) -> Theme {
         let dark = match self.settings.appearance {
             Appearance::Light => false,
@@ -221,6 +226,10 @@ pub mod tests {
             }
             self.now.set(Some(keys));
             Ok(())
+        }
+
+        fn let_go(&mut self) {
+            self.now.set(None);
         }
     }
 

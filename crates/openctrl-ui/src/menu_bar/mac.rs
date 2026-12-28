@@ -41,6 +41,11 @@ define_class!(
             self.send(MenuChoice::Settings);
         }
 
+        #[unsafe(method(updates:))]
+        fn updates(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Updates);
+        }
+
         #[unsafe(method(quit:))]
         fn quit(&self, _: Option<&NSObject>) {
             self.send(MenuChoice::Quit);
@@ -86,7 +91,7 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
     let menu = NSMenu::new(main);
     let add = |title: &str, action, key: &str| {
         let (title, key) = (NSString::from_str(title), NSString::from_str(key));
-        // SAFETY: `target` has all three methods and lives as long as the menu.
+        // SAFETY: `target` has all four methods and lives as long as the menu.
         let item = unsafe {
             let item = NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(main),
@@ -104,6 +109,7 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
     let open = add("Open openctrl", sel!(open:), " ");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Settings…", sel!(settings:), ",");
+    add("Check for updates…", sel!(updates:), "");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Quit openctrl", sel!(quit:), "q");
 

@@ -1,5 +1,7 @@
 //! The settings window. It shows only what already works.
 
+mod updates;
+
 use crate::controls::{Pick, Picked, notice, row, rows, small, switch};
 use crate::home::{Changed, KnownApp, Permission, Preferences};
 use crate::icon::{self, Icon};
@@ -7,6 +9,7 @@ use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
 use crate::shortcut;
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
+use crate::updates::Updates;
 use gpui::{
     AnyElement, AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString, Size,
@@ -37,16 +40,18 @@ pub enum Page {
     General,
     Safety,
     Privacy,
+    Updates,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::General, Page::Safety, Page::Privacy];
+    const ALL: [Page; 4] = [Page::General, Page::Safety, Page::Privacy, Page::Updates];
 
     fn name(self) -> &'static str {
         match self {
             Page::General => "General",
             Page::Safety => "Safety",
             Page::Privacy => "Privacy",
+            Page::Updates => "Updates",
         }
     }
 
@@ -55,6 +60,7 @@ impl Page {
             Page::General => Icon::Settings,
             Page::Safety => Icon::Shield,
             Page::Privacy => Icon::Lock,
+            Page::Updates => Icon::Download,
         }
     }
 }
@@ -91,6 +97,7 @@ impl View {
 
 pub struct SettingsWindow {
     preferences: Entity<Preferences>,
+    updates: Entity<Updates>,
     view: View,
     theme: Theme,
     shortcut: Entity<Pick>,
@@ -110,6 +117,7 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     pub fn new(
         preferences: Entity<Preferences>,
+        updates: Entity<Updates>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -149,10 +157,12 @@ impl SettingsWindow {
                 this.follow(window, cx)
             }),
             cx.observe_window_appearance(window, |this, window, cx| this.follow(window, cx)),
+            cx.observe(&updates, |_, _, cx| cx.notify()),
         ];
         let permissions = preferences.read(cx).home().permissions();
         SettingsWindow {
             preferences,
+            updates,
             view: View::Page(Page::General),
             theme,
             shortcut,
@@ -704,6 +714,7 @@ impl Render for SettingsWindow {
             View::Page(Page::General) => self.general(cx),
             View::Page(Page::Safety) => self.safety(cx),
             View::Page(Page::Privacy) => self.privacy(cx),
+            View::Page(Page::Updates) => self.updates(cx),
             View::Permissions => self.list_of_permissions(cx),
             View::HiddenApps => self.hidden_apps(cx),
             View::HiddenSites => self.hidden_sites(cx),
@@ -768,12 +779,14 @@ pub fn window_options() -> WindowOptions {
 pub mod tests {
     use super::*;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::settings::{Keys, Settings};
     use std::rc::Rc;
 
     struct Desk {
         home: Rc<FakeHome>,
+        updater: Rc<FakeUpdater>,
         preferences: Entity<Preferences>,
         window: WindowHandle<SettingsWindow>,
     }
@@ -793,6 +806,10 @@ pub mod tests {
 
     impl Desk {
         fn new(cx: &mut TestAppContext) -> Desk {
+            Desk::with(FakeUpdater::default(), cx)
+        }
+
+        fn with(updater: FakeUpdater, cx: &mut TestAppContext) -> Desk {
             let home = Rc::new(FakeHome {
                 known: known_apps(),
                 ..FakeHome::default()
@@ -803,11 +820,16 @@ pub mod tests {
             });
             let for_window = home.clone();
             let preferences = cx.new(|_| Preferences::new(for_window, shortcuts));
-            let shown = preferences.clone();
-            let window = cx.add_window(|window, cx| SettingsWindow::new(shown, window, cx));
+            let updater = Rc::new(updater);
+            let (shown, for_updates) = (preferences.clone(), updater.clone());
+            let window = cx.add_window(|window, cx| {
+                let updates = updates(for_updates, &shown, cx);
+                SettingsWindow::new(shown, updates, window, cx)
+            });
             cx.run_until_parked();
             Desk {
                 home,
+                updater,
                 preferences,
                 window,
             }
@@ -835,6 +857,10 @@ pub mod tests {
         fn write(&self, text: &str, cx: &mut TestAppContext) {
             cx.simulate_input(self.window.into(), text);
             cx.run_until_parked();
+        }
+
+        fn did(&self) -> Vec<&'static str> {
+            self.updater.did.lock().unwrap().clone()
         }
 
         fn settings(&self, cx: &TestAppContext) -> Settings {
@@ -886,6 +912,46 @@ pub mod tests {
         desk.click(shortcut::short_name(Keys::ShiftAltSpace), cx);
         assert_eq!(desk.settings(cx).shortcut, Keys::ShiftAltSpace);
         assert_eq!(desk.problem(cx), None);
+    }
+
+    #[gpui::test]
+    fn a_new_version_is_offered_and_installed(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            finds: Ok(Some(new_version())),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::with(updater, cx);
+        desk.click("Updates", cx);
+        assert!(!desk.shows("Update and reopen", cx));
+        desk.click("Check now", cx);
+        assert!(desk.shows("Update and reopen", cx));
+        desk.click("Not now", cx);
+        assert!(!desk.shows("Update and reopen", cx));
+        desk.click("Check now", cx);
+        assert_eq!(desk.did(), ["look", "look"]);
+        desk.click("Update and reopen", cx);
+        assert_eq!(desk.did(), ["look", "look", "install", "hand over"]);
+    }
+
+    #[gpui::test]
+    fn after_a_problem_there_is_another_way(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            finds: Err("Are you online?".into()),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::with(updater, cx);
+        desk.click("Updates", cx);
+        desk.click("Check now", cx);
+        desk.click("Open the download page", cx);
+        assert_eq!(desk.did(), ["look", "page"]);
+    }
+
+    #[gpui::test]
+    fn the_daily_look_can_be_turned_off(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Updates", cx);
+        desk.click("Check once a day", cx);
+        assert!(!desk.settings(cx).check_for_updates);
     }
 
     #[gpui::test]
@@ -967,8 +1033,8 @@ pub mod tests {
     #[gpui::test]
     fn everything_can_be_reached_without_a_mouse(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
-        // The three pages, and then the first control.
-        desk.keys("tab tab tab tab", cx);
+        // All pages, and then the first control.
+        desk.keys(&"tab ".repeat(Page::ALL.len() + 1), cx);
         let window = AnyWindowHandle::from(desk.window);
         let press = |cx: &mut TestAppContext| {
             // Letting go of the key is what presses the control.
@@ -984,7 +1050,8 @@ pub mod tests {
         };
         press(cx);
         assert!(desk.home.login.get());
-        desk.keys("shift-tab shift-tab", cx);
+        // Back to the second page.
+        desk.keys(&"shift-tab ".repeat(Page::ALL.len() - 1), cx);
         press(cx);
         let view = desk.window.read_with(cx, |window, _| window.view).unwrap();
         assert_eq!(view, View::Page(Page::Safety));

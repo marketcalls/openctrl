@@ -39,7 +39,10 @@ impl Signs {
 /// Starts the new version and waits until it runs. Afterwards this process can end: after an error, the old version is back in
 /// its place, and has to be started from there.
 pub fn hand_over(installed: &Installed, previous: Previous) -> Result<(), Trouble> {
-    let start = |signs: &Path| start(installed.place(), &[UPDATED.as_ref(), signs.as_os_str()]);
+    let start = |signs: &Path| {
+        let options = [UPDATED.as_ref(), signs.as_os_str()];
+        command(installed.place(), &options, true).spawn()
+    };
     hand_over_with(previous, start, LIMIT)
 }
 
@@ -88,12 +91,21 @@ fn end(signs: &Path) {
 fn end(_: &Path) {}
 
 /// Starts openctrl from its place, as a person would.
-pub fn start(place: &Path, options: &[&OsStr]) -> io::Result<Child> {
+pub fn start(place: &Path, options: &[&OsStr]) -> io::Result<()> {
+    command(place, options, false).spawn().map(drop)
+}
+
+/// With `stays`, the process that this starts ends together with openctrl.
+fn command(place: &Path, options: &[&OsStr], stays: bool) -> Command {
     let mut command;
     if cfg!(target_os = "macos") {
         // Through the system, because otherwise the new one would be a part of this process in the eyes of the permissions.
         command = Command::new("/usr/bin/open");
-        command.args(["-n", "-W"]).arg(place).arg("--args");
+        command.arg("-n");
+        if stays {
+            command.arg("-W");
+        }
+        command.arg(place).arg("--args");
     } else {
         command = Command::new(
             place
@@ -105,8 +117,8 @@ pub fn start(place: &Path, options: &[&OsStr]) -> io::Result<Child> {
         .args(options)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    command
 }
 
 #[cfg(all(test, unix))]

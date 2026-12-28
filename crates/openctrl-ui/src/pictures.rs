@@ -13,6 +13,7 @@ use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::theme::Theme;
+use crate::updates::tests::{FakeUpdater, new_version, updates};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, HeadlessAppContext, IntoElement, ParentElement,
     Render, Rgba, Styled, Window, div, px, rgb, size,
@@ -218,6 +219,7 @@ fn settings_pages() {
         ("general", View::Page(Page::General)),
         ("safety", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
+        ("updates", View::Page(Page::Updates)),
         ("permissions", View::Permissions),
         ("apps", View::HiddenApps),
         ("sites", View::HiddenSites),
@@ -239,8 +241,14 @@ fn settings_pages() {
             let shown = |window: &mut Window, cx: &mut gpui::App| {
                 let shortcuts = Box::new(FakeShortcuts::default());
                 let preferences = cx.new(|_| Preferences::new(Rc::new(home), shortcuts));
+                let updater = FakeUpdater {
+                    finds: Ok(Some(new_version())),
+                    ..FakeUpdater::default()
+                };
+                let updates = updates(Rc::new(updater), &preferences, cx);
+                updates.update(cx, |updates, cx| updates.look(cx));
                 cx.new(|cx| {
-                    let mut settings = SettingsWindow::new(preferences, window, cx);
+                    let mut settings = SettingsWindow::new(preferences, updates, window, cx);
                     settings.show(page, window, cx);
                     settings
                 })

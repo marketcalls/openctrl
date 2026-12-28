@@ -1,0 +1,207 @@
+//! Loads and installs new versions, and says in words for the person what went wrong.
+
+use openctrl_core::Address;
+use openctrl_desktop::apps;
+use openctrl_ui::{Job, NewVersion, Updater};
+use openctrl_update::{Installed, News, Previous, SYSTEM, Trouble, Version, Web, hand_over, start};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+use std::{fs, io};
+
+/// With this option the old version starts itself again after a new one did not run.
+pub const FAILED: &str = "--update-failed";
+const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
+/// A little less than a day, or it would be a bit later every day.
+const DAY: Duration = Duration::from_secs(23 * 60 * 60);
+
+/// Belongs to the private key that signs releases. There is none yet, so nothing can be loaded so far.
+const KEY: Option<&str> = None;
+/// Only set while building, to try an update from one version to the next on one's own computer.
+const TRY_KEY: Option<&str> = option_env!("OPENCTRL_TRY_KEY");
+
+pub struct Releases {
+    /// Empty. It only says when openctrl looked last.
+    looked: PathBuf,
+    failed: bool,
+    found: Arc<Mutex<Option<News>>>,
+    /// What was replaced a moment ago.
+    replaced: Arc<Mutex<Option<(Installed, Previous)>>>,
+}
+
+impl Releases {
+    pub fn new(folder: &Path, failed: bool) -> Releases {
+        Releases {
+            looked: folder.join("looked-for-updates"),
+            failed,
+            found: Arc::default(),
+            replaced: Arc::default(),
+        }
+    }
+}
+
+impl Updater for Releases {
+    fn version(&self) -> String {
+        Version::own().to_string()
+    }
+
+    fn failed(&self) -> Option<String> {
+        self.failed.then(|| words(Trouble::DidNotStart))
+    }
+
+    fn looked_today(&self) -> bool {
+        looked_within(&self.looked, DAY)
+    }
+
+    fn look(&self) -> Job<Result<Option<NewVersion>, String>> {
+        let _ = note_look(&self.looked); // or it looks again a bit too early
+        let found = self.found.clone();
+        Box::new(move || {
+            let news = look().map_err(words)?;
+            let new = news.as_ref().map(|news| NewVersion {
+                version: news.version.to_string(),
+                notes: news.notes.clone(),
+            });
+            *lock(&found) = news;
+            Ok(new)
+        })
+    }
+
+    fn install(&self, so_far: Box<dyn Fn(u8) + Send>) -> Job<Result<(), String>> {
+        let (found, replaced) = (self.found.clone(), self.replaced.clone());
+        Box::new(move || {
+            let news = lock(&found)
+                .clone()
+                .ok_or(Trouble::Offline)
+                .map_err(words)?;
+            *lock(&replaced) = Some(install(&news, &*so_far).map_err(words)?);
+            Ok(())
+        })
+    }
+
+    fn hand_over(&self) -> Job<()> {
+        let replaced = self.replaced.clone();
+        Box::new(move || {
+            let Some((installed, previous)) = lock(&replaced).take() else {
+                return;
+            };
+            if hand_over(&installed, previous).is_err()
+                && let Err(error) = start(installed.place(), &[OsStr::new(FAILED)])
+            {
+                eprintln!("openctrl could not start itself again: {error}");
+            }
+        })
+    }
+
+    fn open_download_page(&self) {
+        if let Some(Ok(address)) = Address::read(DOWNLOADS) {
+            apps::visit(&address, |opened| {
+                if let Err(problem) = opened {
+                    eprintln!("openctrl could not open the download page: {problem}");
+                }
+            });
+        }
+    }
+}
+
+fn look() -> Result<Option<News>, Trouble> {
+    let key = TRY_KEY.or(KEY).and_then(openctrl_update::key);
+    let key = key.ok_or(Trouble::CannotReplace)?;
+    if let Ok(installed) = Installed::this() {
+        installed.tidy();
+    }
+    Web::new()?.look(&key, SYSTEM, Version::own())
+}
+
+fn install(news: &News, so_far: &dyn Fn(u8)) -> Result<(Installed, Previous), Trouble> {
+    // First, or somebody would load a large file for nothing.
+    let installed = Installed::this()?;
+    let mut told = 0;
+    let file = Web::new()?.load(news, &mut |bytes| {
+        let percent = (bytes * 100 / news.size.max(1)).min(100) as u8;
+        if percent > told {
+            told = percent;
+            so_far(percent);
+        }
+    })?;
+    let previous = installed.replace(&file)?;
+    Ok((installed, previous))
+}
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn words(trouble: Trouble) -> String {
+    let now = Version::own();
+    match trouble {
+        Trouble::Offline => format!(
+            "openctrl could not load it. Is this computer online? Version {now} works as before."
+        ),
+        Trouble::NotOurs => format!(
+            "The file is not the one we signed, so I kept version {now}. It works as before."
+        ),
+        Trouble::CannotReplace => format!(
+            "openctrl cannot replace itself here, but you can load the new version from the download page. Version {now} works as before."
+        ),
+        Trouble::DidNotStart => {
+            format!("The new version did not start, so version {now} is back. It works as before.")
+        }
+    }
+}
+
+fn looked_within(file: &Path, time: Duration) -> bool {
+    let age = |modified: SystemTime| modified.elapsed().ok();
+    let modified = fs::metadata(file).and_then(|file| file.modified());
+    // A time that is still to come has no age, so a wrong clock never stops the updates.
+    modified.ok().and_then(age).is_some_and(|age| age < time)
+}
+
+fn note_look(file: &Path) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    fs::write(file, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn looks_only_once_a_day_even_after_a_new_start() {
+        let folder = std::env::temp_dir().join(format!("openctrl-looked-{}", std::process::id()));
+        let file = folder.join("looked-for-updates");
+        assert!(!looked_within(&file, DAY), "it never looked");
+        note_look(&file).unwrap();
+        assert!(looked_within(&file, DAY));
+        assert!(!looked_within(&file, Duration::ZERO), "that was yesterday");
+        // A clock that was set back must not stop the updates.
+        let later = SystemTime::now() + Duration::from_secs(1_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert!(!looked_within(&file, DAY));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn every_trouble_says_that_openctrl_still_works() {
+        let all = [
+            Trouble::Offline,
+            Trouble::NotOurs,
+            Trouble::CannotReplace,
+            Trouble::DidNotStart,
+        ];
+        let all = all.map(words);
+        for words in &all {
+            assert!(words.contains(&Version::own().to_string()), "{words}");
+            assert!(words.ends_with(" works as before."), "{words}");
+        }
+        assert!(all[1].contains("not the one we signed"));
+    }
+}

@@ -5,16 +5,23 @@ use crate::events::Events;
 use crate::home::{Changed, Home, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice};
 use crate::overlay::{Options, Overlay, WantsSettings};
-use crate::settings::{self, SettingsWindow};
+use crate::settings::{self, Page, SettingsWindow, View};
 use crate::shortcut::Shortcut;
+use crate::updates::{Leaving, Updater, Updates};
 use gpui::{
-    ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, WindowBounds,
+    ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Window, WindowBounds,
     WindowHandle,
 };
 use std::rc::Rc;
 
-/// Runs the app until it quits.
-pub fn run(options: Options, engine: impl Engine + 'static, home: impl Home + 'static) {
+/// Runs the app until it quits. `ready` is called when a person could use it.
+pub fn run(
+    options: Options,
+    engine: impl Engine + 'static,
+    home: impl Home + 'static,
+    updater: impl Updater + 'static,
+    ready: impl FnOnce() + 'static,
+) {
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
     app.run(move |cx| {
         cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
@@ -28,13 +35,21 @@ pub fn run(options: Options, engine: impl Engine + 'static, home: impl Home + 's
         let (menu, mut choices) = MenuBar::new(keys);
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
-        let windows = cx.new(|cx| Windows::new(preferences, &overlay, menu, cx));
         let from_menu = overlay.clone();
+        let (for_updates, bar) = (preferences.clone(), overlay.clone());
+        let updates = cx.new(|cx| {
+            let busy = move |cx: &App| bar.read(cx).is_busy(cx);
+            Updates::new(Rc::new(updater), for_updates, busy, cx)
+        });
+        let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
         cx.spawn(async move |cx| {
             while let Some(choice) = choices.next().await {
                 match choice {
                     MenuChoice::Open => from_menu.update(cx, |overlay, cx| overlay.open(cx)),
-                    MenuChoice::Settings => windows.update(cx, |windows, cx| windows.settings(cx)),
+                    MenuChoice::Settings => {
+                        windows.update(cx, |windows, cx| windows.settings(None, cx));
+                    }
+                    MenuChoice::Updates => windows.update(cx, |windows, cx| windows.updates(cx)),
                     MenuChoice::Quit => cx.update(|cx| cx.quit()),
                 }
             }
@@ -46,39 +61,65 @@ pub fn run(options: Options, engine: impl Engine + 'static, home: impl Home + 's
             }
         })
         .detach();
+        ready();
     });
 }
 
 /// The windows besides the bar. They exist only while they are shown.
 struct Windows {
     preferences: Entity<Preferences>,
+    updates: Entity<Updates>,
     settings: Option<WindowHandle<SettingsWindow>>,
+    menu: Option<MenuBar>,
 }
 
 impl Windows {
     fn new(
         preferences: Entity<Preferences>,
+        updates: Entity<Updates>,
         overlay: &Entity<Overlay>,
         menu: MenuBar,
         cx: &mut Context<Self>,
     ) -> Windows {
-        cx.subscribe(&preferences, move |_, preferences, _: &Changed, cx| {
-            menu.show_keys(preferences.read(cx).settings().shortcut);
+        cx.subscribe(&preferences, |this, preferences, _: &Changed, cx| {
+            if let Some(menu) = &this.menu {
+                menu.show_keys(preferences.read(cx).settings().shortcut);
+            }
         })
         .detach();
-        cx.subscribe(overlay, |this, _, _: &WantsSettings, cx| this.settings(cx))
-            .detach();
+        cx.subscribe(overlay, |this, _, _: &WantsSettings, cx| {
+            this.settings(None, cx)
+        })
+        .detach();
+        // Two icons, or keys that belong to a version that is about to end, would only confuse.
+        cx.subscribe(&updates, |this, _, _: &Leaving, cx| {
+            this.menu = None;
+            this.preferences
+                .update(cx, |preferences, _| preferences.let_go_of_shortcut());
+        })
+        .detach();
         Windows {
             preferences,
+            updates,
             settings: None,
+            menu: Some(menu),
         }
     }
 
+    /// Looks for a new version and shows what it finds.
+    fn updates(&mut self, cx: &mut Context<Self>) {
+        self.updates.update(cx, |updates, cx| updates.look(cx));
+        self.settings(Some(View::Page(Page::Updates)), cx);
+    }
+
     /// Brings the window to the front, and makes a new one only if there is none.
-    fn settings(&mut self, cx: &mut Context<Self>) {
+    fn settings(&mut self, view: Option<View>, cx: &mut Context<Self>) {
         cx.activate(true);
-        let front = |_: &mut SettingsWindow, window: &mut gpui::Window, _: &mut Context<_>| {
+        let front = |shown: &mut SettingsWindow, window: &mut Window, cx: &mut Context<_>| {
             window.activate_window();
+            if let Some(view) = view {
+                shown.show(view, window, cx);
+            }
         };
         if let Some(window) = self.settings
             && window.update(cx, front).is_ok()
@@ -89,9 +130,15 @@ impl Windows {
             window_bounds: Some(WindowBounds::Windowed(centered(cx))),
             ..settings::window_options()
         };
-        let preferences = self.preferences.clone();
-        let opened = cx.open_window(options, |window, cx| {
-            cx.new(|cx| SettingsWindow::new(preferences, window, cx))
+        let (preferences, updates) = (self.preferences.clone(), self.updates.clone());
+        let opened = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| {
+                let mut shown = SettingsWindow::new(preferences, updates, window, cx);
+                if let Some(view) = view {
+                    shown.show(view, window, cx);
+                }
+                shown
+            })
         });
         cx.spawn(async move |this, cx| {
             let opened = opened.await;

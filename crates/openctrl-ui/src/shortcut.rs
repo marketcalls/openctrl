@@ -51,6 +51,9 @@ pub fn short_name(keys: Keys) -> &'static str {
 pub trait Shortcuts {
     /// From now on these keys open the bar. If the system refuses them, the ones from before still do.
     fn choose(&mut self, keys: Keys) -> Result<(), ShortcutError>;
+
+    /// Another openctrl can have them.
+    fn let_go(&mut self);
 }
 
 /// The shortcut works as long as this value lives.
@@ -83,6 +86,12 @@ impl Shortcut {
 }
 
 impl Shortcuts for Shortcut {
+    fn let_go(&mut self) {
+        if let (Ok(manager), Some(now)) = (&self.manager, self.now.take()) {
+            let _ = manager.unregister(now); // they are free when this process ends, at the latest
+        }
+    }
+
     fn choose(&mut self, keys: Keys) -> Result<(), ShortcutError> {
         let manager = self.manager.as_ref();
         let manager = manager.map_err(|error| ShortcutError::Refused(error.clone()))?;

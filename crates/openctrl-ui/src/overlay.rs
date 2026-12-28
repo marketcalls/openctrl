@@ -8,7 +8,7 @@ use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
 use gpui::{
-    AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
+    App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use openctrl_core::Scene;
@@ -118,14 +118,15 @@ impl Overlay {
         }
     }
 
-    fn is_busy(&self, cx: &Context<Self>) -> bool {
+    /// A task runs or waits for the person.
+    pub fn is_busy(&self, cx: &App) -> bool {
         self.scene(cx, |scene| {
             matches!(scene, Scene::Working(_) | Scene::Paused(_))
         })
     }
 
     /// Whether the bar shows a scene like that.
-    fn scene(&self, cx: &Context<Self>, like: impl Fn(&Scene) -> bool) -> bool {
+    fn scene(&self, cx: &App, like: impl Fn(&Scene) -> bool) -> bool {
         let Slot::Open { window, .. } = self.slot else {
             return false;
         };

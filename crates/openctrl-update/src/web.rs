@@ -7,6 +7,8 @@ use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
 
 const RELEASES: &str = "https://github.com/marketcalls/openctrl/releases";
+/// Only set while building, to try an update from one version to the next on one's own computer.
+const TRY: Option<&str> = option_env!("OPENCTRL_TRY_RELEASES");
 /// The same name in every release, so the newest one can be asked for without knowing its version.
 const LIST: &str = "openctrl-latest";
 const TO_CONNECT: Duration = Duration::from_secs(10);
@@ -22,7 +24,10 @@ pub struct Web {
 
 impl Web {
     pub fn new() -> Result<Web, Trouble> {
-        Web::at(RELEASES, true)
+        match TRY {
+            Some(releases) => Web::at(releases, false),
+            None => Web::at(RELEASES, true),
+        }
     }
 
     fn at(releases: &str, only_safe: bool) -> Result<Web, Trouble> {

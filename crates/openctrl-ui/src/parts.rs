@@ -72,6 +72,12 @@ impl Button {
 }
 
 impl Button {
+    /// The one that most people want.
+    pub fn main(mut self) -> Button {
+        self.kind = Kind::Main;
+        self
+    }
+
     /// In a window with several controls, where Tab moves from one to the next. In the bar the field keeps the keyboard.
     pub fn in_window(mut self) -> Button {
         self.in_window = true;
