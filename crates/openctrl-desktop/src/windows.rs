@@ -26,6 +26,8 @@ pub mod apps;
 mod desk;
 #[cfg(target_os = "windows")]
 mod dials;
+#[cfg(all(test, target_os = "windows"))]
+mod explore;
 #[cfg(target_os = "windows")]
 mod find;
 #[cfg(target_os = "windows")]
