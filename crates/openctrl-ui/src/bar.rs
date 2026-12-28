@@ -302,6 +302,15 @@ impl Bar {
     }
 
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keys = event.keystroke.modifiers;
+        let main = if cfg!(target_os = "macos") {
+            keys.platform
+        } else {
+            keys.control
+        };
+        if main && event.keystroke.key == "," {
+            return cx.emit(BarEvent::WantsSettings);
+        }
         // A key that is held down was pressed for something before.
         if event.keystroke.modifiers.modified() || event.is_held {
             return;
@@ -738,6 +747,22 @@ pub mod tests {
         desk.keys("enter", cx);
         assert_eq!(desk.text(cx), "open calcultor");
         assert!(desk.has_said(BarEvent::WantsKeyboard));
+    }
+
+    #[gpui::test]
+    fn the_usual_keys_open_the_settings(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("half a thought", cx);
+        desk.keys(
+            if cfg!(target_os = "macos") {
+                "cmd-,"
+            } else {
+                "ctrl-,"
+            },
+            cx,
+        );
+        assert!(desk.has_said(BarEvent::WantsSettings));
+        assert!(desk.engine.submitted.borrow().is_empty());
     }
 
     #[gpui::test]

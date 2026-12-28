@@ -78,7 +78,7 @@ mod tests {
     use std::hint::black_box;
     use std::process;
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// Both tests below look at this whole process, so they take turns.
     static ALONE: Mutex<()> = Mutex::new(());
@@ -97,16 +97,29 @@ mod tests {
     #[test]
     fn processor_time_is_real_time() {
         let _alone = ALONE.lock().unwrap();
+        let clock = own_clock();
         let before = usage(process::id()).unwrap().cpu;
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(300) {
+        // Not until some time has passed, because on a busy computer others get a part of it.
+        while own_clock() - clock < Duration::from_millis(300) {
             black_box(0);
         }
         let used = usage(process::id()).unwrap().cpu - before;
         assert!(
-            (250..=600).contains(&used.as_millis()),
-            "used {used:?} in 300 ms"
+            (290..=330).contains(&used.as_millis()),
+            "used {used:?} instead of 300 ms"
         );
+    }
+
+    /// The processor time of this process, as the system's own clock for it says.
+    fn own_clock() -> Duration {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: fills the struct it is given.
+        let read = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut time) };
+        assert_eq!(read, 0);
+        Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
     }
 
     #[test]
