@@ -1,0 +1,47 @@
+name: Windows desktop
+
+# Works a small window of its own on a real Windows screen: reads it, presses, types, and stops. Apart from the other checks,
+# because it needs a screen and its answer is wanted soon.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &paths
+      - crates/openctrl-core/**
+      - crates/openctrl-desktop/**
+      - .github/workflows/windows-desktop.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: windows-desktop-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: windows-desktop-
+      # Other tests that are left out need a person, a microphone or a permission.
+      - name: On the screen of Windows
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output

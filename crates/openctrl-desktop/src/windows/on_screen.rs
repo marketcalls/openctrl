@@ -54,10 +54,10 @@ impl Bench {
                 }
             }
         });
-        let ready = events
-            .recv_timeout(PATIENCE)
+        // Windows tells about the first text and the first focus while the window is still being made.
+        let handle = std::iter::from_fn(|| events.recv_timeout(PATIENCE).ok())
+            .find_map(|event| event.strip_prefix("ready ")?.parse::<usize>().ok())
             .expect("the window did not open");
-        let handle: usize = ready.strip_prefix("ready ").unwrap().parse().unwrap();
         let windows = Windows::only(app.id());
         let bench = Bench {
             app,
