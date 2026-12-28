@@ -46,15 +46,20 @@ pub fn of_window<W>(first: Inside<W>, mut behind: impl FnMut(W) -> Option<Inside
     Err(Unreadable)
 }
 
-/// Asks again for each address that is missing, until all are there or `wait` says that the time is up. Browsers get their pages
-/// ready for others only from the first question on.
+/// Asks again for each address that is missing, until all are there or there is no more time. Browsers get their pages ready for
+/// others only from the first question on. One that hangs takes long for each of its windows, so the time counts for all together.
 pub fn ask_again<W>(
     windows: &mut [(W, Address)],
     mut ask: impl FnMut(&W) -> Address,
-    mut wait: impl FnMut() -> bool,
+    mut wait: impl FnMut(),
+    has_time: impl Fn() -> bool,
 ) {
-    while windows.iter().any(|it| it.1.is_err()) && wait() {
+    while windows.iter().any(|it| it.1.is_err()) && has_time() {
+        wait();
         for (window, address) in windows.iter_mut().filter(|it| it.1.is_err()) {
+            if !has_time() {
+                return;
+            }
             *address = ask(window);
         }
     }
@@ -64,6 +69,7 @@ pub fn ask_again<W>(
 mod tests {
     use super::super::tree::tests::tree;
     use super::*;
+    use std::cell::Cell;
 
     const SHOP: &str = "https://shop.example.com/";
     const PAY: &str = "https://pay.example.net/";
@@ -76,24 +82,36 @@ mod tests {
             ("bank", Err(Unreadable)),
             ("pay", Ok(PAY.to_string())),
         ];
-        let mut waits = 0;
+        let waits = Cell::new(0);
         let ask = |it: &&'static str| {
             asked.push(*it);
             // The first one needs two questions, and the second one never says anything.
             let is_awake = *it == "shop" && asked.iter().filter(|other| *other == it).count() == 2;
             is_awake.then(|| SHOP.to_string()).ok_or(Unreadable)
         };
-        ask_again(&mut windows, ask, || {
-            waits += 1;
-            waits <= 4
-        });
+        let wait = || waits.set(waits.get() + 1);
+        ask_again(&mut windows, ask, wait, || waits.get() <= 4);
         assert_eq!(windows[0].1, Ok(SHOP.to_string()));
         assert_eq!(windows[1].1, Err(Unreadable));
         assert_eq!(windows[2].1, Ok(PAY.to_string()));
         assert_eq!(asked, ["shop", "bank", "shop", "bank", "bank", "bank"]);
         // Nothing is missing, so nobody waits.
         let mut known = [("pay", Ok(PAY.to_string()))];
-        ask_again(&mut known, |_| unreachable!(), || unreachable!());
+        ask_again(&mut known, |_| unreachable!(), || unreachable!(), || true);
+    }
+
+    /// Otherwise the whole look takes too long, and then nobody gets anything of it.
+    #[test]
+    fn many_windows_of_a_browser_that_hangs_share_one_limit() {
+        let time = Cell::new(0);
+        let pass = |millis: u32| time.set(time.get() + millis);
+        let mut windows: Vec<_> = (0..20).map(|it| (it, Err(Unreadable))).collect();
+        let ask = |_: &i32| {
+            pass(250);
+            Err(Unreadable)
+        };
+        ask_again(&mut windows, ask, || pass(100), || time.get() < 1500);
+        assert!(time.get() <= 1750, "{} ms", time.get());
     }
 
     /// The rules have to know both pages, or a drop could carry something from one site to another that nobody judged.

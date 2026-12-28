@@ -170,10 +170,8 @@ impl Windows {
             let answer = self.address_from_outside(uia, window, pid, Instant::now() + ANSWER);
             answer.unwrap_or(Err(Unreadable))
         };
-        pages::ask_again(&mut windows, ask, || {
-            listen(Duration::from_millis(100));
-            Instant::now() < end
-        });
+        let wait = || listen(Duration::from_millis(100));
+        pages::ask_again(&mut windows, ask, wait, || Instant::now() < end);
         for (((_, pid), address), window) in windows.into_iter().zip(&mut open) {
             window.address = Some(address);
             self.asked.push(pid);
@@ -243,6 +241,10 @@ fn look_inside(uia: &Uia, window: HWND, end: Instant) -> Option<Inside<HWND>> {
 }
 
 fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
+    if Instant::now() >= until {
+        // Even the first question takes a moment if the app hangs, and there can be many windows.
+        return None;
+    }
     let root = uia.window(window).ok()?;
     let limits = Limits {
         until,

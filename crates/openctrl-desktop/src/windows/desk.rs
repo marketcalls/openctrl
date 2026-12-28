@@ -92,6 +92,8 @@ pub struct Front {
     /// Menus and lists that opened beside the window.
     pub popups: Vec<HWND>,
     menus: Vec<Element>,
+    /// Until then the app may still get ready for the first questions.
+    waking: Instant,
 }
 
 /// A control of a look, and what this computer knows about it besides.
@@ -159,7 +161,12 @@ impl Desk {
         if system::is_above_us(pid) {
             return Err(Trouble::OutOfReach(ABOVE_US.into()));
         }
-        let root = self.first_answer(handle, pid)?;
+        // Once for all of these questions, so that the look as a whole stays within its limit.
+        let waking = match self.awake.contains(&pid) {
+            true => Instant::now(),
+            false => Instant::now() + WAKING,
+        };
+        let root = patiently(waking, || Ok(self.uia.window(handle)?))?;
         let window = self.windows.describe(handle, Some(&root));
         let popups = popups(handle);
         let menus = popups.iter().filter_map(|it| self.uia.window(*it).ok());
@@ -169,25 +176,13 @@ impl Desk {
             area: system::seen(handle).unwrap_or_default(),
             scale: system::scale(handle),
             browser: self.windows.is_browser(pid),
-            focus: self.focus(pid)?,
+            focus: patiently(waking, || self.focus(pid))?,
             menus: menus.collect(),
             popups,
             root,
             window,
+            waking,
         })
-    }
-
-    /// An app that nobody has asked before first has to load what answers.
-    fn first_answer(&self, window: HWND, pid: u32) -> Result<Element, Trouble> {
-        let end = Instant::now() + WAKING;
-        loop {
-            match self.uia.window(window) {
-                Err(Failed::NoAnswer) if !self.awake.contains(&pid) && Instant::now() < end => {
-                    listen(Duration::from_millis(15));
-                }
-                answer => return Ok(answer?),
-            }
-        }
     }
 
     /// Where a key would arrive. Nothing if nobody knows, as while a window of openctrl itself has the focus.
@@ -235,7 +230,7 @@ impl Desk {
 
     /// Reads, and gives an app that was never asked before the time to get ready.
     fn read_awake(&mut self, front: &Front) -> Result<Reading, Trouble> {
-        let mut read = self.read(front)?;
+        let mut read = patiently(front.waking, || self.read(front))?;
         if self.awake.contains(&front.app.pid) {
             return Ok(read);
         }
@@ -245,7 +240,7 @@ impl Desk {
                 Some(watch) => drop(watch.listen(Duration::from_millis(100))),
                 None => listen(Duration::from_millis(100)),
             }
-            read = self.read(front)?;
+            read = patiently(end, || self.read(front))?;
         }
         self.awake.push(front.app.pid);
         Ok(read)
@@ -421,6 +416,19 @@ impl Desk {
         // One that runs as administrator answers nobody, and waiting for it changes nothing.
         system::is_above_us(pid)
             || has_kept_up(window, ANSWER) && !self.windows.is_loading(&self.uia, window, pid)
+    }
+}
+
+/// Asks again until this time if there is no answer. An app that nobody has asked before first has to load what answers, and one
+/// that has just opened is busy with itself.
+fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Trouble>) -> Result<T, Trouble> {
+    loop {
+        match ask() {
+            Err(Trouble::NoAnswer) if Instant::now() < until => {
+                listen(Duration::from_millis(15));
+            }
+            answer => return answer,
+        }
     }
 }
 
