@@ -24,6 +24,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
+mod typing;
+
 const PATIENCE: Duration = Duration::from_secs(10);
 const LONG: Duration = Duration::from_secs(2);
 /// Long enough for something that must not arrive.
@@ -335,51 +337,6 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
     let there = control(&look, Role::TextArea, "Message");
     assert!(there.focused);
     assert_eq!(plain(there.value.as_deref()), text);
-}
-
-#[test]
-#[ignore = "needs a screen"]
-fn after_stop_not_one_more_letter_arrives() {
-    let mut bench = Bench::new();
-    let look = bench.look();
-    let message = id(&look, Role::TextArea, "Message");
-    let signal = Signal::default();
-    let person = signal.clone();
-    let text = "word ".repeat(5900);
-    let action = Action::Type(message, text.clone());
-    let target = bench.windows.find(&action, &look).unwrap();
-    let stopped = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(400));
-        person.stop();
-    });
-    let result = bench.windows.act(approve(&action, &target), &signal);
-    stopped.join().unwrap();
-    assert_eq!(result, Err(Trouble::Stopped));
-    // What was on its way when Stop was pressed may still arrive, but nothing after it.
-    let arrived = bench.rest().len();
-    assert_eq!(bench.rest(), Vec::<String>::new());
-    let look = bench.look();
-    let there = control(&look, Role::TextArea, "Message").value.clone();
-    println!("{arrived} letters arrived");
-    assert!(there.unwrap_or_default().len() < text.len());
-}
-
-#[test]
-#[ignore = "needs a screen"]
-fn a_window_that_comes_to_the_front_gets_no_letter() {
-    let mut bench = Bench::new();
-    let look = bench.look();
-    let message = id(&look, Role::TextArea, "Message");
-    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
-    let result = bench.run(&look, Action::Type(message, "word ".repeat(5900)));
-    println!("{result:?}");
-    assert!(
-        matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_))),
-        "{result:?}"
-    );
-    bench.expect("stolen Other");
-    let lines = bench.rest();
-    assert!(!lines.iter().any(|it| it == "changed Other"), "{lines:?}");
 }
 
 /// It was judged as a text for this field. The next one can be the one that sends or pays.

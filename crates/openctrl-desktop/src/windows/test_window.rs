@@ -5,13 +5,17 @@ use super::system::count_in_pixels;
 use std::cell::Cell;
 use std::env;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, CreateFontIndirectW, HBRUSH, HFONT};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
+
+mod drawn;
 
 /// Says that the window is wanted, and what is special about it. Without it, a run of all tests opens no window.
 const WANTED: &str = "OPENCTRL_TEST_WINDOW";
@@ -63,7 +67,9 @@ const OTHER: usize = 301;
 const END: usize = 1;
 const READY: usize = 2;
 const TICK: usize = 3;
-const COME: usize = 4;
+
+/// The message for "come to the front". Unlike a clock, it does not have to wait until the app has nothing else to do.
+const COME: u32 = WM_APP + 1;
 
 const FIELD: i32 = ES_AUTOHSCROLL | (WS_BORDER.0 | WS_TABSTOP.0) as i32;
 const BUTTON: i32 = WS_TABSTOP.0 as i32;
@@ -157,11 +163,53 @@ thread_local! {
     static WINDOW: Cell<Window> = Cell::default();
 }
 
+/// What is special about this window, in the words of a test.
+#[derive(Clone, Copy, Default)]
+struct Special {
+    /// A clock runs in it.
+    ticking: bool,
+    /// It needs 20 ms for each letter.
+    slow: bool,
+    /// Says nothing about letters, because that takes longer than the letters themselves.
+    silent: bool,
+    /// Has a field that it draws itself.
+    drawn: bool,
+    /// Such a field that says nothing about what is in it.
+    blind: bool,
+    /// Such a field that shows the letters some time after the app has got them.
+    late: bool,
+    /// The letter at which another window of this app comes to the front.
+    steals_at: Option<usize>,
+}
+
+impl Special {
+    fn read(words: &str) -> Special {
+        let has = |word: &str| words.split(' ').any(|it| it == word);
+        let steals_at = words
+            .split(' ')
+            .find_map(|it| it.strip_prefix("steals_at="));
+        Special {
+            ticking: has("ticking"),
+            slow: has("slow"),
+            silent: has("silent"),
+            drawn: has("drawn") || has("blind") || has("late"),
+            blind: has("blind"),
+            late: has("late"),
+            steals_at: steals_at.map(|it| it.parse().unwrap()),
+        }
+    }
+
+    fn of_this_window() -> Special {
+        static SPECIAL: OnceLock<Special> = OnceLock::new();
+        *SPECIAL.get_or_init(|| Special::read(&env::var(WANTED).unwrap_or_default()))
+    }
+}
+
 #[test]
 #[ignore = "started by the tests in on_screen, in a process of its own"]
 fn the_window_that_other_tests_use() {
-    if let Ok(special) = env::var(WANTED) {
-        run(special == "ticking");
+    if env::var(WANTED).is_ok() {
+        run(Special::of_this_window());
     }
 }
 
@@ -169,7 +217,32 @@ fn say(event: &str, control: &str) {
     println!("{EVENT}{event} {control}");
 }
 
-fn run(ticking: bool) {
+/// The time that all processes of this computer share.
+pub fn now() -> Duration {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
+}
+
+/// Before a letter gets into a field.
+fn think() {
+    if Special::of_this_window().slow {
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A letter is in this field now.
+fn took(number: usize) {
+    static LETTERS: AtomicUsize = AtomicUsize::new(0);
+    let special = Special::of_this_window();
+    if !special.silent {
+        let when = now().as_nanos().to_string();
+        say("letter", &format!("{when} {}", name(number)));
+    }
+    if special.steals_at == Some(LETTERS.fetch_add(1, Ordering::SeqCst) + 1) {
+        come();
+    }
+}
+
+fn run(special: Special) {
     count_in_pixels();
     let class = w!("openctrl-test-window");
     // SAFETY: an ordinary window with its own list of messages. All of it belongs to this thread.
@@ -202,6 +275,15 @@ fn run(ticking: bool) {
         for drawn in &CONTROLS {
             draw(main, drawn, font);
         }
+        if special.drawn {
+            drawn::register(special);
+            let place = [470, 215, 160, 50];
+            draw(
+                main,
+                &(drawn::DRAWN, drawn::CLASS, w!(""), BUTTON, place),
+                font,
+            );
+        }
         for number in 1..=40 {
             add(main, LINES, LB_ADDSTRING, &format!("Line {number}"));
         }
@@ -210,7 +292,7 @@ fn run(ticking: bool) {
         }
         SendMessageW(part(main, COLOR), CB_SETCURSEL, None, None);
         SetTimer(Some(main), END, LONGEST_LIFE, None);
-        if ticking {
+        if special.ticking {
             SetTimer(Some(main), TICK, 50, None);
         }
         let keys = CreateAcceleratorTableW(&[ACCEL {
@@ -289,10 +371,41 @@ unsafe fn draw(
             menu,
             None,
             None,
-        );
+        )
+        .unwrap();
         let font = WPARAM(font.0 as usize);
-        SendMessageW(part.unwrap(), WM_SETFONT, Some(font), None);
+        SendMessageW(part, WM_SETFONT, Some(font), None);
+        if class.to_string().unwrap() == "EDIT" {
+            let listens = SetWindowLongPtrW(part, GWLP_WNDPROC, on_letter as *const () as isize);
+            FIELD_ITSELF.store(listens as usize, Ordering::SeqCst);
+        }
     }
+}
+
+/// What Windows does with a message to a classic field. The same for all of them.
+static FIELD_ITSELF: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn on_letter(
+    field: HWND,
+    message: u32,
+    first: WPARAM,
+    second: LPARAM,
+) -> LRESULT {
+    let itself = FIELD_ITSELF.load(Ordering::SeqCst);
+    let is_letter = message == WM_CHAR && first.0 >= 0x20;
+    if is_letter {
+        think();
+    }
+    // SAFETY: Windows gave this function when it was asked for it, and gets exactly what came in.
+    let answer = unsafe {
+        let itself = std::mem::transmute::<usize, WNDPROC>(itself);
+        CallWindowProcW(itself, field, message, first, second)
+    };
+    if is_letter {
+        // SAFETY: only reads a number.
+        took(unsafe { GetDlgCtrlID(field) } as usize);
+    }
+    answer
 }
 
 unsafe fn part(window: HWND, number: usize) -> HWND {
@@ -332,6 +445,7 @@ fn name(number: usize) -> &'static str {
         SAVE_AS => "Save As",
         BIN => "Move to Bin",
         OTHER => "Other",
+        drawn::DRAWN => "Drawn",
         _ => "something else",
     }
 }
@@ -348,6 +462,7 @@ unsafe extern "system" fn on_message(
         match message {
             WM_COMMAND => on_command(main, first.0 & 0xffff, (first.0 >> 16 & 0xffff) as u32),
             WM_TIMER => on_time(main, first.0),
+            COME => come(),
             DM_GETDEFID => return LRESULT((DC_HASDEFID as isize) << 16 | SEND as isize),
             WM_LBUTTONDOWN => say("down", "window"),
             WM_LBUTTONUP => say("up", "window"),
@@ -376,7 +491,9 @@ unsafe extern "system" fn on_message(
 
 unsafe fn on_command(main: HWND, number: usize, what: u32) {
     match (number, what) {
-        (NAME | SECRET | MESSAGE | OTHER, EN_CHANGE) => say("changed", name(number)),
+        (NAME | SECRET | MESSAGE | OTHER, EN_CHANGE) if !Special::of_this_window().silent => {
+            say("changed", name(number));
+        }
         (LINES, LBN_DBLCLK) => say("double_clicked", name(number)),
         (SAVE | SAVE_AS | BIN, _) => say("chosen", name(number)),
         (LOUD..=STEAL, BN_CLICKED) => {
@@ -405,7 +522,11 @@ unsafe fn pressed(main: HWND, number: usize) {
                 SetTimer(Some(main), READY, 500, None);
             }
             STEAL => {
-                SetTimer(Some(main), COME, 500, None);
+                let main = main.0 as usize;
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(500));
+                    PostMessageW(Some(HWND(main as *mut _)), COME, WPARAM(0), LPARAM(0)).unwrap();
+                });
             }
             _ => {}
         }
@@ -426,35 +547,26 @@ unsafe fn on_time(main: HWND, clock: usize) {
                 WINDOW.set(Window { main, ticks });
                 let _ = SetWindowTextW(part(main, CLOCK), &HSTRING::from(ticks.to_string()));
             }
-            COME => {
-                let _ = KillTimer(Some(main), COME);
-                let (class, style) = (w!("openctrl-test-window"), WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-                let edge = WINDOW_EX_STYLE(0);
-                let other = CreateWindowExW(
-                    edge,
-                    class,
-                    w!("Another window"),
-                    style,
-                    200,
-                    200,
-                    300,
-                    160,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-                .unwrap();
-                draw(
-                    other,
-                    &(OTHER, w!("EDIT"), w!(""), FIELD, [10, 10, 200, 24]),
-                    usual_font(),
-                );
-                let _ = SetForegroundWindow(other);
-                let _ = SetFocus(Some(part(other, OTHER)));
-                say("stolen", "Other");
-            }
             _ => {}
         }
+    }
+}
+
+/// Another window of the same app comes to the front, with a field that has the focus.
+fn come() {
+    // SAFETY: every call is about windows of this thread.
+    unsafe {
+        let (class, style) = (w!("openctrl-test-window"), WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        let (title, edge) = (w!("Another window"), WINDOW_EX_STYLE(0));
+        let place = (200, 200, 300, 160);
+        let other = CreateWindowExW(
+            edge, class, title, style, place.0, place.1, place.2, place.3, None, None, None, None,
+        )
+        .unwrap();
+        let field = (OTHER, w!("EDIT"), w!(""), FIELD, [10, 10, 200, 24]);
+        draw(other, &field, usual_font());
+        let _ = SetForegroundWindow(other);
+        let _ = SetFocus(Some(part(other, OTHER)));
+        say("stolen", "Other");
     }
 }
