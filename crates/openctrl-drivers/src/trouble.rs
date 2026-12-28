@@ -69,14 +69,31 @@ pub(crate) fn understand(
         ErrorKind::Timeout if began => Failure::last(AiTrouble::BrokenReply),
         ErrorKind::Timeout => Failure::told(format!("{name} did not answer in time.")),
         ErrorKind::Request => Failure::told("openctrl could not put this request together.".into()),
-        ErrorKind::Http if !report.retryable => Failure::told(format!(
-            "What {name} sent is not the reply of an AI. Check the address, and whether this network wants you to sign in."
-        )),
+        ErrorKind::Http if !report.retryable => Failure::last(no_service(provider)),
         _ => Failure::broken(),
     }
 }
 
-fn no_answer(trouble: LineTrouble, provider: &Provider) -> Failure {
+/// Something else than what was asked for, with its number.
+pub(crate) fn refusal(status: u16, body: &[u8], provider: &Provider, key: &str) -> Failure {
+    let body = serde_json::from_slice(body).unwrap_or_default();
+    let said = Said {
+        status,
+        words: words(&body, key),
+        ..Said::default()
+    };
+    answer(&said, provider)
+}
+
+/// It answered as if all were well, but not in the way of such a service.
+pub(crate) fn no_service(provider: &Provider) -> AiTrouble {
+    let name = &provider.name;
+    AiTrouble::Other(format!(
+        "What {name} sent is not the reply of an AI. Check the address, and whether this network wants you to sign in."
+    ))
+}
+
+pub(crate) fn no_answer(trouble: LineTrouble, provider: &Provider) -> Failure {
     let name = &provider.name;
     if trouble == LineTrouble::Unsafe {
         return Failure::told(format!(

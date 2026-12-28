@@ -164,7 +164,7 @@ impl Shared {
         let mut reader = BufReader::new(line.try_clone().unwrap());
         let mut line = line;
         while let Some(seen) = read(&mut reader, number) {
-            let is_question = seen.method == "POST";
+            let is_question = seen.method != "HEAD";
             self.seen.lock().unwrap().push(seen);
             self.news.notify_all();
             let played = match is_question {

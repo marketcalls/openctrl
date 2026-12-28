@@ -65,14 +65,7 @@ impl Connection {
     }
 
     fn check_key(&self) -> Result<(), AiTrouble> {
-        if self.key.is_empty() && self.provider.speaks != Speaks::Common {
-            return Err(AiTrouble::KeyMissing);
-        }
-        // Such a key could not even be sent, and the message about it might repeat it.
-        match self.key.bytes().all(|letter| letter.is_ascii_graphic()) {
-            true => Ok(()),
-            false => Err(AiTrouble::KeyRefused),
-        }
+        self.provider.check_key(&self.key)
     }
 
     pub(crate) fn model(&self, line: Line) -> DynModel<Completion> {

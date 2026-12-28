@@ -56,6 +56,23 @@ pub(crate) enum LineTrouble {
     Unsafe,
 }
 
+impl LineTrouble {
+    /// Nothing if the line was not the reason.
+    pub(crate) fn of(error: &(dyn Error + 'static)) -> Option<LineTrouble> {
+        let mut causes = successors(Some(error), |&error| error.source());
+        let cause = causes.find_map(|cause| cause.downcast_ref::<reqwest::Error>())?;
+        Some(
+            if causes.any(|cause| cause.to_string().contains("certificate")) {
+                LineTrouble::Unsafe
+            } else if cause.is_timeout() {
+                LineTrouble::TooSlow
+            } else {
+                LineTrouble::Nobody
+            },
+        )
+    }
+}
+
 /// Carries one request. The provider library keeps only the text of what goes wrong here, so this keeps the reason.
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
@@ -69,18 +86,9 @@ impl Line {
     }
 
     fn note(&self, error: &http_client::Error) {
-        let mut causes = successors(error.source(), |&error| error.source());
-        let Some(cause) = causes.find_map(|cause| cause.downcast_ref::<reqwest::Error>()) else {
-            return;
-        };
-        let trouble = if causes.any(|cause| cause.to_string().contains("certificate")) {
-            LineTrouble::Unsafe
-        } else if cause.is_timeout() {
-            LineTrouble::TooSlow
-        } else {
-            LineTrouble::Nobody
-        };
-        *self.trouble.lock().unwrap_or_else(PoisonError::into_inner) = Some(trouble);
+        if let Some(trouble) = error.source().and_then(LineTrouble::of) {
+            *self.trouble.lock().unwrap_or_else(PoisonError::into_inner) = Some(trouble);
+        }
     }
 }
 

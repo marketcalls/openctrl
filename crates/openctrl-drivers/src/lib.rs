@@ -3,6 +3,7 @@
 mod connection;
 mod list;
 mod network;
+mod offers;
 mod provider;
 mod reading;
 mod talk;
@@ -11,4 +12,5 @@ mod tests;
 mod trouble;
 
 pub use connection::Connection;
+pub use offers::Offer;
 pub use provider::{BadAddress, KNOWN, Known, Model, Prices, Provider};

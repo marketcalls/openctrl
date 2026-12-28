@@ -1,6 +1,6 @@
 //! The services that a person can choose, and their models. All of it is data, so that Settings can show it.
 
-use openctrl_core::ai::Usage;
+use openctrl_core::ai::{AiTrouble, Usage};
 use std::fmt;
 use url::{Host, Url};
 
@@ -11,7 +11,7 @@ pub struct Known {
     pub tested: bool,
     /// Local model servers do without.
     pub needs_key: bool,
-    /// The person can use any other model too, by its name.
+    /// All of them see pictures and use tools. The person can use any other model too, by its name.
     pub models: &'static [Model],
     speaks: Speaks,
     address: &'static str,
@@ -237,6 +237,18 @@ impl Provider {
         KNOWN
             .iter()
             .any(|known| known.needs_key && known.provider() == *self)
+    }
+
+    /// Without asking the service.
+    pub(crate) fn check_key(&self, key: &str) -> Result<(), AiTrouble> {
+        if key.is_empty() && self.speaks != Speaks::Common {
+            return Err(AiTrouble::KeyMissing);
+        }
+        // Such a key could not even be sent, and the message about it might repeat it.
+        match key.bytes().all(|letter| letter.is_ascii_graphic()) {
+            true => Ok(()),
+            false => Err(AiTrouble::KeyRefused),
+        }
     }
 
     /// Nothing if the model is not in the list, because then nobody read its price.
