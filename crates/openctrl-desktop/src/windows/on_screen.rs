@@ -329,6 +329,8 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
         bench.run(&look, Action::Type(message, text.into())),
         Ok(None)
     );
+    // Like the task loop. The first letters of another script can keep an app busy for a moment.
+    bench.windows.settle(LONG);
     let look = bench.look();
     let there = control(&look, Role::TextArea, "Message");
     assert!(there.focused);
@@ -602,21 +604,29 @@ fn a_picture_shows_this_window_and_its_words_can_be_read() {
         Err(trouble) => return println!("no text recognition here: {trouble:?}"),
     };
     println!("{} lines of text in {:?}", lines.len(), start.elapsed());
+    // Windows does not find every single word, so nothing that has to be hidden may depend on this alone.
     let words: Vec<_> = lines.iter().flatten().collect();
-    let found = words.iter().find(|it| it.text == "Send");
-    let found = found
-        .unwrap_or_else(|| panic!("no Send in {words:?}"))
-        .place;
-    let button = control(&look, Role::Button, "Send").place;
-    let (x, y) = (found.x + found.width / 2.0, found.y + found.height / 2.0);
-    assert!(
-        (button.x..button.x + button.width).contains(&x),
-        "{found:?} is not in {button:?}"
-    );
-    assert!(
-        (button.y..button.y + button.height).contains(&y),
-        "{found:?} is not in {button:?}"
-    );
+    let buttons = ["Send", "Ask", "Hang", "Later", "Remove", "Steal"];
+    let mut found = 0;
+    for button in &look.controls {
+        let name = button.name.split(' ').next().unwrap_or_default();
+        if button.role != Role::Button || !buttons.contains(&name) {
+            continue;
+        }
+        let Some(word) = words.iter().find(|it| it.text == name) else {
+            println!("Windows did not read {name}");
+            continue;
+        };
+        found += 1;
+        let (at, place) = (word.place, button.place);
+        let (x, y) = (at.x + at.width / 2.0, at.y + at.height / 2.0);
+        assert!(
+            (place.x..place.x + place.width).contains(&x)
+                && (place.y..place.y + place.height).contains(&y),
+            "{at:?} is not in {place:?}"
+        );
+    }
+    assert!(found >= 4, "{words:?}");
 }
 
 #[test]

@@ -111,6 +111,40 @@ impl Pixels {
         }
     }
 
+    /// Twice as large, with soft edges. Letters of a few pixels are easier to recognize then.
+    pub fn doubled(&self) -> Option<Pixels> {
+        let (width, height) = (self.width * 2, self.height * 2);
+        width.checked_mul(height).filter(|it| *it <= MOST)?;
+        // The nearest one, and its neighbor on the side to which the new pixel leans.
+        let near = |it: usize, size: usize| {
+            let nearest = it / 2;
+            let other = if it % 2 == 0 {
+                nearest.saturating_sub(1)
+            } else {
+                (nearest + 1).min(size - 1)
+            };
+            (nearest, other)
+        };
+        let mut bytes = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            let (row, other_row) = near(y, self.height);
+            for x in 0..width {
+                let (column, other_column) = near(x, self.width);
+                let (a, b) = (self.at(column, row)?, self.at(other_column, row)?);
+                let (c, d) = (
+                    self.at(column, other_row)?,
+                    self.at(other_column, other_row)?,
+                );
+                let mix = |it: usize| {
+                    let [a, b, c, d] = [a, b, c, d].map(|pixel| u16::from(pixel[it]));
+                    ((9 * a + 3 * b + 3 * c + d + 8) / 16) as u8
+                };
+                bytes.extend([mix(0), mix(1), mix(2), 255]);
+            }
+        }
+        Pixels::new(width, height, bytes)
+    }
+
     /// Where something in this picture is on the screen, if the picture shows this part of it. Left, top, width and height.
     pub fn place(&self, [left, top, width, height]: [f32; 4], shows: Place) -> Place {
         let across = shows.width / self.width as f32;
@@ -193,6 +227,26 @@ mod tests {
             let start = (row * pixels.width + x) * 4;
             pixels.bytes[start..start + width * 4].fill(0);
         }
+    }
+
+    #[test]
+    fn a_doubled_picture_shows_the_same_at_the_same_place() {
+        let mut small = grey(20, 10);
+        paint(&mut small, 5, 2, 4, 4);
+        let large = small.doubled().unwrap();
+        assert_eq!((large.width, large.height), (40, 20));
+        let color = |x, y| large.at(x, y).unwrap()[0];
+        assert_eq!((color(14, 8), color(0, 0), color(39, 19)), (0, 128, 128));
+        let edge = [9, 10].map(|x| color(x, 8));
+        assert_eq!(edge, [96, 32], "soft, and in the middle of the old one");
+        let shows = Place {
+            x: 100.0,
+            y: 50.0,
+            width: 20.0,
+            height: 10.0,
+        };
+        let place = large.place([10.0, 4.0, 8.0, 8.0], shows);
+        assert_eq!((place.x, place.y, place.width), (105.0, 52.0, 4.0));
     }
 
     #[test]
