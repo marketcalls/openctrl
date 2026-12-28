@@ -74,6 +74,14 @@ impl Rest {
             self.told.began_in = Some(place.unwrap_or_default());
         }
         self.record.see(look);
+        self.is_shown(seen);
+    }
+
+    /// The same, for a look that is no step of its own.
+    pub(super) fn is_shown(&mut self, seen: Seen) {
+        if seen.hidden.is_none() {
+            self.told.visited.see(&seen.look);
+        }
         self.newest = seen;
     }
 

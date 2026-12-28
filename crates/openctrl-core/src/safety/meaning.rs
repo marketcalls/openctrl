@@ -1,5 +1,6 @@
 //! What a button does, going by its name and, if the name says nothing, by the texts around it.
 
+use super::families;
 use super::names::{Name, capital, key, look, read, shown};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -83,7 +84,12 @@ const WORDS: &[(Kind, &str)] = &[
          complete payment, proceed to payment, checkout, =check out, proceed to check out, =transfer, \
          ^transfer money, ^transfer funds, ^transfer now, ^wire, ^withdraw, ^deposit, ^donate, =tip, top up, \
          add funds, add money, send money, request money, ^invest, =trade, =swap, =stake, cash out, \
-         mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, ^bid, place bid, a bid, =repay",
+         mark as paid, mark paid, gpay, paypal, =upi, move funds, move money, ^swap tokens, =gift, =mint, ^redeem, \
+         ^bid, place bid, a bid, =repay, \
+         settle up, ^cashout, add credit, issue refund, give now, give monthly, give once, ^support this, ^support us, \
+         ^support me, ^back this, contribute now, become a member, become a patron, become a supporter, become a backer, \
+         become a sponsor, exchange now, convert to cash, =raise, =double down, =all in, real money, tip your, tip driver, \
+         tip creator, =chip in, =spin, spin now",
     ),
     (
         Kind::Buy,
@@ -92,12 +98,14 @@ const WORDS: &[(Kind, &str)] = &[
          go premium, go pro, go unlimited, get premium, get pro, try premium, start membership, start plan, \
          accept offer, accept quote, claim offer, take offer, make offer, make an offer, exit position, exit trade, exit all, ^go long, ^go short, ^square off, start my plan, ^upgrade, ^renew, ^downgrade, change plan, ^book, ^reserve, confirm booking, \
          confirm reservation, complete booking, complete reservation, close position, close trade, ^liquidate, \
-         start trial, free trial, start subscription, =get, one click, 1 click, ^sell, ^short sell",
+         start trial, free trial, start subscription, =get, one click, 1 click, ^sell, ^short sell, \
+         instant book, =hire, hire now, =lease, lease now, =lend, lend now, =borrow, borrow now",
     ),
     (
         Kind::Cancel,
         "end subscription, end membership, end plan, end trial, stop plan, stop subscription, disable account, \
-         freeze account",
+         freeze account, dont renew, do not renew, auto renew, auto renewal, autorenew, autorenewal, automatic renewal, \
+         give notice",
     ),
     (
         Kind::Delete,
@@ -138,6 +146,8 @@ const WORDS: &[(Kind, &str)] = &[
          accept invitation, accept invite, accept call, accept request, ^block, ^report, ^unfollow, ^unfriend, \
          ^unsubscribe, leave group, leave meeting, leave chat, leave channel, leave server, leave team, \
          leave call, leave conversation, end call, end meeting, hang up, ^sign and, =sign, ^sign document, \
+         ^turn in, ^turn it in, ^hand in, ^hand it in, final submit, ^apply for, adopt and sign, review and sign, \
+         click to sign, tap to sign, ^e sign, ^e file, save my spot, save my seat, save my place, add as friend, \
          =answer, ^ban, ^kick, ^request, ^ask to join, ^notify, ^email everyone, ^email invoice, ^email all, ^mail to, =fax, ^fax to, easy apply, \
          quick apply",
     ),
@@ -148,8 +158,10 @@ const HARMLESS_ANYWAY: &str = "\
      clear search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
-     send backward, send backwards, replace and find, run of, order by, join lines, call out, post office, \
-     empty line, share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
+     send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
+     backup and restore, drop off, run of, order by, join lines, call out, post office, \
+     empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, \
+     share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
      order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
      alphabetical order, in order, z order, reorder tabs, reorder list, reorder items, reorder rows, \
@@ -399,11 +411,14 @@ pub(super) struct Risk {
 pub(super) fn risk(name: &Name) -> Option<Risk> {
     // "DelEte" is one word, and "btnDelete" is two. "Delete2" ends with a number, and "Se11" with letters.
     let mut readings: Vec<Vec<String>> = Vec::new();
-    for words in [&name.words, &name.pieces] {
-        for reading in [key, look] {
-            let words = words.iter().map(|word| reading(word)).collect();
-            if !readings.contains(&words) {
-                readings.push(words);
+    let with_and = name.with_and.as_deref();
+    for name in [name].into_iter().chain(with_and) {
+        for words in [&name.words, &name.pieces] {
+            for reading in [key, look] {
+                let words = words.iter().map(|word| reading(word)).collect();
+                if !readings.contains(&words) {
+                    readings.push(words);
+                }
             }
         }
     }
@@ -429,15 +444,30 @@ fn risk_in(words: &[String]) -> Option<Risk> {
             .map(move |found| (at, found))
     });
     let found: Vec<_> = found.collect();
-    let (_, (_, phrase)) = found.iter().min_by_key(|(_, (place, _))| *place)?;
-    let leads_in =
-        |word: &String| lexicon().fillers.contains(word) || lexicon().lead_in.contains(word);
+    let first = found.iter().min_by_key(|(_, (place, _))| *place);
+    let Some((_, (_, phrase))) = first else {
+        return families::risk(words, |at| at == 0 || leads_in(&words[at - 1]));
+    };
     Some(Risk {
         kind: phrase.kind,
         leads: found
             .iter()
             .any(|(at, _)| words[..*at].iter().all(leads_in)),
         whole: phrase.words.len() == words.len(),
+    })
+}
+
+/// "Yes" or "click" in front of an order
+fn leads_in(word: &String) -> bool {
+    lexicon().fillers.contains(word) || lexicon().lead_in.contains(word)
+}
+
+/// Whether it sends what stands in the fields beside it, if something does: "Create issue".
+pub(super) fn may_send(name: &Name) -> bool {
+    let with_and = name.with_and.as_deref();
+    [name].into_iter().chain(with_and).any(|name| {
+        let words: Vec<_> = name.pieces.iter().map(|word| key(word)).collect();
+        families::may_send(&words, |at| at == 0 || leads_in(&words[at - 1]))
     })
 }
 

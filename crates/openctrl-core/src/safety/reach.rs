@@ -384,11 +384,30 @@ impl Judge<'_> {
                 && menu
                     .iter()
                     .any(|name| says(name, &["terminal", "command palette"])));
-        if console || field || opens {
+        if console || field || opens || self.hands_to_commands() {
             never("openctrl does not type or press anything where commands are run.")
         } else {
             Decision::Go
         }
+    }
+
+    /// "Open With" and a drop on an app let that app run the file.
+    fn hands_to_commands(&self) -> bool {
+        let words = |name: &str| names::read(name).words;
+        let named = self.named_in_action();
+        let named: Vec<_> = named.iter().map(|name| words(name)).collect();
+        let app = |name: &Vec<String>| {
+            let with = name.iter().position(|word| word == "with");
+            let open = name.first().is_some_and(|word| word == "open").then_some(0);
+            places::is_called_commands(&name[with.or(open).map_or(0, |at| at + 1)..])
+        };
+        let opens_with = named.iter().any(|name| says(name, &["open with"]));
+        let role = self.target.control.as_ref().map(|control| control.role);
+        let in_menu = matches!(self.action, Action::Press(_)) && role == Some(Role::MenuItem)
+            || matches!(self.action, Action::Menu(_));
+        let drop = self.target.drop.as_ref();
+        let dropped = drop.is_some_and(|onto| self.in_files() && app(&words(&onto.name)));
+        dropped || ((opens_with || (in_menu && self.in_files())) && named.iter().any(app))
     }
 
     /// Windows starts whatever program is typed there, also in the windows for opening and saving a file.

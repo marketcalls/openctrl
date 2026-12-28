@@ -4,6 +4,7 @@ use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
+use super::opening::types;
 use super::places;
 use super::question::has_ending;
 use crate::action::Keys;
@@ -114,6 +115,7 @@ impl Judge<'_> {
         address
             .and(|| self.takes_text(control, text.unwrap_or_default()))
             .and(|| self.special_letters(control, text.unwrap_or_default()))
+            .and(|| self.formula(control, text.unwrap_or_default()))
             .and(|| self.pass_on(Some(control), text))
     }
 
@@ -228,7 +230,19 @@ impl Judge<'_> {
     fn enter(&self, control: &Control, text: &str) -> Decision {
         let button = self.target.pressed_by_key.as_ref();
         let pressed = button.map_or(Decision::Go, |button| self.press(Some(button)));
-        pressed.and(|| match control.role {
+        let opens = || match control.role {
+            Role::Row
+            | Role::Cell
+            | Role::List
+            | Role::Table
+            | Role::Text
+            | Role::Heading
+            | Role::Image
+            | Role::Group
+            | Role::Other => self.opens(Some(control)),
+            _ => Decision::Go,
+        };
+        pressed.and(opens).and(|| match control.role {
             Role::TextField | Role::TextArea | Role::Group | Role::Other => {
                 self.enter_in_field(control, text)
             }
@@ -247,7 +261,7 @@ impl Judge<'_> {
                 if self.in_launcher() || (dialog && button.is_none()) {
                     self.nameless("Press Return?")
                 } else {
-                    self.start_program(Some(control))
+                    Decision::Go
                 }
             }
             Role::Image | Role::Dialog if button.is_some() => Decision::Go,
@@ -302,8 +316,8 @@ impl Judge<'_> {
         Decision::Go
     }
 
-    /// Return only begins a new line there.
-    fn is_for_writing(&self, words: &[String]) -> bool {
+    /// An app whose texts stay on this computer until somebody sends them.
+    pub fn writes_documents(&self) -> bool {
         const APPS: [&str; 13] = [
             "com.apple.notes",
             "com.apple.textedit",
@@ -319,6 +333,15 @@ impl Judge<'_> {
             "powerpnt.exe",
             "onenote.exe",
         ];
+        let app = &self.target.app.id;
+        let is = |entry: &&str| {
+            places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
+        };
+        self.in_editor() || APPS.iter().any(is)
+    }
+
+    /// Return only begins a new line there.
+    fn is_for_writing(&self, words: &[String]) -> bool {
         const FIELDS: [&str; 14] = [
             "description",
             "notes",
@@ -335,17 +358,11 @@ impl Judge<'_> {
             "additional information",
             "details",
         ];
-        let app = &self.target.app.id;
         let is_mail = self.shows_around(&["subject"]);
-        self.in_editor()
-            || is_mail
-            || APPS.iter().any(|entry| {
-                places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
-            })
-            || FIELDS.contains(&words.join(" ").as_str())
+        self.writes_documents() || is_mail || FIELDS.contains(&words.join(" ").as_str())
     }
 
-    fn shows_around(&self, phrases: &[&str]) -> bool {
+    pub fn shows_around(&self, phrases: &[&str]) -> bool {
         let mut around = self.target.around.iter();
         around.any(|text| says(&names::read(text).words, phrases))
     }
@@ -471,11 +488,15 @@ impl Judge<'_> {
         } else {
             self.menu(menu)
         };
-        let writes = matches!(
-            control.role,
-            Role::TextField | Role::TextArea | Role::PasswordField
-        );
+        let writes = types(control.role);
         let dialog = self.in_dialog();
+        // In the file manager of Windows, Control and D delete.
+        let only_main = keys.main && !keys.shift && !keys.alt && !keys.other;
+        let on_files = places::is_app(&self.target.app.id, "explorer.exe") && !writes;
+        let key = match key.as_str() {
+            "d" if only_main && on_files => "delete".to_owned(),
+            _ => key,
+        };
         by_menu.and(|| match key.as_str() {
             "return" => self.press_return(control, keys),
             "space" if !held && writes && self.target.pressed_by_key.is_none() => {
@@ -568,7 +589,8 @@ impl Judge<'_> {
             return never("openctrl does not type or press anything where commands are run.");
         }
         // Opens the window that starts whatever is typed into it.
-        if name == "other r" && places::is_windows(&self.target.app.id) {
+        let on_windows = places::is_windows(&self.target.app.id);
+        if name == "other r" && on_windows {
             return never("openctrl does not type or press anything where commands are run.");
         }
         let copies = matches!(name, "main c" | "main x");
@@ -589,9 +611,11 @@ impl Judge<'_> {
             _ if dialog && !edits => self.unknown_keys(&named(keys)),
             "main w" | "main q" | "alt f4" => self.close(),
             // Opens what is selected
-            "main o" | "main down" => self.start_program(Some(control)),
+            "main o" | "main down" if types(control.role) => Decision::Go,
+            "main o" | "main down" => self.opens(Some(control)),
             _ if !self.target.menu_item.is_empty() => Decision::Go,
             _ if HARMLESS.contains(&name) => Decision::Go,
+            _ if on_windows && HARMLESS_ON_WINDOWS.contains(&name) => Decision::Go,
             _ => self.unknown_keys(&named(keys)),
         }
     }
@@ -713,6 +737,8 @@ const CONSOLES: [&str; 12] = [
     "shift f5",
     "shift f7",
 ];
+
+const HARMLESS_ON_WINDOWS: [&str; 6] = ["f2", "f6", "f11", "alt d", "main shift n", "main shift s"];
 
 const HARMLESS: [&str; 55] = [
     "main c",

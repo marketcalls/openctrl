@@ -184,6 +184,9 @@ impl Run<'_, '_> {
                     sites.push(site);
                 }
             }
+            if let Action::OpenUrl(address) = action {
+                self.memory.told.opens(address, agreed.is_some());
+            }
             // For the question of the app itself that may follow.
             if !matches!(action, Action::WaitFor(..)) {
                 let deletes = agreed.as_ref().and_then(|(question, target)| {

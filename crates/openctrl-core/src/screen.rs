@@ -140,6 +140,8 @@ pub struct Target {
     pub pressed_by_key: Option<Control>,
     /// Of the window or the page, such as `en`. Nothing if that is not certain.
     pub language: Option<String>,
+    /// Whether opening the control would run something, if it is a file and the system says so. Nothing if nobody knows.
+    pub runs: Option<bool>,
 }
 
 /// Never of a password field.

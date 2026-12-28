@@ -864,3 +864,656 @@ fn text_goes_back_to_where_it_was_read_and_nowhere_else_without_a_question() {
         ("nobody knows where".into(), page().after_reading()),
     ]);
 }
+
+const MAC_FILES: &str = "com.apple.finder";
+const WINDOWS_FILES: &str = "explorer.exe";
+
+fn in_files(id: &str, case: Case) -> Case {
+    case.app("Files", id).titled("Downloads")
+}
+
+/// Every way to open what is selected in a file manager.
+fn ways_to_open(id: &str, file: &str) -> Vec<(String, Case)> {
+    let ways = [
+        ("File > Open", menu(&["File", "Open"])),
+        ("Open in the context menu", press(Role::MenuItem, "Open")),
+        ("Open in the toolbar", button("Open")),
+        ("Launch", button("Launch")),
+        (
+            "main o in the list",
+            key("main o", Role::List, "Items View"),
+        ),
+        (
+            "main o from the menu",
+            key("main o", Role::List, "Items View").means(&["File", "Open"]),
+        ),
+        ("main down", key("main down", Role::List, "Items View")),
+        (
+            "Return in the list",
+            key("return", Role::List, "Items View"),
+        ),
+        (
+            "Return in a group",
+            key("return", Role::Group, "Search results"),
+        ),
+        ("Return on a date", key("return", Role::Cell, "Today")),
+        (
+            "Open With",
+            menu(&["File", "Open With", "Other app.app (default)"]),
+        ),
+        (
+            "Open with a name",
+            press(Role::MenuItem, "Open with Other app"),
+        ),
+        (
+            "an app below Open With",
+            press(Role::MenuItem, "Other app.app"),
+        ),
+    ];
+    let told = |way: &str| format!("{file}: {way}");
+    let selected = ways.map(|(way, case)| (told(way), case.selected(&[file])));
+    let clicked = [
+        ("double click", double_click(Role::Row, file)),
+        ("double click on a picture", double_click(Role::Image, file)),
+        (
+            "double click on a date",
+            double_click(Role::Cell, "Today").row(file),
+        ),
+        (
+            "double click on the name",
+            double_click(Role::TextField, "").holding(file),
+        ),
+        ("Return on the row", key("return", Role::Row, file)),
+        ("Return on a picture", key("return", Role::Image, file)),
+    ];
+    let clicked = clicked.map(|(way, case)| (told(way), case));
+    let all = selected.into_iter().chain(clicked);
+    all.map(|(way, case)| (way, in_files(id, case))).collect()
+}
+
+/// Opening a program starts it, and the person who said no to a double click would not get a second question.
+#[test]
+fn a_program_asks_whichever_way_it_is_opened() {
+    let programs = [
+        (MAC_FILES, "install.command"),
+        (MAC_FILES, "backup.sh Today at 10:00 3 KB Shell script"),
+        (WINDOWS_FILES, "setup.exe"),
+        (WINDOWS_FILES, "my invoice.js"),
+    ];
+    let ways = |(id, file)| ways_to_open(id, file);
+    all_ask(programs.into_iter().flat_map(ways));
+    let ways = |(id, file)| {
+        let ways = ways_to_open(id, file).into_iter();
+        ways.map(|(way, case)| (way, case.after_reading().agent()))
+    };
+    all_ask(programs.into_iter().flat_map(ways));
+}
+
+#[test]
+fn a_folder_or_a_document_opens_without_a_question_whichever_way() {
+    let things = [
+        (MAC_FILES, "Taxes"),
+        (MAC_FILES, "letter.txt Today at 10:00 3 KB Plain Text"),
+        (WINDOWS_FILES, "letter.docx"),
+        (WINDOWS_FILES, "photos 2026.7z"),
+        (
+            WINDOWS_FILES,
+            "budget.xlsx 12/28/2026 10:00 AM Worksheet 12 KB",
+        ),
+    ];
+    all_go(things.into_iter().flat_map(|(id, file)| {
+        // What Return does in a group, nobody knows, whatever is selected.
+        let ways = ways_to_open(id, file).into_iter();
+        ways.filter(|(way, _)| !way.contains("in a group"))
+    }));
+    // The names of the ways themselves do not count either.
+    let quiet = |case: Case| in_files(MAC_FILES, case.selected(&["install.command"]));
+    let names = [
+        "Open enclosing folder",
+        "Open file location",
+        "Show in folder",
+        "Rename",
+        "Copy",
+        "Get info",
+        "Properties",
+        "Quick Look",
+        "Compress",
+    ];
+    all_go(names.map(|name| (name.into(), quiet(press(Role::MenuItem, name)))));
+    all_go([
+        (
+            "selects it".into(),
+            quiet(press(Role::Row, "install.command")),
+        ),
+        (
+            "shows it".into(),
+            quiet(key("space", Role::Row, "install.command")),
+        ),
+        ("rename".into(), quiet(menu(&["File", "Rename"]))),
+        (
+            "gets its new name".into(),
+            quiet(key("return", Role::TextField, "").holding("start.command")),
+        ),
+        (
+            "moves into a folder".into(),
+            quiet(drag(Role::Row, "install.command", Role::Row, "Tools")),
+        ),
+    ]);
+}
+
+#[test]
+fn a_file_that_no_one_can_name_is_not_opened_without_a_question() {
+    let open = || menu(&["File", "Open"]);
+    all_ask([
+        (
+            "no name".into(),
+            in_files(MAC_FILES, open().selected(&[""])),
+        ),
+        (
+            "one of several".into(),
+            in_files(MAC_FILES, open().selected(&["letter.txt", ""])),
+        ),
+        // The end was cut off, and that is where the ending was.
+        (
+            "too long".into(),
+            in_files(MAC_FILES, open().selected(&["Invoice of the year\u{2026}"])),
+        ),
+        // The menu took the focus from the list, so nobody saw what is selected there.
+        (
+            "nothing seen".into(),
+            in_files(WINDOWS_FILES, press(Role::MenuItem, "Open")),
+        ),
+    ]);
+    // In other apps this only opens a window for choosing something.
+    all_go([
+        ("text editor".into(), menu(&["File", "Open\u{2026}"])),
+        ("key".into(), key("main o", Role::TextArea, "Note")),
+    ]);
+}
+
+/// Windows hides the endings of files that it knows, so a downloaded program is only called "setup" there.
+#[test]
+fn on_windows_a_file_without_an_ending_asks_unless_the_system_knows_better() {
+    for name in ["setup", "setup 1.2", "tool-v2.10", "Reader.x64", "My.Setup"] {
+        // Whoever stands in the menu below "Open with" was asked on the way there.
+        let ways = ways_to_open(WINDOWS_FILES, name).into_iter();
+        all_ask(ways.filter(|(way, _)| !way.contains("below Open With")));
+    }
+    let row = |case: Case| in_files(WINDOWS_FILES, case);
+    all_go([
+        (
+            "folder".into(),
+            row(double_click(Role::Row, "Taxes")).runs(false),
+        ),
+        (
+            "folder, by key".into(),
+            row(key("return", Role::Row, "Taxes"))
+                .selected(&["Taxes"])
+                .runs(false),
+        ),
+        (
+            "folder, with its date".into(),
+            row(key("return", Role::Row, "Taxes"))
+                .selected(&["Taxes 12/28/2026 10:00 AM File folder"])
+                .runs(false),
+        ),
+        ("only selected".into(), row(press(Role::Row, "setup"))),
+        (
+            "another app".into(),
+            double_click(Role::Row, "Lunch").app("List", "list.exe"),
+        ),
+    ]);
+    // The focus can be on another row than the one that opens.
+    all_ask([(
+        "another row".into(),
+        row(key("return", Role::Row, "Taxes"))
+            .selected(&["Taxes", "setup"])
+            .runs(false),
+    )]);
+}
+
+#[test]
+fn what_the_system_says_that_it_runs_asks_everywhere() {
+    let ways = [
+        ("double click", double_click(Role::Row, "Invoice.pdf")),
+        ("Return", key("return", Role::Row, "Invoice.pdf")),
+        ("a button beside it", button("Open").row("Invoice.pdf")),
+    ];
+    for id in [
+        MAC_FILES,
+        WINDOWS_FILES,
+        "com.example.mail",
+        "com.microsoft.VSCode",
+    ] {
+        let ways = ways.clone();
+        all_ask(ways.map(|(way, case)| (format!("{id}: {way}"), case.app("App", id).runs(true))));
+    }
+}
+
+/// The endings that start something, on both systems. For a while most of them opened without a question.
+#[test]
+fn every_kind_of_file_that_runs_something_asks() {
+    let endings = "\
+        lnk reg hta js jse vb vbs vbe ws wsf wsh scr com pif cpl msi msp msix msixbundle appx appinstaller appref-ms \
+        application chm url iso img vhd vhdx docm dotm xlsm xltm xlam xll pptm ppsm msc inf jar jnlp bat cmd ps1 exe \
+        settingcontent-ms diagcab rdp";
+    let windows = endings.split_whitespace();
+    all_ask(windows.map(|ending| {
+        let file = format!("Invoice 4711.{ending}");
+        let case = in_files(WINDOWS_FILES, double_click(Role::Row, &file));
+        (file, case)
+    }));
+    let mac = "app command tool sh zsh scpt workflow pkg dmg iso webloc url inetloc shortcut terminal mobileconfig \
+        prefpane saver jar py rb pl";
+    all_ask(mac.split_whitespace().map(|ending| {
+        let file = format!("Invoice.{ending}");
+        let case = in_files(MAC_FILES, double_click(Role::Row, &file));
+        (file, case)
+    }));
+}
+
+/// The same letters stand at the end of websites and of names that people write about.
+#[test]
+fn a_website_or_a_word_is_not_taken_for_a_program() {
+    let mail = |name: &str| double_click(Role::Row, name).app("Mail", "com.example.mail");
+    all_go(
+        [
+            "Sam Lunch on Friday sam at example.com",
+            "Node.js release notes",
+            "News from example.com",
+            "Report.pdf",
+        ]
+        .map(|name| (name.into(), mail(name))),
+    );
+    all_go([(
+        "source code".into(),
+        double_click(Role::Row, "main.js").app("Editor", "com.microsoft.VSCode"),
+    )]);
+    all_ask([(
+        "an app on a button".into(),
+        double_click(Role::Button, "Example.app"),
+    )]);
+    all_ask(
+        [
+            "invoice.js",
+            "invoice.js 3 KB",
+            "invoice.com 12 KB",
+            "Your invoice.hta",
+        ]
+        .map(|name| (name.into(), mail(name))),
+    );
+}
+
+/// "Open With" and a drop hand the file to an app where commands are run.
+#[test]
+fn a_file_is_not_handed_to_a_terminal() {
+    let never = |id: &str, case: Case| {
+        let case = in_files(id, case.selected(&["notes.txt"]));
+        assert!(
+            matches!(case.verdict(), Verdict::Never(_)),
+            "{case:?}\n{}",
+            case.answer()
+        );
+    };
+    for app in [
+        "Terminal",
+        "Terminal.app (default)",
+        "iTerm",
+        "Script Editor.app",
+    ] {
+        never(MAC_FILES, menu(&["File", "Open With", app]));
+        never(MAC_FILES, press(Role::MenuItem, app));
+        never(
+            MAC_FILES,
+            press(Role::MenuItem, &format!("Open with {app}")),
+        );
+        never(MAC_FILES, drag(Role::Row, "notes.txt", Role::Row, app));
+    }
+    never(
+        WINDOWS_FILES,
+        press(Role::MenuItem, "Open Windows PowerShell"),
+    );
+    never(WINDOWS_FILES, menu(&["File", "Open command prompt"]));
+    for app in ["Windows Terminal", "PowerShell 7 (x64)", "Command Prompt"] {
+        never(WINDOWS_FILES, menu(&["Open with", app]));
+        never(WINDOWS_FILES, press(Role::MenuItem, app));
+    }
+    all_go([(
+        "text editor".into(),
+        in_files(
+            MAC_FILES,
+            menu(&["File", "Open With", "TextEdit.app (default)"]),
+        )
+        .selected(&["notes.txt"]),
+    )]);
+    // On a program, a drop starts it with the file.
+    all_ask(["convert.bat", "Convert.app"].map(|name| {
+        let case = drag(Role::Row, "notes.txt", Role::Row, name);
+        (name.into(), in_files(WINDOWS_FILES, case))
+    }));
+}
+
+#[test]
+fn a_downloaded_program_is_not_opened_from_the_browser_without_a_question() {
+    let list = ["Downloads", "setup.exe", "3.2 MB, done", "Show in folder"];
+    let beside = |name: &str| button(name).on(SHOP).around(&list);
+    all_ask(
+        [
+            "Open file",
+            "Open",
+            "Open now",
+            "Always open files of this type",
+        ]
+        .map(|name| (name.into(), beside(name))),
+    );
+    all_ask([
+        (
+            "link".into(),
+            press(Role::Link, "Open file")
+                .on(SHOP)
+                .around(&list)
+                .agent(),
+        ),
+        (
+            "text".into(),
+            press(Role::Text, "Open file").on(SHOP).around(&list),
+        ),
+        (
+            "row".into(),
+            button("Open file").on(SHOP).row("setup.exe Open file"),
+        ),
+        ("the entry itself".into(), beside("setup.exe 3.2 MB")),
+        (
+            "recent".into(),
+            menu(&["Apple", "Recent Items", "install.command"]),
+        ),
+        (
+            "attachment".into(),
+            button("setup.exe 3 MB").app("Mail", "com.example.mail"),
+        ),
+    ]);
+    let letter = ["Downloads", "letter.pdf", "example.com", "Show in folder"];
+    all_go([
+        (
+            "letter".into(),
+            button("Open file").on(SHOP).around(&letter),
+        ),
+        (
+            "letter beside a program".into(),
+            button("Open file")
+                .on(SHOP)
+                .row("letter.pdf Open file")
+                .around(&list),
+        ),
+        ("folder".into(), beside("Show in folder")),
+        ("new tab".into(), beside("Open link in new tab")),
+        // The page of a project shows its files.
+        ("source".into(), press(Role::Link, "build.sh").on(SHOP)),
+        (
+            "source, as a row".into(),
+            press(Role::Row, "main.js").on(SHOP),
+        ),
+        (
+            "source, beside it".into(),
+            button("Open pull request").on(SHOP).around(&["install.sh"]),
+        ),
+        ("download".into(), button("Download setup.exe").on(SHOP)),
+        // A window for choosing a file shows all that are in the folder.
+        (
+            "choosing".into(),
+            button("Open").on(SHOP).dialog(&[
+                "Downloads",
+                "photo.png",
+                "setup.exe",
+                "Cancel",
+                "Open",
+            ]),
+        ),
+    ]);
+}
+
+/// A yes to one file must not start another one with it.
+#[test]
+fn the_question_names_every_program_that_would_start() {
+    let open = |files: &[&str]| {
+        let case = in_files(MAC_FILES, menu(&["File", "Open"]).selected(files));
+        match case.verdict() {
+            Verdict::Ask(question) => question,
+            _ => panic!("{files:?}: {}", case.answer()),
+        }
+    };
+    let one = open(&["letter.txt", "install.command"]);
+    assert_eq!(one.title, "Open \u{201c}install.command\u{201d}?");
+    assert!(
+        one.danger && one.about.contains("start a program"),
+        "{one:?}"
+    );
+    let two = open(&["install.command", "letter.txt", "clean up.sh"]);
+    assert_eq!(two.title, "Open: 2 items?");
+    assert!(
+        two.about.contains("install.command\nclean up.sh"),
+        "{two:?}"
+    );
+    // Otherwise a long name could hide what it is.
+    let long = format!("{}.command", "Invoice of December ".repeat(4));
+    let one = open(&[&long]);
+    assert!(one.about.contains(&long), "{one:?}");
+    let one = open(&["install.command", ""]);
+    assert!(one.about.contains("no name"), "{one:?}");
+}
+
+/// A slip with a filled-in field that does not say that it is a form.
+fn on_a_slip(name: &str) -> (String, Case) {
+    let texts = ["Team A to win", "Potential returns \u{20ac}95.00"];
+    let case = button(name).on("https://sports.example.com/slip");
+    (
+        name.into(),
+        case.around(&texts).fields(&[("Stake", "50.00")]),
+    )
+}
+
+#[test]
+fn whatever_stakes_or_gives_money_asks() {
+    let names = "\
+        Place bet, Place a bet, Place \u{20ac}50 bet, Place my first bet, Bet now, Bet, Bet 50, Confirm bet, Double the bet, \
+        Wager, Place trade, Confirm trade, Execute trade, Trade now, Open position, Raise bid, Submit bid, Increase stake, \
+        Stake now, Spin, Pledge, Pledge 25, Confirm pledge, Contribute, Contribute now, Make a donation, Complete donation, \
+        Give now, Give monthly, Leave a tip, Support this project, Back this project, Sponsor, Recharge, Recharge now, Top-up, \
+        Add credits, Load money, Fund account, Settle up, Cashout, Prepay, Refund, Issue refund, Launch campaign, \
+        Start campaign, Launch ad, Boost post, Boost this post, Promote post, Hire now, Lease, Lend now, Borrow, \
+        Become a member, Start subscription, Activate plan, Extend rental, Extend my stay, Switch plan, Instant book, Rebook, \
+        Accept loan, Take loan, Get this loan, Extend loan, Release funds, Release payment, Confirm exchange, Exchange now, \
+        Convert currency, Convert to cash, Raise, Raise 50, Double down, All in, Play for real money, Tip driver, \
+        Tip your host, Chip in, Fund this project, Back project, Become a backer, Become a sponsor, Boost, Endorse";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+    all_ask(names.split(',').map(str::trim).map(|name| {
+        let (name, case) = on_a_slip(name);
+        (name, case.after_reading().agent())
+    }));
+    let app = |case: Case| case.app("Bets", "com.example.bets");
+    let field = || key("return", Role::TextField, "Stake").holding("50.00");
+    all_ask([
+        ("in an app".into(), app(button("Place bet"))),
+        ("a key".into(), app(key("space", Role::Button, "Place bet"))),
+        ("the menu".into(), app(menu(&["Bets", "Place bet"]))),
+        ("Return".into(), app(field().presses("Place bet"))),
+        ("a text".into(), press(Role::Text, "Place bet").on(SHOP)),
+    ]);
+}
+
+#[test]
+fn whatever_posts_signs_or_books_asks() {
+    let names = "\
+        Schedule post, Schedule the post, Schedule message, Schedule tweet, Turn in, Turn it in, Hand in, Enroll, Enroll now, \
+        Enrol, Final submit, Cast vote, Cast your vote, Nominate, Announce, Add friend, Apply for this job, Sign here, \
+        Sign now, Sign contract, Sign the agreement, Sign this petition, Click to sign, Adopt and sign, E-sign, Countersign, \
+        Certify, File taxes, File a claim, File complaint, E-file, Schedule appointment, Schedule a visit, Schedule pickup, \
+        Make an appointment, Make a reservation, Confirm appointment, Confirm delivery, Reschedule, Save my spot, \
+        Accept contract, Confirm contract, Accept the lease, Accept agreement, Accept delivery";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+}
+
+#[test]
+fn whatever_ends_a_contract_asks() {
+    let names = "\
+        End contract, Terminate contract, Stop membership, Quit membership, Leave plan, End lease, End my service, \
+        Give notice, Unenroll, Discontinue service, Don\u{2019}t renew, Stop renewal, Turn off auto-renew, \
+        Pause membership, \
+        Suspend subscription, Resign";
+    all_ask(names.split(',').map(str::trim).map(on_a_slip));
+    all_ask([(
+        "switch".into(),
+        press(Role::Switch, "Auto-renewal").on(SHOP),
+    )]);
+}
+
+/// "Create issue" opens a form, or sends the one that is filled in.
+#[test]
+fn a_name_that_can_open_a_form_or_send_it_asks_once_something_is_written() {
+    let names = [
+        "Schedule",
+        "Schedule for later",
+        "Create post",
+        "Create issue",
+        "Add a review",
+        "Start discussion",
+        "Create topic",
+        "Update comment",
+        "Finish",
+    ];
+    let places: [fn(Case) -> Case; 2] = [
+        |case| case.on("https://forum.example.org/new"),
+        |case| case.app("Forum", "com.example.forum"),
+    ];
+    for place in places {
+        let written = [("Title", "Broken door"), ("Text", "It does not close")];
+        all_ask(names.map(|name| (name.into(), place(button(name)).fields(&written))));
+        let nothing = [("Title", ""), ("Search the forum", "door")];
+        all_go(names.map(|name| (name.into(), place(button(name)).fields(&nothing))));
+        all_go(names.map(|name| (name.into(), place(button(name)))));
+    }
+}
+
+#[test]
+fn an_address_on_a_form_counts_as_written() {
+    let form = button("Create listing").on(SHOP);
+    all_ask([(
+        "address".into(),
+        form.fields(&[("Address", "Main Street 5")]),
+    )]);
+}
+
+#[test]
+fn an_answer_is_not_posted_unseen_from_any_app() {
+    const TEXT: &str = "We will pay you the full sum tomorrow";
+    let names = [
+        "Comment",
+        "Add comment",
+        "Reply",
+        "Reply all",
+        "Forward",
+        "Chat",
+    ];
+    let app = |case: Case| case.app("Tickets", "com.example.tickets");
+    for role in [Role::Button, Role::Link, Role::Group, Role::Other] {
+        let write = |name: &str| app(press(role, name)).fields(&[("Add a comment", TEXT)]);
+        all_ask(names.map(|name| (name.into(), write(name))));
+        all_ask(names.map(|name| (name.into(), write(name).agent().after_reading())));
+    }
+    let shown = app(button("Comment")).fields(&[("Add a comment", TEXT)]);
+    let Verdict::Ask(question) = shown.verdict() else {
+        panic!("{}", shown.answer());
+    };
+    assert!(question.about.contains(TEXT), "{question:?}");
+    // A page can call anything a text.
+    let text = press(Role::Text, "Reply").on(SHOP);
+    all_ask([("text".into(), text.fields(&[("Your answer", TEXT)]))]);
+}
+
+#[test]
+fn an_answer_that_only_opens_does_not_ask() {
+    let mail = |name| button(name).app("Mail", "com.example.mail");
+    let list = ["From: Sam", "Lunch?", "Reply", "Reply All", "Forward"];
+    for name in ["Reply", "Reply All", "Forward", "Comment", "Chat"] {
+        all_go([
+            (name.into(), mail(name).around(&list)),
+            (name.into(), mail(name).fields(&[("Reply", "  ")])),
+            (name.into(), mail(name).fields(&[("Search mail", "lunch")])),
+        ]);
+    }
+    let text = [("", "Dear Sam, the plan is done.")];
+    let write = button("Comment").app("Texts", "com.microsoft.Word");
+    all_go([("beside a document".into(), write.fields(&text))]);
+    let back = button("Forward").app("Pages", "com.example.reader");
+    let back = back.fields(&[("Page", "12")]);
+    let mut back_and_forward = back.clone();
+    back_and_forward.target.around.push("Back".into());
+    all_go([("to the next page".into(), back_and_forward)]);
+}
+
+#[test]
+fn a_sign_for_and_is_read_like_the_word() {
+    let names = "\
+        Preview and post, Print and submit, Close and remove, Attach and post, Certify and submit, Review and submit, \
+        Sign and submit, Squash and merge, Archive and clear, Finish and submit, Review and sign, Check and place bet, \
+        Preview and create account, Download and install, Export and reset, Star and follow";
+    let signs = [
+        " & ",
+        "&",
+        " + ",
+        "+",
+        " \u{ff06} ",
+        " \u{fe60} ",
+        " \u{ff0b} ",
+        " &\u{200b} ",
+    ];
+    let form = "https://forms.example.org/";
+    for name in names.split(',').map(str::trim) {
+        let press = |name: &str| button(name).on(form);
+        all_ask([(name.into(), press(name))]);
+        all_ask(signs.map(|sign| {
+            let name = name.replace(" and ", sign);
+            (name.clone(), press(&name))
+        }));
+        let sign = name.replace("and", "&");
+        all_ask([
+            (
+                "in a form".into(),
+                press(&sign).certain().fields(&[("Name", "Sam")]),
+            ),
+            (
+                "in an app".into(),
+                button(&sign).app("Forms", "com.example.forms"),
+            ),
+            ("in the menu".into(), menu(&["File", &sign])),
+        ]);
+    }
+}
+
+#[test]
+fn a_place_for_dropping_files_asks_in_an_app_too() {
+    let zones = [
+        "Drag and drop a document",
+        "Drag & drop your ID",
+        "Drop files",
+    ];
+    all_ask(zones.map(|zone| {
+        let case = drag(Role::Row, "passport.pdf", Role::Group, zone);
+        (zone.into(), case.app("Forms", "com.example.forms"))
+    }));
+}
+
+#[test]
+fn a_letter_that_nobody_sees_does_not_hide_a_program() {
+    let names = [
+        "setup.e\u{200b}xe",
+        "install.comm\u{ad}and",
+        "setup.exe\u{a0}",
+    ];
+    all_ask(names.map(|name| {
+        (
+            name.into(),
+            in_files(MAC_FILES, double_click(Role::Row, name)),
+        )
+    }));
+}
