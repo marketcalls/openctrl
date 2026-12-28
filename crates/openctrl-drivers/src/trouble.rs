@@ -7,10 +7,18 @@ use rig_core::{ErrorKind, ErrorReport};
 use serde_json::Value;
 use std::time::{Duration, SystemTime};
 
-/// Somebody waits, so a service that asks for more than this is told to the person at once.
-const LONGEST_WAIT: Duration = Duration::from_secs(3);
+/// Nobody notices a wait that is shorter than this. Every longer one is a matter of the task, which can show it and be stopped.
+const LONGEST_MOMENT: Duration = Duration::from_secs(3);
 /// If the service does not say how long it needs.
 const A_MOMENT: Duration = Duration::from_millis(500);
+/// Who has to wait longer than this has to come back another time.
+const LONGEST_PAUSE: Duration = Duration::from_secs(5 * 60);
+/// Some services ask for no time at all, again and again.
+const SHORTEST_PAUSE: Duration = Duration::from_secs(1);
+/// If a service with a problem does not say how long it needs.
+const A_PAUSE: Duration = Duration::from_secs(5);
+/// If a service that was asked too often does not say it. Most of them count per minute.
+const A_LONG_PAUSE: Duration = Duration::from_secs(15);
 const MOST_LETTERS: usize = 300;
 
 const TOO_LONG: &str = "Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.";
@@ -20,10 +28,12 @@ const EMPTY: &str = "Your reply was empty. If everything that the person asked f
 #[derive(Debug)]
 pub(crate) struct Failure {
     pub(crate) trouble: AiTrouble,
-    /// After which time the same request may be sent once more. Nothing if that would not help.
+    /// After which moment the same request may be sent once more. Nothing if that would not help, or if it takes longer.
     pub(crate) again: Option<Duration>,
     /// The service answered, and something in the request itself is not to its liking.
     pub(crate) refused: bool,
+    /// Somebody answered who does not know such requests, so the address may lack its end.
+    pub(crate) no_service: bool,
 }
 
 impl Failure {
@@ -32,15 +42,15 @@ impl Failure {
             trouble,
             again: None,
             refused: false,
+            no_service: false,
         }
     }
 
     /// The reply broke off on its way here.
     pub(crate) fn broken() -> Failure {
         Failure {
-            trouble: AiTrouble::BrokenReply,
             again: Some(Duration::ZERO),
-            refused: false,
+            ..Failure::last(AiTrouble::BrokenReply)
         }
     }
 
@@ -59,11 +69,15 @@ impl Failure {
     }
 
     pub(crate) fn declined() -> Failure {
-        Failure::last(AiTrouble::Other("The AI declined to answer this.".into()))
+        Failure::told("The AI declined to answer this.".into())
     }
 
     fn told(words: String) -> Failure {
         Failure::last(AiTrouble::Other(words))
+    }
+
+    fn wrong_choice(words: String) -> Failure {
+        Failure::last(AiTrouble::WrongChoice(words))
     }
 }
 
@@ -86,7 +100,7 @@ pub(crate) fn understand(
         ErrorKind::Timeout if began => Failure::last(AiTrouble::BrokenReply),
         ErrorKind::Timeout => Failure::told(format!("{name} did not answer in time.")),
         ErrorKind::Request => Failure::told("openctrl could not put this request together.".into()),
-        ErrorKind::Http if !report.retryable => Failure::last(no_service(provider)),
+        ErrorKind::Http if !report.retryable => no_service(provider),
         _ => Failure::broken(),
     }
 }
@@ -103,39 +117,57 @@ pub(crate) fn refusal(status: u16, body: &[u8], provider: &Provider, key: &str) 
 }
 
 /// It answered as if all were well, but not in the way of such a service.
-pub(crate) fn no_service(provider: &Provider) -> AiTrouble {
+pub(crate) fn no_service(provider: &Provider) -> Failure {
     let name = &provider.name;
-    AiTrouble::Other(format!(
+    let words = format!(
         "What {name} sent is not the reply of an AI. Check the address, and whether this network wants you to sign in."
-    ))
+    );
+    Failure {
+        no_service: true,
+        ..match provider.is_own() {
+            true => Failure::wrong_choice(words),
+            false => Failure::told(words),
+        }
+    }
 }
 
 pub(crate) fn no_answer(trouble: LineTrouble, provider: &Provider) -> Failure {
     let name = &provider.name;
-    if trouble == LineTrouble::Unsafe {
-        return Failure::told(format!(
-            "There is no safe connection to {name}, because its certificate is not valid here. Nothing was sent."
-        ));
-    }
-    let words = match provider.is_local() {
-        true => AiTrouble::Other(format!(
-            "No model server answers at {}. Is it running?",
-            provider.address
-        )),
-        false => AiTrouble::NoInternet,
+    let words = match trouble {
+        LineTrouble::Unsafe => {
+            return Failure::told(format!(
+                "There is no safe connection to {name}, because its certificate is not valid here. Nothing was sent."
+            ));
+        }
+        _ if provider.is_local() => {
+            let address = &provider.address;
+            format!("No model server answers at {address}. Is it running?")
+        }
+        _ if provider.is_own() => {
+            format!("I cannot reach {name}. Check the address, or whether you are online.")
+        }
+        LineTrouble::Offline => return Failure::last(AiTrouble::NoInternet),
+        LineTrouble::Nobody | LineTrouble::Cut => {
+            format!("I cannot reach {name}. It may be down, or you are not online.")
+        }
     };
     Failure {
-        trouble: words,
-        again: (trouble == LineTrouble::Nobody).then_some(Duration::ZERO),
-        refused: false,
+        // Whoever was not there is not there in the next moment either.
+        again: (trouble == LineTrouble::Cut).then_some(Duration::ZERO),
+        ..Failure::last(AiTrouble::Unreachable(words))
     }
 }
 
 /// An error in the middle of a reply.
 pub(crate) fn gave_up(error: &Value, provider: &Provider, key: &str) -> Failure {
+    let code = error.pointer("/error/code");
+    let status = code.and_then(number).unwrap_or_default();
+    let code = code.and_then(Value::as_str).unwrap_or_default();
     let said = Said {
-        status: error.pointer("/error/code").and_then(number).unwrap_or(500),
+        status,
+        code: code.into(),
         words: words(error, key),
+        too_long: is_too_long(status, code, &error.to_string()),
         ..Said::default()
     };
     answer(&said, provider)
@@ -144,9 +176,11 @@ pub(crate) fn gave_up(error: &Value, provider: &Provider, key: &str) -> Failure 
 /// What a service says instead of a reply.
 #[derive(Default)]
 struct Said {
+    /// Nothing if it never gave one.
     status: u16,
     code: String,
     words: String,
+    /// The request, for this model.
     too_long: bool,
     /// How long it wants to be left alone.
     wait: Option<Duration>,
@@ -156,10 +190,8 @@ struct Said {
 
 impl Said {
     fn by(report: &ErrorReport, key: &str) -> Said {
-        let body: Value = report
-            .provider_response_body()
-            .and_then(|body| serde_json::from_str(body).ok())
-            .unwrap_or_default();
+        let said = report.provider_response_body().unwrap_or(&report.message);
+        let body: Value = serde_json::from_str(said).unwrap_or_default();
         let code = report.code.clone().unwrap_or_default();
         // An error in the middle of a reply has its number only in the text, if at all.
         let status = report
@@ -172,18 +204,26 @@ impl Said {
             .and_then(|head| head.get("x-should-retry"));
         Said {
             status,
+            too_long: is_too_long(status, &code, said),
             code,
             words: words(&body, key),
-            too_long: status == 413 || report.is_context_overflow(),
             wait: report.retry_after(SystemTime::now()),
             hopeless: repeat.is_some_and(|value| value == "false"),
         }
     }
 
-    fn is_limit(&self) -> bool {
+    fn says(&self, any: &[&str]) -> bool {
         let words = self.words.to_lowercase();
+        any.iter().any(|some| words.contains(some))
+    }
+
+    fn is_called(&self, any: &[&str]) -> bool {
+        any.iter().any(|some| self.code.contains(some))
+    }
+
+    /// It takes money or a new month to go on.
+    fn is_empty_account(&self) -> bool {
         let codes = [
-            "rate_limit",
             "insufficient_quota",
             "billing",
             "credit_balance",
@@ -191,23 +231,69 @@ impl Said {
             "usage_limit",
         ];
         // Anthropic has no number of its own for an empty account.
-        let empty = ["credit balance", "usage limit", "spend limit"];
-        matches!(self.status, 402 | 429)
-            || (self.status == 0 && codes.iter().any(|limit| self.code.contains(limit)))
-            || (self.status == 400 && empty.iter().any(|limit| words.contains(limit)))
+        let words = ["credit balance", "usage limit", "spend limit"];
+        self.status == 402
+            || (matches!(self.status, 0 | 429) && self.is_called(&codes))
+            || (matches!(self.status, 400 | 429) && self.says(&words))
+    }
+
+    fn is_asked_too_often(&self) -> bool {
+        self.status == 429 || (self.status == 0 && self.is_called(&["rate_limit"]))
+    }
+
+    /// Nobody waits for the next day. Who means a shorter time usually says how long it is.
+    fn is_limit_for_long(&self) -> bool {
+        let words = [
+            "credit",
+            "billing",
+            "quota",
+            "per day",
+            "per-day",
+            "daily",
+            "per month",
+            "monthly",
+        ];
+        self.wait.is_none() && self.says(&words)
     }
 
     /// OpenRouter found no host for the settings that openctrl insists on.
     fn is_about_hosts(&self) -> bool {
-        let words = self.words.to_lowercase();
         let about = ["no endpoints", "data policy", "routing requirements"];
-        matches!(self.status, 404 | 503) && about.iter().any(|about| words.contains(about))
+        matches!(self.status, 404 | 503) && self.says(&about)
     }
 
-    fn wait_or(&self, usual: Option<Duration>) -> Option<Duration> {
-        let wait = self.wait.or(usual).filter(|wait| *wait <= LONGEST_WAIT);
+    /// Without tools, an AI cannot take a single step.
+    fn is_about_tools(&self) -> bool {
+        matches!(self.status, 400 | 404 | 422) && self.says(&["support tool"])
+    }
+
+    /// There is no such page, whatever the model is called.
+    fn is_about_the_page(&self) -> bool {
+        let page = ["not found", "invalid url", "endpoint", "route"];
+        self.words.is_empty() || (self.says(&page) && !self.says(&["model"]))
+    }
+
+    /// For a second try at once.
+    fn moment(&self, usual: Option<Duration>) -> Option<Duration> {
+        let wait = self.wait.or(usual).filter(|wait| *wait <= LONGEST_MOMENT);
         wait.filter(|_| !self.hopeless)
     }
+
+    /// Nothing if it does not help to wait, or takes too long.
+    fn pause(&self, usual: Duration) -> Option<Duration> {
+        let wait = self.wait.unwrap_or(usual).max(SHORTEST_PAUSE);
+        (wait <= LONGEST_PAUSE && !self.hopeless).then_some(wait)
+    }
+}
+
+/// `said` is everything, because a router puts the words of the real service deep into its own.
+fn is_too_long(status: u16, code: &str, said: &str) -> bool {
+    let report = ErrorReport::new(ErrorKind::Provider, said)
+        .with_retryable(status == 429)
+        .with_http_status(status)
+        .with_code(code);
+    // Some requests are more than the service takes in a whole minute. It does not help to wait for the next one.
+    report.is_context_overflow() || said.to_lowercase().contains("request too large")
 }
 
 /// The service answered, but not with a reply.
@@ -217,40 +303,71 @@ fn answer(said: &Said, provider: &Provider) -> Failure {
         "" => String::new(),
         words => format!(" It says: {words}"),
     };
-    if said.is_limit() {
-        return Failure {
-            trouble: AiTrouble::Limit(match said.words.as_str() {
-                "" => format!("{name} takes no more requests right now."),
-                words => words.into(),
-            }),
-            again: said.wait_or(None),
-            refused: false,
-        };
-    }
-    if provider.speaks == Speaks::OpenRouter && said.is_about_hosts() {
-        return Failure::told(format!(
-            "No service that keeps no data offers this model right now. openctrl does not use another one by itself.{quoted}"
-        ));
+    let limit = || match said.words.as_str() {
+        "" => format!("{name} takes no more requests right now."),
+        words => words.into(),
+    };
+    if said.is_empty_account() {
+        return Failure::last(AiTrouble::Limit(limit()));
     }
     if said.too_long {
-        return Failure::told(format!(
-            "This task has become too long for this model.{quoted}"
+        return Failure::last(AiTrouble::TooLong(format!(
+            "This task has become too long for this model. Another one may read more at once.{quoted}"
+        )));
+    }
+    if said.is_asked_too_often() {
+        let pause = said.pause(A_LONG_PAUSE);
+        return Failure {
+            again: said.moment(None),
+            ..Failure::last(match pause.filter(|_| !said.is_limit_for_long()) {
+                Some(time) => AiTrouble::Wait(time, limit()),
+                None => AiTrouble::Limit(limit()),
+            })
+        };
+    }
+    if said.is_about_tools() {
+        return Failure::wrong_choice(format!(
+            "This model cannot use tools, so it cannot work your apps. Choose another one in Settings.{quoted}"
+        ));
+    }
+    if provider.speaks == Speaks::OpenRouter && said.is_about_hosts() {
+        return Failure::wrong_choice(format!(
+            "No service that keeps no data offers this model right now. openctrl does not use another one by itself, so \
+             choose another model in Settings.{quoted}"
         ));
     }
     match said.status {
         401 => Failure::last(AiTrouble::KeyRefused),
         403 if provider.speaks == Speaks::Anthropic => Failure::last(AiTrouble::KeyRefused),
-        404 => Failure::told(format!(
+        404 | 405 if provider.is_own() && !said.says(&["model"]) => Failure {
+            no_service: said.is_about_the_page(),
+            ..Failure::wrong_choice(format!(
+                "Nobody at {} knows this model. Check the address, which often ends in /v1, and the name of the model.{quoted}",
+                provider.address
+            ))
+        },
+        404 => Failure::wrong_choice(format!(
             "{name} does not know this model. Choose another one in Settings.{quoted}"
         )),
-        300..=399 => Failure::told(format!(
-            "{name} wants the request to go to another address. openctrl sends your key only to the one that you chose."
-        )),
-        408 | 409 | 500.. | 0 => Failure {
-            trouble: AiTrouble::Other(format!("{name} has a problem right now.{quoted}")),
-            again: said.wait_or(Some(A_MOMENT)),
-            refused: false,
-        },
+        300..=399 => {
+            let words = format!(
+                "{name} wants the request to go to another address. openctrl sends your key only to the one that you chose."
+            );
+            match provider.is_own() {
+                true => Failure::wrong_choice(words),
+                false => Failure::told(words),
+            }
+        }
+        408 | 409 | 500.. | 0 => {
+            let words = format!("{name} has a problem right now.{quoted}");
+            match said.pause(A_PAUSE) {
+                Some(time) => Failure {
+                    again: said.moment(Some(A_MOMENT)),
+                    ..Failure::last(AiTrouble::Wait(time, words))
+                },
+                None => Failure::told(words),
+            }
+        }
         _ => Failure {
             refused: matches!(said.status, 400 | 422),
             ..Failure::told(format!(

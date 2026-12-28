@@ -147,18 +147,45 @@ fn a_service_without_a_list_is_fine() {
     }
 }
 
+/// Whoever enters an address often leaves out the end. The list shows it before the first task.
+#[test]
+fn the_list_is_also_looked_for_at_the_longer_address() {
+    let models = || list(&json!({"data": [{"id": "small"}]}));
+    let page = "<html>A page for people</html>";
+    for (status, body) in [(404, "404 page not found"), (405, ""), (200, page)] {
+        let server = Server::new([Answer::refusal(status, body), models()]);
+        let found = provider(Speaks::Common, &server).offers(KEY);
+        assert_eq!(found, Ok(vec![offer("small", "small", None, None)]));
+        let paths: Vec<_> = server.seen().iter().map(|seen| seen.path.clone()).collect();
+        assert_eq!(paths, ["/base/models", "/base/v1/models"]);
+    }
+    let refused = Answer::refusal(401, "");
+    let server = Server::new([Answer::refusal(404, ""), refused]);
+    let answer = provider(Speaks::Common, &server).offers(KEY);
+    assert_eq!(answer, Err(AiTrouble::KeyRefused));
+    // Whatever is there, it is no such service, and the first one may still work without a list.
+    let server = Server::new([Answer::refusal(404, ""), Answer::refusal(500, "")]);
+    assert_eq!(provider(Speaks::Common, &server).offers(KEY), Ok(vec![]));
+}
+
 #[test]
 fn what_is_no_service_is_not_taken_for_one() {
     let page = Answer::refusal(200, "<html>Please sign in to this network</html>");
     let server = Server::new([page]);
     let answer = provider(Speaks::Common, &server).offers(KEY);
-    assert!(matches!(answer, Err(AiTrouble::Other(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(AiTrouble::WrongChoice(_))),
+        "{answer:?}"
+    );
     let moved = Answer::refusal(302, "").with("location", "http://127.0.0.1:1/");
     let server = Server::new([moved]);
     let answer = provider(Speaks::Common, &server).offers(KEY);
-    assert!(matches!(answer, Err(AiTrouble::Other(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(AiTrouble::WrongChoice(_))),
+        "{answer:?}"
+    );
     let nobody = Provider::at("http://127.0.0.1:1/v1").unwrap().offers("");
-    let Err(AiTrouble::Other(words)) = nobody else {
+    let Err(AiTrouble::Unreachable(words)) = nobody else {
         panic!("{nobody:?}")
     };
     assert!(words.contains("Is it running?"), "{words}");

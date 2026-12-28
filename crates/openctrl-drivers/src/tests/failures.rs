@@ -3,6 +3,8 @@
 use super::server::{Answer, Play};
 use super::wire::{ALL, End, failed, steps, words};
 use super::*;
+use crate::network::LineTrouble;
+use crate::trouble::{no_answer, refusal};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
@@ -33,7 +35,12 @@ fn trouble(speaks: Speaks, answers: impl IntoIterator<Item = Answer>) -> (AiTrou
 
 fn words_of(trouble: &AiTrouble) -> &str {
     match trouble {
-        AiTrouble::Other(words) | AiTrouble::Limit(words) => words,
+        AiTrouble::Other(words)
+        | AiTrouble::Limit(words)
+        | AiTrouble::Wait(_, words)
+        | AiTrouble::Unreachable(words)
+        | AiTrouble::WrongChoice(words)
+        | AiTrouble::TooLong(words) => words,
         other => panic!("{other:?} has no words"),
     }
 }
@@ -139,11 +146,378 @@ fn a_service_that_asks_for_a_moment_gets_it_once() {
 
         let long = error(speaks, 429, "rate_limit_error", "Slow down.").with("retry-after", "60");
         let begin = Instant::now();
-        assert_eq!(
-            trouble(speaks, [long]),
-            (AiTrouble::Limit("Slow down.".into()), 1)
-        );
+        let wait = AiTrouble::Wait(Duration::from_secs(60), "Slow down.".into());
+        assert_eq!(trouble(speaks, [long]), (wait, 1));
         assert!(begin.elapsed() < Duration::from_secs(1), "{speaks:?}");
+    }
+}
+
+/// The task can wait for some minutes. For an empty account or a new day it cannot.
+#[test]
+fn a_pause_is_told_apart_from_an_empty_account() {
+    type Expected = fn(u64, &str) -> AiTrouble;
+    let (wait, limit): (Expected, Expected) = (
+        |seconds, words| AiTrouble::Wait(Duration::from_secs(seconds), words.into()),
+        |_, words| AiTrouble::Limit(words.into()),
+    );
+    for (header, kind, says, expected, seconds) in [
+        (Some("8"), "rate_limit_error", "Slow down.", wait, 8),
+        (Some("240"), "rate_limit_error", "Slow down.", wait, 240),
+        (Some("3600"), "rate_limit_error", "Slow down.", limit, 0),
+        (
+            None,
+            "rate_limit_error",
+            "Please try again in 20s.",
+            wait,
+            20,
+        ),
+        (
+            None,
+            "rate_limit_error",
+            "Requests per day: 200. Please try again in 7m12s.",
+            limit,
+            0,
+        ),
+        (None, "rate_limit_error", "Too many requests.", wait, 15),
+        (
+            None,
+            "rate_limit_error",
+            "Rate limit exceeded: free-models-per-min.",
+            wait,
+            15,
+        ),
+        (
+            None,
+            "rate_limit_error",
+            "Rate limit exceeded: free-models-per-day.",
+            limit,
+            0,
+        ),
+        // Such a one speaks of money in every message, and says how long it needs only if that helps.
+        (
+            Some("12"),
+            "rate_limit_error",
+            "You exceeded your quota. Check your billing.",
+            wait,
+            12,
+        ),
+        (
+            None,
+            "rate_limit_error",
+            "You exceeded your quota. Check your billing.",
+            limit,
+            0,
+        ),
+    ] {
+        for speaks in ALL {
+            let mut answer = error(speaks, 429, kind, says);
+            if let Some(header) = header {
+                answer = answer.with("retry-after", header);
+            }
+            let found = trouble(speaks, [answer]);
+            assert_eq!(
+                found,
+                (expected(seconds, says), 1),
+                "{speaks:?}: {header:?}, {says}"
+            );
+        }
+    }
+    let says = "You exceeded your current quota.";
+    let empty = error(Speaks::OpenAi, 429, "insufficient_quota", says).with("retry-after", "8");
+    assert_eq!(
+        trouble(Speaks::OpenAi, [empty]),
+        (AiTrouble::Limit(says.into()), 1)
+    );
+}
+
+#[test]
+fn an_overloaded_service_gets_some_seconds() {
+    for speaks in ALL {
+        let busy = |status| error(speaks, status, "overloaded_error", "Overloaded");
+        for (answer, seconds) in [
+            (busy(503), 5),
+            (busy(529), 5),
+            (busy(503).with("retry-after", "30"), 30),
+            (busy(503).with("retry-after", "0"), 1),
+        ] {
+            let (trouble, _) = trouble(speaks, [answer]);
+            let AiTrouble::Wait(time, _) = trouble else {
+                panic!("{speaks:?}: {trouble:?}")
+            };
+            assert_eq!(time, Duration::from_secs(seconds), "{speaks:?}");
+        }
+        let closed = busy(503).with("retry-after", "7200");
+        let (trouble, requests) = trouble(speaks, [closed]);
+        assert!(matches!(trouble, AiTrouble::Other(_)), "{trouble:?}");
+        assert_eq!(requests, 1, "{speaks:?}");
+    }
+}
+
+/// What the services write, from their documentation and from what the provider library knows.
+#[test]
+fn a_request_that_is_too_long_is_called_that() {
+    let of_tokens =
+        "Request too large for this model on tokens per min (TPM): Limit 30000, Requested 40000.";
+    for (speaks, status, kind, says) in [
+        (
+            Speaks::Anthropic,
+            400,
+            "invalid_request_error",
+            "prompt is too long: 210000 tokens > 200000 maximum",
+        ),
+        (
+            Speaks::Anthropic,
+            413,
+            "request_too_large",
+            "Request exceeds the maximum allowed number of bytes.",
+        ),
+        (
+            Speaks::OpenAi,
+            400,
+            "context_length_exceeded",
+            "Please adjust your input and try again.",
+        ),
+        (
+            Speaks::OpenRouter,
+            400,
+            "",
+            "This endpoint's maximum context length is 128000 tokens.",
+        ),
+        (
+            Speaks::Common,
+            400,
+            "invalid_request_error",
+            "This model's maximum context length is 4096 tokens.",
+        ),
+        (
+            Speaks::Common,
+            400,
+            "exceed_context_size_error",
+            "the request exceeds the available context size, try increasing it",
+        ),
+        (
+            Speaks::Common,
+            400,
+            "",
+            "prompt too long; exceeded max context length by 12 tokens",
+        ),
+        (Speaks::Common, 413, "tokens", of_tokens),
+        // It counts per minute, but more minutes do not help.
+        (Speaks::OpenAi, 429, "rate_limit_exceeded", of_tokens),
+    ] {
+        let (trouble, requests) = trouble(speaks, [error(speaks, status, kind, says)]);
+        assert!(
+            matches!(&trouble, AiTrouble::TooLong(words) if words.contains(says)),
+            "{says}: {trouble:?}"
+        );
+        assert_eq!(requests, 1, "{says}");
+    }
+    let often = "Rate limit reached: too many tokens per minute.";
+    let (trouble, _) = trouble(
+        Speaks::OpenAi,
+        [error(Speaks::OpenAi, 429, "rate_limit_exceeded", often)],
+    );
+    assert!(matches!(trouble, AiTrouble::Wait(..)), "{trouble:?}");
+}
+
+/// Two services begin their reply before they look at the length.
+#[test]
+fn a_request_can_also_turn_out_too_long_in_the_middle() {
+    let says = "Your input exceeds the context window of this model.";
+    for (speaks, code, new) in [
+        (
+            Speaks::OpenAi,
+            "\"server_error\"",
+            "\"context_length_exceeded\"",
+        ),
+        (Speaks::OpenRouter, "\"code\":502", "\"code\":400"),
+    ] {
+        let mut events = steps(speaks, &["{\"steps\":["], End::Finished);
+        events.truncate(3);
+        events.push(
+            failed(speaks)
+                .replace(code, new)
+                .replace("Overloaded", says),
+        );
+        let (trouble, requests) = trouble(speaks, [Answer::stream(&events)]);
+        assert!(
+            matches!(&trouble, AiTrouble::TooLong(words) if words.contains(says)),
+            "{speaks:?}: {trouble:?}"
+        );
+        assert_eq!(requests, 1, "{speaks:?}");
+    }
+}
+
+/// The person can only choose something else, so nothing is asked again and the settings can be opened.
+#[test]
+fn a_model_that_does_not_work_there_is_a_wrong_choice() {
+    for speaks in ALL {
+        let says = "The model `small` does not exist.";
+        let (trouble, requests) = trouble(speaks, [error(speaks, 404, "model_not_found", says)]);
+        let AiTrouble::WrongChoice(words) = trouble else {
+            panic!("{speaks:?}: {trouble:?}")
+        };
+        assert!(
+            words.contains("does not know this model") && words.contains(says),
+            "{words}"
+        );
+        assert_eq!(requests, 1, "{speaks:?}");
+    }
+    let hosts = "No endpoints found matching your data policy.";
+    let tools = "No endpoints found that support tool use.";
+    for (speaks, status, says, why) in [
+        (Speaks::OpenRouter, 404, hosts, "keeps no data"),
+        (Speaks::OpenRouter, 404, tools, "cannot use tools"),
+        (
+            Speaks::Common,
+            400,
+            "small:4b does not support tools",
+            "cannot use tools",
+        ),
+    ] {
+        let (trouble, requests) = trouble(speaks, [error(speaks, status, "", says)]);
+        assert!(
+            matches!(&trouble, AiTrouble::WrongChoice(words) if words.contains(why)),
+            "{says}: {trouble:?}"
+        );
+        assert_eq!(requests, 1, "{says}");
+    }
+}
+
+fn paths(server: &Server) -> Vec<String> {
+    server.seen().iter().map(|seen| seen.path.clone()).collect()
+}
+
+/// Whoever enters an address often leaves out the end.
+#[test]
+fn an_address_without_its_end_works_all_the_same() {
+    let page = Answer::refusal(404, "404 page not found");
+    let in_words = error(Speaks::Common, 404, "", "File Not Found");
+    let site = Answer {
+        head: vec![("content-type", "text/html".into())],
+        ..Answer::refusal(200, "<html>A page for people</html>")
+    };
+    for wrong in [page, in_words, Answer::refusal(405, ""), site] {
+        let fine = Answer::stream(&words(Speaks::Common, &["Yes."], End::Finished));
+        let server = Server::new([wrong, fine]);
+        let connection = Connection::new(Provider::at(&server.address).unwrap(), KEY, "model");
+        for _ in 0..2 {
+            let (steps, end) = ask(&connection);
+            assert_eq!(steps, [Step::Say("Yes.".into())]);
+            assert!(end.is_ok(), "{end:?}");
+        }
+        let long = "/v1/chat/completions";
+        assert_eq!(paths(&server), ["/chat/completions", long, long]);
+    }
+}
+
+#[test]
+fn an_address_where_nobody_knows_the_question_is_a_wrong_choice() {
+    let page = || Answer::refusal(404, "404 page not found");
+    let server = Server::new([page()]);
+    for (address, requests) in [("", 2), ("/v1", 1)] {
+        server.now(page());
+        let address = format!("{}{address}", server.address);
+        let connection = Connection::new(Provider::at(&address).unwrap(), KEY, "model");
+        let trouble = ask(&connection).1.unwrap_err();
+        let AiTrouble::WrongChoice(words) = trouble else {
+            panic!("{trouble:?}")
+        };
+        assert!(
+            words.contains("address") && words.contains(&address),
+            "{words}"
+        );
+        assert_eq!(server.seen().len(), requests);
+    }
+    // There is somebody at the longer address, so what that one says counts.
+    let refused = error(Speaks::Common, 401, "", "Who are you?");
+    let server = Server::new([page(), refused]);
+    let connection = Connection::new(Provider::at(&server.address).unwrap(), KEY, "model");
+    assert_eq!(ask(&connection).1, Err(AiTrouble::KeyRefused));
+}
+
+#[test]
+fn who_cannot_be_reached_is_named() {
+    let own = Provider::at("https://ai.example/v1").unwrap();
+    let trouble = no_answer(LineTrouble::Nobody, &own).trouble;
+    let AiTrouble::Unreachable(words) = trouble else {
+        panic!("{trouble:?}")
+    };
+    assert!(
+        words.contains("ai.example") && words.contains("address"),
+        "{words}"
+    );
+    let known = Provider::known("OpenRouter").unwrap();
+    let trouble = no_answer(LineTrouble::Nobody, &known).trouble;
+    let AiTrouble::Unreachable(words) = trouble else {
+        panic!("{trouble:?}")
+    };
+    assert!(
+        words.contains("OpenRouter") && !words.contains("address"),
+        "{words}"
+    );
+    // Without any network no name can be looked up, but a mistyped one is not known either.
+    let trouble = no_answer(LineTrouble::Offline, &known).trouble;
+    assert_eq!(trouble, AiTrouble::NoInternet);
+    let trouble = no_answer(LineTrouble::Offline, &own).trouble;
+    assert!(words_of(&trouble).contains("ai.example"), "{trouble:?}");
+}
+
+/// The task waits for the network, and shows it. A second try at once would only be over as fast as the first.
+#[test]
+fn a_gap_in_the_connection_is_left_to_the_task() {
+    for provider in ["OpenRouter", "Ollama"].map(|name| Provider::known(name).unwrap()) {
+        for (line, at_once, waits) in [
+            (LineTrouble::Offline, false, true),
+            (LineTrouble::Nobody, false, true),
+            // An old connection that broke. A new one can be fine.
+            (LineTrouble::Cut, true, true),
+            (LineTrouble::Unsafe, false, false),
+        ] {
+            let failure = no_answer(line, &provider);
+            assert_eq!(failure.again.is_some(), at_once, "{line:?}");
+            assert_eq!(failure.trouble.waits().is_some(), waits, "{line:?}");
+            assert_eq!(failure.trouble.is_final(), !waits, "{line:?}");
+        }
+    }
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = free.local_addr().unwrap();
+    drop(free);
+    let connection = Connection::new(
+        Provider::at(&format!("http://{place}/v1")).unwrap(),
+        "",
+        "model",
+    );
+    let trouble = ask(&connection).1.unwrap_err();
+    assert!(trouble.waits().is_some(), "{trouble:?}");
+    let fine = Answer::stream(&words(Speaks::Common, &["Yes."], End::Finished));
+    let _server = Server::on(TcpListener::bind(place).unwrap(), [fine]);
+    assert_eq!(ask(&connection).0, [Step::Say("Yes.".into())]);
+}
+
+/// Whatever the connection itself tries again, the task may try again too.
+#[test]
+fn nothing_is_both_tried_again_and_final() {
+    let sayings = [
+        "",
+        "Not found.",
+        "You exceeded your quota.",
+        "The model does not exist.",
+        "prompt is too long",
+        "It does not support tools.",
+        "No endpoints found.",
+        "rate limit",
+    ];
+    for speaks in ALL {
+        let provider = connection(speaks, &Server::new([])).provider();
+        for (status, says) in (300..600).flat_map(|status| sayings.map(|says| (status, says))) {
+            let body = serde_json::json!({"error": {"message": says}}).to_string();
+            let failure = refusal(status, body.as_bytes(), &provider, KEY);
+            let trouble = &failure.trouble;
+            let at = format!("{speaks:?}, {status}, {says}: {failure:?}");
+            assert!(failure.again.is_none() || !trouble.is_final(), "{at}");
+            assert_eq!(trouble.waits().is_some(), !trouble.is_final(), "{at}");
+        }
     }
 }
 
@@ -273,10 +647,10 @@ fn nobody_there_is_told_apart_from_no_internet() {
     drop(free);
     let connection = Connection::new(Provider::at(&address).unwrap(), "", "model");
     let trouble = ask(&connection).1.unwrap_err();
-    assert!(
-        words_of(&trouble).contains("No model server answers"),
-        "{trouble:?}"
-    );
+    let AiTrouble::Unreachable(words) = trouble else {
+        panic!("{trouble:?}")
+    };
+    assert!(words.contains("No model server answers"), "{words}");
 }
 
 #[test]

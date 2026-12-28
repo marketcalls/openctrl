@@ -107,7 +107,10 @@ impl Answer {
 impl Server {
     /// Gives these answers one after the other. The last one stays.
     pub fn new(answers: impl IntoIterator<Item = Answer>) -> Server {
-        let lines = TcpListener::bind("127.0.0.1:0").unwrap();
+        Server::on(TcpListener::bind("127.0.0.1:0").unwrap(), answers)
+    }
+
+    pub fn on(lines: TcpListener, answers: impl IntoIterator<Item = Answer>) -> Server {
         let address = format!("http://{}", lines.local_addr().unwrap());
         let shared = Arc::new(Shared {
             answers: Mutex::new(answers.into_iter().collect()),

@@ -275,6 +275,25 @@ impl Provider {
     pub(crate) fn is_local(&self) -> bool {
         is_here(&self.address)
     }
+
+    /// Whether the person entered the address, so that it can be wrong.
+    pub(crate) fn is_own(&self) -> bool {
+        self.speaks == Speaks::Common && KNOWN.iter().all(|known| known.provider() != *self)
+    }
+
+    /// The same place with what most services of this kind have at the end of their address. Nothing if it is there already.
+    pub(crate) fn further(&self) -> Option<Provider> {
+        let path = self.address.path().trim_end_matches('/');
+        if !self.is_own() || path.ends_with("/v1") {
+            return None;
+        }
+        let mut address = self.address.clone();
+        address.set_path(&format!("{path}/v1"));
+        Some(Provider {
+            address,
+            ..self.clone()
+        })
+    }
 }
 
 /// Only names and numbers that can never lead to another computer.
@@ -356,6 +375,36 @@ mod tests {
                 Err(BadAddress::NotAnAddress),
                 "{wrong}"
             );
+        }
+    }
+
+    #[test]
+    fn only_an_address_of_the_person_can_lack_its_end() {
+        let further = |address| {
+            Some(
+                Provider::at(address)
+                    .unwrap()
+                    .further()?
+                    .address
+                    .to_string(),
+            )
+        };
+        for (address, expected) in [
+            ("https://ai.example", Some("https://ai.example/v1")),
+            ("https://ai.example/api/", Some("https://ai.example/api/v1")),
+            ("http://localhost:9000", Some("http://localhost:9000/v1")),
+            ("https://ai.example/v1", None),
+            ("https://ai.example/v1/", None),
+            // The key of a place never leaves it.
+            (
+                "https://ai.example//other.example",
+                Some("https://ai.example//other.example/v1"),
+            ),
+        ] {
+            assert_eq!(further(address).as_deref(), expected, "{address}");
+        }
+        for known in &KNOWN {
+            assert_eq!(known.provider().further(), None, "{}", known.name);
         }
     }
 

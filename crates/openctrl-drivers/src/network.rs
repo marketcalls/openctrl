@@ -8,6 +8,7 @@ use rig_core::http_client::{
 use rig_reqwest::ReqwestClient;
 use rig_reqwest::reqwest::{self, Client, redirect};
 use std::error::Error;
+use std::io::{self, ErrorKind};
 use std::iter::successors;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -36,13 +37,16 @@ impl Network {
     }
 
     /// What stays on this computer goes past every proxy, because a proxy is another computer.
-    pub(crate) fn client(&self, local: bool) -> &Client {
-        if local { &self.here } else { &self.internet }
+    pub(crate) fn client(&self, local: bool) -> Client {
+        match local {
+            true => self.here.clone(),
+            false => self.internet.clone(),
+        }
     }
 
     pub(crate) fn line(&self, local: bool, bill: Bill) -> Line {
         Line {
-            client: self.client(local).clone().into(),
+            client: self.client(local).into(),
             trouble: Arc::default(),
             bill,
         }
@@ -52,8 +56,12 @@ impl Network {
 /// Why no answer came at all.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LineTrouble {
+    /// Nothing gets out of this computer, or nobody knows the name.
+    Offline,
+    /// The name is known, but nobody there takes the call.
     Nobody,
-    TooSlow,
+    /// There was a connection, and it broke or went dead. The next one can be fine at once.
+    Cut,
     /// Somebody answered who could not prove to be the service.
     Unsafe,
 }
@@ -63,16 +71,27 @@ impl LineTrouble {
     pub(crate) fn of(error: &(dyn Error + 'static)) -> Option<LineTrouble> {
         let mut causes = successors(Some(error), |&error| error.source());
         let cause = causes.find_map(|cause| cause.downcast_ref::<reqwest::Error>())?;
-        Some(
-            if causes.any(|cause| cause.to_string().contains("certificate")) {
-                LineTrouble::Unsafe
-            } else if cause.is_timeout() {
-                LineTrouble::TooSlow
-            } else {
-                LineTrouble::Nobody
-            },
-        )
+        let rest: Vec<_> = causes.collect();
+        let is_unsafe = rest
+            .iter()
+            .any(|cause| cause.to_string().contains("certificate"));
+        Some(match cause {
+            _ if is_unsafe => LineTrouble::Unsafe,
+            _ if !cause.is_connect() => LineTrouble::Cut,
+            _ if cause.is_dns() || rest.iter().any(|cause| has_no_way(*cause)) => {
+                LineTrouble::Offline
+            }
+            _ => LineTrouble::Nobody,
+        })
     }
+}
+
+fn has_no_way(cause: &(dyn Error + 'static)) -> bool {
+    let kind = cause.downcast_ref::<io::Error>().map(io::Error::kind);
+    matches!(
+        kind,
+        Some(ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown | ErrorKind::HostUnreachable)
+    )
 }
 
 /// Carries one request. The provider library keeps only the text of what goes wrong here, so this keeps the reason.
@@ -162,4 +181,59 @@ fn start() -> Result<Network, String> {
             .build()
             .map_err(|error| error.to_string())?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rig_reqwest::reqwest::dns::{Name, Resolve, Resolving};
+    use std::net::TcpListener;
+    use std::sync::mpsc::channel;
+
+    /// Nobody listens there any more.
+    fn free_address() -> String {
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", free.local_addr().unwrap())
+    }
+
+    /// The way of a request through this client, and where it led.
+    fn go(client: &Client, address: &str) -> Result<u16, LineTrouble> {
+        let (send, answer) = channel();
+        let request = client.get(address).send();
+        Network::get().unwrap().runtime.spawn(async move {
+            let _ = send.send(request.await);
+        });
+        let answer = answer.recv().unwrap();
+        answer
+            .map(|answer| answer.status().as_u16())
+            .map_err(|error| LineTrouble::of(&error).unwrap())
+    }
+
+    struct NobodyKnows;
+
+    impl Resolve for NobodyKnows {
+        fn resolve(&self, _: Name) -> Resolving {
+            Box::pin(async { Err("no such name".into()) })
+        }
+    }
+
+    #[test]
+    fn no_way_out_is_told_apart_from_nobody_there() {
+        let plain = Client::builder().no_proxy().build().unwrap();
+        assert_eq!(go(&plain, &free_address()), Err(LineTrouble::Nobody));
+        let nameless = Client::builder().no_proxy().dns_resolver(NobodyKnows);
+        let nameless = nameless.build().unwrap();
+        let answer = go(&nameless, "http://ai.example/");
+        assert_eq!(answer, Err(LineTrouble::Offline));
+        let deaf = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", deaf.local_addr().unwrap());
+        std::thread::spawn(move || drop(deaf.accept()));
+        assert_eq!(go(&plain, &address), Err(LineTrouble::Cut));
+        for (kind, no_way) in [
+            (ErrorKind::NetworkUnreachable, true),
+            (ErrorKind::ConnectionRefused, false),
+        ] {
+            assert_eq!(has_no_way(&io::Error::from(kind)), no_way);
+        }
+    }
 }

@@ -42,7 +42,8 @@ const COMMON: Dialect = Dialect::gateway("openai-compatible", "", "");
 
 /// A service, the person's key for it, and a model.
 pub struct Connection {
-    provider: Provider,
+    /// Its address can turn out to lack its end.
+    provider: Mutex<Provider>,
     key: String,
     model: String,
     /// How long the service may say nothing at all before openctrl gives up.
@@ -63,7 +64,7 @@ impl Connection {
                 false => SILENCE,
             },
             wants_thinking: provider.wants_thinking(),
-            provider,
+            provider: Mutex::new(provider),
             key: key.trim().into(),
             model: model.trim().into(),
             bills: Mutex::default(),
@@ -71,9 +72,12 @@ impl Connection {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn provider(&self) -> &Provider {
-        &self.provider
+    pub(crate) fn provider(&self) -> Provider {
+        self.its_provider().clone()
+    }
+
+    fn its_provider(&self) -> MutexGuard<'_, Provider> {
+        self.provider.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     #[cfg(test)]
@@ -89,11 +93,11 @@ impl Connection {
     }
 
     fn check_key(&self) -> Result<(), AiTrouble> {
-        self.provider.check_key(&self.key)
+        self.its_provider().check_key(&self.key)
     }
 
     fn prices(&self) -> Option<Prices> {
-        self.provider.prices(&self.model)
+        self.its_provider().prices(&self.model)
     }
 
     fn originals(&self) -> MutexGuard<'_, Originals> {
@@ -106,12 +110,12 @@ impl Connection {
         self.bills.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn model(&self, line: Line) -> DynModel<Completion> {
-        let address = self.provider.address.as_str().trim_end_matches('/');
+    fn model(&self, provider: &Provider, line: Line) -> DynModel<Completion> {
+        let address = provider.address.as_str().trim_end_matches('/');
         let key = self.key.as_str();
         let model = self.model.as_str();
         let silence = Some(self.silence);
-        match self.provider.speaks {
+        match provider.speaks {
             Speaks::Anthropic => {
                 let service = AnthropicConfig::new(key)
                     .with_base_url(address)
@@ -128,7 +132,7 @@ impl Connection {
                 model.erase()
             }
             Speaks::OpenRouter | Speaks::Common => {
-                let dialect = match self.provider.speaks {
+                let dialect = match provider.speaks {
                     Speaks::OpenRouter => &OPENROUTER,
                     _ => &COMMON,
                 };
@@ -154,8 +158,9 @@ impl Connection {
         let aside = so_far.aside.clone();
         aside.bill.about(&request);
         self.bills().push(aside.bill.clone());
-        let line = network.line(self.provider.is_local(), aside.bill.clone());
-        let model = self.model(line.clone());
+        let provider = self.provider();
+        let line = network.line(provider.is_local(), aside.bill.clone());
+        let model = self.model(&provider, line.clone());
         let (pieces, _listener) = send(network, model, request, aside, signal.clone());
         let reading = &mut so_far.reading;
         loop {
@@ -172,7 +177,7 @@ impl Connection {
                     return Err(trouble::understand(
                         &report,
                         line,
-                        &self.provider,
+                        &provider,
                         &self.key,
                         reading.began,
                     ));
@@ -184,7 +189,7 @@ impl Connection {
                 News::Steps(steps) => (steps, None),
                 News::StepsAndFailure(steps, failure) => (steps, Some(Err(failure))),
                 News::GaveUp(error) => {
-                    return Err(trouble::gave_up(&error, &self.provider, &self.key));
+                    return Err(trouble::gave_up(&error, &provider, &self.key));
                 }
                 News::Whole(step, text) => (step.into_iter().collect(), Some(Ok(text))),
             };
@@ -197,6 +202,52 @@ impl Connection {
             }
             if let Some(end) = end {
                 return end;
+            }
+        }
+    }
+
+    /// Once more, if the first try broke off at once.
+    fn ask_here(
+        &self,
+        request: &Request,
+        signal: &Signal,
+        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<Reply, Failure> {
+        let speaks = self.provider().speaks;
+        let plain = talk::request(request, speaks)
+            .ok_or_else(|| Failure::last(AiTrouble::Other("Nothing was asked.".into())))?;
+        self.check_key().map_err(Failure::last)?;
+        let mut ready = plain.clone();
+        let mut with_thinking = self.wants_thinking
+            && self
+                .originals()
+                .put_back(&mut ready, &talk::replies(request), speaks);
+        // A second try is paid for too.
+        let mut bills = vec![];
+        let mut first_try = true;
+        loop {
+            let mut so_far = SoFar::default();
+            let end = self.once(ready.clone(), signal, each, &mut so_far);
+            bills.push(so_far.aside.bill);
+            match end {
+                Ok(text) => {
+                    self.originals()
+                        .add(plain.chat_history, &text, so_far.aside.original);
+                    let usage = bill::sum(&bills, self.prices());
+                    return Ok(Reply { text, usage });
+                }
+                Err(failure) if failure.refused && with_thinking && so_far.handed == 0 => {
+                    self.originals().forget();
+                    ready = plain.clone();
+                    with_thinking = false;
+                }
+                Err(Failure {
+                    again: Some(time), ..
+                }) if first_try && so_far.handed == 0 => {
+                    wait(time, signal)?;
+                    first_try = false;
+                }
+                Err(failure) => return Err(failure),
             }
         }
     }
@@ -312,8 +363,9 @@ impl Ai for Connection {
         if self.check_key().is_err() {
             return;
         }
-        let local = self.provider.is_local();
-        let mut address = self.provider.address.clone();
+        let provider = self.provider();
+        let local = provider.is_local();
+        let mut address = provider.address;
         address.set_path("/");
         let warm = move || {
             if let Ok(network) = Network::get() {
@@ -332,43 +384,24 @@ impl Ai for Connection {
         signal: &Signal,
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
     ) -> Result<Reply, AiTrouble> {
-        let speaks = self.provider.speaks;
-        let plain =
-            talk::request(request, speaks).ok_or(AiTrouble::Other("Nothing was asked.".into()))?;
-        self.check_key()?;
-        let mut ready = plain.clone();
-        let mut with_thinking = self.wants_thinking
-            && self
-                .originals()
-                .put_back(&mut ready, &talk::replies(request), speaks);
-        // A second try is paid for too.
-        let mut bills = vec![];
-        let mut first_try = true;
-        loop {
-            let mut so_far = SoFar::default();
-            let end = self.once(ready.clone(), signal, each, &mut so_far);
-            bills.push(so_far.aside.bill);
-            match end {
-                Ok(text) => {
-                    self.originals()
-                        .add(plain.chat_history, &text, so_far.aside.original);
-                    let usage = bill::sum(&bills, self.prices());
-                    return Ok(Reply { text, usage });
-                }
-                Err(failure) if failure.refused && with_thinking && so_far.handed == 0 => {
-                    self.originals().forget();
-                    ready = plain.clone();
-                    with_thinking = false;
-                }
-                Err(Failure {
-                    again: Some(time), ..
-                }) if first_try && so_far.handed == 0 => {
-                    wait(time, signal).map_err(|failure| failure.trouble)?;
-                    first_try = false;
-                }
-                Err(failure) => return Err(failure.trouble),
-            }
+        let first = match self.ask_here(request, signal, each) {
+            Err(failure) if failure.no_service => failure,
+            end => return end.map_err(|failure| failure.trouble),
+        };
+        let here = self.provider();
+        let Some(further) = here.further() else {
+            return Err(first.trouble);
+        };
+        *self.its_provider() = further;
+        let end = self.ask_here(request, signal, each);
+        if end.is_err() {
+            *self.its_provider() = here;
         }
+        end.map_err(|failure| match failure.no_service {
+            // There is nothing either, and the person knows only the first address.
+            true => first.trouble,
+            false => failure.trouble,
+        })
     }
 
     fn used(&self) -> Usage {
@@ -379,9 +412,10 @@ impl Ai for Connection {
 impl fmt::Debug for Connection {
     /// Without the key. Only whether there is one.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let provider = self.provider();
         f.debug_struct("Connection")
-            .field("provider", &self.provider.name)
-            .field("address", &self.provider.address.as_str())
+            .field("provider", &provider.name)
+            .field("address", &provider.address.as_str())
             .field("model", &self.model)
             .field("has_key", &!self.key.is_empty())
             .finish()

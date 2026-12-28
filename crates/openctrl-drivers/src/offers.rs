@@ -2,7 +2,7 @@
 
 use crate::network::{LineTrouble, Network};
 use crate::provider::{Provider, Speaks};
-use crate::trouble;
+use crate::trouble::{self, Failure};
 use openctrl_core::ai::AiTrouble;
 use rig_reqwest::reqwest::{Error, RequestBuilder};
 use serde_json::Value;
@@ -34,18 +34,38 @@ impl Provider {
         self.check_key(key)?;
         if self.speaks == Speaks::OpenRouter {
             // Its list is open to everybody, so only this shows whether the key is right.
-            self.get("key", key)?;
+            self.get("key", key).map_err(|failure| failure.trouble)?;
         }
+        let list = self.list(key);
+        let is_there = match &list {
+            Ok(list) => list.is_some(),
+            Err(failure) => !failure.no_service,
+        };
+        if !is_there && let Some(further) = self.further() {
+            match further.list(key).map_err(|failure| failure.trouble) {
+                Ok(Some(offers)) => return Ok(offers),
+                // So there is somebody, who wants another key.
+                Err(AiTrouble::KeyRefused) => return Err(AiTrouble::KeyRefused),
+                _ => {}
+            }
+        }
+        list.map(Option::unwrap_or_default)
+            .map_err(|failure| failure.trouble)
+    }
+
+    /// Nothing if the service has no such list.
+    fn list(&self, key: &str) -> Result<Option<Vec<Offer>>, Failure> {
         let path = match self.speaks {
             Speaks::Anthropic => "v1/models?limit=1000",
             _ => "models",
         };
         let Some(list) = self.get(path, key)? else {
-            return Ok(vec![]);
+            return Ok(None);
         };
         let list = list["data"].as_array();
         let list = list.ok_or_else(|| trouble::no_service(self))?;
-        Ok(list.iter().filter_map(|model| self.offer(model)).collect())
+        let offers = list.iter().filter_map(|model| self.offer(model));
+        Ok(Some(offers.collect()))
     }
 
     fn offer(&self, model: &Value) -> Option<Offer> {
@@ -79,8 +99,8 @@ impl Provider {
     }
 
     /// Nothing if the service knows no such page.
-    fn get(&self, path: &str, key: &str) -> Result<Option<Value>, AiTrouble> {
-        let network = Network::get()?;
+    fn get(&self, path: &str, key: &str) -> Result<Option<Value>, Failure> {
+        let network = Network::get().map_err(Failure::last)?;
         let address = self.address.as_str().trim_end_matches('/');
         let mut request = network
             .client(self.is_local())
@@ -102,7 +122,7 @@ impl Provider {
             .map_err(|_| trouble::no_service(self))?
             .map_err(|error| {
                 let line = LineTrouble::of(&error).unwrap_or(LineTrouble::Nobody);
-                trouble::no_answer(line, self).trouble
+                trouble::no_answer(line, self)
             })?;
         match status {
             200..300 => {
@@ -110,7 +130,7 @@ impl Provider {
                 answer.map(Some).map_err(|_| trouble::no_service(self))
             }
             404 | 405 if self.speaks == Speaks::Common => Ok(None),
-            _ => Err(trouble::refusal(status, &body, self, key).trouble),
+            _ => Err(trouble::refusal(status, &body, self, key)),
         }
     }
 }
