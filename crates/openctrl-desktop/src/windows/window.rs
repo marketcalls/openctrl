@@ -78,6 +78,7 @@ impl Windows {
             app,
             title,
             dialog,
+            minimized: false,
             place: system::scale(window).place(seen),
             address: None,
         }

@@ -75,6 +75,7 @@ impl Windows {
             app: owner.map_or_else(|| app.clone(), running),
             title,
             dialog: modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog,
+            minimized: false,
             place,
             address: None,
         })

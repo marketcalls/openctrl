@@ -50,6 +50,8 @@ pub struct Window {
     pub title: String,
     /// A dialog, a sheet or an alert, also one that belongs to another process.
     pub dialog: bool,
+    /// Put away by the person or by openctrl. Its place is the one that it comes back to, or nothing.
+    pub minimized: bool,
     pub place: Place,
     /// Of the page, in a browser. Nothing if this is no browser. An error if it is one and the address cannot be read: then the
     /// window is treated as hidden.

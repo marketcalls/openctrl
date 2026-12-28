@@ -123,7 +123,8 @@ fn written(seen: &Seen, quote: &mut Quote) -> String {
     for window in &look.others {
         let title = quote(&window.title, NAME);
         let app = quote(&window.app.name, NAME);
-        lines.push(format!("[window {}] {title} of {app}", window.id.0));
+        let away = if window.minimized { " (minimized)" } else { "" };
+        lines.push(format!("[window {}] {title} of {app}{away}", window.id.0));
     }
     lines.join("\n")
 }
@@ -320,6 +321,17 @@ mod tests {
 
     fn told(seen: &Seen) -> String {
         describe(seen, &mut Masker::new(None))
+    }
+
+    #[test]
+    fn a_minimized_window_is_named_as_one() {
+        let mut seen = seen(vec![]);
+        seen.look.others = vec![window(1, "Letters", "Sam"), window(2, "Letters", "Ana")];
+        seen.look.others[1].minimized = true;
+        let told = told(&seen);
+        let last: Vec<_> = told.lines().rev().take(2).collect();
+        assert!(last[0].ends_with("of \"Letters\" (minimized)"), "{told}");
+        assert!(last[1].ends_with("of \"Letters\""), "{told}");
     }
 
     #[test]

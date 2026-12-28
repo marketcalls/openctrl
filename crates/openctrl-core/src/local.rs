@@ -31,12 +31,12 @@ pub enum Missing {
 impl Local {
     /// What it does to the screen that the person sees now.
     pub fn actions(&self, look: &Look) -> Result<Vec<Action>, Missing> {
-        // A dialog cannot be half of a screen.
+        // A dialog cannot be half of a screen, and the person does not see a minimized window.
         let mut windows = look
             .window
             .iter()
             .chain(&look.others)
-            .filter(|window| !window.dialog)
+            .filter(|window| !window.dialog && !window.minimized)
             .map(|window| window.id);
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
@@ -865,6 +865,9 @@ mod tests {
                 arrange(3, Position::Right)
             ])
         );
+        look.others[1].minimized = true;
+        let right = arrange(4, Position::Right);
+        assert_eq!(Local::SideBySide.actions(&look).unwrap()[1], right);
         look.others.truncate(1);
         assert_eq!(Local::SideBySide.actions(&look), Err(Missing::SecondWindow));
         look.window = None;
