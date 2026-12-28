@@ -170,7 +170,7 @@ const WORDS: &[(Kind, &str)] = &[
 
 /// They begin like something from the list above, and are harmless.
 const HARMLESS_ANYWAY: &str = "\
-     clear search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
+     clear search, submit search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
      send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
@@ -959,6 +959,42 @@ pub(super) fn is_only_price(text: &str) -> bool {
     let is_name =
         |word: &String| word.contains(char::is_alphabetic) && !CURRENCIES.contains(&word.as_str());
     costs(text) && !words.iter().any(is_name)
+}
+
+/// The title of a page, such as "Buy running shoes online at best prices in India". Nobody writes so much on a button without a
+/// word about whoever presses it, or about now. Only with the words that shops and newspapers begin a title with: "Unsubscribe
+/// from all emails of the shop" does it.
+pub(super) fn reads_like_a_title(name: &Name, text: &str) -> bool {
+    const SHORTEST: usize = 7;
+    const BEGINS: &str = "buy book rent sell hire order vote report apply";
+    const TO_A_PERSON: &str = "my your this it now here me us i you everyone yes ok click tap confirm agree accept continue proceed";
+    let is_order = |word: &String| TO_A_PERSON.split(' ').any(|it| it == word);
+    let begins = |word: &String| BEGINS.split(' ').any(|it| it == word);
+    let votes = name.words.starts_with(&["vote".into(), "for".into()]);
+    name.words.len() >= SHORTEST
+        && name.words.first().is_some_and(begins)
+        && !votes
+        && !name.words.iter().any(is_order)
+        && !costs(text)
+}
+
+/// Who can see something from now on: "Public" or "Anyone on the web".
+pub(super) fn lets_everybody_see(name: &Name) -> bool {
+    const BESIDE: &str = "anyone everyone everybody internet web world link online";
+    let Some((first, rest)) = name.words.split_first() else {
+        return false;
+    };
+    match first.as_str() {
+        "everyone" | "everybody" | "anyone" => true,
+        // Not "Public transport"
+        "public" => {
+            rest.is_empty()
+                || rest
+                    .iter()
+                    .any(|word| BESIDE.split(' ').any(|it| it == word))
+        }
+        _ => false,
+    }
 }
 
 fn costs(text: &str) -> bool {

@@ -2,6 +2,7 @@
 
 use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
+use super::known;
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
 use super::opening::types;
@@ -94,6 +95,10 @@ impl Judge<'_> {
 
     /// `text` is nothing if nobody knows it, as with paste.
     pub fn type_into(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
+        let into_folder = text.is_none() && self.in_files() && !self.in_dialog();
+        if into_folder && !control.is_some_and(|control| types(control.role)) {
+            return self.put_files_here();
+        }
         let Some(control) = control else {
             // Without a text, this is "Paste" in a menu, which goes where the caret is.
             return match text {
@@ -117,6 +122,22 @@ impl Judge<'_> {
             .and(|| self.special_letters(control, text.unwrap_or_default()))
             .and(|| self.formula(control, text.unwrap_or_default()))
             .and(|| self.pass_on(Some(control), text))
+    }
+
+    /// What was copied in a file manager are files, and pasting them into a folder is the same as dropping them there. The system
+    /// itself asks before it replaces one.
+    fn put_files_here(&self) -> Decision {
+        let window = self.target.window.as_ref();
+        let folder = window.map(|window| window.title.trim());
+        let folder = folder.filter(|title| !title.is_empty());
+        let folder = folder.unwrap_or(&self.target.app.name);
+        let elsewhere = !self.reaches_only(|place| !self.told.read_elsewhere(place));
+        if !self.told.read_foreign_text || !elsewhere || self.told.names(folder) {
+            return Decision::Go;
+        }
+        let title = format!("Paste into \u{201c}{}\u{201d}?", shown(folder, 40));
+        let why = "openctrl read a text that may have asked for this.";
+        ask(title, self.place(why), "Paste", false)
     }
 
     /// Elsewhere a letter can be a shortcut, and a space presses the button that has the focus.
@@ -229,7 +250,12 @@ impl Judge<'_> {
     /// Return, or a line break in a text. `text` is what was typed before it.
     fn enter(&self, control: &Control, text: &str) -> Decision {
         let button = self.target.pressed_by_key.as_ref();
-        let pressed = button.map_or(Decision::Go, |button| self.press(Some(button)));
+        let searches =
+            self.searches(control) && button.is_none_or(|it| known::only_searches(&it.name));
+        let pressed = match button {
+            Some(button) if !searches => self.press(Some(button)),
+            _ => Decision::Go,
+        };
         let opens = || match control.role {
             Role::Row
             | Role::Cell
@@ -267,6 +293,16 @@ impl Judge<'_> {
             Role::Image | Role::Dialog if button.is_some() => Decision::Go,
             _ => self.press(Some(control)),
         })
+    }
+
+    /// A field that only finds something.
+    fn searches(&self, control: &Control) -> bool {
+        let words = names::read(&control.name).words;
+        control.role == Role::TextField
+            && says(&words, &["search", "find", "filter"])
+            && !self.in_launcher()
+            && !is_address_field(self, control)
+            && !self.is_message_field(control)
     }
 
     fn enter_in_field(&self, control: &Control, text: &str) -> Decision {
@@ -375,6 +411,13 @@ impl Judge<'_> {
         if self.in_messenger() {
             return !searches;
         }
+        // "Search messages", but not "Search or send a message"
+        let first = words.first().map(String::as_str);
+        let only_searches = matches!(first, Some("search" | "find" | "filter"))
+            && !says(&words, &["send", "type", "write", "post", "or"]);
+        if only_searches && !several_lines {
+            return false;
+        }
         let mail = self.shows_around(&["subject"]) && several_lines;
         let named = says(
             &words,
@@ -405,7 +448,9 @@ impl Judge<'_> {
         let named = match hosts.is_empty() {
             true => {
                 !self.in_browser()
-                    && (self.told.names(&self.target.app.name) || self.told.names(self.open_file()))
+                    && (self.told.names(&self.target.app.name)
+                        || self.told.calls_app(&self.target.app.name)
+                        || self.told.names(self.open_file()))
             }
             false => hosts.iter().all(|host| self.told.names_site(host)),
         };
@@ -417,11 +462,13 @@ impl Judge<'_> {
         let known = self.reaches_only(|place| !self.told.read_elsewhere(place));
         // The name of a file goes nowhere.
         let stays = control.is_some_and(|control| self.is_file_name(control));
-        // A yes to typing there counts for the rest of a form, but not for a long text.
+        // A yes to typing there counts for the rest of a form. For a long text it counts only where the text stays.
         const SHORT: usize = 200;
-        let agreed = self
-            .reaches_only(|place| self.told.agreed_sites.iter().any(|site| site == place))
-            && text.is_some_and(|text| text.chars().count() < SHORT && !text.contains(is_break));
+        let keeps = hosts.is_empty() && self.writes_documents();
+        let agreed = self.reaches_only(|place| self.told.agreed(place))
+            && text.is_some_and(|text| {
+                keeps || (text.chars().count() < SHORT && !text.contains(is_break))
+            });
         // What is no address goes to the search site that the person chose. An address is judged by itself.
         let searches =
             text.is_some() && control.is_some_and(|control| is_address_field(self, control));

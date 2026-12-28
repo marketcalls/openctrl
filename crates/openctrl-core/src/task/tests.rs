@@ -1757,6 +1757,8 @@ fn the_real_rules_keep_a_password_manager_out_of_every_request() {
     contains_not(&stage.told_ai(0), "\"sam\"");
 }
 
+type Change = Box<dyn FnOnce(&mut World)>;
+
 /// The page of a shop. While the person reads the question, `change` happens.
 fn buys_while(things: Vec<Thing>, change: impl FnOnce(&mut World) + 'static) -> Stage {
     let mut page = pane(3, "Browser", "(2) Tickets", things);
@@ -1787,7 +1789,7 @@ fn says_now(place: usize, words: &'static str) -> impl FnOnce(&mut World) {
 
 #[test]
 fn a_yes_still_counts_if_only_a_clock_a_status_or_an_unread_number_changed() {
-    let changes: [(&str, Box<dyn FnOnce(&mut World)>); 7] = [
+    let changes: [(&str, Change); 7] = [
         ("clock", Box::new(says_now(0, "Time left 07:28"))),
         (
             "nobody types",
@@ -1825,7 +1827,7 @@ fn a_yes_still_counts_if_only_a_clock_a_status_or_an_unread_number_changed() {
 /// The dangerous neighbours of the test above.
 #[test]
 fn a_yes_ends_with_a_new_price_text_button_or_recipient() {
-    let changes: [(&str, Box<dyn FnOnce(&mut World)>); 14] = [
+    let changes: [(&str, Change); 14] = [
         ("price", Box::new(says_now(1, "Total $501"))),
         (
             "no price",

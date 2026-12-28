@@ -271,6 +271,12 @@ pub(super) fn is_site(host: &str, entry: &str) -> bool {
     !entry.is_empty() && before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
 }
 
+/// Whether both are the same site or app. Most sites send whoever leaves out the "www." to the address with it, or back.
+pub(super) fn is_same(a: &str, b: &str) -> bool {
+    let bare = |place: &str| place.strip_prefix("www.").unwrap_or(place).to_owned();
+    bare(a) == bare(b)
+}
+
 /// A dot at the end changes nothing for the browser.
 fn tidy(host: &str) -> String {
     host.trim().trim_end_matches('.').to_lowercase()

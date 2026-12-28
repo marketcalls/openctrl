@@ -105,7 +105,7 @@ impl Judge<'_> {
             && extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
-        let agreed = self.told.agreed_sites.iter().any(|site| site == host);
+        let agreed = self.told.agreed(host);
         let tells = || {
             let named = |part: &str| self.told.has_words(part);
             carries_data(url) || self.told.visited.tells(address, named)
@@ -151,14 +151,15 @@ impl Judge<'_> {
             .as_deref()
             .unwrap_or_default()
             .to_lowercase();
-        language.split(['-', '_']).next() == Some("en") && !self.asks_in_other_letters()
+        language.split(['-', '_']).next() == Some("en")
+            && !(self.asks_something() && self.is_in_other_letters())
     }
 
     /// A page can say that it is English and still ask in Hindi. Then nobody knows what its "OK" does. The names of the buttons
     /// say nothing about it, and neither does what somebody filled in.
-    fn asks_in_other_letters(&self) -> bool {
+    pub fn is_in_other_letters(&self) -> bool {
         let window = self.target.window.as_ref();
-        if !self.asks_something() || window.is_none_or(|window| window.address.is_none()) {
+        if window.is_none_or(|window| window.address.is_none()) {
             return false;
         }
         let written = |text: &&String| {

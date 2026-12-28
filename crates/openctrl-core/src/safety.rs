@@ -8,6 +8,7 @@ mod draw;
 mod families;
 mod formula;
 mod judge;
+mod known;
 mod meaning;
 mod names;
 #[cfg(test)]
@@ -95,7 +96,8 @@ pub struct Told {
 impl Told {
     /// Text from somebody else was read, and at least part of it not in this place.
     pub(crate) fn read_elsewhere(&self, place: &str) -> bool {
-        let here = !self.read_in.is_empty() && self.read_in.iter().all(|read| read == place);
+        let mut read_in = self.read_in.iter();
+        let here = !self.read_in.is_empty() && read_in.all(|read| places::is_same(read, place));
         self.read_foreign_text && !here
     }
 
@@ -272,6 +274,7 @@ mod tests {
             include_str!("safety/families.rs"),
             include_str!("safety/formula.rs"),
             include_str!("safety/judge.rs"),
+            include_str!("safety/known.rs"),
             include_str!("safety/meaning.rs"),
             include_str!("safety/names.rs"),
             include_str!("safety/opening.rs"),

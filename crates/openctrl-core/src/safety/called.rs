@@ -1,6 +1,7 @@
 //! Sites that the person calls by their name: "open Example" for www.example.com. Hardly anybody says "dot com".
 
 use super::Told;
+use super::names::read;
 use crate::address::Address;
 use url::form_urlencoded;
 
@@ -55,6 +56,24 @@ impl Told {
             let after = OPENS.iter().find_map(|opens| after(&words[at..], opens));
             after.is_some_and(|rest| begins_with(rest, name, ending))
         })
+    }
+
+    /// Whether the request calls this app by the last word of its name, or by its name in two words: "in Word", "in text edit".
+    /// Good for typing there, and not for somebody's own data.
+    pub(super) fn calls_app(&self, app: &str) -> bool {
+        const INTO: &str = "in into with using open";
+        const SHORTEST: usize = 4;
+        let name = read(app).words;
+        let words = self.pieces();
+        let Some(last) = name.last().filter(|last| last.len() >= SHORTEST) else {
+            return false;
+        };
+        let short = name.len() > 1 && !is_in(ORDINARY, last);
+        let by_last = words
+            .windows(2)
+            .any(|two| short && is_in(INTO, &two[0]) && two[1] == *last);
+        let apart = name.len() == 1 && words.windows(2).any(|two| two.concat() == *last);
+        !self.refuses() && (by_last || apart)
     }
 
     /// A search on a site for nothing but words of the request. It tells the site no more than the person did.

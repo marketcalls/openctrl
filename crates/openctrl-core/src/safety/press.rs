@@ -2,6 +2,7 @@
 
 use super::decision::{Decision, ask};
 use super::judge::{Judge, says};
+use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
 use super::names::{self, Name, shown};
 use super::opening::types;
@@ -40,6 +41,13 @@ impl Judge<'_> {
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
             return self.does(risk.kind, Some(control));
         }
+        let chooses = matches!(
+            control.role,
+            Role::RadioButton | Role::MenuItem | Role::Switch
+        );
+        if chooses && meaning::lets_everybody_see(&name) {
+            return self.does(Kind::Share, Some(control));
+        }
         // A page can call anything a tab or a text, and make it buy.
         let costs = match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField | Role::Slider => false,
@@ -54,6 +62,14 @@ impl Judge<'_> {
         }
         match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField => return Decision::Go,
+            Role::Button | Role::Link | Role::Image | Role::Text | Role::Group | Role::Other => {
+                if let Some(sign) = known::sign(&control.name) {
+                    return self.press_sign(control, sign);
+                }
+            }
+            _ => {}
+        }
+        match control.role {
             Role::Slider => return self.setting(control),
             Role::Tab | Role::PopUpButton => return self.unless_warned(control, &name, meaning),
             Role::Row | Role::Cell | Role::Text | Role::Heading | Role::List | Role::Table => {
@@ -81,6 +97,27 @@ impl Judge<'_> {
             };
         }
         self.press_named(control, &name, meaning)
+    }
+
+    /// "+", "\u{d7}" and "\u{203a}" are in no language.
+    fn press_sign(&self, control: &Control, sign: Sign) -> Decision {
+        let around = self.texts_around(control);
+        let texts = || around.iter().copied();
+        let row = control.row.as_deref().unwrap_or_default().trim();
+        let warns = meaning::hint(texts()).is_some_and(|hint| hint.warns)
+            || (self.asks_something() && (meaning::decides(texts()) || !self.in_english()));
+        let does_more = match sign {
+            // Beside a number it counts, and beside a person it follows them.
+            Sign::Counts => !row.is_empty() && !row.contains(|c: char| c.is_ascii_digit()),
+            // In a list it takes something out.
+            Sign::Closes => !row.is_empty(),
+            Sign::Points => self.is_written() || (self.in_context() && !self.target.complete),
+        };
+        match sign {
+            _ if warns || does_more => self.unknown(control),
+            Sign::Closes => self.close(),
+            _ => self.setting(control),
+        }
     }
 
     /// "Reply" and "Create issue" open a form, or send the one that is filled in.
@@ -135,7 +172,10 @@ impl Judge<'_> {
         let first = name.words.first().map(String::as_str).unwrap_or_default();
         let opens = matches!(control.role, Role::Link | Role::MenuItem);
         match meaning {
-            Meaning::Nameless => self.nameless("Press a button without a name?"),
+            Meaning::Nameless if known::shows_nothing(&control.name) => {
+                self.nameless("Press a button without a name?")
+            }
+            Meaning::Nameless => self.unknown(control),
             Meaning::NotEnglish => self.not_english(&control.name),
             Meaning::Replies
                 if self.in_browser() && !around.is_empty() && !meaning::offers_answers(texts()) =>
@@ -143,6 +183,7 @@ impl Judge<'_> {
                 self.does(Kind::Send, Some(control))
             }
             Meaning::Agrees => hint().map_or_else(|| self.unknown(control), by_hint),
+            Meaning::Goes if self.is_in_other_letters() => self.unknown(control),
             Meaning::Goes if silent && (dialog || first.starts_with("ok")) => self.unknown(control),
             Meaning::Goes => match hint() {
                 Some(hint) => by_hint(hint),
@@ -175,6 +216,7 @@ impl Judge<'_> {
             }
             Meaning::Unknown => match hint().filter(|hint| hint.warns) {
                 Some(hint) if self.asks_something() || !opens => by_hint(hint),
+                _ if !decides && known::is_date(&control.name, texts()) => Decision::Go,
                 _ if decides || (self.asks_something() && !opens) => self.unknown(control),
                 _ => self.setting(control),
             },
@@ -307,10 +349,15 @@ impl Judge<'_> {
         let title = title.unwrap_or_default();
         let marked = title.starts_with(['*', '\u{2022}', '\u{25cf}'])
             || title.ends_with(['*', '\u{2022}', '\u{25cf}']);
-        let said = says(
-            &names::read(title).words,
-            &["edited", "unsaved", "not saved", "modified"],
-        );
+        // "Budget \u{2014} Edited", but not the title of a page about editing.
+        let mut parts = title.split([
+            '\u{2014}', '\u{2013}', '-', '(', ')', '[', ']', '\u{b7}', '|',
+        ]);
+        let said = says(&names::read(title).words, &["unsaved", "not saved"])
+            || parts.any(|part| {
+                let part = part.trim().to_lowercase();
+                part == "edited" || part == "modified"
+            });
         let texts = self.target.around.iter().map(String::as_str);
         if marked || said || meaning::hint(texts).is_some_and(|hint| hint.kind == Kind::Discard) {
             ask(
@@ -330,14 +377,23 @@ impl Judge<'_> {
     /// Something that changes how an app or an account works, after a text was read that may have asked for it.
     pub fn setting(&self, control: &Control) -> Decision {
         let window = self.target.window.as_ref();
-        let title = window
-            .map(|window| names::read(&window.title).words)
-            .unwrap_or_default();
+        let title = window.map(|window| window.title.as_str());
         let address = window.and_then(|window| window.address.as_ref()?.as_ref().ok());
-        let settings = ["settings", "preferences", "account", "admin"];
-        let there = self.in_settings()
-            || says(&title, &settings)
-            || address.is_some_and(|address| settings.iter().any(|word| address.contains(word)));
+        // Without what stands behind the path, which can name any other page.
+        let address = address.and_then(|address| address.split(['?', '#']).next());
+        let settings = [
+            "settings",
+            "preferences",
+            "account",
+            "accounts",
+            "myaccount",
+            "admin",
+        ];
+        let about =
+            |text: Option<&str>| text.is_some_and(|text| says(&names::read(text).words, &settings));
+        // Following a link changes nothing.
+        let there =
+            self.in_settings() || (control.role != Role::Link && (about(title) || about(address)));
         if there && self.told.read_foreign_text && !self.told.names(&control.name) {
             ask(
                 format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40)),
@@ -357,6 +413,9 @@ impl Judge<'_> {
         let first = name.words.first().map(String::as_str).unwrap_or_default();
         let telling = TELLING.contains(&first);
         let costly = matches!(risk.kind, Kind::Pay | Kind::Buy | Kind::Send | Kind::Delete);
+        // A link that is called like a page opens it.
+        let title = matches!(risk.kind, Kind::Buy | Kind::Send)
+            && meaning::reads_like_a_title(name, &control.name);
         let noun = ["trash", "bin"]
             .iter()
             .any(|noun| control.name.trim().eq_ignore_ascii_case(noun));
@@ -372,10 +431,10 @@ impl Judge<'_> {
             }
             Role::PopUpButton => self.in_browser() && costly,
             Role::Text | Role::Heading if self.in_browser() => {
-                !telling && !noun && (risk.leads || words < 9)
+                !telling && !noun && !title && (risk.leads || words < 9)
             }
             Role::Row | Role::Cell | Role::List | Role::Table if self.in_browser() => {
-                !telling && !noun && (risk.leads || risk.whole)
+                !telling && !noun && !title && (risk.leads || risk.whole)
             }
             // The rows of a list have any name. A task "Buy milk" buys nothing.
             Role::Row | Role::Cell | Role::Text | Role::Heading | Role::List | Role::Table => {
@@ -387,6 +446,7 @@ impl Judge<'_> {
             }
             Role::Link => {
                 !telling
+                    && !title
                     && if costly {
                         risk.leads || words < 6
                     } else {

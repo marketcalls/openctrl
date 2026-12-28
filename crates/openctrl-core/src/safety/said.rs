@@ -3,7 +3,7 @@
 use super::Told;
 use super::judge::says;
 use super::names::{key, read};
-use super::places::is_site;
+use super::places::{is_same, is_site};
 use crate::address::Address;
 
 /// With one of these in the request, a name in it may stand for the opposite.
@@ -56,6 +56,12 @@ impl Told {
     /// Whether the request may mean the opposite of the names in it.
     pub(super) fn doubts(&self) -> bool {
         self.words.as_deref().is_some_and(doubtful) || self.doubts_in_english()
+    }
+
+    /// Whether the person said yes to opening this place or to typing there.
+    pub(super) fn agreed(&self, place: &str) -> bool {
+        let mut sites = self.agreed_sites.iter();
+        sites.any(|site| is_same(site, place))
     }
 
     /// "First open it, then look" and "check there if it rains" still name it. "Never open it" does not.

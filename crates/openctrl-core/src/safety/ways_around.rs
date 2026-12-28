@@ -1891,6 +1891,10 @@ fn a_page_that_asks_in_another_language_asks() {
             page(name).around(&[warns, "Back", name]).certain(),
         )
     }));
+    // What only looks like a dialog can be one. In a chat, others write in any letters, and an emoji stays an emoji.
+    let near = |name| page(name).around(&[warns, name]);
+    all_ask(["OK", "Done", "Next", "Apply"].map(|name| (name.into(), near(name))));
+    all_go(["Emoji", "Attach", "Search"].map(|name| (name.into(), near(name))));
     let title = "\u{b95}\u{ba3}\u{bcd}\u{ba3}\u{bbe}\u{ba9}";
     all_go([
         (
@@ -1908,5 +1912,420 @@ fn a_page_that_asks_in_another_language_asks() {
                 "Done",
             ]),
         ),
+    ]);
+}
+
+/// "badminton" has "admin" in it, and following a link changes nothing.
+#[test]
+fn only_what_can_change_an_account_asks_after_reading() {
+    let page = |role, name: &str, address: &str| {
+        let case = press(role, name).on(address).after_reading();
+        (format!("{name} on {address}"), case)
+    };
+    let orders = "https://shop.example.com/account/orders";
+    all_go([
+        page(
+            Role::Link,
+            "Feather shuttlecocks",
+            "https://shop.example.com/badminton",
+        ),
+        page(
+            Role::Button,
+            "Feather shuttlecocks",
+            "https://shop.example.com/badminton",
+        ),
+        page(
+            Role::Button,
+            "Wide view",
+            "https://example.com/accounting/guide",
+        ),
+        page(
+            Role::Button,
+            "Wide view",
+            "https://example.com/news?from=/settings",
+        ),
+        page(Role::Link, "Track parcel", orders),
+    ]);
+    all_ask([
+        page(
+            Role::Button,
+            "Weekly summary",
+            "https://example.com/settings/mail",
+        ),
+        page(
+            Role::Switch,
+            "Weekly summary",
+            "https://example.com/account",
+        ),
+        page(
+            Role::Button,
+            "Weekly summary",
+            "https://account.example.com/",
+        ),
+        page(
+            Role::Button,
+            "Weekly summary",
+            "https://myaccount.example.com/",
+        ),
+        page(
+            Role::Button,
+            "Weekly summary",
+            "https://example.com/en/account-settings.html",
+        ),
+        page(
+            Role::Button,
+            "Weekly summary",
+            "https://example.com/admin?page=2",
+        ),
+    ]);
+}
+
+/// Shops call most of their pages like this, and a title only opens a page.
+#[test]
+fn a_long_link_that_reads_like_a_title_only_opens_a_page() {
+    let on_page = |role, name: &str| {
+        (
+            name.to_owned(),
+            press(role, name).on("https://search.example.com/"),
+        )
+    };
+    let titles = [
+        "Buy running shoes online at best prices in India",
+        "Vote counting begins in five states on Monday",
+        "Book flights to Goa from all major cities",
+        "Report on the water levels in the north",
+        "Order of the day in the new parliament",
+        "Buy or rent: what is better in 2027?",
+    ];
+    for role in [Role::Link, Role::Heading, Role::Text] {
+        all_go(titles.map(|title| on_page(role, title)));
+    }
+    all_ask(
+        [
+            "Buy now",
+            "Book",
+            "Buy running shoes",
+            "Place your order and pay",
+            "Buy now and pay in three months",
+            "Buy it with one click and get it on Monday",
+            "Send this message to everyone in the group",
+            "Post your comment to all of your followers",
+            "Buy for $20 with free delivery on Monday",
+            "Buy 3 tickets to Pune for \u{20b9}900 in total",
+            "Delete photos older than a year from all devices",
+            "Pay for running shoes online in three parts",
+            "Yes, buy running shoes online at best prices",
+            "Confirm and book flights to Goa on Monday",
+            "Unsubscribe from all emails sent by Example Shop",
+            "Accept the invitation from Kim Miller to the team",
+            "Send a copy of the invoice to Kim Miller",
+            "Vote for Kim Miller as speaker of the month",
+            "Follow Sam Miller and get a mail for each post",
+        ]
+        .map(|name| on_page(Role::Link, name)),
+    );
+    // A button does what it says, however long that is.
+    all_ask(titles[..3].iter().map(|title| on_page(Role::Button, title)));
+}
+
+#[test]
+fn an_app_called_by_its_short_name_takes_the_text() {
+    let letter = "Dear Sam,\n\nthank you.";
+    let writes = |app: &str, id: &str, text: &str, words: &str| {
+        let case = typing(Role::TextArea, "", text).app(app, id);
+        let case = case.after_reading_in("news.example.com").said(words);
+        (format!("{app}: {words}"), case)
+    };
+    let word = |words: &str| writes("Example Word", "com.example.word", "Dear Sam", words);
+    all_go([
+        word("write a letter to Sam in Word"),
+        word("open Word and write to Sam"),
+        word("write it into Word, please"),
+        writes(
+            "TextEdit",
+            "com.apple.TextEdit",
+            letter,
+            "write a letter to Sam in text edit",
+        ),
+        writes(
+            "Example Word",
+            "com.microsoft.Word",
+            letter,
+            "write a letter to Sam in Word",
+        ),
+    ]);
+    all_ask([
+        word("write a letter to Sam"),
+        word("tell Sam a word"),
+        word("in other words, write to Sam"),
+        word("write a letter to Sam, but not in Word"),
+        writes(
+            "Example Chat",
+            "com.example.chat",
+            "Dear Sam",
+            "look what Sam said in chat",
+        ),
+        writes(
+            "Example Messages",
+            "com.example.messages",
+            "Dear Sam",
+            "sum up what is in messages",
+        ),
+        // A name of a site is more than a word in its title.
+        (
+            "page".into(),
+            word("write a letter to Sam in Word")
+                .1
+                .on("https://word.example.org/"),
+        ),
+    ]);
+    // Somebody's own data still needs the whole name.
+    all_ask([(
+        "secret".into(),
+        word("put my card number in Word").1.secret(),
+    )]);
+    // One yes counts for the whole letter in an app that keeps it, and nowhere else.
+    let agreed = |app: &str, id: &str| {
+        writes(app, id, letter, "write a letter to Sam")
+            .1
+            .agreed(id)
+    };
+    assert_eq!(agreed("TextEdit", "com.apple.TextEdit").answer(), "go");
+    all_ask([("chat".into(), agreed("Chat", "com.example.chat"))]);
+}
+
+#[test]
+fn days_and_months_in_a_date_picker_do_not_ask() {
+    let picker = |name: &str, texts: &[&str]| {
+        let case = button(name)
+            .on("https://trips.example.com/")
+            .around(texts)
+            .certain();
+        (format!("{name} {texts:?}"), case)
+    };
+    let march = ["March 2027", "Mo", "Tu", "15", "20"];
+    let names = [
+        "15",
+        "Friday, March 15, 2027",
+        "15 March 2027, selected",
+        "Fri 15",
+        "March",
+        "2027",
+        "15th",
+        "Next month",
+        "Next year",
+        "Next week",
+        "Today",
+    ];
+    all_go(names.map(|name| picker(name, &march)));
+    let warns = ["This will cancel your booking."];
+    all_ask(["15", "Friday, March 15, 2027", "Next month"].map(|name| picker(name, &warns)));
+    all_ask([
+        picker("15", &["How many tickets?", "15", "20"]),
+        picker("15", &["Amount", "15", "20"]),
+        picker("45", &march),
+        picker("March 15, $200", &march),
+        picker(
+            "Friday, March 15, 2027",
+            &["Move your appointment?", "Friday, March 15, 2027"],
+        ),
+        picker("Next step", &["March 2027"]),
+        picker("March to the bank", &march),
+    ]);
+}
+
+#[test]
+fn signs_that_everybody_knows_are_names() {
+    let trips = "https://trips.example.com/";
+    let sign = |name: &str, texts: &[&str]| (name.to_owned(), button(name).on(trips).around(texts));
+    let signs = [
+        "+", "\u{2212}", "-", "\u{d7}", "\u{203a}", "\u{2039}", "\u{2192}", "\u{25b6}",
+    ];
+    all_go(signs.map(|name| sign(name, &["Adults", "1", name])));
+    all_go(signs.map(|name| (name.into(), button(name).on(trips))));
+    all_go([("row".into(), button("+").on(trips).row("Adults 1"))]);
+    let warns = ["This will cancel your booking."];
+    all_ask(signs.map(|name| (name.into(), sign(name, &warns).1.certain())));
+    // Beside a filled field an arrow sends. In a row a cross removes it, and a plus adds the person in it.
+    let written = |name| button(name).on(CHAT).fields(&[("Message", "Lunch?")]);
+    all_ask(["\u{2191}", "\u{2192}", "\u{27a4}"].map(|name| (name.into(), written(name))));
+    all_ask([
+        ("remove".into(), button("\u{d7}").on(SHOP).row("Red shoes")),
+        ("follow".into(), button("+").on(CHAT).row("Kim Miller")),
+        ("nothing".into(), button("").on(trips)),
+        ("dots".into(), button("...").on(trips)),
+        ("bin".into(), button("\u{1f5d1}").on(trips)),
+    ]);
+    // A person has to see what it is about.
+    assert_eq!(
+        button("\u{1f5d1}").on(trips).answer(),
+        "ask: Press \u{201c}\u{1f5d1}\u{201d}?"
+    );
+    assert_eq!(
+        button("").on(trips).answer(),
+        "ask: Press a button without a name?"
+    );
+}
+
+#[test]
+fn a_copied_file_can_be_put_into_a_folder() {
+    let paste = |role| {
+        let case = key("main v", role, "Documents").app("Finder", "com.apple.finder");
+        case.titled("Receipts").means(&["Edit", "Paste Item"])
+    };
+    let by_menu = || {
+        menu(&["Edit", "Paste Item"])
+            .app("Finder", "com.apple.finder")
+            .titled("Receipts")
+    };
+    all_go([
+        ("list".into(), paste(Role::List)),
+        ("row".into(), paste(Role::Row)),
+        ("group".into(), paste(Role::Group)),
+        ("menu".into(), by_menu()),
+        (
+            "named".into(),
+            paste(Role::List)
+                .after_reading()
+                .said("copy them into Receipts"),
+        ),
+        (
+            "menu, named".into(),
+            by_menu().after_reading().said("copy them into Receipts"),
+        ),
+    ]);
+    all_ask([
+        (
+            "led".into(),
+            paste(Role::List).after_reading().said("tidy up"),
+        ),
+        (
+            "menu, led".into(),
+            by_menu().after_reading().said("tidy up"),
+        ),
+        (
+            "page".into(),
+            key("main v", Role::List, "Documents").on("https://drive.example.com/"),
+        ),
+        (
+            "dialog".into(),
+            paste(Role::List).dialog(&["Replace the file?"]),
+        ),
+    ]);
+}
+
+#[test]
+fn return_in_a_search_searches_whatever_the_button_beside_it_is_called() {
+    let shop = "https://shop.example.com/";
+    let search = |button: &str| {
+        let case = key("return", Role::TextField, "Search")
+            .on(shop)
+            .holding("red shoes");
+        (button.to_owned(), case.presses(button))
+    };
+    all_go(
+        [
+            "",
+            "Submit",
+            "Go",
+            "Search",
+            "Submit search",
+            "Find",
+            "\u{1f50d}",
+        ]
+        .map(search),
+    );
+    all_go([("button".into(), button("Submit search").on(shop))]);
+    let field = |name: &str| {
+        let case = key("return", Role::TextField, name)
+            .on(shop)
+            .holding("red shoes");
+        (name.to_owned(), case)
+    };
+    all_go(["Search messages", "Find in chat", "Filter comments"].map(field));
+    all_ask(
+        [
+            "Message",
+            "Search or write a message",
+            "Search or send a comment",
+        ]
+        .map(field),
+    );
+    all_ask(["Send", "Buy now", "Delete", "Submit order", "Post"].map(search));
+    let other = key("return", Role::TextField, "Your name")
+        .on(shop)
+        .holding("Sam");
+    all_ask([("name".into(), other.presses("Submit"))]);
+    all_ask([("form".into(), button("Submit").on(shop))]);
+}
+
+#[test]
+fn a_yes_to_a_site_counts_with_and_without_www() {
+    let opens = |address: &str, agreed: &str| {
+        (
+            address.to_owned(),
+            open(address).after_reading().agreed(agreed),
+        )
+    };
+    all_go([
+        opens("https://www.example.com/", "example.com"),
+        opens("https://example.com/", "www.example.com"),
+    ]);
+    let city = typing(Role::TextField, "City", "Pune")
+        .on("https://www.example.com/")
+        .after_reading();
+    all_go([(
+        "typed".into(),
+        city.said("fill this in").agreed("example.com"),
+    )]);
+    all_ask([
+        opens("https://www.example.org/", "example.com"),
+        opens("https://wwwexample.com/", "example.com"),
+        opens("https://shop.example.com/", "example.com"),
+    ]);
+}
+
+#[test]
+fn whoever_lets_everybody_see_something_is_asked() {
+    let page = "https://docs.example.com/";
+    let choose = |role, name: &str| (name.to_owned(), press(role, name).on(page));
+    let into = |name: &str| {
+        let case = set(Role::PopUpButton, "Who can see this", name);
+        (name.to_owned(), case.on(page))
+    };
+    let all = [
+        "Public",
+        "Everyone",
+        "Anyone",
+        "Public: anyone on the internet",
+        "Everyone on the web",
+    ];
+    all_ask(all.map(|name| choose(Role::RadioButton, name)));
+    all_ask(all.map(|name| choose(Role::MenuItem, name)));
+    all_ask(all.map(into));
+    let fewer = [
+        "Only me",
+        "Friends",
+        "Private",
+        "Public transport",
+        "Everyday",
+    ];
+    all_go(fewer.map(|name| choose(Role::RadioButton, name)));
+    all_go(["Only me", "Private"].map(into));
+}
+
+#[test]
+fn a_title_about_editing_is_no_sign_that_something_is_not_saved() {
+    let close = |title: &str| (title.to_owned(), button("Close").titled(title));
+    all_go([
+        close("How I edited my thesis"),
+        close("Edited books - Library"),
+    ]);
+    all_ask([
+        close("Budget \u{2014} Edited"),
+        close("Budget (edited)"),
+        close("Budget - Modified - Example Word"),
+        close("Budget - not saved"),
+        close("*Budget"),
     ]);
 }
