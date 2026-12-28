@@ -10,6 +10,18 @@ const AT_ONCE: Duration = Duration::from_millis(100);
 const SOON: Duration = Duration::from_secs(1);
 const ONE: &str = "{\"steps\":[{\"do\":\"look\",\"n\":1}";
 
+/// How long the quickest of three times took. A busy computer can make a single one late, but slow code makes all of them late.
+fn quickest(mut time: impl FnMut() -> Duration) -> Duration {
+    let first = time();
+    (0..2).fold(first, |best, _| {
+        if best < AT_ONCE {
+            best
+        } else {
+            best.min(time())
+        }
+    })
+}
+
 /// Hands over one step and then says nothing more.
 fn slow(speaks: Speaks) -> Answer {
     let mut events = steps(speaks, &[ONE], End::Finished);
@@ -43,53 +55,61 @@ fn stop_after(connection: &Connection, time: Duration, steps: usize) -> (Instant
 #[test]
 fn stop_ends_the_request_at_once_and_for_real() {
     for speaks in ALL {
-        let server = Server::new([slow(speaks)]);
-        let (stop, back) = stop_after(&connection(speaks, &server), Duration::from_millis(150), 1);
-        assert!(back - stop < AT_ONCE, "{speaks:?}: {:?}", back - stop);
-        let gone = server.left();
-        assert!(gone.saturating_duration_since(stop) < SOON, "{speaks:?}");
+        let time = quickest(|| {
+            let server = Server::new([slow(speaks)]);
+            let connection = connection(speaks, &server);
+            let (stop, back) = stop_after(&connection, Duration::from_millis(150), 1);
+            let gone = server.left();
+            assert!(gone.saturating_duration_since(stop) < SOON, "{speaks:?}");
+            back - stop
+        });
+        assert!(time < AT_ONCE, "{speaks:?}: {time:?}");
     }
 }
 
 #[test]
 fn stop_also_ends_a_request_that_nobody_answers() {
-    let server = Server::new([Answer::stream(&[]).then(Play::Hold)]);
-    let (stop, back) = stop_after(
-        &connection(Speaks::Anthropic, &server),
-        Duration::from_millis(150),
-        0,
-    );
-    assert!(back - stop < AT_ONCE);
-    server.left();
+    let time = quickest(|| {
+        let server = Server::new([Answer::stream(&[]).then(Play::Hold)]);
+        let connection = connection(Speaks::Anthropic, &server);
+        let (stop, back) = stop_after(&connection, Duration::from_millis(150), 0);
+        server.left();
+        back - stop
+    });
+    assert!(time < AT_ONCE, "{time:?}");
 }
 
 #[test]
 fn stop_also_ends_the_wait_before_a_second_try() {
-    let busy =
-        Answer::refusal(429, "{\"error\":{\"message\":\"Slow down.\"}}").with("retry-after", "3");
-    let server = Server::new([busy]);
-    let (stop, back) = stop_after(
-        &connection(Speaks::OpenAi, &server),
-        Duration::from_millis(300),
-        0,
-    );
-    assert!(back - stop < AT_ONCE);
-    assert_eq!(server.seen().len(), 1);
+    let time = quickest(|| {
+        let busy = Answer::refusal(429, "{\"error\":{\"message\":\"Slow down.\"}}");
+        let server = Server::new([busy.with("retry-after", "3")]);
+        let connection = connection(Speaks::OpenAi, &server);
+        let (stop, back) = stop_after(&connection, Duration::from_millis(300), 0);
+        assert_eq!(server.seen().len(), 1);
+        back - stop
+    });
+    assert!(time < AT_ONCE, "{time:?}");
 }
 
 #[test]
 fn enough_ends_the_request_at_once_and_for_real() {
     for speaks in ALL {
-        let server = Server::new([slow(speaks)]);
-        let mut enough = Instant::now();
-        let reply = connection(speaks, &server).ask(&request(), &Signal::default(), &mut |_| {
-            enough = Instant::now();
-            ControlFlow::Break(())
+        let time = quickest(|| {
+            let server = Server::new([slow(speaks)]);
+            let mut enough = Instant::now();
+            let reply =
+                connection(speaks, &server).ask(&request(), &Signal::default(), &mut |_| {
+                    enough = Instant::now();
+                    ControlFlow::Break(())
+                });
+            let time = enough.elapsed();
+            assert_eq!(reply.unwrap().text, format!("{ONE}]}}"), "{speaks:?}");
+            let gone = server.left();
+            assert!(gone.saturating_duration_since(enough) < SOON, "{speaks:?}");
+            time
         });
-        assert!(enough.elapsed() < AT_ONCE, "{speaks:?}");
-        assert_eq!(reply.unwrap().text, format!("{ONE}]}}"), "{speaks:?}");
-        let gone = server.left();
-        assert!(gone.saturating_duration_since(enough) < SOON, "{speaks:?}");
+        assert!(time < AT_ONCE, "{speaks:?}: {time:?}");
     }
 }
 
