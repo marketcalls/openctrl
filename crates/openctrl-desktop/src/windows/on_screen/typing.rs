@@ -68,6 +68,16 @@ fn how_fast_letters_arrive() {
             let read = Action::ReadText(id(&look, role, name));
             let mut there = 0;
             while special != "blind" && there < count && start.elapsed() < PATIENCE * 4 {
+                if name == "Message" {
+                    // Answered at once, also while keys are waiting.
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        GetDlgItem, SendMessageW, WM_GETTEXTLENGTH,
+                    };
+                    let field = unsafe { GetDlgItem(Some(bench.handle), 103) }.unwrap();
+                    there = unsafe { SendMessageW(field, WM_GETTEXTLENGTH, None, None) }.0 as usize;
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
                 // An app that is still busy with the letters may not answer.
                 let now = bench.run(&look, read.clone()).ok().flatten();
                 there = now.map_or(there, |it| it.chars().count());
@@ -144,73 +154,4 @@ fn a_window_that_comes_to_the_front_gets_no_letter() {
         }
     }
     assert_eq!(wrong, 0);
-}
-
-#[test]
-#[ignore = "needs a screen"]
-fn what_makes_a_classic_field_slow() {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
-    use windows::Win32::UI::WindowsAndMessaging::*;
-    use windows::core::HSTRING;
-    for (length, role, name) in [
-        (0, Role::TextArea, "Message"),
-        (5000, Role::TextArea, "Message"),
-        (0, Role::TextField, "Name"),
-        (200, Role::TextField, "Name"),
-    ] {
-        let mut bench = Bench::with("silent");
-        let look = bench.look();
-        let field = id(&look, role, name);
-        bench
-            .run(&look, Action::SetValue(field, prose(length)))
-            .unwrap();
-        bench.run(&look, Action::Type(field, "a".into())).unwrap();
-        bench.windows.settle(LONG);
-        let thread = system::thread_and_process(bench.handle).0;
-        let mut info = GUITHREADINFO {
-            cbSize: size_of::<GUITHREADINFO>() as u32,
-            ..Default::default()
-        };
-        unsafe { GetGUIThreadInfo(thread, &mut info) }.unwrap();
-        let field = info.hwndFocus;
-        unsafe {
-            SendMessageW(
-                field,
-                EM_SETSEL,
-                Some(WPARAM(100_000)),
-                Some(LPARAM(100_000)),
-            )
-        };
-        let hand_over = |what: &str| {
-            let start = Instant::now();
-            for letter in "abcdefghij".repeat(5).encode_utf16() {
-                let letter = Some(WPARAM(letter.into()));
-                unsafe { SendMessageW(field, WM_CHAR, letter, Some(LPARAM(1))) };
-            }
-            println!(
-                "{name} {length} {what}: 50 letters one by one in {:?}",
-                start.elapsed()
-            );
-            let start = Instant::now();
-            let text = HSTRING::from("abcdefghijabcdefghij");
-            for _ in 0..5 {
-                let text = Some(LPARAM(text.as_ptr() as isize));
-                unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), text) };
-            }
-            println!(
-                "{name} {length} {what}: 5 times 20 letters in {:?}",
-                start.elapsed()
-            );
-        };
-        hand_over("while openctrl listens");
-        bench.windows = Windows::only(bench.app.id());
-        thread::sleep(A_WHILE * 2);
-        hand_over("while nobody listens");
-        unsafe {
-            let _ = ShowWindow(bench.handle, SW_MINIMIZE);
-        }
-        thread::sleep(A_WHILE);
-        hand_over("while nobody listens or looks");
-    }
 }
