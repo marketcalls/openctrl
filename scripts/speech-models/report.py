@@ -13,10 +13,10 @@ import numpy
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from text import mistakes  # noqa: E402
+from text import mistakes, plain  # noqa: E402
 
 ALL = "as bn brx doi kok gu hi kn ks mai ml mr mni ne or pa sa sat sd ta te ur".split()
-PARTS = {"whole": "Whole recording", "3s": "First 3 s", "2s": "First 2 s", "3s_quiet": "First 3 s with quiet around"}
+PARTS = {"whole": "Whole recording", "3s": "First 3 s", "2s": "First 2 s", "3s_quiet": "3 s with 0.4 s and 1 s of quiet", "3s_little": "3 s with 0.1 s and 0.3 s of quiet"}
 # What a person might switch on. English is not in the model, so it has to be noticed by nothing fitting well.
 CHOICES = ["ta hi", "ta te", "hi mr", "hi pa", "bn as", "hi ur", "ta te ml kn", "ta hi en", "te hi en", "bn hi en", "mr hi en"]
 
@@ -76,7 +76,7 @@ RULES = ["surest", "surest when busy", "best piece when busy", "any piece when b
 
 def load(folder):
     found = {}
-    for path in sorted(folder.glob("*/heard.json")):
+    for path in sorted(folder.rglob("heard.json")):
         about = json.loads(path.read_text(encoding="utf-8"))
         about["fits"] = {}
         for part in PARTS:
@@ -116,23 +116,37 @@ def with_english(rule, found, part, allowed):
     return share(limit, 1)
 
 
+def read_once(rows):
+    """Some speakers read their sentence two to four times, and the text has it once. That is no mistake of the model."""
+    letters = [(len(plain(row["multi"][1]).replace(" ", "")), len(row["plain"].replace(" ", ""))) for row in rows]
+    return [row for row, (heard, wanted) in zip(rows, letters) if heard <= 1.5 * wanted]
+
+
 def errors(found):
-    print("## Mistakes\n")
-    rows = []
+    print("## Mistakes\n\nWrong words ± what chance can do / wrong letters, per 100.\n")
+    rows, once, speeds = [], [], []
     for name, about in found.items():
-        if name == "en":
+        if name in ("en", "sd"):  # The model writes Sindhi in Devanagari, and the test texts are in Arabic letters.
             continue
-        cells = [name, len(about["rows"]), len({row["sentence"] for row in about["rows"]})]
-        for model in ("multi", "multi_quiet", "small", "small_quiet", "exact", "coarse"):
-            if model in about["rows"][0]:
-                words, chance, letters = rate(about["rows"], model)
-                cells.append(f"{words:.1f} ± {chance:.1f} / {letters:.1f}")
-            else:
-                cells.append("")
-        same = sum(row["multi"][1].split() == row["inside_whole"][0].split() for row in about["rows"])
-        rows.append([*cells, f"{same} of {len(about['rows'])}", f"{about['took']['multi'] / about['seconds']:.2f}", about["processor"]])
-    head = ["Language", "Recordings", "Sentences", "One for all: words / letters", "with quiet", "Small", "with quiet", "Weights as they were", "One scale per matrix"]
-    table([*head, "Same text without the engine", "Seconds per second", "Processor"], rows)
+        kept = read_once(about["rows"])
+        for into, chosen in ((rows, about["rows"]), (once, kept)):
+            cells = [name, len(chosen), len({row["sentence"] for row in chosen})]
+            for model in ("multi", "multi_quiet", "small", "small_quiet", "exact"):
+                if model in chosen[0]:
+                    words, chance, letters = rate(chosen, model)
+                    cells.append(f"{words:.1f} ± {chance:.1f} / {letters:.1f}")
+                else:
+                    cells.append("")
+            into.append(cells)
+    head = ["Language", "Recordings", "Sentences", "One for all", "with quiet", "Small", "with quiet", "One for all, weights as they were"]
+    table(head, rows)
+    print("Without recordings in which the sentence is read more than once:\n")
+    table(head, once)
+    print("Seconds of work for one second of speech, 4 threads:\n")
+    for name, about in found.items():
+        took = {model: about["took"][model] / about["seconds"] for model in ("multi", "small", "free_whole") if model in about["took"]}
+        speeds.append([name, about["processor"], *(f"{took[model]:.3f}" if model in took else "" for model in ("free_whole", "small"))])
+    table(["Language", "Processor", "One for all", "Small"], speeds)
 
 
 def languages(found):
@@ -142,7 +156,7 @@ def languages(found):
         ["Rule", *(f"{title}, {many}" for title in PARTS.values() for many in ("22", len(spoken)))],
         [[rule, *(f"{right(rule, found, part, many):.1f}" for part in PARTS for many in (ALL, spoken))] for rule in RULES],
     )
-    best = max(RULES, key=lambda rule: right(rule, found, "3s", ALL))
+    best = RULES[0]  # The one in the model file, see fits() in encoder.py.
     for part, title in PARTS.items():
         print(f"### {title}: what is taken for what, rule “{best}”, all 22 allowed, out of 100\n")
         guesses = {name: guess(best, about, part, ALL)[0] for name, about in found.items()}

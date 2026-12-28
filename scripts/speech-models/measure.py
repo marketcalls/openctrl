@@ -1,6 +1,6 @@
 """Lets a model recognize test recordings of one language and writes down what it heard. report.py makes the tables.
 
-    python -I measure.py <language> <recordings> <count> <out> --multi <model folder> [--small <folder>] [--also <folder> ...]
+    python -I measure.py <language> <recordings> <count> <out> --multi <model folder> [--small <folder>] [--exact <folder>]
 
 The words come from the engine that openctrl uses. How well each language fits comes from the same model file, started
 directly, because the engine gives only words.
@@ -30,8 +30,16 @@ from text import UNFAIR, plain  # noqa: E402
 RATE = 16000
 THREADS = 4
 PIECES = 256
-# What openctrl puts around every recording today.
-QUIET = (numpy.zeros(RATE * 4 // 10, "float32"), numpy.zeros(RATE, "float32"))
+
+
+def around(sound, before, after):
+    """Plain silence around a recording, in seconds."""
+    return numpy.pad(sound, (int(before * RATE), int(after * RATE)))
+
+
+def as_today(sound):
+    """What openctrl puts around every recording for the other models."""
+    return around(sound, 0.4, 1.0)
 
 
 def choose(language, folder, count):
@@ -144,7 +152,7 @@ def main():
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("--multi", type=pathlib.Path, required=True)
     parser.add_argument("--small", type=pathlib.Path)
-    parser.add_argument("--also", type=pathlib.Path, nargs="*", default=[], help="other forms of the model for all")
+    parser.add_argument("--exact", type=pathlib.Path, help="the model for all with the weights as they were")
     given = parser.parse_args()
     given.out.mkdir(parents=True)
     language = given.language
@@ -173,7 +181,8 @@ def main():
         "whole": sounds,
         "3s": [voice[: 3 * RATE] for voice in voices],
         "2s": [voice[: 2 * RATE] for voice in voices],
-        "3s_quiet": [numpy.concatenate([QUIET[0], voice[: 3 * RATE], QUIET[1]]) for voice in voices],
+        "3s_quiet": [as_today(voice[: 3 * RATE]) for voice in voices],
+        "3s_little": [around(voice[: 3 * RATE], 0.1, 0.3) for voice in voices],
     }
     shown = [language] if language in inside.order else ["hi", "ta"]
     for part, cut in parts.items():
@@ -189,14 +198,14 @@ def main():
         lengths = numpy.array([len(table) for table in tables])
         numpy.savez_compressed(given.out / f"fits-{part}.npz", lengths=lengths, table=numpy.concatenate(tables))
 
-    models = {"multi": given.multi, "small": given.small, **{folder.name: folder for folder in given.also}}
+    models = {"multi": given.multi, "small": given.small, "exact": given.exact}
     for name, folder in models.items():
         if folder is None or language == "en":
             continue
         engine = Engine(folder, [language])
         note(name, engine.hear)
-        if folder not in given.also:
-            note(f"{name}_quiet", engine.hear, [numpy.concatenate([QUIET[0], sound, QUIET[1]]) for sound in sounds])
+        if name != "exact":
+            note(f"{name}_quiet", engine.hear, [as_today(sound) for sound in sounds])
         del engine
     engine = Engine(given.multi)
     for part, cut in parts.items():

@@ -1,9 +1,8 @@
 """Turns one file of the maker into the form that our engine reads: sherpa-onnx, offline, NeMo CTC, 8 bits per weight.
 
-    python -I convert.py <file.nemo> <language, or "multi" for all 22> <folder> [--others]
+    python -I convert.py <file.nemo> <language, or "multi" for all 22> <folder> [--exact]
 
-With --others the folders "exact" and "coarse" next to it get the same model with the weights as they were, and with one
-scale for each matrix instead of one for each column. They are only for comparing.
+With --exact the folder "exact" next to it gets the same model with the weights as they were, only for comparing.
 """
 
 import argparse
@@ -157,7 +156,7 @@ def main():
     parser.add_argument("source", type=pathlib.Path)
     parser.add_argument("language")
     parser.add_argument("folder", type=pathlib.Path)
-    parser.add_argument("--others", action="store_true")
+    parser.add_argument("--exact", action="store_true")
     given = parser.parse_args()
     given.folder.mkdir(parents=True)
 
@@ -169,21 +168,16 @@ def main():
         plain = pathlib.Path(work, "plain.onnx")
         export(model, len(order), plain)
         del model
-        kinds = {given.folder: True}
-        if given.others:
-            kinds[given.folder.parent / "coarse"] = False
-        for folder, per_column in kinds.items():
-            folder.mkdir(exist_ok=True)
-            small = pathlib.Path(work, "small.onnx")
-            # Weights from 0 to 255: with a sign, processors without the newer instructions would add up wrong sums.
-            quantize_dynamic(plain, small, op_types_to_quantize=["MatMul"], weight_type=QuantType.QUInt8, per_channel=per_column)
-            done = onnx.load(small)
-            finish(done, len(order), factor)
-            onnx.save(done, folder / "model.int8.onnx")
-            del done
-            write_texts(folder, order, labels, given.source)
-            try_out(folder, order)
-        if given.others:
+        small = pathlib.Path(work, "small.onnx")
+        # Weights from 0 to 255: with a sign, processors without the newer instructions would add up wrong sums.
+        quantize_dynamic(plain, small, op_types_to_quantize=["MatMul"], weight_type=QuantType.QUInt8, per_channel=True)
+        done = onnx.load(small)
+        finish(done, len(order), factor)
+        onnx.save(done, given.folder / "model.int8.onnx")
+        del done
+        write_texts(given.folder, order, labels, given.source)
+        try_out(given.folder, order)
+        if given.exact:
             exact = given.folder.parent / "exact"
             exact.mkdir()
             done = onnx.load(plain)

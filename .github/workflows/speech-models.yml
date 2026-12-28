@@ -71,9 +71,9 @@ jobs:
         run: scripts/speech-models/load.sh model "$MODEL" "$RUNNER_TEMP/source"
       - name: Convert
         run: |
-          others=(); [[ $MODEL != multi ]] || others=(--others) # one model is enough to see what the smaller weights cost
+          exact=(); [[ $MODEL != multi ]] || exact=(--exact) # one model is enough to see what the smaller weights cost
           /usr/bin/time -v "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/convert.py \
-            "$RUNNER_TEMP"/source/*.nemo "$MODEL" "$RUNNER_TEMP/models/$MODEL" "${others[@]}"
+            "$RUNNER_TEMP"/source/*.nemo "$MODEL" "$RUNNER_TEMP/models/$MODEL" "${exact[@]}"
           ls -l "$RUNNER_TEMP"/models/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -85,10 +85,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.model == 'multi'
         with:
-          name: others
-          path: |
-            ${{ runner.temp }}/models/exact
-            ${{ runner.temp }}/models/coarse
+          name: exact
+          path: ${{ runner.temp }}/models/exact
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -116,13 +114,18 @@ jobs:
           python3 -I scripts/speech-models/text.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{model-multi,model-${{ matrix.language }}}"
-          path: ${{ runner.temp }}/models
+          name: model-multi
+          path: ${{ runner.temp }}/models/model-multi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(fromJSON(needs.plan.outputs.models), matrix.language)
+        with:
+          name: model-${{ matrix.language }}
+          path: ${{ runner.temp }}/models/model-${{ matrix.language }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: contains('ta hi', matrix.language)
         with:
-          name: others
-          path: ${{ runner.temp }}/others
+          name: exact
+          path: ${{ runner.temp }}/exact
       - name: Recordings
         run: scripts/speech-models/load.sh recordings "$LANGUAGE" "$RUNNER_TEMP/recordings"
       - name: Measure
@@ -130,7 +133,7 @@ jobs:
           models=$RUNNER_TEMP/models
           more=()
           [ ! -d "$models/model-$LANGUAGE" ] || more+=(--small "$models/model-$LANGUAGE")
-          [ ! -d "$RUNNER_TEMP/others" ] || more+=(--also "$RUNNER_TEMP"/others/*)
+          [ ! -d "$RUNNER_TEMP/exact" ] || more+=(--exact "$RUNNER_TEMP/exact")
           "$RUNNER_TEMP/tools/bin/python" -I scripts/speech-models/measure.py \
             "$LANGUAGE" "$RUNNER_TEMP/recordings" "$COUNT" "$RUNNER_TEMP/heard" --multi "$models/model-multi" "${more[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
