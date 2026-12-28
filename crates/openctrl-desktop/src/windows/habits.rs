@@ -2,7 +2,7 @@
 
 use super::around::language;
 use super::kind::{Part, is_window_button};
-use super::tree::{Node, is_usable};
+use super::tree::{Node, above, is_usable, takes_text};
 use openctrl_core::screen::Role;
 
 /// Whether the app has prepared what is in its window for others. Some do that only once somebody has asked, and show an empty
@@ -66,6 +66,39 @@ pub fn way_down(window: &str, steps: &[Step]) -> String {
     let plain = |it: &Step| it.name.trim().replace(['>', '\u{203a}', '\\'], "/");
     let names = std::iter::once(window.to_string()).chain(steps.iter().map(plain));
     names.collect::<Vec<_>>().join(" > ")
+}
+
+/// The names that the makers of the app gave to what a person can use in it. Everything else is in the language of whoever
+/// wrote it: what stands on a page or in a list, and the titles of pages and documents.
+pub fn own_names(nodes: &[Node], browser: bool) -> Vec<&str> {
+    let is_of_others = |it: usize| {
+        let is_page = nodes[it].part == Part::Page;
+        is_page || browser && holds_bookmarks(&nodes[it])
+    };
+    // The tabs of a ribbon or of a page of settings cannot be closed one by one, and those were named by the makers.
+    let is_title = |it: usize| {
+        let mut inside = nodes[it + 1..nodes[it].end].iter();
+        nodes[it].role == Role::Tab && (browser || inside.any(|it| it.role == Role::Button))
+    };
+    let own = (0..nodes.len()).filter(|&it| {
+        let role = nodes[it].role;
+        is_usable(role)
+            && !takes_text(role)
+            && role != Role::Link
+            && !is_title(it)
+            // These have their names from openctrl.
+            && !(browser && is_window_button(&nodes[it].name))
+            && !above(nodes, it).any(is_of_others)
+    });
+    own.map(|it| nodes[it].name.as_str()).collect()
+}
+
+/// Only in an English browser. In another one they can only add to the doubt.
+fn holds_bookmarks(node: &Node) -> bool {
+    let name = node.name.to_lowercase();
+    let mut words = name.split(|c: char| !c.is_alphabetic());
+    let called = |it| matches!(it, "bookmarks" | "favorites" | "favourites");
+    node.part == Part::Toolbar && words.any(called)
 }
 
 /// Whether an app is in English, by the names of its menus and buttons. Windows itself does not tell.
@@ -147,6 +180,79 @@ mod tests {
         assert!(!english("Senden, Copy, Paste, Print", false));
         assert!(!english("File, Edit, Lihat, Jendela, Bantuan", true));
         assert!(!english("Файл, Правка, Удалить, Copy", true));
+    }
+
+    /// `tab Name` is a tab.
+    fn with_tabs(drawing: &str) -> Vec<Node> {
+        let mut nodes = tree(&drawing.replace("tab ", "button tab:"));
+        for node in &mut nodes {
+            if let Some(name) = node.name.strip_prefix("tab:") {
+                (node.name, node.role) = (name.into(), Role::Tab);
+            }
+        }
+        nodes
+    }
+
+    const BROWSER: &str = "
+group Window
+  bar
+    button Back
+    button Forward
+    button Reload
+    button Bookmark this tab
+  button New Tab
+";
+
+    #[test]
+    fn the_titles_of_pages_say_nothing_about_the_language_of_the_browser() {
+        let tamil = "இன்றைய தமிழ் செய்திகள் மற்றும் வானிலை அறிக்கை";
+        for title in [tamil, "Buscar", "Ver todo - Example"] {
+            let tab = format!("  tab {title}\n    button Close\n");
+            let nodes = with_tabs(&format!("{BROWSER}{}", tab.repeat(3)));
+            assert!(is_english(&own_names(&nodes, true), true), "{title}");
+            // The same with what the person keeps in the bar for bookmarks.
+            for bar in ["Bookmarks", "Favorites bar"] {
+                let nodes = with_tabs(&format!("{BROWSER}  bar {bar}\n    button {title}"));
+                assert!(is_english(&own_names(&nodes, true), true), "{bar}: {title}");
+            }
+        }
+    }
+
+    /// Otherwise its buttons would pass although nobody can read what they do.
+    #[test]
+    fn a_browser_in_another_language_does_not_become_english_by_its_pages() {
+        let browser = "
+group Window
+  bar Lesezeichen
+    button Open house
+  tab View all news - Example
+    button Schließen
+  tab Search and find
+    button Schließen
+  button Neuer Tab
+  button Close window";
+        assert!(!is_english(&own_names(&with_tabs(browser), true), true));
+        let silent = "
+group Window
+  tab View all news - Example
+  button Kembali
+  button Close window";
+        assert!(!is_english(&own_names(&with_tabs(silent), true), true));
+    }
+
+    #[test]
+    fn documents_in_tabs_have_names_of_their_own_and_the_tabs_of_an_app_do_not() {
+        let editor = |title: &str| {
+            with_tabs(&format!(
+                "group Window\n  tab {title}\n    button Close Tab\n  button Edit\n  button View"
+            ))
+        };
+        assert!(is_english(&own_names(&editor("buscar.txt"), false), true));
+        // These were named by the makers of the app.
+        let app = with_tabs("group Window\n  tab Datei\n  tab Einfügen\n  button Share");
+        assert!(!is_english(&own_names(&app, false), true));
+        let app = with_tabs("group Window\n  tab Insert\n  tab Layout\n  button Format");
+        assert!(is_english(&own_names(&app, false), true));
     }
 
     #[test]

@@ -5,9 +5,9 @@ use super::around::{self, Said};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered};
 use super::drawing::{beside, fits, no_sheet, still_fits};
 use super::files::{self, FILE_MANAGER, Which};
-use super::habits::is_english;
+use super::habits::{is_english, own_names};
 use super::keys::{Piece, may_be_a_shortcut, pieces};
-use super::kind::{Part, is};
+use super::kind::is;
 use super::matching::{self, Focus, Seen, Wanted};
 use super::menu::{self, How};
 use super::names::DIALOG;
@@ -510,19 +510,9 @@ impl Desk {
         let pid = front.app.pid;
         let this = (pid, system::started(pid));
         if !self.english.contains(&this) {
-            let nodes = &read.nodes;
-            let is_page = |it: usize| nodes[it].part == Part::Page;
-            // What stands on a page or in a list is in the language of whoever wrote it.
-            let own = (0..nodes.len()).filter(|&it| {
-                let role = nodes[it].role;
-                is_usable(role)
-                    && !takes_text(role)
-                    && role != Role::Link
-                    && !above(nodes, it).any(is_page)
-            });
             let bar = menu::bar(front.handle, Instant::now() + ANSWER);
             let mut names: Vec<&str> = bar.iter().map(String::as_str).collect();
-            names.extend(own.map(|it| nodes[it].name.as_str()));
+            names.extend(own_names(&read.nodes, front.browser));
             if !is_english(&names, is_computer_english()) {
                 return None;
             }
