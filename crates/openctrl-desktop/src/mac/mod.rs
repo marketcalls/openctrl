@@ -8,6 +8,8 @@ mod around;
 mod arrange;
 mod ax;
 mod dials;
+#[cfg(test)]
+mod fake;
 mod find;
 mod input;
 mod keys;
@@ -15,6 +17,7 @@ mod kind;
 mod layout;
 mod matching;
 mod menu;
+mod near;
 #[cfg(test)]
 mod on_screen;
 mod page;
@@ -22,15 +25,20 @@ mod picture;
 mod pixels;
 mod quiet;
 mod read;
+mod selected;
 mod system;
 mod tree;
+mod typed;
 mod wake;
 mod watch;
 mod window;
+#[cfg(test)]
+mod without_screen;
 
 use crate::permissions::{Permission, granted};
-use ax::{ANSWER, Element, Failed};
-use find::Found;
+use ax::{ANSWER, Element, Failed, Value, sure};
+use find::{Focus, Found};
+use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
@@ -40,11 +48,12 @@ use openctrl_core::screen::{
 use picture::Shot;
 use pixels::Pixels;
 use quiet::{Quiet, Source};
-use read::{Limits, Reading};
+use read::{Limits, Reading, read_steadily};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
+use typed::History;
 use wake::Wake;
 use watch::{Watch, listen};
 use window::Windows;
@@ -57,8 +66,8 @@ const MOST_CONTROLS: usize = 150;
 const LOOK: Duration = Duration::from_secs(1);
 const MOST_NODES: usize = 3000;
 const LONGEST_SELECTION: usize = 4000;
-/// An AI may still name a control from a few looks ago.
-const LOOKS_KEPT: usize = 4;
+/// An AI plans many steps from one look, and after each of them comes another look.
+const LOOKS_KEPT: usize = 64;
 
 /// Reads the apps on this Mac and works in them. Belongs to the thread that made it.
 pub struct Mac {
@@ -72,7 +81,9 @@ pub struct Mac {
     acted: Option<(Instant, Vec<Source>)>,
     /// Found once, because that takes a moment.
     apps: Vec<App>,
-    english: Vec<(u32, bool)>,
+    /// The apps that show their menus in English, with the moment in which they started.
+    english: Vec<(u32, Option<u64>)>,
+    typed: History,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
@@ -81,8 +92,8 @@ pub struct Mac {
 struct Kept {
     number: u64,
     window: Place,
-    /// Of each control, in the order of the look: the element, and whether no other one was called the same.
-    controls: Vec<(Element, bool)>,
+    /// Of each control, in the order of the look.
+    controls: Vec<(Element, Note)>,
     /// Of the newest look only, because it is large.
     pixels: Option<(Pixels, Place)>,
 }
@@ -112,6 +123,7 @@ impl Mac {
             acted: None,
             apps: Vec::new(),
             english: Vec::new(),
+            typed: History::default(),
             only: None,
         }
     }
@@ -127,18 +139,13 @@ impl Mac {
     }
 
     fn front(&mut self) -> Result<Front, Trouble> {
-        if !granted(Permission::ControlApps) {
+        if !may_control_apps() {
             return Err(Failed::NotPermitted.into());
         }
         let pid = self.front_pid()?;
         let app = system::running(pid);
         let element = Element::app(pid);
-        let window = match element.get("AXFocusedWindow") {
-            Err(failed @ (Failed::NoAnswer | Failed::NotPermitted)) => return Err(failed.into()),
-            answer => answer.ok().and_then(ax::Value::one),
-        };
-        let window = window.or_else(|| element.one("AXMainWindow"));
-        let window = match window {
+        let window = match front_window(&element)? {
             Some(window) => {
                 let described = self.windows.describe(&window, &app)?;
                 Some((window, described))
@@ -146,7 +153,7 @@ impl Mac {
             None => None,
         };
         Ok(Front {
-            focus: element.one("AXFocusedUIElement"),
+            focus: focus(&element)?,
             menus: menus(&element),
             app,
             element,
@@ -155,17 +162,11 @@ impl Mac {
     }
 
     fn read(window: &Element, front: &Front) -> Result<Reading, Trouble> {
-        let limits = Limits {
-            until: Instant::now() + LOOK,
-            most: MOST_NODES,
-            all: false,
-        };
-        Ok(read::read_all(
-            window,
-            &front.menus,
-            front.focus.as_ref(),
-            &limits,
-        )?)
+        let limits = || Limits::new(LOOK, MOST_NODES, false);
+        let focus = front.focus.as_ref();
+        Ok(read_steadily(|| {
+            read::read_all(window, &front.menus, focus, &limits())
+        })?)
     }
 
     /// Listens to this app from now on.
@@ -175,7 +176,7 @@ impl Mac {
         }
     }
 
-    fn keep(&mut self, look: &Look, controls: Vec<(Element, bool)>, shot: Option<Shot>) {
+    fn keep(&mut self, look: &Look, controls: Vec<(Element, Note)>, shot: Option<Shot>) {
         for old in &mut self.kept {
             old.pixels = None;
         }
@@ -188,12 +189,14 @@ impl Mac {
         if self.kept.len() > LOOKS_KEPT {
             self.kept.pop_front();
         }
+        self.typed
+            .forget(self.kept.front().map_or(0, |it| it.number));
     }
 
     /// Whether the app has taken in everything it was sent and is not loading a page.
     fn has_finished(&mut self, pid: u32) -> bool {
         match Element::app(pid).get("AXFocusedWindow") {
-            Ok(ax::Value::One(window)) => !self.windows.is_loading(&window, pid),
+            Ok(Value::One(window)) => !self.windows.is_loading(&window, pid),
             answer => answer != Err(Failed::NoAnswer),
         }
     }
@@ -220,16 +223,16 @@ impl Desktop for Mac {
         if let Some((element, mut window)) = front.window.clone() {
             let read = Mac::read(&element, &front)?;
             let (chosen, cut) = tree::choose(&read.nodes, MOST_CONTROLS);
-            let alone = matching::alone(&read.nodes, &chosen);
-            elements = chosen
+            let notes = matching::notes(&read.nodes, &chosen);
+            let controls = chosen
                 .iter()
-                .zip(alone)
-                .map(|((index, _), alone)| (read.elements[*index].clone(), alone))
-                .collect();
+                .map(|(index, _)| read.elements[*index].clone());
+            elements = controls.zip(notes).collect();
+            self.typed.note(&read.elements, &read.nodes);
             window.address = self.windows.address(&front.app, &read);
             look.window = Some(window);
             look.controls = chosen.into_iter().map(|(_, control)| control).collect();
-            look.cut = cut || !read.complete;
+            look.cut = cut || read.cut;
         }
         let shot = shot.and_then(|it| it.join().ok().flatten());
         look.picture = shot.as_ref().map(|it| it.picture.clone());
@@ -257,14 +260,20 @@ impl Desktop for Mac {
         }
         // The person may have taken a while to say yes.
         let now = self.search(approved.action(), judged.aim)?;
-        if !matching::still_counts(approved.target(), &now.target) {
+        let targets = (approved.target(), judged.said.as_slice());
+        let where_to = |focus: &Option<Focus>| focus.as_ref().and_then(|it| it.control.clone());
+        if !matching::still_counts(targets, (&now.target, &now.said))
+            || !matching::is_unchanged(&where_to(&judged.focus), &where_to(&now.focus))
+        {
             return Err(Trouble::Gone);
         }
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
         self.acted = Some((Instant::now(), sources.collect()));
-        self.carry_out(&now, signal)
+        let done = self.carry_out(&now, signal);
+        self.typed.add(&now, self.number);
+        done
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {
@@ -302,6 +311,27 @@ impl Desktop for Mac {
     }
 }
 
+fn may_control_apps() -> bool {
+    #[cfg(test)]
+    if fake::is_on() {
+        return true;
+    }
+    granted(Permission::ControlApps)
+}
+
+/// The window that gets what is typed. Not every app says which one that is.
+fn front_window(app: &Element) -> Result<Option<Element>, Failed> {
+    let window = app.ask("AXFocusedWindow")?.and_then(Value::one);
+    window.map_or_else(
+        || Ok(app.ask("AXMainWindow")?.and_then(Value::one)),
+        |it| Ok(Some(it)),
+    )
+}
+
+fn focus(app: &Element) -> Result<Option<Element>, Failed> {
+    Ok(app.ask("AXFocusedUIElement")?.and_then(Value::one))
+}
+
 /// The menus that are open beside the windows. The menu bar is not one of them.
 fn menus(app: &Element) -> Vec<Element> {
     let mut children = app.many("AXChildren");
@@ -311,14 +341,21 @@ fn menus(app: &Element) -> Vec<Element> {
 
 /// What is selected, unless it is in a password field.
 fn selection(focus: &Element) -> Option<String> {
-    let role = focus.text("AXRole")?;
-    let subrole = focus.text("AXSubrole").unwrap_or_default();
-    let name = focus
-        .text("AXDescription")
-        .or_else(|| focus.text("AXTitle"));
+    // Without all of these answers it could be one.
+    let ask = |name| {
+        Some(
+            sure(focus.get(name))
+                .ok()?
+                .and_then(Value::text)
+                .unwrap_or_default(),
+        )
+    };
+    let (role, subrole) = (ask("AXRole")?, ask("AXSubrole")?);
     let (role, _) = kind::kind(&role, &subrole, "");
-    if kind::is_password(role, &subrole, &name.unwrap_or_default()) {
-        return None;
+    for name in ["AXDescription", "AXTitle", "AXPlaceholderValue"] {
+        if kind::is_password(role, &subrole, &ask(name)?) {
+            return None;
+        }
     }
     let text = focus.text("AXSelectedText")?;
     (!text.is_empty()).then(|| kind::cut(&text, LONGEST_SELECTION))
@@ -328,25 +365,27 @@ fn selection(focus: &Element) -> Option<String> {
 #[derive(Clone)]
 struct Remembered {
     control: Control,
+    /// The number of the look.
+    look: u64,
     window: Place,
-    alone: bool,
-    element: Option<Element>,
+    element: Element,
+    note: Note,
 }
 
 impl Mac {
     fn remember(&self, id: ControlId, look: &Look) -> Result<Remembered, Trouble> {
         let position = look.controls.iter().position(|it| it.id == id);
         let position = position.ok_or(Trouble::Gone)?;
+        // Without these notes nothing makes sure that it is the same one.
         let kept = self.kept.iter().find(|it| it.number == look.number);
-        let known = kept.and_then(|it| it.controls.get(position));
+        let kept = kept.ok_or(Trouble::Gone)?;
+        let (element, note) = kept.controls.get(position).cloned().ok_or(Trouble::Gone)?;
         Ok(Remembered {
             control: look.controls[position].clone(),
-            window: kept.map_or_else(
-                || look.window.as_ref().map_or(Place::default(), |it| it.place),
-                |it| it.window,
-            ),
-            alone: known.is_some_and(|it| it.1),
-            element: known.map(|it| it.0.clone()),
+            look: look.number,
+            window: kept.window,
+            element,
+            note,
         })
     }
 }

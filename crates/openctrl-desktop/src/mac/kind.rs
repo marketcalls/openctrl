@@ -119,6 +119,40 @@ pub fn is_password(role: Role, subrole: &str, name: &str) -> bool {
         || field && words.any(|it| matches!(it, "password" | "passcode" | "passphrase"))
 }
 
+/// A field whose content nobody else may see. Wider than `is_password`, for texts that are only compared or shown and not
+/// needed.
+pub fn is_secret(name: &str) -> bool {
+    const SECRET: [&str; 14] = [
+        "password",
+        "passcode",
+        "passphrase",
+        "pin",
+        "otp",
+        "cvv",
+        "cvc",
+        "security code",
+        "recovery key",
+        "recovery phrase",
+        "secret key",
+        "private key",
+        "one time code",
+        "verification code",
+    ];
+    let name = name.to_lowercase();
+    let words = name.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words.filter(|it| !it.is_empty()).collect();
+    let words = format!(" {} ", words.join(" "));
+    SECRET.iter().any(|it| words.contains(&format!(" {it} ")))
+}
+
+/// What a text has in the place of something that is no text, such as a person in the line for who gets a message.
+pub const STAND_IN: char = '\u{fffc}';
+
+/// Whether this content of a field leaves something out that stands in the field.
+pub fn stands_for_more(content: &str) -> bool {
+    content.trim().is_empty() || content.contains(STAND_IN)
+}
+
 /// In one line, without signs that a person cannot see, and at most this many characters.
 pub fn tidy(text: &str, most: usize) -> String {
     let seen = text.chars().filter(|c| !is_hidden(*c)).collect::<String>();
@@ -159,6 +193,22 @@ mod tests {
         assert!(!is_password(Role::TextField, "", "Name"));
         assert!(!is_password(Role::Button, "", "Forgot password"));
         assert!(!is_password(Role::Text, "", "Password"));
+    }
+
+    #[test]
+    fn a_field_for_something_secret_is_known_by_its_name() {
+        for name in [
+            "CVV",
+            "Security code",
+            "PIN:",
+            "One-time code",
+            "Recovery phrase",
+        ] {
+            assert!(is_secret(name), "{name}");
+        }
+        for name in ["", "Name", "Shipping", "Code", "Opinion", "Key"] {
+            assert!(!is_secret(name), "{name}");
+        }
     }
 
     #[test]

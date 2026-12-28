@@ -1,8 +1,8 @@
 //! What a control belongs to: the dialog, the form, the message. The safety rules read all of it.
 
-use super::kind::Part;
+use super::kind::{self, Part};
 use super::tree::{Node, above, takes_text, told_by};
-use openctrl_core::screen::Role;
+use openctrl_core::screen::{Field, Role};
 
 /// The dialog, form or message around a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,9 +14,12 @@ pub struct Around {
 
 /// Nothing if the control stands for itself, such as a button in the toolbar of a player.
 pub fn around(nodes: &[Node], index: usize) -> Option<Around> {
-    let is_named = |it: &usize| matches!(nodes[*it].part, Part::Dialog | Part::Form);
-    let mut from_here = std::iter::once(index).chain(above(nodes, index));
-    if let Some(root) = from_here.find(is_named) {
+    let nearest = |part| {
+        let mut from_here = std::iter::once(index).chain(above(nodes, index));
+        from_here.find(|&it| nodes[it].part == part)
+    };
+    // The question of a dialog often stands outside of the form with its buttons.
+    if let Some(root) = nearest(Part::Dialog).or_else(|| nearest(Part::Form)) {
         return Some(Around {
             root,
             certain: true,
@@ -58,20 +61,179 @@ fn is_filled_in(nodes: &[Node], index: usize, scope: usize) -> bool {
         && !between.any(|it| matches!(nodes[it].part, Part::Toolbar | Part::Page))
 }
 
+/// One text in the surroundings, and what it belongs to. The numbers are positions in the list of nodes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub text: String,
+    /// The list and the row in it, the outermost ones.
+    pub row: Option<(usize, usize)>,
+    pub field: Option<usize>,
+    /// Only something to read, and nothing to use.
+    pub plain: bool,
+}
+
 /// All texts, names and contents in it, but nothing of a password field except its name.
-pub fn words(nodes: &[Node], root: usize) -> Vec<String> {
+pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
     // The text inside a button is its name, which stands there already.
     let is_told = |index| told_by(nodes, index).any(|it| it >= root);
-    let mut words: Vec<String> = Vec::new();
-    let inside = nodes.iter().enumerate().take(nodes[root].end).skip(root);
-    for (index, node) in inside {
-        let content = takes_text(node.role) && node.role != Role::PasswordField;
-        let value = node.value.as_deref().filter(|_| content);
+    let mut all = Vec::new();
+    for index in root..nodes[root].end {
+        let node = &nodes[index];
+        let is_field = takes_text(node.role);
+        // The text on such a button is its value, and a text of a kind that openctrl does not know may be anything.
+        let shows_value = is_field || matches!(node.role, Role::PopUpButton | Role::Other);
+        let value = node
+            .value
+            .as_deref()
+            .filter(|it| shows_value && *it != node.name);
+        let value = value.filter(|_| !is_secret(node));
         let name = (!is_told(index)).then_some(node.name.as_str());
-        let said = name.into_iter().chain(value).map(str::trim);
-        words.extend(said.filter(|it| !it.is_empty()).map(String::from));
+        let texts = name.into_iter().chain(value).map(str::trim);
+        all.extend(texts.filter(|it| !it.is_empty()).map(|text| Said {
+            text: text.into(),
+            row: row(nodes, index, root),
+            field: is_field.then_some(index),
+            plain: matches!(
+                node.role,
+                Role::Text | Role::Heading | Role::Image | Role::Row | Role::Cell
+            ),
+        }));
     }
-    words
+    all
+}
+
+pub fn words(nodes: &[Node], root: usize) -> Vec<String> {
+    said(nodes, root).into_iter().map(|it| it.text).collect()
+}
+
+fn row(nodes: &[Node], index: usize, root: usize) -> Option<(usize, usize)> {
+    let from_here = std::iter::once(index).chain(above(nodes, index));
+    let rows = from_here.take_while(|&it| it > root);
+    let row = rows.filter(|&it| nodes[it].part == Part::Row).last()?;
+    Some((nodes[row].parent?, row))
+}
+
+fn is_secret(node: &Node) -> bool {
+    let named =
+        takes_text(node.role) && (kind::is_secret(&node.name) || kind::is_secret(&node.hint));
+    node.role == Role::PasswordField || named
+}
+
+/// What can be filled in there, and what is in it. The content of a password field stays empty.
+pub fn fields(nodes: &[Node], root: usize) -> Vec<Field> {
+    let all = (root..nodes[root].end).filter(|&it| takes_text(nodes[it].role));
+    let field = |index: usize| {
+        let node = &nodes[index];
+        Field {
+            name: node.name.trim().into(),
+            content: if is_secret(node) {
+                String::new()
+            } else {
+                content(nodes, index)
+            },
+        }
+    };
+    all.map(field).collect()
+}
+
+/// With the names of what stands in the field beside the text, such as the people who get a message.
+fn content(nodes: &[Node], index: usize) -> String {
+    let text = nodes[index].value.as_deref().unwrap_or_default();
+    let inside = index + 1..nodes[index].end;
+    let inside = nodes[inside]
+        .iter()
+        .filter(|it| matches!(it.role, Role::Button | Role::PopUpButton | Role::Link));
+    let mut parts: Vec<&str> = inside.map(|it| it.name.trim()).collect();
+    if parts.is_empty() || !kind::stands_for_more(text) {
+        return text.into();
+    }
+    let typed = text.split([kind::STAND_IN, ',', ';']).map(str::trim);
+    parts.extend(typed);
+    parts.retain(|it| !it.is_empty());
+    parts.join(", ")
+}
+
+/// Whether the only change is that a chat has gone on: new lines below the others and above the message, and perhaps the oldest
+/// ones have left the list. The message itself, whoever gets it and everything else is as it was.
+pub fn is_the_same_chat(before: &[Said], now: &[Said]) -> bool {
+    let (Some(before), Some(now)) = (Chat::new(before), Chat::new(now)) else {
+        return false;
+    };
+    let last = before.middle.iter().rposition(|it| it.row.is_some());
+    let last = last.or_else(|| before.middle.iter().rposition(|it| it.plain));
+    let Some(last) = last else { return false };
+    if before.middle.iter().any(is_about_who_gets_it) {
+        return false;
+    }
+    let (lines, after) = before.middle.split_at(last + 1);
+    let mut rows: Vec<_> = lines.iter().filter_map(|it| it.row).collect();
+    let list = rows.last().map(|it| it.0);
+    rows.retain(|it| Some(it.0) == list);
+    rows.dedup();
+    let only_lines_are_new = |gone: &[(usize, usize)]| {
+        let is_left = |it: &&Said| it.row.is_none_or(|row| !gone.contains(&row));
+        let left: Vec<_> = lines.iter().filter(is_left).collect();
+        let Some(new) = now.middle.len().checked_sub(left.len() + after.len()) else {
+            return false;
+        };
+        let (old, rest) = now.middle.split_at(left.len());
+        let (new, rest) = rest.split_at(new);
+        // Another list could be the one with what is attached.
+        let list_now = old.iter().rev().find_map(|it| it.row).map(|it| it.0);
+        let is_line = |it: &Said| match list_now {
+            None => list.is_none() && it.plain,
+            list => it.row.map(|it| it.0) == list,
+        };
+        texts(old).eq(left.iter().map(|it| it.text.as_str()))
+            && is_same(rest, after)
+            && new.iter().all(is_line)
+    };
+    // One old line has to be left, or it is another chat.
+    let mut gone = 0..rows.len().max(1);
+    is_same(before.top, now.top)
+        && is_same(before.message, now.message)
+        && gone.any(|gone| only_lines_are_new(&rows[..gone]))
+}
+
+/// Then what follows are people, and one more of them is more than a new line.
+fn is_about_who_gets_it(said: &Said) -> bool {
+    let label = said.text.trim_end_matches([':', ' ']).to_lowercase();
+    said.row.is_none() && matches!(label.as_str(), "to" | "cc" | "bcc" | "recipients")
+}
+
+fn texts(said: &[Said]) -> impl Iterator<Item = &str> {
+    said.iter().map(|it| it.text.as_str())
+}
+
+fn is_same(a: &[Said], b: &[Said]) -> bool {
+    texts(a).eq(texts(b))
+}
+
+/// What stands around a message, from the top down.
+struct Chat<'a> {
+    /// Up to the last field before the message. In a mail this is where it says who gets it.
+    top: &'a [Said],
+    /// In a chat, what was said so far.
+    middle: &'a [Said],
+    /// The field for the message, and everything behind it, such as an attachment.
+    message: &'a [Said],
+}
+
+impl Chat<'_> {
+    fn new(said: &[Said]) -> Option<Chat<'_>> {
+        let field = said.iter().rev().find_map(|it| it.field);
+        let start = said
+            .iter()
+            .position(|it| it.field == field && field.is_some())?;
+        let (before, message) = said.split_at(start);
+        let top = before.iter().rposition(|it| it.field.is_some());
+        let (top, middle) = before.split_at(top.map_or(0, |it| it + 1));
+        Some(Chat {
+            top,
+            middle,
+            message,
+        })
+    }
 }
 
 /// The button that Return presses if this control has the focus. `default` is the one that the window names for that.
@@ -240,6 +402,162 @@ group
             })
         );
         assert_eq!(around(&nodes, at(&nodes, "Other")), None);
+    }
+
+    #[test]
+    fn a_form_in_a_dialog_does_not_hide_the_question_above_it() {
+        let window = "
+page
+  dialog
+    head Delete your account?
+    form
+      button OK";
+        let nodes = tree(window);
+        let ok = around(&nodes, at(&nodes, "OK")).unwrap();
+        assert!(ok.certain);
+        assert_eq!(words(&nodes, ok.root), ["Delete your account?", "OK"]);
+    }
+
+    #[test]
+    fn a_choice_on_a_button_is_a_text_too() {
+        let nodes = tree("dialog\n  popup Share with=Everyone\n  popup =Red\n  button Share");
+        assert_eq!(words(&nodes, 0), ["Share with", "Everyone", "Red", "Share"]);
+    }
+
+    #[test]
+    fn the_fields_say_who_gets_a_message_and_what_is_in_it() {
+        let nodes = tree(
+            "
+group
+  field To=\u{fffc}, \u{fffc} al
+    button Sam
+    button Kim
+  field Subject
+  area Message=  See you\\nat 5
+  secret Password=open sesame
+  field CVV=123
+  button Send",
+        );
+        let fields: Vec<_> = fields(&nodes, 0)
+            .into_iter()
+            .map(|it| (it.name, it.content))
+            .collect();
+        let field = |name: &str, content: &str| (name.to_string(), content.to_string());
+        assert_eq!(
+            fields,
+            [
+                field("To", "Sam, Kim, al"),
+                field("Subject", ""),
+                field("Message", "  See you\\nat 5"),
+                field("Password", ""),
+                field("CVV", "")
+            ]
+        );
+        assert!(!words(&nodes, 0).contains(&"123".into()));
+    }
+
+    fn goes_on(before: &str, now: &str) -> bool {
+        is_the_same_chat(&said(&tree(before), 0), &said(&tree(now), 0))
+    }
+
+    /// Who it is with, the lines, and the message with a button before and after it.
+    fn chat(with: &str, lines: &[&str], message: &str, attached: &str) -> String {
+        let rows: String = lines
+            .iter()
+            .map(|it| format!("\n    row\n      text {it}"))
+            .collect();
+        format!(
+            "group\n  head {with}\n  list{rows}\n  button Emoji\n  area Message={message}{attached}\n  button Send"
+        )
+    }
+
+    #[test]
+    fn a_chat_may_go_on_while_a_person_thinks_about_a_message() {
+        let before = chat("Sam", &["Hi", "Lunch?", "Where?"], "At 5", "");
+        let longer = chat("Sam", &["Hi", "Lunch?", "Where?", "Hello?"], "At 5", "");
+        assert!(goes_on(&before, &before) && goes_on(&before, &longer));
+        // The list shows only so many lines.
+        let moved = chat("Sam", &["Where?", "Hello?", "Anyone?"], "At 5", "");
+        assert!(goes_on(&before, &moved));
+    }
+
+    #[test]
+    fn a_chat_that_is_not_the_same_any_more_does_not_count_as_going_on() {
+        let lines = ["Hi", "Lunch?", "Where?"];
+        let before = chat("Sam", &lines, "At 5", "");
+        for (what, now) in [
+            ("somebody else", chat("Kim", &lines, "At 5", "")),
+            (
+                "one more person",
+                chat("Sam\n  text Kim", &lines, "At 5", ""),
+            ),
+            ("another message", chat("Sam", &lines, "At 6", "")),
+            (
+                "something attached",
+                chat("Sam", &lines, "At 5", "\n  text budget.pdf"),
+            ),
+            ("something attached above", {
+                let line = "\n  button Emoji";
+                before.replace(line, &format!("\n  text budget.pdf{line}"))
+            }),
+            ("something attached in a list of its own", {
+                let line = "\n  button Emoji";
+                before.replace(
+                    line,
+                    &format!("\n  list\n    row\n      text budget.pdf{line}"),
+                )
+            }),
+            (
+                "a line from the middle gone",
+                chat("Sam", &["Hi", "Where?"], "At 5", ""),
+            ),
+            (
+                "another line",
+                chat("Sam", &["Hi", "Dinner?", "Where?"], "At 5", ""),
+            ),
+            (
+                "no old line left",
+                chat("Sam", &["Hello", "again"], "At 5", ""),
+            ),
+        ] {
+            assert!(!goes_on(&before, &now), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_mail_to_one_more_person_is_not_a_chat_that_goes_on() {
+        let mail = |people: &str| {
+            format!(
+                "group\n  list{people}\n  field To\n  field Subject=Hi\n  area Text=At 5\n  button Send"
+            )
+        };
+        let sam = "\n    row\n      text Sam";
+        let kim = "\n    row\n      text Kim";
+        assert!(!goes_on(&mail(sam), &mail(&format!("{sam}{kim}"))));
+        // The same without a field to add them in.
+        let mail = |people: &str| format!("group\n  list To{people}\n  area Text=At 5");
+        assert!(!goes_on(&mail(sam), &mail(&format!("{sam}{kim}"))));
+        let mail = |people: &str| format!("group\n  text To:\n  text {people}\n  area Text=At 5");
+        assert!(!goes_on(&mail("Sam"), &mail("Sam\n  text Kim")));
+        // The same with nothing but texts.
+        let mail = |people: &str| format!("group\n  text {people}\n  field To\n  area Text=At 5");
+        assert!(!goes_on(&mail("Sam"), &mail("Sam\n  text Kim")));
+    }
+
+    #[test]
+    fn a_chat_without_a_list_may_go_on_too() {
+        let chat =
+            |lines: &str| format!("group\n  head Sam{lines}\n  area Message=At 5\n  button Send");
+        let before = chat("\n  text Hi\n  text Lunch?");
+        assert!(goes_on(
+            &before,
+            &chat("\n  text Hi\n  text Lunch?\n  text Where?")
+        ));
+        assert!(!goes_on(&before, &chat("\n  text Lunch?\n  text Where?")));
+        assert!(!goes_on(
+            &before,
+            &chat("\n  text Kim\n  text Hi\n  text Lunch?")
+        ));
     }
 
     #[test]

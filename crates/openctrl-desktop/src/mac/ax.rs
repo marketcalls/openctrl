@@ -4,8 +4,8 @@ use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGSize,
-    Type,
+    CFArray, CFAttributedString, CFBoolean, CFDate, CFDateFormatter, CFDateFormatterStyle, CFNull,
+    CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGSize, Type,
 };
 use openctrl_core::screen::Trouble;
 use std::ffi::c_void;
@@ -33,14 +33,30 @@ pub enum Value {
     Many(Vec<Element>),
 }
 
+pub type Answer = Result<Value, Failed>;
+
+impl Failed {
+    /// The element said that it does not have this. After anything else there may be something that nobody has seen.
+    pub fn is_nothing(self) -> bool {
+        self == Failed::Unknown
+    }
+}
+
+/// Whether one of them did not come in time.
+pub fn is_late(answers: &[Answer]) -> bool {
+    answers.contains(&Err(Failed::NoAnswer))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failed {
     /// The element does not exist any more.
     Gone,
     NoAnswer,
     NotPermitted,
-    /// This element does not know this attribute or action, so nothing happened.
+    /// This element does not have this attribute or action, so nothing happened.
     Unknown,
+    /// It has it, but in a form that openctrl does not know.
+    Unreadable,
     /// Something else, with the number that the system gives it.
     Other(i32),
 }
@@ -53,6 +69,9 @@ impl From<Failed> for Trouble {
             Failed::NoAnswer => Trouble::NoAnswer,
             Failed::NotPermitted => Trouble::NotPermitted("Accessibility".into()),
             Failed::Unknown => Trouble::Failed("The control does not offer this.".into()),
+            Failed::Unreadable => {
+                Trouble::Failed("openctrl cannot read what the control shows.".into())
+            }
             Failed::Other(number) => Trouble::Failed(format!("macOS answered {number}.")),
         }
     }
@@ -114,13 +133,21 @@ impl Element {
 
     /// The process that shows it. For a dialog this can be another one than the app that asked for it.
     pub fn pid(&self) -> Option<u32> {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::pid(self) {
+            return answer;
+        }
         let mut pid = 0;
         // SAFETY: `pid` is a valid place for the answer.
         let error = unsafe { self.0.pid(NonNull::from(&mut pid)) };
         (error == AXError::Success && pid > 0).then_some(pid.cast_unsigned())
     }
 
-    pub fn get(&self, name: &str) -> Result<Value, Failed> {
+    pub fn get(&self, name: &str) -> Answer {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::get(self, name) {
+            return answer;
+        }
         let mut value: *const CFType = ptr::null();
         // SAFETY: `value` is a valid place for the answer.
         let error = unsafe {
@@ -130,11 +157,16 @@ impl Element {
         outcome(error)?;
         // SAFETY: the system hands this value over to the caller, who has to release it.
         let value = NonNull::new(value.cast_mut()).map(|it| unsafe { CFRetained::from_raw(it) });
-        value.as_deref().and_then(read).ok_or(Failed::Unknown)
+        value.as_deref().map_or(Err(Failed::Unknown), read)
     }
 
-    /// All of them with one question. What an element does not have is `None`.
-    pub fn get_all(&self, names: &Names) -> Result<Vec<Option<Value>>, Failed> {
+    /// All of them with one question.
+    pub fn get_all(&self, names: &Names) -> Result<Vec<Answer>, Failed> {
+        #[cfg(test)]
+        if super::fake::is_on() {
+            self.get("AXRole")?;
+            return Ok(names.0.iter().map(|it| self.get(&it.to_string())).collect());
+        }
         let mut values: *const CFArray = ptr::null();
         // SAFETY: `names` holds texts only, and `values` is a valid place for the answer.
         let error = unsafe {
@@ -169,7 +201,29 @@ impl Element {
         self.get(name).map_or(Vec::new(), Value::many)
     }
 
+    /// Nothing if the element does not say, for whatever reason, but an error if it was too busy to.
+    pub fn ask(&self, name: &str) -> Result<Option<Value>, Failed> {
+        match self.get(name) {
+            Err(failed @ (Failed::NoAnswer | Failed::NotPermitted)) => Err(failed),
+            answer => Ok(answer.ok()),
+        }
+    }
+
+    /// The same, but nothing only if the element says so.
+    pub fn sure_one(&self, name: &str) -> Result<Option<Element>, Failed> {
+        sure(self.get(name)).map(|it| it.and_then(Value::one))
+    }
+
+    /// The same, but empty only if the element says so.
+    pub fn sure_many(&self, name: &str) -> Result<Vec<Element>, Failed> {
+        sure(self.get(name)).map(|it| it.map_or(Vec::new(), Value::many))
+    }
+
     pub fn can_set(&self, name: &str) -> bool {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::can_set(self, name) {
+            return answer;
+        }
         let mut answer = 0;
         // SAFETY: `answer` is a valid place for the answer.
         let error = unsafe {
@@ -180,6 +234,10 @@ impl Element {
     }
 
     pub fn set(&self, name: &str, value: &Value) -> Result<(), Failed> {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::put(self, name, value) {
+            return answer;
+        }
         let value = write(value).ok_or(Failed::Unknown)?;
         // SAFETY: the value is of the kind that `write` made for it.
         outcome(unsafe {
@@ -189,6 +247,10 @@ impl Element {
     }
 
     pub fn actions(&self) -> Vec<String> {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::actions(self) {
+            return answer;
+        }
         let mut names: *const CFArray = ptr::null();
         // SAFETY: `names` is a valid place for the answer.
         let error = unsafe { self.0.copy_action_names(NonNull::from(&mut names)) };
@@ -206,6 +268,10 @@ impl Element {
     }
 
     pub fn perform(&self, action: &str) -> Result<(), Failed> {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::perform(self, action) {
+            return answer;
+        }
         // SAFETY: takes any name. An unknown one is an error.
         outcome(unsafe { self.0.perform_action(&CFString::from_str(action)) })
     }
@@ -264,9 +330,38 @@ impl Value {
     }
 }
 
-fn read(value: &CFType) -> Option<Value> {
+/// Nothing if the element does not have it.
+pub fn sure(answer: Answer) -> Result<Option<Value>, Failed> {
+    match answer {
+        Err(failed) if failed.is_nothing() => Ok(None),
+        answer => answer.map(Some),
+    }
+}
+
+fn read(value: &CFType) -> Answer {
+    // In a list of answers an error is a value like any other.
+    if let Some(error) = value.downcast_ref::<AXValue>().and_then(error_in) {
+        return Err(outcome(error).err().unwrap_or(Failed::Unknown));
+    }
+    if value.downcast_ref::<CFNull>().is_some() {
+        return Err(Failed::Unknown);
+    }
+    read_value(value).ok_or(Failed::Unreadable)
+}
+
+fn error_in(value: &AXValue) -> Option<AXError> {
+    unpack(value, AXValueType::AXError, AXError::Success)
+}
+
+fn read_value(value: &CFType) -> Option<Value> {
     if let Some(text) = value.downcast_ref::<CFString>() {
         return Some(Value::Text(text.to_string()));
+    }
+    if let Some(text) = value.downcast_ref::<CFAttributedString>() {
+        return Some(Value::Text(text.string()?.to_string()));
+    }
+    if let Some(date) = value.downcast_ref::<CFDate>() {
+        return in_words(date).map(Value::Text);
     }
     if let Some(flag) = value.downcast_ref::<CFBoolean>() {
         return Some(Value::Flag(flag.as_bool()));
@@ -306,9 +401,21 @@ fn read_measure(value: &AXValue) -> Option<Value> {
             let start = usize::try_from(range.location).ok()?;
             Some(Value::Range(start, usize::try_from(range.length).ok()?))
         }
-        // Also the kind for errors: what this element does not have.
         _ => None,
     }
+}
+
+/// As the person's own system writes it.
+fn in_words(date: &CFDate) -> Option<String> {
+    let (day, time) = (
+        CFDateFormatterStyle::MediumStyle,
+        CFDateFormatterStyle::ShortStyle,
+    );
+    // SAFETY: documented to take nothing for the allocator, and nothing for the locale, which is the person's own then.
+    let format = unsafe { CFDateFormatter::new(None, None, day, time) }?;
+    // SAFETY: as above for the allocator. The other two are there.
+    let text = unsafe { CFDateFormatter::new_string_with_date(None, Some(&format), Some(date)) }?;
+    Some(text.to_string())
 }
 
 fn unpack<T: Copy>(value: &AXValue, kind: AXValueType, mut empty: T) -> Option<T> {
@@ -345,6 +452,7 @@ fn any(value: &impl AsRef<CFType>) -> CFRetained<CFType> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2_core_foundation::CFLocale;
 
     #[test]
     fn a_process_that_does_not_exist_is_an_error_and_not_a_wait() {
@@ -363,8 +471,54 @@ mod tests {
             Value::Range(3, 4),
         ] {
             let there = write(&value).unwrap();
-            assert_eq!(read(&there), Some(value));
+            assert_eq!(read(&there), Ok(value));
         }
+    }
+
+    /// As the system puts it into a list of answers.
+    fn error(error: AXError) -> CFRetained<CFType> {
+        let mut error = error;
+        let place = NonNull::from(&mut error).cast();
+        // SAFETY: the place holds what belongs to this kind.
+        let value = unsafe { AXValue::new(AXValueType::AXError, place) };
+        any(&*value.unwrap())
+    }
+
+    #[test]
+    fn an_answer_that_did_not_come_is_not_the_same_as_nothing_there() {
+        assert_eq!(read(&error(AXError::NoValue)), Err(Failed::Unknown));
+        assert_eq!(
+            read(&error(AXError::AttributeUnsupported)),
+            Err(Failed::Unknown)
+        );
+        assert_eq!(read(&error(AXError::CannotComplete)), Err(Failed::NoAnswer));
+        assert_eq!(read(&error(AXError::InvalidUIElement)), Err(Failed::Gone));
+        assert!(is_late(&[Ok(Value::Flag(true)), Err(Failed::NoAnswer)]));
+        assert!(!is_late(&[Ok(Value::Flag(true)), Err(Failed::Unknown)]));
+        assert_eq!(sure(Err(Failed::Unknown)), Ok(None));
+        assert_eq!(sure(Err(Failed::NoAnswer)), Err(Failed::NoAnswer));
+    }
+
+    #[test]
+    fn a_date_and_a_text_with_a_look_of_its_own_are_read_as_text() {
+        let date = CFDate::new(None, 0.0).unwrap();
+        let Ok(Value::Text(date)) = read(date.as_ref()) else {
+            panic!("no text")
+        };
+        assert!(!date.is_empty());
+        let text = CFString::from_str("Dear Sam");
+        // SAFETY: a text without any attributes.
+        let text = unsafe { CFAttributedString::new(None, Some(&text), None) };
+        assert_eq!(
+            read(text.unwrap().as_ref()),
+            Ok(Value::Text("Dear Sam".into()))
+        );
+    }
+
+    #[test]
+    fn what_openctrl_does_not_understand_is_not_taken_for_nothing() {
+        let strange = CFLocale::system().unwrap();
+        assert_eq!(read(strange.as_ref()), Err(Failed::Unreadable));
     }
 
     #[test]

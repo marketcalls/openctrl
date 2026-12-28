@@ -7,11 +7,15 @@ use openctrl_core::screen::{Control, ControlId, Place, Role};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Node {
     pub parent: Option<usize>,
+    /// Among all that are directly in the same thing, if they were not read in this order.
+    pub order: usize,
     /// The first one after it that is not inside it.
     pub end: usize,
     pub role: Role,
     pub part: Part,
     pub name: String,
+    /// The app gave it no name, so this is the text inside it.
+    pub named_by_content: bool,
     pub value: Option<String>,
     /// What else the app says about it, such as the text that appears under the pointer.
     pub hint: String,
@@ -24,7 +28,7 @@ pub struct Node {
 
 const LONGEST_NAME: usize = 200;
 const LONGEST_VALUE: usize = 2000;
-/// A longer one is no row, but half of the page.
+/// A longer one is only shown in part. If the app does not call it a row, it is none, but half of the page.
 const LONGEST_ROW: usize = 500;
 
 /// From any order in which the parent comes before its children to reading order. Also gives the old positions.
@@ -36,6 +40,9 @@ pub fn in_reading_order(nodes: Vec<Node>) -> (Vec<Node>, Vec<usize>) {
             Some(parent) => children[parent].push(index),
             None => next.push(index),
         }
+    }
+    for children in &mut children {
+        children.sort_by_key(|&it| nodes[it].order);
     }
     next.reverse();
     let mut from = Vec::with_capacity(nodes.len());
@@ -64,8 +71,9 @@ pub fn name_by_content(nodes: &mut [Node]) {
         let node = &nodes[index];
         let named_so = is_usable(node.role) && !takes_text(node.role)
             || matches!(node.role, Role::Row | Role::Cell | Role::Heading);
-        if named_so && node.name.is_empty() {
+        if named_so && (node.name.is_empty() || node.named_by_content) {
             nodes[index].name = texts(nodes, index, None);
+            nodes[index].named_by_content = true;
         }
     }
 }
@@ -93,8 +101,40 @@ pub fn takes_text(role: Role) -> bool {
     matches!(role, Role::TextField | Role::TextArea | Role::PasswordField)
 }
 
-/// Everything there is to read in it, but not what a person can change, and not the control `without`.
+/// Which fields count when a text is made from what is in something.
+#[derive(Clone, Copy, PartialEq)]
+enum Fields {
+    /// With one line and without a name. In a list of files that is the name of the file, because it can be changed there.
+    Nameless,
+    /// Also those with a name, but only the ones with one line.
+    Short,
+    All,
+}
+
+/// Everything there is to read in it, without the control `without`. What a person fills in is left out if there is something
+/// else, because typing must not make a row a different one.
 fn texts(nodes: &[Node], inside: usize, without: Option<usize>) -> String {
+    let found = texts_with(nodes, inside, without, Fields::Nameless);
+    if found.is_empty() {
+        return texts_with(nodes, inside, without, Fields::Short);
+    }
+    found
+}
+
+/// What the first one is called or, if it has no name, all there is to read in it.
+pub fn content_of_row(nodes: &[Node]) -> String {
+    match nodes.first() {
+        Some(row) if row.name.is_empty() => texts(nodes, 0, None),
+        row => row.map_or(String::new(), |it| it.name.clone()),
+    }
+}
+
+/// The same with the content of all fields, to tell two things apart that look the same otherwise.
+pub fn everything(nodes: &[Node], inside: usize, without: usize) -> String {
+    texts_with(nodes, inside, Some(without), Fields::All)
+}
+
+fn texts_with(nodes: &[Node], inside: usize, without: Option<usize>, fields: Fields) -> String {
     let mut found: Vec<&str> = Vec::new();
     let mut index = inside + 1;
     while index < nodes[inside].end {
@@ -104,8 +144,19 @@ fn texts(nodes: &[Node], inside: usize, without: Option<usize>) -> String {
             node.role,
             Role::Text | Role::Heading | Role::Link | Role::Image | Role::Cell
         ) && !node.name.is_empty();
+        // A name that was made from the content leaves fields out, and must not bring back what is left out here.
+        let holds_it = without.is_some_and(|it| (index..node.end).contains(&it));
+        let told = told && !(node.named_by_content && (holds_it || fields != Fields::Nameless));
         if told && !skipped {
             found.push(&node.name);
+        }
+        let counts = match fields {
+            Fields::Nameless => node.role == Role::TextField && node.name.is_empty(),
+            Fields::Short => node.role == Role::TextField,
+            Fields::All => node.role != Role::PasswordField,
+        };
+        if skipped && counts && Some(index) != without {
+            found.extend(node.value.as_deref().filter(|it| !it.trim().is_empty()));
         }
         // The name says it all.
         index = if told || skipped { node.end } else { index + 1 };
@@ -178,17 +229,18 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
 /// The text of the row it is in. If the app names no rows but shows controls of the same name several times, then what stands
 /// with this one and with none of the others.
 fn row(nodes: &[Node], index: usize) -> Option<String> {
-    let text = |row: usize| {
-        let text = tidy(&texts(nodes, row, Some(index)), usize::MAX);
-        (text.chars().count() <= LONGEST_ROW).then_some(text)
-    };
+    let text = |row: usize| tidy(&texts(nodes, row, Some(index)), usize::MAX);
+    let is_short = |text: &String| text.chars().count() <= LONGEST_ROW;
     if nodes[index].role == Role::Row {
         return None;
     }
     let rows = above(nodes, index).filter(|&it| nodes[it].part == Part::Row);
+    let mut rows: Vec<_> = rows.map(text).collect();
+    let longest = rows.last().map(|it| cut(it, LONGEST_ROW));
+    rows.retain(is_short);
     // The outermost, because the one inside may look the same in two of them.
-    let named = rows.filter_map(text).last();
-    let found = named.or_else(|| text(alone_in(nodes, index)?));
+    let named = rows.pop().or(longest);
+    let found = named.or_else(|| Some(text(alone_in(nodes, index)?)).filter(is_short));
     found.filter(|text| !text.is_empty())
 }
 
@@ -236,6 +288,7 @@ pub mod tests {
                 "button" => (Role::Button, Part::Plain),
                 "link" => (Role::Link, Part::Plain),
                 "check" => (Role::CheckBox, Part::Plain),
+                "popup" => (Role::PopUpButton, Part::Plain),
                 "field" => (Role::TextField, Part::Plain),
                 "search" => (Role::TextField, Part::Search),
                 "area" => (Role::TextArea, Part::Plain),
@@ -426,6 +479,43 @@ list People
             .collect();
         // What someone types must not make the row a different one.
         assert_eq!(deletes, [Some("Alice 10:31".into()), Some("Bob".into())]);
+    }
+
+    #[test]
+    fn a_file_is_known_by_its_name_also_if_that_stands_in_a_field() {
+        let nodes = tree(
+            "
+list Files
+  row
+    cell
+      field =letter.txt
+    cell
+      text Today
+    button Delete
+  row
+    field Name=photo.png
+    button Delete",
+        );
+        let deletes = (0..nodes.len()).filter(|&it| nodes[it].name == "Delete");
+        let rows: Vec<_> = deletes.map(|it| row_of(&nodes, it)).collect();
+        assert_eq!(
+            rows,
+            [Some("letter.txt Today".into()), Some("photo.png".into())]
+        );
+        // The field itself is told by its content and by the rest of the row.
+        assert_eq!(row_of(&nodes, 3), Some("Today".into()));
+        assert_eq!(nodes[1].name, "letter.txt Today");
+    }
+
+    #[test]
+    fn a_long_message_in_a_list_is_shown_by_its_beginning() {
+        let long = "word ".repeat(200);
+        let nodes = tree(&format!(
+            "list\n  row\n    text Alice {long}\n    button Delete"
+        ));
+        let row = row_of(&nodes, at(&nodes, "Delete")).unwrap();
+        assert!(row.starts_with("Alice word") && row.ends_with('…'));
+        assert_eq!(row.chars().count(), LONGEST_ROW + 1);
     }
 
     #[test]

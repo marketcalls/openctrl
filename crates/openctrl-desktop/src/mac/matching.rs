@@ -1,44 +1,99 @@
 //! Finding a control again, and saying whether something is still what the safety rules have judged.
 
-use super::tree::{Node, control};
-use openctrl_core::screen::{Control, Place, Target, Trouble};
+use super::around::{self, Said};
+use super::kind::Part;
+use super::tree::{Node, above, control, everything, takes_text};
+use openctrl_core::screen::{Control, Place, Role, Target, Trouble};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// What tells a control apart from all others of the same moment that have the same role and name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Apart {
+    /// There was no other one.
+    Single,
+    /// What stands in the thing so many steps around it, as a number. With none of the others it was the same.
+    By { up: usize, text: u64 },
+    /// Nothing but its place, where another one can be by now.
+    Nothing,
+}
+
+/// What was noted about a control at the moment of a look.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// No other control had the same role, name and row.
+    pub alone: bool,
+    /// It is a field, and what is in it says which one it is, such as the name of a file in a list.
+    pub by_value: bool,
+    pub apart: Apart,
+}
 
 /// A control as it was, and what is known about it besides.
 pub struct Wanted<'a> {
     pub control: &'a Control,
     /// The window it was in, because a window can be moved.
     pub window: Place,
-    /// No other control of that moment had the same role, name and row.
-    pub alone: bool,
+    pub note: &'a Note,
     /// Where the very same element of the app is now, if it is still there. It may show something else by now.
     pub element: Option<usize>,
 }
 
 /// Its position among what the window holds now.
 pub fn find(nodes: &[Node], window: Place, wanted: &Wanted) -> Result<usize, Trouble> {
+    let note = wanted.note;
+    let has_its_content = |index: usize, now: &Control| {
+        // The very same field may hold something else by now. Another one without a name has nothing else to be known by.
+        let counts = note.by_value || now.name.is_empty() && Some(index) != wanted.element;
+        !counts || !takes_text(now.role) || now.value == wanted.control.value
+    };
+    let is_it = |index: usize, now: &Control| {
+        is_called_the_same(now, wanted.control)
+            && has_its_content(index, now)
+            && match note.apart {
+                Apart::By { up, text } => level(nodes, index, up) == Some(text),
+                _ => true,
+            }
+    };
     let fits: Vec<_> = (0..nodes.len())
         .filter(|&index| nodes[index].role == wanted.control.role)
         .map(|index| (index, control(nodes, index, wanted.control.id)))
-        .filter(|(_, now)| is_called_the_same(now, wanted.control))
+        .filter(|(index, now)| is_it(*index, now))
         .collect();
-    let is_the_element = |(index, _): &&(usize, Control)| Some(*index) == wanted.element;
-    let element = fits.iter().find(is_the_element).map(|(index, _)| *index);
+    let element = wanted
+        .element
+        .filter(|it| fits.iter().any(|fit| fit.0 == *it));
     let before = inside(wanted.control.place, wanted.window);
-    let mut placed = fits
+    let placed = fits
         .iter()
         .filter(|(_, now)| is_same_place(before, inside(now.place, window)));
-    match (placed.next(), placed.next()) {
-        (Some((index, _)), None) => return Ok(*index),
-        (Some(_), Some(_)) => return element.ok_or(Trouble::Several),
-        (None, _) => {}
-    }
+    let placed: Vec<_> = placed.map(|(index, _)| *index).collect();
     let has_words = !wanted.control.name.is_empty() || wanted.control.row.is_some();
-    match (element, fits.len()) {
+    // Then it was the only one that fits, so one of these is new.
+    let has_new = fits.len() > 1 && (note.alone || matches!(note.apart, Apart::By { .. }));
+    match (element, placed.as_slice()) {
+        (Some(it), placed) if placed.contains(&it) => Ok(it),
+        // Another one stands at its place. It is not meant, however much it looks like it.
+        (Some(_), [_, ..]) => Err(Trouble::Gone),
         // Everything else on the page may have pushed it away.
-        (Some(index), 1) if wanted.alone && has_words => Ok(index),
-        (_, 0 | 1) => Err(Trouble::Gone),
+        (Some(it), []) if note.alone && has_words && fits.len() == 1 => Ok(it),
+        // Its element is gone, as when a page is drawn again. So everything else has to show that this is the one.
+        (None, [it]) if note.apart != Apart::Nothing && !has_new => Ok(*it),
+        (_, []) if fits.len() <= 1 => Err(Trouble::Gone),
         _ => Err(Trouble::Several),
     }
+}
+
+/// What stands in the thing so many steps around this control, without the control itself. 0 is the control. Nothing if that is
+/// empty.
+fn level(nodes: &[Node], index: usize, up: usize) -> Option<u64> {
+    let thing = std::iter::once(index).chain(above(nodes, index)).nth(up)?;
+    let text = everything(nodes, thing, index);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    Some(hasher.finish())
 }
 
 /// Seen from the corner of the window.
@@ -59,18 +114,120 @@ fn is_same_place(a: Place, b: Place) -> bool {
     (ax - bx).abs() < reach && (ay - by).abs() < reach
 }
 
-/// For each of the chosen controls, whether nothing else in the window is called the same.
-pub fn alone(nodes: &[Node], chosen: &[(usize, Control)]) -> Vec<bool> {
-    let is_alone = |(index, chosen): &(usize, Control)| {
-        let named = &nodes[*index];
-        !nodes.iter().enumerate().any(|(other, node)| {
-            other != *index
-                && node.role == named.role
-                && node.name == named.name
-                && is_called_the_same(&control(nodes, other, chosen.id), chosen)
-        })
+/// For each of the chosen controls, what makes sure later that it is the same one.
+pub fn notes(nodes: &[Node], chosen: &[(usize, Control)]) -> Vec<Note> {
+    let mut groups: HashMap<(Role, &str), Vec<usize>> = HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let group = groups.entry((node.role, node.name.as_str())).or_default();
+        group.push(index);
+    }
+    let mut known: HashMap<usize, Note> = HashMap::new();
+    let mut note = |index: usize| {
+        if let Some(note) = known.get(&index) {
+            return note.clone();
+        }
+        let group = &groups[&(nodes[index].role, nodes[index].name.as_str())];
+        known.extend(group.iter().copied().zip(notes_of(nodes, group)));
+        known[&index].clone()
     };
-    chosen.iter().map(is_alone).collect()
+    chosen.iter().map(|(index, _)| note(*index)).collect()
+}
+
+/// For controls that all have the same role and name.
+fn notes_of(nodes: &[Node], group: &[usize]) -> Vec<Note> {
+    let is_nameless = nodes[group[0]].name.is_empty() && group.len() > 1;
+    let by_value = |index: usize| {
+        takes_text(nodes[index].role) && (is_nameless || row_around(nodes, index).is_some())
+    };
+    let value = |index: usize| nodes[index].value.as_deref().filter(|_| by_value(index));
+    let mut twins: HashMap<Option<&str>, Vec<usize>> = HashMap::new();
+    for &index in group {
+        twins.entry(value(index)).or_default().push(index);
+    }
+    let rows: Vec<_> = group
+        .iter()
+        .map(|&it| control(nodes, it, Default::default()).row)
+        .collect();
+    let mut how_often: HashMap<_, usize> = HashMap::new();
+    for (&index, row) in group.iter().zip(&rows) {
+        *how_often.entry((value(index), row)).or_default() += 1;
+    }
+    let mut apart: HashMap<usize, Apart> = HashMap::new();
+    for twins in twins.values() {
+        apart.extend(
+            twins
+                .iter()
+                .copied()
+                .zip(apart_from_each_other(nodes, twins)),
+        );
+    }
+    let note = |(&index, row): (&usize, &Option<String>)| Note {
+        alone: how_often[&(value(index), row)] == 1,
+        by_value: by_value(index),
+        apart: apart[&index].clone(),
+    };
+    group.iter().zip(&rows).map(note).collect()
+}
+
+/// For each of them, the nearest thing around it that holds a text which none of the others has.
+fn apart_from_each_other(nodes: &[Node], twins: &[usize]) -> Vec<Apart> {
+    if let [only] = twins {
+        return vec![by_its_row(nodes, *only).unwrap_or(Apart::Single)];
+    }
+    let levels = |(at, &index): (usize, &usize)| {
+        let near = [at.checked_sub(1), Some(at + 1)];
+        let near: Vec<_> = near
+            .into_iter()
+            .flatten()
+            .filter_map(|it| twins.get(it))
+            .collect();
+        // Not further than to where the next one is in it too.
+        let is_its_own = |it: &usize| {
+            near.iter()
+                .all(|other| !(*it..nodes[*it].end).contains(other))
+        };
+        let own = std::iter::once(index)
+            .chain(above(nodes, index))
+            .take_while(is_its_own);
+        (0..own.count())
+            .map(|up| level(nodes, index, up))
+            .collect::<Vec<_>>()
+    };
+    let levels: Vec<_> = twins.iter().enumerate().map(levels).collect();
+    let mut found_with: HashMap<u64, usize> = HashMap::new();
+    for own in &levels {
+        let mut own: Vec<_> = own.iter().flatten().collect();
+        own.sort_unstable();
+        own.dedup();
+        for text in own {
+            *found_with.entry(*text).or_default() += 1;
+        }
+    }
+    let first_of_its_own = |own: &Vec<Option<u64>>| {
+        let mut own = own
+            .iter()
+            .enumerate()
+            .filter_map(|(up, text)| Some((up, (*text)?)));
+        let found = own.find(|(_, text)| found_with[text] == 1);
+        found.map_or(Apart::Nothing, |(up, text)| Apart::By { up, text })
+    };
+    levels.iter().map(first_of_its_own).collect()
+}
+
+/// The outermost row that the app itself calls so, and how many steps it is away.
+fn row_around(nodes: &[Node], index: usize) -> Option<usize> {
+    let steps = std::iter::once(index)
+        .chain(above(nodes, index))
+        .enumerate();
+    let rows = steps.filter(|(_, it)| nodes[*it].part == Part::Row);
+    rows.last().map(|(up, _)| up).filter(|up| *up > 0)
+}
+
+/// There was no other control like this one, but the row it is in can show another thing by now.
+fn by_its_row(nodes: &[Node], index: usize) -> Option<Apart> {
+    let up = row_around(nodes, index)?;
+    let text = level(nodes, index, up)?;
+    Some(Apart::By { up, text })
 }
 
 /// Whether both are the same kind of control with the same name in the same row. Says nothing about the place.
@@ -78,11 +235,24 @@ pub fn is_called_the_same(a: &Control, b: &Control) -> bool {
     a.role == b.role && a.name == b.name && a.row == b.row
 }
 
-/// Whether an approval for `judged` still counts, now that the screen shows `now`. The focus may have changed.
-pub fn still_counts(judged: &Target, now: &Target) -> bool {
+/// Whether an approval for `judged` still counts, now that the screen shows `now`. The focus may have changed, and in a chat
+/// new lines may have come. What is said there is in the two lists, with more about it than the targets tell.
+pub fn still_counts(judged: (&Target, &[Said]), now: (&Target, &[Said])) -> bool {
+    let ((judged, said_then), (now, said_now)) = (judged, now);
+    let is_dialog = |it: &Target| it.certain || it.window.as_ref().is_some_and(|it| it.dialog);
+    is_the_same_but_for_the_texts(judged, now)
+        && (judged.around == now.around
+            || !is_dialog(judged) && around::is_the_same_chat(said_then, said_now))
+}
+
+fn is_the_same_but_for_the_texts(judged: &Target, now: &Target) -> bool {
     let windows = match (&judged.window, &now.window) {
         (Some(a), Some(b)) => {
-            a.id == b.id && a.address == b.address && a.dialog == b.dialog && a.app == b.app
+            a.id == b.id
+                && a.title == b.title
+                && a.address == b.address
+                && a.dialog == b.dialog
+                && a.app == b.app
         }
         (a, b) => a.is_none() && b.is_none(),
     };
@@ -91,12 +261,16 @@ pub fn still_counts(judged: &Target, now: &Target) -> bool {
         && is_unchanged(&judged.control, &now.control)
         && is_unchanged(&judged.drop, &now.drop)
         && is_unchanged(&judged.pressed_by_key, &now.pressed_by_key)
-        && judged.around == now.around
+        && judged.complete == now.complete
+        && judged.certain == now.certain
+        && judged.fields == now.fields
+        && judged.inner_pages == now.inner_pages
+        && judged.selected == now.selected
         && judged.menu_item == now.menu_item
         && judged.language == now.language
 }
 
-fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
+pub fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
     match (judged, now) {
         (Some(a), Some(b)) => {
             is_called_the_same(a, b)
@@ -112,7 +286,7 @@ fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
 mod tests {
     use super::super::tree::tests::tree;
     use super::*;
-    use openctrl_core::screen::{ControlId, Role, Running, Window, WindowId};
+    use openctrl_core::screen::{ControlId, Field, Running, Window, WindowId};
 
     const WINDOW: Place = Place {
         x: 0.0,
@@ -121,13 +295,54 @@ mod tests {
         height: 500.0,
     };
 
+    const ALONE: Note = Note {
+        alone: true,
+        by_value: false,
+        apart: Apart::Single,
+    };
+    const ONE_OF_SEVERAL: Note = Note {
+        alone: false,
+        ..ALONE
+    };
+
     fn wanted(control: &Control, alone: bool, element: Option<usize>) -> Wanted<'_> {
+        noted(
+            control,
+            if alone { &ALONE } else { &ONE_OF_SEVERAL },
+            element,
+        )
+    }
+
+    fn noted<'a>(control: &'a Control, note: &'a Note, element: Option<usize>) -> Wanted<'a> {
         Wanted {
             control,
             window: WINDOW,
-            alone,
+            note,
             element,
         }
+    }
+
+    /// The control at this position, as a look would remember it.
+    fn remembered(nodes: &[Node], index: usize) -> (Control, Note) {
+        let chosen = [(index, control(nodes, index, ControlId(1)))];
+        let note = notes(nodes, &chosen).remove(0);
+        let [(_, control)] = chosen;
+        (control, note)
+    }
+
+    /// Where it is found again, if the app shows it with this element now.
+    fn again(
+        before: &str,
+        index: usize,
+        after: &str,
+        element: Option<usize>,
+    ) -> Result<usize, Trouble> {
+        let (control, note) = remembered(&tree(before), index);
+        find(&tree(after), WINDOW, &noted(&control, &note, element))
+    }
+
+    fn still_counts(judged: &Target, now: &Target) -> bool {
+        super::still_counts((judged, &[]), (now, &[]))
     }
 
     fn named(nodes: &[Node], name: &str, count: usize) -> Control {
@@ -178,7 +393,8 @@ mod tests {
         let chosen: Vec<_> = [1, 6]
             .map(|index| (index, control(&nodes, index, ControlId(1))))
             .into();
-        assert_eq!(alone(&nodes, &chosen), [false, true]);
+        let alone: Vec<_> = notes(&nodes, &chosen).iter().map(|it| it.alone).collect();
+        assert_eq!(alone, [false, true]);
     }
 
     #[test]
@@ -225,6 +441,98 @@ mod tests {
             ..WINDOW
         };
         assert_eq!(find(&nodes, moved, &wanted(&save, false, None)), Ok(2));
+    }
+
+    #[test]
+    fn a_file_whose_name_stands_in_a_field_is_known_by_that_name() {
+        let files = |names: &[&str]| {
+            let row = |name: &&str| format!("\n  row\n    field ={name}\n    text Today");
+            format!("list Files{}", names.iter().map(row).collect::<String>())
+        };
+        let two = files(&["letter.txt", "photo.png"]);
+        assert_eq!(again(&two, 2, &two, Some(2)), Ok(2));
+        // An app that draws its list again has new elements for everything.
+        assert_eq!(again(&two, 2, &two, None), Ok(2));
+        // The other file has moved up. The app may even use the same element for it.
+        for element in [None, Some(2)] {
+            let found = again(&two, 2, &files(&["photo.png"]), element);
+            assert_eq!(found, Err(Trouble::Gone));
+        }
+        // A folder with one file, and then another one with another file.
+        let found = again(&files(&["letter.txt"]), 2, &files(&["photo.png"]), Some(2));
+        assert_eq!(found, Err(Trouble::Gone));
+        // Also if the app says what the field is for.
+        let named = |name: &str| files(&[name]).replace("field =", "field Name=");
+        let found = again(&named("letter.txt"), 2, &named("photo.png"), Some(2));
+        assert_eq!(found, Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn a_button_in_a_row_belongs_to_what_stands_in_the_fields_of_that_row() {
+        let row = |name: &str| {
+            format!("list\n  row\n    field Name={name}\n    text Today\n    button Delete")
+        };
+        let (letter, photo) = (row("letter.txt"), row("photo.png"));
+        assert_eq!(again(&letter, 4, &letter, Some(4)), Ok(4));
+        assert_eq!(again(&letter, 4, &photo, Some(4)), Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn two_equal_buttons_are_told_apart_by_what_stands_near_them() {
+        let message = |text: &str| format!("\n  group\n    area {text}={text}\n    button Delete");
+        let two = format!("group{}{}", message("Alice"), message("Bob"));
+        let bob = format!("group{}", message("Bob"));
+        let (_, note) = remembered(&tree(&two), 3);
+        assert!(matches!(note.apart, Apart::By { up: 1, .. }), "{note:?}");
+        assert_eq!(again(&two, 3, &two, None), Ok(3));
+        for element in [None, Some(3)] {
+            assert_eq!(again(&two, 3, &bob, element), Err(Trouble::Gone));
+        }
+    }
+
+    #[test]
+    fn of_two_that_nothing_tells_apart_only_the_very_same_one_at_its_place_counts() {
+        let two = "group\n  group\n    button Delete\n  group\n    button Delete";
+        let (_, note) = remembered(&tree(two), 2);
+        assert_eq!((note.alone, note.apart), (false, Apart::Nothing));
+        assert_eq!(again(two, 2, two, Some(2)), Ok(2));
+        assert_eq!(again(two, 2, two, None), Err(Trouble::Several));
+        // The first one went away, and the second one stands there now.
+        let one = "group\n  group\n    button Delete";
+        assert_eq!(again(two, 2, one, None), Err(Trouble::Several));
+        // The first one is still there but further down, and something new stands at its place.
+        assert_eq!(again(two, 2, two, Some(4)), Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn a_second_one_that_came_later_is_not_taken_for_the_only_one() {
+        let one = "group\n  button Pay";
+        let two = "group\n  button Pay\n  button Pay";
+        assert_eq!(again(one, 1, two, Some(1)), Ok(1));
+        assert_eq!(again(one, 1, two, Some(2)), Err(Trouble::Gone));
+        assert_eq!(again(one, 1, two, None), Err(Trouble::Several));
+    }
+
+    #[test]
+    fn a_message_field_without_a_name_is_the_same_one_whatever_is_in_it() {
+        let (empty, full) = (
+            "group\n  area =\n  button Send",
+            "group\n  area =Hi\n  button Send",
+        );
+        assert_eq!(again(empty, 1, full, Some(1)), Ok(1));
+        assert_eq!(again(empty, 1, full, None), Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn a_switch_without_a_name_is_still_the_same_one_after_it_was_turned() {
+        let mut switches = tree("group\n  check\n  check");
+        for index in [1, 2] {
+            switches[index].value = Some("off".into());
+        }
+        let (control, note) = remembered(&switches, 1);
+        switches[1].value = Some("on".into());
+        let found = find(&switches, WINDOW, &noted(&control, &note, Some(1)));
+        assert_eq!(found, Ok(1));
     }
 
     #[test]
@@ -281,7 +589,7 @@ mod tests {
     #[test]
     fn an_approval_ends_when_anything_that_was_judged_changes() {
         type Change = fn(&mut Target);
-        let changes: [(&str, Change); 9] = [
+        let changes: [(&str, Change); 15] = [
             ("another app", |it| it.app.pid = 8),
             ("another window", |it| {
                 it.window.as_mut().unwrap().id = WindowId(4);
@@ -303,11 +611,65 @@ mod tests {
             }),
             ("no control", |it| it.control = None),
             ("another menu item", |it| it.menu_item = vec!["File".into()]),
+            ("another title", |it| {
+                it.window.as_mut().unwrap().title = "Letter".into();
+            }),
+            ("another file selected", |it| {
+                it.selected = vec!["b.txt".into()]
+            }),
+            ("one more field", |it| it.fields.push(Field::default())),
+            ("a page inside", |it| {
+                it.inner_pages = vec![Ok("https://example.com/".into())];
+            }),
+            ("a text that did not answer", |it| {
+                it.complete = !it.complete
+            }),
+            ("a dialog", |it| it.certain = true),
         ];
         for (what, change) in changes {
             let mut now = target();
             change(&mut now);
             assert!(!still_counts(&target(), &now), "{what}");
         }
+    }
+
+    /// A message to one person, after these lines.
+    fn chat(lines: &[&str], message: &str) -> (Target, Vec<Said>) {
+        let rows: String = lines
+            .iter()
+            .map(|it| format!("\n    row\n      text {it}"))
+            .collect();
+        let nodes = tree(&format!(
+            "group\n  list{rows}\n  area Message={message}\n  button Send"
+        ));
+        let said = around::said(&nodes, 0);
+        let target = Target {
+            around: said.iter().map(|it| it.text.clone()).collect(),
+            fields: around::fields(&nodes, 0),
+            ..target()
+        };
+        (target, said)
+    }
+
+    #[test]
+    fn a_new_line_in_a_chat_does_not_end_a_yes_but_anything_else_does() {
+        let counts = |a: &(Target, Vec<Said>), b: &(Target, Vec<Said>)| {
+            super::still_counts((&a.0, &a.1), (&b.0, &b.1))
+        };
+        let before = chat(&["Hi", "Lunch?"], "At 5");
+        let mut later = chat(&["Hi", "Lunch?", "Hello?"], "At 5");
+        assert!(counts(&before, &later));
+        assert!(!counts(&before, &chat(&["Hi", "Lunch?", "Hello?"], "At 6")));
+        // Nothing may change in a dialog or a form, not even that.
+        later.0.certain = true;
+        let mut dialog = before.clone();
+        dialog.0.certain = true;
+        assert!(!counts(&dialog, &later));
+        assert!(counts(&dialog, &dialog));
+        for it in [&mut dialog, &mut later] {
+            it.0.certain = false;
+            it.0.window.as_mut().unwrap().dialog = true;
+        }
+        assert!(!counts(&dialog, &later));
     }
 }

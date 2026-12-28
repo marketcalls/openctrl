@@ -1,22 +1,26 @@
 //! What an action would reach right now.
 
-use super::around::{self, Around};
-use super::ax::{Element, Value};
-use super::kind::{Part, tidy};
+use super::around::{self, Said};
+use super::ax::{Element, Failed, Value};
+use super::kind::Part;
 use super::matching::{self, Wanted};
+use super::near::near;
 use super::read::{Limits, Reading, overlap, read};
-use super::tree::{above, control, is_usable, takes_text};
-use super::{Front, MOST_NODES, Mac, Remembered, keys, layout, menu, system};
+use super::selected::selected;
+use super::tree::{Node, above, control, is_usable, takes_text};
+use super::{Front, Mac, Remembered, keys, layout, menu, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
-    Control, ControlId, Look, Place, Role, Running, Target, Trouble, Window, WindowId,
+    Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
 };
 use openctrl_core::{App, Meaning, understand};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// For everything that belongs to one dialog or form.
-const AROUND: Duration = Duration::from_secs(1);
+/// For the address of a window that is not in front.
+const ADDRESS: Duration = Duration::from_secs(1);
+/// For the names of everything that is selected.
+const SELECTED: Duration = Duration::from_secs(1);
 /// For all menus of an app.
 const MENUS: Duration = Duration::from_secs(2);
 
@@ -54,6 +58,19 @@ pub struct Found {
     pub element: Option<Element>,
     /// Of the app that opens.
     pub path: Option<PathBuf>,
+    /// The texts around, with more about them than the rules need.
+    pub said: Vec<Said>,
+    /// What is in the field at this moment.
+    pub content: Option<String>,
+    /// For a command in the menu bar: where the focus is, because that is what it applies to.
+    pub focus: Option<Focus>,
+}
+
+#[derive(Clone)]
+pub struct Focus {
+    pub element: Element,
+    /// Nothing if it is not among what can be seen of the window.
+    pub control: Option<Control>,
 }
 
 impl Mac {
@@ -158,11 +175,15 @@ impl Mac {
                 }
                 found.target.menu_item = item.path;
                 found.element = Some(item.element);
+                found.target.selected = in_focus(&front)?;
                 Ok(found)
             }
             Aim::Front(here) => {
                 let front = self.expect(here)?;
-                self.whole_window(action, aim, &front)
+                let mut found = self.whole_window(action, aim, &front)?;
+                // Waiting and scrolling do nothing to it.
+                found.focus = None;
+                Ok(found)
             }
             Aim::Point(x, y, here) => {
                 let (x, y, front) = (*x, *y, self.expect(here)?);
@@ -210,7 +231,7 @@ impl Mac {
         let pid = element.pid().ok_or(Trouble::Gone)?;
         let app = system::running(pid);
         let mut window = self.windows.describe(&element, &app)?;
-        let end = Instant::now() + AROUND;
+        let end = Instant::now() + ADDRESS;
         window.address = self.windows.address_from_outside(&element, &app, end);
         Ok(Found {
             action: action.clone(),
@@ -224,16 +245,27 @@ impl Mac {
             window: Some(element),
             element: None,
             path: None,
+            said: Vec::new(),
+            content: None,
+            focus: None,
         })
     }
 
     /// For what concerns the window and none of its controls. Still tells the message or form in it, because a menu can send it.
     fn whole_window(&mut self, action: &Action, aim: Aim, front: &Front) -> Result<Found, Trouble> {
         let mut found = empty(action, aim, front);
+        found.focus = front.focus.clone().map(|element| Focus {
+            element,
+            control: None,
+        });
         if let Some((element, window)) = &front.window {
             let read = Mac::read(element, front)?;
-            let focus = read.nodes.iter().position(|it| it.focused);
-            found.target.around = words_around(&read, focus.unwrap_or(0), window)?;
+            let focus = front.focus.clone().and_then(|it| position(&read, it));
+            found.surround(&read, focus.unwrap_or(0), window)?;
+            if let (Some(index), Some(focus)) = (focus, &mut found.focus) {
+                found.target.inner_pages = inner_pages(&read.nodes, index).1;
+                focus.control = Some(control(&read.nodes, index, ControlId(0)));
+            }
             found.target.window = Some(Window {
                 address: self.windows.address(&front.app, &read),
                 ..window.clone()
@@ -264,19 +296,11 @@ impl Mac {
             ));
         }
         let read = Mac::read(element, front)?;
-        let hit = front.element.at(x, y).ok();
-        let mut next = hit;
-        let mut index = None;
-        // The part that was hit can be too small to be in the list. Then what is around it is.
-        for _ in 0..10 {
-            let Some(element) = next else { break };
-            index = read.elements.iter().position(|it| *it == element);
-            if index.is_some() {
-                break;
-            }
-            next = element.one("AXParent");
-        }
-        let index = index.unwrap_or(0);
+        let hit = match front.element.at(x, y) {
+            Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
+            hit => hit.ok().and_then(|it| position(&read, it)),
+        };
+        let index = hit.unwrap_or(0);
         let mut near = std::iter::once(index).chain(above(&read.nodes, index));
         let usable = near.find(|&it| {
             let role = read.nodes[it].role;
@@ -284,6 +308,10 @@ impl Mac {
         });
         found.target.control = usable.map(|it| control(&read.nodes, it, ControlId(0)));
         self.fill(&mut found, front, &read, usable.unwrap_or(index), window)?;
+        if hit.is_none() {
+            // Nobody knows what is there, but it may well belong to these.
+            found.target.inner_pages = inner_pages_at(&read.nodes, dot);
+        }
         Ok(found)
     }
 
@@ -297,17 +325,30 @@ impl Mac {
         let mut found = empty(action, aim, front);
         let (element, window) = front.window.as_ref().ok_or(Trouble::Gone)?;
         let read = Mac::read(element, front)?;
-        let same = remembered.element.as_ref();
+        let same = read
+            .elements
+            .iter()
+            .position(|it| *it == remembered.element);
         let wanted = Wanted {
             control: &remembered.control,
             window: remembered.window,
-            alone: remembered.alone,
-            element: same.and_then(|same| read.elements.iter().position(|it| it == same)),
+            note: &remembered.note,
+            element: same,
         };
-        let index = matching::find(&read.nodes, window.place, &wanted)?;
+        // It is looked for in what the window would be without the steps since then, and judged by what is there now.
+        self.typed.note(&read.elements, &read.nodes);
+        let before = self
+            .typed
+            .undone(&read.elements, &read.nodes, remembered.look);
+        let index = matching::find(
+            before.as_ref().unwrap_or(&read.nodes),
+            window.place,
+            &wanted,
+        )?;
         let id = remembered.control.id;
         found.target.control = Some(control(&read.nodes, index, id));
         found.element = Some(read.elements[index].clone());
+        found.content = read.nodes[index].value.clone();
         self.fill(&mut found, front, &read, index, window)?;
         let keys = match action {
             Action::Key(_, keys) => Some(keys.clone()),
@@ -320,8 +361,11 @@ impl Mac {
             _ => None,
         };
         if let Some(keys) = keys {
-            found.target.pressed_by_key = pressed(&keys, &read, index, element);
+            found.target.pressed_by_key = pressed(&keys, &read, index, element)?;
             found.target.menu_item = shortcut(&keys, &front.element)?;
+        }
+        if matches!(action, Action::Key(..)) {
+            found.target.selected = found.selected_now(front.focus.as_ref())?;
         }
         Ok(found)
     }
@@ -335,17 +379,20 @@ impl Mac {
         index: usize,
         window: &Window,
     ) -> Result<(), Trouble> {
-        found.target.around = words_around(read, index, window)?;
+        found.surround(read, index, window)?;
         let nodes = &read.nodes;
-        let mut pages = above(nodes, index).filter(|&it| nodes[it].part == Part::Page);
-        let page = pages.next();
-        // The address of the page that the control is on, which can be another one than the first in the window.
-        let outer = pages.last().or(page);
+        // Which page this is can be another one than the first in the window.
+        let (outer, inner) = inner_pages(nodes, index);
+        found.target.inner_pages = inner;
+        if is_for_selection(nodes, index) {
+            found.target.selected = in_focus(front)?;
+        }
+        let page = pages_around(nodes, index).next();
         found.target.window = Some(Window {
             address: match outer {
                 Some(outer) => {
                     let address = &nodes[outer].address;
-                    Some(address.clone().ok_or(openctrl_core::screen::Unreadable))
+                    Some(address.clone().ok_or(Unreadable))
                 }
                 None => self.windows.address(&front.app, read),
             },
@@ -364,14 +411,16 @@ impl Mac {
 
     /// The menu bar shows in which language an app really is. Its files only show in which ones it could be.
     fn language(&mut self, front: &Front) -> Option<String> {
-        let pid = front.app.pid;
-        let known = self.english.iter().find(|it| it.0 == pid);
-        let english = known.map(|it| it.1).unwrap_or_else(|| {
-            let english = around::is_english(&menu::bar(&front.element));
-            self.english.push((pid, english));
-            english
-        });
-        english.then(|| "en".into())
+        let app = (front.app.pid, system::started(front.app.pid));
+        if !self.english.contains(&app) {
+            // An app that starts or is busy may not tell its menus yet. So only a yes is remembered.
+            let bar = menu::bar(&front.element).ok()?;
+            if !around::is_english(&bar) {
+                return None;
+            }
+            self.english.push(app);
+        }
+        Some("en".into())
     }
 }
 
@@ -388,6 +437,9 @@ fn empty(action: &Action, aim: Aim, front: &Front) -> Found {
         window: front.window.as_ref().map(|it| it.0.clone()),
         element: None,
         path: None,
+        said: Vec::new(),
+        content: None,
+        focus: None,
     }
 }
 
@@ -400,6 +452,9 @@ fn without_window(action: &Action, aim: Aim, target: Target, path: Option<PathBu
         window: None,
         element: None,
         path,
+        said: Vec::new(),
+        content: None,
+        focus: None,
     }
 }
 
@@ -407,52 +462,98 @@ pub fn switched_off() -> Trouble {
     Trouble::Failed("This control is switched off.".into())
 }
 
-/// Everything in the dialog, form or message around this control, also what is scrolled out of view.
-fn words_around(read_: &Reading, index: usize, window: &Window) -> Result<Vec<String>, Trouble> {
-    let nodes = &read_.nodes;
-    let found = around::around(nodes, index).or_else(|| {
-        window.dialog.then_some(Around {
-            root: 0,
-            certain: true,
-        })
-    });
-    let Some(Around { root, certain }) = found else {
-        return Ok(Vec::new());
-    };
-    let limits = Limits {
-        until: Instant::now() + AROUND,
-        most: MOST_NODES,
-        all: true,
-    };
-    let whole = read(&read_.elements[root], None, &limits)?;
-    if certain && !whole.complete {
-        // Half of a question is not enough to judge the answer.
-        return Err(Trouble::NoAnswer);
+impl Found {
+    /// Everything in the dialog, form or message around the thing at `index`.
+    fn surround(&mut self, read: &Reading, index: usize, window: &Window) -> Result<(), Trouble> {
+        let near = near(read, index, window.dialog)?;
+        self.target.around = near.said.iter().map(|it| it.text.clone()).collect();
+        self.target.fields = near.fields;
+        self.target.complete = near.complete;
+        self.target.certain = near.certain;
+        self.said = near.said;
+        Ok(())
     }
-    let mut words = around::words(&whole.nodes, 0);
-    let hint = tidy(&nodes[index].hint, 500);
-    if !hint.is_empty() && !words.contains(&hint) {
-        words.push(hint);
+
+    /// What is selected in the list that a key for this control goes to. The focus can be on something inside it.
+    pub fn selected_now(&self, focus: Option<&Element>) -> Result<Vec<String>, Trouble> {
+        let element = self.element.as_ref().ok_or(Trouble::Gone)?;
+        let from = focus.filter(|it| is_inside(it, element)).unwrap_or(element);
+        selected(from, Instant::now() + SELECTED)
     }
-    Ok(words)
+}
+
+fn in_focus(front: &Front) -> Result<Vec<String>, Trouble> {
+    let focus = front.focus.as_ref();
+    focus.map_or(Ok(Vec::new()), |it| selected(it, Instant::now() + SELECTED))
+}
+
+/// Whether this is a command for whatever is selected, as in a menu that opened or in a toolbar.
+fn is_for_selection(nodes: &[Node], index: usize) -> bool {
+    let role = nodes[index].role;
+    let is_command = is_usable(role) && !takes_text(role);
+    is_command && above(nodes, index).any(|it| matches!(nodes[it].part, Part::Menu | Part::Toolbar))
+}
+
+/// Where this element is in the list. Something that is too small to be there counts as what is around it.
+fn position(read: &Reading, element: Element) -> Option<usize> {
+    let mut next = Some(element);
+    for _ in 0..10 {
+        let element = next?;
+        let index = read.elements.iter().position(|it| *it == element);
+        if index.is_some() {
+            return index;
+        }
+        next = element.one("AXParent");
+    }
+    None
+}
+
+/// The pages that this is on, from the inside out.
+fn pages_around(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
+    let from_here = std::iter::once(index).chain(above(nodes, index));
+    from_here.filter(|&it| nodes[it].part == Part::Page)
+}
+
+type Address = Result<String, Unreadable>;
+
+/// The outermost page around this, and the addresses of all others, from the outside in.
+fn inner_pages(nodes: &[Node], index: usize) -> (Option<usize>, Vec<Address>) {
+    let mut pages: Vec<_> = pages_around(nodes, index).collect();
+    let outer = pages.pop();
+    let address = |it: &usize| nodes[*it].address.clone().ok_or(Unreadable);
+    (outer, pages.iter().rev().map(address).collect())
+}
+
+/// The addresses of all pages at this point that are inside another one.
+fn inner_pages_at(nodes: &[Node], dot: Place) -> Vec<Address> {
+    let is_page = |it: usize| nodes[it].part == Part::Page;
+    let inner = (0..nodes.len()).filter(|&it| is_page(it) && above(nodes, it).any(is_page));
+    let here = inner.filter(|&it| overlap(nodes[it].place, dot).is_some());
+    here.map(|it| nodes[it].address.clone().ok_or(Unreadable))
+        .collect()
 }
 
 /// What Return or Space press while the control at `index` has the focus.
-fn pressed(keys: &Keys, read_: &Reading, index: usize, window: &Element) -> Option<Control> {
+fn pressed(
+    keys: &Keys,
+    read_: &Reading,
+    index: usize,
+    window: &Element,
+) -> Result<Option<Control>, Trouble> {
     let nodes = &read_.nodes;
     if keys.main || keys.alt || keys.other {
-        return None;
+        return Ok(None);
     }
     let pressed = match keys.key.to_lowercase().as_str() {
         "return" => {
-            let default = window.one("AXDefaultButton");
+            let default = window.sure_one("AXDefaultButton")?;
             let listed = default
                 .as_ref()
                 .and_then(|default| read_.elements.iter().position(|it| it == default));
             let found = around::pressed_by_return(nodes, index, listed);
             if found.is_none() && listed.is_none() && nodes[index].role != Role::TextArea {
                 // It is there but out of view.
-                return default.and_then(|it| alone(&it));
+                return default.map(|it| alone(&it)).transpose();
             }
             found
         }
@@ -462,18 +563,23 @@ fn pressed(keys: &Keys, read_: &Reading, index: usize, window: &Element) -> Opti
         }
         _ => None,
     };
-    pressed.map(|it| control(nodes, it, ControlId(0)))
+    Ok(pressed.map(|it| control(nodes, it, ControlId(0))))
 }
 
 /// A control that is not in the list, read by itself.
-fn alone(element: &Element) -> Option<Control> {
+fn alone(element: &Element) -> Result<Control, Trouble> {
     let limits = Limits {
         until: Instant::now() + super::ax::ANSWER,
         most: 20,
         all: true,
     };
-    let read = read(element, None, &limits).ok()?;
-    Some(control(&read.nodes, 0, ControlId(0)))
+    let read = read(element, None, &limits)?;
+    let button = control(&read.nodes, 0, ControlId(0));
+    if button.name.is_empty() && !read.complete {
+        // Without its name nobody knows what it does.
+        return Err(Trouble::NoAnswer);
+    }
+    Ok(button)
 }
 
 fn shortcut(keys: &Keys, app: &Element) -> Result<Vec<String>, Trouble> {
@@ -503,4 +609,69 @@ pub fn is_inside(inner: &Element, outer: &Element) -> bool {
         };
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tree::tests::tree;
+    use super::*;
+
+    fn shop() -> Vec<Node> {
+        let mut nodes =
+            tree("group\n  page\n    button Back\n    page\n      page\n        field Code");
+        nodes[1].address = Some("https://shop.example.com/".into());
+        nodes[3].address = Some("https://pay.example.net/".into());
+        nodes
+    }
+
+    #[test]
+    fn a_control_is_on_every_page_around_it() {
+        let nodes = shop();
+        let pay = Ok("https://pay.example.net/".to_string());
+        assert_eq!(inner_pages(&nodes, 0), (None, vec![]));
+        assert_eq!(inner_pages(&nodes, 2), (Some(1), vec![]));
+        assert_eq!(
+            inner_pages(&nodes, 5),
+            (Some(1), vec![pay.clone(), Err(Unreadable)])
+        );
+        // The page itself, if a point in it hit nothing else.
+        assert_eq!(inner_pages(&nodes, 3), (Some(1), vec![pay]));
+    }
+
+    #[test]
+    fn a_point_where_nothing_is_known_is_on_every_inner_page_that_is_there() {
+        let mut nodes = shop();
+        let place = |x, width| Place {
+            x,
+            y: 0.0,
+            width,
+            height: 500.0,
+        };
+        nodes[1].place = place(0.0, 500.0);
+        nodes[3].place = place(250.0, 250.0);
+        nodes[4].place = place(400.0, 100.0);
+        let at = |x| {
+            inner_pages_at(
+                &nodes,
+                Place {
+                    y: 9.0,
+                    height: 1.0,
+                    ..place(x, 1.0)
+                },
+            )
+            .len()
+        };
+        assert_eq!([at(100.0), at(300.0), at(450.0)], [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_command_in_a_menu_or_a_toolbar_is_for_what_is_selected() {
+        let nodes = tree(
+            "group\n  bar\n    button Delete\n    field Find\n  menu\n    item Delete\n  button Send",
+        );
+        let found: Vec<_> = (0..nodes.len())
+            .filter(|&it| is_for_selection(&nodes, it))
+            .collect();
+        assert_eq!(found, [2, 5]);
+    }
 }

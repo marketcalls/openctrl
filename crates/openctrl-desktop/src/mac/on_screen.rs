@@ -390,6 +390,61 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
 
 #[test]
 #[ignore = "needs a screen"]
+fn typing_adds_to_what_is_already_in_a_field() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let name = id(&look, Role::TextField, "Name");
+    let message = id(&look, Role::TextArea, "Message");
+    let offer = Action::SetValue(name, "Offer for Riverside".into());
+    assert_eq!(desk.run(&look, offer), Ok(None));
+    // The focus goes away and comes back, and with it macOS selects the whole text.
+    assert_eq!(desk.run(&look, Action::Press(message)), Ok(None));
+    let typed = desk.run(&look, Action::Type(name, " (new)".into()));
+    assert_eq!(typed, Ok(None));
+    let look = desk.look();
+    let there = control(&look, Role::TextField, "Name").value.as_deref();
+    assert_eq!(there, Some("Offer for Riverside (new)"));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_target_tells_all_fields_and_what_is_selected() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let name = id(&look, Role::TextField, "Name");
+    let sam = Action::SetValue(name, "Sam".into());
+    assert_eq!(desk.run(&look, sam), Ok(None));
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let start = Instant::now();
+    let target = desk.mac.find(&send, &look).unwrap();
+    println!("found in {:?}", start.elapsed());
+    // Everything answers here. If this fails, some answer of a healthy app is taken for one that did not come.
+    assert!(target.complete);
+    let content = |name: &str| {
+        let field = target.fields.iter().find(|it| it.name == name);
+        field
+            .unwrap_or_else(|| panic!("no {name} in {:?}", target.fields))
+            .content
+            .as_str()
+    };
+    assert_eq!(
+        [content("Name"), content("Message"), content("Secret word")],
+        ["Sam", "", ""]
+    );
+
+    let mut rows = look.controls.iter().filter(|it| it.role == Role::Row);
+    let bob = rows
+        .find(|it| it.name.contains("Bob"))
+        .expect("no row for Bob")
+        .id;
+    assert_eq!(desk.run(&look, Action::Press(bob)), Ok(None));
+    let bin = Action::Key(bob, keys("backspace", true));
+    let target = desk.mac.find(&bin, &look).unwrap();
+    assert_eq!(target.selected, ["Bob"]);
+}
+
+#[test]
+#[ignore = "needs a screen"]
 fn after_stop_not_one_more_letter_arrives() {
     let mut desk = Desk::new(&[]);
     let look = desk.look();

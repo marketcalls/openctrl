@@ -1,6 +1,6 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
-use super::ax::{Element, Failed, Value};
+use super::ax::{Element, Failed, Value, sure};
 use super::find::{Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, held, key, typing};
 use super::keys::{Piece, code, pieces};
@@ -8,8 +8,12 @@ use super::pixels::same_around;
 use super::read::{Limits, overlap, place, read};
 use super::system::{self, Listed, is_front, running, windows};
 use super::tree::takes_text;
+use super::typed::holds;
 use super::watch::listen;
-use super::{LOOK, MOST_NODES, Mac, around, arrange as places, dials, kind, layout, picture};
+use super::{
+    LOOK, MOST_NODES, Mac, around, arrange as places, dials, focus, front_window, kind, layout,
+    picture,
+};
 use crate::apps;
 use objc2_app_kit::NSRunningApplication;
 use openctrl_core::action::{Action, Direction, Keys, Position};
@@ -46,7 +50,8 @@ impl Mac {
             Action::Arrange(_, position) => arrange(found, *position, signal),
             Action::Adjust(dial) => dials::turn(*dial, signal),
             Action::Menu(_) => {
-                signal.check()?;
+                found.has_same_focus()?;
+                found.ready(signal)?;
                 after_sending(found.element()?.perform("AXPress"), &found.owner())
             }
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
@@ -183,12 +188,28 @@ impl Found {
             let name = holder.map_or("another app".into(), |it| running(it).name);
             return Err(Trouble::LostFocus(name));
         }
-        let window = self.app.one("AXFocusedWindow");
+        let window = front_window(&self.app)?;
         if window != self.window {
             let title = window.and_then(|it| it.text("AXTitle"));
             return Err(Trouble::LostFocus(title.unwrap_or_default()));
         }
         Ok(())
+    }
+
+    /// Directly before anything that is not sent as a key or a click. Those are checked one by one.
+    fn ready(&self, signal: &Signal) -> Result<(), Trouble> {
+        self.is_in_front()?;
+        signal.check()
+    }
+
+    /// Whether a command in the menu bar would still go to where the focus was when it was judged.
+    fn has_same_focus(&self) -> Result<(), Trouble> {
+        let now = focus(&self.app)?;
+        if now == self.focus.as_ref().map(|it| it.element.clone()) {
+            return Ok(());
+        }
+        let name = now.and_then(|it| it.text("AXTitle"));
+        Err(Trouble::LostFocus(name.unwrap_or_default()))
     }
 
     /// Whether a key would arrive in the control that was judged. `anywhere` also accepts a window in which nothing has the focus.
@@ -204,31 +225,58 @@ impl Found {
                 Err(Trouble::LostFocus(name.unwrap_or_default()))
             }
             Err(Failed::NoAnswer) => Err(Trouble::NoAnswer),
-            _ if anywhere => Ok(()),
+            Ok(_) | Err(Failed::Unknown) if anywhere => Ok(()),
             _ => Err(Trouble::LostFocus(String::new())),
         }
     }
 
-    /// Puts the focus into the control if it is not there yet.
-    fn take_focus(&self, anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
+    /// Puts the focus into the control. Gives back whether it was somewhere else before.
+    fn take_focus(&self, anywhere: bool, signal: &Signal) -> Result<bool, Trouble> {
         let element = self.element()?;
         let first = self.has_keys(anywhere);
         if !matches!(first, Err(Trouble::LostFocus(_))) {
-            return first;
+            return first.map(|()| false);
         }
-        self.is_in_front()?;
-        signal.check()?;
+        self.ready(signal)?;
         let set = element.set("AXFocused", &Value::Flag(true));
         if set.is_ok() && wait_until(SIGN / 2, || self.has_keys(false).is_ok()) {
-            return Ok(());
+            return Ok(true);
         }
         if takes_text(self.control()?.role) {
             click(self, Button::Left, 1, signal)?;
             if wait_until(SIGN / 2, || self.has_keys(false).is_ok()) {
-                return Ok(());
+                return Ok(true);
             }
         }
-        self.has_keys(false)
+        self.has_keys(false).map(|()| true)
+    }
+
+    /// The same, but whatever is typed next adds to what is in the field. A field with one line selects all of its text when it
+    /// gets the focus, and the next letter would replace that. Nothing is known about what is in a password field, so there it
+    /// stays like that.
+    fn take_focus_at_end(&self, anywhere: bool, signal: &Signal) -> Result<(), Trouble> {
+        if !self.take_focus(anywhere, signal)? {
+            return Ok(());
+        }
+        let (element, role) = (self.element()?, self.control()?.role);
+        if !takes_text(role) || role == Role::PasswordField {
+            return Ok(());
+        }
+        let end = Value::Range(length(&own_text(element)?), 0);
+        if end == Value::Range(0, 0) {
+            return Ok(());
+        }
+        self.has_keys(false)?;
+        signal.check()?;
+        let set = element.set("AXSelectedTextRange", &end);
+        let is_there = || element.get("AXSelectedTextRange") == Ok(end.clone());
+        // One with several lines selects nothing by itself.
+        if set.is_ok() && wait_until(SIGN / 2, is_there) || role == Role::TextArea {
+            return Ok(());
+        }
+        let why =
+            "The text in this field would be replaced. Set the whole text of the field instead.";
+        Err(Trouble::Failed(why.into()))
     }
 
     /// The process that shows the control, which gets the keys. For a dialog to open a file it is not the app itself.
@@ -368,11 +416,11 @@ fn press(found: &Found, signal: &Signal) -> Done {
         return Err(switched_off());
     }
     if takes_text(control.role) {
-        return found.take_focus(false, signal).map(|()| None);
+        return found.take_focus_at_end(false, signal).map(|()| None);
     }
     let can_press = element.actions().iter().any(|it| it == "AXPress");
     let can_select = control.role == Role::Row && element.can_set("AXSelected");
-    signal.check()?;
+    found.ready(signal)?;
     if can_press {
         after_sending(element.perform("AXPress"), &found.owner())
     } else if can_select {
@@ -388,7 +436,7 @@ fn press(found: &Found, signal: &Signal) -> Done {
 fn right_click(found: &Found, signal: &Signal) -> Done {
     let element = found.element()?;
     if element.actions().iter().any(|it| it == "AXShowMenu") {
-        signal.check()?;
+        found.ready(signal)?;
         return after_sending(element.perform("AXShowMenu"), &found.owner());
     }
     click(found, Button::Right, 1, signal)
@@ -459,7 +507,7 @@ fn set_value(found: &Found, wanted: &str, signal: &Signal) -> Done {
                 .trim()
                 .parse()
                 .map_err(|_| Trouble::Failed("This control takes a number.".into()))?;
-            signal.check()?;
+            found.ready(signal)?;
             after_sending(
                 element.set("AXValue", &Value::Number(number)),
                 &found.owner(),
@@ -499,31 +547,44 @@ fn is_same_text(a: &str, b: &str) -> bool {
     plain(a) == plain(b)
 }
 
+/// What is in a field. Nothing if it does not say, and an error if it was too busy to.
+fn content(field: &Element) -> Result<Option<String>, Failed> {
+    Ok(sure(field.get("AXValue"))?.and_then(Value::text))
+}
+
+/// The same, but some apps say that an empty field holds the words that only tell what it is for.
+fn own_text(field: &Element) -> Result<String, Failed> {
+    let content = content(field)?.unwrap_or_default();
+    let is_own = field.text("AXPlaceholderValue").as_ref() != Some(&content);
+    Ok(if is_own { content } else { String::new() })
+}
+
 fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
     let element = found.element()?;
-    let before = element.text("AXValue");
+    let before = content(element)?;
     let is_there = || {
-        let now = element.text("AXValue");
+        let now = content(element).ok().flatten();
         now.is_some_and(|it| is_same_text(&it, wanted))
     };
     if is_there() {
         return Ok(None);
     }
     if element.can_set("AXValue") {
-        signal.check()?;
+        found.ready(signal)?;
         let set = element.set("AXValue", &Value::Text(wanted.into()));
         if set == Err(Failed::NoAnswer) {
             after_sending(set, &found.owner())?;
         }
         // Some fields take the text and change its form, such as a date. That is for the next look to judge.
-        let has_changed = || is_there() || element.text("AXValue") != before;
+        let has_changed = || is_there() || content(element).is_ok_and(|now| now != before);
         if wait_until(SIGN, has_changed) {
             return Ok(None);
         }
     }
     // The field did not take it that way, so type over what is there.
     found.take_focus(false, signal)?;
-    let length = before.as_deref().unwrap_or_default().encode_utf16().count();
+    let length = length(before.as_deref().unwrap_or_default());
+    found.has_keys(false)?;
     signal.check()?;
     element
         .set("AXSelectedTextRange", &Value::Range(0, length))
@@ -549,6 +610,24 @@ fn replace_text(found: &Found, wanted: &str, signal: &Signal) -> Done {
 
 const BACKSPACE: u16 = 51;
 
+/// As the system counts it.
+fn length(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The text without what is selected in it, because typing replaces that.
+fn without_selected(text: &str, selected: Option<Value>) -> String {
+    let Some(Value::Range(start, count)) = selected else {
+        return text.into();
+    };
+    let is_left = |at: usize| at < start || at >= start + count;
+    let left = text
+        .encode_utf16()
+        .enumerate()
+        .filter(|(at, _)| is_left(*at));
+    String::from_utf16_lossy(&left.map(|it| it.1).collect::<Vec<_>>())
+}
+
 fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
     let element = found.element()?;
     if !takes_text(found.control()?.role) {
@@ -558,15 +637,34 @@ fn type_text(found: &Found, text: &str, signal: &Signal) -> Done {
     if pieces.is_empty() {
         return Ok(None);
     }
-    found.take_focus(false, signal)?;
+    found.take_focus_at_end(false, signal)?;
     // The content of a password field is never read, not even its length.
     let is_secret = found.control()?.role == Role::PasswordField;
-    let read = || (!is_secret).then(|| element.text("AXValue")).flatten();
-    let before = read();
+    let read = || {
+        if is_secret {
+            Ok(None)
+        } else {
+            content(element)
+        }
+    };
+    let before = read()?;
+    let selected = before
+        .as_ref()
+        .and_then(|_| element.get("AXSelectedTextRange").ok());
+    let own_text = if is_secret {
+        String::new()
+    } else {
+        own_text(element)?
+    };
+    let stays = without_selected(&own_text, selected);
     found.send_keys(&typing(&pieces), false, signal)?;
     // After Return the field may be empty again, because the message has gone.
     let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
-    if cannot_tell || wait_until(SIGN, || read() != before) {
+    let has_worked = || {
+        let now = read();
+        now.is_ok_and(|now| now != before && holds(&now.unwrap_or_default(), &stays))
+    };
+    if cannot_tell || wait_until(SIGN, has_worked) {
         Ok(None)
     } else {
         Err(Trouble::Unclear)
@@ -577,7 +675,18 @@ fn press_keys(found: &Found, keys: &Keys, signal: &Signal) -> Done {
     let layout = layout::current().ok_or_else(unknown_keyboard)?;
     let (code, needs_shift) = code(&keys.key, &layout)
         .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
-    found.take_focus(true, signal)?;
+    if matches!(
+        keys.key.to_lowercase().as_str(),
+        "return" | "tab" | "escape"
+    ) {
+        found.take_focus(true, signal)?;
+    } else {
+        found.take_focus_at_end(true, signal)?;
+    }
+    // A list may select something when it gets the focus. Nobody has judged that.
+    if found.selected_now(focus(&found.app)?.as_ref())? != found.target.selected {
+        return Err(Trouble::Gone);
+    }
     let input = key(code, held(keys, needs_shift), None);
     found.send_keys(&[input], true, signal).map(|()| None)
 }
@@ -588,14 +697,18 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
         return Err(Trouble::Failed("openctrl does not read passwords.".into()));
     }
     let text = if takes_text(control.role) {
-        element.text("AXValue").unwrap_or_default()
+        content(element)?.unwrap_or_default()
     } else {
         let limits = Limits {
             until: Instant::now() + LOOK,
             most: MOST_NODES,
             all: true,
         };
-        around::words(&read(element, None, &limits)?.nodes, 0).join("\n")
+        let read = read(element, None, &limits)?;
+        let mut words = around::words(&read.nodes, 0);
+        // The same sign as for a text that is too long.
+        words.extend((!read.complete).then(|| "\u{2026}".into()));
+        words.join("\n")
     };
     Ok(kind::cut(&text, LONGEST_TEXT))
 }
@@ -707,6 +820,18 @@ mod tests {
         assert_eq!(is_on("On"), Ok("on"));
         assert_eq!(is_on("false"), Ok("off"));
         assert!(is_on("maybe").is_err());
+    }
+
+    #[test]
+    fn only_what_is_selected_may_be_gone_after_typing() {
+        let left =
+            |start, count| without_selected("Zoë 🎉 party", Some(Value::Range(start, count)));
+        assert_eq!(left(0, 0), "Zoë 🎉 party");
+        assert_eq!(left(0, 4), "🎉 party");
+        assert_eq!(left(4, 3), "Zoë party");
+        assert_eq!(left(0, 99), "");
+        // If nobody knows what was selected, a text that is gone is not called a success.
+        assert_eq!(without_selected("Zoë", None), "Zoë");
     }
 
     #[test]

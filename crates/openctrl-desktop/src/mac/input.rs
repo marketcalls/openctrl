@@ -148,6 +148,10 @@ pub fn marker() -> i64 {
 
 /// Sends an event to this process and, if it is one of the mouse, to this window.
 pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trouble> {
+    #[cfg(test)]
+    if super::fake::post(event).is_some() {
+        return Ok(());
+    }
     let made = match event {
         Event::Key {
             code,

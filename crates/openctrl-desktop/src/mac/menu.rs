@@ -1,6 +1,6 @@
 //! The menus of an app: what a shortcut does there, and choosing an item by its names.
 
-use super::ax::{Element, Failed, Names, Value};
+use super::ax::{Answer, Element, Failed, Names, Value, is_late, sure};
 use super::keys::{Layout, Shortcut, is_shortcut};
 use super::kind::tidy;
 use openctrl_core::action::Keys;
@@ -50,9 +50,10 @@ impl Reader {
                 return Err(Trouble::NoAnswer);
             }
             let answers = match element.get_all(&self.names) {
-                Ok(answers) => answers,
-                Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
-                Err(_) => continue,
+                Ok(answers) if !is_late(&answers) => answers,
+                Ok(_) => return Err(Trouble::NoAnswer),
+                Err(Failed::Gone | Failed::Unknown) => continue,
+                Err(failed) => return Err(failed.into()),
             };
             items.push(item(element, answers, path));
         }
@@ -61,15 +62,17 @@ impl Reader {
 
     /// What opens when this item is chosen.
     fn inside(&self, item: &Item) -> Result<Vec<Item>, Trouble> {
-        let menus = item.below.iter();
-        let elements = menus.flat_map(|menu| menu.many("AXChildren")).collect();
+        let mut elements = Vec::new();
+        for menu in &item.below {
+            elements.extend(menu.sure_many("AXChildren")?);
+        }
         self.items(elements, &item.path)
     }
 }
 
-fn item(element: Element, answers: Vec<Option<Value>>, path: &[String]) -> Item {
+fn item(element: Element, answers: Vec<Answer>, path: &[String]) -> Item {
     let mut answers = answers.into_iter();
-    let mut take = || answers.next().flatten();
+    let mut take = || answers.next()?.ok();
     let title = take().and_then(Value::text).unwrap_or_default();
     let mut path = path.to_vec();
     path.push(tidy(&title, LONGEST));
@@ -87,12 +90,18 @@ fn item(element: Element, answers: Vec<Option<Value>>, path: &[String]) -> Item 
     }
 }
 
-/// The names in the menu bar.
-pub fn bar(app: &Element) -> Vec<String> {
-    let menus = app
-        .one("AXMenuBar")
-        .map_or(Vec::new(), |it| it.many("AXChildren"));
-    menus.iter().filter_map(|it| it.text("AXTitle")).collect()
+/// The names in the menu bar. An error if the app did not tell all of them.
+pub fn bar(app: &Element) -> Result<Vec<String>, Failed> {
+    let mut names = Vec::new();
+    for menu in in_bar(app)? {
+        names.extend(sure(menu.get("AXTitle"))?.and_then(Value::text));
+    }
+    Ok(names)
+}
+
+fn in_bar(app: &Element) -> Result<Vec<Element>, Failed> {
+    let bar = app.sure_one("AXMenuBar")?;
+    bar.map_or(Ok(Vec::new()), |it| it.sure_many("AXChildren"))
 }
 
 /// The item that these keys choose. Nothing if the app has none, and an error if that did not get clear in time.
@@ -103,10 +112,7 @@ pub fn with_shortcut(
     until: Instant,
 ) -> Result<Option<Item>, Trouble> {
     let reader = Reader::new(until);
-    let Some(bar) = app.one("AXMenuBar") else {
-        return Ok(None);
-    };
-    let mut open = reader.items(bar.many("AXChildren"), &[])?;
+    let mut open = reader.items(in_bar(app)?, &[])?;
     // Under the first one the system lists what the person opened last. No shortcut is there, and it is nobody's business.
     let system = open.first().map(|it| it.path.clone()).unwrap_or_default();
     while let Some(menu) = open.pop() {
@@ -128,8 +134,7 @@ pub fn with_shortcut(
 /// The item with these names, from the menu bar down.
 pub fn with_names(app: &Element, names: &[String], until: Instant) -> Result<Item, Trouble> {
     let reader = Reader::new(until);
-    let bar = app.one("AXMenuBar").ok_or(Trouble::Gone)?;
-    let mut here = reader.items(bar.many("AXChildren"), &[])?;
+    let mut here = reader.items(in_bar(app)?, &[])?;
     let (last, menus) = names.split_last().ok_or(Trouble::Gone)?;
     for name in menus {
         let menu = only(here, name)?;

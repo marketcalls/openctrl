@@ -1,0 +1,187 @@
+//! What openctrl typed itself. The AI plans several steps from one look, and the rows and fields that it named then are still
+//! the same ones after that, although they hold something else.
+
+use super::ax::Element;
+use super::find::Found;
+use super::tree::{Node, name_by_content};
+use openctrl_core::action::Action;
+use openctrl_core::screen::Role;
+
+struct Typed {
+    element: Element,
+    /// The newest look when this was typed.
+    look: u64,
+    before: Option<String>,
+    text: String,
+    /// The text took the place of all that was there.
+    replaces: bool,
+    /// What the field made of it. Nothing until somebody has looked.
+    after: Option<String>,
+}
+
+impl Typed {
+    /// Whether this came of it. Anything else in the field was put there by somebody else.
+    fn explains(&self, content: &str) -> bool {
+        if !self.text.contains(char::is_alphanumeric) {
+            return content == self.text;
+        }
+        let before = self.before.as_deref().filter(|_| !self.replaces);
+        holds(content, &self.text) && holds(content, before.unwrap_or_default())
+    }
+}
+
+#[derive(Default)]
+pub struct History(Vec<Typed>);
+
+impl History {
+    /// `look` is the newest one, and `found` what this was done to.
+    pub fn add(&mut self, found: &Found, look: u64) {
+        let (text, replaces) = match &found.action {
+            Action::Type(_, text) => (text, false),
+            Action::SetValue(_, text) => (text, true),
+            _ => return,
+        };
+        let role = found.target.control.as_ref().map(|it| it.role);
+        // A password is not kept anywhere.
+        if let (Some(Role::TextField | Role::TextArea), Some(element)) = (role, &found.element) {
+            let before = found.content.clone();
+            self.put(element.clone(), look, before, text, replaces);
+        }
+    }
+
+    fn put(
+        &mut self,
+        element: Element,
+        look: u64,
+        before: Option<String>,
+        text: &str,
+        replaces: bool,
+    ) {
+        self.0.push(Typed {
+            element,
+            look,
+            before,
+            text: text.into(),
+            replaces,
+            after: None,
+        });
+    }
+
+    /// Nobody can ask for something from before this look any more.
+    pub fn forget(&mut self, look: u64) {
+        self.0.retain(|it| it.look >= look);
+    }
+
+    /// Notes what the fields made of the text.
+    pub fn note(&mut self, elements: &[Element], nodes: &[Node]) {
+        for typed in self.0.iter_mut().filter(|it| it.after.is_none()) {
+            let position = elements.iter().position(|it| *it == typed.element);
+            let content = position.and_then(|it| nodes[it].value.as_ref());
+            typed.after = content.filter(|it| typed.explains(it)).cloned();
+        }
+    }
+
+    /// The window as it would be if openctrl had typed nothing since this look. Nothing if that makes no difference.
+    pub fn undone(&self, elements: &[Element], nodes: &[Node], look: u64) -> Option<Vec<Node>> {
+        let mut undone: Option<Vec<Node>> = None;
+        for typed in self.0.iter().rev().filter(|it| it.look >= look) {
+            let Some(position) = elements.iter().position(|it| *it == typed.element) else {
+                continue;
+            };
+            let now = undone.as_deref().unwrap_or(nodes);
+            if typed.after.is_some() && now[position].value == typed.after {
+                let undone = undone.get_or_insert_with(|| nodes.to_vec());
+                undone[position].value = typed.before.clone();
+            }
+        }
+        if let Some(nodes) = &mut undone {
+            name_by_content(nodes);
+        }
+        undone
+    }
+}
+
+/// Whether all letters and digits of `part` are in this text in the same order. A field may add something or write it its own
+/// way.
+pub fn holds(text: &str, part: &str) -> bool {
+    let plain = |text: &str| -> Vec<char> {
+        let letters = text.chars().filter(|it| it.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let mut there = plain(text).into_iter();
+    plain(part).iter().all(|it| there.any(|other| other == *it))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tree::tests::tree;
+    use super::*;
+
+    fn elements(nodes: &[Node]) -> Vec<Element> {
+        (1..=nodes.len() as u32).map(Element::app).collect()
+    }
+
+    fn row(content: &str) -> Vec<Node> {
+        tree(&format!(
+            "list\n  row\n    cell\n      field ={content}\n    button Remove"
+        ))
+    }
+
+    #[test]
+    fn what_openctrl_typed_since_the_look_is_taken_back_step_by_step() {
+        let (first, second, third) = (row(""), row("a"), row("a, b"));
+        let elements = elements(&first);
+        let mut history = History::default();
+        history.put(elements[3].clone(), 1, Some("".into()), "a", false);
+        history.note(&elements, &second);
+        history.put(elements[3].clone(), 2, Some("a".into()), "b", false);
+        history.note(&elements, &third);
+        // Also the name that the row and the cell got from it.
+        assert_eq!(history.undone(&elements, &third, 1), Some(first));
+        assert_eq!(history.undone(&elements, &third, 2), Some(second));
+        assert_eq!(history.undone(&elements, &third, 3), None);
+        history.forget(2);
+        assert_eq!(history.undone(&elements, &third, 1), Some(row("a")));
+    }
+
+    #[test]
+    fn what_somebody_else_wrote_is_not_taken_back() {
+        let elements = elements(&row(""));
+        let mut history = History::default();
+        history.put(
+            elements[3].clone(),
+            1,
+            Some("letter.txt".into()),
+            "note",
+            true,
+        );
+        // The app shows another file there.
+        history.note(&elements, &row("photo.png"));
+        assert_eq!(history.undone(&elements, &row("photo.png"), 1), None);
+        history.note(&elements, &row("note.txt"));
+        assert!(history.undone(&elements, &row("note.txt"), 1).is_some());
+        assert_eq!(history.undone(&elements, &row("photo.png"), 1), None);
+        // A text that says next to nothing, or that was added to another one.
+        for (text, content) in [("!", "photo.png"), ("", "photo.png"), ("p", "photo.png")] {
+            let mut history = History::default();
+            history.put(
+                elements[3].clone(),
+                1,
+                Some("letter.txt".into()),
+                text,
+                false,
+            );
+            history.note(&elements, &row(content));
+            assert_eq!(history.undone(&elements, &row(content), 1), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_field_may_write_a_text_in_its_own_way_but_not_lose_a_part_of_it() {
+        assert!(holds("+1 (555) 010-2030", "15550102030"));
+        assert!(holds("Offer for Riverside (new)", "offer for riverside"));
+        assert!(!holds("(new)", "Offer for Riverside"));
+        assert!(!holds("Riverside offer", "offer Riverside"));
+        assert!(holds("anything", ""));
+    }
+}

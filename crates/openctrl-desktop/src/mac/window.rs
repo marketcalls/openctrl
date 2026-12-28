@@ -1,6 +1,6 @@
 //! The windows, each with a number that stays the same for as long as it exists.
 
-use super::ax::{ANSWER, Element, Failed, Names, Value};
+use super::ax::{ANSWER, Element, Failed, Names, Value, is_late};
 use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, pages, place, read};
@@ -48,8 +48,13 @@ impl Windows {
             "AXSize",
             "AXParent",
         ];
-        let mut answers = window.get_all(&Names::new(&names))?.into_iter();
-        let mut take = || answers.next().flatten();
+        let answers = window.get_all(&Names::new(&names))?;
+        if is_late(&answers) {
+            // It could be a dialog, and nobody would know.
+            return Err(Failed::NoAnswer);
+        }
+        let mut answers = answers.into_iter();
+        let mut take = || answers.next()?.ok();
         let mut text = || take().and_then(Value::text).unwrap_or_default();
         let (role, subrole, mut title) = (text(), text(), text());
         let modal = take().and_then(Value::flag) == Some(true);

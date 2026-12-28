@@ -1,0 +1,838 @@
+//! The whole way from a look to an input, through an app that only exists in the test. What changes at the wrong moment is the
+//! point here. The same with a real app is in `on_screen`.
+
+use super::fake::{self, Fake};
+use super::*;
+use ax::Value;
+use openctrl_core::action::Keys;
+use openctrl_core::safety::{Rules, Told, Verdict};
+use openctrl_core::screen::{Field, Role, Unreadable};
+use std::env;
+
+struct Desk {
+    app: Fake,
+    mac: Mac,
+}
+
+impl Desk {
+    /// With the menus that an app in English has.
+    fn new(drawing: &str) -> (Desk, Vec<Element>) {
+        let app = Fake::new();
+        app.menu_bar(MENUS);
+        let drawn = app.draw(drawing);
+        let mut mac = Mac::new(&env::temp_dir().join("openctrl-no-notes"));
+        mac.only = Some(fake::APP);
+        (Desk { app, mac }, drawn)
+    }
+
+    fn look(&mut self) -> Look {
+        self.mac.look(false).unwrap()
+    }
+
+    fn run(&mut self, look: &Look, action: Action) -> Result<Option<String>, Trouble> {
+        let target = self.mac.find(&action, look)?;
+        self.mac.act(approve(&action, &target), &Signal::default())
+    }
+
+    /// What was sent, without what it went to.
+    fn sent(&self) -> Vec<String> {
+        self.app.done().into_iter().map(|it| it.0).collect()
+    }
+}
+
+const MENUS: &str = "
+AXMenuBarItem Things
+AXMenuBarItem File
+  AXMenu
+    AXMenuItem Save
+    AXMenuItem Move to Trash
+AXMenuBarItem View
+  AXMenu
+    AXMenuItem Bigger";
+
+/// Like the list of a file manager. The name of a file can be changed there, so it stands in a field.
+const FILES: &str = "
+AXOutline Files
+  AXRow
+    AXCell
+      AXTextField =letter.txt
+    AXCell
+      AXStaticText =Today
+    AXButton Delete
+  AXRow
+    AXCell
+      AXTextField =photo.png
+    AXCell
+      AXStaticText =Today
+    AXButton Delete";
+
+const MAIL: &str = "
+AXTextField To=Sam
+AXTextField Cc=Kim
+AXTextField Subject=Lunch
+AXTextArea Message=See you at 5
+AXButton Send";
+
+fn approve(action: &Action, target: &Target) -> Approved {
+    let told = Told {
+        words: Some("Try every control of this app.".into()),
+        ..Told::default()
+    };
+    match Rules::default().judge(action, target, &told) {
+        Verdict::Go(approved) => approved,
+        Verdict::Ask(question) => question.person_said_yes(),
+        Verdict::Never(why) => panic!("the rules do not allow it: {why}"),
+    }
+}
+
+/// The control with this name or, if it has none, with this content.
+fn id(look: &Look, called: &str) -> ControlId {
+    let is_it = |it: &&Control| match it.name.as_str() {
+        "" => it.value.as_deref() == Some(called),
+        name => name == called,
+    };
+    let found = look.controls.iter().find(is_it);
+    found
+        .unwrap_or_else(|| panic!("no {called} in {:#?}", look.controls))
+        .id
+}
+
+fn keys(key: &str, main: bool) -> Keys {
+    Keys {
+        key: key.into(),
+        main,
+        ..Keys::default()
+    }
+}
+
+fn to_the_trash() -> Action {
+    Action::Menu(vec!["File".into(), "Move to Trash".into()])
+}
+
+// Finding a control again
+
+#[test]
+fn the_file_that_moved_up_is_not_taken_for_the_one_that_went_away() {
+    let (mut desk, files) = Desk::new(FILES);
+    let look = desk.look();
+    let letter = id(&look, "letter.txt");
+    fake::remove(&files[1]);
+    let bin = Action::Key(letter, keys("backspace", true));
+    assert_eq!(desk.mac.find(&bin, &look), Err(Trouble::Gone));
+}
+
+#[test]
+fn a_file_is_not_taken_for_another_one_that_the_app_shows_with_the_same_element() {
+    let (mut desk, files) = Desk::new(FILES);
+    let look = desk.look();
+    let letter = id(&look, "letter.txt");
+    fake::set(&files[3], "AXValue", fake::text("photo.png"));
+    fake::remove(&files[7]);
+    let bin = Action::Key(letter, keys("backspace", true));
+    assert_eq!(desk.mac.find(&bin, &look), Err(Trouble::Gone));
+    // The button beside the name is not the same one any more either.
+    let delete = Action::Press(
+        look.controls
+            .iter()
+            .find(|it| it.name == "Delete")
+            .unwrap()
+            .id,
+    );
+    assert_eq!(desk.mac.find(&delete, &look), Err(Trouble::Gone));
+}
+
+#[test]
+fn a_new_file_above_does_not_get_what_was_meant_for_the_one_that_moved_down() {
+    let (mut desk, files) = Desk::new(FILES);
+    let look = desk.look();
+    let letter = id(&look, "letter.txt");
+    let delete = look
+        .controls
+        .iter()
+        .find(|it| it.name == "Delete")
+        .unwrap()
+        .id;
+    let new = fake::draw(
+        &files[0],
+        "
+AXRow
+  AXCell
+    AXTextField =invoice.pdf
+  AXCell
+    AXStaticText =Today
+  AXButton Delete",
+    );
+    fake::move_to_the_top(&new[0]);
+    let bin = Action::Key(letter, keys("backspace", true));
+    let mut find = |action| desk.mac.find(&action, &look).unwrap().control.unwrap();
+    assert_eq!(find(bin).value.as_deref(), Some("letter.txt"));
+    assert_eq!(
+        find(Action::Press(delete)).row.as_deref(),
+        Some("letter.txt Today")
+    );
+    // An app that draws its list again shows it with other elements. Then nothing is certain any more.
+    fake::set(&files[0], "AXChildren", Value::Many(Vec::new()));
+    fake::draw(
+        &files[0],
+        &["\nAXRow\n  AXTextField =photo.png", ROW_OF_LETTER].concat(),
+    );
+    for action in [
+        Action::Key(letter, keys("backspace", true)),
+        Action::Press(delete),
+    ] {
+        assert_eq!(desk.mac.find(&action, &look), Err(Trouble::Gone));
+    }
+}
+
+const ROW_OF_LETTER: &str = "
+AXRow
+  AXCell
+    AXTextField =letter.txt
+  AXCell
+    AXStaticText =Today
+  AXButton Delete";
+
+#[test]
+fn a_button_beside_a_file_says_which_file_it_is() {
+    let (mut desk, _) = Desk::new(FILES);
+    let look = desk.look();
+    let mut deletes = look.controls.iter().filter(|it| it.name == "Delete");
+    let row = deletes.next().unwrap().row.as_deref();
+    assert_eq!(row, Some("letter.txt Today"));
+}
+
+#[test]
+fn a_long_message_that_moved_up_is_not_deleted_instead() {
+    let message = |who: &str| {
+        let text = format!("{who} writes: {}", "many words ".repeat(50));
+        format!("  AXGroup\n    AXStaticText ={text}\n    AXButton Delete\n")
+    };
+    for list in ["AXList Messages", "AXGroup"] {
+        let drawing = format!("{list}\n{}{}", message("Alice"), message("Bob"));
+        let (mut desk, all) = Desk::new(&drawing);
+        let look = desk.look();
+        let alice = Action::Press(id(&look, "Delete"));
+        assert!(desk.mac.find(&alice, &look).is_ok());
+        fake::remove(&all[1]);
+        let found = desk.mac.find(&alice, &look);
+        assert_eq!(found, Err(Trouble::Gone), "{list}");
+    }
+}
+
+#[test]
+fn of_two_buttons_that_nothing_tells_apart_only_the_very_same_one_counts() {
+    let (mut desk, all) = Desk::new("AXGroup\n  AXButton Delete\nAXGroup\n  AXButton Delete");
+    let look = desk.look();
+    let first = Action::Press(id(&look, "Delete"));
+    assert!(desk.mac.find(&first, &look).is_ok());
+    // Something else stands at its place now, and nothing says what it belongs to.
+    fake::remove(&all[0]);
+    assert!(desk.mac.find(&first, &look).is_err());
+}
+
+#[test]
+fn a_control_from_a_look_that_is_long_gone_is_not_looked_for_by_its_name() {
+    let (mut desk, _) = Desk::new(MAIL);
+    let first = desk.look();
+    let send = Action::Press(id(&first, "Send"));
+    for _ in 1..LOOKS_KEPT {
+        desk.look();
+    }
+    assert!(desk.mac.find(&send, &first).is_ok());
+    desk.look();
+    assert_eq!(desk.mac.find(&send, &first), Err(Trouble::Gone));
+}
+
+// What is around it
+
+#[test]
+fn a_recipient_that_did_not_answer_makes_the_message_incomplete() {
+    let (mut desk, mail) = Desk::new(MAIL);
+    let look = desk.look();
+    let send = Action::Press(id(&look, "Send"));
+    let whole = desk.mac.find(&send, &look).unwrap();
+    assert!(whole.around.contains(&"Kim".into()));
+    assert!(whole.complete && !whole.certain);
+
+    fake::answer(&mail[1], "AXValue", Err(Failed::NoAnswer));
+    let half = desk.mac.find(&send, &look).unwrap();
+    assert!(!half.around.contains(&"Kim".into()));
+    assert!(!half.complete);
+}
+
+#[test]
+fn a_dialog_whose_text_did_not_answer_is_not_judged_at_all() {
+    let dialog = "AXSheet\n  AXStaticText =Delete 3 files?\n  AXButton OK";
+    let (mut desk, all) = Desk::new(dialog);
+    let look = desk.look();
+    let ok = Action::Press(id(&look, "OK"));
+    assert!(desk.mac.find(&ok, &look).unwrap().certain);
+    fake::answer(&all[1], "AXValue", Err(Failed::NoAnswer));
+    assert_eq!(desk.mac.find(&ok, &look), Err(Trouble::NoAnswer));
+}
+
+#[test]
+fn a_text_that_nobody_can_read_makes_a_dialog_incomplete_but_not_useless() {
+    let (mut desk, all) = Desk::new("AXSheet\n  AXStaticText =Delete 3 files?\n  AXButton OK");
+    let look = desk.look();
+    fake::answer(&all[1], "AXValue", Err(Failed::Unreadable));
+    let target = desk
+        .mac
+        .find(&Action::Press(id(&look, "OK")), &look)
+        .unwrap();
+    assert!(target.certain && !target.complete);
+}
+
+#[test]
+fn a_form_in_a_window_that_is_a_dialog_does_not_hide_the_question() {
+    let drawing = "
+AXStaticText =Delete your account?
+AXForm
+  AXTextField Reason=
+  AXButton OK";
+    let kinds = [
+        ("AXSubrole", fake::text("AXDialog")),
+        ("AXModal", Value::Flag(true)),
+    ];
+    for (name, kind) in kinds {
+        let (mut desk, _) = Desk::new(drawing);
+        fake::set(&desk.app.window, name, kind);
+        let look = desk.look();
+        assert!(look.window.as_ref().unwrap().dialog);
+        let ok = Action::Press(id(&look, "OK"));
+        let target = desk.mac.find(&ok, &look).unwrap();
+        assert!(target.certain && target.complete);
+        assert_eq!(
+            target.around[..2],
+            ["Things", "Delete your account?"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_dialog_with_more_files_than_openctrl_reads_can_be_used_but_is_not_complete() {
+    let (mut desk, all) =
+        Desk::new("AXStaticText =Open which one?\nAXOutline Files\nAXButton Open");
+    fake::set(&desk.app.window, "AXSubrole", fake::text("AXDialog"));
+    let rows = fake::draw(&all[1], &"AXRow\n  AXTextField =letter.txt\n".repeat(300));
+    fake::set(
+        &all[1],
+        "AXVisibleRows",
+        Value::Many(vec![rows[0].clone(), rows[2].clone()]),
+    );
+    fake::set(&all[2], "AXPosition", Value::Point(10.0, 800.0));
+    let look = desk.look();
+    let target = desk
+        .mac
+        .find(&Action::Press(id(&look, "Open")), &look)
+        .unwrap();
+    assert!(target.certain && !target.complete);
+    assert!(target.around.contains(&"Open which one?".into()));
+}
+
+#[test]
+fn a_person_who_is_scrolled_out_of_view_still_gets_the_message() {
+    let drawing = "
+AXTable To
+  AXRow
+    AXStaticText =Ann
+  AXRow
+    AXStaticText =Ben
+  AXRow
+    AXStaticText =Cleo
+AXTextArea Message=At 5
+AXButton Send";
+    let (mut desk, all) = Desk::new(drawing);
+    fake::set(&all[0], "AXVisibleRows", Value::Many(vec![all[3].clone()]));
+    assert!(!desk.look().cut);
+    let look = desk.look();
+    assert!(!look.controls.iter().any(|it| it.name == "Ann"));
+    let send = Action::Press(id(&look, "Send"));
+    let target = desk.mac.find(&send, &look).unwrap();
+    assert!(target.complete);
+    let expected = [
+        "Things", "To", "Ann", "Ben", "Cleo", "Message", "At 5", "Send",
+    ];
+    assert_eq!(target.around, expected);
+    fake::answer(&all[6], "AXValue", Err(Failed::NoAnswer));
+    let target = desk.mac.find(&send, &look).unwrap();
+    assert!(!target.complete);
+    assert_eq!(
+        target.around,
+        ["Things", "To", "Ben", "Message", "At 5", "Send"]
+    );
+}
+
+#[test]
+fn a_field_that_did_not_say_what_it_is_for_is_not_read() {
+    for name in ["AXSubrole", "AXTitle"] {
+        let (mut desk, all) = Desk::new("AXTextField Code=open sesame\nAXButton Send");
+        desk.app.focus(&all[0]);
+        fake::set(&all[0], "AXSelectedText", fake::text("sesame"));
+        assert_eq!(desk.look().selection.as_deref(), Some("sesame"));
+        fake::answer(&all[0], name, Err(Failed::NoAnswer));
+        let look = desk.look();
+        assert!(!format!("{look:?}").contains("sesame"), "{name}");
+        let target = desk
+            .mac
+            .find(&Action::Press(id(&look, "Send")), &look)
+            .unwrap();
+        assert!(!format!("{target:?}").contains("sesame"), "{name}");
+        assert!(!target.complete);
+    }
+}
+
+#[test]
+fn a_yes_for_a_message_counts_although_the_chat_goes_on() {
+    let chat = "
+AXList Chat
+  AXGroup
+    AXStaticText =Hi
+  AXGroup
+    AXStaticText =Lunch?
+AXTextArea Message=At 5
+AXButton Send";
+    let (mut desk, all) = Desk::new(chat);
+    let look = desk.look();
+    let send = Action::Press(id(&look, "Send"));
+    let target = desk.mac.find(&send, &look).unwrap();
+    let places = [5, 6].map(|it| all[it].get("AXPosition").unwrap());
+    fake::draw(&all[0], "AXGroup\n  AXStaticText =Where?");
+    // As in every chat, the message stays where it is.
+    for (index, place) in [5, 6].into_iter().zip(places) {
+        fake::set(&all[index], "AXPosition", place);
+    }
+    let result = desk.mac.act(approve(&send, &target), &Signal::default());
+    assert_eq!(
+        (result, desk.sent()),
+        (Ok(None), vec!["AXPress".to_string()])
+    );
+
+    // Another message, or one more person, is something else.
+    let target = desk.mac.find(&send, &look).unwrap();
+    fake::set(&all[5], "AXValue", fake::text("At 6"));
+    let result = desk.mac.act(approve(&send, &target), &Signal::default());
+    assert_eq!((result, desk.sent().len()), (Err(Trouble::Gone), 1));
+}
+
+#[test]
+fn the_button_that_return_presses_has_to_say_what_it_is() {
+    let (mut desk, mail) = Desk::new(MAIL);
+    let look = desk.look();
+    let send = Action::Key(id(&look, "Subject"), keys("return", false));
+    let window = desk.app.window.clone();
+    fake::set(&window, "AXDefaultButton", Value::One(mail[4].clone()));
+    let target = desk.mac.find(&send, &look).unwrap();
+    assert_eq!(target.pressed_by_key.unwrap().name, "Send");
+    fake::answer(&window, "AXDefaultButton", Err(Failed::NoAnswer));
+    assert_eq!(desk.mac.find(&send, &look), Err(Trouble::NoAnswer));
+}
+
+#[test]
+fn a_shortcut_is_not_pressed_before_the_menus_have_told_what_it_does() {
+    let (mut desk, _) = Desk::new(MAIL);
+    let look = desk.look();
+    let shortcut = Action::Key(id(&look, "Subject"), keys("d", true));
+    assert!(desk.mac.find(&shortcut, &look).is_ok());
+    fake::answer(&desk.app.app, "AXMenuBar", Err(Failed::NoAnswer));
+    assert_eq!(desk.mac.find(&shortcut, &look), Err(Trouble::NoAnswer));
+}
+
+#[test]
+fn the_draft_and_the_recipients_are_told_by_their_fields() {
+    let secret = "\nAXTextField Password=open sesame";
+    let (mut desk, _) = Desk::new(&format!("{MAIL}{secret}"));
+    let look = desk.look();
+    let target = desk
+        .mac
+        .find(&Action::Press(id(&look, "Send")), &look)
+        .unwrap();
+    let field = |name: &str, content: &str| Field {
+        name: name.into(),
+        content: content.into(),
+    };
+    assert_eq!(
+        target.fields,
+        [
+            field("To", "Sam"),
+            field("Cc", "Kim"),
+            field("Subject", "Lunch"),
+            field("Message", "See you at 5"),
+            field("Password", "")
+        ]
+    );
+}
+
+#[test]
+fn a_payment_page_inside_a_shop_is_named() {
+    let shop = "
+AXWebArea
+  AXButton Back
+  AXGroup
+    AXWebArea
+      AXTextField Card number=
+      AXWebArea
+        AXTextField Code=";
+    let (mut desk, all) = Desk::new(shop);
+    let url = |it: usize, url: &str| fake::set(&all[it], "AXURL", fake::text(url));
+    url(0, "https://shop.example.com/pay");
+    url(3, "https://pay.example.net/card");
+    let look = desk.look();
+    let mut find = |name: &str| {
+        desk.mac
+            .find(&Action::Press(id(&look, name)), &look)
+            .unwrap()
+    };
+
+    let card = find("Card number");
+    let address = card.window.unwrap().address;
+    assert_eq!(address, Some(Ok("https://shop.example.com/pay".into())));
+    assert_eq!(
+        card.inner_pages,
+        [Ok("https://pay.example.net/card".into())]
+    );
+    // The innermost one does not say where it comes from.
+    let mut code = find("Code").inner_pages;
+    code.retain(Result::is_err);
+    assert_eq!(code, [Err(Unreadable)]);
+    assert_eq!(find("Back").inner_pages, []);
+}
+
+// What a menu command would reach
+
+#[test]
+fn a_command_names_the_files_that_are_selected_and_counts_only_for_them() {
+    let (mut desk, files) = Desk::new(FILES);
+    desk.app.focus(&files[0]);
+    let choose = |rows: &[usize]| {
+        let rows = rows.iter().map(|&it| files[it].clone()).collect();
+        fake::set(&files[0], "AXSelectedRows", Value::Many(rows));
+    };
+    choose(&[1]);
+    let look = desk.look();
+    let one = desk.mac.find(&to_the_trash(), &look).unwrap();
+    assert_eq!(one.selected, ["letter.txt"]);
+    // The person thinks about the question, and in the meantime more files get selected.
+    choose(&[1, 7]);
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &one), &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
+    assert_eq!(desk.sent(), Vec::<String>::new());
+
+    let two = desk.mac.find(&to_the_trash(), &look).unwrap();
+    assert_eq!(two.selected, ["letter.txt", "photo.png"]);
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &two), &Signal::default());
+    assert_eq!(
+        (result, desk.sent()),
+        (Ok(None), vec!["AXPress".to_string()])
+    );
+}
+
+#[test]
+fn something_selected_without_a_readable_name_is_not_left_out() {
+    let (mut desk, files) = Desk::new(FILES);
+    desk.app.focus(&files[3]);
+    let rows = vec![files[1].clone(), files[7].clone()];
+    fake::set(&files[0], "AXSelectedRows", Value::Many(rows));
+    fake::answer(&files[7], "AXRole", Err(Failed::NoAnswer));
+    let look = desk.look();
+    let target = desk.mac.find(&to_the_trash(), &look).unwrap();
+    assert_eq!(target.selected, ["letter.txt", ""]);
+}
+
+#[test]
+fn of_very_many_selected_files_the_target_says_that_there_are_more() {
+    let (mut desk, all) = Desk::new("AXOutline Files");
+    let drawing: String = (0..130)
+        .map(|it| format!("AXRow\n  AXTextField =file {it}\n"))
+        .collect();
+    let drawn = fake::draw(&all[0], &drawing);
+    let mut rows: Vec<_> = drawn.into_iter().step_by(2).collect();
+    desk.app.focus(&all[0]);
+    let mut selected = |rows: &[Element]| {
+        fake::set(&all[0], "AXSelectedRows", Value::Many(rows.to_vec()));
+        let look = desk.look();
+        desk.mac.find(&to_the_trash(), &look).unwrap().selected
+    };
+    let names = selected(&rows);
+    assert_eq!(
+        (names.len(), names[0].as_str(), names[99].as_str()),
+        (100, "file 0", "")
+    );
+    rows.truncate(100);
+    assert_eq!(selected(&rows).last().unwrap(), "file 99");
+}
+
+#[test]
+fn a_list_that_does_not_say_what_is_selected_is_an_error() {
+    let (mut desk, files) = Desk::new(FILES);
+    desk.app.focus(&files[0]);
+    let look = desk.look();
+    assert_eq!(
+        desk.mac.find(&to_the_trash(), &look).unwrap().selected,
+        [""; 0]
+    );
+    fake::answer(&files[0], "AXSelectedRows", Err(Failed::NoAnswer));
+    assert_eq!(
+        desk.mac.find(&to_the_trash(), &look),
+        Err(Trouble::NoAnswer)
+    );
+}
+
+#[test]
+fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
+    let (mut desk, files) = Desk::new(&format!("{FILES}\nAXButton Back"));
+    desk.app.focus(files.last().unwrap());
+    let look = desk.look();
+    let bin = Action::Key(id(&look, "letter.txt"), keys("backspace", true));
+    let target = desk.mac.find(&bin, &look).unwrap();
+    assert_eq!(target.selected, [""; 0]);
+    let (list, photo) = (files[0].clone(), files[7].clone());
+    // After it was found again, when the focus is there.
+    fake::when_asked(&files[3], "AXSelectedTextRange", move || {
+        fake::set(&list, "AXSelectedRows", Value::Many(vec![photo]));
+    });
+    let result = desk.mac.act(approve(&bin, &target), &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
+    assert!(
+        !desk.sent().iter().any(|it| it.starts_with("key")),
+        "{:?}",
+        desk.sent()
+    );
+}
+
+#[test]
+fn a_yes_ends_when_the_window_shows_another_folder() {
+    let (mut desk, _) = Desk::new("AXStaticText =Nothing here");
+    let look = desk.look();
+    let target = desk.mac.find(&to_the_trash(), &look).unwrap();
+    fake::set(&desk.app.window, "AXTitle", fake::text("Other things"));
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &target), &Signal::default());
+    assert_eq!((result, desk.sent().len()), (Err(Trouble::Gone), 0));
+}
+
+// Directly before an input
+
+#[test]
+fn a_menu_command_goes_nowhere_if_another_window_came_to_the_front() {
+    let (mut desk, _) = Desk::new("AXStaticText =Draft");
+    let look = desk.look();
+    let target = desk.mac.find(&to_the_trash(), &look).unwrap();
+    // While openctrl reads the window, after it has checked which one is in front.
+    fake::when_asked(&desk.app.window, "AXChildren", || {
+        fake::window("Something new");
+    });
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &target), &Signal::default());
+    assert!(matches!(result, Err(Trouble::LostFocus(_))), "{result:?}");
+    assert_eq!(desk.sent(), Vec::<String>::new());
+}
+
+#[test]
+fn a_menu_command_goes_nowhere_if_the_focus_moved() {
+    let (mut desk, mail) = Desk::new(MAIL);
+    desk.app.focus(&mail[2]);
+    let look = desk.look();
+    let target = desk.mac.find(&to_the_trash(), &look).unwrap();
+    // While the person thinks.
+    desk.app.focus(&mail[3]);
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &target), &Signal::default());
+    assert_eq!(result, Err(Trouble::Gone));
+
+    // At the last moment.
+    let target = desk.mac.find(&to_the_trash(), &look).unwrap();
+    let (app, subject) = (desk.app.app.clone(), mail[2].clone());
+    fake::when_asked(&mail[4], "AXEnabled", move || {
+        fake::set(&app, "AXFocusedUIElement", Value::One(subject));
+    });
+    let result = desk
+        .mac
+        .act(approve(&to_the_trash(), &target), &Signal::default());
+    assert!(matches!(result, Err(Trouble::LostFocus(_))), "{result:?}");
+    assert_eq!(desk.sent(), Vec::<String>::new());
+}
+
+#[test]
+fn a_button_and_a_field_get_nothing_if_another_window_came_to_the_front() {
+    let set = |it| Action::SetValue(it, "Alex".into());
+    for (name, action) in [("Send", Action::Press as fn(_) -> _), ("To", set)] {
+        let (mut desk, mail) = Desk::new(MAIL);
+        let look = desk.look();
+        let action = action(id(&look, name));
+        let target = desk.mac.find(&action, &look).unwrap();
+        fake::when_asked(&mail[4], "AXEnabled", || {
+            fake::window("Something new");
+        });
+        let result = desk.mac.act(approve(&action, &target), &Signal::default());
+        assert!(matches!(result, Err(Trouble::LostFocus(_))), "{result:?}");
+        assert_eq!(desk.sent(), Vec::<String>::new());
+    }
+}
+
+// Typing
+
+fn content(field: &Element) -> String {
+    field.text("AXValue").unwrap_or_default()
+}
+
+#[test]
+fn typing_adds_to_what_is_in_a_field_with_one_line() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=Offer for Riverside");
+    let look = desk.look();
+    let field = id(&look, "Subject");
+    let typed = desk.run(&look, Action::Type(field, " (new)".into()));
+    assert_eq!(typed, Ok(None));
+    assert_eq!(content(&mail[0]), "Offer for Riverside (new)");
+}
+
+#[test]
+fn typing_adds_also_if_the_field_was_pressed_before() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=Offer for Riverside");
+    let look = desk.look();
+    let field = id(&look, "Subject");
+    assert_eq!(desk.run(&look, Action::Press(field)), Ok(None));
+    let typed = desk.run(&look, Action::Type(field, " (new)".into()));
+    assert_eq!(typed, Ok(None));
+    assert_eq!(content(&mail[0]), "Offer for Riverside (new)");
+}
+
+#[test]
+fn a_key_that_deletes_does_not_delete_the_whole_field() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=Offers\nAXButton Send");
+    desk.app.focus(&mail[1]);
+    let look = desk.look();
+    let field = id(&look, "Subject");
+    let result = desk.run(&look, Action::Key(field, keys("backspace", false)));
+    assert_eq!(result, Ok(None));
+    assert_eq!(mail[0].get("AXSelectedTextRange"), Ok(Value::Range(6, 0)));
+    assert_eq!(desk.sent(), ["set AXSelectedTextRange", "key 51"]);
+}
+
+#[test]
+fn a_field_that_does_not_answer_is_neither_empty_nor_filled_in() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=Offer");
+    let look = desk.look();
+    let field = id(&look, "Subject");
+    for action in [
+        Action::ReadText(field),
+        Action::SetValue(field, "Bill".into()),
+        Action::Type(field, "s".into()),
+    ] {
+        let target = desk.mac.find(&action, &look).unwrap();
+        let approved = approve(&action, &target);
+        let subject = mail[0].clone();
+        // The reading of the window comes first, and one question later the app is busy.
+        fake::when_asked(&mail[0], "AXValue", move || {
+            let busy = subject.clone();
+            fake::when_asked(&subject, "AXValue", move || {
+                fake::answer(&busy, "AXValue", Err(Failed::NoAnswer));
+            });
+        });
+        let result = desk.mac.act(approved, &Signal::default());
+        assert_eq!(result, Err(Trouble::NoAnswer), "{action:?}");
+        fake::set(&mail[0], "AXValue", fake::text("Offer"));
+    }
+    assert!(
+        !desk
+            .sent()
+            .iter()
+            .any(|it| it.starts_with("typed") || it == "set AXValue")
+    );
+}
+
+#[test]
+fn words_that_only_say_what_a_field_is_for_may_go_away() {
+    let drawing = "AXTextField Subject=What is it about?\nAXTextArea Message=Write something";
+    let (mut desk, all) = Desk::new(drawing);
+    for (field, words) in [(&all[0], "What is it about?"), (&all[1], "Write something")] {
+        fake::set(field, "AXPlaceholderValue", fake::text(words));
+    }
+    let look = desk.look();
+    for (name, field) in [("Subject", &all[0]), ("Message", &all[1])] {
+        desk.app.focus(field);
+        fake::set(field, "AXSelectedTextRange", Value::Range(0, 0));
+        let typed = desk.run(&look, Action::Type(id(&look, name), "Lunch".into()));
+        assert_eq!(typed, Ok(None), "{name}");
+        assert_eq!(content(field), "Lunch");
+    }
+}
+
+#[test]
+fn a_text_that_was_lost_while_typing_is_not_called_a_success() {
+    let (mut desk, mail) = Desk::new("AXTextField Subject=Offer for Riverside");
+    let look = desk.look();
+    let field = id(&look, "Subject");
+    let target = desk
+        .mac
+        .find(&Action::Type(field, "new".into()), &look)
+        .unwrap();
+    let approved = approve(&Action::Type(field, "new".into()), &target);
+    desk.app.focus(&mail[0]);
+    // The page selects everything by itself, at the last moment.
+    let subject = mail[0].clone();
+    let app = desk.app.app.clone();
+    fake::set(&subject, "AXSelectedTextRange", Value::Range(19, 0));
+    // Asked when it is found again, when the focus is taken, and before the first letter.
+    fake::when_asked(&app, "AXFocusedUIElement", || ());
+    fake::when_asked(&app, "AXFocusedUIElement", || ());
+    fake::when_asked(&app, "AXFocusedUIElement", move || {
+        fake::set(&subject, "AXSelectedTextRange", Value::Range(0, 19));
+    });
+    let result = desk.mac.act(approved, &Signal::default());
+    assert_eq!(
+        (result, content(&mail[0])),
+        (Err(Trouble::Unclear), "new".into())
+    );
+}
+
+// The language of an app
+
+#[test]
+fn an_app_that_was_too_busy_to_show_its_menus_is_asked_again() {
+    let (mut desk, _) = Desk::new(MAIL);
+    let look = desk.look();
+    let send = Action::Press(id(&look, "Send"));
+    let bar = desk.app.app.get("AXMenuBar");
+    fake::answer(&desk.app.app, "AXMenuBar", Err(Failed::NoAnswer));
+    assert_eq!(desk.mac.find(&send, &look).unwrap().language, None);
+    fake::answer(&desk.app.app, "AXMenuBar", bar);
+    let language = desk.mac.find(&send, &look).unwrap().language;
+    assert_eq!(language.as_deref(), Some("en"));
+}
+
+// Controls that are used one after the other
+
+#[test]
+fn several_steps_from_one_look_still_find_their_controls() {
+    let sheet = "
+AXTable Items
+  AXRow
+    AXTextField =
+    AXTextField =
+    AXButton Remove
+  AXRow
+    AXTextField =
+    AXTextField =
+    AXButton Remove";
+    let (mut desk, all) = Desk::new(sheet);
+    let look = desk.look();
+    let fields = look.controls.iter().filter(|it| it.role == Role::TextField);
+    let fields: Vec<_> = fields.map(|it| it.id).collect();
+    for (index, field) in fields.iter().enumerate() {
+        let typed = desk.run(&look, Action::Type(*field, format!("text {index}")));
+        assert_eq!(typed, Ok(None), "{index}");
+        desk.look();
+    }
+    let done = desk.run(&look, Action::Key(fields[3], keys("return", false)));
+    assert_eq!(done, Ok(None));
+    assert_eq!(content(&all[7]), "text 3");
+}

@@ -60,9 +60,12 @@ pub fn current() -> Option<Layout> {
     receive.recv_timeout(Duration::from_secs(1)).ok().flatten()
 }
 
-/// The main thread of a test does not answer. The version of macOS that this was tried on also answers other threads.
+/// The main thread of a test does not answer. The version of macOS that this was tried on also answers other threads, but
+/// ends the program if two of them ask at once.
 #[cfg(test)]
 pub fn current() -> Option<Layout> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock();
     read()
 }
 
