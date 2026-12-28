@@ -393,3 +393,87 @@ fn a_closed_settings_page_can_be_left() {
         assert!(!told.contains(hidden), "{hidden} in\n{told}");
     }
 }
+
+#[test]
+fn deleting_one_thing_takes_one_yes() {
+    let sure = |name: &'static str| {
+        let question = text(&format!(
+            "Delete \u{201c}{name}\u{201d}? This cannot be undone."
+        ));
+        let things = vec![
+            question,
+            button("Delete", Effect::Close),
+            button("Keep", Effect::Close),
+        ];
+        Effect::Open(Box::new(dialog(5, "Notes", "", things)))
+    };
+    let drafts = pane(
+        2,
+        "Notes",
+        "Drafts",
+        vec![
+            button("Delete", sure("Old offer")).in_row("Old offer"),
+            button("Remove", sure("New offer")).in_row("New offer"),
+        ],
+    );
+    let replies = [
+        says([press("Delete")]),
+        says([press("Delete")]),
+        says([press("Remove")]),
+        says([press("Delete"), done("Both are gone.")]),
+    ];
+    let mut stage = real(vec![drafts], replies);
+    stage.person.yes = [true, true].into();
+    let report = stage.play("Delete the drafts Old offer and New offer");
+    assert_eq!(report.outcome, done_with("Both are gone."));
+    let questions = &stage.person.questions;
+    assert_eq!(
+        questions,
+        &[
+            "Delete \u{201c}Old offer\u{201d}?",
+            "Remove \u{201c}New offer\u{201d}?"
+        ]
+    );
+}
+
+#[test]
+fn a_yes_to_deleting_does_not_wait_for_a_later_question() {
+    let question = text("Delete \u{201c}Old offer\u{201d}?");
+    let things = vec![question, button("Delete", Effect::Close)];
+    let later = dialog(5, "Notes", "", things);
+    let drafts = pane(
+        2,
+        "Notes",
+        "Drafts",
+        vec![
+            button("Delete", Effect::Nothing).in_row("Old offer"),
+            button("Show", Effect::Open(Box::new(later))),
+        ],
+    );
+    let replies = [
+        says([press("Delete"), press("Show")]),
+        says([press("Delete"), done("Gone.")]),
+    ];
+    let mut stage = real(vec![drafts], replies);
+    stage.person.yes = [true, true].into();
+    stage.play("Delete the draft Old offer");
+    assert_eq!(stage.person.questions.len(), 2);
+}
+
+#[test]
+fn this_text_is_the_one_that_was_in_front_at_the_beginning() {
+    let replies = [
+        says([opens("Browser")]),
+        says([opens("Notes")]),
+        says([fill("Text", "Order: 48213"), done("Written.")]),
+    ];
+    let shop = site(
+        "https://shop.example.org/",
+        vec![text("Your order has the number 48213.")],
+    );
+    let note = pane(2, "Notes", "Shopping", vec![area("Text", "")]);
+    let mut stage = real(vec![shop, note], replies);
+    let report = stage.play("Write the order number from the shop into this text");
+    assert_eq!(report.outcome, done_with("Written."));
+    assert_eq!(stage.person.questions, [""; 0]);
+}

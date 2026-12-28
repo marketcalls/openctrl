@@ -6,7 +6,7 @@ use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::Masker;
-use crate::safety::Told;
+use crate::safety::{Told, place_of};
 use crate::scene::Progress;
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
 use std::collections::HashSet;
@@ -68,6 +68,11 @@ impl Rest {
     /// Whenever the front window was read again.
     pub(super) fn see(&mut self, seen: Seen) {
         let look = seen.hidden.is_none().then_some(&seen.look);
+        // Only at the very beginning. Nobody can say later what the person had in front.
+        if self.told.began_in.is_none() {
+            let place = look.and_then(|look| place_of(&look.front, look.window.as_ref()));
+            self.told.began_in = Some(place.unwrap_or_default());
+        }
         self.record.see(look);
         self.newest = seen;
     }

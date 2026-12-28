@@ -4,10 +4,12 @@ use super::decision::{Decision, ask, never};
 use super::judge::{Judge, is_secret, says};
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
-use super::{place_of, places};
+use super::places;
+use super::question::has_ending;
 use crate::action::Keys;
 use crate::address::Address;
 use crate::screen::{Control, Role};
+use std::collections::HashSet;
 
 impl Judge<'_> {
     pub fn set(&self, control: Option<&Control>, text: &str) -> Decision {
@@ -41,7 +43,7 @@ impl Judge<'_> {
         }
         let old = control.value.as_deref().unwrap_or_default().trim();
         let one_line = matches!(control.role, Role::TextField | Role::Cell) && !old.contains('\n');
-        let lost = !old.is_empty() && !one_line && !text.contains(old);
+        let lost = !old.is_empty() && !one_line && !text.contains(old) && !is_correction(old, text);
         self.type_into(Some(control), Some(text)).and(|| {
             if lost {
                 ask(
@@ -267,6 +269,9 @@ impl Judge<'_> {
                 .and(|| self.address_typed(control, &typed));
             return refused.and(|| address.map_or(Decision::Go, |address| self.open(&address)));
         }
+        if self.is_file_name(control) {
+            return Decision::Go;
+        }
         if self.is_message_field(control) {
             if text.trim().contains(is_break) && Some(text) != control.value.as_deref() {
                 let title = "Send this in several messages?".into();
@@ -381,32 +386,36 @@ impl Judge<'_> {
     fn pass_on(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
         let hosts = self.hosts();
         let named = match hosts.is_empty() {
-            true => !self.in_browser() && self.told.names(&self.target.app.name),
+            true => {
+                !self.in_browser()
+                    && (self.told.names(&self.target.app.name) || self.told.names(self.open_file()))
+            }
             false => hosts.iter().all(|host| self.told.names_site(host)),
         };
+        let page = !hosts.is_empty();
+        let named = named || self.reaches_only(|place| self.told.writes_into(place, page));
         let own_words =
             text.is_some_and(|text| text.trim().is_empty() || self.told.has_words(text));
-        // Every place that the text would reach. A page can be inside another one.
-        let places = match hosts.is_empty() {
-            true => place_of(&self.target.app, self.target.window.as_ref())
-                .into_iter()
-                .collect(),
-            false => hosts,
-        };
         // What was read there is no secret there.
-        let known =
-            !places.is_empty() && !places.iter().any(|place| self.told.read_elsewhere(place));
+        let known = self.reaches_only(|place| !self.told.read_elsewhere(place));
+        // The name of a file goes nowhere.
+        let stays = control.is_some_and(|control| self.is_file_name(control));
         // A yes to typing there counts for the rest of a form, but not for a long text.
         const SHORT: usize = 200;
-        let agreed = !places.is_empty()
-            && places
-                .iter()
-                .all(|place| self.told.agreed_sites.contains(place))
+        let agreed = self
+            .reaches_only(|place| self.told.agreed_sites.iter().any(|site| site == place))
             && text.is_some_and(|text| text.chars().count() < SHORT && !text.contains(is_break));
         // What is no address goes to the search site that the person chose. An address is judged by itself.
         let searches =
             text.is_some() && control.is_some_and(|control| is_address_field(self, control));
-        if !self.told.read_foreign_text || named || own_words || known || agreed || searches {
+        if !self.told.read_foreign_text
+            || named
+            || own_words
+            || known
+            || stays
+            || agreed
+            || searches
+        {
             return Decision::Go;
         }
         let place = self
@@ -420,6 +429,27 @@ impl Judge<'_> {
             .map(|control| control.name.as_str())
             .unwrap_or_default();
         ask(title, self.place(text.unwrap_or(field)), "Go on", false)
+    }
+
+    /// The name of the file in the front window, as its title says it. Empty if it says anything else.
+    fn open_file(&self) -> &str {
+        let window = self.target.window.as_ref();
+        let title = window
+            .map(|window| window.title.as_str())
+            .unwrap_or_default();
+        let name = title.split(" \u{2014} ").next().unwrap_or_default().trim();
+        if has_ending(name) { name } else { "" }
+    }
+
+    /// The field over the name of a file in a file manager. The app gives it no name of its own.
+    ///
+    /// Not on Windows: there the same program shows the field that runs commands.
+    fn is_file_name(&self, control: &Control) -> bool {
+        const FILE_MANAGER: &str = "com.apple.finder";
+        places::is_app(&self.target.app.id, FILE_MANAGER)
+            && control.role == Role::TextField
+            && names::read(&control.name).words.is_empty()
+            && !self.in_dialog()
     }
 
     pub fn key(&self, control: Option<&Control>, keys: &Keys) -> Decision {
@@ -570,6 +600,22 @@ impl Judge<'_> {
             false,
         )
     }
+}
+
+/// Whether nearly all of the old text is still there, as after changing a word. Anything else would lose what somebody wrote.
+fn is_correction(old: &str, new: &str) -> bool {
+    const CHANGED: usize = 5;
+    let words = |text: &str| -> Vec<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        words
+            .filter(|word| !word.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    let (old, new) = (words(old), words(new));
+    let kept: HashSet<_> = new.iter().collect();
+    let gone: HashSet<_> = old.iter().filter(|word| !kept.contains(word)).collect();
+    gone.len() <= CHANGED && new.len() * 4 >= old.len() * 3 && gone.len() * 4 <= old.len()
 }
 
 /// In many message windows, each of these sends what stands before it.

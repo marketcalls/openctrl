@@ -14,6 +14,8 @@ pub(super) struct Asked {
     pub yes: String,
     pub no: String,
     pub danger: bool,
+    /// The name of the one thing that would be deleted.
+    pub deletes: Option<String>,
 }
 
 impl Decision {
@@ -35,6 +37,17 @@ pub(super) fn ask(title: String, about: String, verb: &str, danger: bool) -> Dec
     ask_by_name(title, about, verb, verb, danger)
 }
 
+/// The same decision, with the name of what a yes deletes.
+pub(super) fn deletes(decision: Decision, thing: Option<&str>) -> Decision {
+    match decision {
+        Decision::Ask(asked) => Decision::Ask(Asked {
+            deletes: thing.map(|thing| thing.trim().into()),
+            ..asked
+        }),
+        other => other,
+    }
+}
+
 /// The same, with what the button in the app says instead of the verb.
 pub(super) fn ask_by_name(
     title: String,
@@ -49,6 +62,7 @@ pub(super) fn ask_by_name(
         yes: yes.into(),
         no: no(verb),
         danger,
+        deletes: None,
     })
 }
 

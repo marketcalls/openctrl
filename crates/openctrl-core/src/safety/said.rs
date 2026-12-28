@@ -1,6 +1,7 @@
 //! What the person already said. Only what is completely clear counts, everything else is asked.
 
 use super::Told;
+use super::judge::says;
 use super::names::{key, read};
 use super::places::is_site;
 use crate::address::Address;
@@ -12,7 +13,13 @@ const DOUBTS: [&str; 22] = [
     "first", "maybe",
 ];
 
-fn doubtful(text: &str) -> bool {
+/// Those of them that turn the meaning around, wherever they stand.
+const REFUSALS: [&str; 11] = [
+    "not", "dont", "never", "without", "except", "unless", "instead", "cancel", "avoid", "wont",
+    "cant",
+];
+
+pub(super) fn doubtful(text: &str) -> bool {
     let words = read(text).words;
     words.iter().any(|word| DOUBTS.contains(&word.as_str()))
 }
@@ -28,6 +35,59 @@ impl Told {
         !thing.is_empty()
             && !doubtful(words)
             && keys(words).windows(thing.len()).any(|part| part == thing)
+    }
+
+    /// Whether the request says to write into what was in front when it came: "in this text", "fill in this form". On a page only
+    /// the clearest ways of saying it count, because a page can pass on every letter at once.
+    pub(super) fn writes_into(&self, place: &str, page: bool) -> bool {
+        const VERBS: [&str; 11] = [
+            "write", "type", "fill", "put", "add", "enter", "insert", "paste", "replace",
+            "complete", "change",
+        ];
+        const INTO: [&str; 5] = [
+            "into this",
+            "fill in this",
+            "fill out this",
+            "fill this",
+            "complete this",
+        ];
+        const IN: [&str; 6] = [
+            "in this",
+            "to this",
+            "of this",
+            "in the open",
+            "into the open",
+            "to the open",
+        ];
+        const THINGS: [&str; 14] = [
+            "text",
+            "document",
+            "doc",
+            "file",
+            "note",
+            "letter",
+            "form",
+            "table",
+            "sheet",
+            "spreadsheet",
+            "draft",
+            "field",
+            "list",
+            "slide",
+        ];
+        let words = self.words.as_deref().unwrap_or_default();
+        let words = read(words).words;
+        let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+        let points = |to: &str| {
+            THINGS
+                .iter()
+                .any(|thing| says(&words, &[&format!("{to} {thing}")]))
+        };
+        let more = if page { &[][..] } else { &IN[..] };
+        self.began_in.as_deref() == Some(place)
+            && has(&VERBS)
+            && !has(&REFUSALS)
+            && INTO.iter().chain(more).any(|to| points(to))
     }
 
     pub(super) fn names_site(&self, host: &str) -> bool {

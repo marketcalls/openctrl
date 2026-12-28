@@ -3,7 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
-use crate::safety::{Approved, Rules, Told, Verdict, fake};
+use crate::safety::{Approved, Rules, Told, Verdict, fake, place_of};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -176,6 +176,8 @@ pub struct World {
     pub lax: bool,
     /// The rules heard that openctrl read a text from somebody else.
     pub judged_foreign: bool,
+    /// What the last yes was for, if it was to delete one thing.
+    deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
 }
 
@@ -211,6 +213,7 @@ impl World {
             selection: None,
             lax: false,
             judged_foreign: false,
+            deletes: None,
             happenings: Vec::new(),
         }
     }
@@ -265,14 +268,21 @@ impl World {
     fn needs_a_yes(&mut self, approved: &Approved) {
         let nobody_said = Told {
             words: Some(String::new()),
+            agreed_to_delete: self.deletes.clone(),
             ..Told::default()
         };
-        let verdict = self.judge(approved.action(), approved.target(), &nobody_said);
+        if !matches!(approved.action(), Action::WaitFor(..)) {
+            self.deletes = None;
+        }
+        let target = approved.target();
+        let verdict = self.judge(approved.action(), target, &nobody_said);
         let Verdict::Ask(question) = verdict else {
             return;
         };
         self.risky += 1;
         if self.allowed.take() == Some(question.title) {
+            let place = place_of(&target.app, target.window.as_ref());
+            self.deletes = place.zip(question.deletes);
             return;
         }
         if self.risky > 1 {

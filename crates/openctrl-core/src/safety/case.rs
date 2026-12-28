@@ -268,6 +268,17 @@ impl Case {
         self
     }
 
+    /// The person was in this place when the request came, by host or app id.
+    pub fn began_in(mut self, place: &str) -> Case {
+        self.told.began_in = Some(place.into());
+        self
+    }
+
+    pub fn just_agreed_to_delete(mut self, place: &str, thing: &str) -> Case {
+        self.told.agreed_to_delete = Some((place.into(), thing.into()));
+        self
+    }
+
     /// The person said yes to opening this site before.
     pub fn agreed(mut self, host: &str) -> Case {
         self.told.agreed_sites.push(host.into());

@@ -6,6 +6,8 @@ mod decision;
 mod judge;
 mod meaning;
 mod names;
+#[cfg(test)]
+mod needless;
 mod places;
 mod press;
 mod question;
@@ -58,6 +60,11 @@ pub struct Told {
     pub read_in: Vec<String>,
     /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
     pub agreed_sites: Vec<String>,
+    /// Where the person was when the request came: the front window at that moment, by host or app id.
+    pub began_in: Option<String>,
+    /// The place and the name of what the person just agreed to delete. Some apps then ask the same once more. It holds until the
+    /// next input.
+    pub agreed_to_delete: Option<(String, String)>,
     /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
     pub fills_in_secret: bool,
 }
@@ -111,6 +118,8 @@ pub struct Question {
     pub no: String,
     /// Destroys or costs something. So no key presses yes by accident.
     pub danger: bool,
+    /// The name of the one thing that a yes deletes.
+    pub(crate) deletes: Option<String>,
     pending: Approved,
 }
 
@@ -162,6 +171,7 @@ impl Rules {
                 yes: asked.yes,
                 no: asked.no,
                 danger: asked.danger,
+                deletes: asked.deletes,
                 pending: approved(),
             }),
             Decision::Never(why) => Verdict::Never(why),
@@ -185,6 +195,7 @@ pub(crate) mod fake {
             yes: "Yes".into(),
             no: "No".into(),
             danger: false,
+            deletes: None,
             pending: approved(action, target),
         })
     }

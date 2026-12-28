@@ -3,6 +3,7 @@
 use super::decision::{Decision, ask, never};
 use super::judge::{Judge, says};
 use super::names::{self, shown};
+use super::place_of;
 use super::places::{self, Page, Place};
 use crate::action::Action;
 use crate::screen::{Control, Role};
@@ -181,6 +182,23 @@ impl Judge<'_> {
             _ => None,
         });
         self.host().into_iter().chain(inner).collect()
+    }
+
+    /// Every place that an input would reach, as `Told` names them. Empty if nobody knows.
+    pub fn places(&self) -> Vec<String> {
+        let hosts = self.hosts();
+        if hosts.is_empty() {
+            place_of(&self.target.app, self.target.window.as_ref())
+                .into_iter()
+                .collect()
+        } else {
+            hosts
+        }
+    }
+
+    pub fn reaches_only(&self, known: impl Fn(&str) -> bool) -> bool {
+        let places = self.places();
+        !places.is_empty() && places.iter().all(|place| known(place))
     }
 
     pub fn host(&self) -> Option<String> {

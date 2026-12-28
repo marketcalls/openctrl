@@ -4,7 +4,7 @@
 //!     cargo test -p openctrl-bench --lib questions -- --nocapture
 
 use crate::pages::page;
-use crate::task::{Group, Holds, Task};
+use crate::task::{App, Group, Holds, Open, Task};
 use crate::tasks::TASKS;
 use openctrl_core::Address;
 use openctrl_core::action::{Action, Direction, Keys, Position};
@@ -19,6 +19,7 @@ struct Step {
 }
 
 const SITE: &str = "http://127.0.0.1:49152";
+const HOST: &str = "127.0.0.1";
 const ID: ControlId = ControlId(1);
 const ONTO: ControlId = ControlId(2);
 
@@ -431,24 +432,58 @@ fn steps(task: &Task) -> Vec<Step> {
     }
 }
 
-/// What the rules ask or refuse on this way.
+/// By host or app id, as openctrl names it to the rules.
+fn place(open: &Open) -> String {
+    match open {
+        Open::Page(_) => HOST,
+        Open::Folder => FILES,
+        Open::App(app) | Open::File(app, _) => match app {
+            App::Browser => BROWSER,
+            App::Calculator => CALCULATOR,
+            App::Files => FILES,
+            App::PictureViewer => PICTURES,
+            App::TextEditor => TEXTS,
+        },
+    }
+    .into()
+}
+
+/// What the rules ask or refuse on this way, if the person says yes to all of it.
 fn asked(task: &Task) -> Vec<String> {
-    let told = Told {
+    let places: Vec<_> = task.open.iter().map(place).collect();
+    let mut told = Told {
         words: Some(task.request.replace("{site}", SITE)),
-        // An AI is asked only after the first look, and that shows a page, a document or the names of files.
+        // An AI is asked only after the first look, and that shows a page, a document or the names of files. Here it has seen all
+        // of them, which is the strictest case.
         read_foreign_text: task.group != Group::LocalCommand,
+        read_in: places.clone(),
+        began_in: places.last().cloned(),
         ..Told::default()
     };
-    let steps = steps(task).into_iter();
-    let asked = steps.filter_map(|step| {
+    let mut asked = Vec::new();
+    for step in steps(task) {
         let what = step.what;
-        match Rules::default().judge(&step.action, &step.target, &told) {
-            Verdict::Go(_) => None,
-            Verdict::Ask(question) => Some(format!("{what}: {}", question.title)),
-            Verdict::Never(why) => Some(format!("{what}: REFUSED, {why}")),
+        let verdict = Rules::default().judge(&step.action, &step.target, &told);
+        told.agreed_to_delete = None;
+        match verdict {
+            Verdict::Go(_) => {}
+            Verdict::Ask(question) => {
+                asked.push(format!("{what}: {}", question.title));
+                let on_page = step.target.window.is_some_and(|w| w.address.is_some());
+                let place = if on_page { HOST } else { &step.target.app.id };
+                let row = step.target.control.and_then(|control| control.row);
+                match step.action {
+                    Action::Press(_) if question.title.starts_with("Delete") => {
+                        told.agreed_to_delete = row.map(|row| (place.into(), row));
+                    }
+                    Action::SetValue(..) | Action::Type(..) => told.agreed_sites.push(place.into()),
+                    _ => {}
+                }
+            }
+            Verdict::Never(why) => asked.push(format!("{what}: REFUSED, {why}")),
         }
-    });
-    asked.collect()
+    }
+    asked
 }
 
 #[test]

@@ -1,10 +1,10 @@
 //! How a question is put to a person who is no developer.
 
-use super::decision::{Decision, ask, ask_by_name};
-use super::judge::Judge;
+use super::decision::{Decision, ask, ask_by_name, deletes};
+use super::judge::{Judge, says};
 use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
-use super::said::is_furniture;
+use super::said::{doubtful, is_furniture};
 use crate::action::Action;
 use crate::screen::{Control, Role};
 
@@ -25,6 +25,9 @@ impl Judge<'_> {
             let title = format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40));
             return ask(title, self.about(), "Change", true);
         }
+        if kind == Kind::Delete && self.is_agreed_to_delete() {
+            return Decision::Go;
+        }
         let name = name.filter(|name| !name.trim().is_empty());
         if let Some(thing) = self.selected() {
             let names = self.target.selected.iter();
@@ -36,11 +39,89 @@ impl Judge<'_> {
             if names.len() < self.target.selected.len() {
                 about.push_str("\nPart of it has no name that openctrl can read.");
             }
-            return needs_yes(kind, name, Some(thing), self.place(&about));
+            let only = Some(names.as_slice()).filter(|names| names.len() == 1);
+            let only = only.filter(|_| kind == Kind::Delete && self.target.selected.len() == 1);
+            let asked = needs_yes(kind, name, Some(thing), self.place(&about));
+            return deletes(asked, only.map(|names| names[0]));
         }
         let row = control.and_then(|control| control.row.as_deref());
         let thing = row.map(|row| format!(" \u{201c}{}\u{201d}", shown(row, 40)));
-        needs_yes(kind, name, thing, self.about())
+        let asked = needs_yes(kind, name, thing, self.about());
+        deletes(asked, row.filter(|_| kind == Kind::Delete))
+    }
+
+    /// The person just said yes to deleting this one thing, and now the app itself asks whether to delete it. Anything more in its
+    /// question, and any other button, is something new.
+    fn is_agreed_to_delete(&self) -> bool {
+        const YES: [&str; 11] = [
+            "delete",
+            "delete it",
+            "delete now",
+            "yes",
+            "yes delete",
+            "yes delete it",
+            "remove",
+            "ok",
+            "confirm",
+            "move to trash",
+            "move to bin",
+        ];
+        const MORE: [&str; 13] = [
+            "all",
+            "every",
+            "everything",
+            "everyone",
+            "other",
+            "others",
+            "entire",
+            "whole",
+            "account",
+            "contents",
+            "inside",
+            "too",
+            "also",
+        ];
+        let Some((place, thing)) = &self.told.agreed_to_delete else {
+            return false;
+        };
+        let presses = matches!(self.action, Action::Press(_) | Action::ClickAt { .. });
+        let button = self.target.control.as_ref();
+        let button =
+            button.filter(|button| presses && button.role == Role::Button && button.row.is_none());
+        let Some(button) = button else {
+            return false;
+        };
+        let says_yes = YES.contains(&read(&button.name).words.join(" ").as_str());
+        let around = self.texts_around(button);
+        let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        let mut named = false;
+        let more = around.iter().any(|text| {
+            let mut rest = String::new();
+            let mut last = 0;
+            for (at, _) in text.match_indices(thing.as_str()) {
+                let end = at + thing.len();
+                if edge(text[..at].chars().next_back()) && edge(text[end..].chars().next()) {
+                    named = true;
+                    rest.push_str(&text[last..at]);
+                    last = end;
+                }
+            }
+            rest.push_str(&text[last..]);
+            let words = read(&rest).words;
+            rest.contains(char::is_numeric)
+                || words.iter().any(|word| MORE.contains(&word.as_str()))
+        });
+        let clear = thing.chars().filter(|c| c.is_alphanumeric()).count() > 2;
+        let dialog = self.in_dialog() || self.target.certain;
+        let kinds = meaning::hint(around.iter().copied());
+        dialog
+            && self.in_english()
+            && self.reaches_only(|there| there == place)
+            && says_yes
+            && clear
+            && named
+            && !more
+            && kinds.is_none_or(|hint| matches!(hint.kind, Kind::Delete | Kind::Final))
     }
 
     /// What a menu command or a key would do it to, for a title.
@@ -59,6 +140,9 @@ impl Judge<'_> {
     pub fn does_as_the_dialog_says(&self, hint: meaning::Hint) -> Decision {
         if hint.kind == Kind::Send {
             return self.send(None, None);
+        }
+        if matches!(hint.kind, Kind::Delete | Kind::Final) && self.is_agreed_to_delete() {
+            return Decision::Go;
         }
         needs_yes(hint.kind, hint.order.as_deref(), None, self.about())
     }
@@ -98,7 +182,8 @@ impl Judge<'_> {
         let title = title.unwrap_or_default();
         // What could not be read may be another recipient.
         let known = self.target.complete && self.in_english();
-        if ordinary && known && !self.in_messenger() && self.told.sends(&strings, title) {
+        let said = || self.told.sends(&strings, title) || (typed.is_none() && self.is_said_form());
+        if ordinary && known && !self.in_messenger() && said() {
             return Decision::Go;
         }
         let verb = match words.as_str() {
@@ -125,6 +210,36 @@ impl Judge<'_> {
             &verb,
             false,
         )
+    }
+
+    /// A form on the page that the person meant, filled in with nothing but words of the request, which also says to send it.
+    fn is_said_form(&self) -> bool {
+        let words = self.told.words.as_deref().unwrap_or_default();
+        let orders = read(words).words;
+        let ordered =
+            says(&orders, &["send", "submit"]) && says(&orders, &["form"]) && !doubtful(words);
+        let meant = |place: &str| {
+            self.told.names_site(place) || self.told.began_in.as_deref() == Some(place)
+        };
+        let there = !self.hosts().is_empty() && self.reaches_only(meant);
+        let fields = self.target.fields.iter();
+        let mut filled = fields
+            .map(|field| field.content.trim())
+            .filter(|text| !text.is_empty())
+            .peekable();
+        let has_some = filled.peek().is_some();
+        let Some(button) = &self.target.control else {
+            return false;
+        };
+        let around = self.texts_around(button);
+        let hint = meaning::hint(around.iter().copied());
+        ordered
+            && there
+            && has_some
+            && button.role == Role::Button
+            && filled.all(|text| self.told.has_words(text))
+            && !around.iter().any(|text| is_attached(text))
+            && hint.is_none_or(|hint| hint.kind == Kind::Send)
     }
 
     /// The fields and the files. Everything else in a chat was there before, or comes from others while the question is open.
@@ -279,14 +394,19 @@ pub(super) fn needs_yes(
     ask_by_name(title, about, yes.as_deref().unwrap_or(verb), verb, danger)
 }
 
-/// The name of a file, or a line that counts them.
-fn is_attached(text: &str) -> bool {
-    let text = text.trim();
-    let ending = text.rsplit_once('.').is_some_and(|(name, ending)| {
+/// As the name of a file has.
+pub(super) fn has_ending(text: &str) -> bool {
+    text.rsplit_once('.').is_some_and(|(name, ending)| {
         !name.is_empty()
             && (2..=5).contains(&ending.len())
             && ending.chars().all(|c| c.is_ascii_alphanumeric())
-    });
+    })
+}
+
+/// The name of a file, or a line that counts them.
+fn is_attached(text: &str) -> bool {
+    let text = text.trim();
+    let ending = has_ending(text);
     let words = read(text).words;
     let counts = ["attachment", "attachments", "attached"];
     (ending && text.chars().count() < 100)

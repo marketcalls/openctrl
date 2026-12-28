@@ -175,6 +175,14 @@ impl Run<'_, '_> {
                     sites.push(site);
                 }
             }
+            // For the question of the app itself that may follow.
+            if !matches!(action, Action::WaitFor(..)) {
+                let deletes = agreed.as_ref().and_then(|(question, target)| {
+                    let place = place_of(&target.app, target.window.as_ref())?;
+                    Some((place, question.deletes.clone()?))
+                });
+                self.memory.told.agreed_to_delete = deletes;
+            }
             let harmless = !commits_late(action) || only_shows(action, approved.target());
             let memory = &mut self.memory;
             let here = place_of(&approved.target().app, approved.target().window.as_ref());
@@ -235,14 +243,18 @@ impl Run<'_, '_> {
         if !can_commit(action) && !asked {
             return (verdict, false);
         }
-        // The person is there, and has said nothing. That is not the same as a coding agent, for which every site asks.
-        let sites = &self.memory.told.agreed_sites;
-        let nobody_said = Told {
-            words: (!asked).then(String::new),
+        let mut nobody_said = Told {
             read_foreign_text: asked,
-            agreed_sites: if asked { Vec::new() } else { sites.clone() },
             ..Told::default()
         };
+        // The person is there, and has said nothing. That is not the same as a coding agent, for which every site asks. What the
+        // person said yes to still counts.
+        if !asked {
+            let told = &self.memory.told;
+            nobody_said.words = Some(String::new());
+            nobody_said.agreed_sites = told.agreed_sites.clone();
+            nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
+        }
         match (self.worker.judge)(action, target, &nobody_said) {
             Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true),
             Verdict::Go(_) => (verdict, false),

@@ -221,7 +221,10 @@ impl Judge<'_> {
             };
             return self.does(risk.kind, Some(&named));
         }
-        let goes_out = self.in_browser() || self.in_messenger() || self.told.read_foreign_text;
+        // What was read there may have asked for it as well, but there it stays among the same things.
+        let elsewhere = !self.reaches_only(|place| !self.told.read_elsewhere(place));
+        let led = self.told.read_foreign_text && elsewhere && !self.told.names(&onto.name);
+        let goes_out = self.in_browser() || self.in_messenger() || led;
         // From one list into another, such as on a board.
         let sorts = !self.told.read_foreign_text
             && !self.in_messenger()
