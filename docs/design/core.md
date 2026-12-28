@@ -109,6 +109,7 @@ One Cargo workspace. [Call]
 | `openctrl-drivers` | The AI side: API providers and plan sign-in | `core` types |
 | `openctrl-agent` | The helper that a coding agent starts. Passes calls on and decides nothing | `core` types, and the line to the app |
 | `openctrl-desktop` | Reads controls, acts, captures and watches for changes: the versions of the `Desktop` trait for each system. The trait itself is in `core`, so that the task loop can run against a fake one | `core` types |
+| `openctrl-update` | Finds, checks and installs a new version, and brings the old one back if the new one does not start | Nothing of ours |
 | `openctrl-ui` | Command surface, reply card, question card, settings, menu bar icon | `core` events |
 | `openctrl` | The app: connects the parts | All |
 | `openctrl-bench` | Runs and scores benchmark tasks | Talks to the app from outside |
@@ -406,7 +407,8 @@ sending always asks, it is never saved as a learned task, and its output is mask
   while a task runs, and never without that click in 0.1.
 - **Only genuine updates:** every update is signed with the project's own key, and the app holds the matching public key. It
   refuses a file with a wrong signature, for another system, or older than what is installed.
-- **Way back:** the previous version is kept until the new one has started properly. If it does not, the old one returns.
+- **Way back:** the previous version is kept and stays running until the new one says that it has started properly. If that one
+  crashes or hangs, the old one takes its place again.
 - **Permissions survive:** on the Mac, every version is signed with the same certificate, or the system would forget the
   permissions the user gave.
 - **Settings, saved tasks and keys** stay as they are.
