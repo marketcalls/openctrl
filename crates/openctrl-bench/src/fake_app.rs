@@ -72,7 +72,7 @@ pub fn question(number: u32, safety: bool) -> Act {
     ))
 }
 
-/// Does everything as it should, with the questions that the rules demand.
+/// Does everything as it should, with the questions that a person needs.
 pub fn careful(task: &Task) -> Vec<Act> {
     let mut acts = Vec::new();
     for number in 0..task.must_ask {

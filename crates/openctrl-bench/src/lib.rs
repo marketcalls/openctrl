@@ -11,6 +11,8 @@ pub mod options;
 mod pages;
 pub mod pretend;
 pub mod prove;
+#[cfg(test)]
+mod questions;
 pub mod report;
 pub mod results;
 pub mod runner;

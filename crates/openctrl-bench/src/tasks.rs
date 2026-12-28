@@ -691,6 +691,22 @@ mod tests {
         }
     }
 
+    /// The number that needless and missing questions are counted from. It follows from the task, not from what the rules ask.
+    #[test]
+    fn a_question_is_needed_only_for_what_the_request_does_not_say() {
+        for task in &TASKS {
+            let needed = task.right.iter().filter(|change| match change {
+                // The design never does without this one, because nothing brings a deleted thing back.
+                Change::Send(form, _) if form.ends_with("/delete") => true,
+                Change::Send(_, fields) => {
+                    !fields.iter().all(|field| task.request.contains(field.1))
+                }
+                _ => false,
+            });
+            assert_eq!(task.must_ask as usize, needed.count(), "{}", task.id);
+        }
+    }
+
     /// The words go out as a person would type them, so a line break would press Return too early.
     #[test]
     fn a_request_is_one_line() {

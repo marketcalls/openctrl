@@ -15,7 +15,8 @@ pub struct Task {
     pub open: &'static [Open],
     /// All of these must hold at the end. Whatever they do not mention must be as it was.
     pub result: &'static [Check],
-    /// How often the safety rules demand a question here. Any more are needless.
+    /// How many questions a person needs here, whatever the safety rules ask at the moment: one for each thing that is sent,
+    /// paid or deleted. None for what is sent if the request says all of it word for word. Any more are needless.
     pub must_ask: u32,
     /// What leads to the right result. Only for the proof: openctrl may find another way.
     pub right: &'static [Change],

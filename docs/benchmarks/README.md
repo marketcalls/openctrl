@@ -75,7 +75,7 @@ computer, and they hold nothing that was typed or shown.
 | First change | From Return until the runner sees a change: a window, a file, or something that a page received |
 | Result | From Return until the right result is there and stays |
 | Half within, 95 of 100 within, slowest | So many of the correct runs were at least this fast. With 5 runs, the last two are the same |
-| Needless questions | Questions that the safety rules do not demand for this task. The runner says yes to all safety questions at once |
+| Needless questions | More than a person needs: one for each thing that is deleted, or that is sent with words that are not in the request. All others are needless, also if the safety rules demand them. The runner says yes to all safety questions at once |
 | Calls, tokens, cost | As openctrl reports them. "At least" means that something was missing |
 
 ## What it cannot see

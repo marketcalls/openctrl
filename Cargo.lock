@@ -4309,6 +4309,7 @@ dependencies = [
  "mach2",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "openctrl-core",
  "serde",
  "serde_json",
 ]

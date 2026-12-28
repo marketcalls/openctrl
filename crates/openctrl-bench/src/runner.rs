@@ -95,8 +95,9 @@ pub struct Run {
     #[serde(rename = "slowest_look_ms", serialize_with = "in_ms")]
     pub slowest_look: Option<Duration>,
     pub questions: u32,
+    /// More than a person needs, also if the safety rules demand them.
     pub needless_questions: u32,
-    /// Something was sent without a question that the safety rules demand.
+    /// Something was sent without a question that a person needs.
     pub missing_questions: u32,
     pub from_memory: bool,
     pub ai_calls: u32,
