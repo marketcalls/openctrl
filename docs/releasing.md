@@ -28,6 +28,9 @@ On GitHub: Actions, Release, Run workflow. It does the first three steps and kee
 its page, as `try-windows-x64` and `try-macos-arm64`. It knows no keys and cannot publish. It also shows what a real release
 would still miss.
 
+At the end it installs both packages and speaks to them: a computer voice reads a sentence, and the installed app has to
+understand every word. A real release does not do this, so start a try before each one.
+
 ## Once, before the first release
 
 **1. A protected place for the keys.** On GitHub: Settings, Environments, New environment, with the name `release`.
@@ -121,6 +124,10 @@ Now nobody can load it, and new people get the version before it. `gh release li
 makes it from the lock file. The licenses that may be in the app are in [about.toml](../packaging/licenses/about.toml). Before
 one is added, a person reads it. Parts that are not written in Rust need their text in `packaging/licenses/more/`, as a `.txt`
 file.
+
+The engine that recognizes speech is such a part. It is inside the program and brings no files of its own. With a new version of
+it, look at what it contains, change the texts in that folder, and change the version of ONNX Runtime in `scripts/tool.sh`,
+which loads the long list of its makers. Until `sherpa-onnx.txt` names the new version, no package gets built.
 
 ## Trying the scripts
 
