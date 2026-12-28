@@ -4,6 +4,7 @@ use super::Told;
 use super::judge::says;
 use super::names::{key, read};
 use super::places::{is_same, is_site};
+use super::refused::{Parts, REFUSALS};
 use crate::address::Address;
 
 /// With one of these in the request, a name in it may stand for the opposite.
@@ -11,12 +12,6 @@ const DOUBTS: [&str; 22] = [
     "not", "dont", "never", "without", "except", "unless", "until", "if", "when", "after",
     "before", "once", "later", "tomorrow", "instead", "cancel", "draft", "avoid", "wont", "cant",
     "first", "maybe",
-];
-
-/// Those of them that turn the meaning around, wherever they stand.
-const REFUSALS: [&str; 11] = [
-    "not", "dont", "never", "without", "except", "unless", "instead", "cancel", "avoid", "wont",
-    "cant",
 ];
 
 pub(super) fn doubtful(text: &str) -> bool {
@@ -64,16 +59,21 @@ impl Told {
         sites.any(|site| is_same(site, place))
     }
 
-    /// "First open it, then look" and "check there if it rains" still name it. "Never open it" does not.
-    pub(super) fn refuses(&self) -> bool {
-        let refuses = |text: &str| {
-            let words = read(text).words;
-            words.iter().any(|word| REFUSALS.contains(&word.as_str()))
+    /// Whether something in the request turns its meaning around.
+    fn refuses(&self) -> bool {
+        let mut texts = [&self.words, &self.english].into_iter().flatten();
+        texts.any(|text| !Parts::of(text).refuse_nothing())
+    }
+
+    /// Whether the request holds this and does not say to stay away from it. "First open it, then look" and "check there if it
+    /// rains" still want it. "Never open it" does not, and neither does a translation that says so.
+    pub(super) fn wants(&self, is_in: impl Fn(&str) -> bool) -> bool {
+        let wants = |text: &String| Parts::of(text).want(&is_in);
+        let agrees = |english: &String| {
+            let parts = Parts::of(english);
+            parts.refuse_nothing() || parts.want(&is_in)
         };
-        [&self.words, &self.english]
-            .into_iter()
-            .flatten()
-            .any(|text| refuses(text))
+        self.words.as_ref().is_some_and(wants) && self.english.as_ref().is_none_or(agrees)
     }
 
     fn doubts_in_english(&self) -> bool {
@@ -82,14 +82,10 @@ impl Told {
 
     /// Whether the request names this app or control, and not as something to stay away from.
     pub(super) fn names(&self, thing: &str) -> bool {
-        let Some(words) = &self.words else {
-            return false;
-        };
         let keys = |text: &str| -> Vec<_> { read(text).words.iter().map(|w| key(w)).collect() };
         let thing = keys(thing);
         !thing.is_empty()
-            && !self.refuses()
-            && keys(words).windows(thing.len()).any(|part| part == thing)
+            && self.wants(|text| keys(text).windows(thing.len()).any(|part| part == thing))
     }
 
     /// Whether the request says to write into what was in front when it came: "in this text", "fill in this form". On a page only
@@ -146,14 +142,13 @@ impl Told {
     }
 
     pub(super) fn names_site(&self, host: &str) -> bool {
-        let Some(words) = &self.words else {
-            return false;
-        };
-        let sites = words.split_whitespace().filter_map(|word| {
-            let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
-            Address::read(word)?.ok()
-        });
-        !self.refuses() && sites.into_iter().any(|site| is_site(host, site.host()))
+        self.wants(|text| {
+            let mut sites = text.split_whitespace().filter_map(|word| {
+                let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
+                Address::read(word)?.ok()
+            });
+            sites.any(|site| is_site(host, site.host()))
+        })
     }
 
     /// Whether the person wrote exactly this somewhere in the request.

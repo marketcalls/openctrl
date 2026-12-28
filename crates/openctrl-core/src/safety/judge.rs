@@ -1,5 +1,6 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
+use super::called::is_front_page;
 use super::decision::{Decision, ask, harmless, never};
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
@@ -102,7 +103,9 @@ impl Judge<'_> {
             .split_once("://")
             .and_then(|(_, rest)| rest.split_once('/'));
         let extra = !searches
-            && extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
+            && extra.is_some_and(|(_, extra)| {
+                !extra.is_empty() && !is_front_page(extra) && !self.told.has_words(extra)
+            });
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed(host);

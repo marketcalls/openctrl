@@ -2329,3 +2329,135 @@ fn a_title_about_editing_is_no_sign_that_something_is_not_saved() {
         close("*Budget"),
     ]);
 }
+
+/// "Shoes without laces" says nothing about the site to look on.
+#[test]
+fn a_word_for_no_counts_only_for_what_it_is_about() {
+    let site = |words: &str| {
+        let case = open("https://www.example.com/").after_reading();
+        (words.to_owned(), case.said(words))
+    };
+    all_go(
+        [
+            "open Example and look for shoes without laces",
+            "open Example and look for shoes, but not sandals",
+            "look for shoes without laces on the web, then open Example",
+            "I can't find my shoes, open Example",
+            "don't use the other shop, go to Example",
+            "find shoes without laces and please open Example",
+            "look for shoes without laces. Open Example.",
+            "open Example instead",
+            "don't open the mail but go to Example",
+            "open Example and look for shoes that don't have laces",
+            "don't open the mail, open Example instead",
+        ]
+        .map(site),
+    );
+    all_ask(
+        [
+            "never open Example",
+            "Do not open Example.",
+            "look for shoes, but never open Example",
+            "look for shoes without laces, but don't go to Example",
+            "do not open the mail or go to Example",
+            "do not open the mail and Example",
+            "never go to the shop, the mail or go to Example",
+            "find it without you go to Example",
+            "open Example unless Sam calls",
+            "open Example? No, don't",
+            "open Example, or rather do not",
+            "open Example. Do not touch it",
+            "open Example and never go there",
+            "go to Example, no, do not go to Example",
+            "do not open the mail and go to Example",
+        ]
+        .map(site),
+    );
+    let note = |words: &str| {
+        let case = typing(Role::TextArea, "", "Two eggs").app("Notes", "com.example.notes");
+        (
+            words.to_owned(),
+            case.after_reading_in("example.com").said(words),
+        )
+    };
+    all_go(
+        [
+            "find a pancake recipe without eggs and put it into Notes",
+            "put a recipe into Notes that is not for children",
+        ]
+        .map(note),
+    );
+    all_ask(
+        [
+            "find a recipe without eggs and do not put it into Notes",
+            "look at Notes but do not write anything",
+            "look at Notes, but don't change any of my words",
+            "open Notes, but never add a new line",
+            "look at Notes without changing anything",
+            "look at Notes and try not to write a word",
+            "do not open the mail and write into Notes",
+            "never open the mail and then go into Notes",
+            "don't open the mail, go into Notes or change a text",
+            "don't open the mail, the chat and Notes",
+            "look at Notes, but do not write into it",
+            "open Notes and don't change",
+            "never open Chat or Notes",
+            "never touch Chat, Mail and Notes",
+            "ask Dr. Miller, not Dr. Notes",
+        ]
+        .map(note),
+    );
+    // A translation that says no about it takes the name back, and one that says no about something else does not.
+    let english = |words: &str| site("open Example").1.english(words);
+    all_go([(
+        "other".into(),
+        english("Open Example and look for shoes without laces"),
+    )]);
+    all_ask([
+        ("no".into(), english("Do not open Example")),
+        ("unclear".into(), english("Do not open the shop")),
+    ]);
+    // Somebody's own data and a form still need a request without any no in it.
+    let secret = typing(Role::TextField, "Card number", "4711")
+        .on("https://example.com/")
+        .secret();
+    all_ask([(
+        "secret".into(),
+        secret.said("pay on example.com without the extra bag"),
+    )]);
+}
+
+#[test]
+fn a_site_called_by_its_name_may_open_its_first_page_in_any_form() {
+    let opens = |address: &str| {
+        let case = open(address)
+            .after_reading()
+            .said("open Example and look for red shoes");
+        (address.to_owned(), case)
+    };
+    all_go(
+        [
+            "https://www.example.com/en/",
+            "https://www.example.com/in",
+            "https://example.com/en-in/",
+            "https://example.com/index.html",
+            "https://m.example.com/",
+            "https://m.example.com/en/",
+        ]
+        .map(opens),
+    );
+    all_ask(
+        [
+            "https://www.example.com/xy/",
+            "https://www.example.com/en/4711",
+            "https://www.example.com/en/buy",
+            "https://www.example.com/en?ref=4711",
+            "https://www.example.com/index.html#4711",
+            "https://m.example.evil/",
+            "https://m.evil.org/",
+            "https://a.example.com/",
+            "https://m.www.example.com.evil.org/",
+        ]
+        .map(opens),
+    );
+}

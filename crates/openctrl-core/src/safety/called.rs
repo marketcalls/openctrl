@@ -43,18 +43,22 @@ const PRETENDS: &str = "\
 impl Told {
     /// Whether the request says to go to this site, by its name alone. Good for opening it, and for nothing more.
     pub(super) fn calls_site(&self, host: &str) -> bool {
-        let host = host.strip_prefix("www.").unwrap_or(host);
+        // Many sites have a page of their own for phones.
+        let mut before = ["www.", "m."].iter();
+        let host = before.find_map(|it| host.strip_prefix(it)).unwrap_or(host);
         let Some((name, ending)) = host.split_once('.') else {
             return false;
         };
         let plain = name.len() > 2 && name.bytes().all(|it| it.is_ascii_alphanumeric());
-        if !plain || !is_in(ENDINGS, ending) || is_in(ORDINARY, name) || self.refuses() {
+        if !plain || !is_in(ENDINGS, ending) || is_in(ORDINARY, name) {
             return false;
         }
-        let words = self.pieces();
-        (0..words.len()).any(|at| {
-            let after = OPENS.iter().find_map(|opens| after(&words[at..], opens));
-            after.is_some_and(|rest| begins_with(rest, name, ending))
+        self.wants(|text| {
+            let words = pieces(text);
+            (0..words.len()).any(|at| {
+                let after = OPENS.iter().find_map(|opens| after(&words[at..], opens));
+                after.is_some_and(|rest| begins_with(rest, name, ending))
+            })
         })
     }
 
@@ -64,16 +68,16 @@ impl Told {
         const INTO: &str = "in into with using open";
         const SHORTEST: usize = 4;
         let name = read(app).words;
-        let words = self.pieces();
         let Some(last) = name.last().filter(|last| last.len() >= SHORTEST) else {
             return false;
         };
         let short = name.len() > 1 && !is_in(ORDINARY, last);
-        let by_last = words
-            .windows(2)
-            .any(|two| short && is_in(INTO, &two[0]) && two[1] == *last);
-        let apart = name.len() == 1 && words.windows(2).any(|two| two.concat() == *last);
-        !self.refuses() && (by_last || apart)
+        self.wants(|text| {
+            pieces(text).windows(2).any(|two| {
+                let by_last = short && is_in(INTO, &two[0]) && two[1] == *last;
+                by_last || (name.len() == 1 && two.concat() == *last)
+            })
+        })
     }
 
     /// A search on a site for nothing but words of the request. It tells the site no more than the person did.
@@ -106,14 +110,23 @@ impl Told {
                 is_in(WHAT, &key) && (1..=MOST).contains(&words) && value.split(' ').all(is_said)
             })
     }
+}
 
-    fn pieces(&self) -> Vec<String> {
-        let words = self.words.as_deref().unwrap_or_default();
-        words
-            .split_whitespace()
-            .map(|word| bare(word).to_lowercase())
-            .collect()
-    }
+/// The first page of a site, which many lead to by themselves: "/en/" or "/index.html".
+pub(super) fn is_front_page(path: &str) -> bool {
+    const LANGUAGES: &str = "en hi ta te kn ml mr bn gu pa ur de fr es it nl pt";
+    const COUNTRIES: &str = "in us uk gb au ca";
+    let path = path.strip_suffix('/').unwrap_or(path).to_lowercase();
+    let by_language = match path.split_once(['-', '_']) {
+        Some((language, country)) => is_in(LANGUAGES, language) && is_in(COUNTRIES, country),
+        None => is_in(LANGUAGES, &path) || is_in(COUNTRIES, &path),
+    };
+    by_language || is_in("index.html index.htm index.php", &path)
+}
+
+fn pieces(text: &str) -> Vec<String> {
+    let words = text.split_whitespace();
+    words.map(|word| bare(word).to_lowercase()).collect()
 }
 
 fn is_in(list: &str, word: &str) -> bool {
