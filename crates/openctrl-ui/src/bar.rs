@@ -11,6 +11,7 @@ use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Size,
@@ -67,7 +68,6 @@ pub struct Bar {
     /// Receives the scenes of the last command. A new command ends it.
     task: Option<Task<()>>,
     size: Size<Pixels>,
-    under_pointer: bool,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
 }
@@ -134,7 +134,6 @@ impl Bar {
             focus: cx.focus_handle(),
             task: None,
             size: SMALLEST,
-            under_pointer: false,
             getting_ready: false,
         }
     }
@@ -146,11 +145,6 @@ impl Bar {
     pub fn size(&self) -> Size<Pixels> {
         self.size
     }
-
-    pub fn is_under_pointer(&self) -> bool {
-        self.under_pointer
-    }
-
     /// Call it just before the window gets the keyboard. Words that are already there stay.
     pub fn type_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.renew_theme(window, cx);
@@ -199,7 +193,6 @@ impl Bar {
         self.submitted.clear();
         self.steps_open = false;
         self.getting_ready = false;
-        self.under_pointer = false;
         self.input.update(cx, |input, cx| input.clear(cx));
         cx.notify();
     }
@@ -227,12 +220,23 @@ impl Bar {
     fn submit(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.events
             .send_chars("submitted", text.graphemes(true).count());
-        self.steps_open = false;
         self.input.update(cx, |input, cx| input.clear(cx));
         window.focus(&self.focus, cx);
-        let (show, mut scenes) = Show::new();
+        let (show, scenes) = Show::new();
         self.engine.submit(&text, show);
-        self.submitted = text;
+        self.follow(text, scenes, window, cx);
+    }
+
+    /// Shows these scenes from now on, and none of any task before.
+    pub fn follow(
+        &mut self,
+        submitted: String,
+        mut scenes: UnboundedReceiver<Scene>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.submitted = submitted;
+        self.steps_open = false;
         // What is there already is shown at once, without a picture of the empty line in between.
         while let Ok(scene) = scenes.try_recv() {
             self.show(scene, window, cx);
@@ -574,8 +578,7 @@ impl Render for Bar {
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::key_before_input))
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::drag))
-            .on_hover(cx.listener(|this, over, _, _| this.under_pointer = *over));
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::drag));
         div()
             .size_full()
             .flex()
@@ -616,6 +619,7 @@ pub mod tests {
         pub pressed: RefCell<Vec<Action>>,
         pub answered: RefCell<Vec<String>>,
         pub show: RefCell<Option<Show>>,
+        pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
     }
 
     impl Engine for FakeEngine {
@@ -644,6 +648,10 @@ pub mod tests {
 
         fn answer(&self, text: &str) {
             self.answered.borrow_mut().push(text.into());
+        }
+
+        fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
+            self.visits.take()
         }
     }
 

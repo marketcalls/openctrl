@@ -43,7 +43,7 @@ pub(super) struct Heard {
     pub(super) ran: bool,
     said: Vec<String>,
     /// From the person, to questions of the AI.
-    answers: Vec<Masked>,
+    pub(super) answers: Vec<Masked>,
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,

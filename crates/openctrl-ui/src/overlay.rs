@@ -7,6 +7,8 @@ use crate::home::Preferences;
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
@@ -100,6 +102,9 @@ impl Overlay {
             leaving: None,
         };
         overlay.follow(cx);
+        if let Some(visits) = overlay.engine.visits() {
+            show_visits(visits, cx).detach();
+        }
         overlay
     }
 
@@ -197,7 +202,12 @@ impl Overlay {
                     let Slot::Open { window, .. } = this.slot else {
                         return true;
                     };
-                    if window.read(cx).is_ok_and(Bar::is_under_pointer) {
+                    // The system knows where the pointer is now. The window only knows where it saw it last.
+                    let under_pointer = window.update(cx, |bar, window, _| {
+                        let corner = Panel::of(window)?.corner()?;
+                        Some(Bounds::new(corner, bar.size()).contains(&panel::pointer()))
+                    });
+                    if under_pointer.ok().flatten().unwrap_or(false) {
                         return false;
                     }
                     this.wanted = State::Hidden;
@@ -368,6 +378,26 @@ impl Overlay {
     }
 }
 
+fn show_visits(
+    mut visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
+    cx: &mut Context<Overlay>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        while let Some(scenes) = visits.next().await {
+            let window = this.read_with(cx, |this, _| match this.slot {
+                Slot::Open { window, .. } => Some(window),
+                _ => None,
+            });
+            // Without a window nobody could see it, and whoever works then finds that out and stops.
+            if let Ok(Some(window)) = window {
+                let _ = window.update(cx, |bar, window, cx| {
+                    bar.follow(String::new(), scenes, window, cx);
+                });
+            }
+        }
+    })
+}
+
 /// A panel that takes the keyboard while the person's app stays the active one. It starts hidden and is placed when it is shown.
 fn hidden_window() -> WindowOptions {
     WindowOptions {
@@ -411,8 +441,16 @@ mod tests {
             shortcut: Result<(), ShortcutError>,
             cx: &mut TestAppContext,
         ) -> Desk {
+            Desk::around(Rc::new(FakeEngine::default()), first, shortcut, cx)
+        }
+
+        fn around(
+            engine: Rc<FakeEngine>,
+            first: Settings,
+            shortcut: Result<(), ShortcutError>,
+            cx: &mut TestAppContext,
+        ) -> Desk {
             let options = Options { events: false };
-            let engine = Rc::new(FakeEngine::default());
             let home = Rc::new(FakeHome {
                 first,
                 ..FakeHome::default()
@@ -582,6 +620,40 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(600));
         cx.run_until_parked();
         assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    /// A coding agent works while the person writes in their own app.
+    #[gpui::test]
+    fn work_for_others_is_shown_without_taking_the_keyboard(cx: &mut TestAppContext) {
+        let (send, visits) = futures::channel::mpsc::unbounded();
+        let engine = Rc::new(FakeEngine::default());
+        *engine.visits.borrow_mut() = Some(visits);
+        let desk = Desk::around(engine, Settings::default(), Ok(()), cx);
+        cx.run_until_parked();
+        let (show, scenes) = crate::Show::new();
+        send.unbounded_send(scenes).unwrap();
+        assert!(show.scene(working()));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+        let shown = |cx: &mut TestAppContext| {
+            let scene =
+                |bar: &mut Bar, _: &mut gpui::Window, _: &mut Context<Bar>| bar.scene().cloned();
+            desk.window(cx).update(cx, scene).unwrap()
+        };
+        assert_eq!(shown(cx), Some(working()));
+        assert!(show.scene(done()));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(6));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+
+        // The next one takes its place, also if the first still says something.
+        let (second, scenes) = crate::Show::new();
+        send.unbounded_send(scenes).unwrap();
+        second.scene(working());
+        cx.run_until_parked();
+        assert!(!show.scene(problem()), "nobody looks at the first any more");
+        assert_eq!(shown(cx), Some(working()));
     }
 
     #[gpui::test]

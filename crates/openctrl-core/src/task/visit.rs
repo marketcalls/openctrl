@@ -63,6 +63,20 @@ impl Hands<'_> {
     /// Carries out the steps in order, up to the first one that fails, and tells what is on the screen then. Without steps it only
     /// looks. Blocks, so never on the UI thread.
     pub fn work(&mut self, visit: &mut Visit, steps: Vec<Action>) -> Heard {
+        self.run(visit, |run| run.carry_out_all(steps))
+    }
+
+    /// Lets the agent ask the person something. The answer never counts as a yes to anything.
+    pub fn ask(&mut self, visit: &mut Visit, question: String, choices: Vec<String>) -> Heard {
+        self.run(visit, |run| run.ask_for_agent(question, choices))
+    }
+
+    /// `part` leaves what the agent hears as the last part of the talk.
+    fn run(
+        &mut self,
+        visit: &mut Visit,
+        part: impl FnOnce(&mut Run) -> Result<bool, Outcome>,
+    ) -> Heard {
         let mut worker = Worker {
             desktop: &mut *self.desktop,
             ai: &Nobody,
@@ -77,7 +91,7 @@ impl Hands<'_> {
         let rest = std::mem::replace(&mut visit.rest, Rest::new(Told::default()));
         let mut run = Run::new(&mut worker, rest);
         run.shown = std::mem::take(&mut visit.shown);
-        let result = run.carry_out_all(steps);
+        let result = part(&mut run);
         let (heard, rest, shown) = run.leave(result);
         *visit = Visit { rest, shown };
         heard
@@ -107,6 +121,21 @@ impl Run<'_, '_> {
         self.shown = seen.clone();
         self.memory.newest = seen;
         Ok(worked)
+    }
+
+    /// Whether there was an answer.
+    fn ask_for_agent(&mut self, question: String, choices: Vec<String>) -> Result<bool, Outcome> {
+        let _ = self.hear(Step::Ask(question, choices));
+        if let Some(outcome) = self.reply.end.take() {
+            return Err(outcome);
+        }
+        let answer = self.reply.answers.pop();
+        let answered = answer.is_some();
+        let nothing = || Masked::fixed("The person did not answer.");
+        let text = answer.unwrap_or_else(nothing);
+        self.memory.talk.push(Turn::Screen(text));
+        self.memory.notes.clear();
+        Ok(answered)
     }
 
     fn leave(mut self, result: Result<bool, Outcome>) -> (Heard, Rest, Seen) {
@@ -311,6 +340,33 @@ mod tests {
         assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
         assert!(agent.screen.contains("Stop"), "{}", agent.screen);
         assert!(!agent.screen.contains("Controls"), "{}", agent.screen);
+    }
+
+    #[test]
+    fn it_can_ask_the_person_something() {
+        let mut agent = Agent::new(page());
+        let signal = agent.stage.world.borrow().signal.clone();
+        let mut ask = |answer: Option<&str>| {
+            agent.stage.person.answers = answer.map(Into::into).into_iter().collect();
+            let visit = &mut agent.visit;
+            let choices = vec!["Hall".into(), "Garden".into()];
+            let question = "Which light?".to_string();
+            let heard = agent
+                .stage
+                .hands(|hands| hands.ask(visit, question, choices));
+            (heard.text.as_str().to_owned(), heard.failed, heard.over)
+        };
+        let (text, failed, over) = ask(Some("Garden"));
+        assert!(text.contains("Garden") && !failed && !over, "{text}");
+        let (text, failed, over) = ask(None);
+        assert!(text.contains("did not answer") && failed && !over, "{text}");
+        // What the person writes can be as private as what stands on the screen.
+        let key = format!("the key is sk-{}", "a1B2".repeat(8));
+        let (text, ..) = ask(Some(&key));
+        assert!(!text.contains("a1B2"), "{text}");
+        signal.stop();
+        let (text, failed, over) = ask(Some("Garden"));
+        assert!(text.contains("Stop") && failed && over, "{text}");
     }
 
     #[test]

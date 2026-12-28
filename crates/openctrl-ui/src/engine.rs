@@ -15,6 +15,11 @@ pub trait Engine {
 
     /// The person answered the question that is shown in their own words.
     fn answer(&self, text: &str);
+
+    /// What others ask for, such as a coding agent. Each entry holds the scenes of one of them. Asked for once, at the start.
+    fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
