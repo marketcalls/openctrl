@@ -3,7 +3,6 @@
 use crate::engine::LOUDEST;
 use crate::helper::HELPER;
 use crate::language::Language;
-use crate::model::Model;
 use crate::store::Installed;
 use crate::wire::{Answer, MOST_SAMPLES, Request, send};
 use std::io::BufReader;
@@ -130,9 +129,14 @@ impl Speech {
         &self,
         model: &Installed,
         language: &'static Language,
-        tell: impl FnMut(Heard) + Send + 'static,
+        mut tell: impl FnMut(Heard) + Send + 'static,
     ) -> Recording {
         let number = self.count.fetch_add(1, Ordering::Relaxed);
+        // Before a helper loads hundreds of megabytes for nothing.
+        if !model.model().knows(language) {
+            tell(Heard::Lost(Lost::CannotLoad));
+            return Recording::new(number, channel().0);
+        }
         let mut start = Event::Start {
             number,
             language,
@@ -170,11 +174,10 @@ impl Speech {
             let _ = before.events.send(Event::Retire);
         }
         let (program, limits) = (self.program.clone(), self.limits);
-        let (current, model, myself) = (self.current.clone(), model.model(), events.clone());
+        let (current, myself) = (self.current.clone(), events.clone());
         let run = move || {
             let mut runner = Runner {
                 id,
-                model,
                 limits,
                 current,
                 events: receiver,
@@ -262,7 +265,6 @@ fn lock(current: &Mutex<Option<Current>>) -> MutexGuard<'_, Option<Current>> {
 /// Works with one helper from its start to its end, on a thread of its own.
 struct Runner {
     id: u32,
-    model: &'static Model,
     limits: Limits,
     current: Arc<Mutex<Option<Current>>>,
     events: Receiver<Event>,
@@ -341,10 +343,6 @@ impl Runner {
                 language,
                 mut tell,
             } => {
-                if !self.model.knows(language) {
-                    tell(Heard::Lost(Lost::CannotLoad));
-                    return Ok(());
-                }
                 if self.ready {
                     tell(Heard::Ready);
                 }
