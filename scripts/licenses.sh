@@ -21,15 +21,16 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export LC_ALL=C
 
-# Only what is on this computer, so that the same lock file always gives the same text.
-cargo fetch --locked --quiet --target "$target"
+# Only what is on this computer, so that the same lock file always gives the same text. It wants to see the parts of the other
+# systems, too, before it leaves them out.
+cargo fetch --locked --quiet
 for program in openctrl openctrl-agent; do
   with=(--manifest-path "crates/$program/Cargo.toml")
   [ "$program" = openctrl ] && with+=(--features engine) # the same as in build-programs.sh
   if ! "$about" about generate --frozen --fail --config "$allowed" --target "$target" --format json "${with[@]}" \
     --output-file "$work/$program.json" 2> "$work/problems"; then
     cat "$work/problems" >&2
-    echo "error: something in $program has a license that is not on the list, see above" >&2
+    echo "error: the licenses of $program cannot be read, or one of them is not on the list, see above" >&2
     exit 1
   fi
 done
@@ -43,7 +44,7 @@ folders=()
 while IFS=$'\t' read -r _ folder; do folders+=("$folder"); done < "$work/parts"
 find "${folders[@]}" -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \
   -o -iname 'unlicense*' -o -iname 'third*party*' \) ! -iname '*.spdx' ! -iname '*.rs' ! -iname '*.py' ! -iname '*.go' \
-  -exec openssl dgst -sha256 -r {} + > "$work/found"
+  -print0 | xargs -0 -n 100 openssl dgst -sha256 -r | tr -d '\r' > "$work/found" # Windows takes no longer lines
 # One line for each: its hash, the part and the file.
 awk -F'\t' -v without="$work/without" '
   NR == FNR { part[$2] = $1; next }
@@ -64,10 +65,11 @@ line='--------------------------------------------------------------------------
 
   # Each text stands only once, below all the parts that come with it.
   awk -F'\t' -v line="$line" '
-    function show(   text) {
-      if (file == "") return
+    function show(   text, read) {
+      if (file == "" || lost) return
       print "\n" line "\n" names "\n" line "\n"
-      while ((getline text < file) > 0) { sub(/\r$/, "", text); print text }
+      while ((read = (getline text < file)) > 0) { sub(/\r$/, "", text); print text }
+      if (read < 0) { print "error: " file " cannot be read" > "/dev/stderr"; lost = 1; exit 1 }
       close(file)
     }
     $1 != hash { show(); hash = $1; file = $3; names = last = $2; width = length(names); next }
