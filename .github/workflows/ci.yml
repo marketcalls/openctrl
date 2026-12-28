@@ -49,4 +49,5 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 15
         shell: bash
-        run: cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+        run: |
+          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
