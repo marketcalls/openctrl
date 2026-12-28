@@ -7,6 +7,7 @@ another question, except for one yes from the owner before anything is signed. P
 |---|---|---|
 | Ready | Looks for the right version, the benchmark, the notes and the key | One is missing, or the notes are not final |
 | Test | All checks on macOS, Windows and Linux | One fails |
+| Windows screen | Presses and types in a real window on Windows, and stops there | One fails |
 | Build | Makes the packages. On Windows it also tries the setup | A license is not allowed, or something is left |
 | Sign | Waits for the owner. Then signs the Mac app and the list that installed apps read | A certificate or key is missing |
 | Check | Reads the finished files with the same code as an installed app | One size, hash or signature is wrong |
@@ -103,12 +104,21 @@ Say so in the notes and on the page where people download it.
 5. Write the notes in `docs/releases/0.1.0.md`. People see them in the app before they update. Take out the line that says
    "Not final".
 6. Push to `main`. When it is green, start a try, install both packages on real computers, and use them.
-7. Tell the owner. Then:
+7. On a Mac, run the tests that need its screen, because GitHub leaves them out. First open System Settings, Privacy & Security,
+   and allow Terminal under Accessibility, Input Monitoring and Screen Recording. Then start one after the other, and do not
+   touch the keyboard or the mouse until both have ended:
+
+       cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1
+       cargo test -p openctrl-desktop stop:: -- --ignored --test-threads=1
+
+   The first presses and types in a small window of its own, and shows that nothing more happens after Stop. The second shows
+   that openctrl notices Esc twice. Both have to say `test result: ok`. If one does not, there is no release.
+8. Tell the owner. Then:
 
        git tag v0.1.0
        git push origin v0.1.0
 
-8. Say yes when GitHub asks. When it is done, install openctrl from the release page, and let an older version update itself.
+9. Say yes when GitHub asks. When it is done, install openctrl from the release page, and let an older version update itself.
 
 ## Taking a bad version back
 

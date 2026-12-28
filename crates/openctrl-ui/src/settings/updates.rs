@@ -3,8 +3,38 @@
 use super::*;
 use crate::updates::{Known, NewVersion};
 
-/// A longer one belongs on the download page.
-const LONGEST_NOTES: usize = 400;
+/// In letters. The rest is on the download page.
+const LONGEST_NOTES: usize = 800;
+
+/// The first lines of the notes, without the signs that format them, and whether there are more.
+fn beginning(notes: &str) -> (String, bool) {
+    let mut shown = String::new();
+    let mut letters = 0;
+    for line in notes.trim().lines() {
+        let line = plain(line);
+        letters += line.chars().count() + 1;
+        if letters > LONGEST_NOTES {
+            return (shown.trim_end().into(), true);
+        }
+        shown.push_str(&line);
+        shown.push('\n');
+    }
+    (shown.trim_end().into(), false)
+}
+
+fn plain(line: &str) -> String {
+    let line = line.replace("**", "").replace('`', "");
+    let text = line.trim_start();
+    if let Some(point) = text.strip_prefix("- ") {
+        let space = &line[..line.len() - text.len()];
+        return format!("{space}• {point}");
+    }
+    // Something like "#12" is no heading.
+    match text.trim_start_matches('#').strip_prefix(' ') {
+        Some(heading) => heading.trim_start().into(),
+        None => line,
+    }
+}
 
 impl SettingsWindow {
     pub(super) fn updates(&self, cx: &mut Context<Self>) -> Div {
@@ -62,12 +92,16 @@ impl SettingsWindow {
                 let not_now = self.button("Not now", "Not now", cx, |this, _, cx| {
                     this.updates.update(cx, |updates, cx| updates.not_now(cx));
                 });
-                let notes: String = new.notes.trim().chars().take(LONGEST_NOTES).collect();
+                let (notes, more) = beginning(&new.notes);
                 let notes = (!notes.is_empty()).then(|| small(notes, theme));
+                let mut buttons = vec![install.main(), not_now];
+                if more {
+                    buttons.push(self.download_page("More on the download page", cx));
+                }
                 with_buttons(
                     notice(download.into_any_element(), is_here(&new), text, theme),
                     notes,
-                    [install.main(), not_now],
+                    buttons,
                 )
             }
             Known::Loading(new, percent) => notice(
@@ -83,14 +117,7 @@ impl SettingsWindow {
                 theme,
             ),
             Known::Problem(problem) => {
-                let page = self.button(
-                    "Open the download page",
-                    "Open the download page",
-                    cx,
-                    |this, _, cx| {
-                        this.updates.read(cx).updater().open_download_page();
-                    },
-                );
+                let page = self.download_page("Open the download page", cx);
                 let warning = Icon::Warning.draw(icon::SIZE, theme.warning);
                 with_buttons(
                     notice(
@@ -100,14 +127,20 @@ impl SettingsWindow {
                         theme,
                     ),
                     None,
-                    [page],
+                    vec![page],
                 )
             }
         })
     }
+
+    fn download_page(&self, label: &'static str, cx: &mut Context<Self>) -> Button {
+        self.button(label, label, cx, |this, _, cx| {
+            this.updates.read(cx).updater().open_download_page();
+        })
+    }
 }
 
-fn with_buttons<const N: usize>(notice: Div, more: Option<Div>, buttons: [Button; N]) -> Div {
+fn with_buttons(notice: Div, more: Option<Div>, buttons: Vec<Button>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -115,4 +148,53 @@ fn with_buttons<const N: usize>(notice: Div, more: Option<Div>, buttons: [Button
         .child(notice)
         .children(more)
         .child(div().flex().gap(px(8.0)).children(buttons))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_are_shown_without_the_signs_that_format_them() {
+        let notes = "\
+# openctrl 0.2.0
+
+- **Use the AI you choose,** with your own key.
+- Type `side by side`.
+  - Also with #3 and C#.
+
+### Good to know
+#12 is repaired. - It stays off.
+";
+        let plain = "\
+openctrl 0.2.0
+
+• Use the AI you choose, with your own key.
+• Type side by side.
+  • Also with #3 and C#.
+
+Good to know
+#12 is repaired. - It stays off.";
+        assert_eq!(beginning(notes), (plain.into(), false));
+        assert_eq!(beginning(" \n"), (String::new(), false));
+    }
+
+    #[test]
+    fn long_notes_end_with_a_whole_line_and_say_that_there_is_more() {
+        let line = format!("- {}.", "é".repeat(97)); // 100 letters, and more bytes
+        let notes = |lines| vec![line.as_str(); lines].join("\n");
+        let (all, more) = beginning(&notes(7));
+        assert_eq!((all.lines().count(), more), (7, false));
+        let (some, more) = beginning(&notes(9));
+        assert_eq!((some.lines().count(), more), (7, true));
+        assert!(some.lines().all(|line| line.ends_with("é.")));
+        // Nothing in the middle of a sentence, not even if the first one is too long.
+        assert_eq!(beginning(&"é".repeat(801)), (String::new(), true));
+    }
+
+    #[test]
+    fn a_part_ends_without_empty_lines() {
+        let notes = format!("Short.\n\n{}", "a".repeat(800));
+        assert_eq!(beginning(&notes), ("Short.".into(), true));
+    }
 }

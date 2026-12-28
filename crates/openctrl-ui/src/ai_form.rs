@@ -15,6 +15,9 @@ use openctrl_core::settings::AiChoice;
 
 const ANOTHER_SERVICE: &str = "Another service";
 const ANOTHER_MODEL: &str = "Another model";
+/// In the place of a promise to ask before it gets expensive.
+pub const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. \
+                                 Please look at your account with the service.";
 /// More would not fit below the field, and one more letter finds the right one.
 const MOST_FOUND: usize = 4;
 

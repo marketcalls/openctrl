@@ -98,7 +98,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Any model at any provider with the user's own key: known providers from a list, any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |
-| Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive | 1 |
+| Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive; says so if a model's price is unknown | 1 |
 | Retries when a provider is overloaded, then offers another one the user has set up | 1 |
 | Connect by pasting a key, checked at once, or by signing in where the company offers that to open-source apps | 1 |
 | Page of downloaded models: size on disk, download, delete | 4 |

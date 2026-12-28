@@ -1,6 +1,6 @@
 //! The first start: choose an AI, connect it, allow what the system asks for, and try something.
 
-use crate::ai_form::{AiForm, Works};
+use crate::ai_form::{AiForm, UNKNOWN_COSTS, Works};
 use crate::controls::{choice_row, notice, permission_rows, row, rows, small};
 use crate::home::{Changed, KnownAgent, Permission, Preferences};
 use crate::icon::{self, Icon};
@@ -317,15 +317,19 @@ impl SetupWindow {
         }
     }
 
-    fn connect_with_key(&self, cx: &mut Context<Self>) -> Page {
-        let limit = self.preferences.read(cx).settings().daily_limit;
-        let text = match limit {
+    fn about_limit(&self, cx: &App) -> String {
+        let preferences = self.preferences.read(cx);
+        match preferences.settings().daily_limit {
+            _ if !preferences.knows_costs() => UNKNOWN_COSTS.into(),
             Some(cents) => format!(
                 "openctrl asks before a day costs more than {}.",
                 dollars(cents)
             ),
             None => "There is no limit for a day. You can set one in the settings.".into(),
-        };
+        }
+    }
+
+    fn connect_with_key(&self, cx: &mut Context<Self>) -> Page {
         let mut buttons = vec![];
         if self.ai.read(cx).works(cx) {
             buttons.push(self.main_button("Continue", cx));
@@ -333,7 +337,7 @@ impl SetupWindow {
         buttons.push(self.button("Back", cx, Self::back));
         Page {
             title: "Connect with your API key".into(),
-            text: text.into(),
+            text: self.about_limit(cx).into(),
             content: div().child(self.ai.clone()),
             buttons,
         }
@@ -724,6 +728,27 @@ pub mod tests {
         assert_eq!(desk.step(cx), Step::Key);
         desk.click("Back", cx);
         assert_eq!(desk.step(cx), Step::Choose);
+    }
+
+    /// The bill would be a surprise.
+    #[gpui::test]
+    fn no_limit_is_promised_that_openctrl_cannot_hold(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let about = |cx: &TestAppContext| {
+            let about = desk.window.read_with(cx, |setup, cx| setup.about_limit(cx));
+            about.unwrap()
+        };
+        let promise = "openctrl asks before a day costs more than $5.00.";
+        desk.click("API key", cx);
+        desk.click("Continue", cx);
+        assert_eq!(about(cx), promise);
+        desk.home.hides_costs.set(true);
+        assert_eq!(about(cx), promise, "nobody chose a service yet");
+        desk.click("Service", cx);
+        desk.click("Router", cx);
+        assert_eq!(about(cx), UNKNOWN_COSTS);
+        desk.home.hides_costs.set(false);
+        assert_eq!(about(cx), promise);
     }
 
     /// Whoever only looks at the line has not allowed anything yet.

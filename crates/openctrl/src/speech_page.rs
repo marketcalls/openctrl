@@ -5,7 +5,7 @@ use crate::models::{Models, language};
 use openctrl_core::settings::Speech;
 use openctrl_desktop::hold::CHOICES;
 use openctrl_desktop::microphone::{self, Microphone, Permission};
-use openctrl_desktop::{apps, language as system};
+use openctrl_desktop::{apps, language as system, permissions};
 use openctrl_speech::{LANGUAGES, Language, Model};
 use openctrl_ui::{Choice, SpeechModel, SpeechNow};
 
@@ -35,6 +35,7 @@ impl SpeechPage {
             system.as_deref(),
             microphone::list().unwrap_or_default(),
             microphone::permission(),
+            permissions::granted(permissions::Permission::WatchInput),
         )
     }
 
@@ -75,6 +76,7 @@ fn about(
     system: Option<&str>,
     microphones: Vec<Microphone>,
     microphone: Permission,
+    keys_allowed: bool,
 ) -> SpeechNow {
     let license = language.map(|language| {
         let model = Model::best_for(language);
@@ -93,6 +95,7 @@ fn about(
         model,
         license: license.unwrap_or_default(),
         microphone_allowed: microphone == Permission::Allowed,
+        keys_allowed,
         keys: CHOICES.to_vec(),
         microphones: microphones.collect(),
         languages: languages.collect(),
@@ -119,6 +122,7 @@ mod tests {
             Some(system),
             vec![cable],
             microphone,
+            true,
         )
     }
 
