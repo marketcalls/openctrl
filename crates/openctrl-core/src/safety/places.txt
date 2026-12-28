@@ -1,0 +1,145 @@
+# Places where openctrl does nothing, or less than elsewhere. December 2026.
+#
+# Apps are listed by what the system calls them, never by the name they show. An entry also covers what begins with it and goes
+# on with a dot or a hyphen, such as helpers and test versions. Websites are listed by host. An entry also covers everything
+# before it, such as secure.example.com for example.com. All in lower case.
+#
+# Every app was read from the app itself, the source code or documentation of its maker, or the Mac App Store. Every website was
+# opened, or its certificate or its maker's entry in the App Store names the owner. What is missing here is caught by the names
+# of the buttons, by the endings and the first parts of hosts in places.rs, and by the person's own list.
+
+[apps: passwords]
+com.apple.passwords com.apple.keychainaccess
+com.1password com.agilebits.onepassword7 com.bitwarden.desktop org.keepassxc.keepassxc com.hicknhacksoftware.macpass
+com.markmcguill.strongbox com.dashlane.dashlanephonefinal com.lastpass com.nordpass in.sinew.enpass-desktop
+com.callpod.keepermac.lite com.keepersecurity com.sibersystems.roboformmac me.proton.pass com.outercorner.secrets
+app.elpass.macos pw.buttercup.desktop net.antelle.keeweb com.safeincloud.safe-in-cloud.osx com.mseven.msecuremac
+net.zetetic.strip.mac com.keepassium.ios com.pcloud.pcloudpass com.app77.pwsafemac com.ascendo.datavaultmac
+design.codeux.authpass com.bitdefender.securepass com.keepsolid.passwarden com.2stable.passwords
+
+[apps: codes]
+com.yubico.yubioath io.ente.auth com.neilsardesai.step-two-mac maccatalyst.de.cooperrs.authenticator com.2stable.2fa
+com.zoho.iamlogin com.okta.mobile com.akamai.pushzero com.gemalto.mobilepassp com.rsa.securid.iphone.securid
+com.twofas.org nl.stickybit.otp-manager
+
+[apps: wallets]
+com.ledger.live org.bitcoinfoundation.bitcoin-qt org.monero-project io.atomicwallet electrum org.electroncash
+com.fotolockr.cakewallet com.cakewallet.monero so.onekey.wallet com.coinspace.wallet com.dpfbop.zerion
+software.make.casper-wallet com.vultisig.wallet io.changenow.wallet-now com.okex.walletextension
+com.myetherwallet.enkrypt.safari jp.co.soramitsu.fearlesswallet io.bisq.cat
+
+[apps: money]
+com.binance.binancedesktop com.webull.trade.mac.v1 com.itiger.tigertrade-mac cn.futu.niuniu
+com.iggsoftware.banktivity com.infinitekind.moneydanceosx com.moneywiz.personalfinance
+cz.kb.app.mojebanka cz.moneta.smartbanka com.airstarbank.desktopbanking exchange.upstream.app
+
+[apps: security]
+com.apple.securityagent com.apple.securityagenthelper com.apple.usernotificationcenter com.apple.coreservices.uiagent
+com.apple.accessibility.universalaccessauthwarn com.apple.localauthentication com.apple.localauthenticationremoteservice
+com.apple.authorizationhost com.apple.loginwindow com.apple.corelocationagent com.apple.netauthagent
+com.apple.kerberosagent com.apple.escrowsecurityalert com.apple.security com.apple.wifi.wifiagent
+com.apple.ticket-viewer com.apple.directoryutility
+
+[apps: commands]
+com.apple.terminal com.apple.scripteditor2 com.apple.automator com.apple.shortcuts com.apple.folderactionssetup
+com.googlecode.iterm2 com.mitchellh.ghostty net.kovidgoyal.kitty org.alacritty com.github.wez.wezterm dev.warp
+co.zeit.hyper org.tabby dev.commandline.waveterm com.raphaelamorim.rio com.termius.mac com.termius-dmg.mac
+com.panic.prompt.3 com.appliedphasor.secure-shellfish com.itimeteo.webssh tech.baye.servercat io.coressh.shell
+
+[apps: editors]
+com.microsoft.vscode com.microsoft.vscodeinsiders com.visualstudio.code.oss com.vscodium com.apple.dt.xcode com.jetbrains
+com.google.android.studio com.google.antigravity dev.zed dev.kiro.desktop com.sublimetext.4 com.panic.nova co.posit.positron
+com.barebones.bbedit com.docker.docker com.openai.codex com.anthropic.claudefordesktop
+
+[apps: launchers]
+com.apple.spotlight com.raycast.macos com.runningwithcrayons.alfred at.obdev.launchbar
+
+[apps: messengers]
+com.apple.mobilesms net.whatsapp.whatsapp org.whispersystems.signal-desktop ru.keepcoder.telegram org.telegram.desktop
+com.tdesktop.telegram ch.protonmail.desktop de.tutao.tutanota threema-consumer-web com.wearezeta.zclient.mac im.riot.app
+com.loki-project.messenger-desktop chat.simplex.app chat.delta.desktop.electron keybase.electron io.olvid.messenger
+com.automattic.beeper.desktop jp.naver.line.mac
+
+[sites: passwords]
+1password.com 1password.eu 1password.ca bitwarden.com bitwarden.eu lastpass.com lastpass.eu dashlane.com keepersecurity.com
+keepersecurity.eu nordpass.com pass.proton.me roboform.com passwords.google.com vault.zoho.com enpass.io passbolt.com
+padloc.app psono.com logmeonce.com passpack.com app.keeweb.info
+
+[sites: codes]
+authy.com auth.ente.com auth.ente.io
+
+[sites: messengers]
+web.whatsapp.com web.telegram.org web.threema.com web.threema.ch app.wire.com app.element.io messages.google.com
+mail.proton.me app.tuta.com mail.tutanota.com messenger.com
+
+# Banks, brokers, payment and crypto. For the United States see banks-us.txt as well.
+[sites: money]
+1inch.com 1inch.io 2checkout.com 401k.com 5paisa.com aave.com abchina.com abnamro.nl absa.co.za accessbankplc.com
+accountonline.com acorns.com activobank.pt adcb.com adyen.com affirm.com afterpay.com aib.ie airbank.cz ajbell.co.uk
+akbank.com alahli.com alaskausa.org aliceblueonline.com aliorbank.pl alipay.com alliantcreditunion.org ally.com
+alpha.gr alrajhibank.com.sa americafirst.com americanexpress.com angelone.in anz.co.nz anz.com anz.com.au argenta.be
+asb.co.nz asnbank.nl authorize.net avanza.se axisbank.com axisdirect.in banamex.com bancamediolanum.it
+bancatransilvania.ro bancobpi.pt bancobpm.it bancochile.cl bancoestado.cl bancogalicia.com bancointer.com.br
+bancolombia.com bancosantander.es bancsabadell.com bangkokbank.com bankaustria.at bankcomm.com bankfab.com
+bankhapoalim.co.il bankinter.com bankmandiri.co.id bankmillennium.pl bankofbaroda.in bankofireland.com
+bankofscotland.co.uk bankofthewest.com banorte.com banquepopulaire.fr barclays.co.uk barclays.com bawag.at bb.com.br
+bbt.com bbva.com bbva.es bbva.mx bca.co.id bci.cl bcr.ro bdo.com.ph becu.org belfius.be bendigobank.com.au
+bethpagefcu.com betterment.com bhimupi.org.in bidv.com.vn bill.com billdesk.com binance.com binance.us bitflyer.com
+bitget.com bithumb.com bitpanda.com bitpay.com bitso.com bitstamp.net bitvavo.com bizum.com bizum.es blackrock.com
+blockchain.com bmo.com bmoharris.com bna.com.ar bni.co.id bnpparibas.com bnpparibas.pl bnpparibasfortis.be bnz.co.nz
+boc.cn bochk.com bofa.com boursobank.com boursorama.com bper.it bpi.com.ph bradesco.com.br braintreegateway.com
+braintreepayments.com brd.ro brex.com bri.co.id btgpactual.com bunq.com bybit.com c24.de c6bank.com.br
+caisse-epargne.fr caixa.gov.br caixabank.es camsonline.com canarabank.com capitalone.com capitecbank.co.za
+card.apple.com cash.app cashfree.com cathaybk.com.tw ccavenue.com ccb.com cdslindia.com cgd.pt chase.com chime.com
+cibc.com cibeg.com cic.fr cimb.com cimbclicks.com.my citi.com citibanamex.com citicards.com cmbchina.com
+cmcmarkets.com co-operativebank.co.uk coinbase.com coincheck.com coindcx.com coinswitch.co comdirect.de comerica.com
+commbank.com.au commerzbank.de commsec.com.au computershare.com consorsbank.de cred.club credit-agricole.fr
+creditkarma.com creditmutuel.fr creditone.com crypto.com csas.cz csob.cz ctbcbank.com current.com curve.fi
+curve.finance danskebank.com danskebank.dk davivienda.com dbs.com dbs.com.sg dcu.org degiro.nl deltacommunitycu.com
+desertfinancial.com desjardins.com deutsche-bank.de dhan.co dib.ae discountbank.co.il discover.com dkb.de dnb.no
+dskbank.bg dydx.trade edwardjones.com electrum.org emiratesnbd.com empower.com eqbank.ca equitygroupholdings.com
+erstegroup.com esl.org esunbank.com etmoney.com etoro.com etrade.com eurobank.gr exodus.com federalbank.co.in
+fidelity.co.uk fidelity.com fidelityinvestments.com finecobank.com finvasia.com fio.cz firstbanknigeria.com
+firstdirect.com flatex.de flattrade.in fnb.co.za forex.com fortuneo.fr fourleaffcu.com freetrade.io fubon.com
+futunn.com fyers.in garantibbva.com.tr gate.com gemini.com globalcu.org gocardless.com golden1.com goldmansachs.com
+groww.in gtbank.com halifax.co.uk hanabank.com handelsbanken.com handelsbanken.se hangseng.com hdfcbank.com
+hdfcsec.com hdfcsky.com hellobank.fr hellostake.com hkbea.com hl.co.uk hlb.com.my home.barclays home.saxo hsbc.co.uk
+hsbc.com hsbc.com.hk hyperliquid.xyz hypovereinsbank.de ibercaja.es ibk.co.kr icbc.com.cn icicibank.com
+icicidirect.com idbibank.in idfcfirstbank.com ig.com ii.co.uk iifl.com iiflcapital.com indmoney.com indusind.com
+ing.com ing.com.au ing.de ing.nl ing.pl inter.co interac.ca interactivebrokers.co.in interactivebrokers.co.uk
+interactivebrokers.com interactivebrokers.ie interbank.pe intesasanpaolo.com isbank.com.tr itau.com.br itiger.com
+jp-bank.japanpost.jp jpmorgan.com jup.ag jyskebank.dk kakaobank.com kalshi.com kasikornbank.com kb.cz kbc.be
+kbstar.com kcbgroup.com kebhana.com keplr.app kfintech.com kiwibank.co.nz klarna.com klikbca.com knab.nl kotak.com
+kotaksecurities.com kraken.com krungsri.com krungthai.com ktb.co.th kucoin.com kuvera.in labanquepostale.fr
+lansforsakringar.se lcl.fr ledger.com leumi.co.il lido.fi lloydsbank.com logixbanking.com m1.com mabanque.bnpparibas
+macquarie.com.au macro.com.ar marcus.com mashreq.com mastercard.com maybank.com maybank2u.com.my mbank.pl
+mediolanum.it melio.com mercadopago.com mercadopago.com.ar mercury.com merrilledge.com metamask.com metamask.io
+metrobank.com.ph metrobankonline.co.uk mewwallet.com mfcentral.com migrosbank.ch millenniumbcp.pt mizuhobank.co.jp
+ml.com mobikwik.com moneta.cz moneygram.com monzo.com monzo.me moomoo.com morganstanley.com motilaloswal.com mps.it
+mrcooper.com mufg.jp mycrypto.com mymerrill.com n26.com nab.com.au nationwide.co.uk natwest.com navyfederal.org nbc.ca
+nbe.com.eg nbg.gr nbk.com nedbank.co.za netbenefits.com netbk.co.jp neteller.com nexo.com ninjatrader.com nonghyup.com
+nordea.com nordea.fi nordea.se nordnet.dk nordnet.fi nordnet.no nordnet.se norisbank.de novobanco.pt npci.org.in
+nsdl.co.in nubank.com.br nuvamawealth.com nykredit.dk oanda.com ocbc.com ofx.com okx.com onlinesbi.sbi op.fi
+openbank.es opensea.io otpbank.hu paddle.com pagbank.com.br pancake.xyz pancakeswap.finance particuliers.sg.fr
+patelco.org pay.amazon.com pay.amazon.in pay.google.com payments.google.com payoneer.com paypal.com paypal.me
+paysafecard.com paytm.com paytmmoney.com payu.com payu.in pbebank.com pekao.com.pl penfed.org phantom.app phantom.com
+phonepe.com piraeusbank.gr pkobp.pl plaid.com plus500.com pnbindia.in polymarket.com polymarket.us postbank.de
+poste.it postfinance.ch privacy.com psbc.com ptsb.ie public.com publicbankgroup.com qnb.com questrade.com quicken.com
+rabby.io rabobank.com rabobank.nl raiffeisen.at raiffeisen.ch raiffeisen.ro rakuten-bank.co.jp rakuten-sec.co.jp
+ramp.com raymondjames.com razorpay.com rbc.com rbcroyalbank.com rbfcu.org rblbank.com rbs.co.uk remitly.com
+resonabank.co.jp revolut.com revolut.me rhbgroup.com riyadbank.com robinhood.com safe.global samco.in santander.cl
+santander.co.uk santander.com santander.com.br santander.com.mx santanderbank.com saxobank.com sbi.co.in sbisec.co.jp
+sbisecurities.in sbishinseibank.co.jp sc.com scalable.capital scb.co.th schoolsfirstfcu.org schwab.com scotiabank.com
+sdccu.com seb.se selfwealth.com.au sensibull.com sharekhan.com shinhan.com shoonya.com simplii.com skandia.se
+skrill.com slsp.sk smallcase.com smbc.co.jp snsbank.nl societegenerale.fr sofi.com solflare.com sparebank1.no
+sparkasse.at sparkasse.de squareup.com ssfcu.org stake.com.au standardbank.co.za starlingbank.com stash.com
+stgeorge.com.au stripe.com sumup.com suncoastcreditunion.com suntrust.com svb.com swedbank.com swedbank.se swish.nu
+swissquote.com synchrony.com tangerine.ca targobank.de tastytrade.com tatrabanka.sk td.com tdameritrade.com
+techcombank.com tiaa.org tigerbrokers.com.sg tossbank.com traderepublic.com tradestation.com trading212.com
+tradingview.com trezor.io triodos.nl troweprice.com trustwallet.com tsb.co.uk twint.ch ubagroup.com ubs.com
+unicajabanco.es unicredit.it unionbank.com unionbankofindia.co.in uniswap.org uob.com.sg up.com.au upbit.com
+upstox.com vanguard.com vanguardinvestor.co.uk varomoney.com venmo.com vietcombank.com.vn vietinbank.vn vipps.no
+virginmoney.com visa.com vr.de vub.sk vystarcu.org wallet.google.com wazirx.com wealthfront.com wealthsimple.com
+webull.com westernunion.com westpac.co.nz westpac.com.au wingsfinancial.com wise.com wooribank.com worldpay.com
+worldremit.com xoom.com xtb.com yapikredi.com.tr yesbank.in ynab.com zebpay.com zelle.com zellepay.com zenithbank.com
+zerodha.com zionsbank.com ziraatbank.com.tr zkb.ch

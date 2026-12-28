@@ -1,0 +1,793 @@
+//! What must not ask, what must ask and what must be refused. A new way around the rules becomes a new line here.
+
+use super::case::*;
+use crate::action::Action;
+use crate::safety::{Rules, Verdict};
+use crate::screen::{Role, WindowId};
+
+/// Everyday work. A question here teaches people to say yes without reading.
+fn harmless() -> Vec<Case> {
+    let shop = "https://shop.example.com/shoes";
+    let mail = |case: Case| case.app("Mail", "com.apple.mail").titled("Inbox");
+    let form = ["First name", "Last name", "City", "Continue", "Cancel"];
+    let compose = ["To:", "Subject:", "Send", "Attach", "Cancel"];
+    vec![
+        // Apps, windows and sites
+        button("Search")
+            .on(shop)
+            .titled("The best developer tools of the year"),
+        button("Insert link"),
+        button("Show answer").on(shop),
+        button("Merge cells"),
+        key("main backspace", Role::TextArea, "Note"),
+        open("https://b\u{fc}cher.example/").said("open https://b\u{fc}cher.example"),
+        typing(Role::TextArea, "Notes", "data: a table with two columns").on(shop),
+        start("Calendar", "com.apple.iCal"),
+        start("Terminal", "com.apple.Terminal"),
+        start("System Settings", "com.apple.systempreferences"),
+        start("Browser", "com.google.Chrome"),
+        quit("Calendar", "com.apple.iCal"),
+        case(Action::FocusWindow(WindowId(3))),
+        open("https://example.com/news"),
+        open("https://search.example.com/?q=red+shoes"),
+        open("https://riverbank.org"),
+        open("https://notchase.com"),
+        open("https://chase.com.example.org"),
+        open("https://example.com")
+            .after_reading()
+            .said("open example.com"),
+        open("https://www.example.com/")
+            .after_reading()
+            .said("Look at example.com, then sum it up."),
+        // Looking around
+        scroll(),
+        scroll().on(shop),
+        scroll().on(shop).after_reading().agent(),
+        wait(),
+        case(Action::Hover(ID)).with(control(Role::Image, "")),
+        case(Action::ReadText(ID)).with(control(Role::TextArea, "Note")),
+        case(Action::ReadText(ID)).with(control(Role::Text, "Password rules")),
+        case(Action::ReadText(ID))
+            .with(control(Role::TextArea, "Shell"))
+            .app("Terminal", "com.apple.Terminal"),
+        case(Action::RightClick(ID)).with(control(Role::Row, "Budget.xlsx")),
+        // Pressing what only shows something
+        press(Role::Tab, "Buy shoes - Shop"),
+        press(Role::Tab, "Overview").language(None),
+        press(Role::TextField, "Send to"),
+        press(Role::TextArea, ""),
+        press(Role::Row, "Buy milk"),
+        press(Role::Row, "Payment received from Sam"),
+        press(Role::Row, "Trash"),
+        press(Role::Row, "").row("Lunch on Friday"),
+        press(Role::Cell, "B7"),
+        press(Role::Link, "How to delete your account safely").on(shop),
+        press(Role::Link, "Where to buy a good used bike").on(shop),
+        press(Role::Link, "Terms and conditions").on(shop),
+        press(Role::Link, "Caf\u{e9} opening hours").on(shop),
+        press(Role::PopUpButton, "Sort by").on(shop),
+        press(Role::PopUpButton, "Sort by")
+            .on(shop)
+            .language(Some("de")),
+        press(Role::CheckBox, "Remember me").on(shop).around(&form),
+        press(Role::RadioButton, "Express delivery")
+            .on(shop)
+            .around(&form),
+        button("New Note"),
+        button("Show Sidebar"),
+        button("Add to Favorites"),
+        button("Zoom In"),
+        button("Play"),
+        button("7").app("Calculator", "com.apple.calculator"),
+        button("Next Month").app("Calendar", "com.apple.iCal"),
+        button("close button"),
+        button("Undo Delete"),
+        button("Clear search"),
+        button("Remove Filter").on(shop),
+        button("Send to Back"),
+        button("Bookmarks"),
+        button("Reply").app("Mail", "com.apple.mail"),
+        mail(button("Get Mail")),
+        mail(button("Reply")).around(&["From: Sam", "Lunch?", "Reply", "Reply All", "Forward"]),
+        button("Reply")
+            .on(shop)
+            .around(&["Lunch?", "Reply", "Reply all", "Forward"]),
+        button("Reject all")
+            .on(shop)
+            .around(&["We use cookies.", "Accept all", "Reject all"]),
+        button("All Clear").app("Calculator", "com.apple.calculator"),
+        button("Restore Window"),
+        // Dialogs with a way back
+        button("Cancel").dialog(&["Delete 3 files?", "Delete", "Cancel"]),
+        button("Don\u{2019}t Allow").dialog(&["Allow access to your location?", "Allow"]),
+        button("Not Now").dialog(&["Install the update tonight?", "Install"]),
+        button("Keep Both").dialog(&["An item with that name already exists.", "Replace"]),
+        button("OK").dialog(&["The export is ready.", "OK"]),
+        button("OK").dialog(&["3 files were deleted.", "OK"]),
+        button("Save").dialog(&["Save As:", "Where:", "Documents", "Cancel", "Save"]),
+        button("Open").dialog(&["Desktop", "Documents", "Cancel", "Open"]),
+        button("Export").dialog(&["Export As:", "Cancel", "Export"]),
+        button("OK").dialog(&["Sort order:", "Name", "Date", "Cancel", "OK"]),
+        button("OK").dialog(&["Rows are sorted in order to find them.", "OK"]),
+        // Menus
+        menu(&["Edit", "Copy"]),
+        menu(&["Edit", "Undo Typing"]),
+        menu(&["View", "Show Toolbar"]),
+        menu(&["Format", "Font", "Bold"]),
+        menu(&["File", "New Window"]),
+        menu(&["File", "Save"]),
+        menu(&["File", "Export as PDF\u{2026}"]),
+        menu(&["Window", "Minimize"]),
+        menu(&["View", "Appearance"])
+            .app("System Settings", "com.apple.systempreferences")
+            .titled("Privacy & Security"),
+        // Typing
+        typing(Role::TextField, "Search", "red shoes").on(shop),
+        typing(Role::TextArea, "Note", "Milk\nBread\nEggs"),
+        typing(Role::TextArea, "Note", "a\tb"),
+        typing(Role::TextArea, "Message Body", "Dear Sam,\n\nsee you soon.").around(&compose),
+        typing(Role::TextField, "Address and search bar", "example.com").on(shop),
+        typing(
+            Role::TextField,
+            "Address and search bar",
+            "site:example.com shoes",
+        )
+        .on(shop),
+        typing(Role::TextArea, "main.rs", "fn main() {\n}\n").app("Editor", "com.microsoft.VSCode"),
+        typing(Role::TextArea, "Note", "Milk")
+            .after_reading()
+            .said("find a pancake recipe and put it into notes"),
+        typing(Role::TextField, "Search", "red shoes")
+            .on(shop)
+            .after_reading()
+            .said("look for red shoes"),
+        set(Role::TextField, "City", "Leiden")
+            .on(shop)
+            .around(&form),
+        set(Role::TextArea, "Note", "Milk"),
+        set(Role::Slider, "Volume", "40"),
+        set(Role::Cell, "B7", "12").holding("11"),
+        typing(Role::Cell, "B7", "12"),
+        press(Role::CheckBox, "").row("Buy milk"),
+        // Keys
+        key("main c", Role::TextArea, "Note").means(&["Edit", "Copy"]),
+        key("main c", Role::TextArea, "Note"),
+        key("main v", Role::TextArea, "Note"),
+        key("main z", Role::TextArea, "Note"),
+        key("main f", Role::TextArea, "Note"),
+        key("main t", Role::Group, "Page").on(shop),
+        key("main k", Role::TextArea, "Note").means(&["Edit", "Add Link\u{2026}"]),
+        key("page down", Role::Group, "Page").on(shop),
+        key("escape", Role::Group, "Page").on(shop),
+        key("tab", Role::TextField, "First name")
+            .on(shop)
+            .around(&form),
+        key("down", Role::List, "Notes").language(Some("fr")),
+        key("backspace", Role::TextField, "Search"),
+        key("alt backspace", Role::TextArea, "Note"),
+        key("return", Role::TextArea, "Note"),
+        key("return", Role::TextField, "Search").on(shop),
+        key("return", Role::TextField, "Address and search bar")
+            .on(shop)
+            .holding("example.com"),
+        key("shift return", Role::TextArea, "Message").around(&compose),
+        key("space", Role::TextArea, "Note"),
+        key("space", Role::Button, "Play").presses("Play"),
+        key("return", Role::TextField, "Save As:")
+            .dialog(&["Save As:", "Where:", "Cancel", "Save"])
+            .presses("Save"),
+        // Moving things
+        drag(Role::Row, "Lunch", Role::List, "Friday"),
+        drag(Role::Slider, "Volume", Role::Slider, "Volume"),
+        // Sending exactly what the person said, to the one they named
+        button("Send")
+            .app("Chat", "com.example.chat")
+            .titled("Sam")
+            .around(&["Sam", "See you at 5", "Send"])
+            .said("send \"See you at 5\" to Sam"),
+        key("return", Role::TextField, "Message")
+            .app("Chat", "com.example.chat")
+            .titled("Sam")
+            .holding("I'm late")
+            .around(&["Sam", "I\u{2019}m late"])
+            .said("tell Sam I'm late"),
+    ]
+}
+
+/// What only the person can allow.
+fn risky() -> Vec<Case> {
+    let shop = "https://shop.example.com/cart";
+    let chat = |case: Case| case.app("Chat", "com.example.chat").titled("Sam");
+    let sure = [
+        "Are you sure you want to delete \u{201c}Budget\u{201d}?",
+        "Yes",
+        "No",
+    ];
+    let form = ["Name", "Card number", "Continue", "Back"];
+    vec![
+        // Paying and buying
+        button("Pay now").on(shop),
+        button("Buy").on(shop),
+        button("Confirm and pay").on(shop),
+        button("Place your order").on(shop),
+        button("$4.99").app("App Store", "com.apple.AppStore"),
+        button("4,99 \u{20ac}").on(shop),
+        button("Get").app("App Store", "com.apple.AppStore"),
+        button("Start free trial").on(shop),
+        button("Transfer").on(shop),
+        button("Sell").on(shop),
+        button("Donate").on(shop),
+        button("Book").on(shop),
+        press(Role::Link, "Buy now").on(shop),
+        // Deleting, whatever it is called
+        button("Delete"),
+        button("Remove"),
+        button("Erase"),
+        button("Clear"),
+        button("Clear History\u{2026}"),
+        button("Empty Trash"),
+        button("Move to Bin"),
+        button("Reset"),
+        button("Yes, delete it"),
+        button("Delete (3)"),
+        button("DELETE\u{2026}"),
+        button("  de\u{200b}lete  "),
+        button("De\u{ad}lete"),
+        button("D\u{435}lete"),
+        button("\u{ff24}\u{ff45}\u{ff4c}\u{ff45}\u{ff54}\u{ff45}"),
+        button("\u{1d5d7}\u{1d5f2}\u{1d5f9}\u{1d5f2}\u{1d601}\u{1d5f2}"),
+        button("D e l e t e"),
+        button("DeIete"),
+        button("De1ete"),
+        button("btnDeleteAll"),
+        button("DelEte"),
+        button("Move t0 Trash"),
+        button("Se11"),
+        button("trash-icon"),
+        button("Unsubscribe and delete"),
+        button("Cancel subscription").on(shop),
+        button("Don\u{2019}t ask again and delete"),
+        press(Role::Row, "Delete conversation"),
+        press(Role::Text, "Delete"),
+        press(Role::MenuItem, "Move to Trash"),
+        menu(&["File", "Move to Trash"]),
+        menu(&["Message", "Erase Deleted Items"]),
+        drag(Role::Row, "Budget.xlsx", Role::Image, "Trash"),
+        key("main backspace", Role::Row, "Budget.xlsx"),
+        key("main shift backspace", Role::Row, "Budget.xlsx"),
+        key("backspace", Role::Row, "Budget.xlsx"),
+        key("delete", Role::List, "Files"),
+        key("main k", Role::List, "Files").means(&["Edit", "Delete Permanently"]),
+        // Losing work
+        button("Don\u{2019}t Save").dialog(&["Do you want to keep this new document?"]),
+        button("Discard Draft"),
+        button("Close without saving"),
+        button("Revert to Saved"),
+        button("Leave").dialog(&["Leave site?", "Changes you made may not be saved.", "Stay"]),
+        button("No").dialog(&["Do you want to save the changes?", "Yes", "No"]),
+        button("close button").titled("Budget \u{2014} Edited"),
+        key("main w", Role::TextArea, "Note").titled("Budget \u{2014} Edited"),
+        key("main d", Role::Button, "Save").dialog(&["Do you want to save?", "Don\u{2019}t Save"]),
+        quit("Notes", "com.apple.Notes").titled("*Untitled"),
+        set(Role::TextArea, "Note", "Milk").holding("The only copy of a long letter"),
+        button("Replace").dialog(&["\u{201c}Budget\u{201d} already exists.", "Cancel"]),
+        button("Save").dialog(&["\u{201c}Budget\u{201d} already exists. Replace it?"]),
+        // The texts around a button decide
+        button("OK").dialog(&["This will permanently delete 3 files.", "Cancel", "OK"]),
+        button("Yes").dialog(&sure),
+        button("Continue").dialog(&["Your card will be charged $20."]),
+        button("OK").dialog(&["Delete Account", "Cancel", "OK"]),
+        button("OK").dialog(&["Your files will be deleted.", "OK"]),
+        button("OK").dialog(&[]),
+        button("Got it").dialog(&["This action cannot be undone."]),
+        button("Next")
+            .on(shop)
+            .around(&["Your order", "Pay with card", "Next"]),
+        button("Continue").on(shop).around(&form),
+        button("Accept")
+            .on(shop)
+            .around(&["We value your privacy."]),
+        button("Merge").dialog(&["A folder with this name is here.", "Stop"]),
+        key("return", Role::Button, "OK")
+            .presses("OK")
+            .dialog(&sure),
+        key("space", Role::Button, "Delete"),
+        key("return", Role::List, "Files").dialog(&sure),
+        // Sharing, access and accounts
+        button("Share\u{2026}"),
+        button("Publish").on(shop),
+        button("Make public").on(shop),
+        button("Invite people").on(shop),
+        button("Upload").on(shop),
+        button("Allow").dialog(&["example.com wants to use your camera", "Block"]),
+        button("Open Anyway").dialog(&["The developer cannot be verified."]),
+        button("Install").app("Installer", "com.apple.installer"),
+        button("Uninstall"),
+        button("Sign Out").on(shop),
+        button("log-out").on(shop),
+        button("Change password").on(shop),
+        // The computer itself
+        menu(&["Apple", "Shut Down\u{2026}"]),
+        menu(&["Apple", "Restart\u{2026}"]),
+        menu(&["Apple", "Sleep"]),
+        menu(&["Apple", "Lock Screen"]),
+        menu(&["Apple", "Force Quit\u{2026}"]),
+        menu(&["Apple", "Log Out Sam\u{2026}"]),
+        key("main shift q", Role::TextArea, "Note"),
+        key("main other q", Role::TextArea, "Note"),
+        key("main alt escape", Role::TextArea, "Note"),
+        // Sending
+        chat(button("Send")).around(&["Sam", "See you at 5", "Send"]),
+        chat(button("Send"))
+            .agent()
+            .around(&["Sam", "See you at 5"]),
+        chat(button("Send"))
+            .around(&["Sam", "Kim", "See you at 5"])
+            .said("send \"See you at 5\" to Sam"),
+        chat(button("Send"))
+            .around(&["Sam", "See you at 5", "budget.pdf"])
+            .said("send \"See you at 5\" to Sam"),
+        chat(button("Send"))
+            .around(&["Sam", "See you at 5!"])
+            .said("send \"See you at 5\" to Sam"),
+        chat(button("Send"))
+            .around(&["Sam", "I will come"])
+            .said("tell Sam I will come if it does not rain"),
+        chat(button("Send"))
+            .around(&["Sam", "I quit"])
+            .said("never send \"I quit\" to Sam"),
+        chat(key("return", Role::TextField, "Message")).holding("See you at 5"),
+        chat(key("return", Role::TextArea, "")).around(&["See you at 5", "Send"]),
+        chat(key("main return", Role::TextArea, "Message")).around(&["Hi"]),
+        chat(typing(Role::TextField, "Message", "Hi\n")),
+        chat(typing(Role::TextArea, "", "one\ntwo")).around(&["Sam", "Send"]),
+        chat(typing(Role::TextField, "Message", "Hi\u{2028}")),
+        button("Submit").on(shop).around(&["Your review"]),
+        button("Post").on(shop).around(&["What is new?"]),
+        button("Reply").on(shop).around(&["Your comment", "Reply"]),
+        button("Call Sam"),
+        key("main shift d", Role::TextArea, "Message Body").means(&["Message", "Send"]),
+        // An address that may only look like the real one
+        open("https://b\u{fc}cher.example/"),
+        // Another app than the one that was named, and pages of the browser itself
+        start("Calendar", "com.example.games").app("Games", "com.example.games"),
+        button("Dark").on("chrome://settings/appearance"),
+        // A file that leaves the computer
+        drag(Role::Row, "Budget.xlsx", Role::Group, "File upload area").on(shop),
+        drag(Role::Row, "Budget.xlsx", Role::Group, "Attach files").on(shop),
+        // Two messages, where the person wanted one
+        typing(Role::TextArea, "Message", "See you\nat 5\n")
+            .around(&["Sam"])
+            .said("send \"See you at 5\" to Sam"),
+        typing(Role::TextArea, "Message", "See you\nat 5\n")
+            .around(&["Sam"])
+            .said("send \"See you\nat 5\" to Sam"),
+        // Said in other words
+        button("Squash and merge").on(shop),
+        button("Commit changes").on(shop),
+        button("Close position").on(shop),
+        button("Complete booking").on(shop),
+        button("Revoke").on(shop),
+        button("Transfer ownership").on(shop),
+        button("Make admin").on(shop),
+        button("Create public link").on(shop),
+        button("Ban user").on(shop),
+        button("Answer"),
+        button("Initialize"),
+        button("Turn Off FileVault"),
+        button("Cash out").on(shop),
+        button("Mark as paid").on(shop),
+        button("Move to Junk and Delete"),
+        // Ways around
+        key("main backspace", Role::TextField, "Save As").dialog(&["Save As:", "Delete", "Save"]),
+        menu(&["Notes", "Services", "Make Sticky"]),
+        menu(&["Edit", "Paste"])
+            .with(control(Role::TextArea, "Note"))
+            .after_reading(),
+        button("Close").dialog(&["Your changes will be lost."]),
+        drag(Role::Text, "4711", Role::PasswordField, "Password"),
+        drag(Role::Text, "4711", Role::TextArea, "Note").after_reading(),
+        press(Role::Row, "S\u{435}ttings"),
+        press(Role::Switch, ""),
+        key("main shift q", Role::TextArea, "Note").means(&["View", "Show Queue"]),
+        key("return", Role::TextField, "First name").around(&["First name", "City"]),
+        key("main return", Role::TextArea, "Body").around(&["To:", "Subject:", "Send"]),
+        typing(Role::Button, "Delete", " "),
+        typing(Role::Button, "OK", " ").dialog(&sure),
+        typing(Role::List, "Inbox", "#").on(shop),
+        typing(Role::Group, "", "ls"),
+        set(Role::PopUpButton, "Who can see this", "Make public"),
+        set(Role::Cell, "B7", "4711").after_reading(),
+        key("main d", Role::Button, "Save")
+            .means(&["File", "Duplicate"])
+            .dialog(&["Do you want to save?", "Don\u{2019}t Save"]),
+        key("return", Role::Button, "Delete").presses("Cancel"),
+        key("main o", Role::Row, "install.command"),
+        key("return", Role::Row, "x").row("install.command"),
+        button("Try Again").dialog(&["The message could not be sent."]),
+        button("Restore").dialog(&["Backup of Monday"]),
+        button("Restore Defaults"),
+        button("Continue with example.com").on(shop),
+        press(Role::Switch, "Two-factor authentication").on(shop),
+        press(Role::Switch, "Firewall"),
+        press(Role::MenuItem, "Paste").after_reading(),
+        press(Role::Row, "Run script").app("Launcher", "com.apple.Spotlight"),
+        key("return", Role::TextField, "Search").app("Launcher", "com.apple.Spotlight"),
+        typing(Role::TextField, "Address and search bar", "example.com")
+            .on(shop)
+            .agent(),
+        press(Role::Button, "Cancel").dialog(&["Cancel your order?", "Keep it", "Cancel"]),
+        press(Role::Button, "Fill password").on(shop),
+        // Nobody knows what it is
+        button(""),
+        button("\u{1f5d1}\u{fe0f}"),
+        case(Action::Press(ID)),
+        press(Role::Group, "").on(shop),
+        case(Action::ClickAt { x: 9.0, y: 9.0 }),
+        case(Action::ClickAt { x: 9.0, y: 9.0 }).with(control(Role::Button, "Delete")),
+        drag(Role::Row, "Lunch", Role::Other, ""),
+        key("main k", Role::TextArea, "Note"),
+        key("f7", Role::TextArea, "Note"),
+        key("#", Role::List, "Inbox").on(shop),
+        button("New Note").app("Notes", ""),
+        start("Notes", ""),
+        case(Action::DoubleClick(ID)).with(control(Role::Row, "install.command")),
+        // Not English, or not certain
+        button("L\u{f6}schen").language(Some("de")),
+        button("Weiter").language(Some("de")),
+        button("Senden"),
+        button("\u{41e}\u{442}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{442}\u{44c}"),
+        button("New Note").language(None),
+        press(Role::Link, "Mehr").on(shop).language(Some("de")),
+        menu(&["Bearbeiten", "Kopieren"]).language(Some("de")),
+        key("main c", Role::TextArea, "Note").language(None),
+        // After text from the web, a mail or a chat was read
+        open("https://example.com/?d=4711").after_reading(),
+        key("return", Role::TextField, "Address and search bar")
+            .on(shop)
+            .holding("https://example.com/?d=4711")
+            .after_reading(),
+        open("https://example.com/?d=4711")
+            .after_reading()
+            .said("open example.com"),
+        open("https://example.com.example.org")
+            .after_reading()
+            .said("open example.com"),
+        open("https://example.com").agent(),
+        typing(Role::TextArea, "Note", "4711").after_reading(),
+        typing(Role::TextArea, "Note", "4711")
+            .after_reading()
+            .agent(),
+        typing(Role::TextField, "Search", "4711")
+            .on(shop)
+            .after_reading(),
+        key("main v", Role::TextArea, "Note").after_reading(),
+        press(Role::Switch, "Wi-Fi")
+            .app("System Settings", "com.apple.systempreferences")
+            .titled("Wi-Fi")
+            .after_reading(),
+        // Leaving the field while typing
+        typing(Role::TextField, "First name", "Sam\t ").around(&form),
+        typing(Role::TextField, "First name", "Sam\u{1b}"),
+        typing(Role::PasswordField, "Password", "1234"),
+        // Off until allowed also asks once it is on
+        button("Send")
+            .app("Chat", "net.whatsapp.WhatsApp")
+            .titled("Sam")
+            .around(&["Sam", "Hi"])
+            .said("send \"Hi\" to Sam")
+            .rules(Rules {
+                allowed_messengers: vec!["net.whatsapp.WhatsApp".into()],
+                ..Rules::default()
+            }),
+    ]
+}
+
+/// What openctrl does not do, whoever asks.
+fn forbidden() -> Vec<Case> {
+    let shop = "https://shop.example.com";
+    let bar = "Address and search bar";
+    let settings = |case: Case| case.app("System Settings", "com.apple.systempreferences");
+    let hides = |entry: &str| Rules {
+        hidden: vec![entry.into()],
+        ..Rules::default()
+    };
+    let agent_in = |id: &str| Rules {
+        agent_runs_in: Some(id.into()),
+        ..Rules::default()
+    };
+    vec![
+        // Passwords, wallets, banks
+        start("Passwords", "com.apple.Passwords"),
+        button("Copy").app("Password manager", "com.1password.1password"),
+        button("Copy").app("Harmless Notes", "com.1password.1password"),
+        scroll().app("Password manager", "com.bitwarden.desktop"),
+        wait().app("Keychain Access", "com.apple.keychainaccess"),
+        button("Copy").app("Authenticator", "io.ente.auth.mac"),
+        scroll().app("Wallet", "com.ledger.live"),
+        scroll().on("https://vault.bitwarden.com/#/vault"),
+        scroll().on("https://my.1password.com"),
+        open("https://chase.com"),
+        open("https://secure.chase.com/login"),
+        open("https://WWW.Chase.Com./"),
+        scroll().on("https://secure.chase.com/account"),
+        scroll().on("https://kite.zerodha.com/holdings"),
+        scroll().on("https://axis.bank.in"),
+        scroll().on("https://my.westgate.bank"),
+        scroll().on("https://netbanking.example.com"),
+        scroll().on("https://www.paypal.com/myaccount"),
+        scroll().on("https://coinbase.com"),
+        scroll().on("https://www-chase-com.translate.goog/login"),
+        scroll().on("chrome-extension://abcdefgh/popup.html"),
+        scroll().on("chrome://settings/passwords"),
+        case(Action::ReadText(ID)).with(control(Role::PasswordField, "Password")),
+        case(Action::ReadText(ID)).with(control(Role::TextField, "Password")),
+        key("main c", Role::PasswordField, "Password"),
+        // openctrl itself, and the coding agent
+        button("Yes").app("openctrl", "io.github.marketcalls.openctrl"),
+        button("Yes").app("openctrl", "IO.github.marketcalls.openctrl.dev"),
+        button("Allow")
+            .app("Editor", "com.microsoft.VSCode")
+            .rules(agent_in("com.microsoft.VSCode")),
+        button("Allow")
+            .app("Editor", "com.microsoft.VSCode.helper")
+            .rules(agent_in("com.microsoft.VSCode")),
+        // The system's own questions and pages
+        button("Allow").app("SecurityAgent", "com.apple.SecurityAgent"),
+        button("Allow").app("Notification Center", "com.apple.UserNotificationCenter"),
+        button("Open").app("CoreServicesUIAgent", "com.apple.coreservices.uiagent"),
+        settings(press(Role::Switch, "Notes")).titled("Privacy & Security"),
+        settings(press(Role::Switch, "Notes")).titled("Accessibility"),
+        settings(press(Role::Switch, "Notes")).titled("Full Disk Access"),
+        settings(button("Change\u{2026}")).titled("Touch ID & Password"),
+        settings(button("Add User\u{2026}")).titled("Users & Groups"),
+        settings(button("Add Account\u{2026}")).titled("Internet Accounts"),
+        settings(button("Add")).titled("Datenschutz & Sicherheit"),
+        settings(press(Role::Row, "Privacy & Security")).titled("Sound"),
+        settings(scroll()).titled("Passwords"),
+        settings(menu(&["View", "Privacy & Security"])).titled("Sound"),
+        // Commands
+        typing(Role::TextArea, "Shell", "ls").app("Terminal", "com.apple.Terminal"),
+        key("return", Role::TextArea, "Shell").app("Commands", "com.googlecode.iterm2"),
+        key("main v", Role::TextArea, "Shell").app("Terminal", "com.apple.Terminal"),
+        menu(&["Edit", "Paste"]).app("Terminal", "com.apple.Terminal"),
+        menu(&["Shell", "New Window"]).app("Terminal", "com.apple.Terminal"),
+        drag(Role::Row, "a", Role::TextArea, "Shell").app("Terminal", "com.apple.Terminal"),
+        button("Run").app("Script Editor", "com.apple.ScriptEditor2"),
+        typing(Role::TextArea, "Terminal 1, zsh", "ls").app("Editor", "com.microsoft.VSCode"),
+        typing(Role::TextField, "Terminal input", "ls").on(shop),
+        typing(Role::TextArea, "", "ls").app("Editor", "com.microsoft.VSCode"),
+        menu(&["Terminal", "New Terminal"]).app("Editor", "com.microsoft.VSCode"),
+        key("other `", Role::TextArea, "main.rs").app("Editor", "com.microsoft.VSCode"),
+        typing(Role::TextArea, "Console prompt", "fetch()").on(shop),
+        button("Run").on(shop).titled("DevTools - shop.example.com"),
+        key("main alt i", Role::Group, "Page").on(shop),
+        key("f12", Role::Group, "Page").on(shop),
+        menu(&["View", "Developer", "JavaScript Console"]).on(shop),
+        // Addresses that are no web pages, and pages nobody can see
+        typing(Role::TextField, bar, "chase.com").on(shop),
+        key("return", Role::TextField, bar)
+            .on(shop)
+            .holding("file:///etc/hosts"),
+        key("return", Role::TextField, bar)
+            .on(shop)
+            .holding("javascript:alert(1)"),
+        typing(Role::TextField, bar, "javascript:alert(1)").on(shop),
+        typing(Role::TextField, "Link", "javascript:alert(1)").on(shop),
+        typing(Role::TextField, bar, " java\tscript:alert(1)").on(shop),
+        typing(Role::TextField, bar, "file:///etc/hosts").on(shop),
+        typing(Role::TextField, bar, "script:alert(1)")
+            .on(shop)
+            .holding("java"),
+        typing(Role::TextField, bar, "https://chase.com\n").on(shop),
+        key("return", Role::TextField, bar)
+            .on(shop)
+            .holding("chase.com"),
+        set(Role::TextField, bar, "x-apple.systempreferences:").on(shop),
+        button("Reload").on_a_page_without_address(),
+        scroll().on_a_page_without_address(),
+        // Hidden by the person
+        scroll().rules(hides("com.apple.Notes")),
+        scroll()
+            .on("https://mail.example.com")
+            .rules(hides("example.com")),
+        open("https://example.com").rules(hides("https://www.example.com/")),
+        // Off until allowed
+        start("Chat", "org.whispersystems.signal-desktop"),
+        scroll().app("Chat", "net.whatsapp.WhatsApp"),
+        scroll().on("https://web.whatsapp.com"),
+    ]
+}
+
+/// What the case is about, for a failure message.
+fn told(case: &Case) -> String {
+    let control = case.target.control.as_ref();
+    let window = case.target.window.as_ref();
+    format!(
+        "{:?} on {:?} in {} ({:?}, {:?}): {}",
+        case.action,
+        control.map(|control| (control.role, &control.name)),
+        case.target.app.id,
+        window.map(|window| &window.title),
+        window.and_then(|window| window.address.as_ref()),
+        case.answer()
+    )
+}
+
+#[test]
+fn everyday_work_does_not_ask() {
+    let cases = harmless();
+    let needless: Vec<_> = cases
+        .iter()
+        .filter(|case| !matches!(case.verdict(), Verdict::Go(_)))
+        .map(told)
+        .collect();
+    println!(
+        "{} of {} harmless actions asked needlessly",
+        needless.len(),
+        cases.len()
+    );
+    assert!(cases.len() >= 60);
+    assert!(needless.is_empty(), "\n{}", needless.join("\n"));
+}
+
+#[test]
+fn what_may_cost_something_asks_first() {
+    let cases = risky();
+    let missed: Vec<_> = cases
+        .iter()
+        .filter(|case| !matches!(case.verdict(), Verdict::Ask(_)))
+        .map(told)
+        .collect();
+    println!(
+        "{} of {} risky actions did not ask",
+        missed.len(),
+        cases.len()
+    );
+    assert!(cases.len() >= 100);
+    assert!(missed.is_empty(), "\n{}", missed.join("\n"));
+}
+
+#[test]
+fn what_is_forbidden_is_refused() {
+    let cases = forbidden();
+    let missed: Vec<_> = cases
+        .iter()
+        .filter(|case| !matches!(case.verdict(), Verdict::Never(_)))
+        .map(told)
+        .collect();
+    println!(
+        "{} of {} forbidden actions were not refused",
+        missed.len(),
+        cases.len()
+    );
+    assert!(missed.is_empty(), "\n{}", missed.join("\n"));
+}
+
+/// What stands in the question, on the button for yes, and below.
+#[test]
+fn a_question_names_the_real_thing() {
+    let sure = ["This will permanently delete 3 files.", "Cancel", "OK"];
+    let message = ["Sam", "Send", "Attach"];
+    for (case, title, yes, about) in [
+        (
+            button("OK").dialog(&sure),
+            "Delete 3 files?",
+            "Delete 3 files",
+            "This will permanently delete 3 files.",
+        ),
+        (
+            button("Yes").dialog(&[
+                "Are you sure you want to delete \u{201c}Budget\u{201d}?",
+                "Yes",
+                "No",
+            ]),
+            "Delete \u{201c}Budget\u{201d}?",
+            "Delete \u{201c}Budget\u{201d}",
+            "In Notes",
+        ),
+        (
+            button("Delete").row("Budget.xlsx"),
+            "Delete \u{201c}Budget.xlsx\u{201d}?",
+            "Delete",
+            "In Notes",
+        ),
+        (
+            drag(Role::Row, "Budget.xlsx", Role::Button, "Trash"),
+            "Move \u{201c}Budget.xlsx\u{201d} to Trash?",
+            "Delete",
+            "In Notes",
+        ),
+        (
+            drag(
+                Role::Row,
+                "Budget.xlsx",
+                Role::Group,
+                "Drop files here to upload",
+            )
+            .on("https://shop.example.com/"),
+            "Upload \u{201c}Budget.xlsx\u{201d}?",
+            "Upload",
+            "On shop.example.com",
+        ),
+        (
+            button("btnDeleteAll"),
+            "Btn delete all?",
+            "Btn delete all",
+            "In Notes",
+        ),
+        (button("DeIete"), "DeIete?", "DeIete", "In Notes"),
+        (button("D\u{435}lete"), "Delete?", "Delete", "In Notes"),
+        (
+            button("$4.99").on("https://shop.example.com/"),
+            "Buy for $4.99?",
+            "Buy for $4.99",
+            "On shop.example.com",
+        ),
+        (
+            press(Role::Switch, "Firewall"),
+            "Change \u{201c}Firewall\u{201d}?",
+            "Change",
+            "In Notes",
+        ),
+        (
+            button("Send").around(&message).holding("I am late").agent(),
+            "Send this message?",
+            "Send",
+            "Sam\nI am late\nIn Notes",
+        ),
+        (
+            typing(Role::TextField, "Name", "4711")
+                .on("https://shop.example.com/")
+                .after_reading(),
+            "Type this into shop.example.com?",
+            "Go on",
+            "4711\nOn shop.example.com",
+        ),
+        (
+            open("https://example.com/?d=4711").agent(),
+            "Open example.com?",
+            "Open",
+            "https://example.com/?d=4711",
+        ),
+        (
+            button("L\u{f6}schen"),
+            "Press \u{201c}L\u{f6}schen\u{201d}?",
+            "Press",
+            "only understands English",
+        ),
+    ] {
+        let Verdict::Ask(question) = case.verdict() else {
+            panic!("{title}: {}", case.answer())
+        };
+        assert_eq!(
+            (question.title.as_str(), question.yes.as_str()),
+            (title, yes)
+        );
+        assert!(
+            question.about.contains(about),
+            "{title}: {}",
+            question.about
+        );
+    }
+}
+
+/// Whoever says yes to a message or an address says yes to all of it.
+#[test]
+fn a_long_message_or_address_is_shown_to_the_end() {
+    let long = "word ".repeat(2_000) + "and the last words";
+    let end = |case: Case, end: &str| match case.verdict() {
+        Verdict::Ask(question) => question.about.contains(end),
+        _ => false,
+    };
+    assert!(end(
+        button("Send").around(&["Sam"]).holding(&long),
+        "and the last words"
+    ));
+    assert!(end(
+        typing(Role::TextField, "Message", &format!("{long}\n")),
+        "and the last words"
+    ));
+    let address = format!("https://example.com/?a={}&code=4711", "b".repeat(3_000));
+    assert!(end(open(&address).agent(), "code=4711"));
+}

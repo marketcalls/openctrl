@@ -1,0 +1,157 @@
+//! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
+
+use super::decision::{Decision, ask, never};
+use super::names::{self, shown};
+use super::{Rules, Told};
+use crate::action::Action;
+use crate::address::Address;
+use crate::screen::{Control, Role, Target};
+
+pub(super) struct Judge<'a> {
+    pub rules: &'a Rules,
+    pub action: &'a Action,
+    pub target: &'a Target,
+    pub told: &'a Told,
+}
+
+impl Judge<'_> {
+    pub fn decide(&self) -> Decision {
+        self.app()
+            .and(|| self.page())
+            .and(|| self.commands())
+            .and(|| self.effect())
+    }
+
+    fn effect(&self) -> Decision {
+        let control = self.target.control.as_ref();
+        match self.action {
+            Action::OpenApp(_)
+            | Action::FocusWindow(_)
+            | Action::Hover(_)
+            | Action::Scroll { .. }
+            | Action::WaitFor(..) => Decision::Go,
+            Action::CloseApp(_) => self.close(),
+            Action::OpenUrl(address) => self.open(address),
+            Action::Press(_) | Action::ClickAt { .. } => self.press(control),
+            Action::DoubleClick(_) => self.start_program(control).and(|| self.press(control)),
+            Action::RightClick(_) if control.is_none() => self.nameless("Click here?"),
+            Action::RightClick(_) => Decision::Go,
+            Action::Menu(path) => {
+                let named = control.filter(|control| !control.name.is_empty());
+                self.menu(path)
+                    .and(|| named.map_or(Decision::Go, |control| self.press(Some(control))))
+            }
+            Action::Drag { .. } => self.drop(),
+            Action::ReadText(_) => match control {
+                Some(control) if is_secret(control) => never("openctrl does not read passwords."),
+                _ => Decision::Go,
+            },
+            Action::SetValue(_, text) => self.set(control, text),
+            Action::Type(_, text) => self.type_into(control, Some(text)),
+            Action::Key(_, keys) => self.key(control, keys),
+        }
+    }
+
+    pub fn open(&self, address: &Address) -> Decision {
+        let host = address.host();
+        let site = self.site(host);
+        let named = self.told.names_site(host);
+        let url = address.as_str();
+        let extra = url
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split_once('/'));
+        let extra =
+            extra.is_some_and(|(_, extra)| !extra.is_empty() && !self.told.has_words(extra));
+        let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
+        let agent = self.told.words.is_none();
+        site.and(|| {
+            if agent
+                || (self.told.read_foreign_text && (!named || extra))
+                || (hides_letters && !named)
+            {
+                ask(
+                    format!("Open {}?", shown(host, 60)),
+                    // Whole, because at its end it can carry something along.
+                    url.into(),
+                    "Open",
+                    false,
+                )
+            } else {
+                Decision::Go
+            }
+        })
+    }
+
+    // What is around
+
+    pub fn in_english(&self) -> bool {
+        let language = self
+            .target
+            .language
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase();
+        language.split(['-', '_']).next() == Some("en")
+    }
+
+    pub fn in_dialog(&self) -> bool {
+        self.target
+            .window
+            .as_ref()
+            .is_some_and(|window| window.dialog)
+    }
+
+    /// In a dialog, a form or a message window
+    pub fn in_context(&self) -> bool {
+        !self.target.around.is_empty() || self.in_dialog()
+    }
+
+    /// Without the name of the button itself.
+    pub fn texts_around(&self, control: &Control) -> Vec<&str> {
+        let window = self
+            .target
+            .window
+            .iter()
+            .filter(|window| window.dialog)
+            .map(|window| window.title.as_str());
+        let texts = self.target.around.iter().map(String::as_str).chain(window);
+        texts
+            .filter(|text| !text.trim().is_empty() && *text != control.name)
+            .collect()
+    }
+}
+
+/// A field whose text nobody else may see
+pub(super) fn is_secret(control: &Control) -> bool {
+    let words = names::read(&control.name).words;
+    let field = matches!(control.role, Role::TextField | Role::TextArea | Role::Other);
+    let secret = [
+        "password",
+        "passcode",
+        "passphrase",
+        "pin",
+        "cvv",
+        "cvc",
+        "security code",
+        "recovery key",
+        "recovery phrase",
+        "secret key",
+        "private key",
+        "one time code",
+        "verification code",
+    ];
+    control.role == Role::PasswordField || (field && says(&words, &secret))
+}
+
+/// Whether one of these phrases is in it.
+pub(super) fn says(words: &[String], phrases: &[&str]) -> bool {
+    phrases.iter().any(|phrase| {
+        let begins = |at: usize| {
+            let mut words = words[at..].iter();
+            phrase
+                .split(' ')
+                .all(|word| words.next().is_some_and(|next| next == word))
+        };
+        (0..words.len()).any(begins)
+    })
+}

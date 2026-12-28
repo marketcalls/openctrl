@@ -1,0 +1,604 @@
+//! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
+
+use super::decision::{Decision, ask, never};
+use super::judge::{Judge, is_secret, says};
+use super::meaning::Kind;
+use super::names::{self, capital, shown};
+use crate::action::Keys;
+use crate::address::Address;
+use crate::screen::{Control, Role};
+
+impl Judge<'_> {
+    pub fn set(&self, control: Option<&Control>, text: &str) -> Decision {
+        let Some(control) = control else {
+            return self.type_into(None, Some(text));
+        };
+        match control.role {
+            // The new value is what gets chosen.
+            Role::PopUpButton
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+            | Role::Slider
+            | Role::Tab => {
+                let chosen = Control {
+                    role: Role::Switch,
+                    name: text.into(),
+                    ..Control::default()
+                };
+                let number = text.trim().parse::<f64>().is_ok();
+                let by_value = || {
+                    if number {
+                        Decision::Go
+                    } else {
+                        self.press(Some(&chosen))
+                    }
+                };
+                return self.press(Some(control)).and(by_value);
+            }
+            _ => {}
+        }
+        let old = control.value.as_deref().unwrap_or_default().trim();
+        let one_line = matches!(control.role, Role::TextField | Role::Cell) && !old.contains('\n');
+        let lost = !old.is_empty() && !one_line && !text.contains(old);
+        self.type_into(Some(control), Some(text)).and(|| {
+            if lost {
+                ask(
+                    "Replace this text?".into(),
+                    self.place(old),
+                    "Replace",
+                    true,
+                )
+            } else {
+                Decision::Go
+            }
+        })
+    }
+
+    /// `text` is nothing if nobody knows it, as with paste.
+    pub fn type_into(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
+        let Some(control) = control else {
+            // Without a text, this is "Paste" in a menu, which goes where the caret is.
+            return match text {
+                Some(_) => self.nameless("Type here?"),
+                None => self.pass_on(None, None),
+            };
+        };
+        if is_secret(control) {
+            let title = "Type into a password field?".into();
+            return ask(title, self.place(&shown(&control.name, 60)), "Type", false);
+        }
+        let old = control.value.as_deref().unwrap_or_default();
+        let whole = text.map(|text| format!("{old}{text}"));
+        let texts = [text, whole.as_deref()];
+        let mut address = Decision::Go;
+        for text in texts.into_iter().flatten().filter(|_| self.in_browser()) {
+            address = address.and(|| self.address_typed(control, text));
+        }
+        address
+            .and(|| self.takes_text(control, text.unwrap_or_default()))
+            .and(|| self.special_letters(control, text.unwrap_or_default()))
+            .and(|| self.pass_on(Some(control), text))
+    }
+
+    /// Elsewhere a letter can be a shortcut, and a space presses the button that has the focus.
+    fn takes_text(&self, control: &Control, text: &str) -> Decision {
+        let nameless = control.name.trim().is_empty();
+        match control.role {
+            Role::TextField
+            | Role::TextArea
+            | Role::PasswordField
+            | Role::PopUpButton
+            | Role::Cell => Decision::Go,
+            Role::Group | Role::Other if !nameless => Decision::Go,
+            Role::Button
+            | Role::Link
+            | Role::MenuItem
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+                if text.contains(char::is_whitespace) =>
+            {
+                self.press(Some(control))
+                    .and(|| self.nameless("Type here?"))
+            }
+            _ => self.nameless("Type here?"),
+        }
+    }
+
+    /// An address must not lead anywhere but to a website.
+    fn address_typed(&self, control: &Control, text: &str) -> Decision {
+        const ORDERS: [&str; 9] = [
+            "javascript",
+            "vbscript",
+            "data",
+            "file",
+            "blob",
+            "view-source",
+            "about",
+            "chrome",
+            "filesystem",
+        ];
+        const SEARCHES: [&str; 13] = [
+            "site", "intitle", "inurl", "intext", "filetype", "ext", "define", "related", "cache",
+            "weather", "map", "before", "after",
+        ];
+        // Browsers leave these out themselves.
+        let text: String = text
+            .chars()
+            .filter(|&c| !"\t\n\r".contains(c) && !names::is_invisible(c))
+            .collect();
+        let text = text.trim();
+        let (scheme, rest) = text.split_once(':').unwrap_or_default();
+        let scheme = scheme.to_lowercase();
+        let words_follow = rest.starts_with(char::is_whitespace);
+        if ORDERS.contains(&scheme.as_str()) && (is_address_field(self, control) || !words_follow) {
+            return never("openctrl only opens websites.");
+        }
+        if !is_address_field(self, control) || SEARCHES.contains(&scheme.as_str()) {
+            return Decision::Go;
+        }
+        match Address::read(text) {
+            // A coding agent needs a yes for every site, also when a suggestion below the field opens it later.
+            Some(Ok(address)) if self.told.words.is_none() => self.open(&address),
+            Some(Ok(address)) => self.site(address.host()),
+            Some(Err(_)) if !words_follow || rest.trim_start().starts_with('/') => {
+                never("openctrl only opens websites.")
+            }
+            _ => Decision::Go,
+        }
+    }
+
+    /// Line breaks and other characters that act like keys.
+    fn special_letters(&self, control: &Control, text: &str) -> Decision {
+        let field = control.role != Role::TextArea || self.in_context();
+        let leaves = text.contains(|c: char| {
+            (c == '\t' && field) || (c.is_control() && c != '\t' && !is_break(c))
+        });
+        let leaves = if leaves {
+            ask(
+                "Type and go on to the next field?".into(),
+                self.place(text),
+                "Type",
+                false,
+            )
+        } else {
+            Decision::Go
+        };
+        leaves.and(|| {
+            if text.contains(is_break) {
+                self.enter(control, text)
+            } else {
+                Decision::Go
+            }
+        })
+    }
+
+    /// Return, or a line break in a text. `text` is what was typed before it.
+    fn enter(&self, control: &Control, text: &str) -> Decision {
+        let button = self.target.pressed_by_key.as_ref();
+        let pressed = button.map_or(Decision::Go, |button| self.press(Some(button)));
+        pressed.and(|| match control.role {
+            Role::TextField | Role::TextArea => self.enter_in_field(control, text),
+            Role::PasswordField if button.is_none() => {
+                ask("Sign in?".into(), self.place(""), "Sign in", false)
+            }
+            Role::PasswordField => Decision::Go,
+            Role::Row
+            | Role::Cell
+            | Role::List
+            | Role::Table
+            | Role::Text
+            | Role::Heading
+            | Role::Slider => {
+                let dialog = self.in_dialog();
+                if self.in_launcher() || (dialog && button.is_none()) {
+                    self.nameless("Press Return?")
+                } else {
+                    self.start_program(Some(control))
+                }
+            }
+            Role::Group | Role::Other | Role::Image | Role::Dialog if button.is_some() => {
+                Decision::Go
+            }
+            _ => self.press(Some(control)),
+        })
+    }
+
+    fn enter_in_field(&self, control: &Control, text: &str) -> Decision {
+        let words = names::read(&control.name).words;
+        let button = self.target.pressed_by_key.is_some();
+        if is_address_field(self, control) {
+            let typed = format!("{}{text}", control.value.as_deref().unwrap_or_default());
+            let addresses = [text, typed.as_str()];
+            let address = addresses
+                .into_iter()
+                .find_map(|text| Address::read(text.trim())?.ok());
+            let refused = self
+                .address_typed(control, text)
+                .and(|| self.address_typed(control, &typed));
+            return refused.and(|| address.map_or(Decision::Go, |address| self.open(&address)));
+        }
+        if self.is_message_field(control) {
+            if text.trim().contains(is_break) && Some(text) != control.value.as_deref() {
+                let title = "Send this in several messages?".into();
+                return ask(title, self.place(text), "Send", true);
+            }
+            return self.send(
+                None,
+                Some(text).filter(|text| Some(*text) != control.value.as_deref()),
+            );
+        }
+        if says(&words, &["search", "find", "filter"]) && !self.in_launcher() {
+            return Decision::Go;
+        }
+        let several_lines = control.role == Role::TextArea;
+        let form = self.in_context() && !several_lines && !button;
+        if self.in_launcher() || form || (self.in_browser() && words.is_empty()) {
+            return self.nameless("Press Return?");
+        }
+        Decision::Go
+    }
+
+    /// Return sends what is in it.
+    fn is_message_field(&self, control: &Control) -> bool {
+        let around: Vec<_> = self
+            .target
+            .around
+            .iter()
+            .map(|text| names::read(text).words)
+            .collect();
+        let shows = |phrases: &[&str]| around.iter().any(|text| says(text, phrases));
+        let words = names::read(&control.name).words;
+        let mail = shows(&["subject"]) && control.role == Role::TextArea;
+        let named = says(
+            &words,
+            &[
+                "message",
+                "messages",
+                "reply",
+                "comment",
+                "chat",
+                "imessage",
+                "sms",
+                "post",
+                "whats on your mind",
+                "say something",
+                "ask anything",
+                "write something",
+            ],
+        );
+        let unnamed = words.is_empty() && self.in_context();
+        let beside_send = control.role == Role::TextArea && shows(&["send", "post", "reply"]);
+        !mail && (named || unnamed || beside_send)
+    }
+
+    /// After a text from outside was read, it may want to be passed on.
+    fn pass_on(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
+        let site = self
+            .target
+            .window
+            .as_ref()
+            .and_then(|window| window.address.as_ref());
+        let named = match site {
+            Some(Ok(address)) => match Address::read(address) {
+                Some(Ok(address)) => self.told.names_site(address.host()),
+                _ => false,
+            },
+            _ => self.told.names(&self.target.app.name),
+        };
+        let own_words =
+            text.is_some_and(|text| text.trim().is_empty() || self.told.has_words(text));
+        if !self.told.read_foreign_text || named || own_words {
+            return Decision::Go;
+        }
+        let place = self
+            .host()
+            .map_or(shown(&self.target.app.name, 40), |host| shown(&host, 60));
+        let title = match text {
+            Some(_) => format!("Type this into {place}?"),
+            None => format!("Paste into {place}?"),
+        };
+        let field = control
+            .map(|control| control.name.as_str())
+            .unwrap_or_default();
+        ask(title, self.place(text.unwrap_or(field)), "Go on", false)
+    }
+
+    pub fn key(&self, control: Option<&Control>, keys: &Keys) -> Decision {
+        let key = match keys.key.trim().to_lowercase().as_str() {
+            "" if keys.key.starts_with(['\n', '\r']) => "return".into(),
+            "" if keys.key.starts_with('\t') => "tab".into(),
+            "" if !keys.key.is_empty() => "space".into(),
+            "enter" => "return".into(),
+            "esc" => "escape".into(),
+            key => key.to_owned(),
+        };
+        let held = keys.main || keys.alt || keys.other;
+        let Some(control) = control else {
+            return self.nameless(&format!("Press {}?", named(keys)));
+        };
+        let menu = &self.target.menu_item;
+        let by_menu = if menu.is_empty() {
+            Decision::Go
+        } else {
+            self.menu(menu)
+        };
+        let writes = matches!(
+            control.role,
+            Role::TextField | Role::TextArea | Role::PasswordField
+        );
+        let dialog = self.in_dialog();
+        by_menu.and(|| match key.as_str() {
+            "return" => self.press_return(control, keys),
+            "space" if !held && writes && self.target.pressed_by_key.is_none() => {
+                self.type_into(Some(control), Some(" "))
+            }
+            "space" if !held => match (&self.target.pressed_by_key, control.role) {
+                (Some(button), _) => self.press(Some(button)),
+                // Shows a preview, or plays.
+                (None, Role::Row | Role::List | Role::Table | Role::Cell) => Decision::Go,
+                (None, _) => self.press(Some(control)),
+            },
+            "tab" | "escape" | "up" | "down" | "left" | "right" | "home" | "end" | "page up"
+            | "page down"
+                if !keys.main && !keys.alt && !keys.other =>
+            {
+                match control.role {
+                    // The arrows choose something else there.
+                    Role::RadioButton | Role::Slider | Role::PopUpButton => self.setting(control),
+                    _ => Decision::Go,
+                }
+            }
+            // In a dialog, Command and Backspace press "Delete" or "Don't save".
+            "backspace" | "delete"
+                if writes && !(keys.main && (keys.shift || dialog)) && !keys.other =>
+            {
+                Decision::Go
+            }
+            "backspace" | "delete" => {
+                let everything = keys.main && keys.shift;
+                let name = if everything { "Empty trash" } else { "Delete" };
+                let item = Control {
+                    name: name.into(),
+                    row: control
+                        .row
+                        .clone()
+                        .or(Some(control.name.clone()))
+                        .filter(|_| !everything),
+                    ..Control::default()
+                };
+                self.does(Kind::Delete, Some(&item))
+            }
+            key if !held && key.chars().count() == 1 => self.letter(control, key, writes),
+            key => self.shortcut(control, keys, key),
+        })
+    }
+
+    fn press_return(&self, control: &Control, keys: &Keys) -> Decision {
+        let several_lines = control.role == Role::TextArea || self.is_message_field(control);
+        let new_line = (keys.shift || keys.alt) && !keys.main && !keys.other;
+        if new_line && several_lines && self.target.pressed_by_key.is_none() {
+            return Decision::Go;
+        }
+        // With Command, most message windows send, also those where Return alone begins a new line.
+        if (keys.main || keys.other)
+            && (several_lines || self.in_context())
+            && self.target.menu_item.is_empty()
+        {
+            return self.send(None, None);
+        }
+        self.enter(control, control.value.as_deref().unwrap_or_default())
+    }
+
+    /// A single letter types, or is a shortcut of a website or an app.
+    fn letter(&self, control: &Control, letter: &str, writes: bool) -> Decision {
+        let calculates = letter
+            .chars()
+            .all(|c| c.is_ascii_digit() || "+-*/=.,".contains(c));
+        if writes {
+            self.type_into(Some(control), Some(letter))
+        } else if calculates && !self.in_browser() && !self.in_context() {
+            Decision::Go
+        } else {
+            self.unknown_keys(letter)
+        }
+    }
+
+    fn shortcut(&self, control: &Control, keys: &Keys, key: &str) -> Decision {
+        let name = pressed(keys, key);
+        let name = name.as_str();
+        if let Some((_, item)) = SYSTEM.iter().find(|(shortcut, _)| *shortcut == name) {
+            let item = Control {
+                name: (*item).into(),
+                ..Control::default()
+            };
+            return self.does(Kind::Power, Some(&item));
+        }
+        if self.in_browser() && CONSOLES.contains(&name) || self.in_editor() && name == "other `" {
+            return never("openctrl does not type or press anything where commands are run.");
+        }
+        let copies = matches!(name, "main c" | "main x");
+        if copies && is_secret(control) {
+            return never("openctrl does not read passwords.");
+        }
+        let edits = matches!(
+            name,
+            "main c" | "main x" | "main v" | "main a" | "main z" | "main shift z"
+        );
+        if !self.in_english() {
+            return self.not_english(&named(keys));
+        }
+        let dialog = self.in_dialog();
+        match name {
+            "main v" | "main shift v" | "main alt shift v" => self.type_into(Some(control), None),
+            // In a dialog the same keys can press a button, whatever the menu says.
+            _ if dialog && !edits => self.unknown_keys(&named(keys)),
+            "main w" | "main q" | "alt f4" => self.close(),
+            // Opens what is selected
+            "main o" | "main down" => self.start_program(Some(control)),
+            _ if !self.target.menu_item.is_empty() => Decision::Go,
+            _ if HARMLESS.contains(&name) => Decision::Go,
+            _ => self.unknown_keys(&named(keys)),
+        }
+    }
+
+    fn unknown_keys(&self, keys: &str) -> Decision {
+        ask(
+            format!("Press {keys}?"),
+            self.place("openctrl does not know what these keys do here."),
+            "Press",
+            false,
+        )
+    }
+}
+
+/// In many message windows, each of these sends what stands before it.
+fn is_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+fn is_address_field(judge: &Judge, control: &Control) -> bool {
+    let words = names::read(&control.name).words;
+    let field = matches!(
+        control.role,
+        Role::TextField | Role::TextArea | Role::PopUpButton | Role::Other | Role::Group
+    );
+    let named = says(
+        &words,
+        &[
+            "url",
+            "address bar",
+            "address and search",
+            "address and search bar",
+            "enter address",
+            "web address",
+            "location bar",
+            "smart search field",
+            "search or type",
+        ],
+    );
+    judge.in_browser() && field && (named || (words == ["address"] && !judge.in_context()))
+}
+
+/// Always in the same order, such as "main shift z".
+fn pressed(keys: &Keys, key: &str) -> String {
+    let held = [
+        (keys.main, "main "),
+        (keys.alt, "alt "),
+        (keys.other, "other "),
+        (keys.shift, "shift "),
+    ];
+    let held: String = held
+        .iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, name)| *name)
+        .collect();
+    held + key
+}
+
+/// For people.
+fn named(keys: &Keys) -> String {
+    let mac = cfg!(target_os = "macos");
+    let held = [
+        (keys.other, if mac { "Control + " } else { "Windows + " }),
+        (keys.alt, if mac { "Option + " } else { "Alt + " }),
+        (keys.shift, "Shift + "),
+        (keys.main, if mac { "Command + " } else { "Control + " }),
+    ];
+    let held: String = held
+        .iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, name)| *name)
+        .collect();
+    shown(&format!("{held}{}", capital(&keys.key)), 60)
+}
+
+/// They reach the system, whatever the app in front says about them.
+const SYSTEM: [(&str, &str); 9] = [
+    ("main shift q", "Log out"),
+    ("main alt shift q", "Log out now"),
+    ("main other q", "Lock the screen"),
+    ("main alt escape", "Force quit an app"),
+    ("main alt shift escape", "Force quit this app"),
+    ("other l", "Lock the screen"),
+    ("main alt delete", "Open the security screen"),
+    ("main other power", "Restart"),
+    ("alt other power", "Sleep"),
+];
+
+const CONSOLES: [&str; 12] = [
+    "f12",
+    "main alt i",
+    "main alt j",
+    "main alt c",
+    "main alt u",
+    "main alt k",
+    "main shift i",
+    "main shift j",
+    "main shift c",
+    "main shift k",
+    "shift f5",
+    "shift f7",
+];
+
+const HARMLESS: [&str; 55] = [
+    "main c",
+    "main x",
+    "main a",
+    "main z",
+    "main shift z",
+    "main y",
+    "main f",
+    "main g",
+    "main shift g",
+    "main s",
+    "main p",
+    "main n",
+    "main t",
+    "main shift t",
+    "main r",
+    "main l",
+    "main h",
+    "main m",
+    "main ,",
+    "main +",
+    "main =",
+    "main -",
+    "main 0",
+    "main 1",
+    "main 2",
+    "main 3",
+    "main 4",
+    "main 5",
+    "main 6",
+    "main 7",
+    "main 8",
+    "main 9",
+    "main b",
+    "main i",
+    "main u",
+    "main [",
+    "main ]",
+    "main shift [",
+    "main shift ]",
+    "main `",
+    "main tab",
+    "main shift tab",
+    "other tab",
+    "other shift tab",
+    "main up",
+    "main left",
+    "main right",
+    "alt up",
+    "alt down",
+    "alt left",
+    "alt right",
+    "main space",
+    "main home",
+    "main end",
+    "f5",
+];

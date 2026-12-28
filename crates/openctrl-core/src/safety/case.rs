@@ -1,0 +1,242 @@
+//! One situation for the tests, written down in a line.
+
+use super::{Rules, Told, Verdict};
+use crate::action::{Action, Direction, Keys};
+use crate::address::Address;
+use crate::screen::{Control, ControlId, Role, Running, Target, Unreadable, Window, WindowId};
+use std::time::Duration;
+
+/// Starts in a harmless place: a notes app in English, and the person asked for something else.
+#[derive(Clone, Debug)]
+pub struct Case {
+    pub action: Action,
+    pub target: Target,
+    pub told: Told,
+    pub rules: Rules,
+}
+
+pub const ID: ControlId = ControlId(7);
+
+pub fn app(name: &str, id: &str) -> Running {
+    Running {
+        name: name.into(),
+        id: id.into(),
+        pid: 1,
+    }
+}
+
+pub fn control(role: Role, name: &str) -> Control {
+    Control {
+        id: ID,
+        role,
+        name: name.into(),
+        enabled: true,
+        ..Control::default()
+    }
+}
+
+pub fn case(action: Action) -> Case {
+    let notes = app("Notes", "com.apple.Notes");
+    Case {
+        action,
+        target: Target {
+            window: Some(Window {
+                id: WindowId(1),
+                app: notes.clone(),
+                title: "Notes".into(),
+                ..Window::default()
+            }),
+            app: notes,
+            language: Some("en".into()),
+            ..Target::default()
+        },
+        told: Told {
+            words: Some("tidy up a little".into()),
+            read_foreign_text: false,
+        },
+        rules: Rules::default(),
+    }
+}
+
+pub fn press(role: Role, name: &str) -> Case {
+    case(Action::Press(ID)).with(control(role, name))
+}
+
+pub fn button(name: &str) -> Case {
+    press(Role::Button, name)
+}
+
+pub fn menu(path: &[&str]) -> Case {
+    case(Action::Menu(path.iter().map(|&name| name.into()).collect()))
+}
+
+pub fn typing(role: Role, name: &str, text: &str) -> Case {
+    case(Action::Type(ID, text.into())).with(control(role, name))
+}
+
+pub fn set(role: Role, name: &str, text: &str) -> Case {
+    case(Action::SetValue(ID, text.into())).with(control(role, name))
+}
+
+/// Such as "main shift s".
+pub fn keys(text: &str) -> Keys {
+    let mut keys = Keys::default();
+    for part in text.split(' ') {
+        match part {
+            "main" => keys.main = true,
+            "shift" => keys.shift = true,
+            "alt" => keys.alt = true,
+            "other" => keys.other = true,
+            "page" => keys.key = "page ".into(),
+            key => keys.key.push_str(key),
+        }
+    }
+    keys
+}
+
+pub fn key(text: &str, role: Role, name: &str) -> Case {
+    case(Action::Key(ID, keys(text))).with(control(role, name))
+}
+
+pub fn drag(role: Role, name: &str, onto: Role, called: &str) -> Case {
+    let to = ControlId(8);
+    let mut case = case(Action::Drag { from: ID, to }).with(control(role, name));
+    case.target.drop = Some(control(onto, called));
+    case
+}
+
+pub fn scroll() -> Case {
+    case(Action::Scroll {
+        control: None,
+        direction: Direction::Down,
+        pages: 0.5,
+    })
+}
+
+pub fn wait() -> Case {
+    case(Action::WaitFor("Ready".into(), Duration::from_secs(4)))
+}
+
+pub fn open(address: &str) -> Case {
+    let Some(Ok(address)) = Address::read(address) else {
+        panic!("{address} is no address")
+    };
+    let mut case = case(Action::OpenUrl(address)).app("Browser", "com.example.browser");
+    case.target.window = None;
+    case
+}
+
+pub fn start(name: &str, id: &str) -> Case {
+    let mut case = case(Action::OpenApp(name.into())).app(name, id);
+    case.target.window = None;
+    case
+}
+
+pub fn quit(name: &str, id: &str) -> Case {
+    case(Action::CloseApp(name.into())).app(name, id)
+}
+
+impl Case {
+    pub fn with(mut self, control: Control) -> Case {
+        self.target.control = Some(control);
+        self
+    }
+
+    pub fn app(mut self, name: &str, id: &str) -> Case {
+        self.target.app = app(name, id);
+        if let Some(window) = &mut self.target.window {
+            window.app = app(name, id);
+        }
+        self
+    }
+
+    pub fn window(mut self, change: impl FnOnce(&mut Window)) -> Case {
+        change(self.target.window.get_or_insert_default());
+        self
+    }
+
+    pub fn titled(self, title: &str) -> Case {
+        self.window(|window| window.title = title.into())
+    }
+
+    pub fn on(self, address: &str) -> Case {
+        self.app("Browser", "com.example.browser").window(|window| {
+            window.title = "A page".into();
+            window.address = Some(Ok(address.into()));
+        })
+    }
+
+    pub fn on_a_page_without_address(self) -> Case {
+        self.app("Browser", "com.example.browser")
+            .window(|window| window.address = Some(Err(Unreadable)))
+    }
+
+    /// A form or a message window has texts around, but is no dialog.
+    pub fn around(mut self, texts: &[&str]) -> Case {
+        self.target.around = texts.iter().map(|&text| text.into()).collect();
+        self
+    }
+
+    pub fn dialog(self, texts: &[&str]) -> Case {
+        self.around(texts).window(|window| window.dialog = true)
+    }
+
+    pub fn holding(mut self, value: &str) -> Case {
+        self.target.control.get_or_insert_default().value = Some(value.into());
+        self
+    }
+
+    pub fn row(mut self, text: &str) -> Case {
+        self.target.control.get_or_insert_default().row = Some(text.into());
+        self
+    }
+
+    pub fn means(mut self, menu_item: &[&str]) -> Case {
+        self.target.menu_item = menu_item.iter().map(|&name| name.into()).collect();
+        self
+    }
+
+    pub fn presses(mut self, name: &str) -> Case {
+        self.target.pressed_by_key = Some(control(Role::Button, name));
+        self
+    }
+
+    pub fn language(mut self, language: Option<&str>) -> Case {
+        self.target.language = language.map(Into::into);
+        self
+    }
+
+    pub fn said(mut self, words: &str) -> Case {
+        self.told.words = Some(words.into());
+        self
+    }
+
+    /// A coding agent asks.
+    pub fn agent(mut self) -> Case {
+        self.told.words = None;
+        self
+    }
+
+    pub fn after_reading(mut self) -> Case {
+        self.told.read_foreign_text = true;
+        self
+    }
+
+    pub fn rules(mut self, rules: Rules) -> Case {
+        self.rules = rules;
+        self
+    }
+
+    pub fn verdict(&self) -> Verdict {
+        self.rules.judge(&self.action, &self.target, &self.told)
+    }
+
+    /// "go", "ask: Delete?" or "never: why".
+    pub fn answer(&self) -> String {
+        match self.verdict() {
+            Verdict::Go(_) => "go".into(),
+            Verdict::Ask(question) => format!("ask: {}", question.title),
+            Verdict::Never(why) => format!("never: {why}"),
+        }
+    }
+}

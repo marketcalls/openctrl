@@ -1,7 +1,26 @@
 //! Decides about every single action. Judges what the action would really reach on the screen, never what the AI says about it.
 
+#[cfg(test)]
+mod case;
+mod decision;
+mod judge;
+mod meaning;
+mod names;
+mod places;
+mod press;
+mod question;
+#[cfg(test)]
+mod random;
+mod reach;
+mod said;
+#[cfg(test)]
+mod tables;
+mod typing;
+
 use crate::action::Action;
 use crate::screen::Target;
+use decision::Decision;
+use judge::Judge;
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
 ///
@@ -77,8 +96,27 @@ pub struct Rules {
 
 impl Rules {
     pub fn judge(&self, action: &Action, target: &Target, told: &Told) -> Verdict {
-        let _ = (action, target, told);
-        Verdict::Never("The safety rules are not built yet.".into())
+        let judge = Judge {
+            rules: self,
+            action,
+            target,
+            told,
+        };
+        let approved = || Approved {
+            action: action.clone(),
+            target: target.clone(),
+        };
+        match judge.decide() {
+            Decision::Go => Verdict::Go(approved()),
+            Decision::Ask(asked) => Verdict::Ask(Question {
+                title: asked.title,
+                about: asked.about,
+                yes: asked.yes,
+                danger: asked.danger,
+                pending: approved(),
+            }),
+            Decision::Never(why) => Verdict::Never(why),
+        }
     }
 }
 
@@ -124,5 +162,24 @@ mod tests {
             fake::go(&action, &target),
             Verdict::Go(question.person_said_yes())
         );
+    }
+
+    /// The files below this one could make an approval, because they can see its private fields. None of them may.
+    #[test]
+    fn only_this_file_makes_an_approval() {
+        for source in [
+            include_str!("safety/decision.rs"),
+            include_str!("safety/judge.rs"),
+            include_str!("safety/meaning.rs"),
+            include_str!("safety/names.rs"),
+            include_str!("safety/places.rs"),
+            include_str!("safety/press.rs"),
+            include_str!("safety/question.rs"),
+            include_str!("safety/reach.rs"),
+            include_str!("safety/said.rs"),
+            include_str!("safety/typing.rs"),
+        ] {
+            assert!(!source.contains("Approved"));
+        }
     }
 }

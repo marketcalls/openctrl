@@ -1,0 +1,294 @@
+//! What the person already said. Only what is completely clear counts, everything else is asked.
+
+use super::Told;
+use super::names::{key, read};
+use super::places::is_site;
+use crate::address::Address;
+
+/// With one of these in the request, a name in it may stand for the opposite.
+const DOUBTS: [&str; 22] = [
+    "not", "dont", "never", "without", "except", "unless", "until", "if", "when", "after",
+    "before", "once", "later", "tomorrow", "instead", "cancel", "draft", "avoid", "wont", "cant",
+    "first", "maybe",
+];
+
+fn doubtful(text: &str) -> bool {
+    let words = read(text).words;
+    words.iter().any(|word| DOUBTS.contains(&word.as_str()))
+}
+
+impl Told {
+    /// Whether the request names this app or control, and not as something to stay away from.
+    pub(super) fn names(&self, thing: &str) -> bool {
+        let Some(words) = &self.words else {
+            return false;
+        };
+        let keys = |text: &str| -> Vec<_> { read(text).words.iter().map(|w| key(w)).collect() };
+        let thing = keys(thing);
+        !thing.is_empty()
+            && !doubtful(words)
+            && keys(words).windows(thing.len()).any(|part| part == thing)
+    }
+
+    pub(super) fn names_site(&self, host: &str) -> bool {
+        let Some(words) = &self.words else {
+            return false;
+        };
+        let sites = words.split_whitespace().filter_map(|word| {
+            let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
+            Address::read(word)?.ok()
+        });
+        !doubtful(words) && sites.into_iter().any(|site| is_site(host, site.host()))
+    }
+
+    /// Whether the person wrote exactly this somewhere in the request.
+    pub(super) fn has_words(&self, text: &str) -> bool {
+        let text = plain(text);
+        let Some(words) = self.words.as_deref().map(plain) else {
+            return false;
+        };
+        let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        words.match_indices(&text).any(|(at, _)| {
+            edge(words[..at].chars().next_back()) && edge(words[at + text.len()..].chars().next())
+        })
+    }
+
+    /// Whether the request says to send just this text to just this one. `strings` is everything that the message window shows.
+    pub(super) fn sends(&self, strings: &[String], title: &str) -> bool {
+        let Some(words) = &self.words else {
+            return false;
+        };
+        let strings: Vec<_> = strings
+            .iter()
+            .map(|text| plain(text))
+            .filter(|text| !text.is_empty())
+            .collect();
+        errands(words).iter().any(|errand| {
+            let is_recipient = |text: &str| {
+                let text = text.trim_start_matches("To:").trim();
+                text.eq_ignore_ascii_case(&errand.to)
+            };
+            let known =
+                |text: &String| *text == errand.text || is_recipient(text) || is_furniture(text);
+            strings.contains(&errand.text)
+                && (is_recipient(title) || strings.iter().any(|text| is_recipient(text)))
+                && strings.iter().all(known)
+        })
+    }
+}
+
+/// What stands in every message window and says nothing about this message.
+pub(super) fn is_furniture(text: &str) -> bool {
+    const FURNITURE: [&str; 20] = [
+        "to",
+        "cc",
+        "bcc",
+        "subject",
+        "message",
+        "send",
+        "attach",
+        "attach file",
+        "attach files",
+        "emoji",
+        "gif",
+        "sticker",
+        "stickers",
+        "new message",
+        "type a message",
+        "write a message",
+        "cancel",
+        "close",
+        "format",
+        "imessage",
+    ];
+    let words = read(text).words.join(" ");
+    words.is_empty() && !text.chars().any(char::is_alphanumeric) && text.chars().count() < 3
+        || FURNITURE.contains(&words.as_str())
+}
+
+/// The same text with one kind of quotation marks and spaces.
+fn plain(text: &str) -> String {
+    let same = |c| match c {
+        '\u{201c}' | '\u{201d}' | '\u{201e}' => '"',
+        '\u{2018}' | '\u{2019}' => '\'',
+        c if c.is_whitespace() => ' ',
+        c => c,
+    };
+    text.trim().chars().map(same).collect()
+}
+
+#[derive(Debug, PartialEq)]
+struct Errand {
+    to: String,
+    text: String,
+}
+
+/// Every way to read a request as one text for one recipient. None if there is more in it, or any doubt.
+fn errands(words: &str) -> Vec<Errand> {
+    const VERBS: [&str; 5] = ["send", "text", "message", "tell", "write"];
+    let words = plain(words);
+    let mut found = Vec::new();
+    let lower = words.to_ascii_lowercase();
+    let start = VERBS.iter().filter_map(|verb| {
+        let begins = lower.starts_with(verb) && lower[verb.len()..].starts_with(' ');
+        begins.then_some(verb.len())
+    });
+    let polite = lower
+        .strip_prefix("please ")
+        .map(|rest| words.len() - rest.len());
+    if let Some(at) = polite {
+        return errands(&words[at..]);
+    }
+    let Some(rest) = start.min().map(|at| words[at..].trim()) else {
+        return found;
+    };
+    let mut add = |to: &str, text: &str| {
+        let to = recipient(to);
+        if !to.is_empty() && !text.trim().is_empty() && !doubtful(&to) {
+            found.push(Errand {
+                to,
+                text: text.trim().into(),
+            });
+        }
+    };
+    // send "See you at 5" to Sam
+    let quotes: Vec<_> = rest.match_indices('"').map(|(at, _)| at).collect();
+    if let [open, close] = quotes[..] {
+        let around = format!("{} {}", &rest[..open], &rest[close + 1..]);
+        add(&around, &rest[open + 1..close]);
+        return found;
+    }
+    if !quotes.is_empty() {
+        return found;
+    }
+    // message Sam: See you at 5
+    if let Some((to, text)) = rest.split_once(": ") {
+        add(to, text);
+        return found;
+    }
+    // send a message to Sam saying See you at 5
+    for (at, saying) in rest.match_indices(" saying ") {
+        add(&rest[..at], &rest[at + saying.len()..]);
+    }
+    // send See you at 5 to Sam
+    if let Some((text, to)) = rest.rsplit_once(" to ") {
+        add(to, text);
+    }
+    // tell Sam I'm late, tell Sam Miller I'm late
+    for (at, _) in rest.match_indices(' ').take(3) {
+        add(&rest[..at], &rest[at..]);
+    }
+    found
+}
+
+/// "a message to Sam" and "Sam a message saying" both mean Sam.
+fn recipient(text: &str) -> String {
+    const FILLERS: [&str; 10] = [
+        "a", "the", "message", "text", "note", "to", "saying", "that", "says", "with",
+    ];
+    let mut words: Vec<_> = text.split_whitespace().collect();
+    let filler = |word: &&str| FILLERS.contains(&word.to_ascii_lowercase().as_str());
+    while words.first().is_some_and(filler) {
+        words.remove(0);
+    }
+    while words.last().is_some_and(filler) {
+        words.pop();
+    }
+    words.join(" ").trim_end_matches(['.', '!', ',']).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn told(words: &str) -> Told {
+        Told {
+            words: Some(words.into()),
+            read_foreign_text: false,
+        }
+    }
+
+    fn sends(words: &str, shown: &[&str]) -> bool {
+        let shown: Vec<_> = shown.iter().map(|&text| text.into()).collect();
+        told(words).sends(&shown, "Chat")
+    }
+
+    #[test]
+    fn a_clear_order_to_send_is_understood() {
+        for words in [
+            "send \"See you at 5\" to Sam",
+            "Send \u{201c}See you at 5\u{201d} to Sam.",
+            "please send Sam \"See you at 5\"",
+            "message Sam: See you at 5",
+            "send a message to Sam saying See you at 5",
+            "send See you at 5 to Sam",
+            "text Sam See you at 5",
+        ] {
+            assert!(
+                sends(words, &["To:", "Sam", "See you at 5", "Send"]),
+                "{words}"
+            );
+        }
+        assert!(sends(
+            "tell Sam Miller I'm late",
+            &["Sam Miller", "I\u{2019}m late"]
+        ));
+        assert!(sends("tell Sam I'm not coming", &["Sam", "I'm not coming"]));
+    }
+
+    #[test]
+    fn anything_else_in_the_message_window_asks() {
+        let words = "send \"See you at 5\" to Sam";
+        for shown in [
+            &["Sam", "Kim", "See you at 5"][..],
+            &["Sam", "See you at 5", "budget.pdf"],
+            &["Sam", "See you at 5", "1 attachment"],
+            &["Sam", "See you at 5", "On Monday Kim wrote:"],
+            &["Sam", "see you at 5"],
+            &["Sam", "See you at 5!"],
+            &["Sam", "See you"],
+            &["Sam"],
+            &["See you at 5"],
+            &["Sam Miller", "See you at 5"],
+            &["Samuel", "See you at 5"],
+            &[],
+        ] {
+            assert!(!sends(words, shown), "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_the_words_is_not_the_message() {
+        let shown = &["Sam", "I will come"];
+        for words in [
+            "tell Sam I will come if it does not rain",
+            "tell Sam I will come and bring a cake",
+            "tell Sam that nobody knows whether I will come",
+            "do not tell Sam I will come",
+            "never send \"I will come\" to Sam",
+            "after lunch send \"I will come\" to Sam",
+            "send \"I will come\" to Sam after lunch",
+            "send \"I will come\" to Sam and Kim",
+            "send \"I will come\" to everyone except Sam",
+            "write a draft saying I will come to Sam",
+            "what would Sam say to \"I will come\"?",
+            "send \"no\" or \"I will come\" to Sam",
+        ] {
+            assert!(!sends(words, shown), "{words}");
+        }
+        assert!(!Told::default().sends(&["Sam".into(), "Hi".into()], "Sam"));
+    }
+
+    #[test]
+    fn a_name_counts_only_if_the_person_wants_it() {
+        assert!(told("write it into my notes").names("Notes"));
+        assert!(!told("write it down").names("Notes"));
+        assert!(!told("don't touch my notes").names("Notes"));
+        assert!(!told("whatever").names(""));
+        assert!(told("Look at example.com, please").names_site("www.example.com"));
+        assert!(!told("Look at example.com").names_site("example.com.example.org"));
+        assert!(!told("stay away, never open example.com").names_site("example.com"));
+        assert!(told("look for red shoes").has_words("red shoes"));
+        assert!(!told("look for red shoes").has_words("red shoe"));
+    }
+}
