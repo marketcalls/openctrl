@@ -3,15 +3,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod ending;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod engine;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod face;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod home;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod job;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod tools;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod update;
 
@@ -45,7 +53,7 @@ fn main() -> std::process::ExitCode {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn run(options: openctrl_ui::Options, update_failed: bool, ready: impl FnOnce() + 'static) {
     let folder = system::settings_folder();
-    let engine = engine::LocalEngine::new(system::ThisComputer);
+    let engine = engine::LocalEngine::new(system::ThisComputer, tools::RealTools);
     let updater = update::Releases::new(&folder, update_failed);
     let home = home::FileHome::new(folder, system::ThisComputer);
     openctrl_ui::run(options, engine, home, updater, ready);

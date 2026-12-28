@@ -4,10 +4,10 @@ use crate::icon::{self, Icon};
 use crate::parts::{Button, HEADING, Kind, SEMIBOLD, pressable, surface};
 use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use openctrl_core::{Action, Choice, Progress, Scene, State, Step, Weight};
+use openctrl_core::{Action, Choice, Fix, Progress, Scene, State, Step, Weight};
 use std::rc::Rc;
 
 /// What a person did with the buttons of a scene.
@@ -31,6 +31,8 @@ pub struct SceneView {
     steps_open: bool,
     /// Keys are shown on the buttons only while they work.
     has_keyboard: bool,
+    /// Where the person types their answer.
+    field: Option<AnyElement>,
     theme: Theme,
     press: Press,
 }
@@ -45,6 +47,7 @@ impl SceneView {
             scene: scene.clone(),
             steps_open: false,
             has_keyboard: false,
+            field: None,
             theme: *theme,
             press: Rc::new(press),
         }
@@ -57,6 +60,11 @@ impl SceneView {
 
     pub fn has_keyboard(mut self, has_keyboard: bool) -> SceneView {
         self.has_keyboard = has_keyboard;
+        self
+    }
+
+    pub fn field(mut self, field: Option<AnyElement>) -> SceneView {
+        self.field = field;
         self
     }
 
@@ -190,7 +198,7 @@ impl SceneView {
         &self,
         mark: Option<AnyElement>,
         title: &str,
-        body: Option<Div>,
+        body: Option<AnyElement>,
         buttons: Vec<Button>,
     ) -> Div {
         let heading = div()
@@ -222,7 +230,13 @@ impl SceneView {
             )
     }
 
-    fn question(&self, title: &str, about: &str, choices: &[Choice]) -> Div {
+    fn question(
+        &self,
+        title: &str,
+        about: &str,
+        choices: &[Choice],
+        field: Option<AnyElement>,
+    ) -> Div {
         let buttons = choices.iter().enumerate().map(|(number, choice)| {
             let kind = match choice.weight {
                 Weight::Main => Kind::Main,
@@ -237,17 +251,25 @@ impl SceneView {
             }
         });
         let about = (!about.is_empty()).then(|| {
-            text(about)
+            long_text(about)
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(6.0))
                 .bg(self.theme.quiet)
+                .into_any_element()
         });
+        let body = match (about, field) {
+            (Some(about), Some(field)) => {
+                let both = div().flex().flex_col().gap(px(12.0));
+                Some(both.child(about).child(field).into_any_element())
+            }
+            (about, field) => about.or(field),
+        };
         let mark = Icon::Pointer.draw(icon::SIZE, self.theme.pointer);
         self.card(
             Some(mark.into_any_element()),
             title,
-            about,
+            body,
             buttons.collect(),
         )
     }
@@ -260,23 +282,24 @@ impl SceneView {
         surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
     }
 
-    fn problem(&self, title: &str, what: &str, fix: Option<&str>) -> Div {
+    fn problem(&self, title: &str, what: &str, fix: Option<&Fix>) -> Div {
         let mark = Icon::Warning.draw(icon::SIZE, self.theme.warning);
         let button = match fix {
-            Some(fix) => self.button(fix, Kind::Main, Pressed::Action(Action::Fix)),
+            Some(fix) => self.button(&fix.label, Kind::Main, Pressed::Action(Action::Fix)),
             None => self.button("OK", Kind::Quiet, Pressed::Close),
         };
         self.card(
             Some(mark.into_any_element()),
             title,
-            Some(text(what)),
+            Some(text(what).into_any_element()),
             vec![button],
         )
     }
 }
 
 impl RenderOnce for SceneView {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let field = self.field.take();
         let (finished, ground) = match &self.scene {
             Scene::Working(progress) => (progress.finished(), self.working(progress)),
             Scene::Paused(progress) => {
@@ -291,21 +314,26 @@ impl RenderOnce for SceneView {
                 title,
                 about,
                 choices,
-            } => (progress.finished(), self.question(title, about, choices)),
+                ..
+            } => (
+                progress.finished(),
+                self.question(title, about, choices, field),
+            ),
             Scene::Answer { title, text: body } => {
                 let buttons = vec![
                     self.button("Copy", Kind::Quiet, Pressed::Copy)
                         .icon(Icon::Copy),
                     self.button("Ask more", Kind::Quiet, Pressed::AskMore),
                 ];
-                (0, self.card(None, title, Some(text(body)), buttons))
+                let body = long_text(body).into_any_element();
+                (0, self.card(None, title, Some(body), buttons))
             }
             Scene::Done {
                 progress,
                 text,
                 undo,
             } => (progress.finished(), self.done(text, undo.as_deref())),
-            Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_deref())),
+            Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_ref())),
         };
         with_finished_steps(finished, ground, &self.theme)
     }
@@ -331,6 +359,14 @@ fn text(what: &str) -> Div {
         .text_size(px(14.0))
         .line_height(px(21.0))
         .child(SharedString::from(what.to_string()))
+}
+
+/// Scrolls when it is long. Whoever says yes has to be able to read all of it.
+fn long_text(what: &str) -> Stateful<Div> {
+    text(what)
+        .id("long text")
+        .max_h(px(231.0)) // eleven lines
+        .overflow_y_scroll()
 }
 
 fn dot(theme: &Theme) -> AnyElement {

@@ -11,7 +11,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
-use openctrl_core::Scene;
+use openctrl_core::{Part, Scene};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -70,8 +70,8 @@ pub struct Overlay {
     leaving: Option<Task<()>>,
 }
 
-/// The person wants to change something.
-pub struct WantsSettings;
+/// The person wants to change something, perhaps something certain.
+pub struct WantsSettings(pub Option<Part>);
 
 impl EventEmitter<WantsSettings> for Overlay {}
 
@@ -171,9 +171,9 @@ impl Overlay {
                 }
                 self.want(State::Typing, cx);
             }
-            BarEvent::WantsSettings => {
+            BarEvent::WantsSettings(part) => {
                 self.want(State::Hidden, cx);
-                cx.emit(WantsSettings);
+                cx.emit(WantsSettings(*part));
             }
             BarEvent::KeyboardLost => {
                 if let Slot::Open { now, .. } = &mut self.slot

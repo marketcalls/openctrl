@@ -16,7 +16,7 @@ use gpui::{
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Size,
     StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
-use openctrl_core::{Action, Scene, Weight};
+use openctrl_core::{Action, Fix, Part, Scene, Way, Weight};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -30,6 +30,8 @@ const ICON_PLACE: &str = if cfg!(target_os = "macos") {
 /// An answer this soon was meant for something else: the key or click was already on its way.
 const TOO_SOON: Duration = Duration::from_secs(1);
 
+const WHAT_TO_DO: &str = "What should I do?";
+
 /// What the window around the bar has to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BarEvent {
@@ -39,7 +41,7 @@ pub enum BarEvent {
     SceneChanged,
     /// The person wants to type.
     WantsKeyboard,
-    WantsSettings,
+    WantsSettings(Option<Part>),
     /// Another window took the keyboard.
     KeyboardLost,
     /// What is shown got higher or lower.
@@ -82,9 +84,10 @@ impl Bar {
         cx: &mut Context<Self>,
     ) -> Self {
         let theme = preferences.read(cx).theme(window);
-        let input = cx.new(|cx| TextInput::new("What should I do?", &theme, cx));
+        let input = cx.new(|cx| TextInput::new(WHAT_TO_DO, &theme, cx));
         cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
             TextEvent::Changed => this.text_changed(cx),
+            TextEvent::Submitted(text) if this.scene.is_some() => this.answer(text, window, cx),
             TextEvent::Submitted(text) => this.submit(text.clone(), window, cx),
         })
         .detach();
@@ -111,7 +114,10 @@ impl Bar {
                 text: format!(
                     "Another app uses this shortcut. You can open openctrl {ICON_PLACE}."
                 ),
-                fix: Some("Choose different keys".into()),
+                fix: Some(Fix {
+                    label: "Choose different keys".into(),
+                    way: Way::Settings(Part::Shortcut),
+                }),
             });
         Bar {
             engine,
@@ -149,6 +155,7 @@ impl Bar {
     pub fn type_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.renew_theme(window, cx);
         self.scene = None;
+        self.ask_for(WHAT_TO_DO, cx);
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
         self.getting_ready = true;
@@ -157,11 +164,32 @@ impl Bar {
 
     /// Call it just before a window that is already shown gets the keyboard. A question stays, so that keys can answer it.
     pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.scene, Some(Scene::Question { .. })) {
+        match self.scene {
+            Some(Scene::Question { write: true, .. }) => {
+                let focus = self.input.read(cx).focus().clone();
+                window.focus(&focus, cx);
+                cx.notify();
+            }
+            Some(Scene::Question { .. }) => {
+                window.focus(&self.focus, cx);
+                cx.notify();
+            }
+            _ => self.type_now(window, cx),
+        }
+    }
+
+    fn ask_for(&mut self, what: &'static str, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |input, _| input.set_placeholder(what));
+    }
+
+    /// To the question that is shown.
+    fn answer(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = matches!(self.scene, Some(Scene::Question { write: true, .. }));
+        if asked && !text.trim().is_empty() {
+            self.engine.answer(text.trim());
+            self.input.update(cx, |input, cx| input.clear(cx));
             window.focus(&self.focus, cx);
-            cx.notify();
-        } else {
-            self.type_now(window, cx);
         }
     }
 
@@ -207,19 +235,28 @@ impl Bar {
         self.submitted = text;
         // What is there already is shown at once, without a picture of the empty line in between.
         while let Ok(scene) = scenes.try_recv() {
-            self.show(scene, cx);
+            self.show(scene, window, cx);
         }
-        self.task = Some(cx.spawn(async move |this, cx| {
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some(scene) = scenes.next().await {
-                if this.update(cx, |this, cx| this.show(scene, cx)).is_err() {
+                let shown = this.update_in(cx, |this, window, cx| this.show(scene, window, cx));
+                if shown.is_err() {
                     return;
                 }
             }
         }));
     }
 
-    fn show(&mut self, scene: Scene, cx: &mut Context<Self>) {
+    fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let write = matches!(scene, Scene::Question { write: true, .. });
         self.scene = Some(scene);
+        if write {
+            self.ask_for("Type your answer", cx);
+            let focus = self.input.read(cx).focus().clone();
+            window.focus(&focus, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         self.shown_since = cx.background_executor().now();
         cx.emit(BarEvent::SceneChanged);
         cx.notify();
@@ -249,9 +286,13 @@ impl Bar {
                     self.engine.press(Action::Choose(choice));
                 }
             }
-            // No task has run yet, so this is about the shortcut.
-            Pressed::Action(Action::Fix) if self.task.is_none() => {
-                cx.emit(BarEvent::WantsSettings);
+            Pressed::Action(Action::Fix) => {
+                if let Some(Scene::Problem { fix: Some(fix), .. }) = &self.scene {
+                    match fix.way {
+                        Way::Settings(part) => cx.emit(BarEvent::WantsSettings(Some(part))),
+                        Way::GoOn => self.engine.press(Action::Fix),
+                    }
+                }
             }
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
@@ -309,7 +350,7 @@ impl Bar {
             keys.control
         };
         if main && event.keystroke.key == "," {
-            return cx.emit(BarEvent::WantsSettings);
+            return cx.emit(BarEvent::WantsSettings(None));
         }
         // A key that is held down was pressed for something before.
         if event.keystroke.modifiers.modified() || event.is_held {
@@ -407,15 +448,7 @@ impl Bar {
                     .py(px(5.0))
                     .text_size(px(17.0))
                     .line_height(px(24.0))
-                    // A click into the text is the one that asks for the keyboard.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|_, _, window, cx| {
-                            if !window.is_window_active() {
-                                cx.emit(BarEvent::WantsKeyboard);
-                            }
-                        }),
-                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::click_into_text))
                     .child(self.input.clone()),
             )
             .child(go);
@@ -435,6 +468,30 @@ impl Bar {
                 .children(rows)
         });
         surface(theme).child(line).children(list)
+    }
+
+    /// This is the click that asks for the keyboard.
+    fn click_into_text(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active() {
+            cx.emit(BarEvent::WantsKeyboard);
+        }
+    }
+
+    fn answer_field(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        div()
+            .min_h(px(36.0))
+            .flex()
+            .items_center()
+            .px(px(11.0))
+            .py(px(7.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(theme.edge)
+            .text_size(px(15.0))
+            .line_height(px(20.0))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::click_into_text))
+            .child(div().flex_1().min_w_0().child(self.input.clone()))
     }
 
     fn suggestion(
@@ -500,7 +557,10 @@ impl Render for Bar {
                 let view = SceneView::new(scene, &self.theme, move |pressed, _, cx| {
                     let _ = this.update(cx, |this, cx| this.press(pressed, cx));
                 });
+                let write = matches!(scene, Scene::Question { write: true, .. });
+                let field = write.then(|| self.answer_field(cx).into_any_element());
                 let view = view
+                    .field(field)
                     .steps_open(self.steps_open)
                     .has_keyboard(window.is_window_active());
                 div().child(view)
@@ -554,6 +614,7 @@ pub mod tests {
     pub struct FakeEngine {
         pub submitted: RefCell<Vec<String>>,
         pub pressed: RefCell<Vec<Action>>,
+        pub answered: RefCell<Vec<String>>,
         pub show: RefCell<Option<Show>>,
     }
 
@@ -579,6 +640,10 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn answer(&self, text: &str) {
+            self.answered.borrow_mut().push(text.into());
         }
     }
 
@@ -657,6 +722,7 @@ pub mod tests {
                 choice("Change it", Weight::Quiet),
                 choice("Don’t send", Weight::No),
             ],
+            write: false,
         }
     }
 
@@ -732,6 +798,85 @@ pub mod tests {
     }
 
     #[gpui::test]
+    fn a_question_can_be_answered_in_ones_own_words(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("rename it", cx);
+        desk.keys("enter", cx);
+        let scene = Scene::Question {
+            progress: Progress::default(),
+            title: "What should it be called?".into(),
+            about: String::new(),
+            choices: vec![Choice {
+                label: "Skip".into(),
+                weight: Weight::No,
+            }],
+            write: true,
+        };
+        desk.show(scene.clone(), cx);
+        desk.keys("enter", cx);
+        assert!(
+            desk.engine.answered.borrow().is_empty(),
+            "nothing is no answer"
+        );
+        // Names of apps are no help here.
+        desk.write("cal", cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.answered.borrow(), ["cal"]);
+        assert_eq!(desk.engine.submitted.borrow().len(), 1);
+        assert_eq!(desk.text(cx), "");
+
+        desk.show(scene, cx);
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("escape", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    #[gpui::test]
+    fn the_button_of_a_problem_leads_to_its_place(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("tell sam", cx);
+        desk.keys("enter", cx);
+        let problem = |way| Scene::Problem {
+            title: "That did not work".into(),
+            text: String::new(),
+            fix: Some(Fix {
+                label: "Fix it".into(),
+                way,
+            }),
+        };
+        desk.show(problem(Way::Settings(Part::Ai)), cx);
+        desk.keys("enter", cx);
+        assert!(desk.has_said(BarEvent::WantsSettings(Some(Part::Ai))));
+        assert!(desk.engine.pressed.borrow().is_empty());
+        desk.show(problem(Way::GoOn), cx);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Fix]);
+    }
+
+    #[gpui::test]
+    fn a_long_text_does_not_grow_out_of_the_screen(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("tell sam", cx);
+        desk.keys("enter", cx);
+        let mut scene = question();
+        if let Scene::Question { about, .. } = &mut scene {
+            *about = "A long line for Sam.\n".repeat(200);
+        }
+        for scene in [
+            scene,
+            Scene::Answer {
+                title: "The page".into(),
+                text: "One more line.\n".repeat(200),
+            },
+        ] {
+            desk.show(scene, cx);
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.size().height;
+            let height = desk.window.update(cx, read).unwrap();
+            assert!(height > px(200.0) && height < px(420.0), "{height}");
+        }
+    }
+
+    #[gpui::test]
     fn after_a_problem_the_words_are_there_again(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
         desk.write("open calcultor", cx);
@@ -761,7 +906,7 @@ pub mod tests {
             },
             cx,
         );
-        assert!(desk.has_said(BarEvent::WantsSettings));
+        assert!(desk.has_said(BarEvent::WantsSettings(None)));
         assert!(desk.engine.submitted.borrow().is_empty());
     }
 

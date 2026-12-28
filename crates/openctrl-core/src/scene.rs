@@ -14,6 +14,8 @@ pub enum Scene {
         /// The exact words or thing that the question is about.
         about: String,
         choices: Vec<Choice>,
+        /// The person can also answer in their own words.
+        write: bool,
     },
     Answer {
         title: String,
@@ -28,9 +30,30 @@ pub enum Scene {
     Problem {
         title: String,
         text: String,
-        /// The one button that leads to the solution.
-        fix: Option<String>,
+        fix: Option<Fix>,
     },
+}
+
+/// The one button that leads to the solution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fix {
+    pub label: String,
+    pub way: Way,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The engine goes on, for example with another try.
+    GoOn,
+    Settings(Part),
+}
+
+/// The parts of the settings that a problem can be about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Shortcut,
+    Ai,
+    Permissions,
 }
 
 /// What a button in a scene means.

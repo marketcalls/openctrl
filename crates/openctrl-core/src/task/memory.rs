@@ -1,6 +1,7 @@
 //! What a task remembers from its first turn to its last one.
 
 use super::page::Seen;
+use super::words::title;
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::privacy::Masker;
@@ -61,14 +62,21 @@ pub(super) enum Last {
 }
 
 impl Rest {
-    pub(super) fn new(told: Told) -> Rest {
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    pub fn new(told: Told) -> Rest {
         Rest {
             masker: Masker::new(told.words.as_deref()),
+            progress: Progress {
+                title: told.words.as_deref().map(title).unwrap_or_default(),
+                steps: Vec::new(),
+            },
             told,
             talk: Vec::new(),
             notes: Vec::new(),
             said: Vec::new(),
-            progress: Progress::default(),
             usage: Usage::default(),
             turns: 0,
             risky: Vec::new(),

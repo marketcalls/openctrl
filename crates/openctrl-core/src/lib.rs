@@ -11,8 +11,9 @@ mod scene;
 pub mod screen;
 pub mod settings;
 pub mod steps;
+pub mod takeover;
 pub mod task;
 
 pub use address::{Address, Refused};
 pub use command::{App, Meaning, suggest, understand};
-pub use scene::{Action, Choice, Progress, Scene, State, Step, Weight};
+pub use scene::{Action, Choice, Fix, Part, Progress, Scene, State, Step, Way, Weight};

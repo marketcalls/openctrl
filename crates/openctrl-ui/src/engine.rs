@@ -12,6 +12,9 @@ pub trait Engine {
 
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
+
+    /// The person answered the question that is shown in their own words.
+    fn answer(&self, text: &str);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

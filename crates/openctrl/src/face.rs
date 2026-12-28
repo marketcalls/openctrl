@@ -1,0 +1,428 @@
+//! The person in front of the screen, as a task sees them: it shows what happens in the bar, asks, and waits for the answer.
+
+use openctrl_core::safety::Question;
+use openctrl_core::screen::{Signal, Trouble};
+use openctrl_core::task::Person;
+use openctrl_core::{Action, Choice, Progress, Scene, Weight};
+use openctrl_ui::Show;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// How long a question waits for the person. Then it counts as no.
+pub const PATIENCE: Duration = Duration::from_secs(10 * 60);
+/// Stop can also come from the keyboard, and that wakes nobody here.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// The side of the task.
+pub struct Face {
+    show: Show,
+    signal: Signal,
+    shared: Arc<Shared>,
+    /// What was under way when the question came.
+    progress: Progress,
+    patience: Duration,
+}
+
+/// The side of the bar.
+#[derive(Clone)]
+pub struct Buttons {
+    signal: Signal,
+    shared: Arc<Shared>,
+}
+
+#[derive(Default)]
+struct Shared {
+    now: Mutex<Now>,
+    answered: Condvar,
+}
+
+#[derive(Default)]
+struct Now {
+    /// Only then an answer counts.
+    asking: bool,
+    answer: Option<Answer>,
+}
+
+enum Answer {
+    Choice(usize),
+    Words(String),
+}
+
+pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) {
+    let shared = Arc::<Shared>::default();
+    let buttons = Buttons {
+        signal: signal.clone(),
+        shared: shared.clone(),
+    };
+    let face = Face {
+        show,
+        signal: signal.clone(),
+        shared,
+        progress: Progress::default(),
+        patience,
+    };
+    (face, buttons)
+}
+
+impl Buttons {
+    pub fn press(&self, action: Action) {
+        match action {
+            Action::Stop => self.signal.stop(),
+            Action::Resume => self.signal.resume(),
+            Action::Choose(number) => self.shared.answered_with(Answer::Choice(number)),
+            Action::Undo | Action::Fix => return, // only after the task
+        }
+        self.shared.answered.notify_all();
+    }
+
+    pub fn answer(&self, text: &str) {
+        self.shared.answered_with(Answer::Words(text.into()));
+        self.shared.answered.notify_all();
+    }
+}
+
+impl Shared {
+    /// A thread that panicked leaves nothing half done here.
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn answered_with(&self, answer: Answer) {
+        let mut now = self.now();
+        if now.asking {
+            now.asking = false;
+            now.answer = Some(answer);
+        }
+    }
+
+    /// Sleeps until something may have changed.
+    fn wait<'a>(&self, now: MutexGuard<'a, Now>) -> MutexGuard<'a, Now> {
+        let woken = self.answered.wait_timeout(now, LOOK_AGAIN);
+        woken.unwrap_or_else(PoisonError::into_inner).0
+    }
+}
+
+impl Face {
+    /// Of the last scene that showed any.
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    fn ask(&mut self, question: Asked, signal: &Signal) -> Option<Answer> {
+        {
+            let mut now = self.shared.now();
+            now.answer = None;
+            now.asking = true;
+        }
+        let scene = Scene::Question {
+            progress: self.progress.clone(),
+            title: question.title,
+            about: question.about,
+            choices: question.choices,
+            write: question.write,
+        };
+        if !self.show.scene(scene) {
+            signal.stop();
+        }
+        let until = Instant::now() + self.patience;
+        let mut now = self.shared.now();
+        while now.answer.is_none()
+            && signal.check() != Err(Trouble::Stopped)
+            && Instant::now() < until
+        {
+            now = self.shared.wait(now);
+        }
+        now.asking = false;
+        let answer = now.answer.take();
+        drop(now);
+        // The way to the button also moved the mouse. That was no wish to pause.
+        signal.resume();
+        answer.filter(|_| signal.check().is_ok())
+    }
+}
+
+struct Asked {
+    title: String,
+    about: String,
+    choices: Vec<Choice>,
+    write: bool,
+}
+
+fn choice(label: impl Into<String>, weight: Weight) -> Choice {
+    Choice {
+        label: label.into(),
+        weight,
+    }
+}
+
+impl Person for Face {
+    fn show(&mut self, scene: Scene) {
+        if let Scene::Working(progress) | Scene::Paused(progress) = &scene {
+            self.progress = progress.clone();
+        }
+        if !self.show.scene(scene) {
+            self.signal.stop();
+        }
+    }
+
+    fn allows(&mut self, question: &Question, signal: &Signal) -> bool {
+        let weight = if question.danger {
+            Weight::Danger
+        } else {
+            Weight::Main
+        };
+        let asked = Asked {
+            title: question.title.clone(),
+            about: question.about.clone(),
+            choices: vec![
+                choice(&question.yes, weight),
+                choice(&question.no, Weight::No),
+            ],
+            write: false,
+        };
+        matches!(self.ask(asked, signal), Some(Answer::Choice(0)))
+    }
+
+    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<String> {
+        let buttons = choices.iter().map(|label| choice(label, Weight::Quiet));
+        let asked = Asked {
+            title: question.into(),
+            about: String::new(),
+            choices: buttons.chain([choice("Skip", Weight::No)]).collect(),
+            write: choices.is_empty(),
+        };
+        match self.ask(asked, signal)? {
+            Answer::Choice(number) => choices.get(number).cloned(),
+            Answer::Words(words) => Some(words),
+        }
+    }
+
+    fn wait_for_resume(&mut self, signal: &Signal) {
+        let mut now = self.shared.now();
+        while signal.check() == Err(Trouble::Paused) {
+            now = self.shared.wait(now);
+        }
+    }
+
+    fn added(&mut self) -> Vec<String> {
+        Vec::new() // the bar has no place yet where the person could add any
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::StreamExt;
+    use futures::channel::mpsc::UnboundedReceiver;
+    use futures::executor::block_on;
+    use openctrl_core::safety::{Rules, Told, Verdict};
+    use openctrl_core::screen::{Control, ControlId, Role, Running, Target};
+    use openctrl_core::{State, Step, action};
+    use std::thread;
+
+    /// "Delete this note?", as the real rules ask it.
+    fn question() -> Question {
+        let button = Control {
+            id: ControlId(1),
+            role: Role::Button,
+            name: "Delete".into(),
+            enabled: true,
+            ..Control::default()
+        };
+        let target = Target {
+            app: Running {
+                name: "Notes".into(),
+                id: "com.example.notes".into(),
+                pid: 1,
+            },
+            control: Some(button),
+            language: Some("en".into()),
+            ..Target::default()
+        };
+        let press = action::Action::Press(ControlId(1));
+        match Rules::default().judge(&press, &target, &Told::default()) {
+            Verdict::Ask(question) => question,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    struct Desk {
+        face: Face,
+        buttons: Buttons,
+        signal: Signal,
+        scenes: UnboundedReceiver<Scene>,
+    }
+
+    impl Desk {
+        fn new(patience: Duration) -> Desk {
+            let (show, scenes) = Show::new();
+            let signal = Signal::default();
+            let (face, buttons) = face(show, &signal, patience);
+            Desk {
+                face,
+                buttons,
+                signal,
+                scenes,
+            }
+        }
+
+        /// The person does this as soon as the question is there.
+        fn then(&mut self, what: impl FnOnce(&Buttons, Scene) + Send + 'static) {
+            let (_, unused) = Show::new();
+            let mut scenes = std::mem::replace(&mut self.scenes, unused);
+            let buttons = self.buttons.clone();
+            thread::spawn(move || {
+                let scene = block_on(async {
+                    loop {
+                        match scenes.next().await.expect("a question") {
+                            Scene::Working(_) => {}
+                            other => return other,
+                        }
+                    }
+                });
+                what(&buttons, scene);
+                // Someone keeps looking until the end.
+                block_on(async { while scenes.next().await.is_some() {} });
+            });
+        }
+    }
+
+    fn working() -> Scene {
+        Scene::Working(Progress {
+            title: "Tidy up".into(),
+            steps: vec![Step {
+                text: "Pressing Delete".into(),
+                state: State::Now,
+            }],
+        })
+    }
+
+    #[test]
+    fn a_question_shows_the_step_it_is_about_and_yes_is_yes() {
+        let mut desk = Desk::new(PATIENCE);
+        desk.face.show(working());
+        desk.then(|buttons, scene| {
+            let Scene::Question {
+                progress,
+                title,
+                choices,
+                write,
+                ..
+            } = scene
+            else {
+                panic!("{scene:?}");
+            };
+            assert_eq!(progress.now(), "Pressing Delete");
+            assert!(title.contains("Delete"), "{title}");
+            assert!(!write, "nobody can talk their way past a rule");
+            // It cannot be taken back, so no key presses it.
+            assert_eq!(choices[0].weight, Weight::Danger);
+            assert_eq!(choices[1].weight, Weight::No);
+            assert_eq!(choices[1].label, "Don’t delete");
+            buttons.press(Action::Choose(0));
+        });
+        let signal = desk.signal.clone();
+        assert!(desk.face.allows(&question(), &signal));
+    }
+
+    #[test]
+    fn everything_else_is_a_no() {
+        for answer in [Action::Choose(1), Action::Choose(7), Action::Stop] {
+            let mut desk = Desk::new(PATIENCE);
+            desk.then(move |buttons, _| buttons.press(answer));
+            let signal = desk.signal.clone();
+            assert!(!desk.face.allows(&question(), &signal), "{answer:?}");
+            assert_eq!(signal.check().is_err(), answer == Action::Stop);
+        }
+        let mut desk = Desk::new(Duration::from_millis(80));
+        desk.then(|_, _| {});
+        let signal = desk.signal.clone();
+        assert!(!desk.face.allows(&question(), &signal), "nobody answered");
+        let mut desk = Desk::new(PATIENCE);
+        desk.then(|buttons, _| buttons.answer("yes"));
+        let stop = desk.signal.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            stop.stop(); // Escape twice
+        });
+        let signal = desk.signal.clone();
+        assert!(!desk.face.allows(&question(), &signal), "words are no yes");
+    }
+
+    #[test]
+    fn an_answer_from_before_the_question_does_not_count() {
+        let mut desk = Desk::new(Duration::from_millis(80));
+        desk.buttons.press(Action::Choose(0));
+        desk.then(|_, _| {});
+        let signal = desk.signal.clone();
+        assert!(!desk.face.allows(&question(), &signal));
+    }
+
+    #[test]
+    fn the_way_to_the_button_is_no_reason_to_pause() {
+        let mut desk = Desk::new(PATIENCE);
+        desk.then(|buttons, _| {
+            buttons.signal.pause(); // the mouse moved
+            buttons.press(Action::Choose(0));
+        });
+        let signal = desk.signal.clone();
+        assert!(desk.face.allows(&question(), &signal));
+        assert_eq!(signal.check(), Ok(()));
+    }
+
+    #[test]
+    fn the_ai_gets_a_choice_words_or_nothing() {
+        let choices = ["Work".to_owned(), "Home".to_owned()];
+        let signal = Signal::default();
+        let ask = |choices: &[String], action: fn(&Buttons, Scene)| {
+            let mut desk = Desk::new(PATIENCE);
+            desk.then(action);
+            desk.face.answers("Which one?", choices, &signal)
+        };
+        let second = ask(&choices, |buttons, _| buttons.press(Action::Choose(1)));
+        assert_eq!(second.as_deref(), Some("Home"));
+        let skipped = ask(&choices, |buttons, scene| {
+            let Scene::Question { choices, .. } = scene else {
+                panic!("{scene:?}");
+            };
+            assert_eq!(choices[2].weight, Weight::No);
+            buttons.press(Action::Choose(2));
+        });
+        assert_eq!(skipped, None);
+        let written = ask(&[], |buttons, scene| {
+            assert!(matches!(scene, Scene::Question { write: true, .. }));
+            buttons.answer("Blue folder");
+        });
+        assert_eq!(written.as_deref(), Some("Blue folder"));
+    }
+
+    #[test]
+    fn it_waits_until_the_person_gives_the_mouse_back() {
+        let mut desk = Desk::new(PATIENCE);
+        for action in [Action::Resume, Action::Stop] {
+            desk.signal.pause();
+            let buttons = desk.buttons.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                buttons.press(action);
+            });
+            let start = Instant::now();
+            let signal = desk.signal.clone();
+            desk.face.wait_for_resume(&signal);
+            assert!(start.elapsed() >= Duration::from_millis(50));
+            assert_ne!(signal.check(), Err(Trouble::Paused));
+        }
+    }
+
+    #[test]
+    fn a_task_that_nobody_looks_at_any_more_stops() {
+        let (show, scenes) = Show::new();
+        let signal = Signal::default();
+        let (mut face, _buttons) = face(show, &signal, PATIENCE);
+        face.show(working());
+        assert_eq!(signal.check(), Ok(()));
+        drop(scenes); // a new command took its place
+        face.show(working());
+        assert_eq!(signal.check(), Err(Trouble::Stopped));
+    }
+}

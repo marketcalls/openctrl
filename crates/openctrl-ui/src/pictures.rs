@@ -20,7 +20,7 @@ use gpui::{
 };
 use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::settings::{Appearance, Settings};
-use openctrl_core::{Choice, Progress, Scene, State, Step, Weight};
+use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step, Way, Weight};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -64,6 +64,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                     choice("Change it", Weight::Quiet),
                     choice("Don’t send", Weight::No),
                 ],
+                write: false,
             },
             false,
         ),
@@ -78,6 +79,17 @@ fn scenes() -> Vec<(Scene, bool)> {
                     choice("The Very Long Name Studio Professional", Weight::Quiet),
                     choice("Cancel", Weight::No),
                 ],
+                write: false,
+            },
+            false,
+        ),
+        (
+            Scene::Question {
+                progress: progress.clone(),
+                title: "What should the folder be called?".into(),
+                about: String::new(),
+                choices: vec![choice("Skip", Weight::No)],
+                write: true,
             },
             false,
         ),
@@ -100,7 +112,10 @@ fn scenes() -> Vec<(Scene, bool)> {
             Scene::Problem {
                 title: "I can’t see your screen".into(),
                 text: "Screen Recording is off for openctrl. Turn it on, and I’ll carry on where I was.".into(),
-                fix: Some("Open the setting".into()),
+                fix: Some(Fix {
+                    label: "Open the setting".into(),
+                    way: Way::Settings(Part::Permissions),
+                }),
             },
             false,
         ),

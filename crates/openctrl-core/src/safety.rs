@@ -73,7 +73,9 @@ pub struct Question {
     pub about: String,
     /// What the button for yes says, such as "Delete".
     pub yes: String,
-    /// It cannot be taken back.
+    /// What the button for no says, such as "Don’t delete".
+    pub no: String,
+    /// Destroys or costs something. So no key presses yes by accident.
     pub danger: bool,
     pending: Approved,
 }
@@ -114,6 +116,7 @@ impl Rules {
                 title: asked.title,
                 about: asked.about,
                 yes: asked.yes,
+                no: asked.no,
                 danger: asked.danger,
                 pending: approved(),
             }),
@@ -136,6 +139,7 @@ pub(crate) mod fake {
             title: title.into(),
             about: String::new(),
             yes: "Yes".into(),
+            no: "No".into(),
             danger: false,
             pending: approved(action, target),
         })

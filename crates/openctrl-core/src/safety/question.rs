@@ -1,6 +1,6 @@
 //! How a question is put to a person who is no developer.
 
-use super::decision::{Decision, ask};
+use super::decision::{Decision, ask, ask_by_name};
 use super::judge::Judge;
 use super::meaning::{self, Kind, is_price};
 use super::names::{self, capital, read, shown};
@@ -89,7 +89,7 @@ impl Judge<'_> {
             format!("{verb} {thing}?"),
             self.place(&strings.join("\n")),
             &verb,
-            true,
+            false,
         )
     }
 
@@ -184,7 +184,7 @@ impl Kind {
             Kind::Run => ("Run this program?", "Run", true),
             Kind::Power => ("Switch this off?", "Go on", true),
             Kind::SignOut => ("Sign out?", "Sign out", false),
-            Kind::Send => ("Send this?", "Send", true),
+            Kind::Send => ("Send this?", "Send", false),
             Kind::Final => ("Go on? It cannot be undone.", "Go on", true),
         }
     }
@@ -222,5 +222,5 @@ pub(super) fn needs_yes(
         _ => plain.into(),
     };
     let yes = name.filter(|name| !name.is_empty() && name.chars().count() < 20);
-    ask(title, about, yes.as_deref().unwrap_or(verb), danger)
+    ask_by_name(title, about, yes.as_deref().unwrap_or(verb), verb, danger)
 }

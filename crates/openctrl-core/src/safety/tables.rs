@@ -772,6 +772,24 @@ fn a_question_names_the_real_thing() {
     }
 }
 
+/// It says what will not happen, whatever the app calls its button. Red is for what destroys or costs something.
+#[test]
+fn the_way_out_says_what_does_not_happen() {
+    for (name, no, danger) in [
+        ("Delete", "Don\u{2019}t delete", true),
+        ("Yes, delete it", "Don\u{2019}t delete", true),
+        ("Pay \u{20ac}20", "Don\u{2019}t pay", true),
+        ("Don\u{2019}t Save", "Go back", true),
+        ("Send", "Don\u{2019}t send", false),
+    ] {
+        let Verdict::Ask(question) = button(name).agent().verdict() else {
+            panic!("{name}: {}", button(name).agent().answer())
+        };
+        let found = (question.no.as_str(), question.danger);
+        assert_eq!(found, (no, danger), "{name}");
+    }
+}
+
 /// Whoever says yes to a message or an address says yes to all of it.
 #[test]
 fn a_long_message_or_address_is_shown_to_the_end() {

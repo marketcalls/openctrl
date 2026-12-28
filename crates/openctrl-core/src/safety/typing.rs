@@ -222,7 +222,7 @@ impl Judge<'_> {
         if self.is_message_field(control) {
             if text.trim().contains(is_break) && Some(text) != control.value.as_deref() {
                 let title = "Send this in several messages?".into();
-                return ask(title, self.place(text), "Send", true);
+                return ask(title, self.place(text), "Send", false);
             }
             return self.send(
                 None,

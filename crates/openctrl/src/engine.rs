@@ -1,10 +1,15 @@
 //! Carries out what needs no AI, and says honestly what it cannot do yet.
 
+use crate::ending::problem;
+use crate::face::{Buttons, PATIENCE, face};
+use crate::job::{Job, Tools};
+use openctrl_core::screen::Signal;
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
     understand,
 };
 use openctrl_ui::{Engine, Show, Suggestion};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -25,6 +30,7 @@ pub struct LocalEngine<S> {
     apps: Arc<Apps>,
     /// The last command, until it is finished.
     task: Arc<Mutex<Task>>,
+    worker: Worker,
 }
 
 /// The apps on this computer. Looking for them takes a moment, so it happens in the background.
@@ -57,6 +63,10 @@ enum Now {
     Finished,
     Opening(Opening),
     Asking(Vec<App>),
+    /// With the AI.
+    Working(Buttons),
+    /// It ended early, and the person can let it go on.
+    Unfinished(Box<Job>),
 }
 
 struct Opening {
@@ -104,11 +114,15 @@ impl Apps {
 }
 
 impl<S: System> LocalEngine<S> {
-    pub fn new(system: S) -> Self {
+    pub fn new(system: S, tools: impl Tools) -> Self {
         let engine = LocalEngine {
             system: Arc::new(system),
             apps: Arc::default(),
             task: Arc::default(),
+            worker: Worker {
+                tools: Arc::new(tools),
+                turn: Arc::default(),
+            },
         };
         engine.find_apps();
         engine
@@ -156,15 +170,21 @@ impl<S: System> Engine for LocalEngine<S> {
             let mut task = lock(&self.task);
             task.number += 1;
             task.show = Some(show);
-            task.now = Now::Finished;
+            // Nobody looks at the one before any more, so it must not go on by itself.
+            if let Now::Working(buttons) = std::mem::take(&mut task.now) {
+                buttons.press(Action::Stop);
+            }
             task.number
         };
         let (system, task, text) = (self.system.clone(), self.task.clone(), text.to_string());
+        let worker = self.worker.clone();
         match self.known_apps() {
-            Some(apps) => start(&system, &task, number, &text, &apps),
+            Some(apps) => start(&system, &worker, &task, number, &text, &apps),
             None => {
                 let apps = self.apps.clone();
-                std::thread::spawn(move || start(&system, &task, number, &text, &apps.wait()));
+                std::thread::spawn(move || {
+                    start(&system, &worker, &task, number, &text, &apps.wait());
+                });
             }
         }
     }
@@ -192,8 +212,62 @@ impl<S: System> Engine for LocalEngine<S> {
                 let name = opening.name;
                 task.show(nothing_done(format!("Stopped. {name} may still open")));
             }
+            (Now::Unfinished(job), Action::Fix) => {
+                let number = task.number;
+                drop(task);
+                self.worker.work(&self.task, number, *job);
+            }
+            (Now::Working(buttons), action) => {
+                buttons.press(action);
+                task.now = Now::Working(buttons);
+            }
             (now, _) => task.now = now,
         }
+    }
+
+    fn answer(&self, text: &str) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            buttons.answer(text);
+        }
+    }
+}
+
+/// Lets the AI work, on a thread of its own.
+#[derive(Clone)]
+struct Worker {
+    tools: Arc<dyn Tools>,
+    /// Two tasks at once would share one mouse and one keyboard.
+    turn: Arc<Mutex<()>>,
+}
+
+impl Worker {
+    fn work(&self, task: &Arc<Mutex<Task>>, number: u64, job: Job) {
+        let signal = Signal::default();
+        let mut face = {
+            let mut task = lock(task);
+            let Some(show) = task.show.clone().filter(|_| task.number == number) else {
+                return;
+            };
+            let (face, buttons) = face(show, &signal, PATIENCE);
+            task.now = Now::Working(buttons);
+            task.show(Scene::Working(job.progress()));
+            face
+        };
+        let (worker, task) = (self.clone(), task.clone());
+        std::thread::spawn(move || {
+            let turn = lock(&worker.turn);
+            let run = || job.run(&*worker.tools, &mut face, &signal);
+            let (scene, job) = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
+                let text = "This is a fault in openctrl. What was done before that stays done.";
+                (problem("Something went wrong", text, None).into(), None)
+            });
+            drop(turn);
+            let mut task = lock(&task);
+            if task.number == number {
+                task.now = job.map_or(Now::Finished, |job| Now::Unfinished(Box::new(job)));
+                task.show(scene);
+            }
+        });
     }
 }
 
@@ -208,16 +282,12 @@ impl Task {
 /// Finds out what the words mean and does it, as long as there is no newer command.
 fn start<S: System>(
     system: &Arc<S>,
+    worker: &Worker,
     task: &Arc<Mutex<Task>>,
     number: u64,
     text: &str,
     apps: &[App],
 ) {
-    let problem = |title: &str, text: &str| Scene::Problem {
-        title: title.into(),
-        text: text.into(),
-        fix: None,
-    };
     let scene = match understand(text, apps) {
         Meaning::Open(app) => return open_app(system, task, number, &app),
         Meaning::Visit(address) => {
@@ -230,15 +300,16 @@ fn start<S: System>(
             "This address hides where it leads",
             "What stands before the @ looks like the website, but it is not. If you trust the address, type only what comes \
              after the @.",
-        ),
+            None,
+        )
+        .into(),
         Meaning::Refused(Refused::NotAWebPage) => problem(
             "I only open web pages",
             "Their addresses look like example.com, or begin with https.",
-        ),
-        Meaning::Unknown => problem(
-            "I can’t do that yet",
-            "So far I open apps and websites. Try “open calculator” or “open example.com”.",
-        ),
+            None,
+        )
+        .into(),
+        Meaning::Unknown => return worker.work(task, number, Job::new(text)),
     };
     let task = lock(task);
     if task.number == number {
@@ -265,6 +336,7 @@ fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
             title: "Which one?".into(),
             about: text.into(),
             choices,
+            write: false,
         });
     }
 }
@@ -321,7 +393,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job::tests::{FakeTools, press};
+    use futures::StreamExt;
     use futures::channel::mpsc::UnboundedReceiver;
+    use futures::executor::block_on;
+    use openctrl_core::ai::Step as AiStep;
     use std::path::PathBuf;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
@@ -362,11 +438,27 @@ mod tests {
 
     impl Desk {
         fn submit(text: &str) -> Desk {
-            let engine = LocalEngine::new(FakeSystem::default());
+            Desk::with(FakeTools::default(), text)
+        }
+
+        fn with(tools: FakeTools, text: &str) -> Desk {
+            let engine = LocalEngine::new(FakeSystem::default(), tools);
             engine.apps.wait();
             let (show, scenes) = Show::new();
             engine.submit(text, show);
             Desk { engine, scenes }
+        }
+
+        /// Waits for the next scene that is not only about the way there.
+        fn next(&mut self) -> Scene {
+            block_on(async {
+                loop {
+                    match self.scenes.next().await.expect("a scene") {
+                        Scene::Working(_) => {}
+                        other => return other,
+                    }
+                }
+            })
         }
 
         fn finish(&self, outcome: Outcome) {
@@ -455,7 +547,7 @@ mod tests {
         let system = FakeSystem::default();
         let searching = system.searching.clone();
         let search = searching.lock().unwrap();
-        let engine = LocalEngine::new(system);
+        let engine = LocalEngine::new(system, FakeTools::default());
         let (show, scenes) = Show::new();
         engine.submit("open calculator", show);
         let mut desk = Desk { engine, scenes };
@@ -514,9 +606,84 @@ mod tests {
     }
 
     #[test]
-    fn is_honest_about_what_it_cannot_do_yet() {
-        let mut desk = Desk::submit("reply to Sam");
-        assert_eq!(desk.shown(), ["problem: I can’t do that yet"]);
+    fn what_needs_an_ai_says_so() {
+        let tools = FakeTools::default();
+        *tools.0.no_ai.lock().unwrap() = true;
+        let mut desk = Desk::with(tools, "reply to Sam");
+        assert!(matches!(desk.next(), Scene::Problem { title, .. } if title == "This needs an AI"));
+    }
+
+    fn new_note() -> Vec<AiStep> {
+        vec![press(), AiStep::Done("A new note is open".into())]
+    }
+
+    #[test]
+    fn everything_else_is_a_task_and_the_bar_shows_it_at_once() {
+        let tools = FakeTools::saying([new_note()]);
+        let thinking = tools.0.thinking.lock().unwrap();
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        assert_eq!(desk.shown()[0], "working: make a new note");
+        drop(thinking);
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "A new note is open"));
+        // Nothing is left to press.
+        desk.engine.press(Action::Stop);
+        desk.engine.press(Action::Fix);
+        assert!(desk.shown().is_empty());
+    }
+
+    #[test]
+    fn stop_ends_a_task() {
+        let tools = FakeTools::saying([new_note()]);
+        let thinking = tools.0.thinking.lock().unwrap();
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        desk.engine.press(Action::Stop);
+        drop(thinking);
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+    }
+
+    /// Two tasks at once would share one mouse and one keyboard.
+    #[test]
+    fn a_new_command_ends_the_task_before_and_waits_for_that() {
+        let tools = FakeTools::saying([new_note(), new_note()]);
+        let thinking = tools.0.thinking.lock().unwrap();
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        while *tools.0.asked.lock().unwrap() == 0 {
+            std::thread::yield_now();
+        }
+        let (show, scenes) = Show::new();
+        desk.engine.submit("make another note", show);
+        let mut old = std::mem::replace(&mut desk.scenes, scenes);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 1);
+        drop(thinking);
+        assert!(matches!(desk.next(), Scene::Done { .. }));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+        while let Ok(scene) = old.try_recv() {
+            assert!(matches!(scene, Scene::Working(_)), "{scene:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_can_go_on_after_a_problem() {
+        let tools = FakeTools::saying([vec![press()], vec![AiStep::Done("Done".into())]]);
+        *tools.0.price.lock().unwrap() = 1.0;
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        assert!(matches!(desk.next(), Scene::Problem { fix: Some(_), .. }));
+        desk.engine.press(Action::Fix);
+        desk.engine.press(Action::Fix); // twice by accident
+        assert!(matches!(desk.next(), Scene::Done { .. }));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn an_answer_in_words_reaches_the_task() {
+        let ask = AiStep::Ask("What should it be called?".into(), vec![]);
+        let tools = FakeTools::saying([vec![ask], new_note()]);
+        let mut desk = Desk::with(tools, "make a new note");
+        assert!(matches!(desk.next(), Scene::Question { write: true, .. }));
+        desk.engine.answer("Shopping");
+        assert!(matches!(desk.next(), Scene::Done { .. }));
     }
 
     #[test]

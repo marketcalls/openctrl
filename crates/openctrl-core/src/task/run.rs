@@ -3,7 +3,6 @@
 use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::rules::RULES;
-use super::words;
 use super::{Outcome, Report, Worker};
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn};
@@ -61,7 +60,6 @@ impl<'w, 'a> Run<'w, 'a> {
         if memory.talk.is_empty()
             && let Some(words) = &memory.told.words
         {
-            memory.progress.title = words::title(words);
             let words = memory.masker.mask(words);
             memory.talk.push(Turn::Person(words));
         }

@@ -12,6 +12,7 @@ use gpui::{
     ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Window, WindowBounds,
     WindowHandle,
 };
+use openctrl_core::Part;
 use std::rc::Rc;
 
 /// Runs the app until it quits. `ready` is called when a person could use it.
@@ -87,9 +88,16 @@ impl Windows {
             }
         })
         .detach();
-        cx.subscribe(overlay, |this, _, _: &WantsSettings, cx| {
-            this.settings(None, cx)
-        })
+        cx.subscribe(
+            overlay,
+            |this, _, WantsSettings(part): &WantsSettings, cx| {
+                let view = part.map(|part| match part {
+                    Part::Shortcut | Part::Ai => View::Page(Page::General),
+                    Part::Permissions => View::Permissions,
+                });
+                this.settings(view, cx);
+            },
+        )
         .detach();
         // Two icons, or keys that belong to a version that is about to end, would only confuse.
         cx.subscribe(&updates, |this, _, _: &Leaving, cx| {
