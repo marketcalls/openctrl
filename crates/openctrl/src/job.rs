@@ -69,6 +69,11 @@ impl Job {
         }
     }
 
+    /// Whether it can still take in words. A command that needs no AI is over before anyone has said them.
+    pub fn hears(&self) -> bool {
+        self.local.is_none()
+    }
+
     /// What the bar shows until the task itself says more.
     pub fn progress(&self) -> Progress {
         self.rest.progress().clone()

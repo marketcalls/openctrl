@@ -270,6 +270,14 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
+    fn wait(&self) {
+        self.engine.wait();
+    }
+
+    fn add(&self, words: &str) -> bool {
+        self.engine.add(words)
+    }
+
     fn answer(&self, text: &str) {
         self.observer.now().asked = None;
         self.engine.answer(text);

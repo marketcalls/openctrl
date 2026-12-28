@@ -230,7 +230,9 @@ impl<'w, 'a> Run<'w, 'a> {
         };
         let mut tried = false;
         loop {
-            self.hold()?;
+            if self.hold()? && self.hear_added() {
+                return Ok(()); // the request does not know it yet
+            }
             self.may_ask()?;
             self.memory.turns += 1;
             self.reply = Heard::default();
@@ -432,8 +434,8 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person has the mouse. The end if they pressed Stop.
-    pub(super) fn hold(&mut self) -> Result<(), Outcome> {
+    /// Waits while the person has the mouse or speaks, and gives back whether they did. The end if they pressed Stop.
+    pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {
             match self.worker.signal.check() {
@@ -441,7 +443,7 @@ impl<'w, 'a> Run<'w, 'a> {
                     if paused {
                         self.show();
                     }
-                    return Ok(());
+                    return Ok(paused);
                 }
                 Err(Trouble::Paused) => {
                     let progress = self.memory.progress.clone();

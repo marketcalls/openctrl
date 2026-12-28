@@ -116,6 +116,13 @@ impl Run<'_, '_> {
         if let Some(outcome) = self.reply.end.take() {
             return Err(outcome);
         }
+        let mut said = std::mem::take(&mut self.reply.answers);
+        said.extend(self.take_added());
+        for words in said {
+            if let Turn::Person(words) = words {
+                self.note(format!("The person said: {}", words.as_str()));
+            }
+        }
         let seen = self.look()?;
         self.tell(&seen);
         self.shown = seen.clone();
@@ -284,6 +291,31 @@ mod tests {
             !agent.screen.contains("Pressing Light"),
             "that was told before"
         );
+    }
+
+    #[test]
+    fn what_the_person_says_meanwhile_reaches_the_agent() {
+        let mut agent = Agent::new(page());
+        agent.stage.person.in_pause = ["not the light".into()].into();
+        agent.stage.after(0, Moment::Find, |w| w.signal.pause());
+        let name = Action::SetValue(agent.number("Name"), "hall".into());
+        let heard = agent.asks(vec![agent.press("Light"), name]);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+        assert!(agent.screen.contains("The person said: not the light"));
+        // It was told, and does not hold back anything any more.
+        assert!(!agent.asks(vec![agent.press("Next")]).failed);
+        assert!(!agent.screen.contains("not the light"));
+    }
+
+    #[test]
+    fn words_after_the_last_step_reach_the_agent_too() {
+        let mut agent = Agent::new(page());
+        agent.stage.person.adds = [vec![], vec!["now the attic".into()]].into();
+        let heard = agent.asks(vec![agent.press("Light")]);
+        assert!(!heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        assert!(agent.screen.contains("The person said: now the attic"));
     }
 
     #[test]

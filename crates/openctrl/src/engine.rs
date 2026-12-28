@@ -10,6 +10,7 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::Signal;
+use openctrl_core::spoken::stops;
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, suggest,
     understand,
@@ -280,6 +281,23 @@ impl<S: System> Engine for LocalEngine<S> {
         }
     }
 
+    fn wait(&self) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            buttons.wait();
+        }
+    }
+
+    fn add(&self, words: &str) -> bool {
+        if stops(words) {
+            self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
+            return true;
+        }
+        match &lock(&self.task).now {
+            Now::Working(buttons) => buttons.add(words),
+            _ => false,
+        }
+    }
+
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         lock(&self.visits.1).take()
     }
@@ -301,7 +319,8 @@ impl Worker {
             let Some(show) = task.show.clone().filter(|_| task.number == number) else {
                 return;
             };
-            let (face, buttons) = face(show, &signal, PATIENCE);
+            let (face, mut buttons) = face(show, &signal, PATIENCE);
+            buttons.hears = job.hears();
             task.now = Now::Working(buttons);
             face
         };
@@ -542,6 +561,13 @@ pub mod tests {
                     }
                 }
             })
+        }
+
+        fn after_the_pause(&mut self) -> Scene {
+            match self.next() {
+                Scene::Paused(_) => self.next(),
+                other => other,
+            }
         }
 
         fn finish(&self, outcome: Outcome) {
@@ -785,6 +811,57 @@ pub mod tests {
         desk.engine.press(Action::Fix); // twice by accident
         assert!(matches!(desk.next(), Scene::Done { .. }));
         assert_eq!(*tools.0.asked.lock().unwrap(), 2);
+    }
+
+    /// The AI thinks while this runs, and answers with a step afterwards.
+    fn while_it_thinks(replies: Vec<Vec<AiStep>>, then: impl FnOnce(&Desk)) -> (Desk, FakeTools) {
+        let tools = FakeTools::saying(replies);
+        let thinking = tools.0.thinking.lock().unwrap();
+        let desk = Desk::with(tools.clone(), "make a new note");
+        while *tools.0.asked.lock().unwrap() == 0 {
+            std::thread::yield_now();
+        }
+        then(&desk);
+        drop(thinking);
+        (desk, tools)
+    }
+
+    #[test]
+    fn a_task_waits_while_the_person_speaks_and_goes_on_with_their_words() {
+        let replies = vec![new_note(), new_note()];
+        let (mut desk, tools) = while_it_thinks(replies, |desk| desk.engine.wait());
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 0, "it waits");
+        assert!(desk.engine.add("no, not a new one"));
+        assert!(matches!(desk.after_the_pause(), Scene::Done { .. }));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
+        let pressed = *tools.0.pressed.lock().unwrap();
+        assert_eq!(pressed, 1, "only what the new plan says");
+        assert!(!desk.engine.add("one more"), "it cannot hear this any more");
+    }
+
+    #[test]
+    fn a_plain_stop_ends_the_task_without_the_ai() {
+        let (mut desk, tools) = while_it_thinks(vec![new_note()], |desk| {
+            desk.engine.wait();
+            assert!(desk.engine.add("Stop it."));
+        });
+        assert!(matches!(desk.after_the_pause(), Scene::Done { text, .. } if text == "Stopped"));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 1);
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_command_without_ai_does_not_wait_for_words_that_it_could_not_use() {
+        let mut desk = Desk::submit("open calculator");
+        desk.engine.wait();
+        assert!(!desk.engine.add("now the photo studio"));
+        desk.finish(Ok(()));
+        assert!(matches!(desk.next(), Scene::Done { .. }));
+        let mut desk = Desk::submit("mute");
+        desk.engine.wait();
+        assert!(!desk.engine.add("and put this window on the left"));
+        desk.next();
     }
 
     #[test]

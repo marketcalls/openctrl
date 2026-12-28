@@ -28,6 +28,8 @@ pub struct Face {
 pub struct Buttons {
     signal: Signal,
     shared: Arc<Shared>,
+    /// Whether anyone asks for words that the person adds.
+    pub hears: bool,
 }
 
 #[derive(Default)]
@@ -41,6 +43,8 @@ struct Now {
     /// Only then an answer counts.
     asking: bool,
     answer: Option<Answer>,
+    /// What the person said meanwhile, until the task asks for it.
+    added: Vec<String>,
 }
 
 enum Answer {
@@ -53,6 +57,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
     let buttons = Buttons {
         signal: signal.clone(),
         shared: shared.clone(),
+        hears: true,
     };
     let face = Face {
         show,
@@ -73,6 +78,24 @@ impl Buttons {
             Action::Undo | Action::Fix => return, // only after the task
         }
         self.shared.answered.notify_all();
+    }
+
+    /// The person speaks, and may want something else than what comes next.
+    pub fn wait(&self) {
+        if self.hears {
+            self.signal.pause();
+        }
+    }
+
+    /// Returns whether the task can hear it.
+    pub fn add(&self, words: &str) -> bool {
+        if self.hears {
+            // Before the task goes on, or it would take one more step without them.
+            self.shared.now().added.push(words.into());
+            self.signal.resume();
+            self.shared.answered.notify_all();
+        }
+        self.hears
     }
 
     pub fn answer(&self, text: &str) {
@@ -225,7 +248,7 @@ impl Person for Face {
     }
 
     fn added(&mut self) -> Vec<String> {
-        Vec::new() // the bar has no place yet where the person could add any
+        std::mem::take(&mut self.shared.now().added)
     }
 }
 
@@ -400,6 +423,23 @@ mod tests {
         let signal = desk.signal.clone();
         assert!(desk.face.allows(&question(), &signal));
         assert_eq!(signal.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_task_waits_for_what_the_person_says_and_hears_it_once() {
+        let mut desk = Desk::new(PATIENCE);
+        let signal = desk.signal.clone();
+        desk.buttons.wait();
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        let buttons = desk.buttons.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            buttons.add("no, the attic");
+        });
+        desk.face.wait_for_resume(&signal);
+        assert_eq!(signal.check(), Ok(()));
+        assert_eq!(desk.face.added(), ["no, the attic"]);
+        assert_eq!(desk.face.added(), [""; 0]);
     }
 
     #[test]

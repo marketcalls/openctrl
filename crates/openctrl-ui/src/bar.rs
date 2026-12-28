@@ -83,7 +83,27 @@ pub struct Bar {
     listening: Option<Listening>,
     /// Why the words may not be all.
     about_words: Option<String>,
+    /// Whom the person speaks to. It is certain from the moment when they begin.
+    speaks_to: Option<To>,
+    /// What stands above Resume, if it is not only that the person took the mouse.
+    your_turn: Option<String>,
 }
+
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    /// It is a new command.
+    Bar,
+    Question,
+    Task {
+        /// The person had the mouse before.
+        paused: bool,
+    },
+    /// What they spoke to is gone, and something else is there that they did not mean.
+    Nobody,
+}
+
+/// Half a sentence can mean the opposite, so the task gets nothing of it.
+const SAY_AGAIN: &str = "Please say that again";
 
 impl EventEmitter<BarEvent> for Bar {}
 
@@ -152,12 +172,29 @@ impl Bar {
             news: None,
             listening: None,
             about_words: None,
+            speaks_to: None,
+            your_turn: None,
         }
     }
 
-    /// What was said stands in the line, and Return starts it, as if the person had typed it.
+    /// What was said stands in the line, and Return starts it, as if the person had typed it. During a task it is for that task.
     pub fn hear(&mut self, moment: Moment, window: &mut Window, cx: &mut Context<Self>) {
         self.about_words = None;
+        let to = match self.speaks_to {
+            Some(to) if !matches!(moment, Moment::Starting) => to,
+            _ => self.who_listens(),
+        };
+        let is_last = matches!(
+            moment,
+            Moment::Over { .. } | Moment::Kept { .. } | Moment::Problem { .. }
+        );
+        self.speaks_to = (!is_last).then_some(to);
+        match to {
+            To::Nobody => return,
+            To::Task { paused } if is_last => return self.task_hears(moment, paused, window, cx),
+            To::Task { .. } => self.engine.wait(),
+            To::Bar | To::Question => {}
+        }
         let is_all = matches!(moment, Moment::Over { .. });
         let words = match moment {
             Moment::Starting => {
@@ -201,12 +238,72 @@ impl Bar {
         }
         if is_all && self.preferences.read(cx).settings().speech.start_at_once {
             // Like Return, so after the suggestions for these words are there.
-            cx.defer_in(window, move |this, window, cx| match this.scene {
-                None => this.submit_typed(window, cx),
-                Some(_) => this.answer(&words, window, cx),
+            cx.defer_in(window, move |this, window, cx| match (to, &this.scene) {
+                (To::Question, _) => this.answer(&words, window, cx),
+                (_, None) => this.submit_typed(window, cx),
+                _ => {}
             });
         }
         cx.notify();
+    }
+
+    fn who_listens(&self) -> To {
+        match self.scene {
+            Some(Scene::Question { .. }) => To::Question,
+            Some(Scene::Working(_)) => To::Task { paused: false },
+            Some(Scene::Paused(_)) => To::Task { paused: true },
+            _ => To::Bar,
+        }
+    }
+
+    /// The last of what the person said while a task runs. It waited for that.
+    fn task_hears(
+        &mut self,
+        moment: Moment,
+        paused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.done_listening(cx);
+        self.write("", cx);
+        let goes_on = match moment {
+            Moment::Over { words } if words.is_empty() => {
+                if !paused {
+                    self.engine.press(Action::Resume);
+                }
+                !paused
+            }
+            Moment::Over { words } => {
+                if !self.engine.add(&words) {
+                    return self.submit(words, window, cx); // it has ended meanwhile
+                }
+                true
+            }
+            Moment::Problem { title, .. } => {
+                self.engine.wait(); // perhaps nobody has listened at all
+                self.your_turn = Some(title);
+                false
+            }
+            _ => {
+                self.your_turn = Some(SAY_AGAIN.into());
+                false
+            }
+        };
+        // At once, or the bar would say for a moment that it is the person's turn.
+        if goes_on && let Some(Scene::Paused(progress)) = &self.scene {
+            self.scene = Some(Scene::Working(progress.clone()));
+        }
+        cx.notify();
+    }
+
+    /// Whether the words of the person stand where a task would be.
+    fn hears_for_task(&self) -> bool {
+        self.listening.is_some() && matches!(self.speaks_to, Some(To::Task { .. }))
+    }
+
+    /// The person speaks right now.
+    pub fn is_listening(&self) -> bool {
+        self.listening.is_some()
     }
 
     fn done_listening(&mut self, cx: &mut Context<Self>) {
@@ -290,6 +387,8 @@ impl Bar {
         self.getting_ready = false;
         self.listening = None;
         self.about_words = None;
+        self.speaks_to = None;
+        self.your_turn = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         cx.notify();
     }
@@ -356,6 +455,14 @@ impl Bar {
 
     fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
         let write = matches!(scene, Scene::Question { write: true, .. });
+        if matches!(scene, Scene::Question { .. }) && self.hears_for_task() {
+            self.speaks_to = Some(To::Nobody);
+            self.done_listening(cx);
+            self.write("", cx);
+        }
+        if !matches!(scene, Scene::Paused(_)) {
+            self.your_turn = None;
+        }
         self.scene = Some(scene);
         if std::mem::take(&mut self.starting) {
             self.input.update(cx, |input, cx| input.clear(cx));
@@ -379,6 +486,9 @@ impl Bar {
     }
 
     fn submit_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hears_for_task() {
+            return; // they are not finished
+        }
         if let Some(place) = self.selected {
             return self.submit_suggestion(place, window, cx);
         }
@@ -762,6 +872,13 @@ impl Render for Bar {
         }
         let content = match &self.scene {
             None => with_finished_steps(0, self.typing(cx), &self.theme),
+            Some(scene) if self.hears_for_task() => {
+                let finished = match scene {
+                    Scene::Working(progress) | Scene::Paused(progress) => progress.finished(),
+                    _ => 0,
+                };
+                with_finished_steps(finished, self.typing(cx), &self.theme)
+            }
             Some(scene) => {
                 let this = cx.weak_entity();
                 let view = SceneView::new(scene, &self.theme, move |pressed, _, cx| {
@@ -771,6 +888,7 @@ impl Render for Bar {
                 let field = write.then(|| self.answer_field(cx).into_any_element());
                 let view = view
                     .field(field)
+                    .your_turn(self.your_turn.clone())
                     .steps_open(self.steps_open)
                     .has_keyboard(window.is_window_active());
                 div().child(view)
@@ -817,6 +935,8 @@ pub mod tests {
         pub submitted: RefCell<Vec<String>>,
         pub pressed: RefCell<Vec<Action>>,
         pub answered: RefCell<Vec<String>>,
+        pub added: RefCell<Vec<String>>,
+        pub waits: std::cell::Cell<bool>,
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
         pub works: std::cell::Cell<bool>,
@@ -852,6 +972,18 @@ pub mod tests {
 
         fn answer(&self, text: &str) {
             self.answered.borrow_mut().push(text.into());
+        }
+
+        fn wait(&self) {
+            self.waits.set(true);
+        }
+
+        fn add(&self, words: &str) -> bool {
+            if self.works.get() {
+                self.waits.set(false);
+                self.added.borrow_mut().push(words.into());
+            }
+            self.works.get()
         }
 
         fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
@@ -1047,6 +1179,154 @@ pub mod tests {
             assert_eq!(*desk.engine.submitted.borrow(), ["plan it"]);
             assert_eq!(*desk.engine.answered.borrow(), answered);
         }
+    }
+
+    fn hear(desk: &Desk, moments: impl IntoIterator<Item = Moment>, cx: &mut TestAppContext) {
+        for moment in moments {
+            let hear = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+                bar.hear(moment, window, cx);
+            };
+            desk.window.update(cx, hear).unwrap();
+            cx.run_until_parked();
+        }
+    }
+
+    fn over(words: &str) -> Moment {
+        Moment::Over {
+            words: words.into(),
+        }
+    }
+
+    /// A task that runs, and what the person sees of it.
+    fn at_work(cx: &mut TestAppContext) -> Desk {
+        let desk = Desk::new(cx);
+        desk.write("plan it", cx);
+        desk.keys("enter", cx);
+        desk.engine.works.set(true);
+        desk.show(Scene::Working(Progress::default()), cx);
+        desk
+    }
+
+    fn shows(desk: &Desk, name: &'static str, cx: &mut TestAppContext) -> bool {
+        let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+        view.simulate_resize(gpui::size(px(500.0), px(400.0)));
+        view.run_until_parked();
+        view.debug_bounds(name).is_some()
+    }
+
+    #[gpui::test]
+    fn spoken_words_correct_the_task_that_runs(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        assert!(shows(&desk, "Stop", cx));
+        let now = Listening {
+            words: "no, the".into(),
+            ..Listening::default()
+        };
+        hear(&desk, [Moment::Starting, Moment::Listening(now)], cx);
+        assert!(desk.engine.waits.get(), "nothing happens while they speak");
+        desk.show(Scene::Paused(Progress::default()), cx);
+        assert_eq!(desk.text(cx), "no, the");
+        assert!(!shows(&desk, "Resume", cx), "they see their words instead");
+        hear(&desk, [over("no, the attic")], cx);
+        assert_eq!(*desk.engine.added.borrow(), ["no, the attic"]);
+        assert_eq!(*desk.engine.submitted.borrow(), ["plan it"]);
+        assert_eq!(desk.text(cx), "", "or it would stand in the next question");
+        assert!(shows(&desk, "Stop", cx) && !shows(&desk, "Resume", cx));
+    }
+
+    #[gpui::test]
+    fn after_a_silence_the_task_goes_on_unless_the_person_had_stopped_it_before(
+        cx: &mut TestAppContext,
+    ) {
+        for (paused, pressed) in [(false, vec![Action::Resume]), (true, vec![])] {
+            let desk = at_work(cx);
+            if paused {
+                desk.show(Scene::Paused(Progress::default()), cx);
+            }
+            hear(&desk, [Moment::Starting, over("")], cx);
+            assert_eq!(*desk.engine.pressed.borrow(), pressed);
+            assert_eq!(shows(&desk, "Resume", cx), paused);
+            assert!(desk.engine.added.borrow().is_empty());
+        }
+    }
+
+    /// Half a sentence can mean the opposite.
+    #[gpui::test]
+    fn a_task_waits_if_nobody_knows_what_the_person_said(cx: &mut TestAppContext) {
+        let kept = Moment::Kept {
+            words: "delete all of".into(),
+            why: "The rest got lost.".into(),
+        };
+        let problem = Moment::Problem {
+            title: "I can’t hear you".into(),
+            text: "No microphone is connected.".into(),
+            fix: None,
+        };
+        for (moments, says) in [
+            (vec![Moment::Starting, kept], SAY_AGAIN),
+            (vec![Moment::Starting, problem.clone()], "I can’t hear you"),
+            (vec![problem], "I can’t hear you"),
+        ] {
+            let desk = at_work(cx);
+            hear(&desk, moments, cx);
+            desk.show(Scene::Paused(Progress::default()), cx);
+            assert!(desk.engine.waits.get());
+            assert!(desk.engine.added.borrow().is_empty());
+            assert!(desk.engine.pressed.borrow().is_empty());
+            assert!(shows(&desk, "Resume", cx));
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.your_turn.clone();
+            let title = desk.window.update(cx, read).unwrap();
+            assert_eq!(title.as_deref(), Some(says));
+            // It is about this one time.
+            desk.show(Scene::Working(Progress::default()), cx);
+            assert_eq!(desk.window.update(cx, read).unwrap(), None);
+        }
+    }
+
+    /// The words were meant for something else.
+    #[gpui::test]
+    fn a_question_that_comes_while_the_person_speaks_is_not_answered_by_it(
+        cx: &mut TestAppContext,
+    ) {
+        let desk = at_work(cx);
+        hear(&desk, [Moment::Starting], cx);
+        let asked = Scene::Question {
+            progress: Progress::default(),
+            title: "What should it be called?".into(),
+            about: String::new(),
+            choices: vec![],
+            write: true,
+        };
+        desk.show(asked, cx);
+        let now = Listening {
+            words: "yes".into(),
+            ..Listening::default()
+        };
+        hear(&desk, [Moment::Listening(now), over("yes, the first")], cx);
+        assert_eq!(desk.text(cx), "");
+        assert!(desk.engine.answered.borrow().is_empty());
+        assert!(desk.engine.added.borrow().is_empty());
+        // The next time they know what they are asked.
+        hear(&desk, [Moment::Starting, over("Shopping")], cx);
+        assert_eq!(*desk.engine.answered.borrow(), ["Shopping"]);
+    }
+
+    #[gpui::test]
+    fn words_for_a_task_that_has_just_ended_are_the_next_command(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [Moment::Starting], cx);
+        desk.engine.works.set(false);
+        let done = Scene::Done {
+            progress: Progress::default(),
+            text: "Planned".into(),
+            undo: None,
+        };
+        desk.show(done, cx);
+        hear(&desk, [over("now the attic")], cx);
+        assert_eq!(
+            *desk.engine.submitted.borrow(),
+            ["plan it", "now the attic"]
+        );
     }
 
     #[gpui::test]
