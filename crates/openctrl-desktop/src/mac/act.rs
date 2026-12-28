@@ -369,9 +369,9 @@ impl Found {
     /// are waiting. So the next one goes out only when the field shows the one before. That makes at most one key on its way,
     /// with at most 20 letters that arrive together and in one field.
     ///
-    /// `is_secret` is for a field that is never read. There the next key waits for any change in the app, and at most as long
-    /// as [`settle`] does. An app that needs longer than that for one key gets the next one before. `replaced` is how much of
-    /// the old text is selected, because the first key takes its place.
+    /// `is_secret` is for a field that is never read, or shows only later what is in it. There the next key waits for any change
+    /// in the app, and at most as long as [`settle`] does. An app that needs longer than that for one key gets the next one
+    /// before. `replaced` is how much of the old text is selected, because the first key takes its place.
     fn send_text(
         &self,
         pieces: &[Piece],
@@ -704,6 +704,10 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
             }
             press(found, signal)
         }
+        _ if found.in_sheet => Err(Trouble::Failed(
+            "This cell has no value to set. Type into it instead, which replaces what is in it."
+                .into(),
+        )),
         _ => Err(Trouble::Failed("This control has no value to set.".into())),
     }
 }
@@ -853,11 +857,17 @@ fn without_selected(text: &str, selected: Option<Value>) -> String {
 
 fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
     let element = found.element()?;
-    if !takes_text(found.control()?.role) {
+    if !takes_text(found.control()?.role) && !found.in_sheet {
         return Err(Trouble::Failed("This control takes no text.".into()));
     }
     let pieces = pieces(text);
     if pieces.is_empty() {
+        return Ok(None);
+    }
+    if found.in_sheet {
+        // It may show the text only after Return, and nobody can wait for that. The next look tells what came of it.
+        found.take_focus(false, signal)?;
+        found.send_text(&pieces, true, 0, watch, signal)?;
         return Ok(None);
     }
     // The content of a password field is never read, not even its length.

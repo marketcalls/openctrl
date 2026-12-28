@@ -5,7 +5,7 @@ use super::kind::{self, Part, Words, kind};
 use super::page::overlap;
 use super::reading;
 pub use super::reading::{Limits, read_steadily};
-use super::tree::{Node, is_usable, takes_text};
+use super::tree::{Node, is_usable, place_in_sheet, takes_text};
 use openctrl_core::screen::{Place, Role};
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -253,7 +253,10 @@ fn understand(
     // Without all answers nobody knows whether this is a password field, so its content is not asked for.
     let is_harmless = gap.is_none() || is_known && !takes_text(role_here);
     let mut value = None;
-    if !secret && is_harmless && (has_value(role_here) || all && role_here == Role::Other) {
+    let has_value = has_value(role_here)
+        || all && role_here == Role::Other
+        || role_here == Role::Cell && place_in_sheet(&name).is_some();
+    if !secret && is_harmless && has_value {
         let answer = next.element.get("AXValue");
         gap = gap.or(failure(answer.as_ref().err()));
         value = answer.ok().and_then(|it| said(role_here, it));

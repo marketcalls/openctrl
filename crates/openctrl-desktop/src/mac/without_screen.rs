@@ -542,6 +542,44 @@ fn a_command_names_the_files_that_are_selected_and_counts_only_for_them() {
     );
 }
 
+// Cells
+
+const SHEET: &str = "
+AXTable Sheet 1
+  AXRow
+    AXCell B2=100
+    AXCell C2";
+
+#[test]
+fn text_goes_into_the_cell_of_a_sheet_that_has_the_focus() {
+    let (mut desk, drawn) = Desk::new(SHEET);
+    desk.app.focus(&drawn[3]);
+    let look = desk.look();
+    let (b2, c2) = (id(&look, "B2"), id(&look, "C2"));
+    let shown = |id| look.controls.iter().find(|it| it.id == id).unwrap();
+    assert_eq!(shown(b2).value.as_deref(), Some("100"));
+    assert!(shown(c2).focused);
+    assert_eq!(desk.run(&look, Action::Type(c2, "80".into())), Ok(None));
+    assert_eq!(drawn[3].text("AXValue").as_deref(), Some("80"));
+    // Another one that does not take the focus gets nothing.
+    fake::never_has_the_focus(&drawn[2]);
+    let done = desk.run(&look, Action::Type(b2, "120".into()));
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+    assert_eq!(drawn[2].text("AXValue").as_deref(), Some("100"));
+}
+
+/// There a letter is a command, such as one that deletes the message.
+#[test]
+fn the_cell_of_any_other_list_takes_no_text() {
+    let (mut desk, drawn) = Desk::new("AXTable Inbox\n  AXRow\n    AXCell Q3\n    AXCell Today");
+    desk.app.focus(&drawn[2]);
+    let look = desk.look();
+    let hash = Action::Type(id(&look, "Q3"), "#".into());
+    let none = Err(Trouble::Failed("This control takes no text.".into()));
+    assert_eq!(desk.run(&look, hash), none);
+    assert_eq!(desk.sent(), [""; 0]);
+}
+
 /// Whether each of these runs something: a double click on a file, Return with files selected, and a menu command for them.
 #[test]
 fn an_app_in_the_file_manager_is_known_although_its_ending_is_hidden() {

@@ -9,7 +9,7 @@ use super::near::near;
 use super::page::{inner_pages, inner_pages_at, is_for_selection, overlap, pages_around};
 use super::read::{Limits, Reading, read};
 use super::selected::{selected, selected_rows};
-use super::tree::{above, control, is_usable};
+use super::tree::{above, control, is_in_sheet, is_usable};
 use super::{Front, MOST_NODES, Mac, Remembered, keys, layout, menu, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::screen::{
@@ -71,6 +71,8 @@ pub struct Found {
     pub said: Vec<Said>,
     /// What is in the field at this moment.
     pub content: Option<String>,
+    /// The control is a cell of a sheet to calculate in, which takes text like a field.
+    pub in_sheet: bool,
     /// For a command in the menu bar: where the focus is, because that is what it applies to.
     pub focus: Option<Focus<Element>>,
     /// When the texts around were read.
@@ -278,6 +280,7 @@ impl Mac {
             path: None,
             said: Vec::new(),
             content: None,
+            in_sheet: false,
             focus: None,
             at: Instant::now(),
         })
@@ -393,6 +396,7 @@ impl Mac {
         found.target.control = Some(control(&read.nodes, index, id));
         found.element = Some(read.elements[index].clone());
         found.content = read.nodes[index].value.clone();
+        found.in_sheet = is_in_sheet(&read.nodes, index);
         self.fill(&mut found, front, &read, index, shown)?;
         if let Some(drop) = drop {
             let index = self.again(&read, window.place, drop)?;
@@ -512,6 +516,7 @@ fn empty(action: &Action, aim: Aim, front: &Front) -> Found {
         path: None,
         said: Vec::new(),
         content: None,
+        in_sheet: false,
         focus: None,
         at: Instant::now(),
     }
@@ -529,6 +534,7 @@ fn without_window(action: &Action, aim: Aim, target: Target, path: Option<PathBu
         path,
         said: Vec::new(),
         content: None,
+        in_sheet: false,
         focus: None,
         at: Instant::now(),
     }

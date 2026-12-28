@@ -196,9 +196,23 @@ fn rank(nodes: &[Node], index: usize) -> Option<u8> {
     let named = !node.name.is_empty();
     let in_front = node.part == Part::Dialog
         || above(nodes, index).any(|it| matches!(nodes[it].part, Part::Menu | Part::Dialog));
-    let usable = is_usable(node.role) || node.role == Role::Row && named;
+    // There each cell stands for itself, and the row would only say their names once more.
+    let is_line = || (index + 1..node.end).any(|it| is_in_sheet(nodes, it));
+    let is_row = node.role == Role::Row && named;
+    let usable = is_usable(node.role) || is_row && !is_line();
     if usable {
         return Some(if in_front { 0 } else { 2 });
+    }
+    if is_row {
+        return None;
+    }
+    if is_in_sheet(nodes, index) {
+        let is_empty = node.value.as_deref().is_none_or(str::is_empty);
+        return Some(match (node.focused, is_empty) {
+            (true, _) => 2,
+            (false, false) => 3,
+            (false, true) => 4,
+        });
     }
     let text = matches!(
         node.role,
@@ -224,6 +238,31 @@ pub fn told_by(nodes: &[Node], index: usize) -> impl Iterator<Item = usize> {
     })
 }
 
+/// Whether this is a cell of a sheet to calculate in: "B2" beside "C2". In any other list a letter is a command, so this has to
+/// be certain, and "Q3" alone can be the name of a file.
+pub fn is_in_sheet(nodes: &[Node], index: usize) -> bool {
+    let place = |it: usize| {
+        let is_cell = nodes[it].role == Role::Cell;
+        place_in_sheet(&nodes[it].name).filter(|_| is_cell)
+    };
+    let row = above(nodes, index).find(|it| nodes[*it].part == Part::Row);
+    let (Some((column, line)), Some(row)) = (place(index), row) else {
+        return false;
+    };
+    let mut others = (row + 1..nodes[row].end).filter_map(place);
+    others.any(|other| other.1 == line && other.0 != column)
+}
+
+/// The column and the line of "B2".
+pub fn place_in_sheet(name: &str) -> Option<(&str, &str)> {
+    let name = name.trim();
+    let (column, line) = name.split_at(name.find(|it: char| it.is_ascii_digit())?);
+    let is_column =
+        (1..=3).contains(&column.len()) && column.chars().all(|it| it.is_ascii_uppercase());
+    let is_line = !line.starts_with('0') && line.chars().all(|it| it.is_ascii_digit());
+    (is_column && is_line).then_some((column, line))
+}
+
 /// One of them as the rest of openctrl sees it.
 pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
     let node = &nodes[index];
@@ -236,7 +275,8 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         enabled: !node.disabled,
         focused: node.focused,
         place: node.place,
-        row: row(nodes, index),
+        // The names of the cells beside it say nothing.
+        row: row(nodes, index).filter(|_| !is_in_sheet(nodes, index)),
         free: free(nodes, index),
     }
 }
@@ -497,6 +537,45 @@ group
             chosen(window, 150),
             ["Save", "Read more", "Letter", "report.pdf 2 MB", "Files"]
         );
+    }
+
+    const SHEET: &str = "
+group
+  list Sheet 1
+    row
+      cell A1=Name
+      cell B1=Price
+    row
+      cell A2
+      cell B2
+  button Bold";
+
+    /// The AI has to name the one in which something is to be written.
+    #[test]
+    fn the_cells_of_a_sheet_are_listed_one_by_one() {
+        // First what can be pressed, then what holds something.
+        let all = ["Bold", "A1", "B1", "Sheet 1", "A2", "B2"];
+        assert_eq!(chosen(SHEET, 150), all);
+        assert_eq!(chosen(SHEET, 3), all[..3]);
+        let chosen = choose(&tree(&SHEET.replace("B2", "B2*")), 2).0;
+        assert_eq!(chosen[0].1.name, "B2");
+        assert!(chosen.iter().all(|it| it.1.row.is_none()));
+    }
+
+    /// Letters are commands in such a list.
+    #[test]
+    fn a_list_with_names_that_look_like_a_cell_stays_a_list() {
+        for cells in ["cell Q3\n    cell Today", "cell Q3\n    cell Q4", "cell Q3"] {
+            let nodes = tree(&format!("list Files\n  row\n    {cells}"));
+            let first = at(&nodes, "Q3");
+            let first = if nodes[first].role == Role::Row {
+                first + 1
+            } else {
+                first
+            };
+            assert!(!is_in_sheet(&nodes, first), "{cells}");
+            assert_eq!(choose(&nodes, 9).0.len(), 2, "{cells}");
+        }
     }
 
     #[test]
