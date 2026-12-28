@@ -1,0 +1,33 @@
+<h1>Lamps</h1>
+<table>
+  <thead>
+    <tr>
+      <th><button data-by="name">Name</button></th>
+      <th><button data-by="price">Price</button></th>
+      <th><button data-by="rating">Rating</button></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+{rows}
+  </tbody>
+</table>
+<script>
+  "use strict";
+  const list = document.querySelector("tbody");
+  let sorted = "";
+  for (const button of document.querySelectorAll("th button")) {
+    button.addEventListener("click", () => {
+      const by = button.dataset.by;
+      const down = sorted === by;
+      sorted = down ? "" : by;
+      const rows = [...list.rows].sort((a, b) => {
+        const [x, y] = [a.dataset[by], b.dataset[by]];
+        const order = by === "name" ? x.localeCompare(y) : x - y;
+        return down ? -order : order;
+      });
+      list.append(...rows);
+      tell("sorted", by);
+    });
+  }
+</script>

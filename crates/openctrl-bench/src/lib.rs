@@ -2,8 +2,30 @@
 
 use std::time::Duration;
 
+pub mod browse;
+pub mod check;
+#[cfg(test)]
+mod fake_app;
+pub mod folder;
+pub mod options;
+mod pages;
+pub mod pretend;
+pub mod prove;
+pub mod report;
+pub mod results;
+pub mod runner;
+pub mod said;
+pub mod server;
+pub mod task;
+pub mod tasks;
+pub mod world;
+
 #[cfg(target_os = "macos")]
 pub mod drive;
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub mod openctrl;
 #[cfg(target_os = "macos")]
 pub mod step1;
 #[cfg(target_os = "macos")]

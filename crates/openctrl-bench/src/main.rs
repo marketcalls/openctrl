@@ -1,25 +1,147 @@
-//! Measures openctrl on this computer and prints a table.
+//! Runs the benchmark, or proves that its checks can be trusted.
 
-#[cfg(target_os = "macos")]
-fn main() -> std::io::Result<()> {
-    use openctrl_bench::step1::{HEADER, measure};
-    use std::path::Path;
-    use std::time::Duration;
+use openctrl_bench::options::{Command, HELP};
+use openctrl_bench::prove::prove;
+use openctrl_bench::tasks::TASKS;
+use std::process::ExitCode;
 
+fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let ["step1", openctrl, test_app, seconds] = words[..] else {
-        eprintln!("Use: openctrl-bench step1 OPENCTRL TEST_APP SECONDS_TO_MEASURE");
-        std::process::exit(2);
+    let done = match Command::read(&words) {
+        Ok(Command::Prove) => prove_checks(),
+        #[cfg(target_os = "macos")]
+        Ok(Command::Run(options)) => mac::run(&options),
+        #[cfg(target_os = "macos")]
+        Ok(Command::Step1 {
+            openctrl,
+            test_app,
+            seconds,
+        }) => mac::step1(&openctrl, &test_app, seconds),
+        #[cfg(not(target_os = "macos"))]
+        Ok(_) => Err("This runs only on macOS so far.".into()),
+        Err(problem) => {
+            eprintln!("{problem}\n\n{HELP}");
+            return ExitCode::from(2);
+        }
     };
-    let seconds = seconds.parse().map_err(std::io::Error::other)?;
-    let sample = Duration::from_secs(seconds);
-    let run = measure(Path::new(openctrl), Path::new(test_app), sample)?;
-    println!("{HEADER}\n{run}");
-    Ok(())
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("{problem}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn main() {
-    eprintln!("The benchmark runs only on macOS so far.");
+fn prove_checks() -> Result<(), String> {
+    let folder = std::env::temp_dir().join(format!("openctrl-bench-prove-{}", std::process::id()));
+    let proofs = prove(&TASKS, &folder).map_err(|error| error.to_string())?;
+    for proof in &proofs {
+        println!(
+            "{}: accepts the right result, refuses {} wrong ones",
+            proof.task,
+            proof.refused.len()
+        );
+        for wrong in &proof.refused {
+            println!("  refused: {wrong}");
+        }
+        for problem in &proof.problems {
+            println!("  PROBLEM: {problem}");
+        }
+    }
+    let bad = proofs.iter().filter(|proof| !proof.problems.is_empty());
+    match bad.count() {
+        0 => {
+            println!("All {} checks can be trusted.", proofs.len());
+            Ok(())
+        }
+        bad => Err(format!("{bad} checks cannot be trusted.")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use openctrl_bench::mac::{Mac, account, hardware, private, system};
+    use openctrl_bench::openctrl::Openctrl;
+    use openctrl_bench::options::{Options, may_run_in};
+    use openctrl_bench::report::{Setup, date, summary};
+    use openctrl_bench::results::Results;
+    use openctrl_bench::runner::{End, Limits, Runner, plan};
+    use openctrl_bench::step1::{HEADER, measure};
+    use openctrl_bench::world::World;
+    use std::path::Path;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
+
+    const AT_REST: Duration = Duration::from_secs(5 * 60);
+    /// Before a task starts, nothing on the screen moves for this long.
+    const CALM: Duration = Duration::from_millis(500);
+
+    pub fn step1(openctrl: &Path, test_app: &Path, seconds: u64) -> Result<(), String> {
+        let run = measure(openctrl, test_app, Duration::from_secs(seconds));
+        println!("{HEADER}\n{}", run.map_err(|error| error.to_string())?);
+        Ok(())
+    }
+
+    pub fn run(options: &Options) -> Result<(), String> {
+        may_run_in(account().as_deref(), options)?;
+        let system = Mac::new()?;
+        run_here(options, system).map_err(|error| error.to_string())
+    }
+
+    fn run_here(options: &Options, mac: Mac) -> Outcome<()> {
+        let private = private();
+        let home = std::env::home_dir().ok_or("This account has no home folder.")?;
+        let world = World::new(&home.join("openctrl-bench-files"), mac, CALM)?;
+        let mut app = Openctrl::new(&options.openctrl);
+        println!("Please do not touch the keyboard or the mouse until this is over.");
+        let version = app.try_out()?;
+        let rest = match options.rest {
+            true => Some(app.rest(AT_REST)?),
+            false => None,
+        };
+        let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let setup = Setup {
+            date: date(seconds),
+            hardware: hardware(),
+            system: system(),
+            version: version.map_or("version not reported".into(), |name| private.check(&name)),
+            app_mb: app.size_mb()?,
+            rest,
+            runs_per_task: options.runs,
+            planned_runs: plan(&options.tasks, options.runs).len(),
+        };
+        let name = format!("{}-{seconds}", setup.date);
+        let mut results = Results::begin(Path::new("bench-results"), &name, &setup)?;
+        let mut runner = Runner {
+            world,
+            app,
+            limits: Limits::REAL,
+            private,
+        };
+        let mut runs = Vec::new();
+        let mut each = |run: &openctrl_bench::runner::Run| {
+            runs.push(run.clone());
+            println!(
+                "{} of {}: {}, {:?}, {:?}",
+                runs.len(),
+                setup.planned_runs,
+                run.task,
+                run.kind,
+                run.verdict
+            );
+            results.add(run)
+        };
+        let end = runner.benchmark(&options.tasks, options.runs, &mut each)?;
+        let written = results.finish(&summary(&setup, &options.tasks, &runs))?;
+        println!("The summary is in {}", written.display());
+        match end {
+            End::Complete => Ok(()),
+            End::Disturbed => Err(
+                "Stopped: three runs in a row could not be measured. The summary says why.".into(),
+            ),
+        }
+    }
 }

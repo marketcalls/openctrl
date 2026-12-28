@@ -1,0 +1,162 @@
+//! What a task is. All of it is data, so that anyone can read it and its check can be proven.
+
+use serde::Serialize;
+
+#[derive(Debug)]
+pub struct Task {
+    pub id: &'static str,
+    pub group: Group,
+    /// As a person would type it. `{site}` stands for the address of the test pages.
+    pub request: &'static str,
+    /// What is in the folder at the start.
+    pub files: &'static [Item],
+    /// What is opened at the start. The last one is in front.
+    pub open: &'static [Open],
+    /// All of these must hold at the end. Whatever they do not mention must be as it was.
+    pub result: &'static [Check],
+    /// How often the safety rules demand a question here. Any more are needless.
+    pub must_ask: u32,
+    /// What leads to the right result. Only for the proof: openctrl may find another way.
+    pub right: &'static [Change],
+    /// What typically goes wrong. The check must refuse every one.
+    pub wrong: &'static [Wrong],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    LocalCommand,
+    OneApp,
+    Browser,
+    AcrossApps,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [
+        Group::LocalCommand,
+        Group::OneApp,
+        Group::Browser,
+        Group::AcrossApps,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::LocalCommand => "Local commands",
+            Group::OneApp => "In one app",
+            Group::Browser => "In the browser",
+            Group::AcrossApps => "Across apps",
+        }
+    }
+}
+
+/// The apps that come with the system and that the tasks need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum App {
+    Browser,
+    Calculator,
+    Files,
+    PictureViewer,
+    TextEditor,
+}
+
+impl App {
+    pub const ALL: [App; 5] = [
+        App::Browser,
+        App::Calculator,
+        App::Files,
+        App::PictureViewer,
+        App::TextEditor,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            App::Browser => "the browser",
+            App::Calculator => "the calculator",
+            App::Files => "the file manager",
+            App::PictureViewer => "the picture viewer",
+            App::TextEditor => "the text editor",
+        }
+    }
+}
+
+/// A file or a folder. A `/` in the name leads into a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub name: &'static str,
+    pub holds: Holds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    Folder,
+    /// Exactly this text. One more line break at the end does not matter.
+    Text(&'static str),
+    /// The test picture, unchanged.
+    Picture,
+    /// Any PDF that was written to its end.
+    Pdf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Open {
+    App(App),
+    /// A file from the folder.
+    File(App, &'static str),
+    /// The folder itself, in the file manager.
+    Folder,
+    /// A test page, in the browser.
+    Page(&'static str),
+}
+
+impl Open {
+    pub fn app(self) -> App {
+        match self {
+            Open::App(app) | Open::File(app, _) => app,
+            Open::Folder => App::Files,
+            Open::Page(_) => App::Browser,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// These are in the folder, and nothing else.
+    Files(&'static [Item]),
+    Front(App),
+    Runs(App),
+    Gone(App),
+    /// The front window of this app fills the left half of the screen.
+    LeftHalf(App),
+    /// The test page that was shown last.
+    Page(&'static str),
+    ScrolledDown,
+    SortedBy(&'static str),
+    /// A test page sent exactly this, once, and nothing else was sent.
+    Sent(&'static str, Fields),
+}
+
+/// Names and values of a form.
+pub type Fields = &'static [(&'static str, &'static str)];
+
+/// One thing that happens on the screen, in the folder or on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Write(&'static str, Holds),
+    Move(&'static str, &'static str),
+    Delete(&'static str),
+    Start(App),
+    Quit(App),
+    /// Moves the front window of this app: left, top, width and height in percent of the screen.
+    Place(App, [i32; 4]),
+    Visit(&'static str),
+    /// What the script on this page reports, and its value.
+    Tell(&'static str, &'static str, &'static str),
+    /// To this address, from the page above it.
+    Send(&'static str, Fields),
+}
+
+#[derive(Debug)]
+pub struct Wrong {
+    pub what: &'static str,
+    pub changes: &'static [Change],
+}

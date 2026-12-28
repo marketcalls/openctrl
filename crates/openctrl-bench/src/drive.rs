@@ -2,6 +2,7 @@
 //!
 //! Keys go to whatever window has the focus. Callers check first that it is the one they started.
 
+use crate::runner::Heard;
 use crate::usage::ticks_to_duration;
 use mach2::mach_time::mach_absolute_time;
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString};
@@ -11,10 +12,10 @@ use objc2_core_graphics::{
     kCGWindowOwnerPID,
 };
 use serde::Deserialize;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,33 +33,44 @@ pub struct Event {
     pub ticks: u64,
     /// How many characters. Never which ones.
     pub chars: Option<usize>,
+    /// Of the app, when it says that it has started.
+    pub version: Option<String>,
 }
 
 /// A running app. It is stopped when this value is dropped.
 pub struct App {
     child: Child,
-    events: Receiver<Event>,
+    /// Everything it reports, with the time when it arrived here.
+    lines: Receiver<(Instant, String)>,
 }
 
 impl App {
     pub fn start(program: &Path, args: &[&str]) -> io::Result<App> {
+        App::start_with(program, args, Stdio::null())
+    }
+
+    /// An app that also reads what [`App::tell`] says.
+    pub fn start_with_answers(program: &Path, args: &[&str]) -> io::Result<App> {
+        App::start_with(program, args, Stdio::piped())
+    }
+
+    fn start_with(program: &Path, args: &[&str], input: Stdio) -> io::Result<App> {
         let mut child = Command::new(program)
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(input)
             .stdout(Stdio::piped())
             .spawn()?;
         let output = child.stdout.take().expect("the output is piped");
-        let (send, events) = channel();
+        let (send, lines) = channel();
         thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
-                if let Ok(event) = serde_json::from_str(&line)
-                    && send.send(event).is_err()
-                {
+                // Libraries write other things in between.
+                if line.starts_with('{') && send.send((Instant::now(), line)).is_err() {
                     break;
                 }
             }
         });
-        Ok(App { child, events })
+        Ok(App { child, lines })
     }
 
     pub fn pid(&self) -> u32 {
@@ -70,10 +82,28 @@ impl App {
         let end = Instant::now() + limit;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            let next = self.events.recv_timeout(left).ok()?;
-            if next.name == event {
+            let (_, line) = self.lines.recv_timeout(left).ok()?;
+            if let Ok(next) = serde_json::from_str::<Event>(&line)
+                && next.name == event
+            {
                 return Some(next);
             }
+        }
+    }
+
+    /// Waits for the next report, whatever it is.
+    pub fn hear(&mut self, limit: Duration) -> Heard {
+        match self.lines.recv_timeout(limit) {
+            Ok((at, line)) => Heard::Line(at, line),
+            Err(RecvTimeoutError::Timeout) => Heard::Nothing,
+            Err(RecvTimeoutError::Disconnected) => Heard::Ended,
+        }
+    }
+
+    /// Sends one line. An app that has ended or does not listen misses it.
+    pub fn tell(&mut self, line: &str) {
+        if let Some(input) = &mut self.child.stdin {
+            let _ = writeln!(input, "{line}");
         }
     }
 }
@@ -215,6 +245,26 @@ mod tests {
         let start = Instant::now();
         assert!(app.wait_for("ready", Duration::from_millis(100)).is_none());
         assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_question_gets_its_answer() {
+        let script = r#"echo '{"event":"question","number":3}'; read -r line; echo "$line""#;
+        let mut app = App::start_with_answers(Path::new(SHELL), &["-c", script]).unwrap();
+        let limit = Duration::from_secs(5);
+        assert!(matches!(app.hear(limit), Heard::Line(_, line) if line.contains("question")));
+        app.tell(r#"{"answer":3,"yes":true}"#);
+        assert!(matches!(app.hear(limit), Heard::Line(_, line) if line.contains(r#""answer":3"#)));
+        assert_eq!(app.hear(limit), Heard::Ended);
+        app.tell("nobody is there any more");
+    }
+
+    #[test]
+    fn a_broken_report_is_heard_and_other_output_is_not() {
+        let mut app = shell(r#"echo hello; echo '{"event":'; sleep 5"#);
+        let heard = app.hear(Duration::from_secs(5));
+        assert!(matches!(heard, Heard::Line(_, line) if line == r#"{"event":"#));
+        assert_eq!(app.hear(Duration::from_millis(20)), Heard::Nothing);
     }
 
     #[test]

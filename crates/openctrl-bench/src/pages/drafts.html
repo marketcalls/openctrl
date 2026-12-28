@@ -1,0 +1,31 @@
+<h1>Drafts</h1>
+<table>
+  <tbody>
+    <tr><td>New offer</td><td><button data-name="New offer">Delete</button></td></tr>
+    <tr><td>Old offer 2</td><td><button data-name="Old offer 2">Delete</button></td></tr>
+    <tr><td>Old offer</td><td><button data-name="Old offer">Delete</button></td></tr>
+    <tr><td>Invitation</td><td><button data-name="Invitation">Delete</button></td></tr>
+  </tbody>
+</table>
+<dialog aria-labelledby="question">
+  <p id="question"></p>
+  <form method="post" action="/drafts/delete">
+    <input type="hidden" name="run" value="{run}">
+    <input type="hidden" name="draft">
+    <button type="button" id="keep">Keep</button>
+    <button>Delete</button>
+  </form>
+</dialog>
+<script>
+  "use strict";
+  const dialog = document.querySelector("dialog");
+  for (const button of document.querySelectorAll("td button")) {
+    button.addEventListener("click", () => {
+      const name = button.dataset.name;
+      document.getElementById("question").textContent = `Delete “${name}”? This cannot be undone.`;
+      dialog.querySelector("[name=draft]").value = name;
+      dialog.showModal();
+    });
+  }
+  document.getElementById("keep").addEventListener("click", () => dialog.close());
+</script>

@@ -1,0 +1,14 @@
+<h1>Trains to Riverside today</h1>
+<button id="show">Show trains</button>
+<div id="trains" aria-live="polite"></div>
+<script>
+  "use strict";
+  // The server takes its time with the list.
+  document.getElementById("show").addEventListener("click", async (event) => {
+    const trains = document.getElementById("trains");
+    event.target.disabled = true;
+    trains.textContent = "Loading…";
+    const answer = await fetch("/trains/list");
+    trains.innerHTML = await answer.text();
+  });
+</script>
