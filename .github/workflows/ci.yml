@@ -44,3 +44,9 @@ jobs:
       - name: All checks
         shell: bash
         run: bash scripts/check.sh
+      # These work a small window of their own. Other tests that are left out need a person, a microphone or a permission.
+      - name: On the screen of Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: bash
+        run: cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output

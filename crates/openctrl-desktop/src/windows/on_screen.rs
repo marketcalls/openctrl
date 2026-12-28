@@ -1,0 +1,692 @@
+//! The whole way through the real system, with a small window of our own and with nothing else.
+//!
+//! These need a screen that nobody uses at that moment, so they run only when asked:
+//!
+//! `cargo test -p openctrl-desktop -- --ignored --test-threads 1`
+//!
+//! They read and touch only the window that a test has started itself, see `test_window`.
+
+use super::act::bring;
+use super::pixels::Pixels;
+use super::post::pointer;
+use super::test_window::{EVENT, TITLE, program};
+use super::{Windows, apps, permissions, system, text};
+use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::safety::{Approved, Rules, Told, Verdict};
+use openctrl_core::screen::{
+    Control, ControlId, Desktop, Look, Role, Settled, Signal, Target, Trouble,
+};
+use std::collections::HashSet;
+use std::io::{BufRead, BufReader};
+use std::process::Child;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
+
+const PATIENCE: Duration = Duration::from_secs(10);
+const LONG: Duration = Duration::from_secs(2);
+/// Long enough for something that must not arrive.
+const A_WHILE: Duration = Duration::from_millis(500);
+
+/// The window and openctrl's view of it.
+struct Bench {
+    app: Child,
+    events: Receiver<String>,
+    handle: HWND,
+    windows: Windows,
+}
+
+impl Bench {
+    fn new() -> Bench {
+        Bench::with("")
+    }
+
+    fn with(special: &str) -> Bench {
+        system::count_in_pixels();
+        let mut app = program(special).spawn().unwrap();
+        let out = app.stdout.take().unwrap();
+        let (send, events) = channel();
+        thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some((_, event)) = line.split_once(EVENT) {
+                    let _ = send.send(event.to_string());
+                }
+            }
+        });
+        let ready = events
+            .recv_timeout(PATIENCE)
+            .expect("the window did not open");
+        let handle: usize = ready.strip_prefix("ready ").unwrap().parse().unwrap();
+        let windows = Windows::only(app.id());
+        let bench = Bench {
+            app,
+            events,
+            handle: HWND(handle as *mut _),
+            windows,
+        };
+        assert_eq!(bring(bench.handle, &Signal::default()), Ok(()));
+        bench
+    }
+
+    fn look(&mut self) -> Look {
+        self.windows.look(false).unwrap()
+    }
+
+    /// Finds, has it judged and does it, like the task loop.
+    fn run(&mut self, look: &Look, action: Action) -> Result<Option<String>, Trouble> {
+        self.run_until(look, action, &Signal::default())
+    }
+
+    fn run_until(
+        &mut self,
+        look: &Look,
+        action: Action,
+        signal: &Signal,
+    ) -> Result<Option<String>, Trouble> {
+        let target = self.windows.find(&action, look)?;
+        self.windows.act(approve(&action, &target), signal)
+    }
+
+    fn press(&mut self, role: Role, name: &str) -> Result<Option<String>, Trouble> {
+        let look = self.look();
+        self.run(&look, Action::Press(id(&look, role, name)))
+    }
+
+    /// Waits for this event and gives back all others that came before it.
+    fn expect(&self, event: &str) -> Vec<String> {
+        let mut others = Vec::new();
+        while let Ok(line) = self.events.recv_timeout(PATIENCE) {
+            if line == event {
+                return others;
+            }
+            others.push(line);
+        }
+        panic!("no {event}, but {others:?}");
+    }
+
+    /// Everything that has arrived a while later.
+    fn rest(&self) -> Vec<String> {
+        let end = Instant::now() + A_WHILE;
+        let left = || end.saturating_duration_since(Instant::now());
+        std::iter::from_fn(|| self.events.recv_timeout(left()).ok()).collect()
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = self.app.kill();
+        let _ = self.app.wait();
+    }
+}
+
+/// The person at this desk is the test, and it says yes to its own window. A no of the rules stays a no.
+fn approve(action: &Action, target: &Target) -> Approved {
+    let told = Told {
+        words: Some("Try every control of the test window.".into()),
+        ..Told::default()
+    };
+    match Rules::default().judge(action, target, &told) {
+        Verdict::Go(approved) => approved,
+        Verdict::Ask(question) => question.person_said_yes(),
+        Verdict::Never(why) => panic!("the rules do not allow it: {why}"),
+    }
+}
+
+fn control<'a>(look: &'a Look, role: Role, name: &str) -> &'a Control {
+    let is_it = |it: &&Control| it.role == role && it.name == name;
+    let mut found = look.controls.iter().filter(is_it);
+    match (found.next(), found.next()) {
+        (Some(control), None) => control,
+        (None, _) => panic!("no {role:?} {name:?} in {:#?}", look.controls),
+        _ => panic!("more than one {role:?} {name:?} in {:#?}", look.controls),
+    }
+}
+
+fn id(look: &Look, role: Role, name: &str) -> ControlId {
+    control(look, role, name).id
+}
+
+fn keys(key: &str, main: bool) -> Keys {
+    Keys {
+        key: key.into(),
+        main,
+        ..Keys::default()
+    }
+}
+
+fn plain(text: Option<&str>) -> String {
+    text.unwrap_or_default()
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_look_shows_what_is_in_the_window_and_never_a_password() {
+    let mut bench = Bench::new();
+    let start = Instant::now();
+    let look = bench.look();
+    println!("the first look took {:?}", start.elapsed());
+    let window = look.window.as_ref().unwrap();
+    assert_eq!(window.title, TITLE);
+    assert!(!window.dialog);
+    assert_eq!(window.address, None);
+    assert_eq!(look.front.pid, bench.app.id());
+    assert!(look.front.id.ends_with(".exe"), "{:?}", look.front);
+    assert!(!look.cut);
+    assert_eq!(look.others, []);
+
+    assert!(
+        control(&look, Role::TextField, "Name").focused,
+        "{:#?}",
+        look.controls
+    );
+    assert_eq!(
+        control(&look, Role::PasswordField, "Secret word").value,
+        None
+    );
+    let everything = format!("{look:?}");
+    assert!(!everything.contains("sesame") && !everything.contains('\u{25cf}'));
+
+    control(&look, Role::TextArea, "Message");
+    assert!(!control(&look, Role::Button, "Switched off").enabled);
+    assert!(control(&look, Role::Button, "Send").enabled);
+    let value = |role, name| control(&look, role, name).value.as_deref();
+    assert_eq!(value(Role::CheckBox, "Loud"), Some("off"));
+    assert_eq!(value(Role::PopUpButton, "Color"), Some("Red"));
+    control(&look, Role::Row, "Line 1");
+    assert!(
+        !look.controls.iter().any(|it| it.name == "Line 40"),
+        "out of view"
+    );
+
+    let mut times: Vec<_> = (0..15)
+        .map(|_| {
+            let start = Instant::now();
+            bench.look();
+            start.elapsed()
+        })
+        .collect();
+    times.sort_unstable();
+    let controls = look.controls.len();
+    println!(
+        "{controls} controls: {:?} in the middle, {:?} at most",
+        times[7], times[14]
+    );
+    assert!(times[7] < Duration::from_millis(500));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_action_is_judged_by_what_it_would_reach() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let mut find = |action| bench.windows.find(&action, &look).unwrap();
+
+    let send = find(Action::Press(id(&look, Role::Button, "Send")));
+    assert_eq!(send.control.unwrap().name, "Send");
+    assert_eq!(send.language.as_deref(), Some("en"));
+    let name = id(&look, Role::TextField, "Name");
+    let save = find(Action::Key(name, keys("s", true)));
+    assert_eq!(save.menu_item, ["File", "Save"]);
+    assert_eq!(save.pressed_by_key, None);
+    let bin = find(Action::Key(name, keys("delete", true)));
+    assert_eq!(bin.menu_item, ["Edit", "Move to Bin"]);
+    let sent = find(Action::Key(name, keys("return", false)));
+    assert_eq!(sent.pressed_by_key.unwrap().name, "Send");
+    let typed = find(Action::Type(name, "Hello\n".into()));
+    assert_eq!(typed.pressed_by_key.unwrap().name, "Send");
+    let letter = find(Action::Type(name, "Hello".into()));
+    assert_eq!(letter.pressed_by_key, None);
+    let menu = find(Action::Menu(vec!["file".into(), "Save As\u{2026}".into()]));
+    assert_eq!(menu.menu_item, ["File", "Save As..."]);
+    let gone = Action::Menu(vec!["File".into(), "Print".into()]);
+    assert_eq!(bench.windows.find(&gone, &look), Err(Trouble::Gone));
+    assert_eq!(
+        bench.rest(),
+        Vec::<String>::new(),
+        "finding alone does nothing"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn every_kind_of_control_does_what_was_asked() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let button = |name| id(&look, Role::Button, name);
+    assert_eq!(bench.run(&look, Action::Press(button("Send"))), Ok(None));
+    for _ in 0..2 {
+        // The second time it is on already and must not go off again.
+        let look = bench.look();
+        let loud = Action::SetValue(id(&look, Role::CheckBox, "Loud"), "on".into());
+        assert_eq!(bench.run(&look, loud), Ok(None));
+    }
+    let name = id(&look, Role::TextField, "Name");
+    assert_eq!(
+        bench.run(&look, Action::SetValue(name, "Zoe".into())),
+        Ok(None)
+    );
+    assert_eq!(
+        bench.run(&look, Action::ReadText(name)),
+        Ok(Some("Zoe".into()))
+    );
+    assert_eq!(
+        bench.run(&look, Action::Key(name, keys("s", true))),
+        Ok(None)
+    );
+    let menu = Action::Menu(vec!["File".into(), "Save As".into()]);
+    assert_eq!(bench.run(&look, menu), Ok(None));
+    let line = id(&look, Role::Row, "Line 2");
+    assert_eq!(bench.run(&look, Action::DoubleClick(line)), Ok(None));
+    let off = bench.run(&look, Action::Press(button("Switched off")));
+    assert!(matches!(off, Err(Trouble::Failed(_))), "{off:?}");
+    let secret = id(&look, Role::PasswordField, "Secret word");
+    let read = Action::ReadText(secret);
+    let target = bench.windows.find(&read, &look).unwrap();
+    assert_eq!(target.control.unwrap().value, None);
+    assert_eq!(
+        bench.run(&look, Action::Type(secret, "abc".into())),
+        Ok(None)
+    );
+
+    let lines = bench.rest();
+    let count = |event| lines.iter().filter(|it| *it == event).count();
+    for once in [
+        "pressed Send",
+        "pressed Loud",
+        "chosen Save",
+        "chosen Save As",
+        "double_clicked Lines",
+    ] {
+        assert_eq!(count(once), 1, "{once} in {lines:?}");
+    }
+    assert_eq!(count("changed Secret word"), 3, "{lines:?}");
+    let look = bench.look();
+    assert_eq!(
+        control(&look, Role::CheckBox, "Loud").value.as_deref(),
+        Some("on")
+    );
+    assert_eq!(
+        control(&look, Role::TextField, "Name").value.as_deref(),
+        Some("Zoe")
+    );
+
+    let send = Action::Key(id(&look, Role::TextField, "Name"), keys("return", false));
+    assert_eq!(bench.run(&look, send), Ok(None));
+    bench.expect("pressed Send");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_text_arrives_as_it_is_whatever_the_keyboard() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let text = "Größe: 5 €, naïve?\nSecond line, with a long tail of words so that it takes several inputs. 你好 👋 end";
+    assert_eq!(
+        bench.run(&look, Action::Type(message, text.into())),
+        Ok(None)
+    );
+    let look = bench.look();
+    let there = control(&look, Role::TextArea, "Message");
+    assert!(there.focused);
+    assert_eq!(plain(there.value.as_deref()), text);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn after_stop_not_one_more_letter_arrives() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let signal = Signal::default();
+    let person = signal.clone();
+    let text = "word ".repeat(5900);
+    let action = Action::Type(message, text.clone());
+    let target = bench.windows.find(&action, &look).unwrap();
+    let stopped = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(400));
+        person.stop();
+    });
+    let result = bench.windows.act(approve(&action, &target), &signal);
+    stopped.join().unwrap();
+    assert_eq!(result, Err(Trouble::Stopped));
+    // What was on its way when Stop was pressed may still arrive, but nothing after it.
+    let arrived = bench.rest().len();
+    assert_eq!(bench.rest(), Vec::<String>::new());
+    let look = bench.look();
+    let there = control(&look, Role::TextArea, "Message").value.clone();
+    println!("{arrived} letters arrived");
+    assert!(there.unwrap_or_default().len() < text.len());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_comes_to_the_front_gets_no_letter() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
+    let result = bench.run(&look, Action::Type(message, "word ".repeat(5900)));
+    println!("{result:?}");
+    assert!(
+        matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_))),
+        "{result:?}"
+    );
+    bench.expect("stolen Other");
+    let lines = bench.rest();
+    assert!(!lines.iter().any(|it| it == "changed Other"), "{lines:?}");
+}
+
+/// It was judged as a text for this field. The next one can be the one that sends or pays.
+#[test]
+#[ignore = "needs a screen"]
+fn a_text_with_a_tab_does_not_go_on_in_the_next_field() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let name = id(&look, Role::TextField, "Name");
+    let result = bench.run(&look, Action::Type(name, "Zoe\tabc".into()));
+    assert_eq!(result, Err(Trouble::Unclear));
+    let lines = bench.rest();
+    assert!(
+        !lines.iter().any(|it| it == "changed Secret word"),
+        "{lines:?}"
+    );
+    let look = bench.look();
+    assert_eq!(
+        control(&look, Role::TextField, "Name").value.as_deref(),
+        Some("Zoe")
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn the_row_that_moved_up_is_not_pressed_instead() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let line = Action::DoubleClick(id(&look, Role::Row, "Line 1"));
+    let target = bench.windows.find(&line, &look).unwrap();
+    let approved = approve(&line, &target);
+
+    // Somebody else changes the list while the person thinks about the question.
+    let mut other = Windows::only(bench.app.id());
+    let now = other.look(false).unwrap();
+    let remove = Action::Press(id(&now, Role::Button, "Remove first"));
+    let first = other.find(&remove, &now).unwrap();
+    assert_eq!(
+        other.act(approve(&remove, &first), &Signal::default()),
+        Ok(None)
+    );
+    bench.expect("pressed Remove first");
+
+    assert_eq!(
+        bench.windows.act(approved, &Signal::default()),
+        Err(Trouble::Gone)
+    );
+    assert_eq!(bench.windows.find(&line, &look), Err(Trouble::Gone));
+    let lines = bench.rest();
+    assert!(
+        !lines.iter().any(|it| it.contains("double_clicked")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_question_is_judged_with_all_its_words() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.press(Role::Button, "Ask"), Ok(None));
+    bench.expect("pressed Ask");
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    assert!(look.window.as_ref().unwrap().dialog, "{:?}", look.window);
+    let ok = Action::Press(id(&look, Role::Button, "OK"));
+    let around = bench.windows.find(&ok, &look).unwrap().around.join("\n");
+    for words in ["Delete 3 files?", "This cannot be undone.", "OK", "Cancel"] {
+        assert!(around.contains(words), "{words} is missing in {around}");
+    }
+    let anything = id(&look, Role::Button, "Cancel");
+    let sent = bench
+        .windows
+        .find(&Action::Key(anything, keys("return", false)), &look)
+        .unwrap();
+    assert_eq!(
+        sent.pressed_by_key.unwrap().name,
+        "Cancel",
+        "the button with the focus wins"
+    );
+    assert_eq!(bench.run(&look, Action::Press(anything)), Ok(None));
+    bench.expect("answered Cancel");
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_app_that_hangs_does_not_hang_openctrl() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let hang = Action::Press(id(&look, Role::Button, "Hang"));
+    let start = Instant::now();
+    assert_eq!(bench.run(&look, hang.clone()), Ok(None));
+    println!("pressed after {:?}", start.elapsed());
+    bench.expect("pressed Hang");
+    assert_eq!(bench.windows.settle(LONG), Settled::Quiet);
+    println!("it answers again after {:?}", start.elapsed());
+
+    // While it hangs, a look comes back at once.
+    let pid = bench.app.id();
+    let looking = thread::spawn(move || {
+        let mut windows = Windows::only(pid);
+        thread::sleep(Duration::from_millis(300));
+        let start = Instant::now();
+        let look = windows.look(true);
+        (look.map(|it| it.cut), start.elapsed())
+    });
+    assert_eq!(bench.run(&look, hang), Ok(None));
+    let (look, took) = looking.join().unwrap();
+    println!("a look at an app that hangs: {look:?} after {took:?}");
+    assert!(took < Duration::from_secs(4));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn an_item_is_chosen_from_a_menu_that_opened() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let status = id(&look, Role::Text, "Waiting");
+    assert_eq!(bench.run(&look, Action::RightClick(status)), Ok(None));
+    bench.windows.settle(LONG);
+    assert_eq!(bench.press(Role::MenuItem, "Forget it"), Ok(None));
+    bench.expect("chosen Forget it");
+
+    assert_eq!(bench.press(Role::PopUpButton, "Color"), Ok(None));
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    let blue = look.controls.iter().find(|it| it.name == "Blue");
+    let blue = blue
+        .unwrap_or_else(|| panic!("no Blue in {:#?}", look.controls))
+        .id;
+    assert_eq!(bench.run(&look, Action::Press(blue)), Ok(None));
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    assert_eq!(
+        control(&look, Role::PopUpButton, "Color").value.as_deref(),
+        Some("Blue")
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_list_scrolls_and_the_mouse_goes_where_it_should() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let down = Action::Scroll {
+        control: Some(id(&look, Role::Row, "Line 3")),
+        direction: Direction::Down,
+        pages: 1.0,
+    };
+    assert_eq!(bench.run(&look, down), Ok(None));
+    assert_eq!(bench.windows.settle(LONG), Settled::Quiet);
+    let look = bench.windows.look(true).unwrap();
+    assert!(
+        !look.controls.iter().any(|it| it.name == "Line 3"),
+        "{:#?}",
+        look.controls
+    );
+    assert!(look.controls.iter().any(|it| it.role == Role::Row));
+
+    let send = control(&look, Role::Button, "Send").place;
+    let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
+    assert_eq!(bench.run(&look, Action::ClickAt { x, y }), Ok(None));
+    bench.expect("pressed Send");
+    let outside = Action::ClickAt { x: -5000.0, y: 1.0 };
+    assert!(bench.windows.find(&outside, &look).is_err());
+
+    let (from, to) = (
+        id(&look, Role::Text, "Waiting"),
+        id(&look, Role::Text, "Here"),
+    );
+    assert_eq!(bench.run(&look, Action::Drag { from, to }), Ok(None));
+    bench.expect("down window");
+    bench.expect("up window");
+    let ask = id(&look, Role::Button, "Ask");
+    assert_eq!(bench.run(&look, Action::Hover(ask)), Ok(None));
+    thread::sleep(A_WHILE);
+    let (x, y) = pointer().unwrap();
+    let at = system::scale(bench.handle).point((x, y));
+    let place = control(&look, Role::Button, "Ask").place;
+    assert!(
+        (place.x..place.x + place.width).contains(&at.0),
+        "{at:?} is not in {place:?}"
+    );
+    assert!(
+        (place.y..place.y + place.height).contains(&at.1),
+        "{at:?} is not in {place:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_clock_in_the_window_does_not_keep_openctrl_waiting() {
+    let mut bench = Bench::with("ticking");
+    bench.look();
+    thread::sleep(A_WHILE);
+    assert_eq!(bench.press(Role::Button, "Later"), Ok(None));
+    let start = Instant::now();
+    assert_eq!(bench.windows.settle(LONG), Settled::Quiet);
+    println!("quiet after {:?}", start.elapsed());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_picture_shows_this_window_and_its_words_can_be_read() {
+    let mut bench = Bench::new();
+    let start = Instant::now();
+    let look = bench.windows.look(true).unwrap();
+    println!("a look with a picture took {:?}", start.elapsed());
+    let place = look.window.as_ref().unwrap().place;
+    let picture = look.picture.as_ref().expect("no picture");
+    assert_eq!(picture.place, place);
+    let pixels = Pixels::from_png(&picture.png).unwrap();
+    let shape = pixels.width as f32 / pixels.height as f32;
+    assert!((shape - place.width / place.height).abs() < 0.02);
+    let colors: HashSet<_> = pixels.bytes.chunks(4).collect();
+    println!("{} bytes, {} colors", picture.png.len(), colors.len());
+    assert!(colors.len() > 5, "the picture is empty");
+
+    let start = Instant::now();
+    let lines = match text::lines(picture) {
+        Ok(lines) => lines,
+        // Not every Windows has a language for it installed, and then it has to say so.
+        Err(trouble) => return println!("no text recognition here: {trouble:?}"),
+    };
+    println!("{} lines of text in {:?}", lines.len(), start.elapsed());
+    let words: Vec<_> = lines.iter().flatten().collect();
+    let found = words.iter().find(|it| it.text == "Send");
+    let found = found
+        .unwrap_or_else(|| panic!("no Send in {words:?}"))
+        .place;
+    let button = control(&look, Role::Button, "Send").place;
+    let (x, y) = (found.x + found.width / 2.0, found.y + found.height / 2.0);
+    assert!(
+        (button.x..button.x + button.width).contains(&x),
+        "{found:?} is not in {button:?}"
+    );
+    assert!(
+        (button.y..button.y + button.height).contains(&y),
+        "{found:?} is not in {button:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_goes_where_it_is_put() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let window = look.window.as_ref().unwrap().id;
+    let (_, free) = system::areas(system::display(bench.handle)).unwrap();
+    for position in [
+        Position::Left,
+        Position::Right,
+        Position::Full,
+        Position::Left,
+    ] {
+        assert_eq!(
+            bench.run(&look, Action::Arrange(window, position)),
+            Ok(None),
+            "{position:?}"
+        );
+        let seen = system::seen(bench.handle).unwrap();
+        println!("{position:?}: {seen:?} of {free:?}");
+        let half = free.width() / 2;
+        let near = |a: i32, b: i32| a.abs_diff(b) <= 8;
+        let (left, right) = match position {
+            Position::Left => (free.left, free.left + half),
+            Position::Right => (free.left + half, free.right),
+            _ => (free.left, free.right),
+        };
+        assert!(
+            near(seen.left, left) && near(seen.right, right),
+            "{position:?}: {seen:?}"
+        );
+        assert!(
+            near(seen.top, free.top) && near(seen.bottom, free.bottom),
+            "{position:?}: {seen:?}"
+        );
+    }
+    let small = Action::Arrange(window, Position::Minimized);
+    assert_eq!(bench.run(&look, small), Ok(None));
+    assert!(system::is_minimized(bench.handle));
+    assert_eq!(bench.run(&look, Action::FocusWindow(window)), Ok(None));
+    assert!(!system::is_minimized(bench.handle));
+    assert_eq!(system::front_window(), Some(bench.handle));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.press(Role::Button, "Later"), Ok(None));
+    let look = bench.look();
+    assert_eq!(
+        bench.run(&look, Action::WaitFor("ready".into(), LONG)),
+        Ok(None)
+    );
+    let start = Instant::now();
+    let never = Action::WaitFor("never there".into(), Duration::from_millis(500));
+    assert!(matches!(bench.run(&look, never), Err(Trouble::Failed(_))));
+    assert!(start.elapsed() < LONG);
+    let close = Action::CloseApp(look.front.name.clone());
+    assert_eq!(bench.run(&look, close), Ok(None));
+    assert!(bench.app.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_program_with_a_window_is_known_by_its_process() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    assert_eq!(apps::of_process(bench.app.id()), Some(look.front));
+    assert!(permissions::can_control(bench.app.id() as i32));
+}

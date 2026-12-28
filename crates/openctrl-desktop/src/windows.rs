@@ -30,6 +30,8 @@ mod dials;
 mod find;
 #[cfg(target_os = "windows")]
 mod menu;
+#[cfg(all(test, target_os = "windows"))]
+mod on_screen;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
@@ -42,6 +44,8 @@ mod read;
 pub mod stop;
 #[cfg(target_os = "windows")]
 mod system;
+#[cfg(all(test, target_os = "windows"))]
+mod test_window;
 #[cfg(target_os = "windows")]
 pub mod text;
 #[cfg(target_os = "windows")]
@@ -79,6 +83,14 @@ mod on_windows {
         pub fn new(_notes: &Path) -> Windows {
             Windows {
                 worker: Worker::start(None),
+            }
+        }
+
+        /// Sees and touches no other app than this one.
+        #[cfg(test)]
+        pub fn only(process: u32) -> Windows {
+            Windows {
+                worker: Worker::start(Some(process)),
             }
         }
     }
