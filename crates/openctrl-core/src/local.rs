@@ -160,7 +160,7 @@ pub(crate) fn step(
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
             Verdict::Ask(question)
-                if hands.person.allows(&question, hands.signal) == Consent::Yes =>
+                if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
             {
                 question.person_said_yes()
             }
@@ -570,12 +570,12 @@ mod tests {
     impl Person for Someone {
         fn show(&mut self, _: Scene) {}
 
-        fn allows(&mut self, _: &Question, _: &Signal) -> Consent {
+        fn allows(&mut self, _: &Question, _: bool, _: &Signal) -> Consent {
             self.asked += 1;
             if self.yes { Consent::Yes } else { Consent::No }
         }
 
-        fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
+        fn answers(&mut self, _: &str, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
             None
         }
 

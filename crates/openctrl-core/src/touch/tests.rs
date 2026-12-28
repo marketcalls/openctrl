@@ -113,11 +113,11 @@ struct Nobody;
 impl Person for Nobody {
     fn show(&mut self, _: Scene) {}
 
-    fn allows(&mut self, _: &Question, _: &Signal) -> Consent {
+    fn allows(&mut self, _: &Question, _: bool, _: &Signal) -> Consent {
         Consent::No
     }
 
-    fn answers(&mut self, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
+    fn answers(&mut self, _: &str, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
         None
     }
 

@@ -32,6 +32,8 @@ pub struct Rest {
     pub(super) turns: u32,
     /// Risky steps that were tried, as the person saw them. If the same is about to happen again, the question says so.
     pub(super) risky: Vec<String>,
+    /// Those of them that ran, or may have.
+    pub(super) ran: Vec<String>,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
@@ -135,6 +137,7 @@ impl Rest {
             usage: Usage::default(),
             turns: 0,
             risky: Vec::new(),
+            ran: Vec::new(),
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),
@@ -196,6 +199,10 @@ impl Rest {
         for (at, brief) in old {
             self.talk[at] = Turn::Screen(brief);
         }
+        // What the AI reads again because it was left out here is new for it.
+        if shorter {
+            self.read.clear();
+        }
         shorter
     }
 
@@ -244,7 +251,7 @@ impl Key {
             let control = control(look, id)?;
             Some((control.role, control.name.clone(), control.row.clone()))
         };
-        let with = match action {
+        let mut with = match action {
             Action::OpenApp(text)
             | Action::CloseApp(text)
             | Action::Photograph(text)
@@ -264,6 +271,10 @@ impl Key {
             Action::ClickAt { x, y } => format!("{x} {y}"),
             _ => String::new(),
         };
+        // Two numbers that lead nowhere are two mistakes.
+        for id in controls_of(action).filter(|id| control(look, *id).is_none()) {
+            with += &format!(" {id:?}");
+        }
         let anywhere = matches!(
             action,
             Action::OpenApp(_)

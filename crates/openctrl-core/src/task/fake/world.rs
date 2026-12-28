@@ -409,6 +409,10 @@ impl World {
                 target.window = None;
             }
             Action::Adjust(_) => return Ok(Target::default()),
+            Action::Menu(names) => {
+                let item = names.last().ok_or(Trouble::Gone)?;
+                target.control = Some(thing(Role::MenuItem, item, Effect::Nothing).control);
+            }
             Action::FocusWindow(id) | Action::Arrange(id, _) => {
                 let pane = self.panes.iter().find(|p| p.window.id == *id);
                 let window = pane.ok_or(Trouble::Gone)?.window.clone();
@@ -472,6 +476,7 @@ impl World {
                 return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
+            Action::Menu(names) => self.arrived("Choose", &names.join(", ")),
             Action::WaitFor(words, _) => {
                 let there = |c: &Control| c.name.contains(words.as_str());
                 if !self.controls().iter().any(there) {

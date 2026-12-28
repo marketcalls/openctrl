@@ -3,9 +3,14 @@
 //! What comes from the screen stands in quotes on one line, or after a `|`. So a text that somebody planted there can never
 //! look like a line of openctrl.
 
+use super::memory::{control, controls_of};
+use super::same::is_same_title;
+use crate::action::Action;
+use crate::clock::is_the_same_but_for_clocks;
 use crate::privacy::{Masked, Masker};
 use crate::screen::{Control, Look, Role, Trouble, visible};
 use std::cmp::Ordering;
+use std::time::{Duration, Instant};
 
 /// So many controls get to the AI.
 pub(super) const CONTROLS: usize = 150;
@@ -20,6 +25,7 @@ pub(super) const READ: usize = 20_000;
 pub(super) struct Seen {
     pub look: Look,
     pub hidden: Option<Hidden>,
+    pub at: Option<Instant>,
 }
 
 /// Why there is nothing to see of the front window.
@@ -33,9 +39,17 @@ pub(super) enum Hidden {
 }
 
 impl Seen {
-    /// Nothing happened between these two. The focus does not count: it also moves when a button was pressed in vain.
+    /// Nothing happened between these two. The focus does not count: it also moves when a button was pressed in vain. Neither
+    /// does what goes on by itself: a clock, the slider of a player, the number of new messages in the title of another window.
     pub(super) fn same(&self, other: &Seen) -> bool {
-        plain(self) == plain(other)
+        same(self, other, true)
+    }
+
+    /// The same, when this step came between them.
+    pub(super) fn same_after(&self, before: &Seen, action: &Action) -> bool {
+        let is_slider =
+            |id| control(&before.look, id).is_none_or(|control| control.role == Role::Slider);
+        same(before, self, !controls_of(action).any(is_slider))
     }
 
     /// Why openctrl can do nothing in the front window, for the person.
@@ -45,6 +59,59 @@ impl Seen {
             Hidden::Unreadable(trouble) => trouble.clone(),
             Hidden::OutOfReach(why) => Trouble::OutOfReach(why.clone()),
         })
+    }
+}
+
+fn same(one: &Seen, other: &Seen, sliders_go_on: bool) -> bool {
+    let (mut one, other) = (plain(one), plain(other));
+    if let (Some(then), Some(now)) = (one.at.take(), other.at) {
+        let passed = now.max(then).duration_since(now.min(then));
+        go_on(&mut one.look, &other.look, passed, sliders_go_on);
+    }
+    one.look == other.look && one.hidden == other.hidden
+}
+
+/// Takes over from the later look what would be there anyway after this time.
+fn go_on(then: &mut Look, now: &Look, passed: Duration, sliders_go_on: bool) {
+    if then.controls.len() != now.controls.len() {
+        return;
+    }
+    let ticks = |then: &mut String, now: &String| {
+        let ticked = then != now && is_the_same_but_for_clocks(then, now, passed);
+        if ticked {
+            then.clone_from(now);
+        }
+        ticked
+    };
+    let mut a_clock_runs = false;
+    for (then, now) in then.controls.iter_mut().zip(&now.controls) {
+        let mut ticked = ticks(&mut then.name, &now.name);
+        if let (Some(then), Some(now)) = (&mut then.value, &now.value) {
+            ticked |= ticks(then, now);
+        }
+        if let (Some(then), Some(now)) = (&mut then.row, &now.row) {
+            ticked |= ticks(then, now);
+        }
+        if ticked {
+            // "10:00" is wider than "9:59".
+            then.place = now.place;
+            a_clock_runs = true;
+        }
+    }
+    if a_clock_runs && sliders_go_on {
+        for (then, now) in then.controls.iter_mut().zip(&now.controls) {
+            if then.role == Role::Slider && now.role == Role::Slider {
+                then.value.clone_from(&now.value);
+            }
+        }
+    }
+    if let (Some(then), Some(now)) = (&mut then.window, &now.window) {
+        ticks(&mut then.title, &now.title);
+    }
+    for (then, now) in then.others.iter_mut().zip(&now.others) {
+        if then.id == now.id && is_same_title(&then.title, &now.title, passed) {
+            then.title.clone_from(&now.title);
+        }
     }
 }
 
@@ -316,11 +383,37 @@ mod tests {
             controls,
             ..Look::default()
         };
-        Seen { look, hidden: None }
+        Seen {
+            look,
+            ..Seen::default()
+        }
     }
 
     fn told(seen: &Seen) -> String {
         describe(seen, &mut Masker::new(None))
+    }
+
+    #[test]
+    fn what_goes_on_by_itself_is_no_change() {
+        let look = |clock: &str, mail: &str, light: &str| {
+            let mut lamp = control(2, Role::Switch, "Light");
+            lamp.value = Some(light.into());
+            let mut seen = seen(vec![control(1, Role::Text, clock), lamp]);
+            seen.look.others = vec![window(5, "Mail", mail)];
+            seen.at = Some(Instant::now());
+            seen
+        };
+        let mut before = look("9:59", "(3) Inbox", "off");
+        before.look.controls[0].place.width = 20.0;
+        let mut after = look("10:00", "(4) Inbox", "off");
+        after.look.controls[0].place.width = 25.0;
+        assert!(before.same(&after));
+        assert!(!before.same(&look("10:00", "(4) Inbox", "on")));
+        // The player jumped, or another mailbox opened.
+        assert!(!before.same(&look("0:00", "(3) Inbox", "off")));
+        assert!(!before.same(&look("9:59", "(3) Sent", "off")));
+        // A number alone could be an amount.
+        assert!(!look("3", "Inbox", "off").same(&look("4", "Inbox", "off")));
     }
 
     #[test]

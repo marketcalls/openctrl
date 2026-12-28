@@ -98,6 +98,87 @@ fn way(direction: Direction) -> &'static str {
 
 /// Whether an AI only says what it is about to do. It never asks more than one request too much, so it may be wrong at times.
 pub(super) fn announces(said: &str) -> bool {
+    let end = said.trim_end();
+    end.ends_with([':', '…'])
+        || end.ends_with("...")
+        || sentences(end).last().is_some_and(|it| is_promise(it))
+}
+
+/// Without what an AI promises to do next. Whoever reads the answer at the end only stumbles over it. Nothing if there was
+/// nothing else.
+pub(super) fn without_promise(said: &str) -> Option<String> {
+    let mut left = sentences(said);
+    while left.last().is_some_and(|it| is_promise(it)) {
+        left.pop();
+    }
+    let text = left.concat().trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Whether one of the last sentences asks something. An AI likes to say how to answer, and openctrl may have added a sentence
+/// of its own. When in doubt, it is a question: a yes that nobody takes costs the person their task.
+pub(super) fn asks(said: &str) -> bool {
+    let closes = |letter: char| letter.is_whitespace() || CLOSES.contains(&letter);
+    let is_question = |it: &str| it.trim_end_matches(closes).ends_with(['?', '؟', '？']);
+    sentences(said)
+        .iter()
+        .rev()
+        .take(3)
+        .any(|it| is_question(it))
+}
+
+const CLOSES: [char; 8] = ['"', '\'', '”', '’', '»', ')', ']', '*'];
+
+/// Each with what stands behind it. "31.5" and the name of a site stay in one piece.
+fn sentences(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let (mut from, mut ended) = (0, false);
+    for (at, letter) in text.char_indices() {
+        if letter == '\n' || ended && letter.is_whitespace() {
+            let end = at + letter.len_utf8();
+            found.push(&text[from..end]);
+            (from, ended) = (end, false);
+        } else if ['.', '!', '?', '।', '؟', '۔', '？', '。'].contains(&letter) {
+            ended = true;
+        } else if !CLOSES.contains(&letter) {
+            ended = false;
+        }
+    }
+    found.push(&text[from..]);
+    found.retain(|it| !it.trim().is_empty());
+    found
+}
+
+/// "Now I ..." in the languages of the people who speak to openctrl. The AI answers in theirs.
+const NOW_I: [&str; 25] = [
+    "अब मैं",
+    "पहले मैं",
+    "मैं अब",
+    "आता मी",
+    "मी आता",
+    "अब म ",
+    "এখন আমি",
+    "আমি এখন",
+    "এতিয়া মই",
+    "মই এতিয়া",
+    "હવે હું",
+    "હું હવે",
+    "ਹੁਣ ਮੈਂ",
+    "ਮੈਂ ਹੁਣ",
+    "ଏବେ ମୁଁ",
+    "ମୁଁ ଏବେ",
+    "இப்போது நான்",
+    "நான் இப்போது",
+    "முதலில் நான்",
+    "ఇప్పుడు నేను",
+    "నేను ఇప్పుడు",
+    "ಈಗ ನಾನು",
+    "ನಾನು ಈಗ",
+    "ഇപ്പോൾ ഞാൻ",
+    "اب میں",
+];
+
+fn is_promise(sentence: &str) -> bool {
     const COMES_NEXT: [&str; 12] = [
         "i will",
         "ill",
@@ -112,19 +193,21 @@ pub(super) fn announces(said: &str) -> bool {
         "lets",
         "proceeding to",
     ];
-    let end = said.trim_end();
-    if end.ends_with([':', '…']) || end.ends_with("...") {
+    let start = sentence.trim_start();
+    if NOW_I.iter().any(|begins| start.starts_with(begins)) {
         return true;
     }
-    let mut sentences = end.split_inclusive(['.', '!', '?', '\n']);
-    let last = sentences.rfind(|it| !it.trim().is_empty());
-    let words = plain_words(last.unwrap_or_default());
+    let words = plain_words(sentence);
     let all = words.join(" ");
     let order = ["now", "next", "first", "then", "so", "ok", "okay"];
     let rest = words
         .iter()
         .skip_while(|word| order.contains(&word.as_str()));
     let rest = rest.cloned().collect::<Vec<_>>().join(" ");
+    // This one leaves it to the person.
+    if rest.starts_with("let me know") {
+        return false;
+    }
     COMES_NEXT.iter().any(|begins| {
         let begins = format!("{begins} ");
         all.starts_with(&begins) || rest.starts_with(&begins)

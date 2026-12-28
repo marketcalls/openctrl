@@ -16,6 +16,8 @@ pub const PATIENCE: Duration = Duration::from_secs(10 * 60);
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// Whoever watches the keys can hear of a press a little later than the button.
 const LATE: Duration = Duration::from_millis(400);
+/// Two people can get the same message, so this is no warning yet.
+const AGAIN: &str = "openctrl has done this step before in this task.";
 const NO_PERSON: &str = "A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can \
                          say yes to what a coding agent wants.";
 
@@ -189,6 +191,7 @@ impl Face {
             write: false,
             by_voice: ByVoice::Never,
             takes: Takes::Nothing,
+            is_a_yes: true,
         };
         self.ask(asked, signal)
             .map(|answer| matches!(answer, Answer::Choice(0)))
@@ -216,7 +219,7 @@ impl Face {
                 }
                 Answer::Words(_) | Answer::Wish => true, // they are never a yes
             };
-            if is_no || self.is_from_a_person() {
+            if is_no || !question.is_a_yes || self.is_from_a_person() {
                 return Some(answer);
             }
             question.about = format!("{NO_PERSON}\n\n{about}");
@@ -279,6 +282,8 @@ struct Asked {
     write: bool,
     by_voice: ByVoice,
     takes: Takes,
+    /// Something happens because of it, so it has to come from a person. What they only choose for the AI is a word like others.
+    is_a_yes: bool,
 }
 
 fn choice(label: impl Into<String>, weight: Weight) -> Choice {
@@ -298,7 +303,13 @@ impl Person for Face {
         }
     }
 
-    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent {
+    fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
+        let about = &question.about;
+        let about = match (again, about.is_empty()) {
+            (false, _) => about.clone(),
+            (true, true) => AGAIN.into(),
+            (true, false) => format!("{AGAIN}\n\n{about}"),
+        };
         let weight = if question.danger {
             Weight::Danger
         } else {
@@ -306,7 +317,7 @@ impl Person for Face {
         };
         let asked = Asked {
             title: question.title.clone(),
-            about: question.about.clone(),
+            about,
             choices: vec![
                 choice(&question.yes, weight),
                 choice(&question.no, Weight::No),
@@ -319,6 +330,7 @@ impl Person for Face {
                 false => ByVoice::WithNumber,
             },
             takes: Takes::Wishes,
+            is_a_yes: true,
         };
         match self.ask(asked, signal) {
             Some(Answer::Choice(0)) => {
@@ -332,15 +344,22 @@ impl Person for Face {
         }
     }
 
-    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<Wish> {
+    fn answers(
+        &mut self,
+        question: &str,
+        about: &str,
+        choices: &[String],
+        signal: &Signal,
+    ) -> Option<Wish> {
         let buttons = choices.iter().map(|label| choice(label, Weight::Quiet));
         let asked = Asked {
             title: question.into(),
-            about: String::new(),
+            about: about.into(),
             choices: buttons.chain([choice("Skip", Weight::No)]).collect(),
             write: choices.is_empty(),
             by_voice: ByVoice::Plainly,
             takes: Takes::Words,
+            is_a_yes: false,
         };
         match self.ask(asked, signal)? {
             Answer::Choice(number) => choices.get(number).map(|label| label.as_str().into()),
@@ -425,7 +444,7 @@ mod tests {
             let list = said.clone();
             let keep = move |place: &str| list.lock().unwrap().push(place.into());
             let mut face = desk.face.keeps_a_yes(keep);
-            let yes = face.allows(&question, &signal) == Consent::Yes;
+            let yes = face.allows(&question, false, &signal) == Consent::Yes;
             assert_eq!(yes, answer == 0);
             assert_eq!(*said.lock().unwrap(), kept);
         }
@@ -519,7 +538,39 @@ mod tests {
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
-        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
+        assert_eq!(desk.face.allows(&question(), false, &signal), Consent::Yes);
+    }
+
+    /// Nobody who speaks presses anything, and this is a yes to nothing.
+    #[test]
+    fn a_choice_for_a_coding_agent_can_be_spoken() {
+        let desk = Desk::new(Duration::from_secs(5));
+        let mut desk = Desk {
+            face: desk.face.only_from_a_person(|| Press::Unknown),
+            ..desk
+        };
+        desk.then(|buttons, _| buttons.press(Action::Choose(0)));
+        let signal = desk.signal.clone();
+        let days = ["Friday".into(), "Monday".into()];
+        let answer = desk.face.answers("Which day?", "", &days, &signal);
+        assert_eq!(answer.map(|wish| wish.words).as_deref(), Some("Friday"));
+    }
+
+    /// Otherwise the same card stands there as for the first message, and somebody gets it twice.
+    #[test]
+    fn a_question_about_a_second_time_says_so() {
+        for (again, first) in [(true, AGAIN), (false, "")] {
+            let mut desk = Desk::new(PATIENCE);
+            desk.then(move |buttons, scene| {
+                let Scene::Question { about, .. } = scene else {
+                    panic!("{scene:?}");
+                };
+                assert_eq!(about.starts_with(AGAIN), !first.is_empty(), "{about}");
+                buttons.press(Action::Choose(1));
+            });
+            let signal = desk.signal.clone();
+            assert_eq!(desk.face.allows(&question(), again, &signal), Consent::No);
+        }
     }
 
     #[test]
@@ -529,7 +580,7 @@ mod tests {
             desk.then(move |buttons, _| buttons.press(answer));
             let signal = desk.signal.clone();
             assert_eq!(
-                desk.face.allows(&question(), &signal),
+                desk.face.allows(&question(), false, &signal),
                 Consent::No,
                 "{answer:?}"
             );
@@ -539,7 +590,7 @@ mod tests {
         desk.then(|_, _| {});
         let signal = desk.signal.clone();
         assert_eq!(
-            desk.face.allows(&question(), &signal),
+            desk.face.allows(&question(), false, &signal),
             Consent::No,
             "nobody answered"
         );
@@ -552,7 +603,7 @@ mod tests {
         });
         let signal = desk.signal.clone();
         assert_eq!(
-            desk.face.allows(&question(), &signal),
+            desk.face.allows(&question(), false, &signal),
             Consent::No,
             "words are no yes"
         );
@@ -590,7 +641,7 @@ mod tests {
             block_on(async { while scenes.next().await.is_some() {} });
         });
         let signal = desk.signal.clone();
-        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
+        assert_eq!(desk.face.allows(&question(), false, &signal), Consent::Yes);
     }
 
     #[test]
@@ -609,7 +660,7 @@ mod tests {
             });
             desk.then(move |buttons, _| buttons.press(Action::Choose(choice)));
             let signal = desk.signal.clone();
-            let said = desk.face.allows(&question(), &signal);
+            let said = desk.face.allows(&question(), false, &signal);
             assert_eq!(said == Consent::Yes, yes);
         }
     }
@@ -620,7 +671,7 @@ mod tests {
         desk.buttons.press(Action::Choose(0));
         desk.then(|_, _| {});
         let signal = desk.signal.clone();
-        assert_eq!(desk.face.allows(&question(), &signal), Consent::No);
+        assert_eq!(desk.face.allows(&question(), false, &signal), Consent::No);
     }
 
     #[test]
@@ -631,7 +682,7 @@ mod tests {
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
-        assert_eq!(desk.face.allows(&question(), &signal), Consent::Yes);
+        assert_eq!(desk.face.allows(&question(), false, &signal), Consent::Yes);
         assert_eq!(signal.check(), Ok(()));
     }
 
@@ -658,14 +709,14 @@ mod tests {
         let mut desk = Desk::new(PATIENCE);
         let signal = desk.signal.clone();
         desk.then(|buttons, _| assert!(buttons.add(&"no, the attic".into())));
-        let said = desk.face.allows(&question(), &signal);
+        let said = desk.face.allows(&question(), false, &signal);
         assert_eq!(said, Consent::Instead);
         assert_eq!(desk.face.added(), ["no, the attic".into()]);
         // To the AI they are the answer.
         let mut desk = Desk::new(PATIENCE);
         desk.then(|buttons, _| assert!(buttons.add(&"the blue one".into())));
         let choices = ["Work".to_owned(), "Home".to_owned()];
-        let answer = desk.face.answers("Which one?", &choices, &signal);
+        let answer = desk.face.answers("Which one?", "", &choices, &signal);
         assert_eq!(answer, Some("the blue one".into()));
         assert!(desk.face.added().is_empty());
         // Whether a program may work here has nothing to do with them.
@@ -701,7 +752,7 @@ mod tests {
             let mut question = question();
             question.harmless = harmless;
             let signal = desk.signal.clone();
-            desk.face.allows(&question, &signal);
+            desk.face.allows(&question, false, &signal);
             seen.recv().unwrap()
         };
         assert_eq!(shown(false, false), ByVoice::WithNumber);
@@ -716,7 +767,7 @@ mod tests {
         let ask = |choices: &[String], action: fn(&Buttons, Scene)| {
             let mut desk = Desk::new(PATIENCE);
             desk.then(action);
-            desk.face.answers("Which one?", choices, &signal)
+            desk.face.answers("Which one?", "", choices, &signal)
         };
         let second = ask(&choices, |buttons, _| buttons.press(Action::Choose(1)));
         assert_eq!(second, Some("Home".into()));

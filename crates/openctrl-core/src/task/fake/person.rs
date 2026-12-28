@@ -23,6 +23,10 @@ pub struct FakePerson {
     /// So many scenes had been shown when they last answered.
     pub answered_at: usize,
     pub questions: Vec<String>,
+    /// For each safety question, whether it says that the step ran before.
+    pub again: Vec<bool>,
+    /// What stood above each question of the AI.
+    pub abouts: Vec<String>,
     pub waits: Vec<Duration>,
 }
 
@@ -31,7 +35,8 @@ impl Person for FakePerson {
         self.scenes.push(scene);
     }
 
-    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent {
+    fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
+        self.again.push(again);
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
         self.questions.push(question.title.clone());
@@ -47,7 +52,14 @@ impl Person for FakePerson {
         if yes { Consent::Yes } else { Consent::No }
     }
 
-    fn answers(&mut self, question: &str, _choices: &[String], signal: &Signal) -> Option<Wish> {
+    fn answers(
+        &mut self,
+        question: &str,
+        about: &str,
+        _choices: &[String],
+        signal: &Signal,
+    ) -> Option<Wish> {
+        self.abouts.push(about.into());
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
         self.questions.push(question.into());

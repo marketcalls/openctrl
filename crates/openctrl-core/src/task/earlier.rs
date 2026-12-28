@@ -1,7 +1,7 @@
 //! What the person asked for a moment ago, so that the next words can go on from there: "18 - 23", and then "add 11 to that".
 
 use super::page::{passage, quote};
-use super::{Outcome, Report};
+use super::{Outcome, Report, words};
 use crate::Wish;
 use crate::privacy::Masker;
 use crate::safety::asks_for_drawing;
@@ -83,7 +83,7 @@ impl From<&Report> for End {
             Outcome::Done(text) => End::Done(words(text)),
             Outcome::Said(text) => End::Answered(words(text)),
             _ => {
-                let did = report.so_far.did.iter().rev().take(MOST_STEPS).rev();
+                let did = last_of(&report.so_far.did).iter();
                 let did = did.chain(&report.so_far.found_out).cloned();
                 End::NotDone(words(&did.collect::<Vec<_>>().join("\n")))
             }
@@ -104,7 +104,7 @@ impl End {
 
     /// Whether the last words were a question to the person.
     pub fn asks(&self) -> bool {
-        !matches!(self, End::NotDone(_)) && self.words().text.trim_end().ends_with('?')
+        !matches!(self, End::NotDone(_)) && words::asks(&self.words().text)
     }
 
     pub(super) fn draws(&self) -> bool {
@@ -126,7 +126,17 @@ impl End {
 
 /// More would only cost time and money.
 const LONGEST: usize = 400;
-const MOST_STEPS: usize = 10;
+const STEPS: usize = 1_000;
+
+/// So many steps as fit. The last ones matter: whoever goes on must know that the message was sent.
+fn last_of(steps: &[String]) -> &[String] {
+    let mut letters = 0;
+    let fits = steps.iter().rev().take_while(|step| {
+        letters += step.chars().count() + 1;
+        letters <= STEPS
+    });
+    &steps[steps.len() - fits.count()..]
+}
 
 /// The request, with the earlier ones before it. For the AI only: what a rule asks of the person's words has to be in the new
 /// ones. What may be somebody else's text is missing here, because here it would look like part of the request.
@@ -180,11 +190,11 @@ pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Optio
     for Earlier { wish, end, .. } in earlier {
         if end.is_from_the_screen() {
             let wish = quote(&wish.words, LONGEST, masker);
-            let what = match end {
-                End::NotDone(_) => " (this was done before it ended)",
-                _ => "",
+            let (what, longest) = match end {
+                End::NotDone(_) => (" (this was done before it ended)", STEPS + LONGEST),
+                _ => ("", LONGEST),
             };
-            let words = passage(&end.words().text, LONGEST, masker);
+            let words = passage(&end.words().text, longest, masker);
             text += &format!("\n{wish}{what}\n{words}");
         }
     }

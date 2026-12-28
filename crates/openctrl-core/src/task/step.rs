@@ -10,7 +10,7 @@ use crate::action::Action;
 use crate::address::Address;
 use crate::safety::{Question, Told, Verdict, only_shows, place_of};
 use crate::scene::{State, Step};
-use crate::screen::{Control, Settled, Target, Trouble, visible};
+use crate::screen::{Control, Look, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -52,6 +52,7 @@ impl Run<'_, '_> {
             return Ok(ControlFlow::Continue(()));
         }
         self.memory.doubted = false;
+        self.memory.announced = false;
         self.begin(known.clone());
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -181,10 +182,12 @@ impl Run<'_, '_> {
                 Verdict::Never(why) => return Ok(self.forbidden(why, &target)),
                 Verdict::Ask(question) => {
                     let Some(yes) = &agreed else {
-                        if self.memory.risky.contains(&doing) {
+                        let again = self.memory.ran.contains(&doing);
+                        if again {
                             self.begin(format!("{doing} again"));
                         }
-                        match self.worker.person.allows(&question, self.worker.signal) {
+                        let (person, signal) = (&mut self.worker.person, self.worker.signal);
+                        match person.allows(&question, again, signal) {
                             Consent::Yes => {}
                             Consent::No => return Ok(Fate::Refused),
                             Consent::Instead => {
@@ -212,7 +215,7 @@ impl Run<'_, '_> {
             };
             // Whatever comes of it, from now on every risky step needs a yes of its own.
             if risky && can_commit(action) {
-                self.memory.risky.push(doing);
+                self.memory.risky.push(doing.clone());
             }
             // Whoever is asked about the same site again and again stops reading.
             if let Some((_, target)) = &agreed
@@ -253,7 +256,15 @@ impl Run<'_, '_> {
                 .record
                 .begin(action, approved.target(), look, asked, foreign);
             self.reply.ran = true;
-            return match self.worker.desktop.act(approved, self.worker.signal) {
+            let result = self.worker.desktop.act(approved, self.worker.signal);
+            let may_have_run = matches!(
+                result,
+                Ok(_) | Err(Trouble::Paused | Trouble::Unclear | Trouble::NoAnswer)
+            );
+            if risky && may_have_run {
+                self.memory.ran.push(doing);
+            }
+            return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
                 Err(Trouble::Paused) => Ok(Fate::Interrupted),
                 Err(Trouble::Unclear) => Ok(Fate::Unclear),
@@ -347,11 +358,11 @@ impl Run<'_, '_> {
         let seen = self.look()?;
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
-            _ if copies_or_saves(action) => Last::Changed,
+            _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn. The system said that it worked.
             _ if is_adjusted || is_drawn => Last::Changed,
-            _ if seen.same(&self.memory.newest) => Last::Unchanged,
+            _ if seen.same_after(&self.memory.newest, action) => Last::Unchanged,
             _ => Last::Changed,
         };
         self.memory.see(seen);
@@ -412,13 +423,13 @@ impl Run<'_, '_> {
         let question = format!("{doing}: {question}");
         let choices = choices.map(String::from);
         let person = &mut self.worker.person;
-        let answer = person.answers(&question, &choices, self.worker.signal);
+        let answer = person.answers(&question, "", &choices, self.worker.signal);
         let answer = answer.map(|answer| answer.words);
         self.show();
         self.settle()?;
         self.memory.last = match answer.as_deref() {
-            Some(WORKED | ALL_OF_IT | A_PART) => Last::Changed,
-            Some(DID_NOT) => Last::Failed,
+            Some(WORKED | ALL_OF_IT) => Last::Changed,
+            Some(DID_NOT | A_PART) => Last::Failed,
             _ => Last::Unseen,
         };
         match answer {
@@ -567,9 +578,23 @@ fn only_looks(action: &Action) -> bool {
 }
 
 /// No window shows what was copied, and few show that something was saved.
-fn copies_or_saves(action: &Action) -> bool {
-    matches!(action, Action::Key(_, keys)
-        if keys.main && !keys.alt && !keys.shift && !keys.other && ["c", "s"].contains(&keys.key.as_str()))
+fn copies_or_saves(action: &Action, look: &Look) -> bool {
+    let copies = |name: &str| {
+        let first = name.split_whitespace().next().unwrap_or_default();
+        first.eq_ignore_ascii_case("copy")
+    };
+    match action {
+        Action::Key(_, keys) => {
+            let alone = keys.main && !keys.alt && !keys.shift && !keys.other;
+            alone && ["c", "s"].contains(&keys.key.as_str())
+        }
+        Action::Menu(names) => names
+            .last()
+            .is_some_and(|name| copies(name) || name.trim().eq_ignore_ascii_case("save")),
+        // A button that saves a form says so on the page, or something is wrong with the form.
+        Action::Press(id) => control(look, *id).is_some_and(|control| copies(&control.name)),
+        _ => false,
+    }
 }
 
 /// Whether an app that hangs may still do it later, all at once.

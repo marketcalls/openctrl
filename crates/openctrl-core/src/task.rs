@@ -15,6 +15,8 @@ mod words;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
+mod mistaken;
+#[cfg(test)]
 mod patience;
 #[cfg(test)]
 pub(crate) mod random;
@@ -59,11 +61,19 @@ pub trait Person {
     fn show(&mut self, scene: Scene);
 
     /// Blocks until there is an answer. Nothing within the limit counts as no. The step in question is the one under way in the
-    /// last scene, such as "Pressing Send again". Show it too, or nobody knows that this may be the second time.
-    fn allows(&mut self, question: &Question, signal: &Signal) -> Consent;
+    /// last scene, such as "Pressing Send". `again` is for one that ran before in this task. The question has to say so, or
+    /// nobody knows that this may be the second time.
+    fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent;
 
-    /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question.
-    fn answers(&mut self, question: &str, choices: &[String], signal: &Signal) -> Option<Wish>;
+    /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question. `about` is
+    /// what the AI said just before it, for example the list to choose from.
+    fn answers(
+        &mut self,
+        question: &str,
+        about: &str,
+        choices: &[String],
+        signal: &Signal,
+    ) -> Option<Wish>;
 
     /// The person took the mouse. Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);

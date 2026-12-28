@@ -160,6 +160,8 @@ impl<'w, 'a> Run<'w, 'a> {
                     Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => {
                         break Outcome::Stopped;
                     }
+                    // They saw it going wrong and said what to do. It gets stuck only without them.
+                    Err(Outcome::Stuck(_)) if self.hear_added() => {}
                     Err(outcome) => break outcome,
                 }
             }
@@ -192,8 +194,8 @@ impl<'w, 'a> Run<'w, 'a> {
     /// An error is the end of the task, also a good one.
     fn turn(&mut self) -> Result<(), Outcome> {
         let seen = self.look()?;
-        self.check_progress(&seen)?;
         self.hear_added();
+        self.check_progress(&seen)?;
         self.tell(&seen);
         self.shown = seen.clone();
         self.memory.see(seen);
@@ -403,7 +405,13 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn take(&mut self, step: Step) -> Result<ControlFlow<()>, Outcome> {
         self.hold()?;
-        self.reply.ends_with_answer = false;
+        let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
+        if ended_with_answer
+            && matches!(step, Step::Do(_) | Step::Ask(..) | Step::Done(_))
+            && let Some(said) = self.reply.said.pop()
+        {
+            self.reply.said.extend(words::without_promise(&said));
+        }
         match step {
             Step::Do(action) => return self.carry_out(action),
             Step::Look => self.note(NO_PICTURE.into()),
@@ -443,8 +451,10 @@ impl<'w, 'a> Run<'w, 'a> {
         self.memory.record.spoil();
         let question = self.readable(question);
         let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
+        // It belongs to the question, and whoever has seen it there does not need it at the end.
+        let about = std::mem::take(&mut self.reply.said).join("\n");
         let person = &mut self.worker.person;
-        let answer = person.answers(&question, &choices, self.worker.signal);
+        let answer = person.answers(&question, &about, &choices, self.worker.signal);
         // The question is over, and whatever is said from now on is no answer to it.
         self.show();
         self.settle()?;
@@ -645,14 +655,14 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
                 Err(Trouble::OutOfReach(why)) => {
                     return Ok(Seen {
-                        look: Look::default(),
                         hidden: Some(Hidden::OutOfReach(why)),
+                        ..Seen::default()
                     });
                 }
                 Err(trouble) if tried => {
                     return Ok(Seen {
-                        look: Look::default(),
                         hidden: Some(Hidden::Unreadable(trouble)),
+                        ..Seen::default()
                     });
                 }
                 Err(_) => {
@@ -694,6 +704,7 @@ impl<'w, 'a> Run<'w, 'a> {
         Seen {
             look,
             hidden: front.map(Hidden::Private),
+            at: Some(Instant::now()),
         }
     }
 
