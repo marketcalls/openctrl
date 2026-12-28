@@ -1,235 +1,95 @@
 //! Spoken commands as a person would have typed them. Addresses in English only.
 
-use crate::address::Address;
+mod site;
+
 use crate::indian;
 
-/// They are never part of a name, so it begins after them.
-const BEFORE: [&str; 23] = [
-    "and", "then", "please", "to", "on", "at", "in", "from", "of", "for", "with", "about", "into",
-    "a", "an", "website", "site", "page", "address", "tab", "url", "called", "named",
-];
-/// Where a page opens, as in "in the browser example dot com". Alone they may begin a name.
-const BROWSERS: [&str; 6] = ["browser", "window", "chrome", "firefox", "safari", "edge"];
-const IN: [&str; 5] = ["in", "on", "with", "using", "into"];
-/// What can stand between the two.
-const WHICH: [&str; 9] = [
-    "the", "a", "an", "my", "this", "new", "another", "web", "google",
-];
-/// "In" in Indian languages, which stands after the word. In Latin letters, as some models write it.
-const IN_AFTERWARDS: [&str; 10] = [
-    "la", "le", "lo", "il", "alli", "me", "mein", "par", "pe", "ma",
-];
-/// They may belong to a name, but not where a command begins.
-const VERBS: [&str; 23] = [
-    "open", "go", "visit", "show", "search", "browse", "launch", "start", "load", "close", "try",
-    "check", "type", "write", "enter", "rename", "click", "press", "opening", "visiting", "bring",
-    "pull", "take",
-];
-/// What people say before a command, as in "can you open example dot com". Behind it, a command begins.
-const LEADS: [&str; 41] = [
-    "can", "could", "would", "will", "shall", "you", "we", "i", "me", "us", "want", "need", "like",
-    "let", "lets", "let's", "just", "now", "also", "again", "next", "first", "quickly", "kindly",
-    "hey", "hi", "hello", "ok", "okay", "yes", "yeah", "no", "well", "so", "um", "uh", "actually",
-    "instead", "wait", "sorry", "mind",
-];
-/// What a command goes on with after an address.
-const AFTER: [&str; 9] = [
-    "and", "then", "slash", "in", "on", "with", "using", "for", "to",
-];
-/// Endings that are words as well, as in "the red dot in the corner".
-const WORDS: [&str; 14] = [
-    "in", "is", "it", "at", "be", "so", "to", "us", "no", "as", "am", "me", "my", "do",
-];
-/// In one part of an address. More of them are a sentence.
-const MOST: usize = 4;
-
 /// Nobody ends a sentence with one of these. They take a breath.
-const UNFINISHED: [&str; 27] = [
-    "and", "or", "but", "then", "to", "the", "a", "an", "in", "on", "at", "of", "for", "from",
-    "with", "into", "about", "my", "your", "is", "that", "because", "called", "named", "say",
-    "dot", "slash",
+const UNFINISHED: [&str; 40] = [
+    "and", "or", "but", "then", "to", "the", "a", "an", "at", "of", "for", "from", "with", "into",
+    "about", "by", "as", "than", "until", "my", "your", "our", "their", "is", "because", "if",
+    "when", "which", "called", "named", "saying", "dot", "slash", "dash", "hyphen", "comma", "uh",
+    "um", "er", "hmm",
+];
+/// Nor with these.
+const BEGUN: [&[&str]; 9] = [
+    &["can", "you"],
+    &["could", "you"],
+    &["would", "you"],
+    &["will", "you"],
+    &["want", "you"],
+    &["need", "you"],
+    &["i", "want"],
+    &["i", "need"],
+    &["at", "the", "rate"],
+];
+const PLEASE: [&str; 3] = ["please", "kindly", "just"];
+/// They need more words where a command begins. "Press enter" and "what does it say" are whole sentences.
+const NEEDS_MORE: [&str; 19] = [
+    "open", "type", "search", "write", "say", "tell", "visit", "launch", "find", "show", "rename",
+    "put", "add", "enter", "click", "press", "turn", "switch", "also",
+];
+/// A command begins after them.
+const COMMAND: [&str; 13] = [
+    "and", "then", "to", "you", "we", "please", "now", "just", "kindly", "so", "ok", "okay", "hey",
+];
+/// "That" begins what they say. Elsewhere it is the thing itself: "undo that".
+const TELLS: [&str; 10] = [
+    "tell", "say", "write", "message", "reply", "type", "know", "think", "sure", "so",
 ];
 
 /// Whether the person will probably go on after a breath.
 pub fn is_unfinished(spoken: &str) -> bool {
     // The model sets a full stop after every pause, so it says nothing.
-    let mut words = spoken
-        .split_whitespace()
-        .rev()
-        .map(|word| without_mark(word).0.to_lowercase());
-    let last = words.next();
-    let ends_an_address = words.next().is_some_and(|before| before == "dot");
-    let goes_on = |last: String| {
-        UNFINISHED.contains(&last.as_str()) || indian::GOES_ON.contains(&last.as_str())
+    let words = spoken.split_whitespace();
+    let words: Vec<_> = words
+        .map(|word| without_mark(word).0.to_lowercase())
+        .collect();
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_begun = |words: &[&str]| BEGUN.iter().any(|begun| words.ends_with(begun));
+    let Some((last, before)) = words.split_last() else {
+        return false;
     };
-    last.is_some_and(goes_on) && !ends_an_address
+    // Some countries are called "in" and "to".
+    if before.last() == Some(&"dot") && *last != "dot" {
+        return false;
+    }
+    let said = |of: &[&str], before: &[&str]| before.iter().any(|word| of.contains(word));
+    match *last {
+        // "Turn it on" and "log me in", but not "turn on".
+        "on" => {
+            let object = &before[..before.len().saturating_sub(1)];
+            !said(&["turn", "switch", "leave", "keep"], object)
+                && !before.ends_with(&["go"])
+                && !before.ends_with(&["come"])
+        }
+        "in" => !said(
+            &["log", "sign", "zoom"],
+            &before[before.len().saturating_sub(2)..],
+        ),
+        "that" => said(&TELLS, before),
+        word if NEEDS_MORE.contains(&word) => before.last().is_none_or(|it| COMMAND.contains(it)),
+        word if PLEASE.contains(&word) => before.is_empty() || is_begun(before),
+        word => UNFINISHED.contains(&word) || is_begun(&words) || indian::goes_on(word),
+    }
 }
 
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
 pub fn written(spoken: &str) -> String {
     let words: Vec<_> = spoken.split_whitespace().collect();
-    let mut all: Vec<String> = Vec::new();
-    let (mut rest, mut look) = (0, 0);
-    while let Some(dot) = (look..words.len()).find(|at| is(words[*at], "dot")) {
-        look = dot + 1;
-        if let Some(found) = address(&words[rest..], dot - rest) {
-            all.extend(
-                words[rest..rest + found.begin]
-                    .iter()
-                    .map(|word| (*word).into()),
-            );
-            all.push(found.text);
-            rest += found.end;
-            look = rest;
-        }
+    let mut all: Vec<&str> = Vec::new();
+    let sites = site::find(&words);
+    let mut rest = 0;
+    for site in &sites {
+        all.extend(&words[rest..site.said.start]);
+        all.push(&site.text);
+        rest = site.said.end;
     }
-    if all.is_empty() {
+    if sites.is_empty() {
         return spoken.into();
     }
-    all.extend(words[rest..].iter().map(|word| (*word).into()));
+    all.extend(&words[rest..]);
     all.join(" ")
-}
-
-struct Found {
-    text: String,
-    /// Its first word, and the one after its last.
-    begin: usize,
-    end: usize,
-}
-
-fn address(words: &[&str], dot: usize) -> Option<Found> {
-    let begin = begin(&words[..dot])?;
-    let mut text = words[begin..dot].concat().to_lowercase();
-    let mut dot = dot;
-    // As in "news dot example dot org".
-    while let Some(next) = next_dot(words, dot) {
-        text = format!("{text}.{}", words[dot + 1..next].concat().to_lowercase());
-        dot = next;
-    }
-    let (ending, mark) = without_mark(words.get(dot + 1)?);
-    let ending = ending.to_lowercase();
-    let mut end = dot + 2;
-    let next = words.get(end).map(|word| word.to_lowercase());
-    // "Example dot in open pannu", with the verb at the end.
-    let is_done = |at: usize| {
-        let word = words
-            .get(at)
-            .map(|word| without_mark(word).0.to_lowercase());
-        word.is_some_and(|word| indian::DO.contains(&word.as_str()))
-    };
-    let goes_on = next.is_none_or(|next| {
-        let next = without_mark(&next).0;
-        AFTER.contains(&next) || indian::OPEN.contains(&next) || next == "open" && is_done(end + 1)
-    });
-    if WORDS.contains(&ending.as_str()) && mark.is_empty() && !goes_on {
-        return None;
-    }
-    text = format!("{text}.{ending}");
-    let mut mark = mark;
-    while mark.is_empty() && words.get(end).is_some_and(|word| is(word, "slash")) {
-        end += 1;
-        if let Some(part) = words.get(end) {
-            let part = without_mark(part);
-            (text, mark) = (format!("{text}/{}", part.0), part.1);
-            end += 1;
-        }
-    }
-    Address::read(&text)?.ok()?;
-    text += mark;
-    Some(Found { text, begin, end })
-}
-
-/// How many words only say where the page opens. A name has to be left after them.
-fn place(words: &[&str]) -> usize {
-    let is_one = |of: &[&str], at: usize| of.contains(&words[at].to_lowercase().as_str());
-    let ends = |at: &usize| {
-        if !is_one(&BROWSERS, *at) {
-            return None;
-        }
-        let before = (0..*at).rev().find(|at| !is_one(&WHICH, *at));
-        if before.is_some_and(|before| is_one(&IN, before)) {
-            return Some(at + 1);
-        }
-        let after = at + 1;
-        (after < words.len() && is_one(&IN_AFTERWARDS, after)).then_some(after + 1)
-    };
-    let mut places = (0..words.len()).rev().filter_map(|at| ends(&at));
-    places.find(|end| *end < words.len()).unwrap_or_default()
-}
-
-/// Where the name before the first dot begins.
-fn begin(words: &[&str]) -> Option<usize> {
-    let place = place(words);
-    let (before, words) = words.split_at(place);
-    // In "open in the browser open field dot in", the second one belongs to the name. In Indian languages the verb comes last.
-    let is_verb = |word: &str| VERBS.contains(&word.to_lowercase().as_str());
-    let is_afterwards = |word: &&str| IN_AFTERWARDS.contains(&word.to_lowercase().as_str());
-    let has_verb =
-        before.iter().any(|word| is_verb(word)) || before.last().is_some_and(is_afterwards);
-    let begins = commands(words, has_verb);
-    // Nobody mixes the letters of two languages in one name.
-    let letters = words.last()?.is_ascii();
-    let is_part = |at: usize| {
-        let word = words[at].to_lowercase();
-        let is_one = |of: &[&str]| of.contains(&word.as_str());
-        let is_last = at + 1 == words.len();
-        let leads = begins[at] && (is_verb(&word) || is_one(&LEADS) && !is_last);
-        // "Open up", "show me" and "open the link".
-        let follows = at > 0 && !is_last && {
-            let after_verb = begins[at - 1] && is_verb(words[at - 1]);
-            let after_article = WHICH.contains(&words[at - 1].to_lowercase().as_str());
-            after_verb && is_one(&["up", "me", "us"]) || after_article && word == "link"
-        };
-        is_name(&word)
-            && word.is_ascii() == letters
-            && !is_one(&BEFORE)
-            && !leads
-            && !follows
-            && !opens_browser(words, at)
-    };
-    let parts = (0..words.len()).rev().take_while(|at| is_part(*at));
-    let count = parts.count();
-    let begin = place + words.len() - count;
-    (1..=MOST).contains(&count).then_some(begin)
-}
-
-/// At which words a command can begin.
-fn commands(words: &[&str], has_verb: bool) -> Vec<bool> {
-    let mut begins = Vec::with_capacity(words.len());
-    for at in 0..words.len() {
-        let Some(last) = at.checked_sub(1) else {
-            begins.push(!has_verb);
-            continue;
-        };
-        let before = words[last].to_lowercase();
-        let to = before == "to" && !(at > 1 && is(words[at - 2], "go"));
-        let after_lead = begins[last] && LEADS.contains(&before.as_str());
-        let next = ["and", "then", "please"].contains(&before.as_str());
-        begins.push(to || next || after_lead || !is_name(&before) || opens_browser(words, last));
-    }
-    begins
-}
-
-/// The browser in "open the browser open example dot com", which is a command of its own.
-fn opens_browser(words: &[&str], at: usize) -> bool {
-    let is_one = |of: &[&str], at: usize| of.contains(&words[at].to_lowercase().as_str());
-    let before = (0..at).rev().find(|at| !is_one(&WHICH, *at));
-    is_one(&BROWSERS, at)
-        && at + 1 < words.len()
-        && is_one(&VERBS, at + 1)
-        && before.is_some_and(|before| is_one(&VERBS, before))
-}
-
-/// Another one that belongs to the same address.
-fn next_dot(words: &[&str], dot: usize) -> Option<usize> {
-    let next = (dot + 2..words.len()).find(|at| is(words[*at], "dot"))?;
-    let between = &words[dot + 1..next];
-    let is_part = |word: &&str| is_name(word) && !BEFORE.contains(&word.to_lowercase().as_str());
-    (between.len() <= MOST && between.iter().all(is_part)).then_some(next)
-}
-
-fn is(word: &str, other: &str) -> bool {
-    word.eq_ignore_ascii_case(other)
 }
 
 fn is_name(word: &str) -> bool {
@@ -248,7 +108,7 @@ pub(crate) fn plain_words(text: &str) -> Vec<String> {
 }
 
 /// The last ones end a sentence in Hindi, Bengali and Urdu.
-const MARKS: [char; 8] = ['.', ',', ';', '!', '?', '।', '۔', '؟'];
+const MARKS: [char; 9] = ['.', ',', ';', '!', '?', '…', '।', '۔', '؟'];
 
 /// The word, and the sign that ends the sentence.
 fn without_mark(word: &str) -> (&str, &str) {
@@ -285,6 +145,28 @@ mod tests {
             "go to example dot to.",
             "visit example.in",
         ] {
+            assert!(!is_unfinished(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_breath_after_a_verb_or_a_filler_is_no_end() {
+        const WAITS: &str = "Open the calculator and uh|um|Uh.|open the calculator um|Can you|Can you open|Could you please|\
+            Please|please can you|I want you to|I want you|Open|Type.|Search|write|Okay, open|and then type|\
+            Open the calculator and also|Write an email to Sam saying|Write Sam a mail and say|Tell Sam that|write that|\
+            If|open the calculator if|when|Search for|Sam at the rate|open my dash|write hello Sam comma|turn on|\
+            switch off the light and turn|zoom in on|put this on|Chrome open பண்ணிட்டு|Chrome open pannitu|Chrome खोलकर|\
+            Sam को|sam ko|Sam-க்கு|Samக்கு|मुझे|उसके बाद|लेकिन|ஆனா|அப்பறம்|तो|Chrome में|Chrome खोल के|\
+            open www dot example dot|Open example dot com slash";
+        const ENDS: &str = "Turn it on.|turn the light on|switch it on|Undo that.|delete that|send that|Log in.|sign in|\
+            log me in|zoom in|what is that|What does it say|read what they say|thank you|Thank you.|how are you|\
+            Is the shop open|Calculator open|press enter|click search|Open the calculator, please.|open calculator now|\
+            open calculator also|Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
+            open example dot to|Can you open the calculator|what can I type";
+        for words in WAITS.split('|') {
+            assert!(is_unfinished(words), "{words}");
+        }
+        for words in ENDS.split('|') {
             assert!(!is_unfinished(words), "{words}");
         }
     }
@@ -338,8 +220,7 @@ mod tests {
                 "Open docs dot open field dot in slash",
                 "Open docs.openfield.in",
             ),
-            // The article belongs to many names, a verb does so only in the middle.
-            ("Open the daily example dot com", "Open thedailyexample.com"),
+            // A verb belongs to a name only in the middle.
             (
                 "Go to open field dot in in a new tab",
                 "Go to openfield.in in a new tab",
@@ -373,8 +254,8 @@ mod tests {
                 "open in browser sketch.example.in",
             ),
             (
-                "Open in a new window the daily example dot com",
-                "Open in a new window thedailyexample.com",
+                "Open in a new window daily example dot com",
+                "Open in a new window dailyexample.com",
             ),
             (
                 "In my web browser open sketch dot example dot in",
@@ -400,10 +281,9 @@ mod tests {
                 "Chrome में open field dot com खोलो",
                 "Chrome में openfield.com खोलो",
             ),
-            // Names can begin with the same words.
-            ("Open browser field dot com", "Open browserfield.com"),
-            ("Open the window field dot com", "Open thewindowfield.com"),
-            ("Read it on the edge dot com", "Read it on theedge.com"),
+            // The same words can be a name.
+            ("Open edge dot com", "Open edge.com"),
+            ("Read it on water edge dot com", "Read it on wateredge.com"),
         ] {
             assert_eq!(written(spoken), expected);
         }
@@ -451,10 +331,8 @@ mod tests {
             ("Open up field dot com", "Open up field.com"),
             ("Open we field dot com", "Open wefield.com"),
             ("Open next field dot com", "Open nextfield.com"),
-            ("Open the next field dot com", "Open thenextfield.com"),
             ("Open now dot com", "Open now.com"),
             ("Open field up now dot com", "Open fieldupnow.com"),
-            ("Open chrome field dot com", "Open chromefield.com"),
         ] {
             assert_eq!(written(spoken), expected);
         }

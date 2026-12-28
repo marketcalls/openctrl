@@ -64,17 +64,25 @@ const SITES: [&str; 40] = [
     "studio", "tech", "tools", "wiki", "work", "xyz",
 ];
 
-/// Two letters are a country, except these, which people type for files.
-const FILES: [&str; 18] = [
-    "7z", "bz", "cs", "db", "gz", "hs", "js", "jl", "kt", "md", "ps", "py", "rb", "rs", "sh", "ts",
-    "vb", "xz",
-];
+/// The countries, and "ac", "eu", "su" and "uk". Any other two letters are a word, as in "a red dot on the left".
+const COUNTRIES: &str = "\
+    ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo br bs bt bv bw by bz ca cc cd \
+    cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo fr ga gb gd ge \
+    gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki \
+    km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my \
+    mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se \
+    sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz \
+    va vc ve vg vi vn vu wf ws ye yt za zm zw";
 
-fn is_site_ending(ending: &str) -> bool {
+/// Countries that people type for files.
+const FILES: [&str; 6] = ["bz", "md", "ps", "py", "rs", "sh"];
+
+pub(crate) fn is_site_ending(ending: &str) -> bool {
     let ending = ending.to_lowercase();
+    let ending = ending.as_str();
     match ending.len() {
-        2 => !FILES.contains(&ending.as_str()),
-        _ => !ending.is_ascii() || SITES.contains(&ending.as_str()),
+        2 => !FILES.contains(&ending) && COUNTRIES.split(' ').any(|it| it == ending),
+        _ => !ending.is_ascii() || SITES.contains(&ending),
     }
 }
 
@@ -131,6 +139,24 @@ mod tests {
             "example.io",
             "example.dev",
             "beispiel.m\u{fc}nchen",
+        ] {
+            assert!(read(site).ends_with('/'), "{site}");
+        }
+    }
+
+    #[test]
+    fn two_letters_that_are_no_country_are_no_ending() {
+        for word in [
+            "red.on", "red.or", "size.of", "eye.up", "dot.we", "main.js", "main.kt", "a.zz",
+        ] {
+            assert_eq!(read(word), "no address", "{word}");
+        }
+        for site in [
+            "example.uk",
+            "example.eu",
+            "example.ac",
+            "example.by",
+            "example.ZW",
         ] {
             assert!(read(site).ends_with('/'), "{site}");
         }

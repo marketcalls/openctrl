@@ -204,10 +204,40 @@ fn words(text: &str) -> Vec<&str> {
 pub fn read(text: &str) -> Option<Local> {
     let text = plain(text);
     let words = words(&text);
-    let front = || photographed(&words).is_some_and(|it| it == Pictured::Front);
-    adjust(&words)
+    let is_step = |local: &Local| {
+        let dial =
+            |dial| [Dial::Louder, Dial::Quieter, Dial::Brighter, Dial::Darker].contains(dial);
+        matches!(local, Local::Scroll(_)) || matches!(local, Local::Adjust(it) if dial(it))
+    };
+    exactly(&words).or_else(|| exactly(&without_amount(&words)?).filter(is_step))
+}
+
+/// "Scroll down a bit" and "louder again" are one more step, because there is only one size of them.
+fn without_amount<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    const AMOUNTS: [&[&str]; 9] = [
+        &["a", "little", "bit", "more"],
+        &["a", "little", "bit"],
+        &["a", "bit", "more"],
+        &["a", "little"],
+        &["a", "bit"],
+        &["some", "more"],
+        &["once", "more"],
+        &["more"],
+        &["again"],
+    ];
+    AMOUNTS.iter().find_map(|amount| {
+        let at = words
+            .windows(amount.len())
+            .position(|part| part == *amount)?;
+        Some([&words[..at], &words[at + amount.len()..]].concat())
+    })
+}
+
+fn exactly(words: &[&str]) -> Option<Local> {
+    let front = || photographed(words).is_some_and(|it| it == Pictured::Front);
+    adjust(words)
         .map(Local::Adjust)
-        .or_else(|| arrange(&words))
+        .or_else(|| arrange(words))
         .or_else(|| front().then_some(Local::Photograph(None)))
 }
 
@@ -267,8 +297,10 @@ fn photographed(words: &[&str]) -> Option<Pictured> {
 
 fn adjust(words: &[&str]) -> Option<Dial> {
     let dial = match words {
-        ["mute", rest @ ..] if rest.is_empty() || sound(rest) || computer(rest) => Dial::SoundOff,
-        ["unmute", rest @ ..] if rest.is_empty() || sound(rest) || computer(rest) => Dial::SoundOn,
+        ["mute"] | ["mute", "it"] => Dial::SoundOff,
+        ["unmute"] | ["unmute", "it"] => Dial::SoundOn,
+        ["mute", rest @ ..] if sound(rest) || computer(rest) => Dial::SoundOff,
+        ["unmute", rest @ ..] if sound(rest) || computer(rest) => Dial::SoundOn,
         ["louder"] => Dial::Louder,
         ["quieter"] => Dial::Quieter,
         ["brighter"] => Dial::Brighter,

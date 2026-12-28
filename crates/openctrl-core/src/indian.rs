@@ -325,13 +325,19 @@ pub const OPEN: &[&str] = &[
     "खोलें",
     "खोलिए",
     "खोल",
+    "खोलना",
+    "खोलिये",
     "उघडा",
     "उघड",
     "kholo",
     "khol",
+    "kholna",
+    "kholiye",
     "திற",
     "திறங்க",
+    "திறக்கவும்",
     "thira",
+    "thiranga",
     "తెరువు",
     "తెరవండి",
     "teruvu",
@@ -346,6 +352,150 @@ pub const OPEN: &[&str] = &[
     "ਖੋਲ੍ਹੋ",
     "ଖୋଲ",
     "کھولو",
+];
+
+/// The English "open" in the letters of the language.
+const ENGLISH_OPEN: &[&str] = &[
+    "open",
+    "ओपन",
+    "ஓபன்",
+    "ఓపెన్",
+    "ಓಪನ್",
+    "ഓപ്പൺ",
+    "ওপেন",
+    "ઓપન",
+    "ਓਪਨ",
+];
+
+const ENGLISH_CLOSE: &[&str] = &["close", "क्लोज", "क्लोज़", "க்ளோஸ்", "கிளோஸ்"];
+
+/// "Close" in one word, as in "Mail மூடு".
+const CLOSE: &[&str] = &["மூடு", "மூடுங்க", "moodu", "moodunga"];
+
+/// More forms of [`DO`], as in "Mail open kar do" and "Mail open panna mudiyuma". None of them says "do not".
+const DOING: &[&str] = &[
+    "kar",
+    "kardo",
+    "karna",
+    "kariye",
+    "करना",
+    "करिए",
+    "करिये",
+    "panna",
+    "பண்ண",
+    "பண்ணுடா",
+    "பண்ணவும்",
+    "செய்யவும்",
+];
+
+/// What people add to such a verb: "give", "can you" and "I have to". It says nothing without one.
+const ADDED: &[&str] = &[
+    "do",
+    "de",
+    "दे",
+    "दीजिए",
+    "दीजिये",
+    "dijiye",
+    "है",
+    "hai",
+    "सकते",
+    "sakte",
+    "हो",
+    "ho",
+    "क्या",
+    "kya",
+    "முடியுமா",
+    "mudiyuma",
+];
+
+/// Before a verb, "na" says "do not". At the end it is only a "please".
+const AT_THE_END: &[&str] = &["na", "ना", "न", "da", "டா"];
+
+/// "Please", "now", "hey", "then", "I" and "you", with which a command begins or ends.
+pub const LEADS: &[&str] = &[
+    "please",
+    "now",
+    "ok",
+    "okay",
+    "कृपया",
+    "अभी",
+    "abhi",
+    "अब",
+    "ab",
+    "ज़रा",
+    "जरा",
+    "zara",
+    "jara",
+    "एक",
+    "ek",
+    "बार",
+    "baar",
+    "भाई",
+    "bhai",
+    "यार",
+    "yaar",
+    "अरे",
+    "arre",
+    "अच्छा",
+    "accha",
+    "acha",
+    "हाँ",
+    "हां",
+    "haan",
+    "और",
+    "aur",
+    "फिर",
+    "phir",
+    "तो",
+    "toh",
+    "मुझे",
+    "mujhe",
+    "क्या",
+    "kya",
+    "तुम",
+    "tum",
+    "आप",
+    "aap",
+    "இப்போ",
+    "இப்ப",
+    "ippo",
+    "ippa",
+    "கொஞ்சம்",
+    "konjam",
+    "சரி",
+    "seri",
+    "sari",
+    "எனக்கு",
+    "enakku",
+    "நீ",
+    "nee",
+    "நீங்க",
+    "neenga",
+    "அப்புறம்",
+    "அப்பறம்",
+    "appuram",
+    "apuram",
+    "apram",
+    "దయచేసి",
+];
+
+/// "No" and "wait". It can also turn a command around, as in "Mail नहीं खोलना", so only an address may begin after it.
+pub const NO: &[&str] = &["नहीं", "nahi", "nahin", "இல்ல", "illa"];
+
+/// Behind the name of what is opened, as in "Chrome को खोलो".
+const OBJECT: &[&str] = &["को", "ko", "ஐ", "ah"];
+/// "To", as in "example.com पर जाओ" and "example.com ku po", and "go".
+const ONTO: &[&str] = &["पर", "par", "pe", "ku", "க்கு"];
+const GO: &[&str] = &[
+    "जाओ",
+    "जाइए",
+    "jao",
+    "jaao",
+    "jaiye",
+    "போ",
+    "போங்க",
+    "po",
+    "ponga",
 ];
 
 /// "Screenshot" is the English word everywhere, in the letters of the language.
@@ -459,8 +609,44 @@ const ONLY: &[&str] = &[
     "صرف",
 ];
 
-/// The speaker will go on: "and", "then", "or", and "having done", as in "Chrome open பண்ணி".
-pub const GOES_ON: &[&str] = &[
+/// The speaker will go on: "and", "then", "or", "but", "to" and "of", and "having done", as in "Chrome open பண்ணி".
+const GOES_ON: &[&str] = &[
+    "को",
+    "में",
+    "पर",
+    "से",
+    "का",
+    "की",
+    "के",
+    "ko",
+    "mein",
+    "ke",
+    "ki",
+    "मुझे",
+    "mujhe",
+    "बाद",
+    "baad",
+    "लेकिन",
+    "lekin",
+    "तो",
+    "toh",
+    "कि",
+    "अगर",
+    "agar",
+    "मतलब",
+    "matlab",
+    "ku",
+    "kitta",
+    "ஆனா",
+    "ஆனால்",
+    "aana",
+    "அதாவது",
+    "அப்பறம்",
+    "apram",
+    "apuram",
+    "pannitu",
+    "pannittu",
+    "திறந்து",
     "aur",
     "phir",
     "karke",
@@ -500,14 +686,70 @@ pub const GOES_ON: &[&str] = &[
     "ਅਤੇ",
 ];
 
+/// Whether the speaker will go on after this word.
+pub fn goes_on(word: &str) -> bool {
+    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
+    let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर"]
+        .iter()
+        .any(|end| word.ends_with(end));
+    is(GOES_ON, word) || ends && word != "कर"
+}
+
+fn is(of: &[&str], word: &str) -> bool {
+    of.contains(&word.to_lowercase().as_str())
+}
+
+fn does(word: &str) -> bool {
+    is(DO, word) || is(DOING, word)
+}
+
+/// Whether the words after an address say to open it, as in "example.com ko kholo".
+pub fn opens(after: &[&str]) -> bool {
+    match after {
+        [onto, go, ..] if is(ONTO, onto) && is(GO, go) => true,
+        [object, rest @ ..] if is(OBJECT, object) => opens(rest),
+        [open, verb, ..] if is(ENGLISH_OPEN, open) => does(verb),
+        [open] if is(ENGLISH_OPEN, open) => true,
+        [open, ..] => is(OPEN, open),
+        [] => false,
+    }
+}
+
+/// Without what people put around a command.
+fn command(text: &str) -> Vec<&str> {
+    let sign = |c: char| ".,!?।۔؟".contains(c);
+    let words = text.split_whitespace();
+    let words = words.map(|word| word.trim_end_matches(sign));
+    let mut words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    if words.len() > 1 {
+        words.pop_if(|word| is(AT_THE_END, word));
+    }
+    let is_lead = |word: &&str| is(LEADS, word);
+    let begin = words.iter().take_while(|word| is_lead(word)).count();
+    let end = words.iter().rposition(|word| !is_lead(word));
+    words.truncate(end.map_or(0, |end| end + 1));
+    words.drain(..begin.min(words.len()));
+    words
+}
+
+/// "Scroll down" for "scroll down करो". Nothing if no such verb is at the end.
+pub fn without_do(text: &str) -> Option<String> {
+    let words = command(text);
+    let end = verbs(&words)?;
+    (end < words.len() && does(words[end])).then(|| words[..end].join(" "))
+}
+
+/// Where the words begin that only say to do it.
+fn verbs(words: &[&str]) -> Option<usize> {
+    let last = words
+        .iter()
+        .rposition(|word| !does(word) && !is(ADDED, word));
+    last.map(|last| last + 1)
+}
+
 /// The same command as in English, if the words that say what to do are at the end: "Chrome खोलो" is "open Chrome".
 pub fn in_english(text: &str) -> Option<String> {
-    let words: Vec<_> = text
-        .split_whitespace()
-        .map(|word| word.trim_end_matches(['.', '!', '।', '۔']))
-        .filter(|word| !word.is_empty() && !POLITE.contains(word))
-        .collect();
-    let is = |of: &[&str], word: &str| of.contains(&word.to_lowercase().as_str());
+    let words = command(text);
     let one = words
         .first()
         .is_some_and(|word| is(&["ek", "एक", "oru", "ஒரு"], word));
@@ -527,15 +769,31 @@ pub fn in_english(text: &str) -> Option<String> {
         let name: Vec<_> = name.copied().collect();
         return (!name.is_empty()).then(|| format!("take a screenshot of {}", name.join(" ")));
     }
-    let done = words.iter().rposition(|word| !is(DO, word))? + 1;
-    let does = done < words.len();
-    let (what, name) = words[..done].split_last()?;
-    let verb = match does {
+    let end = verbs(&words)?;
+    if let [name @ .., onto, go] = &words[..]
+        && is(ONTO, onto)
+        && is(GO, go)
+    {
+        return Some(format!("go to {}", name.join(" ")));
+    }
+    let (what, mut name) = words[..end].split_last()?;
+    let said = &words[end..];
+    // "Mail open है" only says or asks how it is.
+    let is_done = said.first().is_some_and(|word| does(word));
+    let verb = match said {
         _ if is(OPEN, what) => "open",
         // Some keep this order in English: "Calculator open."
-        _ if is(&["open"], what) => "open",
-        _ if is(&["close"], what) || does && is(CLOSED, what) => "close",
+        _ if is(ENGLISH_OPEN, what) && (said.is_empty() || is_done) => "open",
+        _ if is(ENGLISH_CLOSE, what) && (said.is_empty() || is_done) => "close",
+        _ if is(CLOSE, what) || is_done && is(CLOSED, what) => "close",
         _ => return None,
     };
-    Some(format!("{verb} {}", name.join(" ")))
+    while let [rest @ .., last] = name
+        && (is(OBJECT, last) || is(LEADS, last))
+    {
+        name = rest;
+    }
+    let name = name.join(" ");
+    let name = name.trim_end_matches("-ஐ").trim_end_matches('ஐ');
+    Some(format!("{verb} {name}"))
 }

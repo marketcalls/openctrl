@@ -47,10 +47,14 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    // "Scroll down करो".
+    if let Some(local) = indian::without_do(text).and_then(|text| local::read(&text)) {
+        return Meaning::Do(local);
+    }
     let english = indian::in_english(text);
     let text = english.as_deref().unwrap_or(text);
     // A question mark is none of the address before it.
-    let text = text.trim_end_matches(|c: char| c.is_whitespace() || ".,!?".contains(c));
+    let text = text.trim_end_matches(|c: char| c.is_whitespace() || ".,!?;:\u{2026}".contains(c));
     match exact(text, apps) {
         Meaning::Unknown => exact(&bare(text), apps),
         meaning => meaning,
@@ -71,7 +75,7 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
         };
     }
     if let (true, wanted) = split(text, &CLOSING) {
-        return match &called(&plain(&wanted), apps)[..] {
+        return match &named_so(&wanted, apps)[..] {
             [only] => Meaning::Do(Local::Close(only.clone())),
             _ => Meaning::Unknown,
         };
@@ -80,11 +84,16 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
     if wanted.is_empty() {
         return Meaning::Unknown;
     }
-    let name = plain(&wanted);
-    if let Some(app) = exactly(&name, apps) {
+    if let Some(app) = exactly(&plain(&wanted), apps) {
         return Meaning::Open(app.clone());
     }
-    if let [address] = without_browser(&wanted)[..]
+    let is_said = |word: &&str| named && AROUND_PAGE.contains(&word.to_lowercase().as_str());
+    let page: Vec<_> = wanted
+        .iter()
+        .copied()
+        .filter(|word| !is_said(word))
+        .collect();
+    if let [address] = without_browser(&page)[..]
         && let Some(address) = Address::read(address)
     {
         return address.map_or_else(Meaning::Refused, Meaning::Visit);
@@ -92,7 +101,7 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
     if !named {
         return Meaning::Unknown;
     }
-    let mut found = called(&name, apps);
+    let mut found = named_so(&wanted, apps);
     match found.len() {
         0 => Meaning::Unknown,
         1 => Meaning::Open(found.remove(0)),
@@ -107,23 +116,78 @@ fn exactly<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
     })
 }
 
+/// The apps with the name in these words. "My calculator application" and "the app called calculator" say no more than the name.
+fn named_so(words: &[&str], apps: &[App]) -> Vec<App> {
+    let mut words = words;
+    loop {
+        let is_kind = |word: &str| KINDS.contains(&word) || CALLED.contains(&word);
+        let is = |word: &str| ARTICLES.contains(&word) || is_kind(word);
+        let lower: Vec<_> = words.iter().map(|word| word.to_lowercase()).collect();
+        // "Open the app" says nothing about which one.
+        if lower.iter().all(|word| is(word)) {
+            return exactly(&lower.join(" "), apps)
+                .cloned()
+                .into_iter()
+                .collect();
+        }
+        let found = called(&lower.join(" "), apps);
+        words = match words {
+            _ if !found.is_empty() => return found,
+            [_, rest @ ..] if is(&lower[0]) => rest,
+            // "A photo" is one of them, and not the app.
+            [_, rest @ ..]
+                if ["a", "an"].contains(&&*lower[0])
+                    && lower.get(1).is_some_and(|it| is_kind(it)) =>
+            {
+                rest
+            }
+            [rest @ .., _] if KINDS.contains(&lower[rest.len()].as_str()) => rest,
+            _ => return found,
+        };
+    }
+}
+
 /// The app with this name, or else all that have these words in their name.
 fn called(name: &str, apps: &[App]) -> Vec<App> {
     if let Some(app) = exactly(name, apps) {
         return vec![app.clone()];
     }
     let words: Vec<_> = name.split(' ').collect();
-    let has_them = |app: &&App| {
-        let app = app.name.to_lowercase();
-        let app: Vec<_> = app.split_whitespace().collect();
-        app.windows(words.len()).any(|part| part == words)
+    let all = |is: &dyn Fn(&str) -> bool| -> Vec<App> {
+        let is_it = |app: &&App| is(&app.name.to_lowercase());
+        apps.iter().filter(is_it).cloned().collect()
     };
-    apps.iter().filter(has_them).cloned().collect()
+    let has = |app: &str, is: fn(&str, &str) -> bool| {
+        let app: Vec<_> = app.split_whitespace().collect();
+        let mut parts = app.windows(words.len());
+        parts.any(|part| words.iter().zip(part).all(|(a, b)| is(a, b)))
+    };
+    let mut found = all(&|app| is_nearly(name, app));
+    for is in [|a: &str, b: &str| a == b, is_nearly] {
+        if found.is_empty() {
+            found = all(&|app| has(app, is));
+        }
+    }
+    found
+}
+
+/// "Photo" for "Photos" and "voice memo" for "VoiceMemos". People leave out the last "s", and so does the model that hears them.
+fn is_nearly(said: &str, name: &str) -> bool {
+    let (said, name) = (said.replace(' ', ""), name.replace(' ', ""));
+    let is_one = |one: &str, all: &str| all.strip_suffix('s') == Some(one);
+    said == name || said != "new" && (is_one(&said, &name) || is_one(&name, &said))
 }
 
 /// Up to three apps that the person may be about to name, and whether their name begins with what was typed.
 pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
-    let begun = plain(&split(text, &OPENING).1);
+    let (named, mut words) = split(text, &OPENING);
+    if named && words.len() > 1 && ARTICLES.contains(&words[0].to_lowercase().as_str()) {
+        words.remove(0);
+    }
+    if named && words.len() > 1 && KINDS.contains(&words[words.len() - 1].to_lowercase().as_str()) {
+        words.pop();
+    }
+    let begun = plain(&words);
     if begun.is_empty() || OPENING.iter().any(|verb| verb.join(" ") == begun) {
         return Vec::new();
     }
@@ -132,14 +196,16 @@ pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
         let name = app.name.to_lowercase();
         if name == begun {
             Some(0)
-        } else if name.starts_with(&begun) {
+        } else if is_nearly(&begun, &name) {
             Some(1)
+        } else if name.starts_with(&begun) {
+            Some(2)
         } else {
             let inside = name.match_indices(' ');
             let mut later_words = inside.map(|(space, _)| &name[space + 1..]);
             later_words
                 .any(|word| word.starts_with(&begun))
-                .then_some(2)
+                .then_some(3)
         }
     };
     let mut found: Vec<_> = apps
@@ -148,13 +214,25 @@ pub fn suggest<'a>(text: &str, apps: &'a [App]) -> Vec<(&'a App, bool)> {
         .collect();
     found.sort_by_key(|(rank, app)| (*rank, app.name.to_lowercase()));
     let found = found.into_iter().take(3);
-    found.map(|(rank, app)| (app, rank < 2)).collect()
+    found.map(|(rank, app)| (app, rank < 3)).collect()
 }
+
+/// Words before the name of an app.
+const ARTICLES: [&str; 3] = ["up", "the", "my"];
+const KINDS: [&str; 3] = ["app", "application", "program"];
+const CALLED: [&str; 2] = ["called", "named"];
+/// Words around an address.
+const AROUND_PAGE: [&str; 12] = [
+    "the", "my", "a", "an", "this", "website", "site", "webpage", "page", "link", "called", "named",
+];
 
 const CLOSING: [&[&str]; 3] = [&["close"], &["quit"], &["exit"]];
 
-const OPENING: [&[&str]; 6] = [
+const OPENING: [&[&str]; 9] = [
     &["open"],
+    &["opening"],
+    &["bring", "up"],
+    &["pull", "up"],
     &["start"],
     &["launch"],
     &["visit"],
@@ -165,38 +243,28 @@ const OPENING: [&[&str]; 6] = [
 /// Whether the person said what to do, and the words that say with what. Those keep their capitals, because the path of an
 /// address needs them.
 fn split<'a>(text: &'a str, verbs: &[&[&str]]) -> (bool, Vec<&'a str>) {
-    let mut words: Vec<_> = text
-        .trim()
-        .trim_end_matches(['.', '!'])
-        .split_whitespace()
-        .collect();
+    let text = text.trim().trim_end_matches(['.', '!']);
+    let mut words: Vec<_> = text.split_whitespace().collect();
     if words
         .first()
         .is_some_and(|w| w.eq_ignore_ascii_case("please"))
     {
         words.remove(0);
     }
+    // Some models set a comma after the verb if the person takes a breath there.
+    let is =
+        |verb: &str, word: &str| verb.eq_ignore_ascii_case(word.trim_end_matches([',', ':', '.']));
     let verb = verbs.iter().find(|verb| {
-        words.len() > verb.len()
-            && verb
-                .iter()
-                .zip(&words)
-                .all(|(a, b)| a.eq_ignore_ascii_case(b))
+        words.len() > verb.len() && verb.iter().zip(&words).all(|(verb, word)| is(verb, word))
     });
     if let Some(verb) = verb {
         words.drain(..verb.len());
-        if words.len() > 1 && words[0].eq_ignore_ascii_case("the") {
-            words.remove(0);
-        }
-        if words.len() > 1 && words[words.len() - 1].eq_ignore_ascii_case("app") {
-            words.pop();
-        }
     }
     (verb.is_some(), words)
 }
 
 /// What people put before a command and behind it. It changes nothing about what they want.
-const POLITE: [&[&str]; 41] = [
+const POLITE: [&[&str]; 48] = [
     &["please"],
     &["kindly"],
     &["hey"],
@@ -238,8 +306,15 @@ const POLITE: [&[&str]; 41] = [
     &["next"],
     &["quickly"],
     &["first"],
+    &["again"],
+    &["wait"],
+    &["sorry"],
+    &["excuse", "me"],
+    &["i", "said"],
+    &["would", "you", "mind"],
+    &["do", "you", "mind"],
 ];
-const THANKS: [&[&str]; 7] = [
+const THANKS: [&[&str]; 11] = [
     &["please"],
     &["for", "me"],
     &["now"],
@@ -247,6 +322,10 @@ const THANKS: [&[&str]; 7] = [
     &["thanks"],
     &["thank", "you"],
     &["quickly"],
+    &["ok"],
+    &["okay"],
+    &["if", "you", "can"],
+    &["if", "you", "could"],
 ];
 
 /// "Can you open the calculator, please?" is "open the calculator". Alone, each of these words may be a name.
@@ -655,6 +734,207 @@ mod tests {
         ] {
             assert_eq!(understood(text), meaning, "{text}");
         }
+    }
+
+    fn all_mean(texts: &str, meaning: &str) {
+        for text in texts.split('|').map(str::trim) {
+            assert_eq!(understood(text), meaning, "{text}");
+        }
+    }
+
+    #[test]
+    fn small_words_around_a_command_change_nothing() {
+        all_mean(
+            "Can you open the calculator?|Could you please open calculator?|Open the calculator, please.|open calculator, please|\
+             open calculator now|okay open calculator|now open the calculator|open my calculator|\
+             open up calculator|open up the calculator|open the calculator application|open calculator program|\
+             open the app calculator|open the app called calculator|open an app called calculator|open application calculator|\
+             I want to open the calculator|wait, open the calculator|sorry open calculator|excuse me, open calculator|\
+             I said open calculator|no wait open calculator|would you mind opening the calculator|bring up the calculator|\
+             pull up calculator|open calculator if you can|Open calculator;|open calculator,|Open calculator\u{2026}|\
+             Open, calculator.|open calculator okay",
+            "open Calculator",
+        );
+        all_mean(
+            "close calculator please|Close the calculator, please.|can you close the calculator|\
+             close my calculator app|close the calculator application now",
+            "close Calculator",
+        );
+        all_mean(
+            "Can you open example.com?|open example.com please|open the website example.com|open website example.com|\
+             open the example.com website|open example.com website|open the site called example.com|\
+             open a website called example.com|open the link example.com|open example.com page|go to the website example.com|\
+             visit the website example.com|open example.com, please|open the website example.com in the browser|\
+             open example.com;|open example.com\u{2026}",
+            "visit https://example.com/",
+        );
+        all_mean(
+            "Turn up the volume, please.|can you please turn up the volume|turn the volume up a bit|make it a bit louder|\
+             a little louder|volume up a little bit|louder again|turn up the volume some more",
+            "Louder",
+        );
+        all_mean(
+            "scroll down a bit|Scroll down a little, please.|scroll down again|scroll a bit down|scroll down once more|\
+             scroll down some more|can you scroll down more",
+            "Scrolled down",
+        );
+        all_mean(
+            "mute it|Can you mute it?|mute it please",
+            "The sound is off",
+        );
+    }
+
+    /// The same words around something else are no command that openctrl knows.
+    #[test]
+    fn small_words_hide_nothing() {
+        all_mean(
+            "open calculator and calendar|do not open calculator|don't open calculator|can you not open calculator|\
+             never open the calculator|open calculator or calendar|open the calculator in chrome|open example.com in chrome|\
+             open example.com and sample.com|open the website example.com sample.com|open the website|open the app|open up|\
+             open my|open the app called|open up example.com|close|close it|close my app|close all apps|open the calendar event|\
+             tell Sam to open calculator|scroll|scroll more|a bit|play the song again|next song again|\
+             take a screenshot again and again|turn up the volume by 10|did you open the calculator|\
+             if you can open calculator|why did you open calculator|delete my calculator",
+            "unknown",
+        );
+        assert_eq!(understood("open mail: inbox"), "unknown");
+    }
+
+    #[test]
+    fn polite_commands_in_hindi_and_tamil_need_no_ai() {
+        all_mean(
+            "Calculator को खोलो|calculator ko kholo|Calculator खोल दीजिए|please Calculator खोलो|Calculator खोलो please|\
+             calculator open kar do|calculator ko open karo|Calculator को open करो|Calculator ओपन करो|Calculator ஓபன் பண்ணு|\
+             ज़रा Calculator खोलो|Calculator खोलो ना|bhai calculator kholo|calculator kholo bhai|calculator zara kholo|\
+             mujhe calculator kholna hai|मुझे Calculator खोलना है|Calculator खोल सकते हो क्या|kya tum calculator khol sakte ho|\
+             Calculator app खोलो|aur calculator kholo|konjam calculator open pannu|calculator konjam open pannu|\
+             கொஞ்சம் Calculator open பண்ணு|நீ Calculator open பண்ணு|calculator open pannu da|Calculator open பண்ணுடா|\
+             Calculator open பண்ண முடியுமா|calculator open panna mudiyuma|Calculator-ஐ திற|Calculatorஐ திற|\
+             Calculator திறக்கவும்|calculator par jao",
+            "open Calculator",
+        );
+        all_mean(
+            "Calculator को बंद करो|calculator band kar do|calculator ko close karo|calculator close kar do|Calculator மூடு|\
+             calculator moodu|Calculator-ஐ மூடு|please calculator close pannu",
+            "close Calculator",
+        );
+        all_mean(
+            "example.com ko kholo|example.com par jao|example.com पर जाओ|example.com ku po|bhai example.com kholo|\
+             konjam example.com open pannu|example.com kholo please",
+            "visit https://example.com/",
+        );
+        all_mean(
+            "scroll down karo|scroll down pannu|zara scroll down karo",
+            "Scrolled down",
+        );
+        all_mean(
+            "mute பண்ணு|mute karo|mute kar do|please mute பண்ணு",
+            "The sound is off",
+        );
+        all_mean("volume up karo|volume up பண்ணு", "Louder");
+    }
+
+    /// A word for "not", a question or another verb makes it something else.
+    #[test]
+    fn in_hindi_and_tamil_not_is_never_lost() {
+        all_mean(
+            "Calculator मत खोलो|calculator mat kholo|calculator na kholo|Calculator ना खोलो|calculator nahi kholna hai|\
+             nahi calculator kholo|Calculator नहीं खोलना|calculator band na karo|calculator band mat karo|mute mat karo|\
+             calculator band kar na do|mute na karo|mute मत करो|scroll down mat karo|calculator open hai|\
+             calculator open hai kya|Calculator open है क्या|kya calculator open hai|calculator band hai|\
+             calculator close hai|calculator open panna vendam|Calculator open பண்ணாதே|calculator delete kar do|\
+             Mail kar do|Mail karo|calculator aur mail kholo|Sam ko kholo",
+            "unknown",
+        );
+    }
+
+    /// The model often hears only the first small word before a breath.
+    #[test]
+    fn one_small_word_is_no_app() {
+        for verb in ["open", "Open up", "close", "quit", "go to", "launch"] {
+            for word in
+                "a|an|the|my|up|app|a.|an app|a a|the a|my an|called|a called|the app called a"
+                    .split('|')
+            {
+                let text = format!("{verb} {word}");
+                assert_eq!(understood(&text), "unknown", "{text}");
+            }
+        }
+    }
+
+    /// Whatever the model hears, reading it never stops the app.
+    #[test]
+    fn no_few_words_stop_it() {
+        const WORDS: &str = "open|go|to|up|a|the|app|called|again|dot|com|in|at|slash|example.com|mail|can|that|mute|\
+            kholo|ko|na|ek|-ஐ|.";
+        let words: Vec<_> = WORDS.split('|').chain([""]).collect();
+        for a in &words {
+            for b in &words {
+                for c in &words {
+                    let text = format!("{a} {b} {c}");
+                    let wish = crate::Wish::spoken(&text, Some(&text));
+                    meant(&wish, &apps());
+                    suggest(&text, &apps());
+                    crate::spoken::is_unfinished(&text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_without_its_s_is_that_app_first() {
+        let apps = [
+            "Books",
+            "Font Book",
+            "Messages",
+            "News",
+            "Photo Booth",
+            "Photos",
+            "System Settings",
+            "Voice Memos",
+        ];
+        let app = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::new(),
+        };
+        let apps = apps.map(app);
+        for (text, name) in [
+            ("open photo", "Photos"),
+            ("Open the photo.", "Photos"),
+            ("open photos", "Photos"),
+            ("open photo booth", "Photo Booth"),
+            ("open book", "Books"),
+            ("open the book", "Books"),
+            ("open font books", "Font Book"),
+            ("open message", "Messages"),
+            ("open setting", "System Settings"),
+            ("open the settings", "System Settings"),
+            ("open voice memo", "Voice Memos"),
+        ] {
+            assert_eq!(understand(text, &apps), Meaning::Open(app(name)), "{text}");
+        }
+        assert_eq!(
+            understand("close photo", &apps),
+            Meaning::Do(Local::Close(app("Photos")))
+        );
+        for text in [
+            "open new",
+            "photo",
+            "open phot",
+            "open a photo",
+            "open an app",
+        ] {
+            assert_eq!(understand(text, &apps), Meaning::Unknown, "{text}");
+        }
+        let first = |text| suggest(text, &apps)[0].0.name.clone();
+        assert_eq!(first("open photo"), "Photos");
+        assert_eq!(first("book"), "Books");
+        // Without an app that is called so, the word inside of a name counts.
+        let one = [app("Photo Booth")];
+        assert_eq!(
+            understand("open photo", &one),
+            Meaning::Open(app("Photo Booth"))
+        );
     }
 
     #[test]
