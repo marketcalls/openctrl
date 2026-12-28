@@ -971,10 +971,11 @@ fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
     }
 }
 
-/// Line breaks look different in every app, and some always have one at the end.
+/// Line breaks look different in every app, and some always have one at the end. Web pages write some spaces in another way.
 fn is_same_text(a: &str, b: &str) -> bool {
     let plain = |text: &str| {
         let text = text.replace("\r\n", "\n").replace(['\r', '\u{2028}'], "\n");
+        let text = text.replace('\u{a0}', " ");
         text.trim_end_matches('\n').to_string()
     };
     plain(a) == plain(b)
@@ -995,6 +996,7 @@ mod tests {
     fn a_text_is_the_same_with_other_line_breaks() {
         assert!(is_same_text("a\r\nb\rc", "a\nb\nc"));
         assert!(is_same_text("a\r", "a"));
+        assert!(is_same_text("a\u{a0}b", "a b"));
         assert!(!is_same_text("a b", "a\nb"));
     }
 

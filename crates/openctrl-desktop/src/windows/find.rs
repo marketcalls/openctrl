@@ -93,6 +93,8 @@ pub struct Found {
     pub windows: Vec<HWND>,
     /// The texts around, with more about them than the rules need.
     pub said: Vec<Said>,
+    /// It is on a web page.
+    pub on_page: bool,
     /// What is in the field at this moment.
     pub content: Option<String>,
     /// For a command in a menu: where the focus is, because that is what it applies to.
@@ -400,6 +402,7 @@ impl Desk {
         let index = self.again(&read, front, remembered)?;
         found.target.control = Some(control(&read.nodes, index, remembered.control.id));
         found.element = Some(read.elements[index].clone());
+        found.on_page = pages_around(&read.nodes, index).next().is_some();
         found.content = read.nodes[index].value.clone();
         self.fill(&mut found, front, &read, index)?;
         if let Some(drop) = drop {
@@ -703,6 +706,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         path: None,
         windows: Vec::new(),
         said: Vec::new(),
+        on_page: false,
         content: None,
         focus: None,
         at: Instant::now(),

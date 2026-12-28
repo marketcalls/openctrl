@@ -3,6 +3,7 @@
 use super::around::language;
 use super::kind::{Part, is_window_button};
 use super::tree::{Node, above, is_usable, takes_text};
+use crate::seen::words::STAND_IN;
 use openctrl_core::screen::Role;
 
 /// Whether the app has prepared what is in its window for others. Some do that only once somebody has asked, and show an empty
@@ -137,6 +138,29 @@ pub fn is_english(names: &[&str], computer: bool) -> bool {
     enough && language("en", names.iter().copied()).is_some()
 }
 
+/// Whether a new text for this field has to be typed over the old one, although the field lets itself be set.
+///
+/// The fields for messages on web pages are often no real fields but a part of the page that can be written in. Setting one
+/// changes what a person sees, and the page itself never hears of it. Then Send sends the old text. Nobody can tell them from
+/// real ones with several lines, so all of these are typed into.
+///
+/// Not with a line break or a tab. No key makes one everywhere without sending the message or running something.
+pub fn is_typed_over(role: Role, on_page: bool, text: &str) -> bool {
+    let is_key = |it: char| it.is_control() || matches!(it, '\u{2028}' | '\u{2029}');
+    role == Role::TextArea && on_page && !text.contains(is_key)
+}
+
+/// Whether what is selected is all of the text. A page counts its line breaks and pictures now this way and now that.
+pub fn is_all(text: &str, selected: &str) -> bool {
+    let letters = |text: &str| -> String {
+        let letters = text.chars();
+        letters
+            .filter(|it| !it.is_whitespace() && *it != STAND_IN)
+            .collect()
+    };
+    letters(selected) == letters(text)
+}
+
 /// Words that stand on buttons and in menus only in English. "File", "Home", "Help", "Options" and "OK" are used in other
 /// languages too.
 const ENGLISH: &str = "add apply back browse cancel clear close copy cut delete edit find forward insert more new next open \
@@ -171,6 +195,30 @@ mod tests {
         assert!(ready("group Window\n  button Close window\n  button Send"));
         let browser = tree("group Window\n  button Reload");
         assert!(!is_ready(&browser, true));
+    }
+
+    #[test]
+    fn a_message_on_a_web_page_is_typed_so_that_the_page_hears_of_it() {
+        assert!(is_typed_over(Role::TextArea, true, "I will come at six"));
+        // An emoji and other letters are typed like all others.
+        assert!(is_typed_over(Role::TextArea, true, "Grüße 👍"));
+        // Return could send the first half, and Tab could go to the button beside it.
+        for text in ["One\nTwo", "One\r\nTwo", "One\tTwo", "One\u{2028}Two"] {
+            assert!(!is_typed_over(Role::TextArea, true, text), "{text:?}");
+        }
+        // A line in a form tells its page, and so does an app that is no page.
+        assert!(!is_typed_over(Role::TextField, true, "Sam"));
+        assert!(!is_typed_over(Role::TextArea, false, "Dear Sam"));
+    }
+
+    #[test]
+    fn all_of_a_text_is_selected_also_if_the_page_counts_its_lines_in_another_way() {
+        assert!(is_all("Dear Sam\n\nHello \u{fffc}", "Dear Sam\r\nHello"));
+        assert!(is_all("Dear\u{a0}Sam", "Dear Sam\n"));
+        assert!(is_all("", ""));
+        for part in ["", "Dear", "Sam", "Dear Sam and Kim"] {
+            assert!(!is_all("Dear Sam", part), "{part}");
+        }
     }
 
     /// A wrong yes would let a button pass whose name the safety rules cannot read.

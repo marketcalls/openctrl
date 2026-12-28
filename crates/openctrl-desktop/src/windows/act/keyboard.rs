@@ -2,6 +2,7 @@
 
 use super::super::desk::Desk;
 use super::super::find::Found;
+use super::super::habits::{is_all, is_typed_over};
 use super::super::input::letters::{Field, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, key};
 use super::super::keys::{Piece, code, pieces};
@@ -263,6 +264,16 @@ impl Desk {
         if is_there() {
             return Ok(None);
         }
+        if let Some(old) = &before
+            && is_typed_over(found.control()?.role, found.on_page, wanted)
+        {
+            match self.select_all(found, old, signal) {
+                Ok(()) => return self.type_over(found, old, wanted, signal),
+                // Nothing has changed yet, so it can still be set.
+                Err(Trouble::Failed(_) | Trouble::LostFocus(_)) => {}
+                Err(trouble) => return Err(trouble),
+            }
+        }
         let can_be_set = element
             .now(UIA_ValueIsReadOnlyPropertyId)
             .is_ok_and(|it| flag(&it) == Some(false));
@@ -288,21 +299,31 @@ impl Desk {
             }
         }
         // The field did not take it that way, so type over what is there.
-        self.take_focus(found, false, signal)?;
         let old = before.as_deref().ok_or_else(cannot_select)?;
+        self.select_all(found, old, signal)?;
+        self.type_over(found, old, wanted, signal)
+    }
+
+    /// Selects all of the text in this field. `old` is what it says about that.
+    fn select_all(&mut self, found: &Found, old: &str, signal: &Signal) -> Result<(), Trouble> {
+        let element = found.element()?;
+        self.take_focus(found, false, signal)?;
         self.has_keys(found, false)?;
         signal.check()?;
         if !select(element, true) {
             let why = "This field does not let itself be filled in.";
             return Err(Trouble::Failed(why.into()));
         }
-        let is_selected = || {
-            let selected = Selected::of(element).map(|it| it.selected);
-            selected.is_some_and(|it| it.trim_end() == old.trim_end())
-        };
+        let is_selected = || Selected::of(element).is_some_and(|it| is_all(old, &it.selected));
         if !old.trim_end().is_empty() && !wait_until(SIGN, is_selected) {
             return Err(cannot_select());
         }
+        Ok(())
+    }
+
+    /// All of the old text has to be selected.
+    fn type_over(&mut self, found: &Found, old: &str, wanted: &str, signal: &Signal) -> Done {
+        let element = found.element()?;
         match wanted {
             "" => {
                 let keyboard = self.keyboard(found, false, signal)?;
@@ -310,6 +331,10 @@ impl Desk {
             }
             _ => self.send_text(found, &pieces(wanted), Some(old), old, signal)?,
         }
+        let is_there = || {
+            let now = content(element).ok().flatten();
+            now.is_some_and(|it| is_same_text(&it, wanted))
+        };
         if wait_until(SIGN, is_there) {
             Ok(None)
         } else {
