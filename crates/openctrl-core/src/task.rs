@@ -2,6 +2,7 @@
 
 mod memory;
 mod page;
+mod replay;
 mod rules;
 mod run;
 mod step;
@@ -9,21 +10,24 @@ mod visit;
 mod words;
 
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
-mod random;
+pub(crate) mod random;
 #[cfg(test)]
-mod stage;
+pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
 
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
+use crate::learned::Record;
 use crate::safety::{Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Signal, Target, Trouble};
 
 pub use memory::Rest;
+pub(crate) use replay::Replay;
+pub(crate) use visit::Nobody;
 pub use visit::{Hands, Heard, Visit};
 
 /// The person in front of the screen, or the coding agent's user.
@@ -100,6 +104,8 @@ pub struct Report {
     pub usage: Usage,
     /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,
+    /// For `learned::Memory::learn`.
+    pub record: Record,
 }
 
 impl Worker<'_> {

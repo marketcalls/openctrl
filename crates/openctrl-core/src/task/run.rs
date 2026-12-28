@@ -6,6 +6,7 @@ use super::rules::RULES;
 use super::{Outcome, Report, Worker};
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn};
+use crate::learned::Expected;
 use crate::privacy::Masked;
 use crate::safety::Verdict;
 use crate::scene::Scene;
@@ -20,7 +21,7 @@ const TURNS: u32 = 30;
 const IDLE: u32 = 3;
 
 /// After every step, at most 4 seconds. In parts, so that Stop is noticed in between.
-const SETTLE: Duration = Duration::from_millis(500);
+pub(super) const SETTLE: Duration = Duration::from_millis(500);
 const SETTLES: u32 = 8;
 
 pub(super) struct Run<'w, 'a> {
@@ -32,6 +33,10 @@ pub(super) struct Run<'w, 'a> {
     pub(super) shown: Seen,
     pub(super) reply: Heard,
     pub(super) began: Instant,
+    /// What the next step has to reach, if a saved task does it.
+    pub(super) expected: Option<Expected>,
+    /// The person had the mouse or was asked something since the last look of a saved task.
+    pub(super) waited: bool,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -72,6 +77,8 @@ impl<'w, 'a> Run<'w, 'a> {
             shown: Seen::default(),
             reply: Heard::default(),
             began: Instant::now(),
+            expected: None,
+            waited: false,
         }
     }
 
@@ -91,6 +98,9 @@ impl<'w, 'a> Run<'w, 'a> {
                 }
             }
         };
+        if self.memory.masker.hid_something() {
+            self.memory.record.spoil();
+        }
         let goes_on = matches!(
             outcome,
             Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
@@ -99,6 +109,7 @@ impl<'w, 'a> Run<'w, 'a> {
             outcome,
             turns: self.memory.turns,
             usage: self.memory.usage,
+            record: self.memory.record.clone(),
             rest: goes_on.then_some(self.memory),
         }
     }
@@ -110,7 +121,7 @@ impl<'w, 'a> Run<'w, 'a> {
         self.hear_added();
         self.tell(&seen);
         self.shown = seen.clone();
-        self.memory.newest = seen;
+        self.memory.see(seen);
         self.ask()
     }
 
@@ -144,7 +155,7 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Words that the person added are words of the request from now on, also for the safety rules.
-    fn hear_added(&mut self) -> bool {
+    pub(super) fn hear_added(&mut self) -> bool {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
         for words in &added {
@@ -155,6 +166,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 *known += words;
             }
             memory.learned = true;
+            memory.record.correct();
         }
         !added.is_empty()
     }
@@ -249,6 +261,7 @@ impl<'w, 'a> Run<'w, 'a> {
             Step::Look => self.note(NO_PICTURE.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
+                self.memory.record.spoil();
                 self.reply.said.push(self.readable(&text));
                 self.reply.ends_with_answer = true;
                 return Ok(CONTINUE);
@@ -261,6 +274,7 @@ impl<'w, 'a> Run<'w, 'a> {
     /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
     /// yes in its own words.
     fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
+        self.memory.record.spoil();
         let question = self.readable(question);
         let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
         let person = &mut self.worker.person;
@@ -337,6 +351,10 @@ impl<'w, 'a> Run<'w, 'a> {
             return Ok(());
         }
         let is_done = done.is_some() && memory.last == Last::Changed;
+        // An AI that only insists does not count as sure.
+        memory
+            .record
+            .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.map(|(_, notice)| notice.to_owned());
         let text: Vec<_> = memory.said.drain(..).chain(done).chain(notice).collect();
         let text = text.join("\n");
@@ -398,6 +416,7 @@ impl<'w, 'a> Run<'w, 'a> {
                     self.worker.person.show(Scene::Paused(progress));
                     self.worker.person.wait_for_resume(self.worker.signal);
                     paused = true;
+                    self.waited = true;
                 }
                 Err(_) => return Err(Outcome::Stopped),
             }

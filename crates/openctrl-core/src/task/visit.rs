@@ -175,7 +175,7 @@ impl Run<'_, '_> {
 }
 
 /// The agent is the one that thinks.
-struct Nobody;
+pub(crate) struct Nobody;
 
 impl Ai for Nobody {
     fn ask(

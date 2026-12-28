@@ -5,6 +5,7 @@ mod address;
 pub mod agent;
 pub mod ai;
 mod command;
+pub mod learned;
 pub mod local;
 pub mod privacy;
 pub mod safety;

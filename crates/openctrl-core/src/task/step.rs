@@ -47,6 +47,7 @@ impl Run<'_, '_> {
                 Ok(ControlFlow::Continue(()))
             }
             fate => {
+                self.memory.record.spoil();
                 // After a no, or if there was only something to read, the step before this one was the last.
                 if !matches!(fate, Fate::Refused) && !matches!(action, Action::ReadText(_)) {
                     self.memory.last = Last::Failed;
@@ -101,11 +102,18 @@ impl Run<'_, '_> {
         let mut agreed: Option<(Question, Target)> = None;
         loop {
             self.hold()?;
+            if !self.is_still_expected()? {
+                return Ok(not(Trouble::Gone));
+            }
             let target = match self.worker.desktop.find(action, &self.shown.look) {
                 Ok(target) => target,
                 Err(Trouble::Paused) => continue,
                 Err(trouble) => return failed(trouble),
             };
+            let expected = self.expected.as_ref();
+            if expected.is_some_and(|expected| !expected.is(action, &target)) {
+                return Ok(not(Trouble::Gone));
+            }
             let doing = words::doing(action, &target);
             if agreed.is_none() && doing != self.memory.progress.now() {
                 self.begin(doing.clone());
@@ -128,6 +136,7 @@ impl Run<'_, '_> {
                         }
                         // The app comes back to the front, because the question had the focus.
                         self.settle()?;
+                        self.waited = true;
                         agreed = Some((question, target));
                         continue;
                     };
@@ -148,6 +157,12 @@ impl Run<'_, '_> {
                     sites.push(address.host().into());
                 }
             }
+            let memory = &mut self.memory;
+            let foreign = memory.told.read_foreign_text;
+            let look = &memory.newest.look;
+            memory
+                .record
+                .begin(action, approved.target(), look, agreed.is_some(), foreign);
             self.reply.ran = true;
             return match self.worker.desktop.act(approved, self.worker.signal) {
                 Ok(text) => Ok(Fate::Ran(text)),
@@ -157,6 +172,18 @@ impl Run<'_, '_> {
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
+    }
+
+    /// `find` sees only the control. What a saved task needs around it can have changed while openctrl waited for the person.
+    fn is_still_expected(&mut self) -> Result<bool, Outcome> {
+        if self.expected.is_none() || !self.waited {
+            return Ok(true);
+        }
+        let seen = self.look()?;
+        self.waited = false;
+        let look = seen.hidden.is_none().then_some(&seen.look);
+        let expected = self.expected.as_ref();
+        Ok(expected.is_none_or(|expected| expected.is_in(look)))
     }
 
     fn forbidden(&self, why: String, target: &Target) -> Fate {
@@ -170,19 +197,26 @@ impl Run<'_, '_> {
     /// counts only for the first risky step. Before a later one, what the request names may have happened already, perhaps with
     /// another button, so then they judge as if nobody had said anything.
     ///
+    /// A step of a saved task that needed a yes before needs one every time, whatever the request names.
+    ///
     /// Also gives back whether the step is risky.
     fn verdict(&self, action: &Action, target: &Target) -> (Verdict, bool) {
         let verdict = (self.worker.judge)(action, target, &self.memory.told);
         if !matches!(verdict, Verdict::Go(_)) {
             return (verdict, true);
         }
-        if !can_commit(action) {
+        let asked = self.expected.as_ref().is_some_and(|e| e.asked);
+        if !can_commit(action) && !asked {
             return (verdict, false);
         }
-        let nobody_said = Told::default();
+        let nobody_said = Told {
+            read_foreign_text: asked,
+            ..Told::default()
+        };
         match (self.worker.judge)(action, target, &nobody_said) {
+            Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true),
             Verdict::Go(_) => (verdict, false),
-            stricter if !self.memory.risky.is_empty() => (stricter, true),
+            stricter if asked || !self.memory.risky.is_empty() => (stricter, true),
             _ => (verdict, true),
         }
     }
@@ -212,7 +246,7 @@ impl Run<'_, '_> {
             _ if seen.same(&self.memory.newest) => Last::Unchanged,
             _ => Last::Changed,
         };
-        self.memory.newest = seen;
+        self.memory.see(seen);
         // To wait is not to do something, but it can show that the step before it worked after all.
         if !matches!(action, Action::WaitFor(..)) || last == Last::Changed {
             self.memory.last = last;
@@ -268,7 +302,7 @@ impl Run<'_, '_> {
     }
 
     /// What the step is about as far as the last look shows it.
-    fn as_shown(&self, action: &Action) -> Target {
+    pub(super) fn as_shown(&self, action: &Action) -> Target {
         let look = &self.shown.look;
         let mut controls = controls_of(action).map(|id| control(look, id).cloned());
         let window = match action {
@@ -306,7 +340,7 @@ impl Run<'_, '_> {
         self.show();
     }
 
-    fn tell_step(&mut self, known: &str, result: &str) {
+    pub(super) fn tell_step(&mut self, known: &str, result: &str) {
         let known = page::quote(known, WHY, &mut self.memory.masker);
         self.note(format!("{known}: {result}"));
     }
@@ -316,7 +350,7 @@ const WHY: usize = 500;
 const WORKED: &str = "It worked";
 const DID_NOT: &str = "It did not work";
 
-const RAN_BEFORE: &str = "not done again, because it already ran before your last reply broke off.";
+const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
@@ -326,6 +360,8 @@ const NOT_AGAIN: &str = "It will not be done again in this task.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
 const CHANGED: &str =
     "It changed while the person was asked, so their yes does not count for it any more.";
+const NO_QUESTION: &str =
+    "The person had to allow this before, and now there is nothing to ask them.";
 const NOT_FILLED: &str =
     "It holds a placeholder whose value the person did not write, so it was not typed.";
 

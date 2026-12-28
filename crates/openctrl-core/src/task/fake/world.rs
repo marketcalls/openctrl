@@ -3,7 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
-use crate::safety::{Approved, Rules, Told, Verdict};
+use crate::safety::{Approved, Rules, Told, Verdict, fake};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -56,6 +56,12 @@ pub enum Effect {
     Switch,
     /// The control with this name goes away.
     Remove(&'static str),
+    /// This text is there from now on.
+    Add(&'static str),
+    /// Everything in the row with this text goes away.
+    RemoveRow(&'static str),
+    /// The dialog closes, and the control with this name gets what is in the field "New name".
+    Rename(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +167,15 @@ pub struct World {
     pub risky: u32,
     /// The window that the AI saw when it planned its step.
     pub meant: Option<WindowId>,
+    /// No AI plans anything, so every step is meant for the window of the newest look.
+    pub without_ai: bool,
+    /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
+    pub touched: Vec<(String, Option<String>)>,
+    pub selection: Option<String>,
+    /// The stand-ins for the rules let everything pass.
+    pub lax: bool,
+    /// The rules heard that openctrl read a text from somebody else.
+    pub judged_foreign: bool,
     happenings: Vec<(Moment, u32, Happening)>,
 }
 
@@ -191,6 +206,11 @@ impl World {
             noes: 0,
             risky: 0,
             meant: None,
+            without_ai: false,
+            touched: Vec::new(),
+            selection: None,
+            lax: false,
+            judged_foreign: false,
             happenings: Vec::new(),
         }
     }
@@ -198,6 +218,7 @@ impl World {
     pub fn judge(&self, action: &Action, target: &Target, told: &Told) -> Verdict {
         match &self.rules {
             Some(rules) => rules.judge(action, target, told),
+            None if self.lax => fake::go(action, target),
             None => judge(action, target, told),
         }
     }
@@ -320,8 +341,12 @@ impl World {
             window: Some(self.front().window.clone()),
             others: others.iter().map(|p| p.window.clone()).collect(),
             controls: self.controls(),
+            selection: self.selection.clone(),
             ..Look::default()
         };
+        if self.without_ai {
+            self.meant = self.newest.window.as_ref().map(|w| w.id);
+        }
         self.newest.clone()
     }
 
@@ -396,6 +421,7 @@ impl World {
         if self.old {
             self.wrong("An action without looking for the target again");
         }
+        let yes = self.allowed.clone();
         self.needs_a_yes(approved);
         self.now(Moment::Act);
         self.signal.check()?;
@@ -432,7 +458,15 @@ impl World {
                 control: None,
                 ..
             } => self.arrived("Scroll", "the window"),
-            _ => return self.act_on_control(action, target),
+            _ => {
+                let deed = touch(action, target);
+                let before = self.inputs.len();
+                let result = self.act_on_control(action, target);
+                if self.inputs.len() > before {
+                    self.touched.push((deed, yes));
+                }
+                return result;
+            }
         }
         self.report()
     }
@@ -538,9 +572,50 @@ impl World {
                 *value = Some(if on { "off" } else { "on" }.into());
             }
             Effect::Remove(name) => self.front_mut().things.retain(|t| t.control.name != name),
+            Effect::Rename(old) => {
+                let mut fields = self.front().things.iter().map(|t| &t.control);
+                let new = fields.find(|c| c.name == "New name");
+                let Some(name) = new.and_then(|c| c.value.clone()) else {
+                    return Ok(());
+                };
+                self.panes.pop();
+                let mut things = self.front_mut().things.iter_mut();
+                if let Some(thing) = things.find(|t| t.control.name == old) {
+                    let row = &mut thing.control.row;
+                    *row = row.as_ref().map(|row| row.replace(old, &name));
+                    thing.control.name = name;
+                }
+            }
+            Effect::Add(new) => self.front_mut().things.push(text(new)),
+            Effect::RemoveRow(row) => {
+                let things = &mut self.front_mut().things;
+                things.retain(|t| t.control.row.as_deref() != Some(row));
+            }
         }
         Ok(())
     }
+}
+
+/// Without the numbers and the place, which are others every time.
+fn touch(action: &Action, target: &Target) -> String {
+    let what = |control: &Control| {
+        let row = control.row.as_deref().unwrap_or("no row");
+        let value = control.value.as_deref().unwrap_or("nothing");
+        format!("{:?} {} in {row} with {value}", control.role, control.name)
+    };
+    let action = match action {
+        Action::Press(_) => "Press".into(),
+        Action::SetValue(_, text) => format!("Fill {text} into"),
+        Action::Type(_, text) => format!("Type {text} into"),
+        Action::Key(_, keys) => format!("{keys:?} on"),
+        other => format!("{other:?}"),
+    };
+    let window = target.window.as_ref();
+    let window = window.map(|w| (&w.app.id, &w.title, &w.address));
+    format!(
+        "{action} {:?} of {window:?}",
+        target.control.as_ref().map(what)
+    )
 }
 
 pub fn stopped(signal: &Signal) -> bool {

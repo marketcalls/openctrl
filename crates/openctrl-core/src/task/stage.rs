@@ -3,6 +3,7 @@
 use super::fake::*;
 use super::{Budget, Hands, Report, Worker};
 use crate::action::Action;
+use crate::learned::{Played, Player, Task};
 use crate::safety::Told;
 use crate::scene::Scene;
 use crate::screen::Target;
@@ -71,6 +72,30 @@ impl Stage {
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report
+    }
+
+    /// A saved task, without any AI.
+    pub fn again(&mut self, task: &Task) -> Played {
+        self.world.borrow_mut().words = task.words().into();
+        self.world.borrow_mut().without_ai = true;
+        let signal = self.world.borrow().signal.clone();
+        let verdict = |action: &Action, target: &Target, told: &Told| {
+            self.world.borrow_mut().now(Moment::Judge);
+            if !matches!(action, Action::FocusWindow(_)) {
+                self.world.borrow_mut().judged_foreign |= told.read_foreign_text;
+            }
+            self.world.borrow().judge(action, target, told)
+        };
+        let played = Player {
+            desktop: &mut FakeDesktop(self.world.clone()),
+            person: &mut self.person,
+            judge: &verdict,
+            signal: &signal,
+        }
+        .play(task);
+        self.world.borrow_mut().without_ai = false;
+        assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
+        played
     }
 
     pub fn hands<T>(&mut self, run: impl FnOnce(&mut Hands) -> T) -> T {

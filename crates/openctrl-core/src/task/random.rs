@@ -15,14 +15,14 @@ const WORLDS: u64 = 2_000;
 
 /// Always the same numbers, so that every failure can be looked at again.
 #[derive(Clone)]
-struct Chance(Rc<Cell<u64>>);
+pub(crate) struct Chance(Rc<Cell<u64>>);
 
 impl Chance {
-    fn new(seed: u64) -> Chance {
+    pub fn new(seed: u64) -> Chance {
         Chance(Rc::new(Cell::new(seed)))
     }
 
-    fn below(&self, limit: usize) -> usize {
+    pub fn below(&self, limit: usize) -> usize {
         let state = self.0.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
         self.0.set(state);
         let mixed = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -30,11 +30,11 @@ impl Chance {
         ((mixed ^ (mixed >> 31)) % limit as u64) as usize
     }
 
-    fn percent(&self, chance: usize) -> bool {
+    pub fn percent(&self, chance: usize) -> bool {
         self.below(100) < chance
     }
 
-    fn one<'a, T>(&self, of: &'a [T]) -> Option<&'a T> {
+    pub fn one<'a, T>(&self, of: &'a [T]) -> Option<&'a T> {
         (!of.is_empty()).then(|| &of[self.below(of.len())])
     }
 }

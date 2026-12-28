@@ -4,6 +4,7 @@ use super::page::Seen;
 use super::words::title;
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
+use crate::learned::Record;
 use crate::privacy::Masker;
 use crate::safety::Told;
 use crate::scene::Progress;
@@ -47,6 +48,8 @@ pub struct Rest {
     pub(super) before: Option<Seen>,
     /// The screen after the last step that ran, or at the beginning of the turn.
     pub(super) newest: Seen,
+    /// What was done, so that it can be done again without the AI.
+    pub(super) record: Record,
 }
 
 /// What came of the last step that should have changed something.
@@ -62,12 +65,20 @@ pub(super) enum Last {
 }
 
 impl Rest {
+    /// Whenever the front window was read again.
+    pub(super) fn see(&mut self, seen: Seen) {
+        let look = seen.hidden.is_none().then_some(&seen.look);
+        self.record.see(look);
+        self.newest = seen;
+    }
+
     pub fn progress(&self) -> &Progress {
         &self.progress
     }
 
     pub fn new(told: Told) -> Rest {
         Rest {
+            record: Record::new(told.words.as_deref()),
             masker: Masker::new(told.words.as_deref()),
             progress: Progress {
                 title: told.words.as_deref().map(title).unwrap_or_default(),
