@@ -35,6 +35,7 @@ const MOST_HIDDEN: usize = 200;
 /// More than the longest value that is shown, so that it still says that it was cut.
 const LONGEST: usize = 2100;
 
+const STATE_READ_ONLY: i32 = 0x40;
 const STATE_BUSY: i32 = 0x800;
 const STATE_PROTECTED: i32 = 0x2000_0000;
 const FORM: i32 = 80001;
@@ -423,6 +424,9 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
         expands: element
             .number(UIA_ExpandCollapseExpandCollapseStatePropertyId)
             .is_some_and(|it| (0..3).contains(&it)),
+        offers_text: element.flag(UIA_IsTextPatternAvailablePropertyId) == Some(true),
+        takes_keys: element.flag(UIA_IsKeyboardFocusablePropertyId) == Some(true),
+        locked: state & STATE_READ_ONLY != 0,
         class,
         ..Told::default()
     };
@@ -449,11 +453,17 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
     let may_be_page = told.kind == is::DOCUMENT && !told.password;
     // A page has it as its value.
     let said = may_be_page.then(|| element.now(UIA_ValueValuePropertyId));
-    let gap = failure(said.as_ref().and_then(|it| it.as_ref().err()));
+    let mut gap = failure(said.as_ref().and_then(|it| it.as_ref().err()));
     let said = said.and_then(Result::ok).and_then(|it| text(&it));
     let nameless = may_be_page && gap.is_none() && said.as_ref().is_none_or(String::is_empty);
     let address = said.filter(|it| looks_like_an_address(it));
     told.page = may_be_page && (browser || !told.aria.is_empty() || address.is_some());
+    if may_be_page && !told.page && told.writable.is_none() && told.offers_text && !told.locked {
+        let locked = element.is_locked();
+        gap = gap.or(failure(locked.as_ref().err()));
+        // Without an answer nobody knows, and then nothing is typed there.
+        told.locked = !matches!(locked, Ok(None | Some(false)) | Err(Failed::Unknown));
+    }
     // The text that stands in an empty field tells what it is for as well as its name.
     let by_hint = Told {
         name: hint.clone(),

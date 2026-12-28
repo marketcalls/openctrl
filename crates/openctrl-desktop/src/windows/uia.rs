@@ -80,7 +80,7 @@ impl From<Failed> for Trouble {
 }
 
 /// Read with one question. The value is not among them, because it is not known yet whether this is a password field.
-const FIRST: [UIA_PROPERTY_ID; 30] = [
+const FIRST: [UIA_PROPERTY_ID; 31] = [
     UIA_RuntimeIdPropertyId,
     UIA_ControlTypePropertyId,
     UIA_NamePropertyId,
@@ -89,6 +89,7 @@ const FIRST: [UIA_PROPERTY_ID; 30] = [
     UIA_BoundingRectanglePropertyId,
     UIA_IsEnabledPropertyId,
     UIA_IsOffscreenPropertyId,
+    UIA_IsKeyboardFocusablePropertyId,
     UIA_IsPasswordPropertyId,
     UIA_HelpTextPropertyId,
     UIA_FullDescriptionPropertyId,
@@ -393,6 +394,18 @@ impl Element {
                 .GetText(i32::try_from(most).unwrap_or(-1))?
         };
         Ok(text.to_string())
+    }
+
+    /// Whether it says that nobody can change its text. Nothing if it does not say, or if only a part of it is like that.
+    pub fn is_locked(&self) -> Result<Option<bool>, Failed> {
+        let pattern: IUIAutomationTextPattern = self.pattern(UIA_TextPatternId)?;
+        // SAFETY: only asks.
+        let said = unsafe {
+            pattern
+                .DocumentRange()?
+                .GetAttributeValue(UIA_IsReadOnlyAttributeId)?
+        };
+        Ok(flag(&said))
     }
 
     /// Only of something that is no password field.

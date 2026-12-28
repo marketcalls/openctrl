@@ -71,6 +71,12 @@ pub struct Told {
     pub several_lines: bool,
     /// A document that is a web page and no text to write in.
     pub page: bool,
+    /// It has a text that others can read.
+    pub offers_text: bool,
+    /// Keys can go to it.
+    pub takes_keys: bool,
+    /// It says that nobody can change its text.
+    pub locked: bool,
 }
 
 /// `inside` is the kind of what it is directly in.
@@ -95,7 +101,7 @@ pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
         is::EDIT if finds_things(told) => return (Role::TextField, Part::Search),
         is::EDIT if told.several_lines => Role::TextArea,
         is::EDIT => Role::TextField,
-        is::DOCUMENT if told.writable == Some(true) => Role::TextArea,
+        is::DOCUMENT if is_letter(told) => Role::TextArea,
         is::DOCUMENT => Role::Group,
         is::COMBO_BOX if told.writable == Some(true) => {
             let part = if finds_things(told) {
@@ -147,12 +153,19 @@ pub fn is_empty_shell(told: &Told) -> bool {
     ) || told.kind == is::MENU_BAR && told.id == "SystemMenuBar"
 }
 
+/// Whether a document is a text to write in. Some letter apps offer theirs only as a text and do not say whether it can be
+/// written. Then it can, unless they say that it is only to be read.
+fn is_letter(told: &Told) -> bool {
+    let seems_so = told.offers_text && told.takes_keys && !told.locked;
+    told.writable.unwrap_or(seems_so)
+}
+
 /// Also fields that show what is typed but are meant for a password.
 pub fn is_password(told: &Told) -> bool {
     let field = match told.kind {
         is::EDIT | is::COMBO_BOX => true,
         // The name of a page or of a file to read is no name of a field.
-        is::DOCUMENT => !told.page && told.writable == Some(true),
+        is::DOCUMENT => !told.page && is_letter(told),
         _ => false,
     };
     let name = told.name.to_lowercase();
@@ -323,6 +336,41 @@ mod tests {
         };
         assert_eq!(kind(&letter, 0), (Role::TextArea, Part::Plain));
         assert_eq!(kind(&told(is::DOCUMENT), 0).0, Role::Group);
+    }
+
+    /// Some letter apps say much about their text, but not whether a value can be written, because it is more than a value.
+    #[test]
+    fn a_letter_that_does_not_say_whether_it_can_be_written_is_a_text_to_write_in() {
+        let letter = Told {
+            offers_text: true,
+            takes_keys: true,
+            ..told(is::DOCUMENT)
+        };
+        assert_eq!(kind(&letter, 0), (Role::TextArea, Part::Plain));
+        type Change = fn(&mut Told);
+        // A file to read, a picture, and something that never has the focus.
+        let others: [Change; 4] = [
+            |it| it.locked = true,
+            |it| it.writable = Some(false),
+            |it| it.offers_text = false,
+            |it| it.takes_keys = false,
+        ];
+        for change in others {
+            let mut other = letter.clone();
+            change(&mut other);
+            assert_eq!(kind(&other, 0).0, Role::Group, "{other:?}");
+        }
+        let page = Told {
+            page: true,
+            ..letter.clone()
+        };
+        assert_eq!(kind(&page, 0), (Role::Group, Part::Page));
+        // What is in it would be read otherwise.
+        let secret = Told {
+            name: "Password".into(),
+            ..letter
+        };
+        assert_eq!(kind(&secret, 0).0, Role::PasswordField);
     }
 
     #[test]
