@@ -23,6 +23,25 @@ const WORDS: [&str; 14] = [
 /// In one part of an address. More of them are a sentence.
 const MOST: usize = 4;
 
+/// Nobody ends a sentence with one of these. They take a breath.
+const UNFINISHED: [&str; 27] = [
+    "and", "or", "but", "then", "to", "the", "a", "an", "in", "on", "at", "of", "for", "from",
+    "with", "into", "about", "my", "your", "is", "that", "because", "called", "named", "say",
+    "dot", "slash",
+];
+
+/// Whether the person will probably go on after a breath.
+pub fn is_unfinished(spoken: &str) -> bool {
+    // The model sets a full stop after every pause, so it says nothing.
+    let mut words = spoken
+        .split_whitespace()
+        .rev()
+        .map(|word| without_mark(word).0.to_lowercase());
+    let last = words.next();
+    let ends_an_address = words.next().is_some_and(|before| before == "dot");
+    last.is_some_and(|last| UNFINISHED.contains(&last.as_str())) && !ends_an_address
+}
+
 const STOP: [&str; 2] = ["stop", "cancel"];
 /// They change nothing about it.
 const AROUND_STOP: [&str; 9] = [
@@ -155,6 +174,35 @@ fn without_mark(word: &str) -> (&str, &str) {
 mod tests {
     use super::*;
     use crate::{Meaning, understand};
+
+    #[test]
+    fn a_sentence_that_stops_in_the_middle_is_not_finished() {
+        for words in [
+            "Open the calculator and",
+            "Send a message to.",
+            "open example dot",
+            "Rename it to a file called",
+        ] {
+            assert!(is_unfinished(words), "{words}");
+        }
+        for words in [
+            "",
+            "Open the calculator.",
+            "Turn it on again",
+            "Stop.",
+            "Scroll down",
+        ] {
+            assert!(!is_unfinished(words), "{words}");
+        }
+        // Some countries are called "in" and "to".
+        for words in [
+            "Open example dot in",
+            "go to example dot to.",
+            "visit example.in",
+        ] {
+            assert!(!is_unfinished(words), "{words}");
+        }
+    }
 
     #[test]
     fn only_a_plain_stop_stops() {

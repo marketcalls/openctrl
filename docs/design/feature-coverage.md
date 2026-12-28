@@ -14,7 +14,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Typed commands, history with up and down arrows, example prompts | 1 |
-| Add to or correct a task while it runs | 1 |
+| Add to or correct a task while it runs. By voice this is built; by typing not yet | 1 |
 | Answers about what is on screen | 1 |
 | Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed | 1 |
 | Remembers the conversation; start afresh at any time; history can be turned off | 1 |
@@ -70,7 +70,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Wake word from a list or the user's own; streaming recognition on the computer; optional more accurate voice pack | 4 |
-| Speech detection, end-of-sentence detection, acting before the user finishes | 4 |
+| Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned on (built) | 1 |
+| Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
 | Stop, confirm and cancel by voice in seven languages; other languages for commands | 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |

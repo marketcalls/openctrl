@@ -4,7 +4,7 @@
 use crate::home;
 use crate::models::{Models, language};
 use crate::tools;
-use crate::voice::{Body, Microphone, Recognizer, listen, no_sound, problem};
+use crate::voice::{Body, Microphone, Recognizer, listen, listen_on, no_sound, problem};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 
 /// Whoever pressed the key so long ago is not listened to any more.
 const STALE: Duration = Duration::from_secs(1);
+/// A key that is still down after this is being held. That takes a quarter of a second to notice.
+const TAP: Duration = Duration::from_millis(300);
 /// The system did not let openctrl watch the keys, such as before the person allowed it.
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 /// The system can take the keys away at any time without a word.
@@ -33,6 +35,7 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 
 pub struct RealEars {
     router: Router,
+    orders: Sender<Order>,
     moments: RefCell<Option<UnboundedReceiver<(Aim, Moment)>>>,
 }
 
@@ -42,6 +45,8 @@ enum Order {
         changes: Receiver<Change>,
         since: Instant,
     },
+    /// Without a key, for the bar that has just opened.
+    HandsFree(Receiver<Change>),
     /// The settings or the models have changed.
     Look,
     /// Someone wants to delete the model that is in use. Dropping the sender says that it is free.
@@ -74,6 +79,7 @@ impl RealEars {
         let router = Router::default();
         let ears = RealEars {
             router: router.clone(),
+            orders: orders.clone(),
             moments: RefCell::new(Some(moments)),
         };
         let mine = orders.clone();
@@ -100,6 +106,16 @@ impl RealEars {
 impl Ears for RealEars {
     fn moments(&self) -> Option<UnboundedReceiver<(Aim, Moment)>> {
         self.moments.borrow_mut().take()
+    }
+
+    fn listen(&self) {
+        if let Some(order) = self.router.hands_free() {
+            let _ = self.orders.send(order); // without the thread there is nobody to listen anyway
+        }
+    }
+
+    fn rest(&self) {
+        self.router.rest();
     }
 
     fn stop(&self) {
@@ -132,7 +148,11 @@ impl Listener {
             };
             match orders.recv_timeout(limit) {
                 Ok(Order::Begin { since, .. }) if since.elapsed() > STALE => {}
-                Ok(Order::Begin { key, changes, .. }) => self.listen(key, &changes),
+                Ok(Order::Begin { key, changes, .. }) => self.listen(Some(key), &changes),
+                Ok(Order::HandsFree(changes)) => {
+                    self.listen(None, &changes);
+                    self.router.is_done();
+                }
                 Ok(Order::LetGo(done)) => {
                     self.speech = None;
                     drop(done);
@@ -166,15 +186,17 @@ impl Listener {
         self.watch = HoldWatch::start(&self.keys, tell).ok();
     }
 
-    fn listen(&mut self, key: HoldKey, changes: &Receiver<Change>) {
+    /// Without a key it is hands-free.
+    fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) {
         if self.speech.is_none() {
             self.speech = Speech::new().ok();
         }
         let settings = home::look(&self.folder);
         let shortcut = settings.as_ref().map(|settings| settings.shortcut);
         let aim = match key {
-            HoldKey::Shortcut(keys) if Some(keys) == shortcut => Aim::Bar,
-            _ => Aim::Field,
+            Some(HoldKey::Shortcut(keys)) if Some(keys) == shortcut => Aim::Bar,
+            Some(_) => Aim::Field,
+            None => Aim::Bar,
         };
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
@@ -187,9 +209,13 @@ impl Listener {
             hands: None,
         };
         let show = &self.show;
-        listen(&mut body, aim, changes, &mut |moment| {
+        let mut show = |moment| {
             let _ = show.unbounded_send((aim, moment)); // the app is about to end
-        });
+        };
+        match key {
+            Some(_) => listen(&mut body, aim, changes, &mut show),
+            None => listen_on(&mut body, changes, TAP, &mut show),
+        }
     }
 }
 
@@ -271,6 +297,10 @@ impl Body for ThisComputer<'_> {
             .listen(self.installed.as_ref()?, self.language?, tell);
         Some(Box::new(recording))
     }
+
+    fn plays(&mut self) -> bool {
+        microphone::computer_plays()
+    }
 }
 
 impl Microphone for microphone::Recording {
@@ -302,16 +332,19 @@ impl Recognizer for openctrl_speech::Recording {
 struct Router(Arc<Mutex<Option<Held>>>);
 
 struct Held {
-    key: HoldKey,
+    /// Nothing while it listens hands-free.
+    key: Option<HoldKey>,
     changes: Sender<Change>,
 }
+
+const CLOSE: Change = Change::Cancel(Cancel::OtherKey);
 
 impl Router {
     /// Gives back what has to begin with it, if anything.
     fn pass_on(&self, key: HoldKey, change: Change) -> Option<Order> {
         let mut current = self.current();
         if let Some(held) = &*current
-            && held.key == key
+            && held.key == Some(key)
             && change != Change::Begin
         {
             let _ = held.changes.send(change); // it may have ended by itself
@@ -326,7 +359,13 @@ impl Router {
         }
         let (send, changes) = channel();
         if begins {
-            *current = Some(Held { key, changes: send });
+            // There is only one microphone, and whoever holds a key wants it now.
+            if let Some(before) = current.replace(Held {
+                key: Some(key),
+                changes: send,
+            }) {
+                let _ = before.changes.send(CLOSE);
+            }
         } else {
             let _ = send.send(change); // only to say why nobody listens
         }
@@ -337,9 +376,36 @@ impl Router {
         })
     }
 
+    /// Nothing if someone holds a key right now, or it listens already.
+    fn hands_free(&self) -> Option<Order> {
+        let mut current = self.current();
+        if current.is_some() {
+            return None;
+        }
+        let (send, changes) = channel();
+        *current = Some(Held {
+            key: None,
+            changes: send,
+        });
+        Some(Order::HandsFree(changes))
+    }
+
+    /// Ends it only if it is hands-free.
+    fn rest(&self) {
+        let held = self.current().take_if(|held| held.key.is_none());
+        if let Some(held) = held {
+            let _ = held.changes.send(CLOSE);
+        }
+    }
+
+    /// It has ended by itself, so that it can begin again.
+    fn is_done(&self) {
+        self.rest();
+    }
+
     fn stop(&self) {
         if let Some(held) = self.current().take() {
-            let _ = held.changes.send(Change::Cancel(Cancel::OtherKey));
+            let _ = held.changes.send(CLOSE);
         }
     }
 
@@ -397,7 +463,7 @@ fn missing(now: &Now) -> Option<Moment> {
             ..
         } => (
             "May I hear you?",
-            "The system asks you that now. Allow it, and then hold the key again.",
+            "The system asks you that now. Allow it, and then try again.",
             None,
         ),
         Now {
@@ -507,6 +573,29 @@ mod tests {
         let stopped = [Change::Cancel(Cancel::OtherKey)];
         assert_eq!(changes.iter().collect::<Vec<_>>(), stopped);
         assert!(router.pass_on(BAR, Change::End(End::Released)).is_none());
+    }
+
+    #[test]
+    fn hands_free_makes_room_for_a_key_that_is_held() {
+        let router = Router::default();
+        let begin = |router: &Router| match router.hands_free() {
+            Some(Order::HandsFree(changes)) => changes,
+            _ => panic!("nothing begins"),
+        };
+        let first = begin(&router);
+        assert!(router.hands_free().is_none(), "it listens already");
+        let (_, held) = begun(router.pass_on(BAR, Change::Begin));
+        assert_eq!(first.iter().collect::<Vec<_>>(), [CLOSE]);
+        // Closing the bar must not end the dictation into another app.
+        router.rest();
+        assert!(router.hands_free().is_none());
+        let released = Change::End(End::Released);
+        assert!(router.pass_on(BAR, released).is_none());
+        assert_eq!(held.iter().collect::<Vec<_>>(), [released]);
+        let second = begin(&router);
+        router.rest();
+        assert_eq!(second.iter().collect::<Vec<_>>(), [CLOSE]);
+        drop(begin(&router));
     }
 
     fn ready() -> Now {

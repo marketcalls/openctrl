@@ -13,6 +13,7 @@ pub mod privacy;
 pub mod safety;
 mod scene;
 pub mod screen;
+pub mod sentence;
 pub mod settings;
 pub mod spoken;
 pub mod steps;

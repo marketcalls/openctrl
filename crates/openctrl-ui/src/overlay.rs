@@ -84,6 +84,12 @@ pub struct WantsSettings(pub Option<Part>);
 
 impl EventEmitter<WantsSettings> for Overlay {}
 
+/// Whether to listen hands-free from now on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Listens(pub bool);
+
+impl EventEmitter<Listens> for Overlay {}
+
 /// The person's answer to the news: whether to install the new version now.
 pub struct Update(pub bool);
 
@@ -128,11 +134,20 @@ impl Overlay {
         match self.wanted {
             State::Typing if self.asks(cx) => self.want(State::Watching, cx),
             State::Typing => self.want(State::Hidden, cx),
+            // The bar stays for the task, so the same keys end the listening.
+            _ if self.is_busy(cx) && self.is_open(cx) => cx.emit(Listens(false)),
             State::Hidden | State::Watching => self.open(cx),
         }
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        self.come(cx);
+        if self.preferences.read(cx).settings().speech.hands_free {
+            cx.emit(Listens(true));
+        }
+    }
+
+    fn come(&mut self, cx: &mut Context<Self>) {
         // A running task keeps its place, with its Stop button.
         if !self.is_busy(cx) {
             self.want(State::Typing, cx);
@@ -156,14 +171,26 @@ impl Overlay {
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
         if matches!(moment, Moment::Starting) {
             // The keys that they hold have closed the bar if it was open.
-            self.open(cx);
+            self.come(cx);
         }
         let Slot::Open { window, .. } = self.slot else {
             return false;
         };
         let takes_words = |scene: &Scene| !matches!(scene, Scene::Question { write: true, .. });
         let takes_none = self.asks(cx) && self.scene(cx, takes_words);
-        let is_visible = self.wanted != State::Hidden && !takes_none;
+        let is_visible = match moment {
+            // It is over, and there is nothing to stop. Someone may hold a key by now.
+            Moment::Closed { .. } => {
+                let _ = window.update(cx, |bar, window, cx| bar.hear(moment, window, cx));
+                return true;
+            }
+            // During a long task the person may still want to say something.
+            Moment::Quiet => return self.is_working(),
+            Moment::Open(_) => self.wanted != State::Hidden,
+            // The words are dropped, and it goes on listening for what comes after the question.
+            _ if takes_none && self.is_open(cx) => return self.wanted != State::Hidden,
+            _ => self.wanted != State::Hidden && !takes_none,
+        };
         let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
             bar.hear(moment, window, cx);
         };
@@ -191,6 +218,14 @@ impl Overlay {
         self.scene(cx, |scene| {
             matches!(scene, Scene::Working(_) | Scene::Paused(_))
         })
+    }
+
+    /// It listens hands-free.
+    fn is_open(&self, cx: &App) -> bool {
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        window.read(cx).is_ok_and(Bar::is_open)
     }
 
     /// A task waits for an answer. The bar may give the keyboard back, but not leave.
@@ -252,6 +287,7 @@ impl Overlay {
                 }
             }
             BarEvent::Resized => self.place_again(cx),
+            BarEvent::Typed => cx.emit(Listens(false)),
         }
     }
 
@@ -277,7 +313,7 @@ impl Overlay {
                     };
                     // The system knows where the pointer is now. The window only knows where it saw it last.
                     let in_use = window.update(cx, |bar, window, _| {
-                        if bar.is_listening() {
+                        if bar.is_listening() || bar.is_open() {
                             return Some(true);
                         }
                         let corner = Panel::of(window)?.corner()?;
@@ -377,7 +413,10 @@ impl Overlay {
                             let _ = this.update(cx, |this, _| this.notice_drag(&panel));
                             panel.hide();
                         }
-                        let _ = this.update(cx, |this, _| this.events.send("hidden"));
+                        let _ = this.update(cx, |this, cx| {
+                            this.events.send("hidden");
+                            cx.emit(Listens(false));
+                        });
                     }
                 }
             }
@@ -719,6 +758,151 @@ mod tests {
         assert!(hear(Moment::Over { words }, cx));
         let submitted = desk.engine.submitted.borrow();
         assert_eq!(submitted.last().unwrap(), "now the attic");
+    }
+
+    /// What the overlay wanted from the ears.
+    fn wishes(desk: &Desk, cx: &mut TestAppContext) -> Rc<std::cell::RefCell<Vec<bool>>> {
+        let wishes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = wishes.clone();
+        cx.update(|cx| {
+            cx.subscribe(&desk.overlay, move |_, Listens(on): &Listens, _| {
+                seen.borrow_mut().push(*on);
+            })
+            .detach();
+        });
+        wishes
+    }
+
+    fn hands_free() -> Settings {
+        let mut settings = Settings::default();
+        settings.speech.hands_free = true;
+        settings
+    }
+
+    fn hear(desk: &Desk, moment: Moment, cx: &mut TestAppContext) -> bool {
+        let hear = |overlay: &mut Overlay, cx: &mut Context<Overlay>| overlay.hear(moment, cx);
+        let seen = desk.overlay.update(cx, hear);
+        cx.run_until_parked();
+        seen
+    }
+
+    fn open() -> Moment {
+        Moment::Open(Default::default())
+    }
+
+    fn says(words: &str) -> Moment {
+        Moment::Listening(crate::voice::Listening {
+            words: words.into(),
+            ..Default::default()
+        })
+    }
+
+    #[gpui::test]
+    fn nobody_listens_before_the_person_turned_that_on(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.press(1, cx);
+        desk.press(1, cx);
+        assert!(!wanted.borrow().contains(&true));
+    }
+
+    #[gpui::test]
+    fn the_bar_listens_from_opening_to_closing(cx: &mut TestAppContext) {
+        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.press(1, cx);
+        assert_eq!(*wanted.borrow(), [true]);
+        assert!(hear(&desk, open(), cx));
+        desk.press(1, cx);
+        assert_eq!(*wanted.borrow(), [true, false]);
+        assert!(!hear(&desk, open(), cx), "nobody can see it");
+        desk.press(1, cx);
+        desk.keys("escape", cx);
+        assert_eq!(*wanted.borrow(), [true, false, true, false]);
+        // Holding the keys is something else, and needs the microphone for itself.
+        assert!(hear(&desk, Moment::Starting, cx));
+        assert_eq!(wanted.borrow().len(), 4);
+    }
+
+    #[gpui::test]
+    fn the_bar_stays_for_the_next_sentence_until_it_is_quiet(cx: &mut TestAppContext) {
+        let desk = Desk::with(hands_free(), Ok(()), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        hear(&desk, says("open"), cx);
+        let words = "open the attic".to_string();
+        hear(&desk, Moment::Over { words }, cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        assert!(hear(&desk, open(), cx));
+        assert!(
+            hear(&desk, Moment::Quiet, cx),
+            "a long task may need a word"
+        );
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        cx.executor().advance_clock(Duration::from_secs(30));
+        cx.run_until_parked();
+        assert_ne!(desk.state(cx), State::Hidden);
+        assert!(!hear(&desk, Moment::Quiet, cx));
+        let why = String::new();
+        assert!(hear(&desk, Moment::Closed { why }, cx));
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    #[gpui::test]
+    fn the_keys_turn_listening_on_and_off_while_a_task_runs(cx: &mut TestAppContext) {
+        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.press(1, cx);
+        desk.submit(cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        wanted.borrow_mut().clear();
+        desk.press(1, cx);
+        assert_eq!(*wanted.borrow(), [true]);
+        hear(&desk, open(), cx);
+        desk.press(1, cx);
+        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(desk.state(cx), State::Watching, "the task keeps its place");
+    }
+
+    /// A video that plays in the room could say it, too. But it goes on listening, or the next correction would be lost.
+    #[gpui::test]
+    fn a_yes_that_is_spoken_answers_no_question(cx: &mut TestAppContext) {
+        let desk = Desk::with(hands_free(), Ok(()), cx);
+        desk.press(1, cx);
+        desk.submit(cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        hear(&desk, open(), cx);
+        desk.show(question(), cx);
+        assert!(hear(&desk, says("yes"), cx));
+        let words = "yes".to_string();
+        assert!(hear(&desk, Moment::Over { words }, cx));
+        assert!(hear(&desk, open(), cx));
+        let engine = &desk.engine;
+        assert!(engine.pressed.borrow().is_empty() && engine.answered.borrow().is_empty());
+        assert!(engine.added.borrow().is_empty() && !engine.waits.get());
+        assert_eq!(engine.submitted.borrow().len(), 1);
+        desk.show(working(), cx);
+        assert!(hear(&desk, says("no, the attic"), cx));
+        let words = "no, the attic".to_string();
+        assert!(hear(&desk, Moment::Over { words }, cx));
+        assert_eq!(*engine.added.borrow(), ["no, the attic"]);
+    }
+
+    #[gpui::test]
+    fn typing_turns_listening_off(cx: &mut TestAppContext) {
+        let desk = Desk::with(hands_free(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        desk.keys("x", cx);
+        assert_eq!(*wanted.borrow(), [true, false]);
+        assert_eq!(desk.state(cx), State::Typing);
     }
 
     /// From the first start. Return is left to the person.

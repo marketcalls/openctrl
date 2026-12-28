@@ -1,7 +1,8 @@
 # Talking while it works
 
-Date: 2026-12-28. Status: part 1 is being built. The owner asked for this after seeing a computer assistant that a person just
-talks to. It changes one earlier decision: hands-free listening was planned for after 0.1.
+Date: 2026-12-29. Status: parts 1 and 2 are built, part 3 waits for the owner's choice of a look. The owner asked for this after
+seeing a computer assistant that a person just talks to. It changes one earlier decision: hands-free listening was planned for
+after 0.1.
 
 **Goal:** a person talks, openctrl acts, and they can correct it at any moment without touching a key.
 
@@ -11,9 +12,9 @@ talks to. It changes one earlier decision: hands-free listening was planned for 
 |---|---|---|
 | Starts by itself when the person has finished speaking | Yes, when the keys go up | done |
 | Simple commands, such as opening a site, run at once | Yes, on the computer, without AI | done |
-| Can be corrected while it works | No. The keys do nothing during a task | 1 |
-| "Stop" works by voice | No. Esc twice, or the button | 1 |
-| Listens without a key being held, for as long as the person wants | No | 2 |
+| Can be corrected while it works | Yes, with the keys or hands-free | done |
+| "Stop" works by voice | Yes, in English, and always with Esc twice or the button | done |
+| Listens without a key being held, for as long as the person wants | Yes, after turning it on | done |
 | Only a small sign on the screen while it works | Nearly. The bar can be smaller | 3 |
 | Shows where it is about to press, with a pointer of its own | No | 3 |
 | Writes and draws on the screen to explain something | No | 3 |
@@ -37,10 +38,15 @@ Each part is useful without the next one, and goes to the owner to try.
    - A question that takes words is answered by voice. A question about safety is not.
    - Done when: tests with a fake desktop show that no step of the old plan runs after the new words.
 2. **Hands-free.** A tap on the keys opens the bar, and it listens until the person closes it.
-   - A pause ends a sentence. Its length is chosen with real recordings: too short cuts people off, too long feels slow.
+   - A pause of 0.9 s ends a sentence, and 2 s after a word like "and". Too short cuts people off, too long feels slow.
+   - Nothing that is said counts while the computer plays sound itself. A video would give commands. The bar says so, and the keys
+     still work.
+   - Typing, closing the bar or holding the keys ends it.
    - In silence nothing is computed. After a minute of silence it stops listening, and the memory comes back a minute later.
-   - A switch under Speech turns it off. It is only there after the person has loaded what speech needs.
+   - A switch under Speech turns it on. It is only there after the person has loaded what speech needs.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.
+   - Measured on 2026-12-29 with 14 recordings of computer voices and the real recognition, on a Mac: all 14 were cut in the right
+     place, and each command started about 1.2 s after its last word. Still open: real people, and the processor in silence.
 3. **On the screen.** A small sign instead of the bar, a pointer of its own, notes and arrows. The owner sees pictures first.
 4. **Numbers.** The benchmark with a real AI: time to the first action, time for the whole task, correct tasks, cost. Until then
    nobody says that openctrl is as fast.

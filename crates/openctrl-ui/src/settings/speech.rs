@@ -165,13 +165,29 @@ impl SettingsWindow {
         let change = cx.listener(move |this, _, _, cx| {
             this.change(cx, |settings| settings.speech.start_at_once = !at_once);
         });
-        let list = vec![
+        let hands_free = settings.speech.hands_free;
+        let change_hands_free = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.speech.hands_free = !hands_free);
+        });
+        let is_ready = matches!(now.model, SpeechModel::Ready | SpeechModel::NotDeleted(_));
+        let listens = is_ready.then(|| {
+            const NAME: &str = "Listen while the bar is open";
             row(
-                "Give a command",
-                "Hold the keys, speak and let go.",
+                NAME,
+                "Press the keys once and talk. A pause starts what you said. It stops when you close the bar, type, or say \
+                 nothing for a minute.",
                 theme,
-                key_cap(shortcut::short_name(shortcut).into(), false, theme),
-            ),
+                switch(NAME, hands_free, theme, change_hands_free),
+            )
+        });
+        let mut list = vec![row(
+            "Give a command",
+            "Hold the keys, speak and let go.",
+            theme,
+            key_cap(shortcut::short_name(shortcut).into(), false, theme),
+        )];
+        list.extend(listens);
+        list.extend([
             row(
                 "Start when you let go",
                 "Otherwise your words wait in the bar for Return.",
@@ -186,7 +202,11 @@ impl SettingsWindow {
             ),
             row("Microphone", "", theme, self.speech.microphone.clone()),
             row("Language", "", theme, self.speech.language.clone()),
-        ];
+        ]);
+        let when = match hands_free {
+            true => "while you hold the key, or while the bar shows that it listens",
+            false => "only while you hold the key",
+        };
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);
         let loads = !matches!(now.model, SpeechModel::Never | SpeechModel::NoLanguage);
         let license = loads.then(|| small(now.license.clone(), theme));
@@ -194,12 +214,15 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(notice(
-                lock.into_any_element(),
-                "What you say never leaves this computer",
-                "openctrl turns it into text right here, and listens only while you hold the key.",
-                theme,
-            ))
+            .child(
+                notice(
+                    lock.into_any_element(),
+                    "What you say never leaves this computer",
+                    format!("openctrl turns it into text right here, and listens {when}."),
+                    theme,
+                )
+                .debug_selector(|| when.into()),
+            )
             // To be seen before anything is loaded.
             .child(rows(first, theme).children(license))
             .child(rows(list, theme))

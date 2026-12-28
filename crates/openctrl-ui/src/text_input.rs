@@ -94,6 +94,11 @@ impl TextInput {
         self.placeholder = placeholder.into();
     }
 
+    #[cfg(test)]
+    pub fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
     pub fn focus(&self) -> &FocusHandle {
         &self.focus
     }

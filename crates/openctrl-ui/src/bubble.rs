@@ -267,7 +267,8 @@ impl Bubble {
                 let title = plain(title.clone()).font_weight(SEMIBOLD);
                 self.card(warning(), title, Some(text.clone().into()), buttons)
             }
-            Moment::Over { .. } => div(),
+            // Only the bar listens without a key.
+            Moment::Over { .. } | Moment::Open(_) | Moment::Quiet | Moment::Closed { .. } => div(),
         }
     }
 

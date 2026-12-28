@@ -11,6 +11,12 @@ pub trait Ears {
     /// What to show from now on. Asked for once, at the start.
     fn moments(&self) -> Option<UnboundedReceiver<(Aim, Moment)>>;
 
+    /// Hands-free from now on, for the bar.
+    fn listen(&self);
+
+    /// Not hands-free any more. A key that is held still counts.
+    fn rest(&self);
+
     /// Nobody can see that it listens, so it must not.
     fn stop(&self);
 }
@@ -47,6 +53,23 @@ pub enum Moment {
         text: String,
         fix: Option<(String, Part)>,
     },
+    /// Hands-free. The microphone is on, and nobody has said a word yet.
+    Open(Open),
+    /// Hands-free, and nobody has spoken for a minute.
+    Quiet,
+    /// Hands-free is over. `why` is empty if the person wanted that.
+    Closed {
+        why: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Open {
+    /// From 0 to 1, for the meter. 0 as long as nobody speaks.
+    pub level: f32,
+    /// The computer itself plays something, so nothing that is heard counts.
+    pub plays: bool,
+    pub muted: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -72,12 +95,16 @@ impl fmt::Debug for Moment {
             Moment::Over { words } => write!(f, "Over({} bytes)", words.len()),
             Moment::Kept { words, why } => write!(f, "Kept({} bytes, {why})", words.len()),
             Moment::Problem { title, .. } => write!(f, "Problem({title})"),
+            Moment::Open(now) => write!(f, "{now:?}"),
+            Moment::Quiet => f.write_str("Quiet"),
+            Moment::Closed { why } => write!(f, "Closed({why})"),
         }
     }
 }
 
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
+pub const PLAYS: &str = "Your computer plays sound, so hold the keys while you speak.";
 pub const SOON_OVER: &str = "10 seconds are left.";
 
 /// Bars that grow with the voice, as wide as an icon.

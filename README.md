@@ -6,8 +6,9 @@ Tell your computer what you want done, and openctrl does it in the apps you alre
 
 An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
 
-> **Status: early.** There is nothing to install yet. On a Mac, the bar opens with Option + Space, finds your apps while you
-> type, and opens apps and websites. It cannot press or type for you yet. The first release, 0.1.0, comes for macOS and Windows.
+> **Status: early.** There is nothing to install yet. On a Mac, the development version opens with Option + Space, takes typed and
+> spoken commands, and works apps with your coding agent or your own API key. You can correct it by voice while it works. The
+> first release, 0.1.0, comes for macOS and Windows.
 
 ## What it is going to do
 

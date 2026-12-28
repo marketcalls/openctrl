@@ -1305,6 +1305,27 @@ pub mod tests {
         assert!(desk.settings(cx).speech.start_at_once);
     }
 
+    /// The microphone is on for longer than a person may expect, so nobody gets that without asking for it.
+    #[gpui::test]
+    fn listening_without_a_key_is_a_choice_for_whoever_can_be_understood(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Listen while the bar is open";
+        let missing = SpeechModel::Missing { size: 9, here: 0 };
+        assert!(!speech(missing, cx).shows(SWITCH, cx));
+    }
+
+    #[gpui::test]
+    fn listening_without_a_key_can_be_turned_on_and_off(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Listen while the bar is open";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.settings(cx).speech.hands_free);
+        assert!(desk.shows("only while you hold the key", cx));
+        desk.click(SWITCH, cx);
+        assert!(desk.settings(cx).speech.hands_free);
+        assert!(!desk.shows("only while you hold the key", cx));
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).speech.hands_free);
+    }
+
     #[gpui::test]
     fn microphone_and_language_can_be_those_of_the_system_again(cx: &mut TestAppContext) {
         let desk = speech(SpeechModel::Ready, cx);

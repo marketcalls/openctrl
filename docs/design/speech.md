@@ -11,8 +11,8 @@ The numbers are **preliminary**: one Mac, busy with other work, and small sets o
 - Hold a key and speak. The words appear while you speak, in the bar or in the field you are typing in. They are recognized on
   your own computer, on macOS and on Windows. [Decided]
 - Our code is all Rust, the app stays small, and 60 MB while idle stays the goal, so the model must leave the memory. [Decided]
-- Not in 0.1: wake word, commands while you still speak, removing fillers. [Decided] Noticing when a sentence ends has moved
-  forward, see [live.md](../plans/live.md).
+- Not in 0.1: wake word, commands while you still speak, removing fillers. [Decided] Listening without a key has moved forward,
+  see [live.md](../plans/live.md).
 
 ## Recommendation
 
@@ -115,6 +115,9 @@ All of this is a [Call].
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
   with their words. "Stop" alone ends it, in English only. Half a sentence is never passed on: openctrl waits and asks to hear
   it again. An answer to a safety question is never taken from speech.
+- **Hands-free, if the person turns it on.** The bar listens from opening to closing, and a pause starts each command. In silence
+  only the loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
+  While the computer plays sound, nothing that is heard counts, see [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
 - **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved or sent. Logs hold

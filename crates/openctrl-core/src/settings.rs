@@ -44,6 +44,8 @@ pub struct Speech {
     pub only_bar: bool,
     /// A command that was spoken to the bar starts when the keys go up. Otherwise it waits for Return.
     pub start_at_once: bool,
+    /// The bar listens from the moment when it opens, without a key being held.
+    pub hands_free: bool,
     /// By id. Nothing means the one that the system uses.
     pub microphone: Option<String>,
     /// As a code such as "hi-IN". Nothing means the language of the system.
@@ -56,6 +58,7 @@ impl Default for Speech {
             key: None,
             only_bar: false,
             start_at_once: true,
+            hands_free: false,
             microphone: None,
             language: None,
         }
@@ -205,6 +208,7 @@ mod tests {
                 key: Some(HoldKey::RightAlt),
                 language: Some("hi-IN".into()),
                 start_at_once: false,
+                hands_free: true,
                 ..Speech::default()
             },
             ..Settings::default()
