@@ -1,0 +1,21 @@
+[package]
+name = "openctrl-drivers"
+description = "How openctrl reaches the AI that a person chose"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures-util = { version = "0.3.34", default-features = false }
+openctrl-core = { path = "../openctrl-core" }
+# Changes a lot from version to version, so exactly this one. The second is its transport and has to match.
+rig-core = { version = "=0.47.2", default-features = false }
+rig-reqwest = { version = "=0.47.2", default-features = false, features = ["rustls"] }
+serde = { version = "1.0.230", default-features = false }
+# The AI writes a step in the order in which its parts are described, so that order has to stay.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tokio = { version = "1.55.1", default-features = false, features = ["net", "rt", "sync", "time"] }
+url = "2.5.9"

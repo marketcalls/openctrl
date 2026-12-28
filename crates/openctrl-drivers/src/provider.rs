@@ -1,0 +1,369 @@
+//! The services that a person can choose, and their models. All of it is data, so that Settings can show it.
+
+use openctrl_core::ai::Usage;
+use std::fmt;
+use url::{Host, Url};
+
+/// A service that openctrl knows by name.
+pub struct Known {
+    pub name: &'static str,
+    /// Against the real service, before the last release. Everything else should work and was not tried.
+    pub tested: bool,
+    /// Local model servers do without.
+    pub needs_key: bool,
+    /// The person can use any other model too, by its name.
+    pub models: &'static [Model],
+    speaks: Speaks,
+    address: &'static str,
+}
+
+pub struct Model {
+    /// What the service calls it.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub prices: Prices,
+}
+
+/// In dollars for a million tokens, as published. A price list can be out of date, so a sum from it is an estimate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prices {
+    pub sent: f64,
+    /// Sent before, and the service still knew them.
+    pub known: f64,
+    /// Sent for the first time, and the service keeps them for a while.
+    pub kept: f64,
+    pub received: f64,
+    /// Above so many sent tokens, everything sent costs so many times as much, and everything received too.
+    pub long: Option<(u64, f64, f64)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Speaks {
+    Anthropic,
+    OpenAi,
+    OpenRouter,
+    /// The format that most services and local model servers share.
+    Common,
+}
+
+/// Which service to ask.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Provider {
+    pub(crate) name: String,
+    pub(crate) speaks: Speaks,
+    pub(crate) address: Url,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadAddress {
+    NotAnAddress,
+    /// Without https, everybody on the way could read along. Only this computer itself may do without.
+    NeedsHttps,
+    /// A name, a password or a question in it. A key belongs in the field for the key.
+    HoldsMore,
+}
+
+impl fmt::Display for BadAddress {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            BadAddress::NotAnAddress => {
+                "This is not an address. It should look like https://ai.example/v1."
+            }
+            BadAddress::NeedsHttps => {
+                "An address outside of this computer has to begin with https://."
+            }
+            BadAddress::HoldsMore => {
+                "There is more than an address in it. The key belongs in its own field."
+            }
+        })
+    }
+}
+
+impl std::error::Error for BadAddress {}
+
+const NOT_LONGER: Option<(u64, f64, f64)> = None;
+
+/// From the models and pricing pages of Anthropic's documentation, read on 2026-12-28.
+const ANTHROPIC: &[Model] = &[
+    Model {
+        id: "claude-haiku-5-5",
+        name: "Claude Haiku 5.5",
+        prices: prices(0.1, 0.01, 0.125, 0.5, Some((100_000, 5.0, 5.0))),
+    },
+    Model {
+        id: "claude-sonnet-5-6",
+        name: "Claude Sonnet 5.6",
+        prices: prices(2.0, 0.1, 2.5, 10.0, NOT_LONGER),
+    },
+    Model {
+        id: "claude-opus-5-6",
+        name: "Claude Opus 5.6",
+        prices: prices(4.0, 0.2, 5.0, 20.0, NOT_LONGER),
+    },
+    Model {
+        id: "claude-fable-5-2",
+        name: "Claude Fable 5.2",
+        prices: prices(8.0, 0.2, 10.0, 40.0, NOT_LONGER),
+    },
+];
+
+/// From the page of each model in OpenAI's documentation, read on 2026-12-28.
+const OPENAI: &[Model] = &[
+    Model {
+        id: "gpt-6-luna",
+        name: "GPT-6 Luna",
+        prices: prices(0.1, 0.01, 0.125, 0.5, Some((272_000, 2.0, 1.5))),
+    },
+    Model {
+        id: "gpt-6.1-terra",
+        name: "GPT-6.1 Terra",
+        prices: prices(1.0, 0.05, 1.25, 5.0, Some((272_000, 2.0, 1.5))),
+    },
+    Model {
+        id: "gpt-6.2-sol",
+        name: "GPT-6.2 Sol",
+        prices: prices(2.0, 0.1, 2.5, 10.0, NOT_LONGER),
+    },
+    Model {
+        id: "gpt-6.3-astra",
+        name: "GPT-6.3 Astra",
+        prices: prices(8.0, 0.4, 10.0, 40.0, Some((272_000, 2.0, 1.5))),
+    },
+];
+
+const fn prices(
+    sent: f64,
+    known: f64,
+    kept: f64,
+    received: f64,
+    long: Option<(u64, f64, f64)>,
+) -> Prices {
+    Prices {
+        sent,
+        known,
+        kept,
+        received,
+        long,
+    }
+}
+
+/// The addresses are from the documentation of the services and of the provider library. None was tried with a real key yet.
+pub const KNOWN: [Known; 9] = [
+    Known {
+        models: &[],
+        ..service(
+            "OpenRouter",
+            Speaks::OpenRouter,
+            "https://openrouter.ai/api/v1",
+        )
+    },
+    Known {
+        models: ANTHROPIC,
+        ..service("Anthropic", Speaks::Anthropic, "https://api.anthropic.com")
+    },
+    Known {
+        models: OPENAI,
+        ..service("OpenAI", Speaks::OpenAi, "https://api.openai.com/v1")
+    },
+    service("DeepSeek", Speaks::Common, "https://api.deepseek.com"),
+    service("Groq", Speaks::Common, "https://api.groq.com/openai/v1"),
+    service("Mistral", Speaks::Common, "https://api.mistral.ai/v1"),
+    service("Together", Speaks::Common, "https://api.together.ai/v1"),
+    Known {
+        needs_key: false,
+        ..service("Ollama", Speaks::Common, "http://localhost:11434/v1")
+    },
+    Known {
+        needs_key: false,
+        ..service("llama.cpp", Speaks::Common, "http://localhost:8080/v1")
+    },
+];
+
+const fn service(name: &'static str, speaks: Speaks, address: &'static str) -> Known {
+    Known {
+        name,
+        tested: false,
+        needs_key: true,
+        models: &[],
+        speaks,
+        address,
+    }
+}
+
+impl Known {
+    pub fn provider(&self) -> Provider {
+        Provider {
+            name: self.name.into(),
+            speaks: self.speaks,
+            address: Url::parse(self.address).expect("an address in the list above"),
+        }
+    }
+}
+
+impl Provider {
+    pub fn known(name: &str) -> Option<Provider> {
+        let known = KNOWN.iter().find(|known| known.name == name)?;
+        Some(known.provider())
+    }
+
+    /// Any other service, or a model server on this computer, by its address such as `http://localhost:8080/v1`.
+    pub fn at(address: &str) -> Result<Provider, BadAddress> {
+        let address = address.trim().trim_end_matches('/');
+        // Some services show the whole address of one request.
+        let address = address.trim_end_matches("/chat/completions");
+        let address = Url::parse(address).map_err(|_| BadAddress::NotAnAddress)?;
+        let host = address.host_str().ok_or(BadAddress::NotAnAddress)?;
+        if address.scheme() != "https" && !(address.scheme() == "http" && is_here(&address)) {
+            return Err(BadAddress::NeedsHttps);
+        }
+        let named = !address.username().is_empty() || address.password().is_some();
+        if named || address.query().is_some() || address.fragment().is_some() {
+            return Err(BadAddress::HoldsMore);
+        }
+        Ok(Provider {
+            name: host.into(),
+            speaks: Speaks::Common,
+            address,
+        })
+    }
+
+    /// Nothing if the model is not in the list, because then nobody read its price.
+    pub(crate) fn prices(&self, model: &str) -> Option<Prices> {
+        let services = KNOWN.iter().filter(|known| known.speaks == self.speaks);
+        let mut models = services.flat_map(|known| known.models);
+        models
+            .find(|known| known.id == model)
+            .map(|known| known.prices)
+    }
+
+    pub(crate) fn is_local(&self) -> bool {
+        is_here(&self.address)
+    }
+}
+
+/// Only names and numbers that can never lead to another computer.
+fn is_here(address: &Url) -> bool {
+    match address.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+impl Prices {
+    /// `kept` is the part of the sent tokens that the service now keeps.
+    pub(crate) fn of(&self, usage: &Usage, kept: u64) -> f64 {
+        let new = usage.sent_tokens.saturating_sub(usage.known_tokens + kept);
+        let sent = new as f64 * self.sent
+            + usage.known_tokens as f64 * self.known
+            + kept as f64 * self.kept;
+        let received = usage.received_tokens as f64 * self.received;
+        let (sent_times, received_times) = match self.long {
+            Some((above, sent, received)) if usage.sent_tokens > above => (sent, received),
+            _ => (1.0, 1.0),
+        };
+        (sent * sent_times + received * received_times) / 1_000_000.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_this_computer_may_do_without_https() {
+        for fine in [
+            "https://ai.example/v1",
+            "https://192.168.1.20:8080/v1",
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:8080",
+            "http://127.1.2.3/v1",
+            "http://[::1]:8080/v1",
+            "HTTP://LOCALHOST:8080/v1",
+        ] {
+            assert!(Provider::at(fine).is_ok(), "{fine}");
+        }
+        for open in [
+            "http://ai.example/v1",
+            "http://192.168.1.20:8080/v1",
+            "http://localhost.ai.example/v1",
+            "http://127.0.0.1.ai.example/v1",
+            "http://0.0.0.0:8080/v1",
+            "http://[::ffff:192.168.1.20]/v1",
+            "ws://localhost:8080",
+            "ftp://localhost/v1",
+        ] {
+            assert_eq!(Provider::at(open), Err(BadAddress::NeedsHttps), "{open}");
+        }
+        assert!(
+            Provider::at("http://localhost:11434/v1")
+                .unwrap()
+                .is_local()
+        );
+        assert!(!Provider::at("https://ai.example/v1").unwrap().is_local());
+    }
+
+    #[test]
+    fn an_address_holds_nothing_but_the_address() {
+        let named = ["https://sam:secret", "ai.example/v1"].join("@");
+        for more in [
+            named.as_str(),
+            "https://ai.example/v1?key=secret",
+            "https://ai.example/v1#a",
+        ] {
+            assert_eq!(Provider::at(more), Err(BadAddress::HoldsMore), "{more}");
+        }
+        for wrong in ["", "ai.example/v1", "https://", "not an address"] {
+            assert_eq!(
+                Provider::at(wrong),
+                Err(BadAddress::NotAnAddress),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_space_or_a_slash_too_many_does_no_harm() {
+        let plain = Provider::at("https://ai.example/v1").unwrap();
+        assert_eq!(Provider::at(" https://ai.example/v1/ \n"), Ok(plain));
+    }
+
+    #[test]
+    fn every_known_service_can_be_chosen_by_its_name() {
+        for known in &KNOWN {
+            let provider = Provider::known(known.name).unwrap();
+            assert_eq!(provider, known.provider());
+            assert_eq!(provider.is_local(), !known.needs_key, "{}", known.name);
+            assert!(provider.is_local() || provider.address.scheme() == "https");
+        }
+        for name in ["OpenRouter", "Anthropic", "OpenAI"] {
+            assert!(Provider::known(name).is_some(), "{name}");
+        }
+        assert_eq!(Provider::known("Somebody else"), None);
+    }
+
+    #[test]
+    fn a_long_prompt_costs_what_the_price_list_says() {
+        let prices = Prices {
+            sent: 1.0,
+            known: 0.1,
+            kept: 1.25,
+            received: 5.0,
+            long: Some((100_000, 5.0, 2.0)),
+        };
+        let mut usage = Usage {
+            sent_tokens: 100_000,
+            known_tokens: 60_000,
+            received_tokens: 1_000,
+            dollars: None,
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+        close(prices.of(&usage, 20_000), 0.02 + 0.006 + 0.025 + 0.005);
+        usage.sent_tokens += 1;
+        close(
+            prices.of(&usage, 20_001),
+            5.0 * (0.02 + 0.006 + 0.025_001_25) + 2.0 * 0.005,
+        );
+    }
+}

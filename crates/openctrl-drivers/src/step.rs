@@ -1,0 +1,566 @@
+//! The one tool that the AI gets, and what each of its steps means.
+
+use crate::keys;
+use openctrl_core::Address;
+use openctrl_core::action::{Action, Direction};
+use openctrl_core::ai::Step;
+use openctrl_core::screen::{ControlId, WindowId};
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value, json};
+use std::fmt;
+use std::time::Duration;
+
+pub(crate) const TOOL: &str = "do_steps";
+
+pub(crate) const WHAT_IT_DOES: &str = "\
+Works the apps on the person's computer, or answers the person. Call it once per reply, with everything you already know how \
+to do as one list. Every step runs as soon as you have written it, in order, and the first one that fails stops the rest. \
+Number the steps 1, 2, 3 and so on in `n`, which comes last in every step, such as \
+`{\"do\":\"press\",\"control\":12,\"n\":1}`. Controls and windows are named by the numbers in the newest list you were \
+given. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a \
+Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.";
+
+const MOST_PAGES: f64 = 100.0;
+const MOST_SECONDS: f64 = 60.0;
+
+/// A step, what it does, and its parts. A part with a `?` can be left out.
+const OFFERS: [(&str, &str, &[&str]); 21] = [
+    (
+        "open_app",
+        "Opens an app or brings it to the front.",
+        &["app"],
+    ),
+    ("close_app", "Closes an app.", &["app"]),
+    ("open_url", "Opens a web page in the browser.", &["address"]),
+    ("focus_window", "Brings a window to the front.", &["window"]),
+    ("press", "Presses a control.", &["control"]),
+    ("double_click", "Clicks a control twice.", &["control"]),
+    (
+        "right_click",
+        "Opens the context menu of a control.",
+        &["control"],
+    ),
+    ("hover", "Holds the pointer over a control.", &["control"]),
+    (
+        "set_value",
+        "Replaces everything in a field.",
+        &["control", "text"],
+    ),
+    ("menu", "Chooses from the menu bar.", &["path"]),
+    ("drag", "Drags one control onto another.", &["from", "to"]),
+    (
+        "scroll",
+        "Scrolls a control, or the window.",
+        &["control?", "direction", "pages"],
+    ),
+    (
+        "type",
+        "Adds text where the caret is in a field.",
+        &["control", "text"],
+    ),
+    (
+        "key",
+        "Presses keys while a control has the focus.",
+        &["control", "keys"],
+    ),
+    (
+        "read_text",
+        "Gives you the whole text of a control.",
+        &["control"],
+    ),
+    (
+        "click_at",
+        "Clicks a point. Only if no control fits.",
+        &["x", "y"],
+    ),
+    (
+        "wait_for",
+        "Waits until a control or a text appears.",
+        &["text", "seconds"],
+    ),
+    ("look", "Gives you a new picture. Put it last.", &[]),
+    (
+        "ask",
+        "Asks what only the person knows. Put it last.",
+        &["question", "choices?"],
+    ),
+    ("say", "Tells the person something.", &["text"]),
+    (
+        "done",
+        "Everything is done. Say so in a few words.",
+        &["text"],
+    ),
+];
+
+pub(crate) fn schema() -> Value {
+    let steps: Vec<Value> = OFFERS
+        .iter()
+        .map(|(step, about, parts)| {
+            let mut known = Map::new();
+            known.insert("do".into(), json!({"type": "string", "enum": [step]}));
+            let mut needed = vec!["do"];
+            for part in *parts {
+                let name = part.trim_end_matches('?');
+                known.insert(name.into(), kind(name));
+                if name == *part {
+                    needed.push(name);
+                }
+            }
+            // Last, because then a piece of the reply that arrives twice can never look like one more step.
+            known.insert("n".into(), json!({"type": "integer"}));
+            needed.push("n");
+            json!({
+                "type": "object",
+                "description": about,
+                "properties": known,
+                "required": needed,
+                "additionalProperties": false,
+            })
+        })
+        .collect();
+    json!({
+        "type": "object",
+        "properties": {"steps": {"type": "array", "items": {"anyOf": steps}}},
+        "required": ["steps"],
+        "additionalProperties": false,
+    })
+}
+
+fn kind(part: &str) -> Value {
+    match part {
+        "control" | "window" | "from" | "to" => json!({"type": "integer"}),
+        "x" | "y" => json!({"type": "number"}),
+        "pages" => json!({"type": "number", "description": "In visible pages, such as 0.5."}),
+        "seconds" => json!({"type": "number", "description": "At most 60."}),
+        "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
+        "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
+        _ => json!({"type": "string"}),
+    }
+}
+
+/// One step that has fully arrived. Nothing unless every part of it is understood and it is the one with this number.
+pub(crate) fn read(number: u64, json: &str) -> Option<Step> {
+    let mut parts: Parts = serde_json::from_str(json).ok()?;
+    if parts.whole("n")? != number {
+        return None;
+    }
+    let action = match parts.words("do")?.as_str() {
+        "open_app" => Action::OpenApp(parts.words("app")?),
+        "close_app" => Action::CloseApp(parts.words("app")?),
+        "open_url" => Action::OpenUrl(Address::read(&parts.words("address")?)?.ok()?),
+        "focus_window" => Action::FocusWindow(WindowId(parts.whole("window")?)),
+        "press" => Action::Press(parts.control("control")?),
+        "double_click" => Action::DoubleClick(parts.control("control")?),
+        "right_click" => Action::RightClick(parts.control("control")?),
+        "hover" => Action::Hover(parts.control("control")?),
+        // Empty is fine here: it clears the field.
+        "set_value" => Action::SetValue(parts.control("control")?, parts.text("text")?),
+        "menu" => Action::Menu(parts.list("path")?),
+        "drag" => Action::Drag {
+            from: parts.control("from")?,
+            to: parts.control("to")?,
+        },
+        "scroll" => Action::Scroll {
+            control: match parts.has("control") {
+                true => Some(parts.control("control")?),
+                false => None,
+            },
+            direction: direction(&parts.words("direction")?)?,
+            pages: parts.number_up_to("pages", MOST_PAGES)? as f32,
+        },
+        "type" => {
+            let control = parts.control("control")?;
+            let text = parts.text("text")?;
+            // Not `words`: a space or a new line is something to type.
+            Action::Type(control, (!text.is_empty()).then_some(text)?)
+        }
+        "key" => Action::Key(
+            parts.control("control")?,
+            keys::read(&parts.words("keys")?)?,
+        ),
+        "read_text" => Action::ReadText(parts.control("control")?),
+        "click_at" => Action::ClickAt {
+            x: parts.point("x")?,
+            y: parts.point("y")?,
+        },
+        "wait_for" => Action::WaitFor(
+            parts.words("text")?,
+            Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
+        ),
+        "look" => return parts.nothing_else(Step::Look),
+        "ask" => {
+            let question = parts.words("question")?;
+            let choices = match parts.0.get("choices") {
+                Some(choices) if choices != &json!([]) => parts.list("choices")?,
+                _ => vec![],
+            };
+            parts.0.remove("choices");
+            return parts.nothing_else(Step::Ask(question, choices));
+        }
+        "say" => {
+            let text = parts.words("text")?;
+            return parts.nothing_else(Step::Say(text));
+        }
+        "done" => {
+            let text = parts.words("text")?;
+            return parts.nothing_else(Step::Done(text));
+        }
+        _ => return None,
+    };
+    parts.nothing_else(Step::Do(action))
+}
+
+fn direction(word: &str) -> Option<Direction> {
+    Some(match word {
+        "up" => Direction::Up,
+        "down" => Direction::Down,
+        "left" => Direction::Left,
+        "right" => Direction::Right,
+        _ => return None,
+    })
+}
+
+/// The parts of a step that nobody has asked for yet.
+struct Parts(Map<String, Value>);
+
+impl Parts {
+    fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    fn text(&mut self, name: &str) -> Option<String> {
+        match self.0.remove(name)? {
+            Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    fn words(&mut self, name: &str) -> Option<String> {
+        self.text(name).filter(|text| !text.trim().is_empty())
+    }
+
+    fn whole(&mut self, name: &str) -> Option<u64> {
+        self.0.remove(name)?.as_u64()
+    }
+
+    fn control(&mut self, name: &str) -> Option<ControlId> {
+        Some(ControlId(self.whole(name)?.try_into().ok()?))
+    }
+
+    fn number_up_to(&mut self, name: &str, most: f64) -> Option<f64> {
+        let number = self.0.remove(name)?.as_f64()?;
+        (number > 0.0 && number <= most).then_some(number)
+    }
+
+    fn point(&mut self, name: &str) -> Option<f32> {
+        let point = self.0.remove(name)?.as_f64()? as f32;
+        point.is_finite().then_some(point)
+    }
+
+    /// At least one, and none of them empty.
+    fn list(&mut self, name: &str) -> Option<Vec<String>> {
+        let Value::Array(items) = self.0.remove(name)? else {
+            return None;
+        };
+        let words = |item| match item {
+            Value::String(text) if !text.trim().is_empty() => Some(text),
+            _ => None,
+        };
+        let items: Vec<String> = items.into_iter().map(words).collect::<Option<_>>()?;
+        (!items.is_empty()).then_some(items)
+    }
+
+    /// A part that openctrl does not know could change the meaning, so it is not simply left out.
+    fn nothing_else(self, step: Step) -> Option<Step> {
+        self.0.is_empty().then_some(step)
+    }
+}
+
+impl<'de> Deserialize<'de> for Parts {
+    fn deserialize<D: Deserializer<'de>>(json: D) -> Result<Parts, D::Error> {
+        json.deserialize_map(EachOnce)
+    }
+}
+
+/// Reads an object and refuses a name that comes twice, where others would quietly take the last one.
+struct EachOnce;
+
+impl<'de> Visitor<'de> for EachOnce {
+    type Value = Parts;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("an object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut json: A) -> Result<Parts, A::Error> {
+        let mut parts = Map::new();
+        while let Some((name, value)) = json.next_entry::<String, Value>()? {
+            if parts.insert(name, value).is_some() {
+                return Err(Error::custom("the same name twice"));
+            }
+        }
+        // Some models write `null` for a part that they leave out.
+        parts.retain(|_, value| !value.is_null());
+        Ok(Parts(parts))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openctrl_core::Address;
+    use openctrl_core::action::{Action, Direction, Keys};
+    use openctrl_core::screen::{ControlId, WindowId};
+    use std::time::Duration;
+
+    fn address(word: &str) -> Address {
+        Address::read(word).unwrap().unwrap()
+    }
+
+    /// Every step that there is, as the AI writes it and as openctrl understands it.
+    fn all() -> Vec<(&'static str, Step)> {
+        let seven = ControlId(7);
+        vec![
+            (
+                r#"{"n":1,"do":"open_app","app":"Mail"}"#,
+                Step::Do(Action::OpenApp("Mail".into())),
+            ),
+            (
+                r#"{"n":1,"do":"close_app","app":"Mail"}"#,
+                Step::Do(Action::CloseApp("Mail".into())),
+            ),
+            (
+                r#"{"n":1,"do":"open_url","address":"https://example.com/a?b=c"}"#,
+                Step::Do(Action::OpenUrl(address("https://example.com/a?b=c"))),
+            ),
+            (
+                r#"{"n":1,"do":"focus_window","window":4294967296}"#,
+                Step::Do(Action::FocusWindow(WindowId(4_294_967_296))),
+            ),
+            (
+                r#"{"n":1,"do":"press","control":7}"#,
+                Step::Do(Action::Press(seven)),
+            ),
+            (
+                r#"{"n":1,"do":"double_click","control":7}"#,
+                Step::Do(Action::DoubleClick(seven)),
+            ),
+            (
+                r#"{"n":1,"do":"right_click","control":7}"#,
+                Step::Do(Action::RightClick(seven)),
+            ),
+            (
+                r#"{"n":1,"do":"hover","control":7}"#,
+                Step::Do(Action::Hover(seven)),
+            ),
+            (
+                r#"{"n":1,"do":"set_value","control":7,"text":""}"#,
+                Step::Do(Action::SetValue(seven, String::new())),
+            ),
+            (
+                r#"{"n":1,"do":"menu","path":["File","Save"]}"#,
+                Step::Do(Action::Menu(vec!["File".into(), "Save".into()])),
+            ),
+            (
+                r#"{"n":1,"do":"drag","from":7,"to":8}"#,
+                Step::Do(Action::Drag {
+                    from: seven,
+                    to: ControlId(8),
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"scroll","control":7,"direction":"down","pages":0.5}"#,
+                Step::Do(Action::Scroll {
+                    control: Some(seven),
+                    direction: Direction::Down,
+                    pages: 0.5,
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"type","control":7,"text":"Hello, \"Sam\"\n{}"}"#,
+                Step::Do(Action::Type(seven, "Hello, \"Sam\"\n{}".into())),
+            ),
+            (
+                r#"{"n":1,"do":"key","control":7,"keys":"main+return"}"#,
+                Step::Do(Action::Key(
+                    seven,
+                    Keys {
+                        key: "return".into(),
+                        main: true,
+                        ..Keys::default()
+                    },
+                )),
+            ),
+            (
+                r#"{"n":1,"do":"read_text","control":7}"#,
+                Step::Do(Action::ReadText(seven)),
+            ),
+            (
+                r#"{"n":1,"do":"click_at","x":10.5,"y":20}"#,
+                Step::Do(Action::ClickAt { x: 10.5, y: 20.0 }),
+            ),
+            (
+                r#"{"n":1,"do":"wait_for","text":"Sent","seconds":2.5}"#,
+                Step::Do(Action::WaitFor("Sent".into(), Duration::from_millis(2500))),
+            ),
+            (r#"{"n":1,"do":"look"}"#, Step::Look),
+            (
+                r#"{"n":1,"do":"ask","question":"Which Sam?","choices":["Sam A","Sam B"]}"#,
+                Step::Ask("Which Sam?".into(), vec!["Sam A".into(), "Sam B".into()]),
+            ),
+            (
+                r#"{"n":1,"do":"say","text":"It is raining."}"#,
+                Step::Say("It is raining.".into()),
+            ),
+            (
+                r#"{"n":1,"do":"done","text":"Sent."}"#,
+                Step::Done("Sent.".into()),
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_step_means_exactly_one_thing() {
+        for (json, step) in all() {
+            assert_eq!(read(1, json), Some(step), "{json}");
+        }
+    }
+
+    #[test]
+    fn what_the_ai_is_offered_is_what_openctrl_understands() {
+        let schema = schema();
+        let offered = schema["properties"]["steps"]["items"]["anyOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(offered.len(), all().len());
+        for (offer, (json, _)) in offered.iter().zip(all()) {
+            let step: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(offer["properties"]["do"]["enum"][0], step["do"]);
+            assert_eq!(offer["additionalProperties"], false);
+            let known: Vec<&String> = offer["properties"].as_object().unwrap().keys().collect();
+            let mut used: Vec<&String> = step.as_object().unwrap().keys().collect();
+            used.rotate_left(1);
+            assert_eq!(known, used, "the number comes last: {json}");
+        }
+    }
+
+    #[test]
+    fn a_step_with_a_missing_part_is_not_a_step() {
+        let schema = schema();
+        let offered = schema["properties"]["steps"]["items"]["anyOf"]
+            .as_array()
+            .unwrap()
+            .clone();
+        for (offer, (json, _)) in offered.iter().zip(all()) {
+            let step: Value = serde_json::from_str(json).unwrap();
+            for part in step.as_object().unwrap().keys() {
+                let mut less = step.clone();
+                less.as_object_mut().unwrap().remove(part);
+                let needed = offer["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&Value::from(part.as_str()));
+                assert_eq!(
+                    read(1, &less.to_string()).is_none(),
+                    needed,
+                    "without {part}: {less}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_can_be_left_out_can_also_be_empty() {
+        let whole_window = r#"{"n":1,"do":"scroll","control":null,"direction":"up","pages":1}"#;
+        let expected = Step::Do(Action::Scroll {
+            control: None,
+            direction: Direction::Up,
+            pages: 1.0,
+        });
+        assert_eq!(read(1, whole_window), Some(expected));
+        assert_eq!(
+            read(1, r#"{"n":1,"do":"ask","question":"What next?"}"#),
+            Some(Step::Ask("What next?".into(), vec![]))
+        );
+        assert_eq!(
+            read(
+                1,
+                r#"{"n":1,"do":"ask","question":"What next?","choices":[]}"#
+            ),
+            Some(Step::Ask("What next?".into(), vec![]))
+        );
+    }
+
+    #[test]
+    fn nothing_is_ever_half_understood() {
+        for wrong in [
+            // Not known.
+            r#"{"n":1,"do":"press_twice","control":7}"#,
+            r#"{"n":1,"do":"Press","control":7}"#,
+            r#"{"n":1,"do":"","control":7}"#,
+            r#"{"n":1}"#,
+            // Something openctrl would have to ignore.
+            r#"{"n":1,"do":"press","control":7,"unless":"it says Delete"}"#,
+            r#"{"n":1,"do":"look","control":7}"#,
+            // Said twice.
+            r#"{"n":1,"do":"press","control":7,"control":8}"#,
+            r#"{"n":1,"do":"press","do":"hover","control":7}"#,
+            // Not the kind of thing that belongs there.
+            r#"{"n":1,"do":"press","control":"7"}"#,
+            r#"{"n":1,"do":"press","control":7.5}"#,
+            r#"{"n":1,"do":"press","control":-7}"#,
+            r#"{"n":1,"do":"press","control":4294967296}"#,
+            r#"{"n":1,"do":"press","control":null}"#,
+            r#"{"n":1,"do":"type","control":7,"text":["a"]}"#,
+            r#"{"n":1,"do":"scroll","direction":"sideways","pages":1}"#,
+            r#"{"n":1,"do":"scroll","direction":"down","pages":0}"#,
+            r#"{"n":1,"do":"scroll","direction":"down","pages":-1}"#,
+            r#"{"n":1,"do":"scroll","direction":"down","pages":1e9}"#,
+            r#"{"n":1,"do":"click_at","x":1e300,"y":1}"#,
+            r#"{"n":1,"do":"wait_for","text":"Sent","seconds":0}"#,
+            r#"{"n":1,"do":"wait_for","text":"Sent","seconds":3600}"#,
+            r#"{"n":1,"do":"key","control":7,"keys":"command+q"}"#,
+            r#"{"n":1,"do":"menu","path":["File",3]}"#,
+            // Empty.
+            r#"{"n":1,"do":"open_app","app":" "}"#,
+            r#"{"n":1,"do":"menu","path":[]}"#,
+            r#"{"n":1,"do":"menu","path":["File",""]}"#,
+            r#"{"n":1,"do":"wait_for","text":"","seconds":1}"#,
+            r#"{"n":1,"do":"type","control":7,"text":""}"#,
+            r#"{"n":1,"do":"ask","question":""}"#,
+            r#"{"n":1,"do":"say","text":""}"#,
+            // Not one whole object.
+            "",
+            "null",
+            "[]",
+            r#"{"n":1,"do":"look"} "#.trim_end_matches("} "),
+            r#"{"n":1,"do":"look"}{"n":1,"do":"look"}"#,
+        ] {
+            assert_eq!(read(1, wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_openctrl_refuses_is_not_a_step() {
+        let hides_its_host = ["https://bank.example", "evil.example"].join("@");
+        for wrong in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            &hides_its_host,
+            "not an address",
+            "",
+        ] {
+            let json = serde_json::json!({"n": 1, "do": "open_url", "address": wrong});
+            assert_eq!(read(1, &json.to_string()), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_step_counts_only_in_its_own_place() {
+        let third = r#"{"n":3,"do":"look"}"#;
+        assert_eq!(read(3, third), Some(Step::Look));
+        assert_eq!(read(2, third), None);
+        assert_eq!(read(4, third), None);
+    }
+}
