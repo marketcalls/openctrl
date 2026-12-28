@@ -1,0 +1,389 @@
+# openctrl 0.1: the core, on the Mac first
+
+Date: 2026-12-28. Status: draft, waiting for approval. Nothing has been built yet.
+
+How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to
+correction. Every number under "Targets" is a goal, not a measurement.
+
+## Intent
+
+Build openctrl: a public, open-source desktop app that carries out what you ask by working the apps on your computer, for
+macOS, Windows and Linux. It should respond fast, use little memory and be easy for anyone to use, with its own native look
+and a complete feature set. [Decided]
+
+## Rules for the whole project
+
+- **All Rust, native UI in GPUI.** [Decided]
+- **Every feature in the [feature coverage list](feature-coverage.md)**, on all three systems. [Decided]
+- **The user picks the AI:** a coding agent they already have, or their own API key. [Decided]
+- **A look of its own.** The owner picks it from mockups before any UI is built. [Decided]
+- **No brand names** in code, comments, documentation, README, file names or test data. [Decided] Exceptions are names the
+  product cannot work without: the operating systems, the libraries in the build files, the AI a user has to choose between,
+  app identifiers needed for safety rules, and license notices that libraries and models require. [Call]
+- **Everything is written fresh.** No code, text, sounds or images are copied from another app. [Call]
+- **License: Apache 2.0.** [Decided]
+- **Published regularly** to the public repository, as described in `CLAUDE.md`. [Decided]
+
+## The whole product, in order
+
+Each stage gets its own design. This document covers the first in full.
+
+1. **Core on the Mac:** typed commands, coding agents, API keys (this document).
+2. **Core on Windows.**
+3. **Core on Linux:** X11 in full, Wayland marked experimental.
+4. **Voice** on all three.
+5. **Full desktop features:** drawing on screen, watching the screen, skills, files, scripts, calendar and more.
+6. **More connections:** browser extension, local models.
+7. **Launch:** signed installers, automatic updates, finished onboarding.
+
+Windows and Linux come before voice so that Mac-only assumptions show up early. [Call]
+
+## Goals for 0.1
+
+- Ask in openctrl or in your coding agent, and openctrl does it in your Mac apps.
+- Common commands run with no AI call.
+- One AI reply carries out many steps.
+- Work starts before Return is pressed, without touching anything on screen.
+- A task that worked can be repeated without the AI.
+- A benchmark that anyone can run, with raw results published.
+
+## Not in 0.1
+
+Everything the coverage list puts in stages 2 to 7. Scripts and shell commands wait for stage 5 on purpose: they carry the
+most risk, so the safety rules have to prove themselves first. [Call]
+
+## What would make it a failure
+
+- It is fast but does the wrong thing, or sends, deletes or buys without asking.
+- It claims speed that others cannot reproduce.
+- It repeats an old task with last time's content.
+- It types into its own window, or into a window that came to the front by itself.
+
+## Targets
+
+Measured on one Apple Silicon Mac, release build, at least 5 runs per task. Each benchmark report names the hardware class,
+system version and AI model.
+
+| What | Goal | Limit |
+|---|---|---|
+| Memory while idle, window hidden, no agent running (physical footprint) | 60 MB | 100 MB |
+| Processor use while idle | under 0.5% of one core | 1% |
+| Shortcut to ready for typing, 95th percentile | 50 ms | 100 ms |
+| Return to first action, commands without AI, 95th percentile | 35 ms | 50 ms |
+| Return to AI request sent, text only, median | 60 ms | 120 ms |
+| Return to AI request sent, with a masked screenshot | set after the first measurement | |
+| Return to first action, simple request, fast model, median | 1 s | 2 s |
+| Tasks done correctly | 95% | 90% |
+| Repeated task against its own first run, median of the per-task ratios | 10x faster | 5x faster |
+
+- The repeat ratio covers only tasks that needed the AI the first time. Local commands are reported separately.
+- No 10x claim is made for first-time tasks: most of that time is the AI model. The README says so.
+- Masking is never skipped to meet a target.
+- Missing the limit for correctness, or failing any safety test, blocks the release. Missing a speed limit does not: the real
+  number is published and nothing is claimed. Memory has its own stop rule (step 1). [Call]
+
+## Approaches
+
+| | Trade-off |
+|---|---|
+| **A. All Rust, UI in GPUI** (picked) | One language and one codebase. Its popup window does not take focus on the Mac, and it has Windows, X11 and Wayland backends. Idle memory is unproven, and speech on Apple's Neural Engine takes more work in stage 4 |
+| B. Rust core, thin Swift layer on the Mac, Rust UI elsewhere | Easiest access to Apple's speech hardware, but two UIs |
+| C. All Rust, another native UI framework | Probably lighter, but no way was found to keep its window from taking focus on the Mac, and its license asks for more |
+| D. A separate native app for each system | Best fit per system, but everything is written three times |
+
+The owner chose native Rust for everything and then the recommended GPUI. [Decided]
+
+## Design
+
+### Parts
+
+One Cargo workspace. [Call]
+
+| Crate | Job | Knows about |
+|---|---|---|
+| `openctrl-core` | Task loop, action types, local commands, safety rules, learned tasks, timing | Nothing about the OS, network or UI |
+| `openctrl-drivers` | The AI side: API providers, plan sign-in, and the tool server for coding agents | `core` types |
+| `openctrl-desktop` | The `Desktop` trait (read controls, act, capture, watch for changes) and its Mac version | `core` types |
+| `openctrl-ui` | Command surface, reply card, question card, settings, menu bar icon | `core` events |
+| `openctrl` | The app: connects the parts | All |
+| `openctrl-bench` | Runs and scores benchmark tasks | Talks to the app from outside |
+
+`core`, `drivers` and the `Desktop` trait must compile on Windows and Linux from the first commit, checked in CI. The UI stays
+behind its own crate so that the framework can be replaced if GPUI misses its memory limit. GPUI is pinned to exactly 0.3.0.
+
+Threads: the main thread belongs to GPUI. Accessibility calls block, so they get their own thread. Networking runs on a
+small async runtime. Stop detection gets its own thread and never waits for the others.
+
+### Who does the thinking
+
+Two ways to work, both in 0.1. Whichever is used, every action passes the same safety rules in `core`.
+
+```
+ A. from your coding agent                 B. from openctrl
+    you ask in the agent                      you ask in openctrl
+           |                                         |
+           | tool server (MCP, local only)           | your API key, or a plan sign-in
+           |                                         | that the AI company offers for this
+           +------------------+----------------------+
+                              v
+                    safety rules -> your apps
+```
+
+**A. From your coding agent.** openctrl includes a local tool server using MCP, the open standard. The user adds it once with a
+copy-ready line from Settings, and their agent can then see the screen and act. The agent runs under its own sign-in, which
+openctrl never sees. A question that needs a yes appears in openctrl's own window. Nobody answers: it counts as no. openctrl
+cannot limit what an agent does with its own tools, such as its shell, and Settings says so.
+
+**B. From openctrl.** The user's own API key for OpenRouter, Anthropic or OpenAI, with a searchable model list with prices.
+Signing in with a subscription is offered only where the AI company provides an official way for open-source apps to do it.
+openctrl never reads, copies or passes on another app's sign-in, and never starts an agent on a subscription unless that
+company allows it. [Call: the terms of the AI companies differ, and breaking them could cost users their account]
+
+The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
+those hosts. If none is available, openctrl says so instead of quietly using another.
+
+**Many steps per call.** In a first test, a coding agent needed about one second for each separate call. So the tool server
+offers few tools, and the main one takes a list of steps:
+
+| Tool | Does |
+|---|---|
+| `see` | Front app, windows and controls as text; a masked screenshot when asked for |
+| `do_steps` | Runs a list of actions in order, stops at the first failure, returns what happened and the new controls |
+| `ask_user` | Shows a question in openctrl's window |
+
+### How a command runs
+
+```
+typed text
+   |
+   v
+1. local command?  --yes-->  safety rules -> act (no AI)
+   | no
+   v
+2. learned task?   --yes-->  each step: safety rules -> act -> check --mismatch--> 3
+   | no
+   v
+3. AI: request + front app + windows + controls + screenshot
+        |  streamed reply with a list of steps
+        v
+   each step: safety rules -> act -> wait until the screen settles
+        ^                                                    |
+        +---------- results and the new controls ------------+
+```
+
+**Before Return.** When the command surface opens, openctrl connects to the AI, reads the controls and takes the screenshot, and
+refreshes them when the screen changes. Nothing is sent and nothing on screen is touched until the user presses Return.
+Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
+
+**1. Local commands.** Open, switch to, close or quit an app; open a website; scroll; press a named shortcut (copy, paste,
+undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode. English only. Only a request
+that matches completely runs here. "Open my mail and reply to Sam" goes to the AI.
+
+**2. Learned tasks.** See below.
+
+**3. AI loop.** The first request holds the user's words, what "this" may refer to (selection, control under the pointer), the
+front app, open windows, up to 150 controls of the front window (role, name, value, enabled, a short id), and a screenshot
+taken at the same moment.
+
+**When the screenshot is left out.** Text alone is known to fail in some native apps even when their list of controls is
+long. So the picture is sent by default, and left out only for:
+
+- requests that only open an app or a site;
+- general questions that have nothing to do with the screen;
+- kinds of app that passed the experiment in step 5 below.
+
+If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
+
+The model answers with a list of actions. Each runs as soon as it has fully arrived. The first failure stops the rest, and
+the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is left and offers to go on.
+Words the user adds while a task runs go into the next turn.
+
+**A broken reply** is asked for again unchanged only if none of its actions has run. Otherwise the next request says what was
+already done and includes the new controls, so that nothing happens twice.
+
+**Actions:**
+
+- Apps and windows: `open_app`, `close_app`, `open_url`, `focus_window`, `arrange_window`, `switch_tab`, `close_tab`,
+  `open_settings_page`, `system_control`
+- Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `scroll`
+- Text: `type`, `key`, `replace_selection`, `read_text`, `copy_text`, `clipboard`
+- Seeing: `look`, `zoom`, `press_text` (text found by OCR), `click_at`
+- Flow: `wait_for`, `ask`, `say`, `done`
+
+**Right place, right moment.** These checks run directly before every action:
+
+- *On a control:* it is found again by role, name and place in the window. Gone or changed: the step fails.
+- *Text and keys:* the front app, the window and the focused control are still the expected ones. Long text is checked again
+  while it is being typed.
+- *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
+  looks the same.
+- After Resume, everything is checked again.
+
+**Settling.** After an action, wait for accessibility notifications to go quiet, and for the control the next step needs.
+Never a fixed pause. At most 4 seconds, then continue with what is there.
+
+**At the end,** openctrl looks at the result once more and fixes what was missed, unless the user is already working again.
+
+### Learned tasks
+
+This is what makes repeats fast: no AI call is needed. [Call]
+
+- **Only tasks whose content is fixed are saved.** Every text that was typed, and every file, message, person or list item
+  that was chosen, must be named in the request itself. "Rename draft-notes.txt to meeting-notes.txt" qualifies. "Answer the
+  newest message" does not, because the right answer changes. Requests with words such as "this", "it", "last" or "today",
+  and requests that rely on earlier conversation, never qualify.
+- **Saved after it worked twice.** The same request must have succeeded twice through the AI, with no failed step, not stopped,
+  not undone, and with the end state checked.
+- **Used only for exactly the same text.** Only spaces at the start and end are ignored: "type 1.50" and "type 150" are
+  different requests.
+- **Tied to its place:** the app, the window or document, and the website. Elsewhere, the AI plans afresh.
+- **Every step is checked** before and after: the control and its state. A step whose result is already there is skipped, so
+  "turn on" never turns something off. On the first mismatch the AI takes over and is told which steps have run.
+- **Every step goes through the safety rules again,** judged on the control as it is now. A step that needed a yes before also
+  asks every time.
+- **Never saved:** questions answered from the screen, tasks that touched a password field, tasks that used `click_at`.
+- **Forgotten** when the user undoes it, stops it, corrects it or asks for it to be done fresh.
+- The app shows that it worked from memory. Settings lists saved tasks and can delete them or turn this off.
+- Tasks run by a coding agent are not saved in 0.1, because openctrl does not see the request.
+
+### Safety
+
+Rules live in `core` and judge the real control found on screen, never the model's description of it.
+
+- **Never:**
+  - password managers, reading password fields, openctrl's own windows
+  - system security and permission dialogs, and the security, privacy, password and account pages of system settings
+  - in 0.1, typing or pressing keys in terminals, script editors and developer consoles
+  - addresses that are not http or https, whether opened or typed into a browser, except a fixed list of system settings pages
+    built into openctrl
+  - anything in bank and payment apps or sites, and in apps and sites the user hides. If one is in front, the task pauses and
+    says why
+- **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
+  shut down, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
+- **Ask unless the user already said it:** send, post, submit. No question when the request itself names the action and the
+  recipient or form, and the words that go out are the user's own. `core` must find that recipient in the open message, with
+  only one match. Otherwise it asks and shows the recipient. Text the AI wrote is always shown first, and the user can say what
+  to change. In way A openctrl does not see the user's words, so it always asks.
+- **Keys count like buttons.** Before a shortcut is pressed, it is looked up in the app's own menus and in a list of common
+  ones, and judged by what it does. Return in a message field counts as sending.
+- **Unknown:** a control with no name, or a point with no control behind it, asks. Kinds of control that tests have shown to be
+  harmless are excepted.
+- **English only in 0.1.** The rules rely on button names. When the language of the window or web page is not English, or cannot
+  be determined, every press on a button asks. [Call]
+- **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
+  document has been read, opening a site the user did not name also asks.
+- **A no** skips only that step. A second no, or stop, ends the task.
+- **Always allow** can be chosen only for lookups that change nothing.
+- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume. A Stop
+  button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
+  blocks key monitoring (for example in a password field), the task pauses.
+- **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive.
+
+### Privacy
+
+- API keys are stored only in the system's own key store.
+- Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
+  is a coding agent, to that agent's company. No telemetry.
+- **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
+  and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR.
+- Clipboard items that their app marked as secret are never read.
+- Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
+- openctrl's own windows are left out of its screenshots. Hiding them from other people's screen sharing works on Windows.
+  macOS offers no dependable way, and Settings says so.
+- **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
+  the user, and can be turned off and deleted. A trace is written only on request, warns that it holds screen content, and is
+  never part of a problem report.
+
+### What the user sees
+
+**The look is open and belongs to the owner.** It is chosen from mockups. Fixed requirements for every mockup:
+
+- Its own identity: it must not look like any existing app of this kind.
+- Native to each system: follows light and dark mode, accent colour, text size, reduced motion and screen readers.
+- Never takes focus from the user's app except while the user types in it, and gives focus back before the first action.
+- Has a clear state for each of these: typing, working (names the current step), asking, answering, paused, done with Undo,
+  and error (in plain words, with one button that leads to the fix).
+- Shows where it is about to press.
+
+Opened with Option + Space, which can be changed. Undo is offered only for steps the app itself can undo, several steps back.
+
+**First start:** choose the AI (coding agent, plan sign-in or API key), allow Accessibility, allow Screen Recording, each with
+one sentence on why. macOS may want the app reopened after the last one, so openctrl does that itself and carries on where it
+was. macOS 27.3 changes how the first permission is named and granted: first start and the error messages must handle both, to
+be tested in step 1. A demo works without any AI.
+
+**From a terminal:** one command can be handed to the running app, with machine-readable output, a turn limit and a time limit.
+Off until the user turns it on. A step that needs a yes is asked in the app, or refused if nobody answers.
+
+### When things go wrong
+
+| Problem | What happens |
+|---|---|
+| No internet, or the provider is down | Retry once, then offer another provider the user has set up. Local and learned commands keep working |
+| Key missing or refused | Say so and open the key setting |
+| An app does not answer | Stop reading after 250 ms and use a screenshot |
+| Permission withdrawn | Stop the task and show how to turn it back on |
+| Stuck: the same step fails twice | Stop and say what was tried |
+
+## Benchmark
+
+`openctrl-bench` works from outside: it types the request into the app and presses Return, as a user would.
+
+- **Tasks:** 20, in four groups: 5 local commands, 6 in one app, 5 in a browser (on test pages the runner serves itself), 4
+  across apps. They use only built-in apps and test files. None sends anything to a real person.
+- **Correct** means the runner checked the result itself (file renamed, form received), not that the app said "done".
+- **Runs:** 5 per task, first-time and repeated separately. Saved tasks are cleared for first-time runs.
+- **Clock:** from Return to the first action, and to the moment the result is in place, observed by the runner. When the app
+  asks a question, the runner answers yes at once. The number of questions is reported.
+- **Also measured:** idle memory and processor use over 5 minutes, app size, AI calls, tokens and cost. Way A is measured
+  separately, with the agent's own memory reported next to openctrl's.
+- **Published:** tasks, runner, raw results and summary, including failures.
+
+It runs in a separate user account, so that personal files and mail are out of reach.
+
+## Order of work
+
+1. **Memory check.** An empty command window in GPUI: opens on the shortcut, does not take focus, passes the memory,
+   processor and speed limits. If it misses the memory limit after reasonable effort, stop and return to the owner with the
+   numbers. The permission steps of first start are tried here too.
+2. **Benchmark runner**, before there is anything to defend.
+3. **Mac desktop:** read controls, act, settle, stop. Used only on a test app.
+4. **Safety and privacy rules**, before any AI controls anything.
+5. **Tool server for coding agents, and the task loop** with one API provider. Then the **screenshot experiment:** the same tasks
+   with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without only if it does at least as
+   well. Then local commands, the other providers and plan sign-in.
+6. **Learned tasks.**
+7. **UI** in the chosen look, settings, first start.
+8. **Full benchmark**, published with 0.1.
+
+Mockups are made and chosen during steps 1 to 6.
+
+## What Linux and Windows change
+
+Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
+
+- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible.
+- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
+  mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
+  floating window without focus exists only on some desktops. Openctrl says all this before the first use there.
+- **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing.
+- The `Desktop` trait therefore reports what a system can do, and the safety rules get stricter where something is missing.
+
+## Testing
+
+- `core` runs against a fake desktop and recorded model replies: no network, no screen.
+- Every safety rule has tests for what it must stop and what it must let through. Way A and way B run the same tests.
+- The Mac desktop part is tested against a small test app with known controls.
+- CI builds and tests on macOS, Windows and Linux for every change.
+
+## Constraints
+
+- **Signing:** development builds need a stable certificate, or macOS forgets the Accessibility permission after each build. A
+  public release (stage 7) needs a paid Apple Developer account and a Windows signing certificate.
+- **Test computers:** stage 2 needs Windows, stage 3 needs Linux with both display systems. Virtual machines will do.
+- **Mac versions:** Apple Silicon, macOS 14 or later. [Call]
+
+## Left to the builder
+
+HTTP, async and key store libraries; the wording of prompts; the format of saved tasks; internal module layout; the exact 20
+tasks within the groups above; how the settings window is arranged.

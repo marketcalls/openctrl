@@ -1,0 +1,54 @@
+# openctrl
+
+Tell your computer what you want done, and openctrl does it in the apps you already use.
+
+An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
+
+> **Status: design stage.** There is nothing to install yet. The plans are public, and feedback is welcome.
+
+## What it is going to do
+
+- **Work your apps for you:** open, click, type, fill in forms, move files, arrange windows
+- **Answer questions** about what is on your screen
+- **Do simple things instantly,** without AI and without cost
+- **Remember tasks that worked,** so repeating them needs no AI either
+- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service
+- **Ask first** before it pays, deletes, or sends something it wrote
+- **Stop at once** when you press Esc twice, and pause when you move the mouse
+
+## Use the AI you already have
+
+- **Your coding agent.** Connect it once, then ask it to work any app on your screen. openctrl gives it eyes and hands, with
+  safety rules it cannot get around through openctrl.
+- **Your own API key** from the provider you choose, and ask in openctrl itself.
+
+openctrl costs nothing and collects nothing.
+
+## What we aim for
+
+These are goals, not results. Real numbers will be published here with a benchmark that anyone can run.
+
+| | Goal |
+|---|---|
+| Memory while idle, before voice | 60 MB |
+| Ready to type after the shortcut | 50 ms |
+| Simple commands, from Return to action | 35 ms |
+| Repeating a learned task | 10x faster than its first run |
+
+A task done for the first time depends mostly on the speed of the AI model you choose.
+
+## Plan
+
+1. Core on macOS, with typed commands, coding agents and API keys
+2. Core on Windows
+3. Core on Linux
+4. Voice
+5. Full desktop features: drawing on screen, watching for changes, skills, files, calendar
+6. More connections: browser extension, local models
+7. Installers and automatic updates
+
+Details: [design of the first version](docs/design/core.md) · [all features and their stages](docs/design/feature-coverage.md)
+
+## License
+
+[Apache License 2.0](LICENSE)

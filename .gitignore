@@ -1,0 +1,35 @@
+# Build output
+/target/
+/dist/
+*.app
+*.dmg
+*.msi
+*.deb
+*.rpm
+*.AppImage
+*.pdb
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.p8
+*.p12
+*.pfx
+*.key
+*.provisionprofile
+*.local.json
+*.local.toml
+
+# Benchmark output before it is reviewed
+/bench-results/
+
+# Traces can hold what was on screen
+*.trace
+/traces/
+
+# System and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

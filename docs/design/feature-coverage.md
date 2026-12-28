@@ -1,0 +1,152 @@
+# Feature coverage: what openctrl does, and when
+
+Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows and Linux. [Decided]
+
+**What complete means:** every row below works on **all three systems** and has a passing test or benchmark task. Rows marked
+"Mac only" or "Windows only" depend on something the others do not have. On Linux, a few rows are limited on Wayland, see
+[the core design](core.md). The list is checked again before each release.
+
+**Stages:** 1 Core on the Mac · 2 Core on Windows · 3 Core on Linux · 4 Voice · 5 Full desktop features · 6 More connections ·
+7 Launch. A row in stage 1 reaches Windows in stage 2 and Linux in stage 3. From stage 4 on, all three are built together.
+
+## Asking and answering
+
+| Feature | Stage |
+|---|---|
+| Typed commands, history with up and down arrows, example prompts | 1 |
+| Add to or correct a task while it runs | 1 |
+| Answers about what is on screen | 1 |
+| Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed | 1 |
+| Remembers the conversation; start afresh at any time; history can be turned off | 1 |
+| Understands "this" and "here": what is under the pointer, the selected text or the selected files | 1 |
+| Personal memory: say "remember that ..." to add; open, clear or turn off | 5 |
+| Personality, and what to call the user | 5 |
+
+## Acting
+
+| Feature | Stage |
+|---|---|
+| Open and close apps and sites, reusing an open tab | 1 |
+| Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus | 1 |
+| Set fields, checkboxes, dropdowns; replace the selected text | 1 |
+| List, focus, tile, minimize and hide windows; show the desktop; switch back; list, switch and close tabs | 1 |
+| Volume, brightness, media keys, dark mode, open system settings | 1 |
+| Read text on screen (OCR), click text found by OCR, zoom for detail | 1 |
+| Clipboard, never items marked secret by a password manager; copy a whole passage, off-screen parts too | 1 |
+| Safe line breaks in chat apps (Shift + Enter) | 1 |
+| Undo, several steps back | 1 |
+| Everyday commands run at once on the computer, with no AI, key or cost | 1 |
+| Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
+| When several controls match, numbers them on screen and asks which one | 1 |
+| Its own pointer on screen shows where it is about to press | 1 |
+| After finishing, looks at the result once more and fixes what was missed | 1 |
+| Very long tasks pause, say what is left and offer Continue | 1 |
+| Several displays: sees and acts on the one in use | 1 |
+| Find in page; web videos: jump forward and back, captions, full screen | 5 |
+| Find, read, move and reveal files; create folders; save screenshots; open and save dialogs | 5 |
+| Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |
+| Calendar events, reminders and contacts on all three systems; the system's own shortcuts (Mac only) | 5 |
+| Web search and fetching a page | 5 |
+| Screen recording with an optional countdown, hidden apps left out; looking back at the last seconds of the screen | 5 |
+| Background mode: works without taking the pointer where it can, and puts it back after a click | 5 |
+| Spreadsheets: go to any cell, select ranges, rows and columns, fill many cells | 5 |
+| Reads PDF, text, spreadsheet and slide files without opening them, and finds the answer in long ones | 5 |
+| Optional: ask what was just said in a call or video, from the last 90 seconds of computer sound | 5 |
+
+## Teaching, watching, repeating
+
+| Feature | Stage |
+|---|---|
+| Learned tasks, repeated without AI | 1 |
+| Drawing on screen: circle, box, arrow, line, highlight, underline, label, diagrams; add to, move, keep or clear them | 5 |
+| Step-by-step help that points at each control in turn | 5 |
+| Tell me when something on screen finishes; then do a follow-up command | 5 |
+| Scheduled tasks and reminders | 5 |
+| Skills: describe, show once, or write; run, rename and delete by saying so; optional start by itself; editor in settings | 5 |
+| A phrase of the user's own starts a saved set of steps | 5 |
+
+## Voice
+
+| Feature | Stage |
+|---|---|
+| Wake word from a list or the user's own; streaming recognition on the computer; optional more accurate voice pack | 4 |
+| Speech detection, end-of-sentence detection, acting before the user finishes | 4 |
+| Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
+| Stop, confirm and cancel by voice in seven languages; other languages for commands | 4 |
+| Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
+| Push-to-talk to command or dictate; voice scrolling, also steady until the user speaks | 4 |
+| Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
+| Optional cloud transcription, for all speech or only unclear speech; never while a password field is active | 4 |
+| Microphone choice; keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops | 4 |
+| Sound cues | 4 |
+| "Show numbers" on everything clickable; press or drag by number | 4 |
+| Dictation into the current or a named field while the user speaks; removes fillers, applies corrections, adds punctuation | 4 |
+| Edit text by command: change, delete, select, insert, capitalize, new line or paragraph | 4 |
+| Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
+| While media plays, needs the wake word except for short commands such as pause and volume | 4 |
+| Shortcuts to talk (twice to type), to turn listening fully on or off, and to mute only the microphone | 4 |
+| The user's words appear while they speak; hover afterwards to see what was heard | 4 |
+| New actions wait while the user speaks during a task | 4 |
+
+## AI models and cost
+
+| Feature | Stage |
+|---|---|
+| OpenRouter, Anthropic, OpenAI with the user's key; quick pick that keeps no data, where the provider offers it | 1 |
+| Searchable model list with prices | 1 |
+| Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive | 1 |
+| Retries when a provider is overloaded, then offers another one the user has set up | 1 |
+| Connect by pasting a key, checked at once, or by signing in where the company offers that to open-source apps | 1 |
+| Page of downloaded models: size on disk, download, delete | 4 |
+| Stronger model for hard or stuck steps; effort levels; fast modes | 5 |
+| Custom endpoints and local model servers: lists their models; click scale; numbered marks | 6 |
+| Local click model | 6 |
+| Optional small helper model: filters side talk, finds buttons faster, spots hidden instructions | 6 |
+
+## Safety and privacy
+
+| Feature | Stage |
+|---|---|
+| Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| Say or type what to change in a message before it goes out | 1 |
+| Stop with Esc twice; mouse movement pauses; Resume | 1 |
+| Password managers, authenticators, crypto wallets, encrypted mail and messaging apps, blocked apps and password fields kept out | 1 |
+| Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
+| Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |
+| Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch | 1 |
+| Keys only in the system's own key store | 1 |
+| Ignores orders hidden in pages, messages and files; after reading them, asks before anything the user did not request | 1 |
+| A question highlights the button it is about and can be answered with fixed keys | 1 |
+| Ask about a permission question before answering; the answer appears below it while it waits | 1 |
+| A no skips only that step; a second no or "stop" ends the task | 1 |
+| Extra warning when a message holds private details or will be public | 1 |
+| Never answers the system's own permission and password questions; leaves them to the user | 1 |
+| Commands and scripts explained in plain words before approval, with the command itself one click away; a switch turns them off | 5 |
+| Switch for fewer confirmations; the strictest checks stay on | 5 |
+
+## Connections
+
+| Feature | Stage |
+|---|---|
+| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, copy-ready setup, questions shown in openctrl | 1 |
+| Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused | 1 |
+| Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
+| Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |
+| Uses other tool servers (MCP) that the user adds | 6 |
+
+## The app itself
+
+| Feature | Stage |
+|---|---|
+| Menu bar or tray icon with status and model switch; settings; start at login; choice of shortcuts | 1 |
+| Setup and permission help; keyless demo | 1, finished in 7 |
+| Works with screen readers; follows the system's reduced motion setting | 1 |
+| Problem report without personal content; activity log | 1 |
+| Small floating bar: current step, typing, Stop, Resume, Undo; can stay visible and be moved | 1 |
+| Errors in plain words, with one button that leads to the fix | 1 |
+| Change the app's own settings by command: spoken replies, effort, background mode | 5 |
+| Search inside settings | 5 |
+| Signed updates: automatic or notice only, never while busy; a broken update goes back to the old version | 7 |
+| Installers for all three systems, signed on macOS and Windows; ARM versions too | 7 |
+| Repair button for permissions that stop working after an update (Mac only) | 7 |
+| About page: version, report a problem, credits and licenses | 7 |
