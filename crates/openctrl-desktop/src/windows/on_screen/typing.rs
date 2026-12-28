@@ -351,3 +351,23 @@ fn a_text_that_would_be_lost_stays_or_is_not_called_done() {
     let all = Action::SetValue(drawn, "Dear Sam, hello".into());
     assert_eq!(bench.run(&look, all), Ok(None));
 }
+
+#[test]
+#[ignore = "needs a screen"]
+fn how_often_a_letter_goes_astray() {
+    let mut astray = 0;
+    for _ in 0..60 {
+        let mut bench = Bench::with(DRAWN.special);
+        let look = bench.look();
+        assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
+        let text = Action::Type(id(&look, DRAWN.role, DRAWN.name), prose(29_500));
+        let result = bench.run(&look, text);
+        assert!(result.is_err());
+        let mut events = bench.expect("stolen Other");
+        events.extend(bench.rest());
+        let count = letters(&events).iter().filter(|it| it.1 == "Other").count();
+        assert!(count <= 1, "{count}");
+        astray += count;
+    }
+    println!("{astray} of 60 times one letter went astray");
+}
