@@ -1,11 +1,12 @@
 //! The settings window. It shows only what already works.
 
 mod ai;
+mod saved;
 mod updates;
 
 use crate::ai_form::AiForm;
 use crate::controls::{Pick, Picked, field, notice, permission_rows, row, rows, small, switch};
-use crate::home::{Changed, KnownApp, Permission, Preferences};
+use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
 use crate::shortcut;
@@ -41,15 +42,17 @@ const APPEARANCES: [(Appearance, &str); 3] = [
 pub enum Page {
     General,
     Ai,
+    Saved,
     Safety,
     Privacy,
     Updates,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::General,
         Page::Ai,
+        Page::Saved,
         Page::Safety,
         Page::Privacy,
         Page::Updates,
@@ -59,6 +62,7 @@ impl Page {
         match self {
             Page::General => "General",
             Page::Ai => "Your AI",
+            Page::Saved => "Saved tasks",
             Page::Safety => "Safety",
             Page::Privacy => "Privacy",
             Page::Updates => "Updates",
@@ -69,6 +73,7 @@ impl Page {
         match self {
             Page::General => Icon::Settings,
             Page::Ai => Icon::Key,
+            Page::Saved => Icon::Again,
             Page::Safety => Icon::Shield,
             Page::Privacy => Icon::Lock,
             Page::Updates => Icon::Download,
@@ -122,6 +127,8 @@ pub struct SettingsWindow {
     /// Nothing until they are found.
     apps: Option<Vec<KnownApp>>,
     permissions: Vec<Permission>,
+    /// As they were when the page was opened or something was changed.
+    saved: Vec<SavedTask>,
     /// About what was typed last.
     wrong: Option<SharedString>,
     focus: FocusHandle,
@@ -196,6 +203,7 @@ impl SettingsWindow {
             add,
             apps: None,
             permissions,
+            saved: Vec::new(),
             wrong: None,
             focus,
             _looking: Self::look(cx),
@@ -220,6 +228,7 @@ impl SettingsWindow {
             _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
+        self.saved = self.preferences.read(cx).home().saved_tasks();
         if view == View::Page(Page::Ai) {
             self.copied = None;
             self.ai.update(cx, |ai, cx| ai.show(window, cx));
@@ -243,6 +252,7 @@ impl SettingsWindow {
         let (settings, home) = (preferences.settings().clone(), preferences.home().clone());
         self.theme = theme;
         self.permissions = home.permissions();
+        self.saved = home.saved_tasks();
         let keys = |keys: &openctrl_core::settings::Keys| *keys == settings.shortcut;
         let keys = shortcut::CHOICES.iter().position(keys);
         let look = APPEARANCES
@@ -480,8 +490,8 @@ impl SettingsWindow {
             .gap(px(16.0))
             .child(notice(
                 check.into_any_element(),
-                "Sending, paying and deleting always ask first",
-                "So does submitting a form. This can’t be turned off.",
+                "Paying, deleting and sending ask first",
+                "Only what you already said word for word, and to whom, goes out without a question. This can’t be turned off.",
                 theme,
             ))
             .child(rows(list, theme))
@@ -707,6 +717,7 @@ impl Render for SettingsWindow {
         let content = match self.view {
             View::Page(Page::General) => self.general(cx),
             View::Page(Page::Ai) => self.your_ai(cx),
+            View::Page(Page::Saved) => self.saved(cx),
             View::Page(Page::Safety) => self.safety(cx),
             View::Page(Page::Privacy) => self.privacy(cx),
             View::Page(Page::Updates) => self.updates(cx),
@@ -998,6 +1009,48 @@ pub mod tests {
         assert_eq!(desk.settings(cx).hidden, both);
         desk.click("Remove Diary", cx);
         assert_eq!(desk.settings(cx).hidden, ["com.example.calendar"]);
+    }
+
+    #[gpui::test]
+    fn saved_tasks_can_be_deleted_one_by_one_and_all_at_once(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Saved tasks", cx);
+        assert!(!desk.shows("Delete all saved tasks", cx));
+        let task = |words: &str| SavedTask {
+            words: words.into(),
+            about: "2 steps. Last used today.".into(),
+        };
+        let tasks = [
+            "Turn on the light",
+            "Export harbour.png as a PDF",
+            "Open my notes",
+        ];
+        *desk.home.saved.borrow_mut() = tasks.map(task).into();
+        desk.click("Safety", cx);
+        desk.click("Saved tasks", cx);
+        desk.click("Delete Turn on the light", cx);
+        assert!(!desk.shows("Delete Turn on the light", cx));
+        assert!(desk.shows("Delete Open my notes", cx));
+        let left = |desk: &Desk| desk.home.saved.borrow().len();
+        assert_eq!(left(&desk), 2);
+
+        desk.home.refuses.set(true);
+        desk.click("Delete all saved tasks", cx);
+        assert_eq!(desk.problem(cx).as_deref(), Some("The disk is full."));
+        assert!(desk.shows("Delete Open my notes", cx));
+        desk.home.refuses.set(false);
+        desk.click("Delete all saved tasks", cx);
+        assert_eq!(left(&desk), 0);
+        assert!(!desk.shows("Delete all saved tasks", cx));
+    }
+
+    #[gpui::test]
+    fn saving_tasks_can_be_turned_off(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        assert!(desk.settings(cx).learn);
+        desk.click("Saved tasks", cx);
+        desk.click("Do them again without the AI", cx);
+        assert!(!desk.settings(cx).learn);
     }
 
     #[gpui::test]

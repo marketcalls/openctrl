@@ -12,6 +12,8 @@ mod face;
 mod home;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod job;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod learned;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]

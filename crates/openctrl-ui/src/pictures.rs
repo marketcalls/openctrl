@@ -8,7 +8,7 @@ use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::events::Events;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
-use crate::home::{Connected, Model, NotConnected, Preferences};
+use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
@@ -23,6 +23,7 @@ use gpui::{
 use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::settings::{AiChoice, Appearance, Settings};
 use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -292,6 +293,25 @@ fn first_start() {
     }
 }
 
+fn saved_tasks() -> Vec<SavedTask> {
+    [
+        ("Turn on Do Not Disturb", "2 steps. Last used today."),
+        (
+            "Export this picture as a PDF called harbour.pdf into the same folder",
+            "4 steps. Last used yesterday.",
+        ),
+        (
+            "Open my notes and show them in large letters",
+            "3 steps. Last used 12 days ago.",
+        ),
+    ]
+    .map(|(words, about)| SavedTask {
+        words: words.into(),
+        about: about.into(),
+    })
+    .into()
+}
+
 /// Every page of the settings, in light and in dark.
 #[test]
 #[ignore = "draws pictures to look at"]
@@ -304,6 +324,7 @@ fn settings_pages() {
         ("ai", View::Page(Page::Ai)),
         ("ai-key", View::Page(Page::Ai)),
         ("ai-search", View::Page(Page::Ai)),
+        ("saved", View::Page(Page::Saved)),
         ("safety", View::Page(Page::Safety)),
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
@@ -332,6 +353,7 @@ fn settings_pages() {
                     ..Settings::default()
                 },
                 known: known_apps(),
+                saved: RefCell::new(saved_tasks()),
                 ..FakeHome::default()
             };
             let model = |id: &str, name: &str, first| Model {

@@ -3,10 +3,11 @@
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use openctrl_core::ai::Ai;
+use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
-use openctrl_core::task::{Budget, Hands, Outcome, Rest, Worker};
+use openctrl_core::task::{Budget, Hands, Outcome, Report, Rest, Worker};
 use openctrl_core::{Part, Progress, Scene, Way};
 use std::any::Any;
 use std::sync::Arc;
@@ -29,11 +30,17 @@ pub trait Tools: Send + Sync + 'static {
     fn budget(&self) -> Budget;
     /// Adds it to what was spent today.
     fn spent(&self, dollars: f64);
+    /// What worked before for exactly these words, unless the person switched that off.
+    fn learned(&self, words: &str) -> Option<Task>;
+    /// For the next time, if it can be done again without the AI.
+    fn learn(&self, report: &Report);
 }
 
 /// Can go on after some endings.
 pub struct Job {
     rest: Rest,
+    /// The person's words, as long as nothing was done yet.
+    fresh: Option<String>,
     /// Needs no AI. With the person's words.
     local: Option<(Local, Told)>,
     /// Dollars of this task that were already added to the day.
@@ -46,6 +53,7 @@ impl Job {
     pub fn new(words: &str) -> Job {
         Job {
             rest: Rest::new(told(words)),
+            fresh: Some(words.into()),
             local: None,
             counted: 0.0,
             more: 0.0,
@@ -88,17 +96,39 @@ impl Job {
             let scene = self.at_once(local, told, tools, face, signal, begins)?;
             return Ok((scene, None));
         }
-        let ai = tools.ai()?.ok_or_else(no_ai)?;
+        let known = self.fresh.and_then(|words| tools.learned(&words));
+        let ai = || tools.ai()?.ok_or_else(no_ai);
+        // Without one, only what is known already can be done.
+        let ready = known.is_none().then(ai).transpose()?;
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
         begins();
         let rules = tools.rules();
+        let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
         let first = tools.budget();
+        let mut rest = self.rest;
+        if let Some(task) = known {
+            let mut player = Player {
+                desktop: &mut *desktop,
+                person: face,
+                judge: &judge,
+                signal,
+            };
+            match player.play(&task) {
+                Played::Ended(report) => {
+                    tools.learn(&report);
+                    let scene = ending::scene(report.outcome, face.progress().clone(), "");
+                    return Ok((scene, None));
+                }
+                Played::NeedsAi(so_far) => rest = so_far,
+            }
+        }
+        let ai = ready.map_or_else(ai, Ok)?;
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &*ai,
             person: face,
-            judge: &|action, target, told| rules.judge(action, target, told),
+            judge: &judge,
             signal,
             budget: Budget {
                 per_day: first.per_day + self.more,
@@ -106,11 +136,13 @@ impl Job {
                 spent_today: first.spent_today - self.counted,
             },
         };
-        let report = worker.go_on(self.rest);
+        let report = worker.go_on(rest);
+        tools.learn(&report);
         let cost = report.usage.dollars.unwrap_or_default();
         tools.spent(cost - self.counted);
         let job = report.rest.map(|rest| Job {
             rest,
+            fresh: None,
             local: None,
             counted: cost,
             more: match report.outcome {
@@ -169,6 +201,7 @@ pub mod tests {
     use crate::face::{PATIENCE, face};
     use openctrl_core::action::Action;
     use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Usage};
+    use openctrl_core::learned::Memory;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
         Control, ControlId, Look, Place, Role, Settled, Target, Trouble, Window, WindowId,
@@ -177,7 +210,7 @@ pub mod tests {
     use std::collections::VecDeque;
     use std::ops::ControlFlow;
     use std::sync::Mutex;
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
@@ -198,6 +231,9 @@ pub mod tests {
         pub stops: Mutex<bool>,
         /// As many as run at the same moment.
         pub watching: Arc<()>,
+        pub memory: Mutex<Memory>,
+        /// Of the window, if it is not "Notes".
+        pub title: Mutex<String>,
         /// While the test holds it, the AI thinks.
         pub thinking: Mutex<()>,
     }
@@ -259,6 +295,15 @@ pub mod tests {
         fn spent(&self, dollars: f64) {
             self.0.spent.lock().unwrap().push(dollars);
         }
+
+        fn learned(&self, words: &str) -> Option<Task> {
+            self.0.memory.lock().unwrap().find(words).cloned()
+        }
+
+        fn learn(&self, report: &Report) {
+            let mut memory = self.0.memory.lock().unwrap();
+            memory.learn(report, SystemTime::now());
+        }
     }
 
     impl Ai for FakeTools {
@@ -302,7 +347,7 @@ pub mod tests {
             let window = Window {
                 id: WindowId(1),
                 app: app(),
-                title: "Notes".into(),
+                title: format!("Notes{}", self.0.title.lock().unwrap()),
                 place: Place::default(),
                 ..Window::default()
             };
@@ -313,6 +358,10 @@ pub mod tests {
                 controls: vec![
                     control(1, Role::Button, "New note".into()),
                     control(2, Role::Text, format!("{notes} notes")),
+                    Control {
+                        value: Some(if notes > 0 { "on" } else { "off" }.into()),
+                        ..control(3, Role::Switch, "Light".into())
+                    },
                 ],
                 ..Look::default()
             })
@@ -450,5 +499,61 @@ pub mod tests {
         let (scene, _) = run(job.unwrap(), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+    }
+
+    const LIGHT: &str = "Turn on the light";
+
+    fn light_on() -> Vec<Step> {
+        let press = Step::Do(Action::Press(ControlId(3)));
+        vec![press, Step::Done("The light is on.".into())]
+    }
+
+    /// Twice with the AI, and the light is off again.
+    fn after_two_times(replies: usize) -> FakeTools {
+        let tools = FakeTools::saying(std::iter::repeat_with(light_on).take(replies));
+        for _ in 0..2 {
+            let (scene, _) = run(Job::new(LIGHT), &tools);
+            assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+            *tools.0.pressed.lock().unwrap() = 0;
+        }
+        tools
+    }
+
+    #[test]
+    fn what_worked_twice_is_done_again_without_the_ai() {
+        let tools = after_two_times(2);
+        *tools.0.no_ai.lock().unwrap() = true;
+        let (scene, job) = run(Job::new(LIGHT), &tools);
+        let Scene::Done { progress, .. } = scene else {
+            panic!("{scene:?}")
+        };
+        assert_eq!(progress.finished(), 1);
+        assert!(job.is_none());
+        assert_eq!(*tools.0.asked.lock().unwrap(), 2);
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+        // Other words were never done before.
+        let (scene, _) = run(Job::new("Turn off the light"), &tools);
+        assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
+    }
+
+    #[test]
+    fn the_ai_takes_over_where_a_saved_task_does_not_fit_any_more() {
+        let tools = after_two_times(3);
+        *tools.0.title.lock().unwrap() = " of Sam".into();
+        let (scene, _) = run(Job::new(LIGHT), &tools);
+        assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+        assert_eq!(*tools.0.asked.lock().unwrap(), 3);
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+
+        // Without one, the person hears what is missing.
+        let tools = after_two_times(2);
+        *tools.0.title.lock().unwrap() = " of Sam".into();
+        *tools.0.no_ai.lock().unwrap() = true;
+        let (scene, _) = run(Job::new(LIGHT), &tools);
+        let Scene::Problem { title, .. } = scene else {
+            panic!("{scene:?}")
+        };
+        assert_eq!(title, "This needs an AI");
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
     }
 }

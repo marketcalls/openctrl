@@ -66,7 +66,8 @@ fn title(text: &str) -> Option<(&str, &str)> {
 fn stuck(trouble: Trouble) -> Problem {
     let text = match trouble {
         Trouble::NotPermitted(what) => {
-            let fix = Some(("Open the settings", Way::Settings(Part::Permissions)));
+            // Windows has nothing to switch on for this.
+            let fix = (!cfg!(windows)).then_some(("Open the settings", Way::Settings(Part::Permissions)));
             return problem("The system does not let me do this yet", &what, fix);
         }
         Trouble::Unclear => "I did something, but I cannot tell for certain what came of it. Please have a look yourself.".into(),
@@ -229,7 +230,7 @@ mod tests {
             (
                 Outcome::Stuck(Trouble::NotPermitted("Accessibility".into())),
                 "Accessibility",
-                Some(Way::Settings(Part::Permissions)),
+                (!cfg!(windows)).then_some(Way::Settings(Part::Permissions)),
             ),
             (Outcome::Stuck(Trouble::NoAnswer), "did not answer", None),
             (

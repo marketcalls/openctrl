@@ -22,6 +22,8 @@ pub struct Settings {
     pub hidden: Vec<String>,
     /// Encrypted mail and messaging apps by id that openctrl may use.
     pub messengers: Vec<String>,
+    /// Do again without the AI what worked before for the same words.
+    pub learn: bool,
     /// Keep the conversation on this computer.
     pub remember: bool,
     pub check_for_updates: bool,
@@ -74,6 +76,7 @@ impl Default for Settings {
             terminal: false,
             hidden: Vec::new(),
             messengers: Vec::new(),
+            learn: true,
             remember: true,
             check_for_updates: true,
             unknown: Map::new(),
@@ -103,6 +106,7 @@ impl Settings {
             terminal: file.take("terminal", first.terminal),
             hidden: file.take_list("hidden"),
             messengers: file.take_list("messengers"),
+            learn: file.take("learn", first.learn),
             remember: file.take("remember", first.remember),
             check_for_updates: file.take("check_for_updates", first.check_for_updates),
             unknown: file.entries,

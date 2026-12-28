@@ -3,30 +3,40 @@
 use crate::ending::{Problem, ai_failed, problem};
 use crate::home;
 use crate::job::Tools;
+use crate::learned::Learned;
 use crate::purse::Purse;
 use openctrl_core::ai::{Ai, AiTrouble};
+use openctrl_core::learned::Task;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::task::Budget;
+use openctrl_core::task::{Budget, Report};
 use openctrl_core::{Part, Way};
-use openctrl_desktop::keys;
+use openctrl_desktop::stop::{StopProof, StopWatch};
+use openctrl_desktop::{apps, keys};
 use openctrl_drivers::{Connection, Provider};
 use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 pub struct RealTools {
     folder: PathBuf,
     purse: Purse,
+    learned: Learned,
 }
 
 impl RealTools {
     pub fn new(folder: PathBuf) -> RealTools {
-        let purse = Purse::new(&folder);
-        RealTools { folder, purse }
+        RealTools {
+            purse: Purse::new(&folder),
+            learned: Learned::new(&folder),
+            folder,
+        }
+    }
+
+    fn learns(&self) -> bool {
+        self.settings().is_some_and(|settings| settings.learn)
     }
 
     /// Read again every time, so that a change counts from the next task on.
@@ -36,19 +46,12 @@ impl RealTools {
 }
 
 impl Tools for RealTools {
-    #[cfg(target_os = "macos")]
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
-        use openctrl_desktop::stop::{StopProof, StopWatch};
         let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None))?;
         match watch.prove(PROOF) {
             StopProof::Works => Ok(Box::new(watch)),
             proof => Err(no_stop(Some(proof))),
         }
-    }
-
-    #[cfg(target_os = "windows")]
-    fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
-        Err(not_yet())
     }
 
     fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
@@ -59,16 +62,14 @@ impl Tools for RealTools {
             .map(|ai| Arc::new(ai) as Arc<dyn Ai>))
     }
 
-    #[cfg(target_os = "macos")]
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
+        #[cfg(target_os = "macos")]
+        use openctrl_desktop::mac::Mac as ThisDesktop;
+        #[cfg(target_os = "windows")]
+        use openctrl_desktop::windows::Windows as ThisDesktop;
         // Lists the apps that were asked to show their controls, so that this can be taken back after a crash.
         let notes = self.folder.join("asked-apps");
-        Ok(Box::new(openctrl_desktop::mac::Mac::new(&notes)))
-    }
-
-    #[cfg(target_os = "windows")]
-    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        Err(not_yet())
+        Ok(Box::new(ThisDesktop::new(&notes)))
     }
 
     fn rules(&self) -> Rules {
@@ -79,14 +80,8 @@ impl Tools for RealTools {
         self.settings().is_some_and(|settings| settings.agents)
     }
 
-    #[cfg(target_os = "macos")]
     fn app_of(&self, process: u32) -> Option<Running> {
-        openctrl_desktop::apps::of_process(process)
-    }
-
-    #[cfg(target_os = "windows")]
-    fn app_of(&self, _: u32) -> Option<Running> {
-        None
+        apps::of_process(process)
     }
 
     fn budget(&self) -> Budget {
@@ -96,38 +91,48 @@ impl Tools for RealTools {
     fn spent(&self, dollars: f64) {
         self.purse.add(dollars);
     }
-}
 
-#[cfg(target_os = "windows")]
-fn not_yet() -> Problem {
-    problem(
-        "I can’t do that yet",
-        "So far I open apps and websites. Try “open calculator” or “open example.com”.",
-        None,
-    )
+    fn learned(&self, words: &str) -> Option<Task> {
+        self.learns().then(|| self.learned.find(words))?
+    }
+
+    fn learn(&self, report: &Report) {
+        if self.learns() {
+            self.learned.learn(report);
+        }
+    }
 }
 
 /// How long the test event for the stop keys may take.
-#[cfg(target_os = "macos")]
 const PROOF: Duration = Duration::from_millis(500);
 
 /// Without the stop keys, nobody could end a task that goes wrong while its window is in the way.
-#[cfg(target_os = "macos")]
-fn no_stop(proof: Option<openctrl_desktop::stop::StopProof>) -> Problem {
-    use openctrl_desktop::stop::StopProof;
-    let settings = Some(("Open the settings", Way::Settings(Part::Permissions)));
-    match proof {
-        Some(StopProof::SecureInput) => problem(
+fn no_stop(proof: Option<StopProof>) -> Problem {
+    const UNSEEN: &str = "I could not notice when you press Esc";
+    match (proof, cfg!(windows)) {
+        (Some(StopProof::SecureInput), false) => problem(
             "A password is being typed somewhere",
             "Until that is over, your Mac keeps all keys to itself, so pressing Esc twice could not stop me. Close the password \
              field and ask me again.",
             None,
         ),
-        _ => problem(
-            "I could not notice when you press Esc",
+        (Some(StopProof::SecureInput), true) => problem(
+            "Windows waits for you",
+            "While it asks for a permission or a password, it keeps all keys to itself, so pressing Esc twice could not stop me. \
+             Answer it and ask me again.",
+            None,
+        ),
+        (_, false) => problem(
+            UNSEEN,
             "Pressing it twice has to stop me at any moment, so I do not start without that. Allow openctrl to notice the \
              keyboard, or start it again if that is on already.",
-            settings,
+            Some(("Open the settings", Way::Settings(Part::Permissions))),
+        ),
+        (_, true) => problem(
+            UNSEEN,
+            "Pressing it twice has to stop me at any moment, so I do not start without that. An app that runs as administrator \
+             may be in front. Click on another window and ask me again.",
+            None,
         ),
     }
 }

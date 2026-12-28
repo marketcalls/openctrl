@@ -36,6 +36,11 @@ pub trait Home {
     /// In dollars, by all tasks.
     fn spent_today(&self) -> f64;
 
+    /// What can be done again without the AI, last used first.
+    fn saved_tasks(&self) -> Vec<SavedTask>;
+    /// The one with these words, or all of them.
+    fn forget_task(&self, words: Option<&str>) -> Result<(), String>;
+
     /// The coding agents that openctrl knows, each with the line that connects it.
     fn agents(&self) -> Vec<KnownAgent>;
     /// The one that used openctrl last since it started, by the name that it gives itself.
@@ -85,6 +90,14 @@ pub struct Model {
     pub uses_tools: Option<bool>,
     /// In dollars for a million tokens, sent and received.
     pub price: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedTask {
+    /// As the person typed it.
+    pub words: String,
+    /// How long it is and when it was used, in words for the person.
+    pub about: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,6 +213,13 @@ impl Preferences {
         Theme::new(dark, panel::chosen_accent())
     }
 
+    /// Nothing means all of them.
+    pub fn forget_task(&mut self, words: Option<&str>, cx: &mut Context<Self>) {
+        self.problem = self.home.forget_task(words).err();
+        cx.emit(Changed);
+        cx.notify();
+    }
+
     pub fn open_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
         self.problem = self.home.open_at_login(on).err();
         cx.emit(Changed);
@@ -233,6 +253,7 @@ pub mod tests {
         pub tried: RefCell<Vec<(String, Option<String>)>>,
         pub forgot: RefCell<Vec<String>>,
         pub agent: RefCell<Option<String>>,
+        pub saved: RefCell<Vec<SavedTask>>,
     }
 
     impl Home for FakeHome {
@@ -321,6 +342,19 @@ pub mod tests {
 
         fn spent_today(&self) -> f64 {
             0.416
+        }
+
+        fn saved_tasks(&self) -> Vec<SavedTask> {
+            self.saved.borrow().clone()
+        }
+
+        fn forget_task(&self, words: Option<&str>) -> Result<(), String> {
+            if self.refuses.get() {
+                return Err("The disk is full.".into());
+            }
+            let other = |task: &SavedTask| words.is_some_and(|words| task.words != words);
+            self.saved.borrow_mut().retain(other);
+            Ok(())
         }
 
         fn agents(&self) -> Vec<KnownAgent> {

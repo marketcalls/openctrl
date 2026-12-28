@@ -28,8 +28,8 @@ mod updates;
 pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
 pub use home::{
-    Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission, Service,
-    ServiceAt,
+    Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission, SavedTask,
+    Service, ServiceAt,
 };
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};

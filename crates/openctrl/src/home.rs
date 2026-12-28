@@ -1,10 +1,13 @@
 //! Keeps the settings in a file, and does what the settings window asks of the system.
 
+use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use openctrl_core::settings::Settings;
 use openctrl_drivers::Provider;
-use openctrl_ui::{Connecting, Home, KnownAgent, KnownApp, Permission, Service, ServiceAt};
+use openctrl_ui::{
+    Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
+};
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -82,15 +85,20 @@ fn protects(name: &str) -> bool {
     ["everything", "hidden"].contains(&name)
 }
 
-/// Writes a new file and puts it in place of the old one, so that there is always a complete one.
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
-    make_folder(folder)?;
-    let new = folder.join("settings-new.json");
-    let mut file = only_for_the_person(&new)?;
-    file.write_all(settings.write().as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&new, folder.join(FILE))
+    replace(&folder.join(FILE), &settings.write())
+}
+
+/// Writes a new file and puts it in place of the old one, so that there is always a complete one. Nobody else on this computer can
+/// read it.
+pub fn replace(file: &Path, text: &str) -> io::Result<()> {
+    make_folder(file.parent().unwrap_or(Path::new("")))?;
+    let new = file.with_extension("new");
+    let mut next = only_for_the_person(&new)?;
+    next.write_all(text.as_bytes())?;
+    next.sync_all()?;
+    drop(next);
+    fs::rename(&new, file)
 }
 
 #[cfg(unix)]
@@ -172,6 +180,15 @@ impl<C: Computer> Home for FileHome<C> {
 
     fn spent_today(&self) -> f64 {
         Purse::new(&self.folder).today()
+    }
+
+    fn saved_tasks(&self) -> Vec<SavedTask> {
+        Learned::new(&self.folder).list()
+    }
+
+    fn forget_task(&self, words: Option<&str>) -> Result<(), String> {
+        let forgotten = Learned::new(&self.folder).forget(words);
+        forgotten.map_err(|error| error.to_string())
     }
 
     fn agents(&self) -> Vec<KnownAgent> {
