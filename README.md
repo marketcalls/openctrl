@@ -1,10 +1,12 @@
+<img src="assets/logo/openctrl.svg" width="112" alt="openctrl logo: a pointer that moves in quick steps">
+
 # openctrl
 
 Tell your computer what you want done, and openctrl does it in the apps you already use.
 
 An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
 
-> **Status: design stage.** There is nothing to install yet. The plans are public, and feedback is welcome.
+> **Status: the design is done, building comes next.** There is nothing to install yet. Feedback is welcome.
 
 ## What it is going to do
 

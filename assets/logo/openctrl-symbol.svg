@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="openctrl">
+  <!-- One colour, for the menu bar and the tray -->
+  <path d="M1.2 1.2 L11.62 1.2 L11.62 5.03 L5.03 5.03 L5.03 11.62 L1.2 11.62Z"/>
+  <path d="M7.33 7.33 L7.33 22.03 L12.08 17.29 L17.59 22.8 L22.8 17.59 L17.29 12.08 L22.03 7.33Z"/>
+</svg>

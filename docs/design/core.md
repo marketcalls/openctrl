@@ -1,6 +1,6 @@
 # openctrl 0.1: the core, on the Mac first
 
-Date: 2026-12-28. Status: draft, waiting for approval. Nothing has been built yet.
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28. Nothing has been built yet.
 
 How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to
 correction. Every number under "Targets" is a goal, not a measurement.
@@ -16,7 +16,8 @@ and a complete feature set. [Decided]
 - **All Rust, native UI in GPUI.** [Decided]
 - **Every feature in the [feature coverage list](feature-coverage.md)**, on all three systems. [Decided]
 - **The user picks the AI:** a coding agent they already have, or their own API key. [Decided]
-- **A look of its own.** The owner picks it from mockups before any UI is built. [Decided]
+- **A look of its own.** The owner picks it from mockups before any UI is built. The logo is chosen: a pointer that moves in
+  quick steps, in `assets/logo/`. [Decided]
 - **No brand names** in code, comments, documentation, README, file names or test data. [Decided] Exceptions are names the
   product cannot work without: the operating systems, the libraries in the build files, the AI a user has to choose between,
   app identifiers needed for safety rules, and license notices that libraries and models require. [Call]
@@ -431,8 +432,8 @@ It runs in a separate user account, so that personal files and mail are out of r
 3. **Mac desktop:** read controls, act, settle, stop. Used only on a test app.
 4. **Safety and privacy rules**, before any AI controls anything.
 5. **Tool server for coding agents, and the task loop** with one API provider through `rig-core`. Then the **screenshot
-   experiment:** the same tasks with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without only if it does at least as
-   well. Then local commands, the other providers and plan sign-in.
+   experiment:** the same tasks with and without the picture, by kind of app, at least 10 runs each. A kind of app goes without
+   only if it does at least as well. Then local commands, the other providers and plan sign-in.
 6. **Learned tasks.**
 7. **UI** in the chosen look, settings, first start, and **updates**: tested from one version to the next, with a damaged file, a
    wrong signature and a version that does not start.

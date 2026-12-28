@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="openctrl">
+  <!-- App icon with one step, for sizes below 48 pixels -->
+  <rect width="1024" height="1024" rx="230" fill="#320044"/>
+  <path fill="#F68479" d="M153.6 153.6 L499.3 153.6 L499.3 280.7 L280.7 280.7 L280.7 499.3 L153.6 499.3Z"/>
+  <path fill="#FF3B74" d="M356.9 356.9 L356.9 845 L514.5 687.4 L697.6 870.4 L870.4 697.6 L687.4 514.5 L845 356.9Z"/>
+</svg>

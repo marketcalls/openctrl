@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="openctrl">
+  <!-- App icon, for 48 pixels and larger -->
+  <rect width="1024" height="1024" rx="230" fill="#320044"/>
+  <path fill="#F68479" d="M184.3 184.3 L442.9 184.3 L442.9 264.6 L264.6 264.6 L264.6 442.9 L184.3 442.9Z"/>
+  <path fill="#F68479" d="M300.2 300.2 L594.5 300.2 L594.5 380.5 L380.5 380.5 L380.5 594.5 L300.2 594.5Z"/>
+  <path fill="#FF3B74" d="M416.1 416.1 L416.1 817.4 L549.9 683.6 L705.9 839.7 L839.7 705.9 L683.6 549.9 L817.4 416.1Z"/>
+</svg>
