@@ -46,7 +46,7 @@ fn recognize(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
         )
     })?;
     let most = OcrEngine::MaxImageDimension().map_or(2600, |it| it as usize);
-    let pixels = pixels.at_most(most);
+    let pixels = clear(pixels, picture.place, most);
     let bitmap = bitmap(&pixels).map_err(|_| broken())?;
     read(&engine, &bitmap, &pixels, picture.place).map_err(|error| {
         Trouble::Failed(format!(
@@ -54,6 +54,15 @@ fn recognize(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
             error.message()
         ))
     })
+}
+
+/// Large enough to read. On a display with normal density many letters are only six pixels high, and the recognizer of Windows
+/// misses whole words then.
+fn clear(pixels: Pixels, shows: Place, most: usize) -> Pixels {
+    let is_coarse = (pixels.width as f32) < shows.width * 1.5;
+    let fits = pixels.width.max(pixels.height) * 2 <= most;
+    let larger = (is_coarse && fits).then(|| pixels.doubled()).flatten();
+    larger.unwrap_or(pixels).at_most(most)
 }
 
 fn engine() -> Option<OcrEngine> {
@@ -102,6 +111,25 @@ fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_coarse_picture_is_enlarged() {
+        let picture = |width: usize| Pixels::new(width, 10, vec![0; width * 40]).unwrap();
+        let shows = Place {
+            width: 100.0,
+            height: 10.0,
+            ..Place::default()
+        };
+        for (width, most, after) in [
+            (100, 2600, 200),
+            (125, 2600, 250),
+            (200, 2600, 200),
+            (100, 150, 100),
+            (300, 150, 150),
+        ] {
+            assert_eq!(clear(picture(width), shows, most).width, after, "{width}");
+        }
+    }
 
     #[test]
     fn a_broken_picture_is_an_error_and_no_empty_page() {

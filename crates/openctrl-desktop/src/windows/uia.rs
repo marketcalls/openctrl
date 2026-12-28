@@ -116,6 +116,8 @@ pub struct Uia {
 pub struct Element {
     pub raw: IUIAutomationElement,
     id: Vec<i32>,
+    /// It was read together with what is directly in it.
+    knows_children: bool,
 }
 
 impl PartialEq for Element {
@@ -196,7 +198,7 @@ impl Uia {
                 .FindAllBuildCache(TreeScope_Children, &self.everything, &self.with_children)
         };
         match found {
-            Ok(found) => Ok(list(&found)),
+            Ok(found) => Ok(list(&found, true)),
             // Empty for some apps.
             Err(error) if error.code().is_ok() => Ok(Vec::new()),
             Err(error) => Err(error.into()),
@@ -233,11 +235,15 @@ impl Uia {
     }
 }
 
-fn list(found: &IUIAutomationElementArray) -> Vec<Element> {
+fn list(found: &IUIAutomationElementArray, knows_children: bool) -> Vec<Element> {
     // SAFETY: only reads what has already arrived.
     let count = unsafe { found.Length() }.unwrap_or(0);
     let all = (0..count).filter_map(|it| unsafe { found.GetElement(it) }.ok());
-    all.map(Element::new).collect()
+    let element = |raw| Element {
+        knows_children,
+        ..Element::new(raw)
+    };
+    all.map(element).collect()
 }
 
 impl Element {
@@ -245,6 +251,7 @@ impl Element {
         let mut element = Element {
             raw,
             id: Vec::new(),
+            knows_children: false,
         };
         if let Some(id) = element.cached(UIA_RuntimeIdPropertyId) {
             let (mut numbers, mut count) = ([0; 32], 0);
@@ -261,11 +268,15 @@ impl Element {
         &self.id
     }
 
-    /// Nothing if that was not read before.
+    /// Nothing if that was not read before. Windows does not tell that apart from an element that is empty, so whoever read it
+    /// has to remember.
     pub fn children(&self) -> Option<Vec<Element>> {
+        if !self.knows_children {
+            return None;
+        }
         // SAFETY: only reads what has already arrived.
         match unsafe { self.raw.GetCachedChildren() } {
-            Ok(found) => Some(list(&found)),
+            Ok(found) => Some(list(&found, false)),
             // It was read, and there is nothing inside.
             Err(error) if error.code().is_ok() => Some(Vec::new()),
             Err(_) => None,
