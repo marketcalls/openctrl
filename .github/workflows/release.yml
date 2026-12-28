@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 tests, builds, signs and publishes that version. Started by hand, it only tests and builds, and
-# keeps the packages for trying them out: every job that signs or publishes runs only after a pushed tag.
+# Pushing a tag such as v0.1.0 tests, builds, signs and publishes that version. Started by hand, it only tests and builds, keeps
+# the packages for trying them out, and speaks to them: every job that signs or publishes runs only after a pushed tag.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -93,6 +93,35 @@ jobs:
           path: target/package/programs/*
           if-no-files-found: error
           retention-days: 14
+
+  # Shows that the finished packages recognize speech. It loads a large model, so only a try does it, and no release waits for it.
+  speech:
+    name: Speech (${{ matrix.name }})
+    needs: [ready, build]
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+          - name: windows-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.ready.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: try-${{ matrix.name }}
+          path: dist
+      - name: Speak to the installed app
+        shell: bash
+        run: bash scripts/try-speech.sh "$VERSION"
 
   # The only job that knows secrets. Nothing gets compiled here, because that would run code of others next to them.
   sign:

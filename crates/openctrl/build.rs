@@ -1,13 +1,13 @@
 //! Gives the program its icon, name and version on Windows. The UI library adds the manifest, so there is none here: the linker
-//! refuses two of a kind.
+//! refuses two of a kind. openctrl-agent uses this file, too.
 
 #[cfg(not(windows))]
-fn main() {
+pub fn main() {
     println!("cargo::rerun-if-changed=build.rs");
 }
 
 #[cfg(windows)]
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::env::var;
     use std::path::Path;
 

@@ -56,6 +56,8 @@ Filename: "{app}\openctrl.exe"; Description: "Open openctrl"; Flags: nowait post
 [UninstallDelete]
 ; Updates from inside the app may have added files that this setup does not know.
 Type: filesandordirs; Name: "{app}"
+; Speech models. They are large, can be loaded again, and hold nothing of the person. What a person made is in another folder.
+Type: filesandordirs; Name: "{localappdata}\openctrl"
 
 [Messages]
 FinishedLabel=openctrl is installed. Its icon is next to the clock, and it is in the Start menu.
@@ -106,22 +108,23 @@ var
   Tick: TNewCheckBox;
   Go: TNewButton;
 begin
-  Form := CreateCustomForm(ScaleX(400), ScaleY(150), False, True);
+  Form := CreateCustomForm(ScaleX(400), ScaleY(166), False, True);
   try
     Form.Caption := 'Remove openctrl';
     Words := TNewStaticText.Create(Form);
     Words.Parent := Form;
-    Words.SetBounds(ScaleX(16), ScaleY(16), ScaleX(368), ScaleY(40));
+    Words.SetBounds(ScaleX(16), ScaleY(16), ScaleX(368), ScaleY(56));
     Words.AutoSize := False;
     Words.WordWrap := True;
-    Words.Caption := 'Your settings, saved tasks and API keys stay on this computer, in case you install openctrl again.';
+    Words.Caption := 'Your settings, saved tasks and API keys stay on this computer, in case you install openctrl again. ' +
+      'Speech models are deleted.';
     Tick := TNewCheckBox.Create(Form);
     Tick.Parent := Form;
-    Tick.SetBounds(ScaleX(16), ScaleY(64), ScaleX(368), ScaleY(20));
+    Tick.SetBounds(ScaleX(16), ScaleY(80), ScaleX(368), ScaleY(20));
     Tick.Caption := 'Delete them, too';
     Go := TNewButton.Create(Form);
     Go.Parent := Form;
-    Go.SetBounds(ScaleX(288), ScaleY(108), ScaleX(96), ScaleY(26));
+    Go.SetBounds(ScaleX(288), ScaleY(124), ScaleX(96), ScaleY(26));
     Go.Caption := 'Continue';
     Go.ModalResult := mrOk;
     Go.Default := True;

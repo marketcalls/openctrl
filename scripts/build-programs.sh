@@ -23,7 +23,9 @@ found=$(cargo pkgid --package openctrl | tr -d '\r' | sed -E 's/.*[#@]//')
 rm -rf "$folder"
 mkdir -p "$folder"
 bash scripts/licenses.sh "$target" "$folder/THIRD-PARTY.txt"
-cargo build --release --locked --package openctrl --package openctrl-agent
+SHERPA_ONNX_LIB_DIR=$(bash scripts/tool.sh engine)
+export SHERPA_ONNX_LIB_DIR
+cargo build --release --locked --package openctrl --package openctrl-agent --features openctrl/engine
 for program in openctrl openctrl-agent; do
   cp "target/release/$program$end" "$folder/"
 done

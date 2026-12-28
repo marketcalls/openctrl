@@ -9,6 +9,7 @@ on:
       - crates/openctrl/**
       - crates/openctrl-ui/**
       - crates/openctrl-desktop/**
+      - crates/openctrl-speech/**
       - scripts/try-windows.ps1
       - .github/workflows/try-windows.yml
 
@@ -43,7 +44,9 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static # or it would not start without extra files from Microsoft
         run: |
-          cargo build --release --locked --package openctrl
+          # The engine for speech goes into another folder than the one that is kept, because it is large and quickly loaded.
+          engine=$(cargo run --locked --package openctrl-speech --example engine-files -- "$RUNNER_TEMP/engine")
+          SHERPA_ONNX_LIB_DIR=$engine cargo build --release --locked --package openctrl --features engine
           mkdir -p dist
           cp target/release/openctrl.exe dist/
       - name: Try

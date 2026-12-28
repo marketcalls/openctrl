@@ -4295,6 +4295,7 @@ dependencies = [
 name = "openctrl-agent"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "openctrl-core",
  "openctrl-desktop",
  "rmcp",
