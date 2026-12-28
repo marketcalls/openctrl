@@ -133,13 +133,13 @@ try {
   New-Item -ItemType Directory -Force $models | Out-Null
   Set-Content (Join-Path $models 'a model') 'x'
   Set-Content (Join-Path $folder 'LICENSE.txt') 'of an old version'
-  New-Item -ItemType Directory (Join-Path $folder '.update\old') | Out-Null
+  foreach ($name in '.update\old', '.update-2\old') { New-Item -ItemType Directory (Join-Path $folder $name) | Out-Null }
 
   Start-Both
   Install
   WaitFor { $app.HasExited -and $agent.HasExited } 'the setup closed what was running'
   Must ((Get-Content (Join-Path $folder 'LICENSE.txt') -Raw) -match 'Apache License') 'the old files are replaced'
-  Must (-not (Test-Path (Join-Path $folder '.update'))) 'the rest of an old update is gone'
+  Must (-not (Test-Path (Join-Path $folder '.update*'))) 'the rest of old updates is gone'
   Must ($null -ne (Get-ItemProperty $atLogin).openctrl) 'it still starts with Windows'
   Must (Test-Path (Join-Path $models 'a model')) 'the speech models are still there'
 
