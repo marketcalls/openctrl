@@ -266,11 +266,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "openctrl-acceptance"
+version = "0.1.0"
+dependencies = [
+ "openctrl-bench",
+]
+
+[[package]]
 name = "openctrl-bench"
 version = "0.1.0"
 dependencies = [
  "libc",
  "mach2",
+ "objc2-core-foundation",
  "objc2-core-graphics",
  "serde",
  "serde_json",

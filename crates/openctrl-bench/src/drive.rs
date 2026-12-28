@@ -4,8 +4,11 @@
 
 use crate::usage::ticks_to_duration;
 use mach2::mach_time::mach_absolute_time;
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString};
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
+    kCGWindowOwnerPID,
 };
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader};
@@ -133,6 +136,26 @@ pub fn front_app_pid() -> Option<u32> {
     answer.trim().rsplit('=').next()?.parse().ok()
 }
 
+/// Whether this process has a window that a person can see now, in the space that is showing.
+pub fn is_on_screen(pid: u32) -> bool {
+    let Some(windows) =
+        CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
+    else {
+        return false;
+    };
+    // SAFETY: documented as a list of dictionaries with text as keys. The two values read here are numbers.
+    let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFNumber>>() };
+    // SAFETY: constants of the system.
+    let (owner, alpha) = unsafe { (kCGWindowOwnerPID, kCGWindowAlpha) };
+    let number = |window: &CFRetained<CFDictionary<CFString, CFNumber>>, key: &CFString| {
+        window.get(key).and_then(|value| value.as_f64())
+    };
+    windows.iter().any(|window| {
+        number(&window, owner) == Some(f64::from(pid))
+            && number(&window, alpha).is_some_and(|alpha| alpha > 0.0)
+    })
+}
+
 fn press(key: u16, flags: CGEventFlags) {
     post(key, true, flags, None);
     post(key, false, flags, None);
@@ -209,6 +232,12 @@ mod tests {
         if let Some(pid) = front_app_pid() {
             assert!(crate::usage(pid).is_ok(), "no process {pid}");
         }
+    }
+
+    #[test]
+    fn a_process_without_windows_shows_none() {
+        let app = shell("sleep 5");
+        assert!(!is_on_screen(app.pid()));
     }
 
     #[test]

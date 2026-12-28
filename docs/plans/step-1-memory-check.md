@@ -118,11 +118,11 @@ which is the same clock in every process.
 | `escape_gives_the_focus_back` | After Escape, typing `x` gives 1 character in the test app |
 | `opens_over_a_full_screen_app` | With the test app in full screen, the window gets ready and the test app stays in full screen |
 
-- [ ] Write `openctrl-test-app`: one window, one text field that has the focus. Events: `focused`, `changed` with `chars`.
+- [x] Write `openctrl-test-app`: one window, one text field that has the focus. Events: `focused`, `changed` with `chars`.
       `--full-screen` starts it that way and sends `full_screen` when the change is complete.
-- [ ] Write `drive.rs` and the five tests. A test types only after the test app has sent `focused`, and stops if any other app
+- [x] Write `drive.rs` and the five tests. A test types only after the test app has sent `focused`, and stops if any other app
       is in front, so that nothing is ever typed into the owner's own windows.
-- [ ] Run `cargo test -p openctrl-acceptance --release -- --ignored --test-threads=1`. Expected: 5 failed, because the app does not
+- [x] Run `cargo test -p openctrl-acceptance --release -- --ignored --test-threads=1`. Expected: 5 failed, because the app does not
       start yet.
 - [ ] Commit: "Say what done means for step 1". The owner closes the lock.
 

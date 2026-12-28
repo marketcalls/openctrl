@@ -1,0 +1,12 @@
+[package]
+name = "openctrl-acceptance"
+description = "What done means, step by step. Only the owner changes these tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openctrl-bench = { path = "../../crates/openctrl-bench" }
