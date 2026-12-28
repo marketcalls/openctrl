@@ -183,6 +183,8 @@ struct Special {
     eager: bool,
     /// Its fields lose their old text when somebody types.
     forgets: bool,
+    /// Escape does not close it.
+    stays: bool,
     /// The letter at which another window of this app comes to the front.
     steals_at: Option<usize>,
     /// The letter at which the app asks a question.
@@ -205,6 +207,7 @@ impl Special {
             late: has("late"),
             eager: has("eager"),
             forgets: has("forgets"),
+            stays: has("stays"),
             steals_at: number("steals_at="),
             asks_at: number("asks_at="),
         }
@@ -487,6 +490,8 @@ unsafe extern "system" fn on_message(
             WM_COMMAND => on_command(main, first.0 & 0xffff, (first.0 >> 16 & 0xffff) as u32),
             WM_TIMER => on_time(main, first.0),
             COME => come(),
+            // Escape in a field with several lines means this.
+            WM_CLOSE if Special::of_this_window().stays => {}
             DM_GETDEFID => return LRESULT((DC_HASDEFID as isize) << 16 | SEND as isize),
             WM_LBUTTONDOWN => say("down", "window"),
             WM_LBUTTONUP => say("up", "window"),

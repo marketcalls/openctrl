@@ -75,7 +75,9 @@ pub fn type_into(
             settle(field);
         }
         let inputs = typing(std::slice::from_ref(&part));
-        let done = type_part(field, &part, &inputs, sign, replaced, signal);
+        // Letters that go to the field itself cannot arrive anywhere else, so only a key makes a new question necessary.
+        let ask = !begun || moved || sign != Sign::Certain;
+        let done = type_part(field, &part, &inputs, sign, replaced, ask, signal);
         done.map_err(|trouble| half_done(begun, trouble))?;
         moved = inputs.iter().any(can_move_focus);
         (begun, replaced) = (true, 0);
@@ -89,13 +91,14 @@ fn type_part(
     inputs: &[Input],
     sign: Sign,
     replaced: usize,
+    ask: bool,
     signal: &Signal,
 ) -> Result<(), Trouble> {
     let before = match (part, sign) {
         (Piece::Text(_), Sign::Content) => field.content()?,
         _ => None,
     };
-    let first = Cell::new(true);
+    let first = Cell::new(ask);
     let check = || match first.take() {
         true => field.has_keys(),
         false => field.still_has_keys(),
