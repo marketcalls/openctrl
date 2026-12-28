@@ -1,25 +1,36 @@
 #!/usr/bin/env bash
 # Writes one file with the licenses of everything that ends up in the programs, made from the lock file. It stops at a license
 # that is not on the list in packaging/licenses/about.toml.
-# Usage: licenses.sh x86_64-pc-windows-msvc THIRD-PARTY.txt [the list, only for tests]
+# Usage: licenses.sh x86_64-pc-windows-msvc THIRD-PARTY.txt [only for tests: the list, and the folder with more texts]
 set -euo pipefail
 target=${1:?usage: licenses.sh target file}
 mkdir -p "$(dirname "${2:?usage: licenses.sh target file}")"
 out=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 cd "$(git rev-parse --show-toplevel)"
 allowed=${3:-packaging/licenses/about.toml}
+more=${4:-packaging/licenses/more}
+# Nobody can read out of the libraries of the engine for speech what is in them. So a new version needs a person.
+engine=$(sed -n '/^name = "sherpa-onnx"/{n;s/^version = "\([^"]*\)".*/\1/p;}' Cargo.lock)
+if ! grep -qE "^sherpa-onnx ${engine//./\\.}"$'\r?$' "$more/sherpa-onnx.txt" 2> /dev/null; then
+  echo "error: $more says nothing about sherpa-onnx $engine: look at everything that it brings along" >&2
+  exit 1
+fi
+notices=$(bash scripts/tool.sh engine-notices)
 about=$(bash scripts/tool.sh cargo-about)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export LC_ALL=C
 
-# Only what is on this computer, so that the same lock file always gives the same text.
-cargo fetch --locked --quiet --target "$target"
+# Only what is on this computer, so that the same lock file always gives the same text. It wants to see the parts of the other
+# systems, too, before it leaves them out.
+cargo fetch --locked --quiet
 for program in openctrl openctrl-agent; do
-  if ! "$about" about generate --frozen --fail --config "$allowed" --target "$target" --format json \
-    --manifest-path "crates/$program/Cargo.toml" --output-file "$work/$program.json" 2> "$work/problems"; then
+  with=(--manifest-path "crates/$program/Cargo.toml")
+  [ "$program" = openctrl ] && with+=(--features engine) # the same as in build-programs.sh
+  if ! "$about" about generate --frozen --fail --config "$allowed" --target "$target" --format json "${with[@]}" \
+    --output-file "$work/$program.json" 2> "$work/problems"; then
     cat "$work/problems" >&2
-    echo "error: something in $program has a license that is not on the list, see above" >&2
+    echo "error: the licenses of $program cannot be read, or one of them is not on the list, see above" >&2
     exit 1
   fi
 done
@@ -33,7 +44,7 @@ folders=()
 while IFS=$'\t' read -r _ folder; do folders+=("$folder"); done < "$work/parts"
 find "${folders[@]}" -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \
   -o -iname 'unlicense*' -o -iname 'third*party*' \) ! -iname '*.spdx' ! -iname '*.rs' ! -iname '*.py' ! -iname '*.go' \
-  -exec openssl dgst -sha256 -r {} + > "$work/found"
+  -print0 | xargs -0 -n 100 openssl dgst -sha256 -r | tr -d '\r' > "$work/found" # Windows takes no longer lines
 # One line for each: its hash, the part and the file.
 awk -F'\t' -v without="$work/without" '
   NR == FNR { part[$2] = $1; next }
@@ -54,10 +65,11 @@ line='--------------------------------------------------------------------------
 
   # Each text stands only once, below all the parts that come with it.
   awk -F'\t' -v line="$line" '
-    function show(   text) {
-      if (file == "") return
+    function show(   text, read) {
+      if (file == "" || lost) return
       print "\n" line "\n" names "\n" line "\n"
-      while ((getline text < file) > 0) { sub(/\r$/, "", text); print text }
+      while ((read = (getline text < file)) > 0) { sub(/\r$/, "", text); print text }
+      if (read < 0) { print "error: " file " cannot be read" > "/dev/stderr"; lost = 1; exit 1 }
       close(file)
     }
     $1 != hash { show(); hash = $1; file = $3; names = last = $2; width = length(names); next }
@@ -91,8 +103,7 @@ line='--------------------------------------------------------------------------
       -e 's/&#39;/'"'"'/g; s/&amp;/\&/g; s/&#38;/\&/g'
 
   # Parts that are not written in Rust bring their texts themselves.
-  for file in packaging/licenses/more/*.txt; do
-    [ -f "$file" ] || continue
+  for file in "$more"/*.txt "$notices"; do
     printf '\n%s\n%s\n%s\n\n' "$line" "$(basename "$file" .txt)" "$line"
     tr -d '\r' < "$file"
   done

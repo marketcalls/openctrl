@@ -18,7 +18,9 @@ TEXT
   exit 1
 fi
 
-cargo build --release --package openctrl --package openctrl-agent
+SHERPA_ONNX_LIB_DIR=$(bash scripts/tool.sh engine)
+export SHERPA_ONNX_LIB_DIR
+cargo build --release --package openctrl --package openctrl-agent --features openctrl/engine
 version=$(cargo pkgid --package openctrl | sed -E 's/.*[#@]//')
 bash scripts/bundle-macos.sh "$app" io.github.marketcalls.openctrl.dev "openctrl (development)" "$version" "$certificate"
 echo "Built and signed $app"

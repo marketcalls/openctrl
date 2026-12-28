@@ -95,6 +95,15 @@ passes "an unsigned app for the Mac after a clear yes" apple PUBLISH_UNSIGNED="0
 stops "a certificate without its password, also after a yes" "APPLE_CERTIFICATE_PASSWORD is missing" \
   apple PUBLISH_UNSIGNED="0.1.0 macos windows" APPLE_CERTIFICATE=x
 
+# The engine for speech is not written in Rust, so its notices are written down by hand and could stay behind.
+engine=$(sed -n '/^name = "sherpa-onnx"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+notices() { bash scripts/licenses.sh x86_64-pc-windows-msvc "$work/THIRD-PARTY.txt" packaging/licenses/about.toml "$1"; }
+cp -R packaging/licenses/more "$work/more"
+sed "s/^sherpa-onnx $engine\$/sherpa-onnx 0.0.1/" packaging/licenses/more/sherpa-onnx.txt > "$work/more/sherpa-onnx.txt"
+stops "a new engine for speech with the notices of an old one" "says nothing about sherpa-onnx $engine" notices "$work/more"
+rm "$work/more/sherpa-onnx.txt"
+stops "an engine for speech without its notices" "says nothing about sherpa-onnx $engine" notices "$work/more"
+
 # A try is started by hand, a release by a tag. So everything that signs, publishes or knows a secret asks for a pushed tag.
 job() { sed 's/ *#.*//' "$1" | awk -v job="$2" '/^  [a-z]+:$/ { inside = ($1 == job ":") } inside'; }
 only_for_a_tag() {
@@ -110,7 +119,26 @@ only_for_a_tag() {
   [ "$(grep -c 'contents: write' "$1")" = 1 ] || { echo "not only one job may publish"; return 1; }
   job "$1" publish | grep -q 'contents: write'
 }
+# What a try does more than a release loads a large model and listens to a computer voice. Neither may hold up a release.
+only_for_a_try() {
+  local name
+  if ! job "$1" speech | grep -qx "    if: github.event_name == 'workflow_dispatch'"; then
+    echo "speech would run in a release"
+    return 1
+  fi
+  for name in ready test build sign check publish; do
+    if job "$1" "$name" | grep '^    needs:' | grep -q speech; then
+      echo "$name waits for speech"
+      return 1
+    fi
+  done
+}
 workflow=.github/workflows/release.yml
+passes "a release does not wait for what only a try does" only_for_a_try "$workflow"
+awk '/^  [a-z]+:$/ { inside = ($1 == "speech:") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
+stops "a workflow in which a release would try speech, too" "speech would run in a release" only_for_a_try "$work/open.yml"
+sed 's/^    needs: \[ready, build\]$/    needs: [ready, build, speech]/' "$workflow" > "$work/open.yml"
+stops "a workflow in which a release waits for speech" "sign waits for speech" only_for_a_try "$work/open.yml"
 passes "a try can neither sign nor publish" only_for_a_tag "$workflow"
 # And this check can fail.
 for name in sign publish; do
@@ -149,6 +177,15 @@ for more in 'default = ["benchmark"]' 'other = ["engine", "benchmark"]'; do
   awk -v more="$more" '{ print } /^\[features\]$/ { print more }' "$manifest" > "$work/Cargo.toml"
   stops "a feature with $more" "another feature" only_a_person_answers "$work/Cargo.toml" "${builders[@]}"
 done
+
+# Should such a program get here all the same, it says so itself.
+sentence=$(sed -nE 's/^const MARK: &str = "(.*)";$/\1/p' crates/openctrl/src/benchmark/run.rs)
+printf 'some program\0%s\0more' "$sentence" > "$work/answers"
+printf 'some program\0more' > "$work/asks"
+passes "a program that asks a person" bash scripts/for-people.sh "$work/asks"
+stops "a program that lets another one answer" "not for people" bash scripts/for-people.sh "$work/asks" "$work/answers"
+stops "a program that is not there" "is not there" bash scripts/for-people.sh "$work/nothing"
+passes "every program in a package was looked at" grep -q 'bash scripts/for-people.sh "target/release/' scripts/build-programs.sh
 
 [ "$wrong" = 0 ] && echo "Everything that has to stop a release stops it."
 exit "$wrong"

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Prints where a tool for the packages is, and loads it first if it is not here yet. It stays in target/tools/, nothing gets
 # installed. A file with another hash is never used. For a newer version, change the version and the hash together.
-# Usage: tool.sh cargo-about | inno-setup
+# Usage: tool.sh cargo-about | inno-setup | engine | engine-notices
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 tools=$PWD/target/tools
 
 load() {
   local address=$1 hash=$2 file=$3
-  curl -sSfL --retry 3 -o "$file" "$address"
+  curl -sSfL --retry 3 --connect-timeout 30 --max-time 600 -o "$file" "$address"
   if [ "$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)" != "$hash" ]; then
     rm -f "$file"
     echo "error: $address is not the file we know" >&2
@@ -45,9 +45,26 @@ inno_setup() {
   echo "$folder/ISCC.exe"
 }
 
+# The libraries that recognize speech, as the folder for SHERPA_ONNX_LIB_DIR. Our own code loads them and knows their hashes.
+engine() { cargo run --quiet --locked --package openctrl-speech --example engine-files -- "$tools/engine"; }
+
+# What ONNX Runtime brings along, in the words of its makers. Not in this repository, because it has addresses of people in it.
+engine_notices() {
+  local version=1.28.2 file
+  file=$tools/onnxruntime-$version-notices.txt
+  if [ ! -f "$file" ]; then
+    load "https://raw.githubusercontent.com/microsoft/onnxruntime/v$version/ThirdPartyNotices.txt" \
+      0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2 "$file.part"
+    mv "$file.part" "$file"
+  fi
+  echo "$file"
+}
+
 mkdir -p "$tools"
 case ${1:-} in
   cargo-about) cargo_about ;;
   inno-setup) inno_setup ;;
-  *) echo "usage: tool.sh cargo-about | inno-setup" >&2; exit 1 ;;
+  engine) engine ;;
+  engine-notices) engine_notices ;;
+  *) echo "usage: tool.sh cargo-about | inno-setup | engine | engine-notices" >&2; exit 1 ;;
 esac
