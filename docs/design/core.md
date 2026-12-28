@@ -209,19 +209,21 @@ typed text
 ```
 
 **Before Return.** When the command surface opens, openctrl connects to the AI, reads the controls and takes the screenshot, and
-refreshes them when the screen changes. Nothing is sent and nothing on screen is touched until the user presses Return.
+refreshes them when the screen changes. The connection opens without the key or any words, and stays open for about two minutes.
+Nothing else is sent and nothing on screen is touched until the user presses Return.
 Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
 
 **1. Local commands.** Open, switch to, close or quit an app; open a website; scroll; press a named shortcut (copy, paste,
 undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode. English only. Only a request
-that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. On the Mac, dark mode asks for one more
+that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if exactly one
+control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the Mac, dark mode asks for one more
 permission on first use, brightness uses the brightness keys, and an open tab is reused only when its address can be read.
 
 **2. Learned tasks.** See below.
 
 **3. AI loop.** The first request holds the user's words, what "this" may refer to (selection, control under the pointer), the
 front app, open windows, up to 150 controls of the front window (role, name, value, enabled, a short id), and a screenshot
-taken at the same moment.
+taken at the same moment. Menus and dialogs come first in the list, then what can be used, then text, and it says when it was cut.
 
 **When the screenshot is left out.** Text alone is known to fail in some native apps even when their list of controls is
 long. So the picture is sent by default, and left out only for:
@@ -232,12 +234,14 @@ long. So the picture is sent by default, and left out only for:
 
 If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
 
-The model answers with a list of actions. Each runs as soon as it has fully arrived. The first failure stops the rest, and
-the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is left and offers to go on.
+The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The first
+failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is
+left and offers to go on. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
+openctrl stops and says so.
 Words the user adds while a task runs go into the next turn.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
-front, and waits up to 2 seconds the first time. If a browser's address cannot be read, its window is treated as hidden.
+front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.
 
 **Nothing happens twice.** A broken reply is asked for again unchanged only if none of its actions has run. Otherwise the next
 request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
@@ -263,7 +267,8 @@ by itself, whether by the AI, a learned task or the last look at the end. If its
 - After Resume, everything is checked again.
 
 **Settling.** After an action, wait for accessibility notifications to go quiet, and for the control the next step needs.
-Never a fixed pause. At most 4 seconds: a step whose control has not appeared by then fails.
+A blinking caret and anything that was already moving before do not count. Never a fixed pause. At most 4 seconds: a step whose
+control has not appeared by then fails.
 
 **At the end,** openctrl looks at the result once more and fixes what was missed, unless the user is already working again.
 
@@ -306,7 +311,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. Sending there always asks.
   [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
-  shut down, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
+  lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
 - **Ask unless the user already said it:** send, post, submit. No question when the request itself names the action and the
   recipient or form, and the words that go out are the user's own. Just before sending, `core` reads the whole message: the text
   must be exactly the user's words, with that one recipient and no old draft, quoted text, attachment or extra recipient.
@@ -323,9 +328,11 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
   document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
   settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
-- **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, input
-  created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
+- **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
+  in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
   safety question.
+- **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
+  risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
   all of them, `see` included, until the user allows the agent again in openctrl.
 - **Always allow** can be chosen only for lookups that change nothing.
@@ -423,7 +430,9 @@ check sends no ID, no version and nothing about the user. [Call]
 
 - **Tasks:** 20, in four groups: 5 local commands, 6 in one app, 5 in a browser (on test pages the runner serves itself), 4
   across apps. They use only built-in apps and test files. None sends anything to a real person.
-- **Correct** means the runner checked the result itself (file renamed, form received), not that the app said "done".
+- **Correct** means the runner checked the result itself (file renamed, form received), not that the app said "done". A "done" that
+  is wrong is counted separately, because it is worse than an honest failure.
+- **Every check is proven able to fail:** it is run before the task was done and on typical wrong results first.
 - **Runs:** 5 per task, first-time and repeated separately. Saved tasks are cleared for first-time runs.
 - **Clock:** from Return to the first action, and to the moment the result is in place, observed by the runner. When the app
   asks a question, the runner answers yes at once. Only a benchmark build that is never released accepts answers from software.
@@ -463,7 +472,8 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
 - **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
   mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
-- **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing.
+- **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc twice may
+  not arrive while such an app is in front.
 - The `Desktop` trait therefore reports what a system can do, and the safety rules get stricter where something is missing.
 
 ## Testing
@@ -472,7 +482,9 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
   is written, and they stay fixed after that.
 - The safety rules and the matching of learned tasks are also tested with large numbers of generated inputs, to find the case
   nobody thought of.
-- `core` runs against a fake desktop and recorded model replies: no network, no screen.
+- `core` runs against a fake desktop and recorded model replies: no network, no screen. The fake one misbehaves on purpose: it steals
+  the focus, opens a dialog between the yes and the press, repeats replies and shows planted instructions.
+- The words that tell the model how to work are tested like code before they change.
 - Every safety rule has tests for what it must stop and what it must let through. Way A and way B run the same tests.
 - The Mac desktop part is tested against a small test app with known controls.
 - CI builds and tests on macOS, Windows and Linux for every change.
