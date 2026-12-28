@@ -39,8 +39,8 @@ as File, Export, also if the list does not show it. The names are in the languag
 - Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
 - Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
 path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
-makes a folder, `main+i` tells the size, and `main+backspace` puts into the Trash. Files are never dragged and never cut. To move \
-some, select them, copy them with `main+c`, open the other folder and press `main+alt+v` there. `main+v` puts copies there.
+makes a folder, `main+i` tells the size, and `main+backspace` puts into the Trash. Files are never dragged and never cut. To \
+move some, select them, copy them with `main+c`, open the other folder and press `main+alt+v` there. `main+v` puts copies there.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `main+w` close the tab or window, `main+z` undo, \
 `main+shift+z` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, `main+p` print.
 - In browsers: `main+t` new tab, `main+l` address field, `main+r` load again, `main+[` back, `main+shift+t` the closed tab again.
