@@ -17,6 +17,8 @@ struct Screen {
     done: Vec<(String, Element)>,
     made: u32,
     keys: Keys,
+    /// Fields that take a text without showing it.
+    quiet: Vec<Element>,
 }
 
 /// The keys of an app that is slower than openctrl. It still answers questions, and takes a key now and then.
@@ -236,6 +238,11 @@ pub fn answer(element: &Element, name: &str, answer: Answer) {
     });
 }
 
+/// From now on this field says that it takes a text, and does not show it.
+pub fn takes_quietly(field: &Element) {
+    screen(|it| it.quiet.push(field.clone()));
+}
+
 /// Does this directly before the next answer to this question.
 pub fn when_asked(element: &Element, name: &str, spring: impl FnOnce() + 'static) {
     let trap = Trap {
@@ -349,7 +356,10 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
         return Some(Ok(()));
     }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
-    set(element, name, value.clone());
+    let is_quiet = name == "AXValue" && screen(|it| it.quiet.contains(element))?;
+    if !is_quiet {
+        set(element, name, value.clone());
+    }
     Some(Ok(()))
 }
 
