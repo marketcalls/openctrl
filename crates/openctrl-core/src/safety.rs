@@ -32,6 +32,7 @@ use crate::address::Address;
 use crate::screen::{Running, Target, Window};
 use decision::Decision;
 use judge::Judge;
+pub use judge::is_postal_code;
 pub use places::{is_messenger, messenger_sites};
 pub(crate) use said::asks_for_drawing;
 pub use visited::Visited;

@@ -1835,3 +1835,78 @@ fn words_of_order_and_time_do_not_take_back_a_name() {
         .secret();
     all_ask([("secret".into(), secret)]);
 }
+
+/// In India a PIN code is what the post calls its six digits.
+#[test]
+fn a_postal_code_is_no_password_and_a_pin_stays_one() {
+    let field = |name: &str| {
+        let case = typing(Role::TextField, name, "600001").on("https://shop.example.com/address");
+        (
+            name.to_owned(),
+            case.said("fill in my address, pin code 600001"),
+        )
+    };
+    all_go(
+        [
+            "PIN code",
+            "Pincode",
+            "Pin Code*",
+            "Area PIN code",
+            "Enter delivery pincode",
+            "6 digit PIN code",
+            "PIN code (required)",
+        ]
+        .map(field),
+    );
+    all_ask(
+        [
+            "PIN",
+            "PIN:",
+            "UPI PIN",
+            "Card PIN",
+            "Card PIN code",
+            "Enter your ATM PIN code",
+            "SIM PIN code",
+            "4 digit PIN code",
+            "Enter your PIN code",
+            "New PIN code",
+            "PIN code or password",
+            "Confirm PIN",
+            "Code PIN",
+        ]
+        .map(field),
+    );
+}
+
+/// The rules know only English words, so they cannot tell what an "OK" below such a text does.
+#[test]
+fn a_page_that_asks_in_another_language_asks() {
+    let warns = "\u{92f}\u{939} \u{92b}\u{93c}\u{93e}\u{907}\u{932} \u{939}\u{91f}\u{93e}\u{908} \u{91c}\u{93e}\u{90f}\u{917}\u{940}";
+    let names = ["OK", "Done", "Next", "Save", "Open", "Apply"];
+    let page = |name| button(name).on("https://example.com/files");
+    all_ask(names.map(|name| (name.into(), page(name).dialog(&[warns, "Cancel", name]))));
+    all_ask(names.map(|name| {
+        (
+            name.into(),
+            page(name).around(&[warns, "Back", name]).certain(),
+        )
+    }));
+    let title = "\u{b95}\u{ba3}\u{bcd}\u{ba3}\u{bbe}\u{ba9}";
+    all_go([
+        (
+            "title".into(),
+            button("Next").on("https://video.example.com/"),
+        ),
+        (
+            "link".into(),
+            press(Role::Link, title).on("https://video.example.com/"),
+        ),
+        (
+            "in English".into(),
+            page("Done").dialog(&[
+                &format!("Added \u{201c}{title}\u{201d} to your list"),
+                "Done",
+            ]),
+        ),
+    ]);
+}

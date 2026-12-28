@@ -1,6 +1,7 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::decision::{Decision, ask, harmless, never};
+use super::meaning::{self, Meaning};
 use super::names::{self, shown};
 use super::{Rules, Told};
 use crate::action::{Action, Dial};
@@ -150,7 +151,33 @@ impl Judge<'_> {
             .as_deref()
             .unwrap_or_default()
             .to_lowercase();
-        language.split(['-', '_']).next() == Some("en")
+        language.split(['-', '_']).next() == Some("en") && !self.asks_in_other_letters()
+    }
+
+    /// A page can say that it is English and still ask in Hindi. Then nobody knows what its "OK" does. The names of the buttons
+    /// say nothing about it, and neither does what somebody filled in.
+    fn asks_in_other_letters(&self) -> bool {
+        let window = self.target.window.as_ref();
+        if !self.asks_something() || window.is_none_or(|window| window.address.is_none()) {
+            return false;
+        }
+        let written = |text: &&String| {
+            let mut fields = self.target.fields.iter();
+            fields.any(|field| field.content == **text)
+        };
+        let is_text = |text: &&String| {
+            matches!(
+                meaning::of(&names::read(text)),
+                Meaning::Unknown | Meaning::NotEnglish
+            )
+        };
+        let around = self.target.around.iter();
+        let texts = around.filter(|text| !written(text) && is_text(text));
+        let words = texts.flat_map(|text| text.split_whitespace());
+        let words = words.filter(|word| word.contains(char::is_alphabetic));
+        let is_english = |word: &&str| word.chars().all(|c| c.is_ascii() || !c.is_alphabetic());
+        let (english, others): (Vec<_>, Vec<_>) = words.partition(is_english);
+        others.len() > english.len()
     }
 
     pub fn in_dialog(&self) -> bool {
@@ -243,7 +270,27 @@ pub(super) fn is_secret(control: &Control) -> bool {
         "one time code",
         "verification code",
     ];
-    control.role == Role::PasswordField || (field && says(&words, &secret))
+    control.role == Role::PasswordField
+        || (field && says(&words, &secret) && !is_postal_code(&control.name))
+}
+
+/// What the post in India calls its six digits: "Area PIN code". With any other word it may be the one of a card.
+pub fn is_postal_code(name: &str) -> bool {
+    const BESIDE: &str = "\
+        area postal post delivery shipping billing zip address city town locality state enter please check valid required \
+        optional or the a of for to residential permanent office home pickup destination digit digits";
+    let words = names::read(name)
+        .words
+        .join(" ")
+        .replace("pin code", "pincode");
+    let is_beside = |word: &str| {
+        let is_code = word.len() == 6 && word.bytes().all(|it| it.is_ascii_digit());
+        is_code || word == "6" || BESIDE.split_whitespace().any(|it| it == word)
+    };
+    words.split(' ').any(|word| word == "pincode")
+        && words
+            .split(' ')
+            .all(|word| word == "pincode" || is_beside(word))
 }
 
 /// Whether one of these phrases is in it.

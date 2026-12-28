@@ -1,5 +1,7 @@
 //! What the texts and parts of a window mean, whichever system it is on.
 
+use openctrl_core::safety::is_postal_code;
+
 /// What something is for the things inside and around it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part {
@@ -50,7 +52,7 @@ pub fn is_secret(name: &str) -> bool {
     let words = name.split(|c: char| !c.is_alphanumeric());
     let words: Vec<_> = words.filter(|it| !it.is_empty()).collect();
     let words = format!(" {} ", words.join(" "));
-    SECRET.iter().any(|it| words.contains(&format!(" {it} ")))
+    SECRET.iter().any(|it| words.contains(&format!(" {it} "))) && !is_postal_code(&name)
 }
 
 /// What a text has in the place of something that is no text, such as a person in the line for who gets a message.
@@ -97,6 +99,9 @@ mod tests {
             "Enter the 6-digit code",
             "Authentication code",
             "Card verification",
+            "UPI PIN",
+            "Card PIN code",
+            "Enter your ATM PIN code",
         ] {
             assert!(is_secret(name), "{name}");
         }
@@ -108,6 +113,9 @@ mod tests {
             "Discount code",
             "Opinion",
             "Key",
+            "PIN code",
+            "Pincode",
+            "Area PIN code",
         ] {
             assert!(!is_secret(name), "{name}");
         }

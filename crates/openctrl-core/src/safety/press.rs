@@ -115,7 +115,7 @@ impl Judge<'_> {
     }
 
     /// A dialog, or a form that says it is one. Elsewhere the texts around may belong to something else.
-    fn asks_something(&self) -> bool {
+    pub fn asks_something(&self) -> bool {
         self.in_dialog() || self.target.certain
     }
 

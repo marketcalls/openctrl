@@ -293,10 +293,16 @@ pub fn language<'a>(said: &str, texts: impl Iterator<Item = &'a str> + Clone) ->
     if said.is_empty() && reads_as_english(texts.clone()) {
         said = "en".into();
     }
-    let letters = texts.flat_map(str::chars).filter(|c| c.is_alphabetic());
-    let (latin, others): (Vec<char>, _) = letters.partition(char::is_ascii);
+    // By whole names, because a few titles that somebody wrote are longer than all the buttons of the site.
+    let names = texts.filter(|text| text.contains(char::is_alphabetic));
+    let is_other = |text: &&str| {
+        let letters = text.chars().filter(|c| c.is_alphabetic());
+        let (latin, others): (Vec<char>, _) = letters.partition(char::is_ascii);
+        others.len() * 5 > latin.len() + others.len()
+    };
+    let (others, latin): (Vec<_>, Vec<_>) = names.partition(is_other);
     // Only English is judged by its words, so only a wrong "English" could do harm.
-    let is_wrong = said == "en" && others.len() * 5 > latin.len() + others.len();
+    let is_wrong = said == "en" && others.len() > latin.len();
     (!said.is_empty() && !is_wrong).then_some(said)
 }
 
@@ -707,6 +713,22 @@ group
         assert_eq!(language("en", ["Удалить", "Отмена"].into_iter()), None);
         assert_eq!(language("", english.into_iter()), None);
         assert_eq!(language("en", std::iter::empty()), Some("en".into()));
+    }
+
+    /// Titles come from whoever wrote them, and the buttons from the site.
+    #[test]
+    fn a_page_in_english_stays_one_with_titles_in_other_letters() {
+        let title = "\u{b95}\u{ba3}\u{bcd}\u{ba3}\u{bbe}\u{ba9} \u{b95}\u{ba3}\u{bcd}\u{ba3}\u{bc7} \u{bae}\u{bc1}\u{bb4}\u{bc1}";
+        let site = ["Home", "Subscriptions", "Library", "Share"];
+        let with = |titles: usize| {
+            let titles = std::iter::repeat_n(title, titles);
+            language("en", site.into_iter().chain(titles).chain(["12:04", ""]))
+        };
+        assert_eq!(with(1), Some("en".into()));
+        assert_eq!(with(4), Some("en".into()));
+        // Most of it is not English, whatever the page says.
+        assert_eq!(with(5), None);
+        assert_eq!(with(40), None);
     }
 
     #[test]
