@@ -1,5 +1,5 @@
-//! Watches the keys on Windows with a low-level hook. The system calls it on the thread of the watcher, while that one takes its
-//! messages. It sees no keys while the window of an administrator is in front.
+//! Watches the keys on Windows with a low-level hook. The system calls it on the thread of the watcher, while that one takes
+//! its messages. It sees no keys while the window of an administrator is in front.
 
 use super::{Seen, Watched};
 use openctrl_core::hold::{HoldKey, Now};
@@ -129,8 +129,8 @@ pub fn watch(watched: Watched, started: &Sender<Option<Ending>>) {
         let _ = started.send(None);
         return;
     };
-    // Every key on this computer waits for this thread, also while speech is being recognized. And the system removes a hook that
-    // answers too late.
+    // Every key on this computer waits for this thread, also while speech is being recognized. And the system removes a hook
+    // that answers too late.
     // SAFETY: concerns only this thread.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     if started.send(Some(Ending(over.clone()))).is_ok() {

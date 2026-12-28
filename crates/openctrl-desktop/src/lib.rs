@@ -9,6 +9,8 @@ pub mod keys;
 pub mod link;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod login;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod microphone;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "macos")]

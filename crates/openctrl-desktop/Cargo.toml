@@ -14,12 +14,22 @@ openctrl-core = { path = "../openctrl-core" }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"
 
+# The microphone. Not on Linux yet, where it needs a library of the system to build.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
 objc2-application-services = "0.3.2"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AVCaptureDevice",
+    "AVMediaFormat",
+    "block2",
+] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = [
     "std",
     "AudioHardware",
@@ -46,18 +56,23 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
+  "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
+  "Win32_Media_Audio",
   "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_IO",
   "Win32_System_LibraryLoader",
   "Win32_System_Pipes",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_System_Variant",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }

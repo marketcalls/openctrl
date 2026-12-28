@@ -1,0 +1,179 @@
+//! What only the Mac can say about a microphone: how it is connected, and whether openctrl may use it.
+
+use super::{Kind, Permission};
+use block2::RcBlock;
+use cpal::traits::DeviceTrait;
+use objc2::runtime::Bool;
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+use objc2_core_audio::{
+    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertySelector, kAudioDevicePropertyTransportType,
+    kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
+    kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeDisplayPort,
+    kAudioDeviceTransportTypeFireWire, kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypePCI,
+    kAudioDeviceTransportTypeThunderbolt, kAudioDeviceTransportTypeUSB,
+    kAudioDeviceTransportTypeUnknown, kAudioHardwareNoError,
+    kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioObjectUnknown,
+};
+use objc2_core_foundation::CFString;
+use objc2_foundation::{NSBundle, ns_string};
+use std::ffi::c_void;
+use std::ptr::{self, NonNull};
+
+pub const SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+
+pub fn prepare() {}
+
+pub fn describe(device: &cpal::Device, id: &str) -> Option<(String, Kind)> {
+    let name = device.description().ok()?.name().to_owned();
+    Some((name, transport(id).map_or(Kind::Unknown, kind)))
+}
+
+#[allow(non_upper_case_globals)]
+fn kind(transport: u32) -> Kind {
+    match transport {
+        kAudioDeviceTransportTypeBuiltIn => Kind::BuiltIn,
+        kAudioDeviceTransportTypeBluetooth | kAudioDeviceTransportTypeBluetoothLE => {
+            Kind::Bluetooth
+        }
+        kAudioDeviceTransportTypeUSB
+        | kAudioDeviceTransportTypeThunderbolt
+        | kAudioDeviceTransportTypePCI
+        | kAudioDeviceTransportTypeFireWire
+        | kAudioDeviceTransportTypeHDMI
+        | kAudioDeviceTransportTypeDisplayPort => Kind::Cable,
+        kAudioDeviceTransportTypeUnknown => Kind::Unknown,
+        // A phone, a program, several devices taken together, or something new
+        _ => Kind::Elsewhere,
+    }
+}
+
+fn transport(id: &str) -> Option<u32> {
+    let id = CFString::from_str(id);
+    let id: *const CFString = &*id;
+    let device: AudioObjectID = property(
+        kAudioObjectSystemObject as AudioObjectID,
+        kAudioHardwarePropertyTranslateUIDToDevice,
+        Some(&id),
+    )?;
+    if device == kAudioObjectUnknown {
+        return None;
+    }
+    property(device, kAudioDevicePropertyTransportType, None)
+}
+
+/// Both properties that are read here are one number of 32 bits.
+fn property(
+    object: AudioObjectID,
+    selector: AudioObjectPropertySelector,
+    about: Option<&*const CFString>,
+) -> Option<u32> {
+    let address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut value = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: every pointer is valid during the call, and `size` says how much room there is.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            about.map_or(0, |about| size_of_val(about) as u32),
+            about.map_or(ptr::null(), |about| ptr::from_ref(about).cast::<c_void>()),
+            NonNull::from(&mut size),
+            NonNull::from(&mut value).cast(),
+        )
+    };
+    (status == kAudioHardwareNoError).then_some(value)
+}
+
+pub fn permission() -> Permission {
+    // SAFETY: a constant of the system, and the only two kinds that this call takes are sound and pictures.
+    let status = unsafe {
+        let Some(sound) = AVMediaTypeAudio else {
+            return Permission::Refused;
+        };
+        AVCaptureDevice::authorizationStatusForMediaType(sound)
+    };
+    match status {
+        AVAuthorizationStatus::Authorized => Permission::Allowed,
+        AVAuthorizationStatus::NotDetermined => Permission::NotAsked,
+        _ => Permission::Refused,
+    }
+}
+
+pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
+    let now = permission();
+    // SAFETY: a constant of the system.
+    let sound = unsafe { AVMediaTypeAudio };
+    let (Permission::NotAsked, true, Some(sound)) = (now, can_ask(), sound) else {
+        answer(now);
+        return;
+    };
+    let block = RcBlock::new(move |allowed: Bool| {
+        answer(match allowed.as_bool() {
+            true => Permission::Allowed,
+            false => Permission::Refused,
+        });
+    });
+    // SAFETY: the system calls the block once, on another thread, and what it holds may go there.
+    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(sound, &block) };
+}
+
+/// The system ends an app that asks without having written down why. A program in a terminal asks in the name of the terminal.
+fn can_ask() -> bool {
+    let bundle = NSBundle::mainBundle();
+    let reason = bundle.objectForInfoDictionaryKey(ns_string!("NSMicrophoneUsageDescription"));
+    bundle.bundleIdentifier().is_none() || reason.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::traits::HostTrait;
+    use objc2_core_audio::{
+        kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeContinuityCaptureWireless,
+        kAudioDeviceTransportTypeVirtual,
+    };
+
+    #[test]
+    fn a_headset_is_told_from_a_microphone_on_the_desk() {
+        assert_eq!(kind(kAudioDeviceTransportTypeBluetooth), Kind::Bluetooth);
+        assert_eq!(kind(kAudioDeviceTransportTypeBluetoothLE), Kind::Bluetooth);
+        assert_eq!(kind(kAudioDeviceTransportTypeBuiltIn), Kind::BuiltIn);
+        assert_eq!(kind(kAudioDeviceTransportTypeUSB), Kind::Cable);
+        for elsewhere in [
+            kAudioDeviceTransportTypeAggregate,
+            kAudioDeviceTransportTypeContinuityCaptureWireless,
+            kAudioDeviceTransportTypeVirtual,
+        ] {
+            assert_eq!(kind(elsewhere), Kind::Elsewhere);
+        }
+    }
+
+    /// Loudspeakers too, because not every Mac has a microphone.
+    #[test]
+    fn the_system_says_how_each_device_is_connected() {
+        for device in cpal::default_host().devices().unwrap() {
+            let id = device.id().unwrap();
+            assert!(transport(id.id()).is_some());
+            let (name, _) = describe(&device, id.id()).unwrap();
+            assert!(!name.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_microphone_that_is_not_there_has_no_connection() {
+        assert_eq!(transport("no such microphone"), None);
+    }
+
+    /// Only reads, so nobody is asked.
+    #[test]
+    fn the_state_of_the_permission_can_be_read() {
+        assert_eq!(permission(), permission());
+    }
+}
