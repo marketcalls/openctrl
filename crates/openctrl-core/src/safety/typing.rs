@@ -490,6 +490,13 @@ impl Judge<'_> {
         };
         let writes = types(control.role);
         let dialog = self.in_dialog();
+        // In the file manager of Windows, Control and D delete.
+        let only_main = keys.main && !keys.shift && !keys.alt && !keys.other;
+        let on_files = places::is_app(&self.target.app.id, "explorer.exe") && !writes;
+        let key = match key.as_str() {
+            "d" if only_main && on_files => "delete".to_owned(),
+            _ => key,
+        };
         by_menu.and(|| match key.as_str() {
             "return" => self.press_return(control, keys),
             "space" if !held && writes && self.target.pressed_by_key.is_none() => {
@@ -582,7 +589,8 @@ impl Judge<'_> {
             return never("openctrl does not type or press anything where commands are run.");
         }
         // Opens the window that starts whatever is typed into it.
-        if name == "other r" && places::is_windows(&self.target.app.id) {
+        let on_windows = places::is_windows(&self.target.app.id);
+        if name == "other r" && on_windows {
             return never("openctrl does not type or press anything where commands are run.");
         }
         let copies = matches!(name, "main c" | "main x");
@@ -607,6 +615,7 @@ impl Judge<'_> {
             "main o" | "main down" => self.opens(Some(control)),
             _ if !self.target.menu_item.is_empty() => Decision::Go,
             _ if HARMLESS.contains(&name) => Decision::Go,
+            _ if on_windows && HARMLESS_ON_WINDOWS.contains(&name) => Decision::Go,
             _ => self.unknown_keys(&named(keys)),
         }
     }
@@ -728,6 +737,8 @@ const CONSOLES: [&str; 12] = [
     "shift f5",
     "shift f7",
 ];
+
+const HARMLESS_ON_WINDOWS: [&str; 6] = ["f2", "f6", "f11", "alt d", "main shift n", "main shift s"];
 
 const HARMLESS: [&str; 55] = [
     "main c",

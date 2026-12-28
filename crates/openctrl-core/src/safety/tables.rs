@@ -939,3 +939,43 @@ fn a_site_may_hear_what_it_showed_itself() {
     assert!(!asks(said("open plan-for-the-summer-party-in-may there")));
     assert!(asks(said("open the plan")));
 }
+
+#[test]
+fn common_keys_on_windows_do_what_they_say() {
+    const FILES: &str = "explorer.exe";
+    let asks = |case: Case| matches!(case.verdict(), super::Verdict::Ask(_));
+    let harmless = ["f2", "f6", "f11", "alt d", "main shift n", "main shift s"];
+    for keys in harmless {
+        let row = || key(keys, Role::Row, "scan-1");
+        let text = || key(keys, Role::TextArea, "Text");
+        assert_eq!(row().app("Files", FILES).answer(), "go", "{keys}");
+        assert_eq!(
+            text().app("Notepad", "notepad.exe").answer(),
+            "go",
+            "{keys}"
+        );
+        // Elsewhere, in a dialog and in another language nobody knows what they do.
+        assert!(asks(row().app("Plans", "com.example.plans")), "{keys}");
+        assert!(asks(row().app("Files", FILES).dialog(&["Save?"])), "{keys}");
+        assert!(
+            asks(row().app("Files", FILES).language(Some("de"))),
+            "{keys}"
+        );
+    }
+    let delete = |role, name| key("main d", role, name).app("Files", FILES);
+    let answer = delete(Role::Row, "scan-1").answer();
+    assert_eq!(
+        answer,
+        key("delete", Role::Row, "scan-1")
+            .app("Files", FILES)
+            .answer()
+    );
+    assert!(
+        answer.contains("Delete \u{201c}scan-1\u{201d}?"),
+        "{answer}"
+    );
+    assert!(asks(delete(Role::TextField, "Name")));
+    assert!(asks(
+        key("main d", Role::Row, "scan-1").app("Files", "notes.exe")
+    ));
+}
