@@ -92,6 +92,18 @@ pub fn as_text(request: &Request) -> String {
     format!("{rules}\n{}", turns.join("\n"))
 }
 
+/// A real AI copies the whole placeholder. A prepared reply only knows how it begins.
+fn with_placeholder(mut step: Step, request: &str) -> Step {
+    if let Step::Do(Action::SetValue(_, text)) = &mut step
+        && text.starts_with("HIDDEN_")
+    {
+        let words = request.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        let known = words.rev().find(|word| word.starts_with(text.as_str()));
+        *text = known.expect("the placeholder in the request").into();
+    }
+    step
+}
+
 impl Ai for FakeAi {
     fn ask(
         &self,
@@ -109,7 +121,7 @@ impl Ai for FakeAi {
         self.world.borrow_mut().now(Moment::Think);
         let mut text = String::new();
         for cue in &says.steps {
-            let step = cue(&look);
+            let step = with_placeholder(cue(&look), &as_text(request));
             self.world.borrow_mut().allowed = None;
             text += &format!("{step:?}\n");
             let end = each(step).is_break();

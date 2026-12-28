@@ -44,7 +44,7 @@ pub(super) struct Heard {
     pub(super) ran: bool,
     said: Vec<String>,
     /// From the person, to questions of the AI.
-    answers: Vec<String>,
+    answers: Vec<Masked>,
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,
@@ -150,7 +150,8 @@ impl<'w, 'a> Run<'w, 'a> {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
         for words in &added {
-            memory.talk.push(Turn::Person(memory.masker.mask(words)));
+            let words_for_ai = memory.masker.person_said(words);
+            memory.talk.push(Turn::Person(words_for_ai));
             if let Some(known) = &mut memory.told.words {
                 *known += "\n";
                 *known += words;
@@ -269,8 +270,10 @@ impl<'w, 'a> Run<'w, 'a> {
         self.settle()?;
         match answer {
             Some(answer) => {
-                let text = format!("My answer to your question: {answer}");
-                self.reply.answers.push(text);
+                let masker = &mut self.memory.masker;
+                let answer = masker.person_answered(&question, &answer);
+                let text = format!("My answer to your question: {}", answer.as_str());
+                self.reply.answers.push(masker.mask(&text));
                 self.memory.learned = true;
             }
             None => self.note("The person did not answer your question.".into()),
@@ -302,16 +305,17 @@ impl<'w, 'a> Run<'w, 'a> {
         if !reply.text.is_empty() {
             memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
         }
-        for answer in &heard.answers {
-            memory.talk.push(Turn::Person(memory.masker.mask(answer)));
-        }
+        let had_answers = !heard.answers.is_empty();
+        memory
+            .talk
+            .extend(heard.answers.into_iter().map(Turn::Person));
         for text in heard.said {
             if !memory.said.contains(&text) {
                 memory.said.push(text);
             }
         }
         if heard.done.is_none() && !heard.ends_with_answer {
-            if memory.notes.is_empty() && heard.answers.is_empty() {
+            if memory.notes.is_empty() && !had_answers {
                 self.note("Your reply had no steps.".into());
             }
             return Ok(());
