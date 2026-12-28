@@ -56,6 +56,7 @@ jobs:
     name: Build (${{ matrix.name }})
     needs: [ready, test]
     strategy:
+      fail-fast: false # what is wrong on one system says nothing about the other
       matrix:
         include:
           - name: macos-arm64
