@@ -86,13 +86,15 @@ pub fn is_app_window(window: &Traits) -> bool {
         && (window.is_app || !(window.has_owner || window.is_tool || window.never_active))
 }
 
-/// Something that opened beside the window in front and belongs to it, such as a menu. Nobody can find it inside the window.
+/// Something that opened beside the window in front and belongs to it, such as a menu. Nobody can find it inside the window. The
+/// task bar belongs to the program of the folder windows, but it is always there.
 pub fn is_popup(window: &Traits) -> bool {
     let hint = window.class.to_lowercase().contains("tooltip");
     window.visible
         && !window.cloaked
         && !window.is_app
         && !hint
+        && !is_part_of_system(&window.class)
         && (window.class == MENU || window.has_owner || window.is_tool || window.never_active)
 }
 
@@ -256,5 +258,21 @@ mod tests {
         let mut hint = window("tooltips_class32");
         hint.is_tool = true;
         assert!(!is_popup(&hint));
+    }
+
+    /// They belong to the same program as the folder windows and always lie above them. Windows shows them in no list, so they
+    /// are of the kinds that menus are of.
+    #[test]
+    fn the_task_bar_and_the_desktop_did_not_open_beside_a_window() {
+        for class in [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+        ] {
+            let mut part = window(class);
+            (part.is_tool, part.never_active) = (true, true);
+            assert!(!is_popup(&part), "{class}");
+        }
     }
 }
