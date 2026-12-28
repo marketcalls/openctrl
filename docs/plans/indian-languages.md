@@ -99,7 +99,8 @@ are out of 100. The last two columns are for the large model and three lengths: 
 | Memory after loading, highest with 30 s | 926 MB, 1117 MB | 260 MB, 670 MB |
 
 Linux, 4 threads, AMD EPYC 9V74. On five kinds of server processors the large model needed 0.03 to 0.07 s per second of recording. The
-file also loads on Windows and gives almost the same Tamil sentence there. These are servers: they say nothing about a laptop.
+file also loads on Windows and gives almost the same Tamil sentence there. On a Mac nobody has loaded it yet: GitHub had none free in
+two tries. All of these are servers: they say nothing about a laptop.
 
 ### What follows
 
