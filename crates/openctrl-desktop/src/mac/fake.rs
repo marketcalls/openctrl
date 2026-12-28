@@ -22,7 +22,7 @@ struct Screen {
 /// The keys of an app that is slower than openctrl. It still answers questions, and takes a key now and then.
 #[derive(Default)]
 struct Keys {
-    /// How many questions it answers for each key that it takes. None: it takes every key at once.
+    /// How many questions it answers for each key that it takes. With 0 it takes every key at once.
     questions: usize,
     asked: usize,
     waiting: VecDeque<Event>,

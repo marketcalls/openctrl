@@ -1,5 +1,5 @@
-//! Keys that wait, because the app is slower than openctrl. How the pretend app in `fake` lets them wait is only a guess at what
-//! macOS and real apps do, so this is the proof.
+//! Keys that wait, because the app is slower than openctrl. How the pretend app in `fake` lets them wait is only a guess at
+//! what macOS and real apps do, so this is the proof.
 
 use super::*;
 use std::sync::Arc;

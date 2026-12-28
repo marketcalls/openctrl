@@ -130,7 +130,8 @@ fn a_text_is_there_when_openctrl_says_so() {
         );
         assert_eq!(done, Ok(None));
         if place.special == BLIND_WITH_CARET.special {
-            assert!(speed > 60.0, "the caret says when a letter is there");
+            // Without any sign it would be 4 letters in 150 milliseconds at most.
+            assert!(speed > 30.0, "the caret says when a letter is there");
         }
         if place.most > MOST_UNSEEN || place.most == 1 {
             let read = || bench.run(&look, Action::ReadText(field));
@@ -276,7 +277,7 @@ fn a_window_that_comes_to_the_front_gets_no_letter() {
     assert_eq!(wrong, []);
 }
 
-/// Every text has spaces, and a space presses the button that has the focus.
+/// Yes and No can be chosen with their first letter.
 #[test]
 #[ignore = "needs a screen"]
 fn a_question_that_comes_up_is_not_answered_by_the_rest_of_the_text() {

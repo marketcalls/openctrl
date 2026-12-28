@@ -259,7 +259,7 @@ fn took(number: usize) {
         come();
     }
     if special.asks_at == count {
-        ask();
+        ask(MB_YESNO);
     }
 }
 
@@ -541,7 +541,7 @@ unsafe fn pressed(main: HWND, number: usize) {
     // SAFETY: every call is about windows of this thread.
     unsafe {
         match number {
-            ASK => ask(),
+            ASK => ask(MB_OKCANCEL),
             HANG => thread::sleep(Duration::from_millis(1500)),
             REMOVE => {
                 SendMessageW(part(main, LINES), LB_DELETESTRING, None, None);
@@ -580,15 +580,21 @@ unsafe fn on_time(main: HWND, clock: usize) {
     }
 }
 
-/// Comes back when somebody has answered. A space presses the button that has the focus.
-fn ask() {
+/// Comes back when somebody has answered. An N is enough for No.
+fn ask(buttons: MESSAGEBOX_STYLE) {
     let (question, title) = (
         w!("Delete 3 files?\nThis cannot be undone."),
         w!("Question"),
     );
     // SAFETY: the texts are constants, and the window is one of this thread.
-    let answer = unsafe { MessageBoxW(Some(WINDOW.get().main), question, title, MB_OKCANCEL) };
-    say("answered", if answer == IDOK { "OK" } else { "Cancel" });
+    let answer = unsafe { MessageBoxW(Some(WINDOW.get().main), question, title, buttons) };
+    let answer = match answer {
+        IDOK => "OK",
+        IDYES => "Yes",
+        IDNO => "No",
+        _ => "Cancel",
+    };
+    say("answered", answer);
 }
 
 /// Another window of the same app comes to the front, with a field that has the focus.

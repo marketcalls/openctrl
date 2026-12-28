@@ -798,7 +798,8 @@ fn a_text_that_was_lost_while_typing_is_not_called_a_success() {
 
 // Keys that wait, because the app is slower than openctrl
 
-const STORY: &str = "The offer for Riverside is ready, and we can meet on Friday at noon to talk about all of the numbers in it.";
+const STORY: &str =
+    "The offer for Riverside is ready, and we can meet on Friday at noon to talk about all of it.";
 /// So many letters go out as one key.
 const MOST_ON_THE_WAY: usize = 20;
 /// The old way, a key went out after about a third as many questions.

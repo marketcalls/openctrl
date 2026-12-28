@@ -1,7 +1,7 @@
 //! Types a text letter by letter, and never gets far ahead of the app.
 //!
 //! An app takes a key when it has time for it. Until then the key waits, and then it goes to whatever has the focus by that
-//! time: the next field, or a question that came up, where a space presses the button. Nobody can call it back, not even with
+//! time: the next field, or a question that came up, where a letter can press a button. Nobody can call it back, not even with
 //! Stop. So the next letter goes out only when the app has taken the one before.
 
 use super::super::keys::Piece;

@@ -94,14 +94,13 @@ impl Watch {
     pub fn hears(&self, limit: Duration) -> bool {
         let count = || self.heard.borrow().len();
         let (before, end) = (count(), Instant::now() + limit);
-        while count() == before {
+        loop {
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return false;
-            }
             listen(left);
+            if count() > before || left.is_zero() {
+                return count() > before;
+            }
         }
-        true
     }
 
     /// Waits for the next change, and at most this long. Gives back everything since the last call.

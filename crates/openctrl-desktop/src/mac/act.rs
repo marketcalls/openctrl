@@ -314,7 +314,8 @@ impl Found {
     /// waiting. So the next one goes out only when the field shows the one before. That makes at most one key on its way, with
     /// at most 20 letters that arrive together and in one field.
     ///
-    /// `is_secret` is for a field that is never read. `replaced` is how much of the old text is selected, because the first key
+    /// `is_secret` is for a field that is never read. There the next key waits for any change in the app, and at most as long
+    /// as [`settle`] does. An app that needs longer than that for one key gets the next one before. `replaced` is how much of the old text is selected, because the first key
     /// takes its place.
     fn send_text(
         &self,
@@ -333,8 +334,10 @@ impl Found {
                     Piece::Text(_) if !is_secret => read()?,
                     _ => None,
                 };
-                self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 let wait = |limit| hears(watch, limit);
+                // What changed until now says nothing about the key that comes next.
+                (0..20).find(|_| !wait(Duration::ZERO));
+                self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 match (piece, before) {
                     (Piece::Text(text), Some(before)) => {
                         let wanted = Wanted::new(&before, text, replaced);
