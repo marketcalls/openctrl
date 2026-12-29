@@ -57,6 +57,8 @@ struct Next {
     order: usize,
     /// The kind of the parent, in the words of UI Automation.
     inside: i32,
+    /// The parent is there for searching.
+    searches: bool,
     /// The part of the screen in which a person can see it.
     view: Area,
     /// Opened beside the window.
@@ -78,6 +80,7 @@ pub fn read(uia: &Uia, roots: &Roots, limits: &Limits) -> Result<Reading, Failed
         parent: None,
         order: 0,
         inside: 0,
+        searches: false,
         view: EVERYWHERE,
         menu,
     });
@@ -198,6 +201,7 @@ impl Reader<'_> {
                     parent,
                     order,
                     inside: understood.kind,
+                    searches: understood.searches,
                     view: understood.view,
                     menu: false,
                 });
@@ -303,6 +307,8 @@ fn focus_around(uia: &Uia, nodes: &mut [Node], elements: &[Element], focus: &Ele
 struct Understood {
     node: Node,
     kind: i32,
+    /// It holds a field for searching.
+    searches: bool,
     has_children: bool,
     /// A page that says it has no address.
     nameless: bool,
@@ -347,7 +353,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Optio
         () if scrolls || part == Part::Page => next.view.overlap(area).unwrap_or(next.view),
         () => next.view,
     };
-    let (mut name, mut hint, mut value) = (told.name.clone(), hint, None);
+    let (mut name, mut hint, mut value) = (kind::name(&told, next.searches), hint, None);
     if role != Role::PasswordField && gap.is_none() {
         let answer = value_of(element, role, &told);
         gap = match (&answer, takes_text(role)) {
@@ -395,6 +401,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Optio
             ..Node::default()
         },
         kind: told.kind,
+        searches: kind::holds_a_search(&told),
         // On a page the inside of a field is the same text once more, also for a password.
         has_children: !(has_none || is_secret || closed_list || told.kind == is::SLIDER),
         nameless: nameless && part == Part::Page,

@@ -26,14 +26,14 @@ use std::process::Child;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::SystemServices::SS_BLACKRECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, SM_CMONITORS,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, PostMessageW,
+    SM_CMONITORS, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE,
+    WM_CLOSE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -931,6 +931,49 @@ fn a_message_in_front_is_in_the_picture_and_its_window_moves() {
     assert!(seen.right.abs_diff(middle) <= 8, "{seen:?} of {free:?}");
     assert_eq!(bench.press(Role::Button, "Cancel"), Ok(None));
     bench.expect("answered Cancel");
+}
+
+/// Its title is only "Manage Accounts", and the rules know the page by the way to it. This looks at the real one.
+#[test]
+#[ignore = "needs a screen"]
+fn a_page_of_the_control_panel_and_a_folder_are_told_apart() {
+    system::count_in_pixels();
+    let shown = |program: &str, arguments: &[&str], title: &str| {
+        let started = std::process::Command::new(program).args(arguments).spawn();
+        started.unwrap().wait().unwrap();
+        let is_there = || {
+            let mut all = system::app_windows().into_iter();
+            all.find(|it| system::title(*it).starts_with(title))
+        };
+        let until = Instant::now() + Duration::from_secs(30);
+        let window = loop {
+            match is_there() {
+                Some(window) => break window,
+                None if Instant::now() < until => thread::sleep(Duration::from_millis(100)),
+                None => panic!("{title} did not open"),
+            }
+        };
+        let mut windows = Windows::only(system::app_of(window));
+        assert_eq!(bring(window, &Signal::default()), Ok(()));
+        windows.settle(LONG);
+        let look = windows.look(false).unwrap();
+        // SAFETY: only asks this window to close.
+        unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+        look
+    };
+    let search = |look: &Look| {
+        let mut fields = look.controls.iter().filter(|it| it.role == Role::TextField);
+        fields.any(|it| it.name.contains("Search"))
+    };
+    let page = ["/name", "Microsoft.UserAccounts", "/page", "pageAdminTasks"];
+    let look = shown("control.exe", &page, "Manage Accounts");
+    let title = look.window.as_ref().unwrap().title.clone();
+    assert_eq!(title, "User Accounts > User Accounts > Manage Accounts");
+    assert!(search(&look), "{:?}", look.controls);
+    let look = shown("explorer.exe", &["C:\\Windows\\Web"], "Web");
+    let title = look.window.as_ref().unwrap().title.clone();
+    assert!(title.starts_with("Web"), "{title}");
+    assert!(search(&look), "{:?}", look.controls);
 }
 
 /// Such as the one to choose a file. It has no address of its own, and without one the rules let nothing happen in it.

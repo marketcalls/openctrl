@@ -365,7 +365,8 @@ Rules live in `core` and judge the real control found on screen, never the model
     replace, allow, install and the like. They need an order like the English ones. A word that is not in the list is pressed.
     Native speakers have not checked the list yet.
   - On a Windows in another language nothing is typed into a field of a folder window that is not known to be the search or the
-    name of a file, because the address field starts programs. Pages of the old control panel are known in 15 languages.
+    name of a file, because the address field starts programs. Pages of the old control panel are known in 15 languages, by
+    the whole way that leads to them, such as "User Accounts > Manage Accounts".
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
   document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
   settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
