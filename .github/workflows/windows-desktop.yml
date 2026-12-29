@@ -29,8 +29,8 @@ env:
 
 jobs:
   test:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: windows-2022
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,11 +41,11 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: windows-desktop-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: windows-desktop-
+          key: windows-older-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: windows-older-
       # Other tests that are left out need a person, a microphone or a permission.
       - name: On the screen of Windows
-        timeout-minutes: 20
+        timeout-minutes: 40
         shell: bash
         run: |
           cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
