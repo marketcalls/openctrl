@@ -103,11 +103,11 @@ fn run(
     ready: impl FnOnce() + 'static,
 ) {
     let folder = system::settings_folder();
-    let engine =
-        engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
+    let computer = this_computer(&folder);
+    let engine = engine::LocalEngine::new(computer.clone(), tools::RealTools::new(folder.clone()));
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
-    let (home, ears) = home_and_ears(folder, last_agent.clone());
+    let (home, ears) = home_and_ears(folder, last_agent.clone(), computer);
     let (start_again, started_again) = futures::channel::mpsc::unbounded();
     let agents = engine.agents(last_agent, move || {
         let _ = start_again.unbounded_send(()); // the app is about to end
@@ -125,18 +125,27 @@ fn run(
     openctrl_ui::run(options, engine, home, updater, ears, started_again, ready);
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn this_computer(folder: &std::path::Path) -> system::ThisComputer {
+    system::ThisComputer {
+        spoken: speech_service::language_before(folder),
+    }
+}
+
 /// The settings load and delete the models that the ears use.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn home_and_ears(
     folder: std::path::PathBuf,
     last_agent: services::LastAgent,
+    computer: system::ThisComputer,
 ) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
     let store =
         openctrl_speech::Store::new(system::speech_folder(), openctrl_speech::MODELS_ADDRESS);
     let models = models::Models::new(store);
-    let (ears, orders) = ears::RealEars::start(folder.clone(), models.clone());
+    let (ears, orders) =
+        ears::RealEars::start(folder.clone(), models.clone(), computer.spoken.clone());
     let speech = speech_page::SpeechPage::new(models, orders);
-    let home = home::FileHome::new(folder, system::ThisComputer, last_agent, speech);
+    let home = home::FileHome::new(folder, computer, last_agent, speech);
     (home, ears)
 }
 

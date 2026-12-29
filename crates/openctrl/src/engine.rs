@@ -33,6 +33,8 @@ pub trait System: Send + Sync + 'static {
     fn installed(&self) -> Vec<App>;
     fn open_app(&self, app: &App, then: Then);
     fn open_address(&self, address: &Address, then: Then);
+    /// The person said something that is no command here. Perhaps they speak another language now, and nobody has noticed.
+    fn not_understood(&self);
 }
 
 pub struct LocalEngine<S> {
@@ -713,7 +715,12 @@ fn start<S: System>(
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Touch(touch) => return worker.work(task, number, Job::touch(wish.clone(), touch)),
-        Meaning::Unknown => return worker.work(task, number, Job::new(wish.clone())),
+        Meaning::Unknown => {
+            if wish.spoken {
+                system.not_understood();
+            }
+            return worker.work(task, number, Job::new(wish.clone()));
+        }
     };
     let mut task = lock(task);
     if task.number == number {
@@ -848,6 +855,7 @@ pub mod tests {
         then: Mutex<Option<Then>>,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
+        pub not_understood: Mutex<usize>,
     }
 
     impl System for FakeSystem {
@@ -869,6 +877,10 @@ pub mod tests {
         fn open_address(&self, address: &Address, then: Then) {
             self.opened.lock().unwrap().push(address.as_str().into());
             *self.then.lock().unwrap() = Some(then);
+        }
+
+        fn not_understood(&self) {
+            *self.not_understood.lock().unwrap() += 1;
         }
     }
 
@@ -951,6 +963,24 @@ pub mod tests {
         desk.finish(Ok(()));
         assert_eq!(desk.shown(), ["done after 1: Opened Calculator"]);
         assert_eq!(desk.opened(), ["Calculator"]);
+    }
+
+    /// Whoever listens then looks whether the language has changed.
+    #[test]
+    fn spoken_words_that_are_no_command_are_told() {
+        for (wish, told) in [
+            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("open calculator", None), 0),
+            (Wish::spoken("scroll down", None), 0),
+            (Wish::spoken("stop", None), 0),
+            ("keezhe scroll pannu".into(), 0),
+        ] {
+            let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
+            engine.apps.wait();
+            engine.submit(&wish, Show::new().0);
+            let count = *engine.system.not_understood.lock().unwrap();
+            assert_eq!(count, told, "{}", wish.words);
+        }
     }
 
     #[test]

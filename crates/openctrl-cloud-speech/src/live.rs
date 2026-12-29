@@ -19,6 +19,8 @@ struct Past {
     language: Option<String>,
     /// Sentences since then.
     english: u32,
+    /// The last sentence was heard only once, and it may have been in another language.
+    in_doubt: bool,
 }
 
 impl Before {
@@ -57,7 +59,7 @@ impl Before {
         } else if LANGUAGES.iter().any(|(code, _)| *code == language) {
             *past = Past {
                 language: Some(language.into()),
-                english: 0,
+                ..Past::default()
             };
         }
     }
@@ -65,6 +67,15 @@ impl Before {
     /// Something else than English, but nobody knows what.
     fn heard_another(&self) {
         self.past().english = 0;
+    }
+
+    /// The last sentence was no command here. If it was heard only once, it may have been in another language, so the next one is
+    /// heard twice again. If that is English, nobody pays twice any more.
+    pub fn not_understood(&self) {
+        let mut past = self.past();
+        if std::mem::take(&mut past.in_doubt) && past.english >= ONLY_ENGLISH {
+            past.english = ONLY_ENGLISH - 1;
+        }
     }
 
     fn past(&self) -> MutexGuard<'_, Past> {
@@ -201,15 +212,15 @@ impl Both {
         let first = self.first_end.take().unwrap_or(Err(Lost::Crashed));
         let own = self.own_end.take().and_then(Result::ok);
         let own = own.filter(|own| !own.words.is_empty());
-        if let (
-            Some(before),
-            Ok(Sentence {
-                language: Some(sure),
-                ..
-            }),
-        ) = (&self.before, &first)
-        {
-            before.heard(sure);
+        if let Some(before) = &self.before {
+            let sentence = first.as_ref().ok();
+            if let Some(sure) = sentence.and_then(|it| it.language.as_ref()) {
+                before.heard(sure);
+            }
+            let in_doubt = |it: &Sentence| {
+                it.language.is_none() && !it.words.is_empty() && !is_english(&it.words)
+            };
+            before.past().in_doubt = self.own.is_none() && sentence.is_some_and(in_doubt);
         }
         let how = self.own.take().unwrap_or(Own {
             language: None,
@@ -597,6 +608,57 @@ mod tests {
         say("Scroll down.", "Scroll down");
         assert!(!before.only_english(), "that was no English");
         (1..ONLY_ENGLISH).for_each(|_| say("Mute.", "Mute."));
+        assert!(before.only_english());
+    }
+
+    /// One connection alone writes short sentences in Latin letters and never says in which language they are.
+    #[test]
+    fn words_that_nobody_understood_are_heard_twice_the_next_time() {
+        let before = Before::default();
+        let twice = |first: &str, second: &str| {
+            let all = [First(over(first, "")), Second(over(second, ""))];
+            told(command(""), &before, all);
+        };
+        let once = |words: &str, language: &str| {
+            told(None, &before, [First(over(words, language))]);
+            before.not_understood();
+        };
+        (0..ONLY_ENGLISH).for_each(|_| twice("Scroll down.", "Scroll down."));
+        before.not_understood();
+        assert!(before.only_english(), "both heard the same");
+        once("keezhe scroll pannu", "");
+        assert!(!before.only_english(), "that may be another language");
+        // It was only something for the AI. One more English sentence, and nobody pays twice.
+        twice("Mute.", "Mute.");
+        assert!(before.only_english());
+        for (words, language) in [
+            ("What is this page about?", ""),
+            ("Summarize", "en-IN"),
+            ("", ""),
+        ] {
+            once(words, language);
+            assert!(before.only_english(), "{words:?} is English or nothing");
+        }
+        once("keezhe scroll pannu", "");
+        twice("Scroll down.", "keezhe scroll pannu");
+        assert!(!before.only_english());
+        twice("Mute.", "Mute.");
+        assert!(!before.only_english(), "now it is certain");
+    }
+
+    /// The command that nobody understood was typed.
+    #[test]
+    fn only_the_last_sentence_can_have_been_another_language() {
+        let before = Before::new(Some(ENGLISH.into()));
+        before.not_understood();
+        assert!(before.only_english(), "nobody has spoken");
+        told(None, &before, [First(over("keezhe scroll pannu", ""))]);
+        told(None, &before, [First(over("What is this?", ""))]);
+        before.not_understood();
+        assert!(before.only_english());
+        told(None, &before, [First(over("keezhe scroll pannu", ""))]);
+        told(None, &before, [First(Now::Lost(Lost::Offline))]);
+        before.not_understood();
         assert!(before.only_english());
     }
 }

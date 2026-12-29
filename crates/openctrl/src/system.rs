@@ -2,13 +2,18 @@
 
 use crate::engine::{System, Then};
 use crate::home::Computer;
+use openctrl_cloud_speech::Before;
 use openctrl_core::safety::is_messenger;
 use openctrl_core::{Address, App};
 use openctrl_desktop::{apps, login};
 use openctrl_ui::{KnownApp, Permission};
 use std::path::PathBuf;
 
-pub struct ThisComputer;
+#[derive(Clone, Default)]
+pub struct ThisComputer {
+    /// The language that was spoken last. Whoever listens shares it.
+    pub spoken: Before,
+}
 
 impl System for ThisComputer {
     fn installed(&self) -> Vec<App> {
@@ -21,6 +26,10 @@ impl System for ThisComputer {
 
     fn open_address(&self, address: &Address, then: Then) {
         apps::visit(address, then);
+    }
+
+    fn not_understood(&self) {
+        self.spoken.not_understood();
     }
 }
 

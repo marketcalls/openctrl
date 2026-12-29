@@ -33,6 +33,8 @@ impl System for Quick {
     fn open_address(&self, _: &Address, then: Then) {
         then(Ok(()));
     }
+
+    fn not_understood(&self) {}
 }
 
 /// A folder for settings and saved tasks, gone at the end.

@@ -333,6 +333,10 @@ impl<S: System> System for Opens<S> {
         (self.observer.tell)(&Event::Acted);
         self.system.open_address(address, then);
     }
+
+    fn not_understood(&self) {
+        self.system.not_understood();
+    }
 }
 
 /// What a task needs, as always, except that it is told what happens and that the saved tasks are others.

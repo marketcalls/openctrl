@@ -1,10 +1,10 @@
 //! The app as a person starts it, with the benchmark in the place of the person.
 
 use super::{engine, forget_tasks};
-use crate::home_and_ears;
 use crate::services::LastAgent;
-use crate::system::{ThisComputer, settings_folder};
+use crate::system::settings_folder;
 use crate::tools::RealTools;
+use crate::{home_and_ears, this_computer};
 use openctrl_ui::{Events, Job, NewVersion, Options, Updater};
 use std::io::{BufReader, stdin};
 use std::process::ExitCode;
@@ -23,14 +23,15 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let events = Events::new(true);
+    let computer = this_computer(&folder);
     let engine = engine(
-        ThisComputer,
+        computer.clone(),
         RealTools::new(folder.clone()),
         &folder,
         move |event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
-    let (home, ears) = home_and_ears(folder, LastAgent::default());
+    let (home, ears) = home_and_ears(folder, LastAgent::default(), computer);
     let (_, never) = futures::channel::mpsc::unbounded();
     openctrl_ui::run(options, engine, home, ThisVersion, ears, never, || {});
     ExitCode::SUCCESS

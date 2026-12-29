@@ -90,7 +90,7 @@ impl Orders {
 
 impl RealEars {
     /// `folder` holds the settings.
-    pub fn start(folder: PathBuf, models: Models) -> (RealEars, Orders) {
+    pub fn start(folder: PathBuf, models: Models, before: Before) -> (RealEars, Orders) {
         let (orders, received) = channel();
         let (show, moments) = unbounded();
         let router = Router::default();
@@ -101,7 +101,6 @@ impl RealEars {
         };
         let mine = orders.clone();
         let run = move || {
-            let before = speech_service::language_before(&folder);
             let listener = Listener {
                 known_language: before.code(),
                 before,
@@ -854,7 +853,7 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("openctrl-test-{}-{name}", std::process::id()));
         let store = openctrl_speech::Store::new(folder.join("speech"), "http://127.0.0.1:9");
-        RealEars::start(folder, Models::new(store))
+        RealEars::start(folder, Models::new(store), Before::default())
     }
 
     /// The thread was still writing the words from before.
