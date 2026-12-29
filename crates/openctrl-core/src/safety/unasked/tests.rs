@@ -25,6 +25,22 @@ fn happens(case: &Case) -> bool {
     question(case).is_none_or(|it| it.unasked(&case.told) == Some(Unasked::Goes))
 }
 
+/// They add it while openctrl works. Many whole sentences end in a word after which others take a breath.
+#[test]
+fn what_is_added_counts_as_a_sentence_of_its_own() {
+    let after = |first, then| crate::spoken::joined(first, then);
+    let write = "Write to Sam and ask him where the party is.";
+    assert!(happens(&message(write)));
+    assert!(!happens(&message(&after(write, "Don't send it."))));
+    let about = after("What is this mail about?", "Delete it.");
+    assert!(happens(&button("Delete").said(&about)));
+    let from = after("Who is this mail from?", "Reply that I come.");
+    assert!(happens(&message(&from)));
+    for not in ["Read it, but don't", "I don't want you to"] {
+        assert!(!happens(&message(&after(not, "send it"))), "{not}");
+    }
+}
+
 /// "Reply" often only opens the form. But then nobody can have written anything yet.
 #[test]
 fn a_reply_is_a_message_unless_every_field_is_certainly_empty() {

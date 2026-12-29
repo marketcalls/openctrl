@@ -13,9 +13,10 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    HWND_TOPMOST, IsWindow, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
+    HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -82,7 +83,7 @@ impl Panel {
         let before = HWND(BEFORE.swap(0, Ordering::Relaxed) as *mut c_void);
         // SAFETY: as above. If the person went elsewhere by themselves, they stay there.
         unsafe {
-            if GetForegroundWindow() == self.0 && IsWindow(Some(before)).as_bool() {
+            if GetForegroundWindow() == self.0 && can_be_seen(before) {
                 let _ = SetForegroundWindow(before);
             }
         }
@@ -130,6 +131,9 @@ impl Panel {
 
     /// Whether the person works in this window now, or did until the bar took the keyboard.
     pub fn is_in_front(&self) -> bool {
+        if !can_be_seen(self.0) {
+            return false;
+        }
         // SAFETY: only asks which window has the keyboard.
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         let this = self.0.0 as isize;
@@ -151,6 +155,12 @@ impl Panel {
 
     /// Windows draws no shadow around a window that can be seen through.
     pub fn renew_shadow(&self) {}
+}
+
+/// Not if it is gone, hidden or minimized. Windows would give the keyboard to a minimized one as well.
+fn can_be_seen(window: HWND) -> bool {
+    // SAFETY: these calls take any window, also one that is gone.
+    unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() }
 }
 
 /// The first display first.
@@ -245,4 +255,43 @@ fn bounds(it: RECT) -> Bounds<Pixels> {
 
 fn at(x: i32, y: i32) -> Point<Pixels> {
     point(px(x as f32), px(y as f32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SW_SHOWMINNOACTIVE, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+    };
+    use windows::core::w;
+
+    /// "Minimize this window", and then "close this window" is for the one that they see now.
+    #[test]
+    fn a_window_that_nobody_sees_is_not_the_one_in_front() {
+        // SAFETY: the window belongs to this thread, and is gone at the end.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("openctrl test"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                200,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(!can_be_seen(window), "hidden");
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            assert!(can_be_seen(window));
+            let _ = ShowWindow(window, SW_SHOWMINNOACTIVE);
+            assert!(!can_be_seen(window), "minimized");
+            DestroyWindow(window).unwrap();
+            assert!(!can_be_seen(window), "gone");
+        }
+    }
 }

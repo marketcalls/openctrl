@@ -16,6 +16,11 @@ pub trait Engine {
     /// Whether a task runs or waits for the person, whoever asked for it.
     fn is_working(&self) -> bool;
 
+    /// Whether a coding agent worked here a moment ago and may go on by itself.
+    fn has_agent(&self) -> bool {
+        false
+    }
+
     /// The person answered the question that is shown in their own words.
     fn answer(&self, wish: &Wish);
 

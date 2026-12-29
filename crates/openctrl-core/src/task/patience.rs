@@ -2,6 +2,7 @@
 //! talks cannot press "Try again" each time.
 
 use super::fake::*;
+use super::run::Waits;
 use super::stage::{Stage, stage};
 use super::*;
 use crate::ai::Step;
@@ -100,6 +101,51 @@ fn nobody_waits_for_ever() {
         assert!(waits.len() >= least, "{trouble:?}: {waits:?}");
         assert!(waits.iter().sum::<Duration>() <= seconds(60), "{waits:?}");
     }
+}
+
+/// Each try can cost money, also if nothing comes back.
+#[test]
+fn a_service_that_says_nothing_gets_one_more_try() {
+    let silent = AiTrouble::Unreachable("Is it running?".into());
+    for (took, tries) in [(0, 6), (3, 5), (20, 3), (60, 1), (300, 1)] {
+        let mut waits = Waits::default();
+        let more = std::iter::from_fn(|| waits.next(&silent, seconds(took)));
+        assert_eq!(more.count(), tries, "{took}");
+    }
+}
+
+/// A model that thinks in circles needs minutes for each reply.
+#[test]
+fn a_model_that_comes_to_no_end_is_asked_once_more() {
+    let endless = || fails(AiTrouble::Endless);
+    let mut stage = stage(page(), [endless(), light_on()]);
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+    contains(&stage.told_ai(1), "without sending a step");
+
+    let mut stage = self::stage(page(), [endless(), endless(), light_on()]);
+    let report = stage.play("light");
+    assert_eq!(report.outcome, Outcome::AiFailed(AiTrouble::Endless));
+    assert_eq!(report.turns, 2);
+    assert!(report.rest.is_some());
+
+    // Not in a row, and with a step before it.
+    let light = || says([press("Light")]);
+    let half = fails_after([press("Light")], AiTrouble::Endless);
+    let replies = [
+        endless(),
+        light(),
+        half,
+        endless(),
+        says([done("It is on.")]),
+    ];
+    let mut stage = self::stage(page(), replies);
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+
+    // A reply that did something is none of those that are of no use.
+    let half = fails_after([press("Light")], AiTrouble::Endless);
+    let replies = [endless(), half, says([done("It is on.")])];
+    let mut stage = self::stage(page(), replies);
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
 }
 
 /// Or a bad connection would soon look like a task that takes too long.

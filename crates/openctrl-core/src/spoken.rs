@@ -79,13 +79,29 @@ pub fn is_unfinished(spoken: &str) -> bool {
     }
 }
 
-/// What was said first, and what the person added later. After "but don't" and a breath, "send it" is no order.
+/// What was said first, and what the person added later. After "but don't" and a breath, "send it" is no order. Anything else is a
+/// sentence of its own: "Where is it from?" is whole, and "delete it" after it is an order.
 pub fn joined(before: &str, more: &str) -> String {
-    if is_unfinished(before) {
+    if holds_back(before) && is_unfinished(before) {
         let before = before.trim_end().trim_end_matches(MARKS);
         return format!("{before} {}", more.trim_start());
     }
     format!("{before}\n{more}")
+}
+
+/// Whether the last sentence says what not to do, or what to leave out.
+fn holds_back(text: &str) -> bool {
+    const WORDS: [&str; 9] = [
+        "dont", "not", "never", "without", "except", "unless", "apart", "avoid", "nor",
+    ];
+    let text = text.trim_end();
+    if text.ends_with(['?', '\u{61f}']) {
+        return false;
+    }
+    let ends = ['.', '!', '?', '…', '।', '۔', '؟', '\n'];
+    let last = text.trim_end_matches(MARKS).rsplit(ends).next();
+    let words = plain_words(last.unwrap_or_default());
+    words.iter().any(|word| WORDS.contains(&word.as_str()))
 }
 
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
@@ -242,6 +258,32 @@ mod tests {
                 "Open the notes.\nRead them.",
             ),
             ("Don't stop.", "Go on", "Don't stop.\nGo on"),
+            (
+                "I don't want you to",
+                "send it",
+                "I don't want you to send it",
+            ),
+            // Whole sentences can end like this as well, and then the next one is an order of its own.
+            (
+                "Who is this mail from?",
+                "Delete it.",
+                "Who is this mail from?\nDelete it.",
+            ),
+            (
+                "Ask him where the party is.",
+                "Don't send it.",
+                "Ask him where the party is.\nDon't send it.",
+            ),
+            (
+                "Don't call him. Tell me what this is about",
+                "Send it",
+                "Don't call him. Tell me what this is about\nSend it",
+            ),
+            (
+                "What does he not know about?",
+                "Send it",
+                "What does he not know about?\nSend it",
+            ),
         ] {
             assert_eq!(joined(before, more), all);
         }

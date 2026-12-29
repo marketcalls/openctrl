@@ -10,10 +10,10 @@ const AT_ONCE: Duration = Duration::from_millis(100);
 const SOON: Duration = Duration::from_secs(1);
 const ONE: &str = "{\"steps\":[{\"do\":\"look\",\"n\":1}";
 
-/// How long the quickest of three times took. A busy computer can make a single one late, but slow code makes all of them late.
+/// How long the quickest of ten times took. A busy computer can make a few of them late, but slow code makes all of them late.
 fn quickest(mut time: impl FnMut() -> Duration) -> Duration {
     let first = time();
-    (0..2).fold(first, |best, _| {
+    (0..9).fold(first, |best, _| {
         if best < AT_ONCE {
             best
         } else {

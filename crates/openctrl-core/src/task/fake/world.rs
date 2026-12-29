@@ -161,6 +161,8 @@ pub struct World {
     pub locked: bool,
     pub asks_before_closing: bool,
     pub never_quiet: bool,
+    /// How long the last wait for some words was allowed to take.
+    pub waits_for: Option<Duration>,
     pub settled_for: Duration,
     /// Rules that the task loop broke. Always empty.
     pub wrong: Vec<String>,
@@ -171,7 +173,7 @@ pub struct World {
     /// What the person allowed in the step under way.
     pub(super) allowed: Option<String>,
     pub words: String,
-    pub(super) noes: u32,
+    pub noes: u32,
     pub risky: u32,
     /// The window that the AI saw when it planned its step.
     pub meant: Option<WindowId>,
@@ -232,6 +234,7 @@ impl World {
             locked: false,
             asks_before_closing: false,
             never_quiet: false,
+            waits_for: None,
             settled_for: Duration::ZERO,
             wrong: Vec::new(),
             chaos: None,
@@ -598,7 +601,8 @@ impl World {
                 self.menu.clear();
             }
             Action::Menu(names) => self.arrived("Choose", &names.join(", ")),
-            Action::WaitFor(words, _) => {
+            Action::WaitFor(words, time) => {
+                self.waits_for = Some(*time);
                 let there = |c: &Control| c.name.contains(words.as_str());
                 if !self.controls().iter().any(there) {
                     return Err(Trouble::Failed("It did not appear.".into()));

@@ -18,7 +18,7 @@ use super::pages::add_pages;
 use super::points::Area;
 use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, is_secret, read};
-use super::same::{Listed, Meant, meant};
+use super::same::{Listed, Meant, meant, meant_to_end};
 use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
@@ -195,7 +195,7 @@ impl Desk {
             Aim::Page => Ok(without_window(action, aim, system::chosen_browser())),
             Aim::Computer => Ok(without_window(action, aim, Running::default())),
             Aim::Running(name) => {
-                let (app, windows) = self.running(name)?;
+                let (app, windows) = self.running(name, matches!(action, Action::EndApp(_)))?;
                 Ok(Found {
                     windows,
                     ..without_window(action, aim, app)
@@ -283,7 +283,7 @@ impl Desk {
     }
 
     /// The one running app that a person calls so, with all of its windows.
-    fn running(&mut self, name: &str) -> Result<(Running, Vec<HWND>), Trouble> {
+    fn running(&mut self, name: &str, ends: bool) -> Result<(Running, Vec<HWND>), Trouble> {
         let mut open = system::shown(&mut self.windows.programs);
         open.retain(|it| self.only.is_none_or(|only| only == it.app.pid));
         let mut are_several = false;
@@ -298,7 +298,8 @@ impl Desk {
                     .unwrap_or_default(),
                 name: app.name,
             });
-            match meant(&open, name, listed.as_ref()) {
+            let find = if ends { meant_to_end } else { meant };
+            match find(&open, name, listed.as_ref()) {
                 Meant::One(app, windows) => {
                     if windows
                         .iter()

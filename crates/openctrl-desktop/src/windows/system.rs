@@ -561,12 +561,16 @@ pub fn app_windows_anywhere() -> Vec<HWND> {
 pub fn shown(programs: &mut Programs) -> Vec<Shown<HWND>> {
     let mut windows = app_windows_anywhere();
     windows.retain(|it| !is_own(app_of(*it)));
-    let about = |window: HWND| Shown {
-        window,
-        app: programs.of(window),
-        entry: entry(window),
-        inside: programs.running(app_of(window)).id,
-        file: program(app_of(window)).unwrap_or_default(),
+    let about = |window: HWND| {
+        let inside = programs.running(app_of(window));
+        Shown {
+            window,
+            app: programs.of(window),
+            entry: entry(window),
+            inside: inside.id,
+            program: inside.name,
+            file: program(app_of(window)).unwrap_or_default(),
+        }
     };
     windows.into_iter().map(about).collect()
 }

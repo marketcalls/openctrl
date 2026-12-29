@@ -22,7 +22,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
-| "undo that" | Takes back what openctrl did last, if that was less than five minutes ago: opens the closed tab again, or takes out the text. For everything else the AI hears what was done. "Undo" alone is always the key |
+| "undo that" | Takes back what openctrl did last, if that was less than five minutes ago: opens the closed tab again, or takes out the text. For everything else the AI hears what was done. Answers and hints in between do not count. Right after "move the bar down" or "close the settings" it takes that back. If a coding agent did it, openctrl says so. "Undo" alone is always the key |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
 | "print", then "print" once more | Opens the window for printing, and then prints |
@@ -30,7 +30,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press the Windows key", "open the start menu" | Opens Start, only on Windows. "Press Windows T" goes to the taskbar and "press Windows B" to the icons beside the clock |
 | "press Windows L" | Locks the computer, only on Windows. If it does not lock within three seconds, openctrl says so |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
-| "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. After "kill the" the word "app" has to follow, because "kill the music" means something else. On Windows a website that was installed as an app is not ended, because the whole browser would go with it. The AI cannot do it |
+| "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. After "kill the" the word "app" has to follow, because "kill the music" means something else. On Windows a website that was installed as an app is ended only if the browser shows nothing else, because all of it goes with it. The AI cannot do it |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab. If a window of openctrl is in front, it is that one |
 | "open your settings", "openctrl settings" | Opens the settings of openctrl. "Open the settings" are those of the computer |
 | "move the bar down", "put the bar in the top right corner" | The bar goes there and opens there from now on. "Move the bar back" takes it to its first place |

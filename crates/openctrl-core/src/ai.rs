@@ -91,6 +91,8 @@ pub enum AiTrouble {
     /// The reply is complete, but empty, too long or not understood. Says for the AI what is wrong with it, because the same
     /// request would only bring the same again.
     UselessReply(String),
+    /// The AI thought and thought without sending a step, so its reply was ended.
+    Endless,
     Stopped,
     /// Anything else, if the same request would only run into it again. In words for the person.
     Other(String),
@@ -106,6 +108,7 @@ impl AiTrouble {
             | AiTrouble::WrongChoice(_)
             | AiTrouble::TooLong(_)
             | AiTrouble::UselessReply(_)
+            | AiTrouble::Endless
             | AiTrouble::Other(_) => true,
             // It also comes when the person only took the mouse. The signal knows whether that was the end.
             AiTrouble::Stopped => false,
@@ -166,6 +169,7 @@ mod tests {
             (AiTrouble::TooLong(words()), true, None),
             (AiTrouble::BrokenReply, false, None),
             (AiTrouble::UselessReply(words()), true, None),
+            (AiTrouble::Endless, true, None),
             (AiTrouble::Stopped, false, None),
             (AiTrouble::Other(words()), true, None),
         ] {

@@ -212,6 +212,11 @@ pub fn ai_failed(trouble: AiTrouble) -> Problem {
             "What is done so far stays done. I can go on from here.",
             again,
         ),
+        AiTrouble::Endless => problem(
+            "Your AI came to no end",
+            "It thought for a very long time and sent no step. Another model may help. What is done so far stays done.",
+            settings,
+        ),
         AiTrouble::Unreachable(words) => problem("Your AI service does not answer", &words, again),
         AiTrouble::Wait(time, words) => {
             let words = with_the_time(&words, time);
@@ -465,6 +470,11 @@ mod tests {
                 Outcome::AiFailed(AiTrouble::Wait(Duration::from_secs(8), "Slow down.".into())),
                 "pause\nSlow down.",
                 go_on,
+            ),
+            (
+                Outcome::AiFailed(AiTrouble::Endless),
+                "Another model may help",
+                ai,
             ),
             // Trying again would bring the same card for ever.
             (

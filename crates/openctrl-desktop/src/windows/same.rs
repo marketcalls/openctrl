@@ -15,6 +15,8 @@ pub struct Shown<W> {
     pub entry: String,
     /// The id of the program itself. In a console it is another one than that of the app.
     pub inside: String,
+    /// What the makers of the program call it.
+    pub program: String,
     /// The file of the program.
     pub file: String,
 }
@@ -118,6 +120,37 @@ pub fn meant<W: Copy>(open: &[Shown<W>], name: &str, listed: Option<&Listed>) ->
     Meant::One(app, windows.map(|it| it.window).collect())
 }
 
+/// The same for an app that is ended by force. A browser can show nothing but apps that it made out of websites, and then only
+/// this reaches it. Closing it by its name would close those, so there it is not running.
+pub fn meant_to_end<W: Copy>(open: &[Shown<W>], name: &str, listed: Option<&Listed>) -> Meant<W> {
+    match meant(open, name, listed) {
+        Meant::Nobody => {}
+        found => return found,
+    }
+    let name = name.trim().to_lowercase();
+    let is_it = |it: &&Shown<W>| {
+        let files = [it.app.id.as_str(), it.file.as_str()].map(program_name);
+        let is_called = |known: &str| !known.is_empty() && known.to_lowercase() == name;
+        let is_listed = |listed: &Listed| !listed.id.is_empty() && listed.id == it.inside;
+        it.is_website()
+            && (is_called(&it.program)
+                || files.iter().any(|it| is_called(it))
+                || listed.is_some_and(is_listed))
+    };
+    let all: Vec<_> = open.iter().filter(is_it).collect();
+    let Some(first) = all.first() else {
+        return Meant::Nobody;
+    };
+    if all.iter().any(|it| it.inside != first.inside) {
+        return Meant::Several;
+    }
+    let app = Running {
+        name: first.program.clone(),
+        ..first.app.clone()
+    };
+    Meant::One(app, all.iter().map(|it| it.window).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +172,7 @@ mod tests {
             app,
             entry: String::new(),
             inside: id.into(),
+            program: name.into(),
             file: format!("C:\\Programs\\{file}"),
         }
     }
@@ -294,11 +328,51 @@ mod tests {
         // Without a window of its own, the browser is not running, and the others stay open.
         let nobody = meant(&open[..1], "Browser", Some(&browser));
         assert_eq!(nobody, Meant::Nobody);
+        // Whoever ends it by force means all that is open in it.
+        let ends = |open: &[Shown<u32>], name, listed| match meant_to_end(open, name, listed) {
+            Meant::One(app, windows) => (app.name, windows),
+            other => panic!("{name}: {other:?}"),
+        };
+        let only_apps = [open[0].clone(), open[3].clone()];
+        let whole = ("Example Browser".to_string(), vec![1, 4]);
+        for name in ["example browser", "browser"] {
+            assert_eq!(ends(&only_apps, name, None), whole, "{name}");
+        }
+        assert_eq!(ends(&only_apps, "Surf", Some(&browser)), whole);
+        // One of them by its name is still only that one.
+        assert_eq!(ends(&only_apps, "Mail", None), ("Mail".into(), vec![1]));
+        assert_eq!(ends(&open, "Browser", None).1, [2, 3]);
+        for name in ["Notes", ""] {
+            assert_eq!(meant_to_end(&only_apps, name, None), Meant::Nobody);
+        }
+        // What nobody could find out is no name and no id.
+        let unknown = Shown {
+            program: String::new(),
+            inside: String::new(),
+            ..only_apps[0].clone()
+        };
+        for (name, listed) in [("", None), ("Surf", listed("Surf", ""))] {
+            let found = meant_to_end(std::slice::from_ref(&unknown), name, listed.as_ref());
+            assert_eq!(found, Meant::Nobody);
+        }
+        // Two browsers that call themselves the same.
+        let other = Shown {
+            inside: "other.exe".into(),
+            app: Running {
+                id: "other.exe".into(),
+                ..only_apps[1].app.clone()
+            },
+            ..only_apps[1].clone()
+        };
+        let two = [only_apps[0].clone(), other];
+        let found = meant_to_end(&two, "Example Browser", None);
+        assert_eq!(found, Meant::Several);
     }
 
     fn made_of_a_website(window: Shown<u32>, entry: &str) -> Shown<u32> {
         Shown {
             entry: entry.into(),
+            program: "Example Browser".into(),
             ..window
         }
     }

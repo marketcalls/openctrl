@@ -208,6 +208,48 @@ fn the_same_request_is_not_sent_again_if_the_reply_was_too_long() {
     }
 }
 
+/// Some servers set no limit of their own, and a small model can think in circles for hours.
+#[test]
+fn a_reply_without_an_end_is_ended() {
+    let long = |letters| "é".repeat(letters);
+    for speaks in [Speaks::Common, Speaks::OpenRouter] {
+        let thinks = |letters| {
+            let usual = steps(speaks, &PIECES, End::Finished).into_iter();
+            let events: Vec<_> = usual
+                .map(|event| event.replace("Save it.", &long(letters)))
+                .collect();
+            assert!(events.iter().any(|event| event.len() > letters));
+            let server = Server::new([Answer::stream(&events)]);
+            ask(&connection(speaks, &server))
+        };
+        let (steps, end) = thinks(30_000);
+        assert_eq!(steps, expected(), "{speaks:?}");
+        assert!(end.is_ok(), "{speaks:?}: {end:?}");
+        let (steps, end) = thinks(70_000);
+        assert_eq!(steps, [], "{speaks:?}");
+        assert_eq!(end, Err(AiTrouble::Endless), "{speaks:?}");
+    }
+    for speaks in ALL {
+        let piece = long(10_000);
+        // In words, as some models think.
+        let answer = |pieces| {
+            let words = words(speaks, &vec![piece.as_str(); pieces], End::Finished);
+            let server = Server::new([Answer::stream(&words)]);
+            ask(&connection(speaks, &server)).1
+        };
+        assert!(answer(6).is_ok(), "{speaks:?}");
+        assert_eq!(answer(7), Err(AiTrouble::Endless), "{speaks:?}");
+        // In a step. The one before it has run.
+        let mut pieces = PIECES[..4].to_vec();
+        pieces.extend([piece.as_str(); 7]);
+        let server = Server::new([Answer::stream(&steps(speaks, &pieces, End::Finished))]);
+        let (steps, end) = ask(&connection(speaks, &server));
+        assert_eq!(steps, expected()[..1], "{speaks:?}");
+        let why = useless(end.map(|reply| reply.text));
+        assert!(why.contains("too long"), "{speaks:?}: {why}");
+    }
+}
+
 #[test]
 fn an_event_that_comes_twice_never_makes_a_step_twice() {
     let pieces = [

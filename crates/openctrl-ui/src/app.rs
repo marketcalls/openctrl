@@ -628,6 +628,44 @@ mod tests {
         all.iter().any(|window| window.downcast::<T>().is_some())
     }
 
+    /// "Undo that" would otherwise reach something in an app that they did before.
+    #[gpui::test]
+    fn what_was_done_to_a_window_of_openctrl_is_taken_back(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+        cx.run_until_parked();
+        let say = |words: &str, cx: &mut TestAppContext| {
+            for moment in [
+                Moment::Open(Open::default()),
+                Moment::Over(words.to_string().into()),
+            ] {
+                desk.overlay
+                    .update(cx, |overlay, cx| overlay.hear(moment, cx));
+                cx.run_until_parked();
+            }
+            assert!(desk.engine.submitted.take().is_empty(), "{words}");
+        };
+        let to_the_front = |cx: &mut TestAppContext| {
+            let mut all = cx.windows().into_iter();
+            let own = all.find(|it| it.downcast::<SettingsWindow>().is_some());
+            let show = |_, window: &mut Window, _: &mut App| window.activate_window();
+            own.unwrap().update(cx, show).unwrap();
+        };
+        say("open your settings", cx);
+        assert!(is_there::<SettingsWindow>(cx));
+        to_the_front(cx);
+        say("undo that", cx);
+        assert!(!is_there::<SettingsWindow>(cx));
+        say("undo that", cx);
+        assert!(!is_there::<SettingsWindow>(cx), "said twice");
+        say("open your settings", cx);
+        to_the_front(cx);
+        say("close this window", cx);
+        assert!(!is_there::<SettingsWindow>(cx));
+        say("undo that", cx);
+        assert!(is_there::<SettingsWindow>(cx));
+    }
+
     /// The person sees this window, and not the one with their half-written mail behind it.
     #[gpui::test]
     fn what_is_said_of_the_window_in_front_is_not_for_the_app_behind(cx: &mut TestAppContext) {

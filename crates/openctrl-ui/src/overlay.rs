@@ -80,6 +80,8 @@ pub struct Overlay {
     /// Where the window was put last. If it is somewhere else now, the person dragged it.
     placed: Point<Pixels>,
     moved: Moved,
+    /// The same before the person sent it elsewhere.
+    was_at: Option<(Point<Pixels>, Moved)>,
     /// An answer about something on the screen stands next to that, and not in the bar.
     notes: Entity<Notes>,
     numbers: Entity<Numbers>,
@@ -190,6 +192,7 @@ impl Overlay {
             corner: Point::default(),
             placed: Point::default(),
             moved: None,
+            was_at: None,
             leaving: None,
             first_words: None,
             asked_for_settings: false,
@@ -451,10 +454,11 @@ impl Overlay {
             BarEvent::Move(edges) => {
                 let edges = edges.clone();
                 let send = move |this: &mut Overlay, displays: &[Display]| {
-                    (this.corner, this.moved) = place::sent(displays, this.corner, &edges);
+                    this.send_to(&edges, displays);
                 };
                 self.place_after(send, cx);
             }
+            BarEvent::MoveBack => self.place_after(|this, _| this.send_back(), cx),
             BarEvent::Listen(true) => {
                 self.numbers
                     .update(cx, |numbers, _| numbers.bar_was_clicked());
@@ -795,6 +799,17 @@ impl Overlay {
         .detach();
     }
 
+    fn send_to(&mut self, edges: &[Edge], displays: &[Display]) {
+        self.was_at = Some((self.corner, self.moved));
+        (self.corner, self.moved) = place::sent(displays, self.corner, edges);
+    }
+
+    fn send_back(&mut self) {
+        if let Some(before) = self.was_at.take() {
+            (self.corner, self.moved) = before;
+        }
+    }
+
     fn notice_drag(&mut self, panel: &Panel) {
         if let Some(corner) = panel.corner()
             && place::is_elsewhere(corner, self.placed)
@@ -850,7 +865,7 @@ mod tests {
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, preferences};
     use crate::updates::tests::FakeUpdater;
-    use gpui::TestAppContext;
+    use gpui::{TestAppContext, point, px, size};
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{
         Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight,
@@ -977,6 +992,29 @@ mod tests {
             text: String::new(),
             fix: None,
         }
+    }
+
+    /// "Move the bar down." It hides something else there. "Undo that."
+    #[gpui::test]
+    fn the_bar_goes_back_to_where_it_was(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let display = Display {
+            area: Bounds::new(Point::default(), size(px(1920.0), px(1080.0))),
+            corner: Point::default(),
+            scale: 1.0,
+        };
+        let first = point(px(700.0), px(300.0));
+        desk.overlay.update(cx, |it, _| {
+            (it.corner, it.moved) = (first, Some(first));
+            it.send_to(&[Edge::Bottom], &[display]);
+            assert!(it.corner.y > first.y && it.moved != Some(first));
+            it.send_back();
+            assert_eq!((it.corner, it.moved), (first, Some(first)));
+            // Said twice, or after the person has dragged it.
+            it.corner = point(px(20.0), px(20.0));
+            it.send_back();
+            assert_eq!(it.corner, point(px(20.0), px(20.0)));
+        });
     }
 
     #[gpui::test]

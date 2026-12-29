@@ -9,15 +9,32 @@ use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
+use crate::scene::State;
 use crate::screen::{Desktop, Signal, Target};
 use std::fmt;
 use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
+
+/// How long one call may take. An agent that gives up earlier never hears what was done, and does it once more.
+#[derive(Clone, Copy)]
+pub struct Limit {
+    /// The first step always runs, or a slow computer would never get anywhere.
+    pub end: Instant,
+    /// How long a question to the person may stand there. One that has less time waits for the next call.
+    pub question: Duration,
+}
 
 /// What openctrl keeps from one call of an agent to the next.
 pub struct Visit {
     rest: Rest,
     /// What the agent saw last. Its numbers count until it sees something newer.
     shown: Seen,
+    /// Of the call that begins now.
+    pub limit: Option<Limit>,
+    /// Something was done in the last call.
+    ran: bool,
+    /// The agent does not know what that was.
+    is_cut_off: bool,
 }
 
 impl Visit {
@@ -28,7 +45,20 @@ impl Visit {
         Visit {
             rest,
             shown: Seen::default(),
+            limit: None,
+            ran: false,
+            is_cut_off: false,
         }
+    }
+
+    /// The agent gave up on the last call, so nobody has heard the answer.
+    pub fn was_cut_off(&mut self) {
+        self.is_cut_off |= self.ran;
+    }
+
+    /// The person let it go on after they had stopped it.
+    pub fn begins_anew(&mut self) {
+        self.rest.refused_once = false;
     }
 }
 
@@ -65,6 +95,16 @@ impl Hands<'_> {
     /// Carries out the steps in order, up to the first one that fails, and tells what is on the screen then. Without steps it only
     /// looks. Blocks, so never on the UI thread.
     pub fn work(&mut self, visit: &mut Visit, steps: Vec<Action>) -> Heard {
+        let is_cut_off = std::mem::take(&mut visit.is_cut_off);
+        if is_cut_off && !steps.is_empty() {
+            // Whoever does not know what ran often sends the same again.
+            visit.rest.notes.push(CUT_OFF.into());
+            let heard = self.run(visit, |run| run.carry_out_all(vec![]));
+            return Heard {
+                failed: true,
+                ..heard
+            };
+        }
         self.run(visit, |run| run.carry_out_all(steps))
     }
 
@@ -94,13 +134,18 @@ impl Hands<'_> {
         let rest = std::mem::replace(&mut visit.rest, Rest::new(Told::default()));
         let mut run = Run::new(&mut worker, rest);
         run.shown = std::mem::take(&mut visit.shown);
+        run.limit = visit.limit.take();
         let result = part(&mut run);
-        let (heard, rest, shown) = run.leave(result);
-        *visit = Visit { rest, shown };
+        visit.ran = run.reply.ran;
+        let heard;
+        (heard, visit.rest, visit.shown) = run.leave(result);
         heard
     }
 }
 
+const CUT_OFF: &str = "The call before this one was cut off, so you did not hear what ran. It stands above. Nothing of the \
+    steps that you sent now was tried. Look at what is there, and send only what is still to do.";
+const HAD_BEGUN: &str = "The step after that had begun, so it may have run as well.";
 const STOPPED: &str =
     "The person pressed Stop. openctrl does nothing more for you until they allow it again.";
 const REFUSED: &str = "The person said no for the second time. openctrl does nothing more for you until they allow it again.";
@@ -135,6 +180,7 @@ impl Run<'_, '_> {
 
     /// Whether there was an answer.
     fn ask_for_agent(&mut self, question: String, choices: Vec<String>) -> Result<bool, Outcome> {
+        let before = self.memory.notes.len();
         let _ = self.hear(Step::Ask(question, choices));
         if let Some(outcome) = self.reply.end.take() {
             return Err(outcome);
@@ -146,7 +192,7 @@ impl Run<'_, '_> {
             _ => Masked::fixed("The person did not answer."),
         };
         self.memory.talk.push(Turn::Screen(text));
-        self.memory.notes.clear();
+        self.memory.notes.truncate(before);
         Ok(answered)
     }
 
@@ -156,6 +202,11 @@ impl Run<'_, '_> {
             failed: true,
             over,
         };
+        let steps = &self.memory.progress.steps;
+        let has_begun = steps.last().is_some_and(|it| it.state == State::Now);
+        if self.reply.ran && has_begun {
+            self.note(HAD_BEGUN.into());
+        }
         let heard = match result {
             // Whatever else was the reason, the person pressed Stop.
             Err(_) if self.worker.signal.check().is_err() => fixed(STOPPED, true),
@@ -214,7 +265,7 @@ mod tests {
     use crate::address::Address;
     use crate::safety::Rules;
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Role};
+    use crate::screen::{ControlId, Role, Trouble};
     use crate::task::fake::*;
     use crate::task::stage::{Stage, stage};
 
@@ -341,6 +392,152 @@ mod tests {
             assert!(heard.failed && !heard.over);
         }
         assert!(!agent.asks(vec![agent.press("Light")]).failed);
+    }
+
+    fn limit(end: Duration, question: u64) -> Option<Limit> {
+        Some(Limit {
+            end: Instant::now() + end,
+            question: Duration::from_secs(question),
+        })
+    }
+
+    /// Many agents give up on a call after a minute, hear nothing of it, and do all of it once more.
+    #[test]
+    fn a_call_ends_in_time_and_says_what_ran() {
+        let mut agent = Agent::new(page());
+        agent.visit.limit = limit(Duration::from_millis(200), 0);
+        let slow = |_: &mut World| std::thread::sleep(Duration::from_millis(300));
+        agent.stage.at(Moment::Act, slow);
+        let heard = agent.asks(vec![agent.press("Light"), agent.press("Next")]);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        assert!(agent.screen.contains("\"Pressing Light\": done"));
+        let late = "\"Pressing Next\": not done yet, because this call has taken too long";
+        assert!(agent.screen.contains(late), "{}", agent.screen);
+        // However slow the computer is, each call does something.
+        agent.visit.limit = limit(Duration::ZERO, 45);
+        assert!(!agent.asks(vec![agent.press("Next")]).failed);
+        assert!(agent.screen.contains("Window: \"Second\""));
+        // The end of one call is not that of the next.
+        let write = |text: &str| Action::SetValue(agent.number("Title"), text.into());
+        let both = vec![write("a"), write("b")];
+        assert!(!agent.asks(both).failed);
+    }
+
+    #[test]
+    fn nobody_is_asked_what_came_of_a_step_if_there_is_no_time_to_answer() {
+        for (left, asked) in [(40, 0), (50, 1)] {
+            let mut agent = Agent::new(page());
+            agent.stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+            agent.visit.limit = limit(Duration::from_secs(left), 45);
+            assert!(agent.asks(vec![agent.press("Light")]).failed);
+            assert_eq!(agent.stage.person.questions.len(), asked, "{left}");
+        }
+    }
+
+    #[test]
+    fn a_question_comes_only_if_there_is_time_to_answer_it() {
+        let mut agent = Agent::new(vec![chat()]);
+        agent.stage.person.yes = [true].into();
+        agent.visit.limit = limit(Duration::from_secs(40), 45);
+        let write = Action::SetValue(agent.number("Message"), "hi".into());
+        let heard = agent.asks(vec![write, agent.press("Send")]);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.person.questions.len(), 0);
+        assert_eq!(agent.stage.value("Message"), "hi");
+        assert!(agent.screen.contains("not done yet"), "{}", agent.screen);
+        // At the beginning of a call there is.
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        assert_eq!(agent.stage.sent(), ["hi"]);
+    }
+
+    #[test]
+    fn a_wait_that_was_cut_short_does_not_say_that_nothing_came() {
+        let mut agent = Agent::new(page());
+        let wait = |seconds| Action::WaitFor("Moon".into(), Duration::from_secs(seconds));
+        for (seconds, says) in [(60, "not done yet"), (5, "It did not appear")] {
+            agent.visit.limit = limit(Duration::from_secs(20), 45);
+            assert!(agent.asks(vec![wait(seconds)]).failed);
+            assert!(agent.screen.contains(says), "{}", agent.screen);
+            let waited = agent.stage.world.borrow_mut().waits_for.take();
+            assert!(waited.unwrap() <= Duration::from_secs(seconds.min(20)));
+        }
+    }
+
+    #[test]
+    fn an_agent_that_gave_up_hears_first_what_ran() {
+        let mut agent = Agent::new(page());
+        let give_up = |agent: &mut Agent| {
+            let signal = Signal::default();
+            agent.stage.world.borrow_mut().signal = signal.clone();
+            agent.stage.after(1, Moment::Act, move |_| signal.stop());
+            agent.asks(vec![agent.press("Light"), agent.press("Next")]);
+            agent.visit.was_cut_off();
+            agent.stage.world.borrow_mut().signal = Signal::default();
+        };
+        let plan = vec![agent.press("Light"), agent.press("Next")];
+        give_up(&mut agent);
+        let ran = agent.stage.inputs();
+        // It sends the same once more.
+        let heard = agent.asks(plan);
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), ran);
+        for says in [
+            "\"Pressing Light\": done",
+            "cut off",
+            "may have run as well",
+        ] {
+            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+        }
+        let name = Action::SetValue(agent.number("Name"), "plan".into());
+        assert!(!agent.asks(vec![name]).failed, "it knows now");
+        assert!(!agent.screen.contains("cut off"));
+
+        // With a look it knows as well.
+        let mut agent = Agent::new(page());
+        give_up(&mut agent);
+        assert!(!agent.asks(vec![]).failed);
+        assert!(agent.screen.contains("\"Pressing Light\": done"));
+        let name = Action::SetValue(agent.number("Name"), "plan".into());
+        assert!(!agent.asks(vec![name]).failed);
+
+        // Whatever it asks the person in between.
+        let mut agent = Agent::new(page());
+        give_up(&mut agent);
+        agent.stage.person.answers = ["Tea".into()].into();
+        let visit = &mut agent.visit;
+        let ask = |hands: &mut Hands| hands.ask(visit, "Which one?".into(), vec![]);
+        agent.stage.hands(ask);
+        agent.asks(vec![]);
+        assert!(agent.screen.contains("may have run"), "{}", agent.screen);
+
+        // Nothing had run, so there is nothing to hear.
+        let mut agent = Agent::new(page());
+        let signal = Signal::default();
+        agent.stage.world.borrow_mut().signal = signal.clone();
+        agent.stage.at(Moment::Find, move |_| signal.stop());
+        let light = agent.press("Light");
+        agent.asks(vec![light.clone()]);
+        agent.visit.was_cut_off();
+        agent.stage.world.borrow_mut().signal = Signal::default();
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+        assert!(!agent.asks(vec![light]).failed);
+        assert!(!agent.screen.contains("may have run"), "{}", agent.screen);
+    }
+
+    /// "Go on" is a new beginning.
+    #[test]
+    fn whoever_is_allowed_again_may_hear_one_no() {
+        let mut agent = Agent::new(vec![chat()]);
+        agent.stage.person.yes = [false, false, false].into();
+        let write = Action::SetValue(agent.number("Message"), "hi".into());
+        assert!(!agent.asks(vec![write]).failed);
+        assert!(!agent.asks(vec![agent.press("Send")]).over);
+        assert!(agent.asks(vec![agent.press("Send")]).over);
+        agent.visit.begins_anew();
+        agent.stage.world.borrow_mut().noes = 0;
+        assert!(!agent.asks(vec![]).over);
+        assert!(!agent.asks(vec![agent.press("Send")]).over);
     }
 
     #[test]

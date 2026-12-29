@@ -116,12 +116,22 @@ fn protects(name: &str) -> bool {
     ["everything", "hidden"].contains(&name)
 }
 
-fn keep(folder: &Path, settings: &Settings, unread: &Cell<bool>) -> io::Result<()> {
+fn keep(
+    folder: &Path,
+    settings: &Settings,
+    unread: &Cell<bool>,
+    last_agent: &LastAgent,
+) -> io::Result<()> {
+    let had_agents = look(folder).is_some_and(|before| before.agents);
     if unread.take() {
         // Nobody knows what was in it, so it must not be lost. Moving it also works without the right to read it.
         let _ = fs::rename(folder.join(FILE), folder.join(DAMAGED));
     }
-    write(folder, settings)
+    write(folder, settings)?;
+    if had_agents && !settings.agents {
+        last_agent.is_switched_off();
+    }
+    Ok(())
 }
 
 /// The person said yes to a private app or site in the middle of a task. If it cannot be kept, they are asked again next time.
@@ -193,7 +203,8 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
-        keep(&self.folder, settings, &self.unread).map_err(|error| error.to_string())?;
+        keep(&self.folder, settings, &self.unread, &self.last_agent)
+            .map_err(|error| error.to_string())?;
         self.speech.changed();
         Ok(())
     }
@@ -382,6 +393,20 @@ mod tests {
         assert_eq!(look(&folder.0), None);
     }
 
+    /// Whoever refused an agent can allow it again like that.
+    #[test]
+    fn switching_agents_off_is_noticed() {
+        let folder = Folder::new("agents");
+        let last = LastAgent::default();
+        let set = |agents| {
+            let settings = Settings { agents, ..dark() };
+            keep(&folder.0, &settings, &Cell::default(), &last).unwrap();
+            last.times_off()
+        };
+        assert_eq!([false, true, true].map(set), [0, 0, 0]);
+        assert_eq!([false, false, true, false].map(set), [1, 1, 1, 2]);
+    }
+
     fn read(folder: &Path) -> (Settings, Option<String>) {
         super::read(folder, &Cell::default())
     }
@@ -450,11 +475,17 @@ mod tests {
         assert_eq!(settings, Settings::default());
         let problem = problem.unwrap();
         assert!(problem.contains("stays out of"), "{problem}");
-        keep(&folder.0, &dark(), &unread).unwrap();
+        keep(&folder.0, &dark(), &unread, &LastAgent::default()).unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
         assert_eq!(read(&folder.0), (dark(), None));
         // From now on it is a file like any other.
-        keep(&folder.0, &Settings::default(), &unread).unwrap();
+        keep(
+            &folder.0,
+            &Settings::default(),
+            &unread,
+            &LastAgent::default(),
+        )
+        .unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
     }
 

@@ -310,6 +310,17 @@ mod tests {
             ("type \u{201c}Hello.\u{201d}", "Hello"),
             ("type வணக்கம்", "வணக்கம்"),
             ("Type a b c", "a b c"),
+            ("Type S A R A", "S A R A"),
+            ("Type It is late. I will go.", "It is late. I will go."),
+            (
+                "Type the dog ran over to my note.",
+                "the dog ran over to my note",
+            ),
+            // No field has so long a name.
+            (
+                "Type we met in the small dark room behind the bar.",
+                "we met in the small dark room behind the bar",
+            ),
             ("type type", "type"),
             ("okay, type press enter", "press enter"),
             ("type I want to go", "I want to go"),
@@ -325,6 +336,7 @@ mod tests {
         ] {
             assert_eq!(read(said), Some((text.into(), None)), "{said}");
         }
+        assert_eq!(without_asking("justice for all"), "justice for all");
     }
 
     /// Most letters have such sentences.
@@ -374,9 +386,13 @@ mod tests {
             "hello and send it to Sam",
             "I come home and open the door",
             "we sign it and send it and go home",
+            "hello and click the second one",
         ] {
             assert_eq!(can_be_both(said).as_deref(), Some(said));
         }
+        // An order stands at the end.
+        let long = "we came home and open doors were all that we could see there";
+        assert_eq!(can_be_both(long), None);
         for said in [
             "hello and send it",
             "hello and send the message now",
@@ -427,6 +443,11 @@ mod tests {
                 "subject line",
             ),
             ("type shoes on the search bar", "shoes", "search bar"),
+            (
+                "type tea on the table in the title field",
+                "tea on the table",
+                "title field",
+            ),
         ] {
             assert_eq!(
                 read(said),
@@ -434,6 +455,14 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn an_address_begins_with_a_name() {
+        let address = with_address("Sam at example.com").unwrap();
+        assert_eq!(address.split_once('@'), Some(("sam", "example.com")));
+        assert_eq!(with_address("(sam) at example.com"), None);
+        assert_eq!(with_address("sam or kim at example.com"), None);
     }
 
     #[test]

@@ -70,7 +70,7 @@ impl Desk {
     /// The system does it, and the app cannot save anything.
     pub fn end_app(&mut self, found: &Found, signal: &Signal) -> Done {
         let app = &found.target.app;
-        // Its window belongs to the program that shows every other page as well.
+        // Its window belongs to the program that shows the other pages.
         if let Some(browser) = self.browser_around(found) {
             return Err(Trouble::Failed(runs_inside(&browser)));
         }
@@ -96,12 +96,18 @@ impl Desk {
         Ok(None)
     }
 
-    /// The name of the browser, if the app is made of a website.
+    /// The name of the browser, if the app is made of a website and the browser shows something else as well.
     fn browser_around(&mut self, found: &Found) -> Option<String> {
-        let app = &found.target.app;
+        let (app, windows) = (&found.target.app, &found.windows);
         let is_website = |it: &HWND| is_made_of_a_website(&system::entry(*it), &app.id);
-        let is_inside = found.windows.iter().any(is_website);
-        is_inside.then(|| self.windows.programs.running(app.pid).name)
+        if !windows.iter().any(is_website) {
+            return None;
+        }
+        let programs: Vec<_> = windows.iter().map(|it| system::app_of(*it)).collect();
+        let is_other = |it: &HWND| !windows.contains(it) && programs.contains(&system::app_of(*it));
+        let open = system::shown(&mut self.windows.programs);
+        let has_others = open.iter().any(|it| is_other(&it.window));
+        has_others.then(|| self.windows.programs.running(app.pid).name)
     }
 
     fn asks_inside(&mut self, window: HWND, before: Option<&Reading>) -> bool {

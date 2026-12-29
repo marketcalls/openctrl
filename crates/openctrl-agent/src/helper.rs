@@ -32,7 +32,8 @@ to get a picture of the window too, if the list of controls is not enough.";
 
 const DO_STEPS: &str = "\
 Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened \
-and has the new controls, so there is no need for `see` afterwards.";
+and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the \
+rest in a new call. If a call was cut off, use `see` first. It says which steps ran.";
 
 const ASK_USER: &str = "\
 Asks the person something that only they know, in openctrl's window. Not for permission: openctrl asks for that itself, and an \

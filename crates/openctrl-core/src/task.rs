@@ -54,7 +54,7 @@ pub(crate) use replay::Replay;
 pub use step::NOT_FILLED;
 pub(crate) use step::can_commit;
 pub(crate) use visit::Nobody;
-pub use visit::{Hands, Heard, Visit};
+pub use visit::{Hands, Heard, Limit, Visit};
 
 /// What a person says to a safety question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

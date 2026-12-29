@@ -74,6 +74,10 @@ impl Failure {
         Failure::useless(CALLED_TWICE.into())
     }
 
+    pub(crate) fn endless() -> Failure {
+        Failure::last(AiTrouble::Endless)
+    }
+
     pub(crate) fn too_long() -> Failure {
         Failure::useless(TOO_LONG.into())
     }

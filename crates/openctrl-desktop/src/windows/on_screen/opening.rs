@@ -115,7 +115,7 @@ fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
 /// To end it, everything else in the browser would have to go as well.
 #[test]
 #[ignore = "needs a screen"]
-fn an_app_made_of_a_website_is_not_ended_by_force() {
+fn an_app_made_of_a_website_is_ended_by_force_only_if_nothing_goes_with_it() {
     let mut bench = Bench::with("website stays");
     let look = bench.look();
     let app = look.front.clone();
@@ -123,6 +123,23 @@ fn an_app_made_of_a_website_is_not_ended_by_force() {
     let browser = system::Programs::default().running(app.pid).name;
     assert_ne!(browser, app.name);
     let end = Action::EndApp(app.name.clone());
+    assert_eq!(bench.run(&look, end.clone()), Ok(None));
+    assert!(!bench.app.wait().unwrap().success());
+    // By the name of the browser as well, which has no window of its own. But that closes nothing.
+    let mut bench = Bench::with("website stays");
+    let look = bench.look();
+    let close = Action::CloseApp(browser.clone());
+    let not_running = Trouble::Failed("This app is not running.".into());
+    assert_eq!(bench.run(&look, close), Err(not_running));
+    let all = Action::EndApp(browser.clone());
+    assert_eq!(bench.run(&look, all), Ok(None));
+    assert!(!bench.app.wait().unwrap().success());
+
+    let mut bench = Bench::with("website stays");
+    assert_eq!(bench.press(Role::Button, "Steal the focus"), Ok(None));
+    bench.expect("stolen Other");
+    bench.windows.settle(LONG);
+    let look = bench.look();
     let inside = Trouble::Failed(closing::runs_inside(&browser));
     assert_eq!(bench.run(&look, end), Err(inside));
     assert_eq!(bench.app.try_wait().unwrap(), None, "it still runs");

@@ -4,6 +4,7 @@ use openctrl_core::ai::AiTrouble;
 use openctrl_drivers::{KNOWN, Known, Offer, Provider};
 use openctrl_ui::{Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Where keys are kept.
@@ -80,7 +81,10 @@ pub fn connect(to: &ServiceAt, new: Option<String>, keys: &dyn Keys, offers: Off
                 format!("{name} no longer accepts your key.")
             }
             AiTrouble::NoInternet => "There is no internet connection.".into(),
-            AiTrouble::BrokenReply | AiTrouble::UselessReply(_) | AiTrouble::Stopped => {
+            AiTrouble::BrokenReply
+            | AiTrouble::UselessReply(_)
+            | AiTrouble::Endless
+            | AiTrouble::Stopped => {
                 format!("The answer of {name} broke off. Please try again.")
             }
             AiTrouble::Unreachable(words)
@@ -190,9 +194,19 @@ pub fn agents(helper: &Path) -> Vec<KnownAgent> {
 
 /// Which coding agent used openctrl last. Clones belong together.
 #[derive(Clone, Default)]
-pub struct LastAgent(Arc<Mutex<Option<String>>>);
+pub struct LastAgent(Arc<Mutex<Option<String>>>, Arc<AtomicU64>);
 
 impl LastAgent {
+    /// The person has just switched it off that agents may use openctrl.
+    pub fn is_switched_off(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How often they did. Between two calls, an agent would not notice that it was off.
+    pub fn times_off(&self) -> u64 {
+        self.1.load(Ordering::SeqCst)
+    }
+
     pub fn is(&self, name: &str) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(name.into());
     }

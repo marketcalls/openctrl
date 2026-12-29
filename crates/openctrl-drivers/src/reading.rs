@@ -9,7 +9,9 @@ use rig_core::message::{AssistantContent, ToolFunction};
 use rig_core::streaming::{Item, Part, PartKind, Relayed, StreamEvent};
 use serde_json::{Map, Value, json};
 
-const MOST_BYTES: usize = 1024 * 1024;
+/// Of everything that comes in one reply. About as much as fits into the limit that most services are given. The others may know
+/// no limit at all.
+const MOST_LETTERS: usize = 64_000;
 
 #[derive(Default)]
 pub(crate) struct Reading {
@@ -17,6 +19,8 @@ pub(crate) struct Reading {
     call: Option<Part>,
     /// Words outside of a tool call.
     said: String,
+    /// With all that the AI thinks.
+    letters: usize,
     /// The first piece is here.
     pub(crate) began: bool,
 }
@@ -60,6 +64,19 @@ impl Reading {
     }
 
     fn event(&mut self, event: StreamEvent) -> News {
+        if let StreamEvent::Text { text: more, .. }
+        | StreamEvent::Reasoning { text: more, .. }
+        | StreamEvent::Arguments { json: more, .. } = &event
+        {
+            self.letters += more.chars().count();
+            if self.letters > MOST_LETTERS {
+                let failure = match self.call {
+                    Some(_) => Failure::too_long(),
+                    None => Failure::endless(),
+                };
+                return News::StepsAndFailure(vec![], failure);
+            }
+        }
         match event {
             StreamEvent::Start {
                 part,
@@ -92,9 +109,6 @@ impl Reading {
             }
             StreamEvent::Text { text, .. } => {
                 self.said.push_str(&text);
-                if self.said.len() > MOST_BYTES {
-                    return News::StepsAndFailure(vec![], Failure::broken());
-                }
             }
             StreamEvent::End {
                 part,

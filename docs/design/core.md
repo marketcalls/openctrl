@@ -141,7 +141,11 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
 
 - The agent starts a small helper program, which reaches the app through a socket that only this user can open. There is no
   network port, so no website or other computer can reach it. The first connection of each agent is confirmed in openctrl.
-- When the agent takes a call back or ends, openctrl stops before the next step.
+- When the agent takes a call back or ends, openctrl stops before the next step. Whatever the agent sends next is not carried out:
+  it first hears which steps had run, because many agents send the same list again.
+- One call takes at most 52 seconds. Then it ends and says which steps ran, and the agent sends the rest in a new one. A question
+  that would have less than its 45 seconds waits for the next call.
+- Between two sentences of a dictation, agents are told to come back later. Otherwise the next sentence would go to them.
 - The agent runs under its own sign-in, which openctrl never sees.
 - A question that needs a yes appears in openctrl's own window. No answer within 45 seconds counts as no, because an agent may
   give up after 60 and try again.
@@ -258,7 +262,8 @@ counts, too.
 front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.
 
 **A reply that is of no use** is not asked for again in the same words, because the same would come back. The AI hears what was
-wrong with it: empty, too long, or which step nobody understands. After three in a row, the task stops and says so.
+wrong with it: empty, too long, or which step nobody understands. After three in a row, the task stops and says so. A model that
+thinks in circles is ended after 64,000 letters and asked once more. After that openctrl says that another model may help.
 
 **Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run. Otherwise the next
 request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
@@ -384,8 +389,11 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
-  all of them, `see` included, until the user allows the agent again in openctrl.
+  all of them, `see` included, until the user allows the agent again in openctrl. After "Don't allow" the agent cannot ask again.
+  Whoever changes their mind turns the switch for coding agents off and on.
 - **Always allow** can be chosen only for lookups that change nothing.
+- **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
+  allowed again. Esc twice counts only during a call.
 - **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume. A Stop
   button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
   blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test
@@ -476,7 +484,7 @@ check sends no ID, no version and nothing about the user. [Call]
 
 | Problem | What happens |
 |---|---|
-| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
+| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. A service that takes the request and stays silent gets one more try. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
 | The task has become too long for the model | Leave out the old screens and the long texts, and go on |
 | A window that the system keeps from openctrl, such as one of an administrator | Tell the model, which can work in other windows |
 | Key missing or refused | Say so and open the key setting |

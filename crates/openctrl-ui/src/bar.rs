@@ -28,7 +28,7 @@ use gpui::{
     Window, div, point, px,
 };
 use openctrl_core::short::Short;
-use openctrl_core::touch::{says_no_thanks, says_thanks};
+use openctrl_core::touch::{says_no_thanks, says_thanks, takes_back};
 use openctrl_core::{Action, Fix, It, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
@@ -71,6 +71,8 @@ pub enum BarEvent {
     NoteRead,
     /// To these edges of the display, or back to where it was at first.
     Move(Vec<Edge>),
+    /// To where it was before that.
+    MoveBack,
     /// What is shown got higher or lower.
     Resized,
 }
@@ -106,6 +108,8 @@ pub struct Bar {
     open: Option<Open>,
     /// Since when it only waits to listen again, such as for the microphone. By the clock, because a computer can sleep.
     pauses: Option<SystemTime>,
+    /// What the person said last, if that was about openctrl itself.
+    own: Option<(Own, SystemTime)>,
     /// What the bar itself put into the line last. Anything else there was typed.
     wrote: String,
     /// What those words mean, if they were spoken in another language.
@@ -162,6 +166,8 @@ const STILL_KNOWN: Duration = Duration::from_secs(2);
 
 /// For how long the bar stays while it only waits to listen again.
 const PAUSES: Duration = Duration::from_secs(5 * 60);
+/// As long as for everything else that openctrl did.
+const STILL_MEANT: Duration = Duration::from_secs(5 * 60);
 
 /// What can be said to a card that is only there to be read. A question has rules of its own, see [`asked`].
 fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
@@ -296,6 +302,7 @@ impl Bar {
             listening: None,
             open: None,
             pauses: None,
+            own: None,
             wrote: String::new(),
             english: None,
             translated_from: None,
@@ -463,6 +470,9 @@ impl Bar {
             (Aside::Stop, _) if asks || self.engine.is_working() => {
                 self.engine.add(&Wish::spoken("stop", None));
             }
+            (Aside::Stop, To::Bar) if self.engine.has_agent() => {
+                self.submit(Wish::spoken("stop", None), window, cx);
+            }
             (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
             (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
                 // "Go on" could come from the film as well.
@@ -592,7 +602,10 @@ impl Bar {
                     }
                     goes_on
                 }
-                _ if self.engine.add(&wish) => true,
+                _ if self.engine.add(&wish) => {
+                    self.own = None;
+                    true
+                }
                 _ => return self.submit(wish, window, cx), // it has ended meanwhile
             },
             Moment::Problem { title, .. } => {
@@ -801,8 +814,11 @@ impl Bar {
     /// Whether it was about openctrl itself. That is done here, because the engine only knows the windows of other apps.
     fn is_about_openctrl(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        if texts.clone().any(|text| takes_back(text)) {
+            return self.takes_own_back(cx);
+        }
         let about = texts.find_map(|text| own::read(&without_fillers(text)));
-        match about {
+        match about.clone() {
             Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
             Some(Own::Move(edges)) => cx.emit(BarEvent::Move(edges)),
             Some(does @ (Own::Close | Own::Minimize)) => {
@@ -815,6 +831,25 @@ impl Bar {
                 });
             }
             None => return false,
+        }
+        self.own = about.map(|own| (own, SystemTime::now()));
+        true
+    }
+
+    /// Whether they mean what they said about openctrl a moment ago. Said twice, it still means the same.
+    fn takes_own_back(&self, cx: &mut Context<Self>) -> bool {
+        let is_new = |since: &SystemTime| since.elapsed().is_ok_and(|time| time < STILL_MEANT);
+        let Some((own, _)) = self.own.as_ref().filter(|(_, since)| is_new(since)) else {
+            return false;
+        };
+        match own {
+            Own::Move(_) => cx.emit(BarEvent::MoveBack),
+            Own::Settings => {
+                if let Some(window) = own::in_front(cx) {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                }
+            }
+            Own::Close | Own::Minimize => cx.emit(BarEvent::WantsSettings(None)),
         }
         true
     }
@@ -1031,6 +1066,7 @@ impl Bar {
         window.focus(&self.focus, cx);
         let (show, scenes) = Show::new();
         self.engine.submit(&wish, show);
+        self.own = None;
         self.starting = true;
         let text = wish.words;
         self.follow(text.clone(), scenes, window, cx);
@@ -1689,6 +1725,7 @@ pub mod tests {
         pub app_asks: std::cell::Cell<bool>,
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
+        pub has_agent: std::cell::Cell<bool>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
         /// The person types or speaks.
@@ -1724,6 +1761,10 @@ pub mod tests {
 
         fn is_working(&self) -> bool {
             self.works.get()
+        }
+
+        fn has_agent(&self) -> bool {
+            self.has_agent.get()
         }
 
         fn answer(&self, wish: &Wish) {
@@ -2594,6 +2635,51 @@ pub mod tests {
         assert!(desk.has_said(BarEvent::WantsSettings(None)));
     }
 
+    /// The engine never hears of it, and would take back something older in another app.
+    #[gpui::test]
+    fn what_was_said_about_openctrl_can_be_taken_back(cx: &mut TestAppContext) {
+        let that = |desk: &Desk, cx: &mut TestAppContext| {
+            hear(desk, [says("undo"), over("Undo that.")], cx);
+        };
+        let desk = Desk::new(cx);
+        hear(&desk, [open(), says("m"), over("Move the bar down.")], cx);
+        that(&desk, cx);
+        assert!(desk.has_said(BarEvent::MoveBack));
+        that(&desk, cx);
+        assert!(submitted(&desk).is_empty(), "said twice");
+        // In the bar's own words of another language.
+        let wish = Wish::spoken("அதை undo பண்ணு", Some("Undo that."));
+        hear(&desk, [says("அதை"), Moment::Over(wish)], cx);
+        assert!(submitted(&desk).is_empty());
+        // Nobody has closed anything, so there is nothing to open.
+        assert!(!desk.has_said(BarEvent::WantsSettings(None)));
+        let age = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| {
+            bar.own.as_mut().unwrap().1 -= Duration::from_secs(5 * 60);
+        };
+        desk.window.update(cx, age).unwrap();
+        that(&desk, cx);
+        assert_eq!(submitted(&desk), ["Undo that."], "that was long ago");
+
+        let desk = Desk::new(cx);
+        hear(&desk, [open(), says("m"), over("Move the bar down.")], cx);
+        hear(&desk, [says("m"), over("Open the calculator.")], cx);
+        that(&desk, cx);
+        assert!(!desk.has_said(BarEvent::MoveBack), "the app came later");
+
+        // While a task runs, the same.
+        let desk = at_work(cx);
+        hear(&desk, [open(), says("m"), over("Move the bar down.")], cx);
+        that(&desk, cx);
+        assert!(desk.has_said(BarEvent::MoveBack));
+        assert!(desk.engine.added.borrow().is_empty());
+        let desk = at_work(cx);
+        hear(&desk, [open(), says("m"), over("Move the bar down.")], cx);
+        hear(&desk, [says("a"), over("Also the second one.")], cx);
+        that(&desk, cx);
+        assert!(!desk.has_said(BarEvent::MoveBack));
+        assert_eq!(desk.engine.added.borrow().len(), 2);
+    }
+
     /// Whoever closes it does not wait for a microphone any more.
     #[gpui::test]
     fn a_closed_bar_waits_for_nothing(cx: &mut TestAppContext) {
@@ -2806,6 +2892,13 @@ pub mod tests {
             assert!(desk.engine.added.borrow().is_empty());
             assert!(!desk.has_said(BarEvent::Dismissed));
         }
+        // A coding agent thinks between two calls.
+        let desk = Desk::new(cx);
+        desk.engine.has_agent.set(true);
+        hear(&desk, [plays(), Moment::Aside(Aside::Wait)], cx);
+        assert!(submitted(&desk).is_empty());
+        hear(&desk, [Moment::Aside(Aside::Stop)], cx);
+        assert_eq!(submitted(&desk), ["stop"]);
         // Something works that the bar does not show. A new command would end it.
         let desk = Desk::new(cx);
         desk.engine.works.set(true);

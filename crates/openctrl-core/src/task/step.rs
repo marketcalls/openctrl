@@ -5,6 +5,7 @@ use super::no_questions;
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
+use super::visit::Limit;
 use super::words;
 use super::{Consent, ForGood, Outcome};
 use crate::action::{Action, Keys};
@@ -36,6 +37,8 @@ enum Fate {
     Corrected,
     /// It may have happened.
     Unclear(Whose),
+    /// It was not tried, because the coding agent does not wait so long for the answer.
+    Late,
 }
 
 /// What a step does that needs a yes, or would need one if the person had not asked for it.
@@ -69,6 +72,11 @@ impl Run<'_, '_> {
             self.note(NOTHING_AFTER.into());
             return Ok(ControlFlow::Break(()));
         }
+        if self.is_late(Duration::ZERO) {
+            self.tell_step(&known, LATE);
+            self.note(NOTHING_AFTER.into());
+            return Ok(ControlFlow::Break(()));
+        }
         self.reply.steps.push(key.clone());
         if self.memory.ran_before(&self.reply.steps) {
             self.tell_step(&known, RAN_BEFORE);
@@ -95,8 +103,10 @@ impl Run<'_, '_> {
             fate => {
                 self.memory.record.spoil();
                 // After a no, or if there was only something to look at, the step before this one was the last.
-                let was_not_tried =
-                    matches!(fate, Fate::Refused | Fate::Corrected | Fate::LeftOut(..));
+                let was_not_tried = matches!(
+                    fate,
+                    Fate::Refused | Fate::Corrected | Fate::LeftOut(..) | Fate::Late
+                );
                 if !was_not_tried && !only_looks(&action) {
                     self.memory.last = Last::Failed;
                 }
@@ -112,6 +122,12 @@ impl Run<'_, '_> {
         }
     }
 
+    /// Whether what takes so long would end after the coding agent has given up. Something has to be done in every call.
+    fn is_late(&self, takes: Duration) -> bool {
+        let is_over = |limit: Limit| Instant::now() + takes >= limit.end;
+        self.reply.ran && self.limit.is_some_and(is_over)
+    }
+
     /// Whether the person has just added something. It goes to the AI with the next turn, and the plan from before is over.
     pub(super) fn is_corrected(&mut self) -> bool {
         let added = self.take_added();
@@ -124,14 +140,23 @@ impl Run<'_, '_> {
         if key.leads_nowhere() {
             return Ok(not(Trouble::Gone));
         }
-        let Some(real) = filled(action, |text| self.memory.masker.fill_in(text)) else {
+        let Some(mut real) = filled(action, |text| self.memory.masker.fill_in(text)) else {
             return Ok(not(Trouble::Failed(NOT_FILLED.into())));
         };
+        let mut is_cut_short = false;
+        if let (Action::WaitFor(_, time), Some(limit)) = (&mut real, self.limit) {
+            let left = limit.end.saturating_duration_since(Instant::now());
+            is_cut_short = left < *time;
+            *time = left.min(*time);
+        }
         self.memory.told.fills_in_secret =
             !matches!(action, Action::WaitFor(..)) && real != *action;
         let fate = self.attempt(&real, key);
         self.memory.told.fills_in_secret = false;
-        fate
+        match fate {
+            Ok(Fate::Not(..)) if is_cut_short => Ok(Fate::Late),
+            fate => fate,
+        }
     }
 
     /// The steps after this one were planned for a world in which it worked.
@@ -165,6 +190,7 @@ impl Run<'_, '_> {
                 self.memory.refused_once = true;
                 self.tell_step(known, REFUSED);
             }
+            Fate::Late => self.tell_step(known, LATE),
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
             Fate::Unclear(whose) => {
@@ -250,6 +276,9 @@ impl Run<'_, '_> {
                 }
                 Verdict::Ask(question) => {
                     let Some(yes) = &agreed else {
+                        if self.limit.is_some_and(|it| self.is_late(it.question)) {
+                            return Ok(Fate::Late);
+                        }
                         let again = self.memory.ran.contains(&doing);
                         if again {
                             self.begin(format!("{doing} again"));
@@ -634,9 +663,10 @@ impl Run<'_, '_> {
         };
         let question = format!("{doing}: {question}");
         let choices = choices.map(String::from);
-        let person = &mut self.worker.person;
-        let answer = person.answers(&question, "", &choices, self.worker.signal);
-        let answer = answer.map(|answer| answer.words);
+        let has_time = !self.limit.is_some_and(|it| self.is_late(it.question));
+        let (person, signal) = (&mut self.worker.person, self.worker.signal);
+        let answer = has_time.then(|| person.answers(&question, "", &choices, signal));
+        let answer = answer.flatten().map(|answer| answer.words);
         self.show();
         self.settle()?;
         self.memory.last = match answer.as_deref() {
@@ -715,6 +745,8 @@ const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but 
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 const ADDED: &str = "not done, because the person has just added something. Read it first.";
+const LATE: &str =
+    "not done yet, because this call has taken too long. Go on with this step in a new call.";
 const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \

@@ -93,6 +93,8 @@ pub struct Ended {
     pub numbered: Option<Numbered>,
     /// Something was done, or may have been, that a second time would do once more. Only for what needs no AI.
     pub in_part: bool,
+    /// Their words were a text and no command, and it stands there now, or a part of it.
+    pub wrote: bool,
 }
 
 impl From<Problem> for Ended {
@@ -103,6 +105,7 @@ impl From<Problem> for Ended {
             end: End::nothing(),
             numbered: None,
             in_part: false,
+            wrote: false,
         }
     }
 }
@@ -283,6 +286,7 @@ impl Job {
                         job: None,
                         numbered: None,
                         in_part: false,
+                        wrote: false,
                     });
                 }
                 Played::NeedsAi(so_far) => {
@@ -342,6 +346,7 @@ impl Job {
             end,
             numbered,
             in_part: false,
+            wrote: false,
         })
     }
 
@@ -392,6 +397,7 @@ impl Job {
                     end: End::nothing(),
                     numbered: Some(numbered),
                     in_part: false,
+                    wrote: false,
                 }));
             }
         };
@@ -564,6 +570,7 @@ impl Job {
                 Err(Ended {
                     scene,
                     in_part,
+                    wrote: in_part,
                     ..ended
                 })
             }
@@ -619,6 +626,7 @@ impl Job {
             None => wish,
         };
         begins(false);
+        let mut wrote = false;
         let outcome = match face.text_or_order(&all, signal) {
             Some(Meant::Order) => {
                 self.is_for_the_ai(all);
@@ -628,7 +636,10 @@ impl Job {
                 let (done, now) = self.write(last, &all, &mut *desktop, tools, face, signal);
                 *typed = now;
                 match done {
-                    Ok(outcome) => outcome,
+                    Ok(outcome) => {
+                        wrote = true;
+                        outcome
+                    }
                     Err(ended) => return Ok(Some(ended)),
                 }
             }
@@ -642,7 +653,8 @@ impl Job {
                 Outcome::Stopped
             }
         };
-        Ok(Some(self.over(outcome, tools)))
+        let ended = self.over(outcome, tools);
+        Ok(Some(Ended { wrote, ..ended }))
     }
 
     /// Without the AI.
@@ -660,6 +672,7 @@ impl Job {
             job: None,
             numbered: None,
             in_part: false,
+            wrote: false,
         }
     }
 }
@@ -886,6 +899,8 @@ pub mod tests {
         pub memory: Mutex<Memory>,
         /// Of the window, if it is not "Notes".
         pub title: Mutex<String>,
+        /// The window shows a web page.
+        pub is_browser: Mutex<bool>,
         /// What is added to it as soon as something was pressed.
         pub changes: Mutex<String>,
         /// While the test holds it, the AI thinks.
@@ -1110,6 +1125,8 @@ pub mod tests {
                 app: front.clone(),
                 title: format!("Notes{}", self.0.title.lock().unwrap()),
                 place: place(0.0, 800.0, 600.0),
+                address: (*self.0.is_browser.lock().unwrap())
+                    .then(|| Ok("https://example.org/".into())),
                 ..Window::default()
             };
             *self.0.pictures.lock().unwrap() += usize::from(picture);

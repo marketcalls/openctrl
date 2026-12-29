@@ -5,6 +5,7 @@ use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
+use super::visit::Limit;
 use super::words;
 use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
@@ -31,6 +32,8 @@ const TURNS_WITHOUT_QUESTIONS: u32 = 120;
 const IDLE: u32 = 3;
 /// So many replies in a row may be of no use.
 const USELESS: u32 = 3;
+const ENDLESS: &str = "You thought for so long without sending a step that your reply was ended. Think less, and send the next step \
+    now.";
 
 /// After every step, at most 4 seconds. In parts, so that Stop is noticed in between.
 pub(super) const SETTLE: Duration = Duration::from_millis(500);
@@ -57,6 +60,8 @@ pub(super) struct Run<'w, 'a> {
     pub(super) expected: Option<Expected>,
     /// The person had the mouse or was asked something since the last look of a saved task.
     pub(super) waited: bool,
+    /// Only a coding agent has one.
+    pub(super) limit: Option<Limit>,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -93,16 +98,20 @@ const STILL_LOCKED: Duration = Duration::from_secs(1);
 
 /// The pauses between the tries of one request.
 #[derive(Default)]
-struct Waits {
+pub(super) struct Waits {
     tries: u32,
     so_far: Duration,
 }
 
 impl Waits {
     /// Each one is longer than the one before, and never shorter than the service asks. Nothing if it would take too long.
-    fn next(&mut self, trouble: &AiTrouble) -> Option<Duration> {
+    /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
+    pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
         let longer = Duration::from_secs(1 << self.tries.min(4));
         let pause = trouble.waits()?.max(longer);
+        if self.tries > 0 {
+            self.so_far += took;
+        }
         self.tries += 1;
         self.so_far += pause;
         (self.so_far <= PATIENCE).then_some(pause)
@@ -176,6 +185,7 @@ impl<'w, 'a> Run<'w, 'a> {
             began: Instant::now(),
             expected: None,
             waited: false,
+            limit: None,
         }
     }
 
@@ -380,7 +390,9 @@ impl<'w, 'a> Run<'w, 'a> {
             self.memory.turns += 1;
             self.reply = Heard::default();
             let (ai, signal) = (self.worker.ai, self.worker.signal);
+            let sent_at = Instant::now();
             let result = ai.ask(&request, signal, &mut |step| self.hear(step));
+            let took = sent_at.elapsed();
             if let Some(outcome) = self.reply.end.take() {
                 return Err(outcome);
             }
@@ -417,9 +429,16 @@ impl<'w, 'a> Run<'w, 'a> {
                     self.memory.learned = true;
                     return Ok(());
                 }
+                // Each one takes minutes.
+                AiTrouble::Endless if ran || self.memory.useless == 0 => {
+                    self.memory.useless = u32::from(!ran);
+                    self.note(ENDLESS.into());
+                    self.memory.learned = true;
+                    return Ok(());
+                }
                 _ if trouble.is_final() => return Err(Outcome::AiFailed(trouble)),
                 _ if trouble.waits().is_some() => {
-                    let Some(pause) = waits.next(&trouble) else {
+                    let Some(pause) = waits.next(&trouble, took) else {
                         return Err(Outcome::AiFailed(trouble));
                     };
                     self.until += 1; // nobody has worked on it

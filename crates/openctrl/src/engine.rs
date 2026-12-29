@@ -19,6 +19,7 @@ use openctrl_core::{
     asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{Engine, Show, Suggestion};
+use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
@@ -106,6 +107,26 @@ struct Task {
     said_to: Option<InFront>,
     /// What was typed for the person a moment ago. They may go on with it.
     typed: Option<Typed>,
+    /// The coding agent that called last.
+    agent: Option<LastCall>,
+    /// The last one that changed something.
+    agent_did: Option<LastCall>,
+    /// When the person stopped the agents between two calls. Each one that worked before has to be allowed again.
+    agents_stopped: Option<Instant>,
+}
+
+/// A coding agent thinks between its calls, and only it knows whether it will go on.
+#[derive(Clone)]
+struct LastCall {
+    name: String,
+    /// By the clock, because no other time goes on while the computer sleeps.
+    since: SystemTime,
+}
+
+impl LastCall {
+    fn is_within(&self, time: Duration) -> bool {
+        self.since.elapsed().is_ok_and(|ago| ago < time)
+    }
 }
 
 /// A command that is over.
@@ -115,6 +136,14 @@ struct Before {
     since: SystemTime,
     earlier: Earlier,
     worked: Worked,
+    /// The words are a text that was written.
+    wrote: bool,
+}
+
+impl Before {
+    fn did_nothing(&self) -> bool {
+        self.worked != Worked::Perhaps && self.earlier.end.did_nothing()
+    }
 }
 
 /// What came of a command that needs no AI.
@@ -147,7 +176,7 @@ enum Begun {
     /// It is the one before, which goes on.
     GoesOn(Box<Job>),
     /// The words are no command. This is what there is to say to them.
-    Says(&'static str),
+    Says(Cow<'static, str>),
     /// They were meant for an app that asks something. This is how to answer it.
     HowTo(String),
 }
@@ -156,6 +185,8 @@ enum Begun {
 /// and dearer. It is never written to the disk.
 const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
 const MOST_BEFORE: usize = 12;
+/// So long after a call, "stop" is meant for the agent if nothing else runs.
+const AGENT_THINKS: Duration = Duration::from_secs(2 * 60);
 /// Later, "undo that" is more likely about their own work.
 const JUST_DONE: Duration = Duration::from_secs(5 * 60);
 
@@ -492,6 +523,10 @@ impl<S: System> Engine for LocalEngine<S> {
         lock(&self.task).is_at_work()
     }
 
+    fn has_agent(&self) -> bool {
+        lock(&self.task).has_agent()
+    }
+
     fn answer(&self, wish: &Wish) {
         // Someone who types can mean the word itself.
         match wish.short().filter(|_| wish.spoken) {
@@ -691,6 +726,9 @@ impl Worker {
                     false => Worked::Yes,
                 };
                 task.ended(ended.end, worked);
+                if let Some(last) = task.before.last_mut().filter(|it| it.number == number) {
+                    last.wrote = ended.wrote;
+                }
                 task.show(ended.scene);
             }
         });
@@ -732,7 +770,15 @@ impl Task {
         {
             return Begun::HowTo(how.into());
         }
-        Begun::Says(match (wish.short(), last) {
+        if let Now::Finished = last
+            && matches!(wish.short(), Some(Short::Stop | Short::Wait))
+            && !pauses_something(wish)
+            && let Some(name) = self.stops_the_agent()
+        {
+            let text = format!("Stopped. {name} does nothing more until you allow it");
+            return Begun::Says(text.into());
+        }
+        let says = match (wish.short(), last) {
             (Some(Short::Afresh), _) => {
                 self.forget();
                 "Forgotten. We start afresh"
@@ -767,7 +813,29 @@ impl Task {
                 self.wish = Some(wish.clone());
                 return Begun::New;
             }
-        })
+        };
+        Begun::Says(says.into())
+    }
+
+    fn has_agent(&self) -> bool {
+        let agent = self.agent.as_ref();
+        agent.is_some_and(|agent| agent.is_within(AGENT_THINKS))
+    }
+
+    /// Its name, if one may be about to go on.
+    fn stops_the_agent(&mut self) -> Option<String> {
+        if !self.has_agent() {
+            return None;
+        }
+        self.agents_stopped = Some(Instant::now());
+        Some(self.agent.take()?.name)
+    }
+
+    /// Its name, if the last thing that was done is something that a coding agent did.
+    fn agent_did_it(&self) -> Option<&str> {
+        let agent = self.agent_did.as_ref()?;
+        let is_newest = self.last_done().is_none_or(|own| own.since < agent.since);
+        (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
     }
 
     /// Nothing if there is none, or if nobody means it any more.
@@ -835,13 +903,23 @@ impl Task {
         Some(self.before.pop()?.earlier.wish)
     }
 
+    /// The command that openctrl has just done something for. An answer changed nothing, and whoever says "undo that" twice still
+    /// means the same.
+    fn last_done(&self) -> Option<&Before> {
+        let just_now = self.before.iter().rev();
+        let mut just_now = just_now.take_while(|it| it.is_within(JUST_DONE));
+        just_now.find(|it| {
+            let wish = &it.earlier.wish;
+            !it.did_nothing() && !touch::takes_back(wish.in_english())
+        })
+    }
+
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
     fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
-        let last = self.before.last()?;
-        if self.typed.is_some() || last.earlier.end.did_nothing() || !last.is_within(JUST_DONE) {
-            return None;
-        }
+        let last = self.last_done()?;
         let by_keys = match meant(&last.earlier.wish, apps) {
+            // As if they had begun with "type".
+            _ if last.wrote => Touch::Type(String::new(), None).taken_back_by(),
             Meaning::Touch(touch) => touch.taken_back_by(),
             _ => None,
         };
@@ -863,6 +941,7 @@ impl Task {
             since: SystemTime::now(),
             earlier: Earlier { wish, end, ago },
             worked,
+            wrote: false,
         });
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
@@ -921,9 +1000,20 @@ fn start<S: System>(
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
-            let last = is_about_the_last.then(|| lock(task).what_was_done(apps));
-            let touch = last.flatten().unwrap_or(touch);
-            return worker.work(task, number, Job::touch(wish.clone(), touch));
+            let (agent, last) = match lock(task) {
+                now if is_about_the_last => (
+                    now.agent_did_it().map(String::from),
+                    now.what_was_done(apps),
+                ),
+                _ => (None, None),
+            };
+            let Some(name) = agent else {
+                let touch = last.unwrap_or(touch);
+                return worker.work(task, number, Job::touch(wish.clone(), touch));
+            };
+            only_says(format!(
+                "{name} did that. Ask it to take it back, or say “undo” for the window in front"
+            ))
         }
         Meaning::Unknown => {
             if wish.spoken {
@@ -2531,6 +2621,51 @@ pub mod tests {
         assert_eq!(desk.answer(), BY_KEY, "that was long ago");
         let tools = FakeTools::default();
         assert_eq!(Desk::with(tools, "undo that").answer(), BY_KEY);
+    }
+
+    /// Whoever works by voice has nearly always dictated something, asked something or said it once before.
+    #[test]
+    fn undo_that_finds_what_openctrl_really_did_last() {
+        const BY_KEY: &str = "Pressed undo";
+        const REOPENED: &str = "Opened the tab again";
+        let after = |all: &[&str], first: Vec<AiStep>, has_ai: bool| {
+            let tools = FakeTools::saying([first, ready(), ready()]);
+            *tools.0.no_ai.lock().unwrap() = !has_ai;
+            *tools.0.no_questions.lock().unwrap() = true;
+            *tools.0.text.lock().unwrap() = Some(String::new());
+            *tools.0.is_browser.lock().unwrap() = true;
+            let mut desk = Desk::with(tools.clone(), all[0]);
+            for next in &all[1..] {
+                desk.next();
+                desk.hears(next);
+            }
+            let is_dictated = all.contains(&NEXT);
+            assert_eq!(text(&tools).contains(NEXT), is_dictated, "{all:?}");
+            desk.answer()
+        };
+        const NEXT: &str = "The results were good.";
+        for (all, answer) in [
+            (&["type hello", "close tab", "undo that"][..], REOPENED),
+            (&["type hello", NEXT, "close tab", "undo that"], REOPENED),
+            (&["type hello", "close tab", NEXT, "undo that"], BY_KEY),
+            (&["type hello", "click new note", NEXT, "undo that"], BY_KEY),
+            (&["type hello", "click new note", "undo that"], "Ready"),
+            (&["type hello", "louder", "undo that"], "Ready"),
+            (&["type hello", NEXT, "undo that"], BY_KEY),
+            // An answer changes nothing.
+            (&["close tab", "what was in it?", "undo that"], REOPENED),
+            (&["close tab", "click the moon", "undo that"], REOPENED),
+            // Once more, because it did not help.
+            (&["click new note", "undo that", "undo that"], "Ready"),
+            (&["type hello", "undo that", "undo that"], BY_KEY),
+        ] {
+            assert_eq!(after(all, ready(), true), answer, "{all:?}");
+        }
+        let twice = ["click new note", "undo that", "undo that"];
+        // Also if the AI did something about it.
+        assert_eq!(after(&twice, new_note(), true), "Ready");
+        let answer = after(&twice, ready(), false);
+        assert!(answer.starts_with("I cannot take that back"), "{answer}");
     }
 
     #[test]
