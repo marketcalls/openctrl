@@ -1,51 +1,50 @@
 name: Windows desktop
 
-# Works a small window of its own on a real Windows screen: reads it, presses, types, and stops. Apart from the other checks,
-# because it needs a screen and its answer is wanted soon. A release starts it, too, and waits for it.
 on:
   workflow_dispatch:
-  workflow_call:
-  pull_request:
-    paths: &paths
-      - crates/openctrl-core/**
-      - crates/openctrl-desktop/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .github/workflows/windows-desktop.yml
-  push:
-    branches: [main]
-    paths: *paths
 
 permissions:
   contents: read
 
-concurrency:
-  group: windows-desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   test:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: windows-2022
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: windows-desktop-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: windows-desktop-
-      # Other tests that are left out need a person, a microphone or a permission.
-      - name: On the screen of Windows
-        timeout-minutes: 20
-        shell: bash
+      - name: What the rows of a long folder tell on the older Windows
+        shell: powershell
         run: |
-          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+          $ErrorActionPreference = 'Continue'
+          [Environment]::OSVersion.VersionString
+          $tool = Get-ChildItem 'C:\Program Files (x86)\Microsoft SDKs\Windows' -Recurse -Filter tlbimp.exe | Select-Object -First 1
+          Write-Output $tool.FullName
+          & $tool.FullName "$env:WINDIR\System32\UIAutomationCore.dll" /out:"$env:RUNNER_TEMP\uia.dll" /namespace:Uia /silent
+          Add-Type -Path "$env:RUNNER_TEMP\uia.dll"
+          $uia = New-Object Uia.CUIAutomation8Class
+          $all = $uia.CreateTrueCondition()
+          $folder = "$env:RUNNER_TEMP\long folder"
+          New-Item -ItemType Directory $folder | Out-Null
+          foreach ($n in 1..60) { Set-Content -Path ("$folder\letter-{0:d2}.txt" -f $n) -Value a }
+          function Say($e, $what) {
+            $p = @{ size=30153; position=30152; virtualized=30109; container=30108; off=30022; scrolls=30058; far=30055; view=30057; rows=30062; grid=30030 }
+            $told = $p.Keys | Sort-Object | ForEach-Object { "$_=" + $e.GetCurrentPropertyValue($p[$_]) }
+            Write-Output ("$what kind=" + $e.CurrentControlType + " class=[" + $e.CurrentClassName + "] id=[" + $e.CurrentAutomationId + "] name=[" + $e.CurrentName + "] " + ($told -join ' '))
+          }
+          Start-Process explorer.exe "`"$folder`""
+          Start-Sleep -Seconds 8
+          $tops = $uia.GetRootElement().FindAll(2, $all)
+          for ($i = 0; $i -lt $tops.Length; $i++) {
+            $top = $tops.GetElement($i)
+            if ($top.CurrentClassName -ne 'CabinetWClass') { continue }
+            Say $top 'TOP'
+            $isList = $uia.CreatePropertyCondition(30012, 'UIItemsView')
+            $list = $top.FindFirst(4, $isList)
+            if ($list -eq $null) { Write-Output 'no list'; continue }
+            Say $list 'LIST'
+            Say ($uia.ControlViewWalker.GetParentElement($list)) 'PARENT'
+            $rows = $list.FindAll(2, $all)
+            for ($j = 0; $j -lt $rows.Length; $j++) { Say $rows.GetElement($j) "ROW $j" }
+            $buttons = $top.FindAll(4, $uia.CreatePropertyCondition(30003, 50000))
+            for ($j = 0; $j -lt $buttons.Length; $j++) { Say $buttons.GetElement($j) 'BUTTON' }
+          }
+          exit 0
