@@ -49,6 +49,24 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
     }
 }
 
+/// "Open the browser". The core does not know which one the person has chosen. Not if an app has this very name.
+pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
+    let is_it = |text: &str| {
+        let text = bare(text);
+        let (named, words) = split(&text, &OPENING);
+        let words: Vec<_> = words.iter().map(|word| word.to_lowercase()).collect();
+        let is_article = |word: &&String| !ARTICLES.contains(&word.as_str());
+        let name: Vec<_> = words
+            .iter()
+            .filter(is_article)
+            .map(String::as_str)
+            .collect();
+        let is_browser = matches!(name[..], ["browser"] | ["web" | "internet", "browser"]);
+        named && is_browser && exactly(&name.join(" "), apps).is_none()
+    };
+    is_it(wish.in_english())
+}
+
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
     // "Scroll down करो".
@@ -453,6 +471,37 @@ mod tests {
             path: PathBuf::from(format!("/Apps/{name}.app")),
         })
         .to_vec()
+    }
+
+    #[test]
+    fn the_browser_is_the_one_that_the_person_has_chosen() {
+        let asks = |text: &str, apps: &[App]| asks_for_the_browser(&text.into(), apps);
+        for text in [
+            "open the browser",
+            "Open my browser.",
+            "please open the web browser",
+            "launch internet browser",
+            "switch to the browser",
+        ] {
+            assert!(asks(text, &apps()), "{text}");
+        }
+        for text in [
+            "open the browser settings",
+            "open mail in the browser",
+            "close the browser",
+            "browser",
+            "open the photo browser",
+        ] {
+            assert!(!asks(text, &apps()), "{text}");
+        }
+        // Somebody may have an app with this very name.
+        let own = App {
+            name: "Browser".into(),
+            path: "/Apps/Browser.app".into(),
+        };
+        assert!(!asks("open the browser", &[own]));
+        let tamil = Wish::spoken("browser-ஐ திற", Some("Open the browser."));
+        assert!(asks_for_the_browser(&tamil, &apps()));
     }
 
     fn understood(text: &str) -> String {

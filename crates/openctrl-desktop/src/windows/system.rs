@@ -4,7 +4,7 @@ use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_
 use super::points::{Area, Scale};
 use super::same::Shown;
 use super::uia::from_rect;
-use openctrl_core::screen::{Running, visible};
+use openctrl_core::screen::{InFront, Running, visible};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process;
@@ -93,6 +93,13 @@ pub fn front_window() -> Option<HWND> {
     // SAFETY: takes nothing and only reads a state.
     let window = unsafe { GetForegroundWindow() };
     (!window.is_invalid()).then_some(window)
+}
+
+pub fn in_front(window: HWND) -> InFront {
+    InFront {
+        pid: app_of(window),
+        window: window.0.addr() as u64,
+    }
 }
 
 /// The window that a click on this pixel would reach.

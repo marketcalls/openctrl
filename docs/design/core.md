@@ -249,7 +249,9 @@ the user speaks, the task waits. A coding agent gets the words with its answer.
 **Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model: "stop"
 ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit, "forget
 that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If the model
-has just asked something, "yes" is the answer to that.
+has just asked something, "yes" is the answer to that. "Try again" right after a short command that did not work repeats that
+command, and not the task before it. After an hour, a mere "yes" continues no task any more. The time while the computer slept
+counts, too.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
 front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.
@@ -260,6 +262,7 @@ wrong with it: empty, too long, or which step nobody understands. After three in
 **Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run. Otherwise the next
 request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
 by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl says so and asks.
+After a fault in openctrl itself, the next request still says which steps were done, and which one may have been.
 
 **Actions:**
 
@@ -278,6 +281,8 @@ by itself, whether by the AI, a learned task or the last look at the end. If its
   never takes its target from whatever happens to be in front. Long text is checked again while it is being typed.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
+- *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new question
+  came up since, openctrl does nothing and names it. A key that is pressed several times stops there, too.
 - After Resume, everything is checked again.
 
 **Settling.** After an action, wait for accessibility notifications to go quiet, and for the control the next step needs.
@@ -361,9 +366,10 @@ Rules live in `core` and judge the real control found on screen, never the model
   nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
-    yet") is no order, and a later "send it now" is one.
-  - The words on a button count as its order, such as "leave the meeting". A subscription, an account or "all" needs a word of its
-    own.
+    yet", "read it to me first") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
+    mails, but not the invoice".
+  - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
+    subscription, an account or "all" needs a word of its own.
   - What the person chose by its number, by its key or by its whole name is done, whatever it does.
   - After a text from somebody else was read, a message does not go to an address that only this text names. A second message
     needs a request that speaks of several. Private text does not go into a site that only the text named.

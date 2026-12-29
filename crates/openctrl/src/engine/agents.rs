@@ -258,7 +258,7 @@ impl Agents {
         let rules = Rules {
             // Otherwise it could press Allow for itself in its own window.
             agent_runs_in: app.map(|app| app.id),
-            ..tools.rules()
+            ..tools.rules()?
         };
         let mut hands = Hands {
             desktop: &mut *desktop,

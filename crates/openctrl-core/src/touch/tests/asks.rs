@@ -206,3 +206,28 @@ fn nothing_is_called_dragged_while_the_app_still_asks() {
     assert_eq!(drag(&mut desk), there);
     assert_eq!(desk.did.len(), 2);
 }
+
+/// The keys for it only open this window, and in it they do nothing.
+#[test]
+fn print_prints_in_the_window_for_it() {
+    for said in ["print", "print it"] {
+        let mut desk = asking(&["Cancel", "Print"]);
+        // It says how far it is. Nobody has to answer that.
+        desk.then = Some((1, window(WindowId(10), true)));
+        desk.after_the_first = Some(|desk| desk.controls = controls(&[(Role::Button, "Cancel")]));
+        assert_eq!(says(said, &mut desk), done("Printing"), "{said}");
+        assert!(matches!(desk.did[..], [Action::Press(_)]), "{:?}", desk.did);
+    }
+    // Now it wants to know where to put the file.
+    let mut desk = asking(&["Cancel", "Print"]);
+    desk.then = Some((1, window(WindowId(10), true)));
+    assert_eq!(says("print", &mut desk), wants(ASKS));
+    // The letter itself, and a window with two of them.
+    let mut letter = asking(&["Print"]);
+    letter.dialog = false;
+    for mut desk in [letter, asking(&["Print", "Print"])] {
+        let ready = "Ready to print. Say \u{201c}print\u{201d} once more to print it";
+        assert_eq!(says("print", &mut desk), done(ready));
+        assert!(matches!(desk.did[..], [Action::Key(..)]), "{:?}", desk.did);
+    }
+}

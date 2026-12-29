@@ -129,7 +129,12 @@ impl Updates {
                 wait = NEXT_LOOK;
                 let looked = this.update(cx, |this, cx| {
                     let wanted = preferences.read(cx).settings().check_for_updates;
-                    let free = matches!(this.known, Known::Nothing | Known::Newest | Known::New(_));
+                    let free = match this.known {
+                        Known::Nothing | Known::Newest | Known::New(_) => true,
+                        // Without internet, for example. An update that the person wanted stays until they have seen what came of it.
+                        Known::Problem(_) => !this.not_installed,
+                        _ => false,
+                    };
                     if wanted && free && !this.updater.looked_today() {
                         this.look_as(false, cx);
                     }
@@ -288,7 +293,7 @@ pub mod tests {
         }
 
         fn look(&self) -> Job<Result<Option<NewVersion>, String>> {
-            self.looked.set(true);
+            self.looked.set(self.finds.is_ok()); // without an answer, the day does not count
             let (finds, did) = (self.finds.clone(), self.did.clone());
             Box::new(move || {
                 did.lock().unwrap().push("look");
@@ -469,6 +474,41 @@ pub mod tests {
         assert_eq!(desk.known(cx), Known::Nothing);
         desk.look(cx);
         assert_eq!(desk.known(cx), Known::Problem("Are you online?".into()));
+    }
+
+    /// openctrl can run for weeks after that.
+    #[gpui::test]
+    fn a_look_that_failed_does_not_end_the_daily_look(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            finds: Err("Are you online?".into()),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.look(cx);
+        desk.wait(FIRST_LOOK, cx);
+        desk.wait(NEXT_LOOK, cx);
+        assert_eq!(desk.did(), ["look"; 3]);
+        // It stays until there is something else to say.
+        assert_eq!(desk.known(cx), Known::Problem("Are you online?".into()));
+    }
+
+    /// The person wanted this one, so they have to see what came of it.
+    #[gpui::test]
+    fn a_failed_update_stays_until_the_person_has_seen_it(cx: &mut TestAppContext) {
+        let why = "The file is not the one we signed.";
+        let updater = FakeUpdater {
+            installs: Err(why.into()),
+            ..with_new_version()
+        };
+        let desk = Desk::new(updater, Settings::default(), cx);
+        desk.look(cx);
+        desk.install(cx);
+        let did = desk.did().len();
+        desk.updater.looked.set(false); // the next day
+        desk.wait(FIRST_LOOK, cx);
+        desk.wait(NEXT_LOOK, cx);
+        assert_eq!(desk.did().len(), did);
+        assert_eq!(desk.known(cx), Known::Problem(why.into()));
     }
 
     #[gpui::test]

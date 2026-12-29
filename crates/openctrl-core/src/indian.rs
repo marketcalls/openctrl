@@ -286,6 +286,18 @@ pub const MOMENT: &[&str] = &[
     "سیکنڈ",
 ];
 
+/// "Do it again". Each is also in the list below, because a task that ended in the middle goes on with them.
+pub const AGAIN: &[&str] = &[
+    "फिर से करो",
+    "फिर से कोशिश करो",
+    "phir se karo",
+    "phir se koshish karo",
+    "மறுபடியும் பண்ணு",
+    "திரும்ப பண்ணு",
+    "marupadiyum pannu",
+    "thirumba pannu",
+];
+
 /// Whole sentences that are certain without any AI.
 pub const SHORT: &[(Short, &[&str])] = &[
     (

@@ -898,4 +898,9 @@ fn a_page_that_a_person_opens_comes_to_the_front() {
     let opened = Opened(front, limit);
     let program = system::program(system::app_of(opened.0)).unwrap();
     assert_eq!(names::program_id(&program), system::chosen_browser().id);
+    let browser = apps::browser(&apps::installed()).unwrap();
+    assert_eq!(
+        apps::id(&browser.path).unwrap(),
+        system::chosen_browser().id
+    );
 }

@@ -64,6 +64,17 @@ const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
     pid: 100,
 };
 
+/// The one among these that the person has chosen for web pages.
+pub fn browser(apps: &[App]) -> Option<App> {
+    let chosen = with_com(system::chosen_browser);
+    let is_it = |app: &&App| id(&app.path).as_deref() == Some(&chosen.id);
+    // Its id takes a moment for every app, and nearly always the name is the same.
+    let mut same = apps.iter().filter(|app| app.name == chosen.name);
+    same.find(is_it)
+        .or_else(|| apps.iter().find(is_it))
+        .cloned()
+}
+
 /// The same as a running app has as its id, so that an app that the person hides in the settings is recognized. See `names`.
 pub fn id(app: &Path) -> Option<String> {
     let entry = app.to_str().filter(|it| !it.is_empty())?;

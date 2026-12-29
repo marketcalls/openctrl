@@ -61,6 +61,182 @@ fn a_button_is_ordered_with_its_own_words() {
     }
 }
 
+/// What people say, and how the button of the app is called.
+#[test]
+fn the_usual_words_order_a_button_with_another_name() {
+    for (name, words) in [
+        ("Add participants", "add Sam to the group"),
+        ("Add members", "add Sam to the group"),
+        ("Add people", "invite Sam to this call"),
+        ("Leave", "hang up"),
+        ("Leave", "end the call"),
+        ("Leave", "end the meeting"),
+        ("Leave meeting", "hang up"),
+        ("End", "hang up"),
+        ("Accept call", "take the call"),
+        ("Answer", "pick up the call"),
+        ("Answer call", "pick up the call"),
+        ("Decline", "reject the call"),
+        ("Start video", "turn my camera on"),
+        ("Start video", "turn on the camera"),
+        ("Start recording", "record this meeting"),
+        ("Report spam", "mark this mail as spam"),
+        ("Report junk", "move it to spam"),
+        ("Discard draft", "delete the draft"),
+        ("Remove", "take the shoes out of the cart"),
+        ("Delete", "cancel my three o'clock meeting"),
+        ("Delete event", "cancel the dentist appointment"),
+        ("Delete", "call off the meeting with Sam"),
+        ("Send cancellation", "cancel my meeting with Sam"),
+    ] {
+        assert!(happens(&button(name).said(words)), "{name}: {words}");
+        assert!(!happens(&button(name).said("look at it")), "{name}");
+        let not = format!("don't {words}");
+        assert!(!happens(&button(name).said(&not)), "{name}: {not}");
+    }
+}
+
+/// They do not order something else that only sounds like it.
+#[test]
+fn the_usual_words_order_nothing_more() {
+    for (name, words) in [
+        ("End meeting", "leave the meeting"),
+        ("End for all", "hang up"),
+        ("Report user", "mark this mail as spam"),
+        ("Delete", "cancel my order"),
+        (
+            "Delete",
+            "cancel my booking and show me the mail about the meeting",
+        ),
+        ("Delete account", "cancel my three o'clock meeting"),
+        ("Start video", "turn my camera off"),
+        ("Start video", "turn on the lamp and turn off the camera"),
+        ("Discard", "delete the old mails"),
+        ("Delete", "cancel the meeting, but don't delete the mail"),
+        ("Remove", "cancel the meeting, but don't delete the mail"),
+        ("Free trial", "don't start the free trial"),
+        ("Auto renewal", "buy it, but don't turn on auto renewal"),
+        (
+            "Start free trial",
+            "buy the app, but without the free trial",
+        ),
+    ] {
+        assert!(!happens(&button(name).said(words)), "{name}: {words}");
+    }
+    let leave = |words: &str| {
+        button("Leave")
+            .on("https://forms.example.com/")
+            .dialog(&["Leave site?", "Changes that you made may not be saved."])
+            .said(words)
+    };
+    assert!(!happens(&leave("hang up")));
+    assert!(happens(&leave("leave the page")));
+}
+
+/// The name of the button is the clearest no.
+#[test]
+fn a_no_to_the_button_itself_counts_more_than_the_rest() {
+    for (name, words) in [
+        ("Pay", "book the ticket, but don't pay yet"),
+        ("Post", "write a comment, but don't post yet"),
+        ("Post", "write a comment but don't post yet"),
+        ("Sign", "fill in the contract, but don't sign it"),
+        ("Call", "message Sam, but don't call him"),
+        (
+            "Accept invitation",
+            "reply to the invitation, but don't accept it",
+        ),
+        ("Place order", "go to checkout, but don't order"),
+        ("Buy now", "put it in the cart, I don't want to buy it yet"),
+        ("Send", "send it to Sam, but read it to me first"),
+        ("Send", "write to Sam and send it when I say so"),
+        ("Send", "write to Sam and send it once I have checked it"),
+    ] {
+        assert!(!happens(&button(name).said(words)), "{name}: {words}");
+    }
+    for (name, words) in [
+        ("Reply", "reply to Sam, but don't reply to all"),
+        ("Send", "write to Sam, but don't call him"),
+        ("Pay", "book me a cab, don't pay more than 300"),
+        (
+            "Turn on camera",
+            "turn on the camera, but don't turn on the microphone",
+        ),
+        (
+            "Send",
+            "write to Sam and send it when I say so. Okay, send it",
+        ),
+    ] {
+        assert!(happens(&button(name).said(words)), "{name}: {words}");
+    }
+}
+
+/// What the person named as the exception stays, whatever the rest of the request orders.
+#[test]
+fn an_exception_is_left_out() {
+    let delete = |row: &str, words: &str| button("Delete").row(row).said(words);
+    for words in [
+        "delete all mails from the shop, but don't delete the invoice",
+        "delete all mails from the shop, but not the invoice",
+        "delete all mails from the shop except the invoice",
+        "delete all mails from the shop, but keep the invoice",
+    ] {
+        assert!(happens(&delete("Our news for May", words)), "{words}");
+        assert!(!happens(&delete("Your invoice for May", words)), "{words}");
+    }
+    let left_out = why(&delete(
+        "Your invoice for May",
+        "delete all mails from the shop, but not the invoice",
+    ));
+    assert!(left_out.contains("you said not to"), "{left_out}");
+    // In a message, the same word can stand for something else.
+    let answer = message("answer Sam, but not the invoice").around(&["Your invoice for May"]);
+    assert!(happens(&answer));
+}
+
+/// They can look at it afterwards and take it back.
+#[test]
+fn a_look_at_it_first_puts_off_only_what_cannot_be_taken_back() {
+    let words = "export it as a PDF and show it to me first";
+    assert!(happens(&button("Share").said(words)));
+}
+
+/// Whoever names the key has ordered what it does in a field for a message.
+#[test]
+fn press_enter_sends_a_message() {
+    let enter = |words: &str| key("return", Role::TextArea, "Message").said(words);
+    for words in [
+        "type hello and press enter",
+        "open the chat with Ravi, type good morning and press enter",
+        "type hello and hit return",
+        "type hello and press the enter key",
+    ] {
+        assert!(happens(&enter(words)), "{words}");
+        assert!(happens(&message(words)), "{words}");
+    }
+    for words in [
+        "write hello to Sam but don't press enter",
+        "type hello, I will press enter myself",
+        "what happens if I press enter?",
+    ] {
+        assert!(!happens(&enter(words)), "{words}");
+    }
+    // It says nothing about a form that is sent off.
+    for name in ["Submit", "Join", "Unsubscribe"] {
+        let case = button(name).said("search for shoes and press enter");
+        assert!(!happens(&case), "{name}");
+    }
+    // Where nobody knows whether Return sends, the no counts as well.
+    let somewhere = |words: &str| {
+        key("return", Role::TextArea, "")
+            .app("Example", "com.example.unknown")
+            .holding("Hello")
+            .said(words)
+    };
+    assert!(happens(&somewhere("type hello and press enter")));
+    assert!(!happens(&somewhere("write hello but don't press enter")));
+}
+
 #[test]
 fn every_word_of_the_list_can_be_ordered_and_every_advice_helps() {
     let mut wrong = Vec::new();
@@ -71,7 +247,7 @@ fn every_word_of_the_list_can_be_ordered_and_every_advice_helps() {
                 words: Some(request.into()),
                 ..Told::default()
             };
-            act.is_ordered(&told.request(), &told)
+            act.is_ordered(&told.request(), &told, false)
         };
         let advice = Act::named(kind, Some(&phrase)).advice();
         if ordered("look at it") || !ordered(&advice) || crate::short::short(&advice).is_some() {
@@ -91,7 +267,7 @@ fn what_the_person_chose_themselves_is_ordered() {
     for case in [
         button("Send").said("7"),
         button("OK").dialog(&["Delete 3 files?"]).said("click OK"),
-        key("return", Role::TextArea, "Message").said("press enter"),
+        key("return", Role::TextArea, "Message").said("this key, please"),
     ] {
         assert!(!happens(&case), "{:?}", case.told.words);
         let mut case = case;

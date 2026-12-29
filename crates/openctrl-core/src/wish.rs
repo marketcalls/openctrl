@@ -1,6 +1,6 @@
 //! What a person asks for.
 
-use crate::short::{Short, short};
+use crate::short::{Short, says_again, short};
 use crate::spoken::written;
 use std::fmt;
 
@@ -62,6 +62,13 @@ impl Wish {
             _ if english == Some(Short::Stop) => english, // it is never missed
             own => own,
         }
+    }
+}
+
+impl Wish {
+    /// "Try again", in any of the languages.
+    pub fn says_again(&self) -> bool {
+        says_again(&self.words) || self.english.as_deref().is_some_and(says_again)
     }
 }
 

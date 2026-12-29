@@ -10,13 +10,13 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
-use openctrl_core::screen::Signal;
+use openctrl_core::screen::{InFront, Signal};
 use openctrl_core::short::Short;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Numbered, Touch, Typed};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
-    meant, suggest, understand,
+    asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{Engine, Show, Suggestion};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -31,6 +31,8 @@ pub type Then = Box<dyn FnOnce(Outcome) + Send>;
 pub trait System: Send + Sync + 'static {
     /// Takes a moment, so it never runs on the main thread.
     fn installed(&self) -> Vec<App>;
+    /// The one among these that the person has chosen for web pages.
+    fn browser(&self, apps: &[App]) -> Option<App>;
     fn open_app(&self, app: &App, then: Then);
     fn open_address(&self, address: &Address, then: Then);
     /// The person said something that is no command here. Perhaps they speak another language now, and nobody has noticed.
@@ -65,8 +67,15 @@ struct Apps {
 
 #[derive(Clone)]
 struct Found {
-    apps: Arc<Vec<App>>,
+    known: Arc<Known>,
     since: Instant,
+}
+
+#[derive(Default)]
+struct Known {
+    apps: Vec<App>,
+    /// The one of them that the person has chosen for web pages.
+    browser: Option<App>,
 }
 
 /// A line that nobody uses is closed soon after this.
@@ -89,6 +98,12 @@ struct Task {
     left: Option<(u64, Box<Job>)>,
     /// The person types or speaks into the bar, and may be about to ask for something.
     is_used: bool,
+    /// Counts how often they began to.
+    began: u64,
+    /// When the last command was over.
+    over_since: Option<Instant>,
+    /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
+    said_to: Option<InFront>,
     /// What was typed for the person a moment ago. They may go on with it.
     typed: Option<Typed>,
 }
@@ -96,8 +111,17 @@ struct Task {
 /// A command that is over.
 struct Before {
     number: u64,
-    since: Instant,
+    /// By the clock, because no other time goes on while the computer sleeps.
+    since: SystemTime,
     earlier: Earlier,
+    /// It needed no AI and did not work.
+    failed: bool,
+}
+
+impl Before {
+    fn is_recent(&self) -> bool {
+        self.since.elapsed().is_ok_and(|ago| ago < STILL_MEANT)
+    }
 }
 
 /// What a new command turned out to be.
@@ -160,20 +184,20 @@ impl Apps {
     }
 
     /// Only for a thread that may stand still.
-    fn wait(&self) -> Arc<Vec<App>> {
+    fn wait(&self) -> Arc<Known> {
         let mut found = lock(&self.found);
         loop {
             if let Some(found) = &*found {
-                return found.apps.clone();
+                return found.known.clone();
             }
             let waited = self.arrived.wait(found);
             found = waited.unwrap_or_else(PoisonError::into_inner);
         }
     }
 
-    fn set(&self, apps: Vec<App>) {
+    fn set(&self, known: Arc<Known>) {
         *lock(&self.found) = Some(Found {
-            apps: Arc::new(apps),
+            known,
             since: Instant::now(),
         });
         self.arrived.notify_all();
@@ -226,17 +250,23 @@ impl<S: System> LocalEngine<S> {
 
     fn find_apps(&self) {
         let (system, apps) = (self.system.clone(), self.apps.clone());
-        std::thread::spawn(move || apps.set(system.installed()));
+        std::thread::spawn(move || {
+            let installed = system.installed();
+            apps.set(Arc::new(Known {
+                browser: system.browser(&installed),
+                apps: installed,
+            }));
+        });
     }
 
     /// The apps found last. If that was long ago, it looks again for the next time.
-    fn known_apps(&self) -> Option<Arc<Vec<App>>> {
+    fn known_apps(&self) -> Option<Arc<Known>> {
         let found = self.apps.get()?;
         if found.since.elapsed() > FOUND_IS_OLD {
-            self.apps.set(found.apps.to_vec()); // so that the next letter does not start a second search
+            self.apps.set(found.known.clone()); // so that the next letter does not start a second search
             self.find_apps();
         }
-        Some(found.apps)
+        Some(found.known)
     }
 
     /// Begins with what the person asks for, now or later.
@@ -258,7 +288,7 @@ impl<S: System> LocalEngine<S> {
                 }
             };
             match known {
-                Some(apps) => start(&system, &worker, &task, number, wish, &apps),
+                Some(known) => start(&system, &worker, &task, number, wish, &known),
                 None => {
                     let wish = wish.clone();
                     std::thread::spawn(move || {
@@ -280,7 +310,8 @@ fn only_says(text: impl Into<String>) -> Scene {
 
 impl<S: System> Engine for LocalEngine<S> {
     fn suggest(&self, text: &str) -> Vec<Suggestion> {
-        let apps = self.known_apps().unwrap_or_default();
+        let known = self.known_apps().unwrap_or_default();
+        let apps = &known.apps;
         // What the words mean already. It comes first, or Return would do something else.
         let meant = |label, note: &str| Suggestion {
             label,
@@ -288,7 +319,7 @@ impl<S: System> Engine for LocalEngine<S> {
             text: text.trim().into(),
             likely: true,
         };
-        let meant = match understand(text, &apps) {
+        let meant = match understand(text, apps) {
             Meaning::Visit(address) => {
                 return vec![meant(format!("Open {}", address.host()), "Website")];
             }
@@ -301,7 +332,7 @@ impl<S: System> Engine for LocalEngine<S> {
             ) => Some(meant(sentence(text), COMPUTER)),
             _ => None,
         };
-        let found = suggest(text, &apps).into_iter();
+        let found = suggest(text, apps).into_iter();
         let apps = found.map(|(app, likely)| Suggestion {
             label: format!("Open {}", app.name),
             note: "App".into(),
@@ -325,6 +356,8 @@ impl<S: System> Engine for LocalEngine<S> {
     fn submit(&self, wish: &Wish, show: Show) {
         let mut task = lock(&self.task);
         task.show = Some(show);
+        let failed = wish.says_again().then(|| task.what_failed()).flatten();
+        let wish = failed.as_ref().unwrap_or(wish);
         if let Now::Numbered(numbered) = &task.now {
             let read = |words| touch::read_number(words, numbered);
             if let Some(touch) = read(wish.in_english()).or_else(|| read(&wish.words)) {
@@ -337,8 +370,11 @@ impl<S: System> Engine for LocalEngine<S> {
             }
         }
         let has_left = task.left.is_some();
+        let is_recent = task.before.last().is_some_and(Before::is_recent);
         match (&mut task.now, wish.short()) {
-            (Now::Unfinished(_), Some(Short::GoOn | Short::Yes)) => {
+            (Now::Unfinished(_), Some(short))
+                if short == Short::GoOn || short == Short::Yes && is_recent =>
+            {
                 drop(task);
                 self.press(Action::Fix);
             }
@@ -398,7 +434,7 @@ impl<S: System> Engine for LocalEngine<S> {
             }
             (Now::Opening(opening), Action::Stop) => {
                 let name = opening.name;
-                task.over(End::nothing());
+                task.failed(End::nothing());
                 task.show(only_says(format!("Stopped. {name} may still open")));
             }
             (Now::Unfinished(job), Action::Fix) => {
@@ -417,7 +453,7 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn is_working(&self) -> bool {
-        matches!(lock(&self.task).now, Now::Working(_) | Now::Opening(_))
+        lock(&self.task).is_at_work()
     }
 
     fn answer(&self, wish: &Wish) {
@@ -438,6 +474,13 @@ impl<S: System> Engine for LocalEngine<S> {
         }
         let mut task = lock(&self.task);
         task.is_used = used;
+        if used {
+            task.began += 1;
+            task.said_to = None;
+            if let Some(wait) = task.until_all_came_up() {
+                self.worker.notes_the_window(&self.task, task.began, wait);
+            }
+        }
         if let Some(typed) = task.typed.as_mut().filter(|_| used) {
             typed.begins_to_go_on();
         }
@@ -456,7 +499,8 @@ impl<S: System> Engine for LocalEngine<S> {
 
     fn asked_back(&self) -> bool {
         let task = lock(&self.task);
-        matches!(task.now, Now::Unfinished(_)) || task.asked_back()
+        let is_recent = task.before.last().is_some_and(Before::is_recent);
+        matches!(task.now, Now::Unfinished(_)) && is_recent || task.asked_back()
     }
 
     fn numbers_left(&self) {
@@ -509,7 +553,25 @@ struct Worker {
 }
 
 impl Worker {
-    fn work(&self, task: &Arc<Mutex<Task>>, number: u64, job: Job) {
+    /// Remembers what the person speaks to. Not on this thread, because the app in front can take its time to answer.
+    fn notes_the_window(&self, task: &Arc<Mutex<Task>>, began: u64, wait: Duration) {
+        let (tools, task) = (self.tools.clone(), task.clone());
+        // Without a thread, the command goes to what is in front when it is carried out.
+        let _ = std::thread::Builder::new().spawn(move || {
+            std::thread::sleep(wait);
+            let is_wanted = |task: &Task| task.began == began && !task.is_at_work();
+            if !is_wanted(&lock(&task)) {
+                return;
+            }
+            let front = tools.desktop().ok().and_then(|mut it| it.in_front());
+            let mut task = lock(&task);
+            if is_wanted(&task) {
+                task.said_to = front;
+            }
+        });
+    }
+
+    fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
         let signal = Signal::default();
         let mut face = {
             let mut task = lock(task);
@@ -518,6 +580,7 @@ impl Worker {
             };
             let (face, mut buttons) = face(show, &signal, PATIENCE);
             buttons.hears = job.hears();
+            job.was_said_to(task.said_to.take());
             task.now = Now::Working(buttons);
             let tools = self.tools.clone();
             face.keeps_a_yes(move |place| tools.allow(place))
@@ -549,7 +612,7 @@ impl Worker {
             // Not earlier, because the task before may have done something until now.
             let (before, mut typed) = {
                 let mut task = lock(&task);
-                (task.just_before(Instant::now()), task.typed.take())
+                (task.just_before(SystemTime::now()), task.typed.take())
             };
             let job = job.after(before);
             let end = job.end().clone();
@@ -557,8 +620,10 @@ impl Worker {
             let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
                 let text = "This is a fault in openctrl. What was done before that stays done.";
                 let problem = problem("Something went wrong", text, None);
+                // Whoever is told only that it is not finished sends the same message once more.
+                let so_far = Some(End::so_far(face.progress()));
                 Ended {
-                    end,
+                    end: so_far.filter(|it| *it != End::nothing()).unwrap_or(end),
                     ..problem.into()
                 }
             });
@@ -572,12 +637,17 @@ impl Worker {
             if task.number != number {
                 task.ended_late(number, ended.end);
             } else {
+                let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
+                let worked = matches!(ended.end, End::Done(_));
                 task.now = match (ended.job, ended.numbered) {
                     (Some(job), _) => Now::Unfinished(Box::new(job)),
                     (None, Some(numbered)) => Now::Numbered(numbered),
                     (None, None) => Now::Finished,
                 };
-                task.over(ended.end);
+                match needed_no_ai && !worked {
+                    true => task.failed(ended.end),
+                    false => task.over(ended.end),
+                }
                 task.show(ended.scene);
             }
         });
@@ -589,6 +659,18 @@ impl Task {
         if let Some(show) = &self.show {
             show.scene(scene);
         }
+    }
+
+    fn is_at_work(&self) -> bool {
+        matches!(self.now, Now::Working(_) | Now::Opening(_))
+    }
+
+    /// How long until everything has come up that the last command brings to the front. Nothing if it is still at work.
+    fn until_all_came_up(&self) -> Option<Duration> {
+        const COMES_UP: Duration = Duration::from_secs(2);
+        let over = self.over_since.map(|since| since.elapsed());
+        let wait = over.map_or(Duration::ZERO, |over| COMES_UP.saturating_sub(over));
+        (!self.is_at_work()).then_some(wait)
     }
 
     /// Makes room for a new command.
@@ -642,7 +724,7 @@ impl Task {
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
         let before = self.take_back(number)?;
-        if before.since.elapsed() >= STILL_MEANT {
+        if !before.is_recent() {
             return None;
         }
         self.wish = Some(before.earlier.wish);
@@ -674,26 +756,49 @@ impl Task {
     /// Whether the last thing that the person was told is a question.
     fn asked_back(&self) -> bool {
         let last = self.before.last();
-        last.is_some_and(|last| last.since.elapsed() < STILL_MEANT && last.earlier.end.asks())
+        last.is_some_and(|last| last.is_recent() && last.earlier.end.asks())
     }
 
     fn over(&mut self, end: End) {
+        self.ended(end, false);
+    }
+
+    /// A command that needs no AI did not work.
+    fn failed(&mut self, end: End) {
+        self.ended(end, true);
+    }
+
+    /// What "try again" is about, if it is only that. A task that ended in the middle goes on with these words.
+    fn what_failed(&mut self) -> Option<Wish> {
+        let is_free = matches!(self.now, Now::Finished);
+        let last = self.before.last().filter(|_| is_free)?;
+        if !(last.failed && last.is_recent()) {
+            return None;
+        }
+        Some(self.before.pop()?.earlier.wish)
+    }
+
+    fn ended(&mut self, end: End, failed: bool) {
         let Some(wish) = self.wish.take() else { return };
+        self.over_since = Some(Instant::now());
         let ago = Duration::ZERO;
         self.before.push(Before {
             number: self.number,
-            since: Instant::now(),
+            since: SystemTime::now(),
             earlier: Earlier { wish, end, ago },
+            failed,
         });
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
     }
 
     /// What the next command may go on from.
-    fn just_before(&self, now: Instant) -> Vec<Earlier> {
-        let before = self.before.iter().map(|before| Earlier {
-            ago: now.duration_since(before.since),
-            ..before.earlier.clone()
+    fn just_before(&self, now: SystemTime) -> Vec<Earlier> {
+        let before = self.before.iter().filter_map(|before| {
+            Some(Earlier {
+                ago: now.duration_since(before.since).ok()?,
+                ..before.earlier.clone()
+            })
         });
         before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
@@ -713,9 +818,10 @@ fn start<S: System>(
     task: &Arc<Mutex<Task>>,
     number: u64,
     wish: &Wish,
-    apps: &[App],
+    Known { apps, browser }: &Known,
 ) {
-    let scene = match meant(wish, apps) {
+    let browser = browser.clone().filter(|_| asks_for_the_browser(wish, apps));
+    let scene = match browser.map_or_else(|| meant(wish, apps), Meaning::Open) {
         Meaning::Open(app) => return open_app(system, task, number, &app),
         Meaning::Visit(address) => {
             return open(task, number, address.host(), |then| {
@@ -831,10 +937,10 @@ fn opened(task: &Mutex<Task>, number: u64, outcome: Option<Outcome>) {
     };
     let went_wrong = outcome.and_then(Result::err);
     let progress = opening.progress(State::Done(opening.since.elapsed()));
-    task.over(match went_wrong {
-        None => End::Done(text.clone().into()),
-        Some(_) => End::nothing(),
-    });
+    match went_wrong {
+        None => task.over(End::Done(text.clone().into())),
+        Some(_) => task.failed(End::nothing()),
+    }
     let scene = match (went_wrong, opening.next) {
         (None, Some((wish, begins))) => {
             drop(task);
@@ -878,6 +984,8 @@ pub mod tests {
         then: Mutex<Option<Then>>,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
+        /// The threads on which somebody asked for the browser.
+        asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
     }
 
@@ -892,6 +1000,13 @@ pub mod tests {
             names.map(app).to_vec()
         }
 
+        /// One is as good as the other here.
+        fn browser(&self, apps: &[App]) -> Option<App> {
+            let thread = std::thread::current().id();
+            self.asked_on.lock().unwrap().push(thread);
+            apps.get(1).cloned()
+        }
+
         fn open_app(&self, app: &App, then: Then) {
             self.opened.lock().unwrap().push(app.name.clone());
             *self.then.lock().unwrap() = Some(then);
@@ -904,6 +1019,14 @@ pub mod tests {
 
         fn not_understood(&self) {
             *self.not_understood.lock().unwrap() += 1;
+        }
+    }
+
+    fn eventually(is_so: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !is_so() {
+            assert!(Instant::now() < end, "it never came");
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -986,6 +1109,16 @@ pub mod tests {
         desk.finish(Ok(()));
         assert_eq!(desk.shown(), ["done after 1: Opened Calculator"]);
         assert_eq!(desk.opened(), ["Calculator"]);
+    }
+
+    #[test]
+    fn the_browser_that_the_person_has_chosen_opens() {
+        let mut desk = Desk::submit("open the browser");
+        assert_eq!(desk.shown(), ["working: Opening Photo Studio"]);
+        assert_eq!(desk.opened(), ["Photo Studio"]);
+        // The system can take a moment for it, and this thread draws the window.
+        let here = std::thread::current().id();
+        assert!(!desk.engine.system.asked_on.lock().unwrap().contains(&here));
     }
 
     /// Whoever listens then looks whether the language has changed.
@@ -1108,6 +1241,93 @@ pub mod tests {
         assert_eq!(desk.opened(), ["Calculator", "https://example.com/"]);
         desk.finish(Ok(()));
         assert_eq!(desk.shown(), ["done after 1: Opened example.com"]);
+    }
+
+    /// A message window can come up while somebody speaks, and "press enter" would answer it.
+    #[test]
+    fn a_spoken_command_counts_for_the_window_that_was_in_front_when_it_began() {
+        let mail = InFront { pid: 9, window: 4 };
+        let desk_over = |front| {
+            let tools = FakeTools::default();
+            *tools.0.in_front.lock().unwrap() = Some(front);
+            let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
+            engine.apps.wait();
+            let (show, scenes) = Show::new();
+            lock(&engine.task).show = Some(show);
+            (tools, Desk { engine, scenes })
+        };
+        let begins_to_speak = |tools: &FakeTools, desk: &Desk| {
+            desk.engine.is_used(true);
+            eventually(|| *tools.0.asked_for_front.lock().unwrap() == 1);
+            eventually(|| lock(&desk.engine.task).said_to.is_some());
+        };
+        let pressed = |tools: &FakeTools| *tools.0.pressed.lock().unwrap();
+        let (tools, mut desk) = desk_over(mail);
+        begins_to_speak(&tools, &desk);
+        desk.hears("click new note");
+        let shown = format!("{:?}", desk.next());
+        assert!(shown.contains("Notes came to the front"), "{shown}");
+        assert_eq!(pressed(&tools), 0);
+        // Now they have seen it. It is not compared with what they spoke to before.
+        desk.hears("click new note");
+        desk.next();
+        assert_eq!(pressed(&tools), 1);
+
+        // The same one is still there.
+        let (tools, mut desk) = desk_over(InFront { pid: 1, window: 1 });
+        begins_to_speak(&tools, &desk);
+        desk.hears("click new note");
+        desk.next();
+        assert_eq!(pressed(&tools), 1);
+
+        // Whoever types looks at the screen, and can have gone to another window in between.
+        let (tools, mut desk) = desk_over(mail);
+        begins_to_speak(&tools, &desk);
+        desk.then("click new note");
+        desk.next();
+        assert_eq!(pressed(&tools), 1);
+    }
+
+    /// Its window can take a moment to come up, and the next words are for that one.
+    #[test]
+    fn a_window_that_a_command_brings_up_is_the_one_they_speak_to() {
+        let tools = FakeTools::default();
+        *tools.0.in_front.lock().unwrap() = Some(InFront { pid: 9, window: 4 });
+        let mut desk = Desk::with(tools.clone(), "open calculator");
+        let asked = || *tools.0.asked_for_front.lock().unwrap();
+        // While it opens, and right after that.
+        for _ in 0..2 {
+            desk.engine.is_used(true);
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(asked(), 0);
+            assert_eq!(lock(&desk.engine.task).said_to, None);
+            desk.engine.is_used(false);
+            if matches!(lock(&desk.engine.task).now, Now::Opening(_)) {
+                desk.finish(Ok(()));
+                desk.next();
+            }
+        }
+        desk.hears("click new note");
+        desk.next();
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
+        // A little later, everything has come up that comes up.
+        desk.engine.is_used(true);
+        eventually(|| asked() == 1);
+        desk.engine.is_used(false);
+        // They said nothing after all, and the next words are for what opens now.
+        desk.then("open calculator");
+        desk.engine.is_used(true);
+        assert_eq!(lock(&desk.engine.task).said_to, None);
+        desk.engine.is_used(false);
+        desk.finish(Ok(()));
+        desk.next();
+        // What opens by then would only be on its way.
+        desk.hears("click new note");
+        desk.next();
+        desk.engine.is_used(true);
+        desk.then("open calculator");
+        std::thread::sleep(Duration::from_millis(2100));
+        assert_eq!(asked(), 1);
     }
 
     #[test]
@@ -2363,13 +2583,15 @@ pub mod tests {
                 .map(|earlier| earlier.wish.words)
                 .collect()
         };
-        let now = Instant::now();
+        let now = SystemTime::now();
         let known = words(task.just_before(now));
         assert_eq!((known.len(), &known[0][..]), (MOST_BEFORE, "2"));
         let later = task.just_before(now + STILL_MEANT / 2);
         assert_eq!(later.len(), MOST_BEFORE);
         assert!(later[0].ago >= STILL_MEANT / 2);
         assert!(task.just_before(now + STILL_MEANT).is_empty());
+        // The clock was set back, so nobody knows how long ago it was.
+        assert!(task.just_before(now - STILL_MEANT).is_empty());
     }
 
     #[test]
@@ -2505,6 +2727,124 @@ pub mod tests {
             let last = told(&tools, 3);
             assert_eq!(last.matches("- \"make a new note\"").count(), 1, "{last}");
             assert!(!last.contains("\"make a new note\": not"), "{last}");
+        }
+    }
+
+    /// "Try again" is about what they have just said, and not about a mail that they wanted to write before.
+    #[test]
+    fn try_again_means_the_short_command_that_did_not_work() {
+        let (mut desk, tools) = broken_off([ready()]);
+        desk.then("open calculator");
+        desk.finish(Err("It is broken.".into()));
+        assert!(matches!(desk.next(), Scene::Problem { .. }));
+        for again in ["try again", "Retry."] {
+            desk.then(again);
+            assert_eq!(desk.shown(), ["working: Opening Calculator"], "{again}");
+            desk.finish(Err("It is broken.".into()));
+            desk.next();
+        }
+        desk.then("one more time");
+        desk.finish(Ok(()));
+        assert_eq!(desk.answer(), "Opened Calculator");
+        assert_eq!(desk.opened().len(), 4);
+        assert_eq!(
+            *tools.0.asked.lock().unwrap(),
+            2,
+            "nobody needs an AI for that"
+        );
+        // While something opens, they mean the task that waits, and not what failed before it.
+        desk.then("open calculator");
+        desk.finish(Err("It is broken.".into()));
+        desk.next();
+        desk.then("open calculator");
+        desk.then("try again");
+        desk.finish(Ok(()));
+        assert_eq!(desk.answer(), "Ready");
+        assert_eq!(desk.opened().len(), 6);
+        // What failed last night is over.
+        for before in &mut lock(&desk.engine.task).before {
+            before.since -= Duration::from_secs(9 * 60 * 60);
+        }
+        assert_eq!(lock(&desk.engine.task).what_failed(), None);
+        let (mut desk, tools) = broken_off([ready()]);
+        desk.then("open calculator");
+        desk.finish(Ok(()));
+        desk.next();
+        // It worked, so now these words can only mean the task.
+        desk.then("try again");
+        assert_eq!(desk.answer(), "Ready");
+        assert!(is_the_same_talk(&told(&tools, 2)));
+    }
+
+    #[test]
+    fn try_again_means_a_click_that_did_not_work_too() {
+        let tools = FakeTools::default();
+        *tools.0.unreadable.lock().unwrap() = true;
+        let mut desk = Desk::with(tools.clone(), "click new note");
+        assert!(matches!(desk.next(), Scene::Problem { .. }));
+        *tools.0.unreadable.lock().unwrap() = false;
+        desk.then("try again");
+        desk.next();
+        assert_eq!(pressed(&tools), 1);
+        // Now it worked, and a second note is not what they want.
+        assert_eq!(lock(&desk.engine.task).what_failed(), None);
+    }
+
+    #[test]
+    fn go_on_means_the_task_also_after_something_that_did_not_work() {
+        let (mut desk, tools) = broken_off([ready()]);
+        desk.then("open calculator");
+        desk.finish(Err("It is broken.".into()));
+        desk.next();
+        desk.then("go on");
+        assert_eq!(desk.answer(), "Ready");
+        assert!(is_the_same_talk(&told(&tools, 2)));
+    }
+
+    /// The first "okay" of the morning is not about the mail of last night.
+    #[test]
+    fn a_yes_the_next_morning_starts_nothing() {
+        let (mut desk, tools) = broken_off([ready()]);
+        assert!(desk.engine.asked_back());
+        for before in &mut lock(&desk.engine.task).before {
+            before.since -= Duration::from_secs(9 * 60 * 60);
+        }
+        assert!(!desk.engine.asked_back());
+        // Whoever says what they mean gets it, also after the night.
+        desk.then("go on");
+        assert_eq!(desk.answer(), "Ready");
+        assert!(is_the_same_talk(&told(&tools, 2)));
+
+        let (mut desk, tools) = broken_off([ready()]);
+        for before in &mut lock(&desk.engine.task).before {
+            before.since -= Duration::from_secs(9 * 60 * 60);
+        }
+        desk.then("yes");
+        desk.answer();
+        assert!(!is_the_same_talk(&told(&tools, 2)));
+    }
+
+    /// Otherwise the same request sends the same message once more.
+    #[test]
+    fn after_a_fault_the_next_request_knows_what_was_done() {
+        let tools = FakeTools::saying([vec![press()], new_note()]);
+        *tools.0.has_a_fault.lock().unwrap() = true;
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        assert!(
+            matches!(desk.next(), Scene::Problem { title, .. } if title == "Something went wrong")
+        );
+        assert_eq!(pressed(&tools), 1);
+        // "Try again" does not do all of it anew either.
+        assert_eq!(lock(&desk.engine.task).what_failed(), None);
+        desk.then("make a new note");
+        desk.answer();
+        let last = told(&tools, 1);
+        for part in [
+            "further down is what was done of it",
+            "New note",
+            "may have been done",
+        ] {
+            assert!(last.contains(part), "{part}\n{last}");
         }
     }
 

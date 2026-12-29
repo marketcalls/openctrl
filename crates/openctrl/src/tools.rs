@@ -80,8 +80,8 @@ impl Tools for RealTools {
         Ok(desktop(&self.folder.join("asked-apps")))
     }
 
-    fn rules(&self) -> Rules {
-        rules(self.settings().unwrap_or_default())
+    fn rules(&self) -> Result<Rules, Problem> {
+        self.settings().map(rules).ok_or_else(unreadable)
     }
 
     fn asks(&self) -> bool {

@@ -1,6 +1,6 @@
 //! What openctrl does instead of pressing the keys that usually stand for it.
 
-use super::asks::{ASKS, asks_first, in_dialog};
+use super::asks::{ASKS, asks_about_it, asks_first, in_dialog};
 use super::keys::{Stroke, Wanted};
 use super::{Touched, names};
 use crate::action::{Action, Direction, Keys};
@@ -40,8 +40,18 @@ pub(super) fn of_keys(
             Some(by_its_button(button, *wanted, look, told, hands))
         }
         Wanted::Save => {
-            let button = saves_in_dialog(look)?;
+            let button = only_button("save", look)?;
             Some(by_its_button(button, *wanted, look, told, hands))
+        }
+        Wanted::Print => {
+            let button = only_button("print", look)?;
+            let pressed = local::step(&Action::Press(button.id), look, told, hands);
+            Some(Touched::Over(match pressed {
+                Err(end) => end,
+                // The small window that shows how far it is asks nothing.
+                Ok(_) if asks_about_it(look, hands) => Outcome::Said(ASKS.into()),
+                Ok(_) => Outcome::Done("Printing".into()),
+            }))
         }
         _ => None,
     }
@@ -153,9 +163,10 @@ fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
     look.controls.iter().filter(is_button)
 }
 
-/// A window that asks where to save something, or whether to, does not know the keys for it. Nothing if it could be more than one.
-fn saves_in_dialog(look: &Look) -> Option<&Control> {
-    let mut found = buttons(look).filter(|it| names::is_whole("save", it));
+/// A window that asks where to save something, or how to print it, does not know the keys for it. Nothing if it could be more
+/// than one.
+fn only_button<'a>(name: &str, look: &'a Look) -> Option<&'a Control> {
+    let mut found = buttons(look).filter(|it| names::is_whole(name, it));
     let only = found.next().filter(|_| found.next().is_none());
     only.filter(|_| in_dialog(look))
 }

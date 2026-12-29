@@ -26,6 +26,10 @@ impl System for Quick {
             .into()
     }
 
+    fn browser(&self, _: &[App]) -> Option<App> {
+        None
+    }
+
     fn open_app(&self, _: &App, then: Then) {
         then(Ok(()));
     }

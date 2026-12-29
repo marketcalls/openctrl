@@ -29,6 +29,7 @@ pub enum Wanted {
     Forward,
     Reload,
     NewTab,
+    NewWindow,
     CloseTab,
     NextTab,
     PreviousTab,
@@ -163,6 +164,7 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
         ["go", "forward"] | ["go", "forward", "one", "page"] => Forward,
         ["reload" | "refresh", rest @ ..] if is_page(rest) => Reload,
         ["new", "tab"] | ["open", "new", "tab"] | ["open", "a", "new", "tab"] => NewTab,
+        ["new", "window"] | ["open", "new", "window"] | ["open", "a", "new", "window"] => NewWindow,
         ["close", "tab"] | ["close", "this" | "current", "tab"] => CloseTab,
         ["next", "tab"] | ["go" | "switch", "to", "next", "tab"] => NextTab,
         ["previous", "tab"] | ["go" | "switch", "to", "previous", "tab"] => PreviousTab,
@@ -215,6 +217,7 @@ impl Stroke {
                 Back | Forward
                     | Reload
                     | NewTab
+                    | NewWindow
                     | CloseTab
                     | NextTab
                     | PreviousTab
@@ -300,6 +303,11 @@ impl Stroke {
         )
     }
 
+    /// Escape, which only closes what is open.
+    pub(super) fn only_leaves(&self) -> bool {
+        matches!(self, Stroke::Keys(printed) if printed.key == "escape")
+    }
+
     pub(super) fn done(&self) -> String {
         match self {
             Stroke::Keys(printed) => format!("Pressed {}", printed.name()),
@@ -310,13 +318,14 @@ impl Stroke {
 
 impl Wanted {
     #[cfg(test)]
-    pub(super) const ALL: [Wanted; 25] = {
+    pub(super) const ALL: [Wanted; 26] = {
         use Wanted::*;
         [
             Back,
             Forward,
             Reload,
             NewTab,
+            NewWindow,
             CloseTab,
             NextTab,
             PreviousTab,
@@ -351,6 +360,7 @@ impl Wanted {
             (Forward, false) => "alt right",
             (Reload, _) => "main r",
             (NewTab, _) => "main t",
+            (NewWindow, _) => "main n",
             (CloseTab, _) => "main w",
             (NextTab, true) => "other tab",
             (NextTab, false) => "main tab",
@@ -391,6 +401,7 @@ impl Wanted {
             Forward => "Went forward",
             Reload => "Loaded again",
             NewTab => "Opened a new tab",
+            NewWindow => "Opened a new window",
             CloseTab => "Closed the tab",
             NextTab => "This is the next tab",
             PreviousTab => "This is the tab before",
@@ -404,7 +415,7 @@ impl Wanted {
             SelectAll => "Selected all",
             Save => "Saved",
             Find => "Say \u{201c}type\u{201d} and the word to find",
-            Print => "Ready to print",
+            Print => "Ready to print. Say \u{201c}print\u{201d} once more to print it",
             ZoomIn => "Zoomed in",
             ZoomOut => "Zoomed out",
             NormalSize => "Back to the normal size",

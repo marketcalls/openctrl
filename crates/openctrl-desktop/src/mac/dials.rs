@@ -105,7 +105,7 @@ pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
 }
 
 /// The list begins with the one in front. Bars and other things that are no window of their own can also be in another layer.
-fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
+pub(super) fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
     let is_one = |it: &&Listed| {
         let place = it.place;
         it.pid == pid && it.layer == 0 && place.width >= SMALLEST && place.height >= SMALLEST

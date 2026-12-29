@@ -675,6 +675,7 @@ impl Judge<'_> {
             on_buttons: "fill enter type put paste copy",
             weak: "",
             about: About::Anything,
+            can_wait: false,
         };
         let began_here = |place: &str| self.told.began_in.as_deref() == Some(place);
         self.reaches_only(began_here) || self.told.request().orders(&PASSES_ON)

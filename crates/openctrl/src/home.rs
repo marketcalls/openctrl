@@ -104,7 +104,7 @@ fn read_patiently(file: &Path) -> io::Result<Vec<u8>> {
 
 /// Only looks, for a task that is about to start. Nothing if it cannot tell what openctrl must stay out of.
 pub fn look(folder: &Path) -> Option<Settings> {
-    let text = match fs::read(folder.join(FILE)) {
+    let text = match read_patiently(&folder.join(FILE)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(Settings::default()),
         read => read.ok()?,
     };
@@ -325,6 +325,8 @@ const HELPER: &str = if cfg!(windows) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job::Tools;
+    use crate::tools::RealTools;
     use openctrl_core::settings::Appearance;
 
     /// Its own folder for every test, gone at the end.
@@ -364,9 +366,15 @@ mod tests {
         assert_eq!(look(&folder.0), Some(dark()));
         folder.put(r#"{"hidden": ["example.org"], "appearance": 7}"#);
         assert_eq!(look(&folder.0).unwrap().hidden, ["example.org"]);
+        let tools = RealTools::new(folder.0.clone());
+        assert_eq!(tools.rules().ok().unwrap().hidden, ["example.org"]);
         for text in ["{", r#"{"hidden": 7}"#] {
             folder.put(text);
             assert_eq!(look(&folder.0), None);
+            assert!(
+                tools.rules().is_err(),
+                "also for a command that needs no AI"
+            );
             assert_eq!(folder.file(FILE), text, "it only looks");
         }
         fs::remove_file(folder.0.join(FILE)).unwrap();

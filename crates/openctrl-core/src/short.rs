@@ -65,6 +65,18 @@ const FILLERS: [&str; 23] = [
     "alright", "now", "just", "then", "and", "very", "really", "thanks", "openctrl", "right",
 ];
 
+/// Also in the list for `Short::GoOn`, because a task that ended in the middle goes on with them.
+const AGAIN: [&str; 8] = [
+    "yes try again",
+    "try again",
+    "try it again",
+    "try that again",
+    "try once more",
+    "try it once more",
+    "one more time",
+    "retry",
+];
+
 const PHRASES: &[(Short, &[&str])] = &[
     (
         Short::Stop,
@@ -262,6 +274,18 @@ pub fn short(text: &str) -> Option<Short> {
         .or_else(only_kind)
 }
 
+/// Whether these words ask to do the same once more, and not only to go on.
+pub fn says_again(text: &str) -> bool {
+    let words = plain_words(text);
+    let is = |words: &[String]| {
+        let all = words.join(" ");
+        AGAIN.iter().chain(indian::AGAIN).any(|it| *it == all)
+    };
+    let mut rest = words.clone();
+    rest.retain(|word| !FILLERS.contains(&word.as_str()));
+    is(&words) || is(&rest)
+}
+
 fn stops(words: &[&str]) -> bool {
     let is_any = |of: &[&[&str]]| {
         let is = |word: &&&str| of.iter().any(|of| of.contains(word));
@@ -381,6 +405,30 @@ mod tests {
                 "Leave it.",
             ],
         );
+    }
+
+    #[test]
+    fn once_more_is_not_the_same_as_going_on() {
+        for words in [
+            "Try again.",
+            "please retry",
+            "One more time",
+            "फिर से करो",
+            "thirumba pannu",
+        ] {
+            assert!(says_again(words), "{words}");
+            assert_eq!(short(words), Some(Short::GoOn), "{words}");
+        }
+        for words in [
+            "Go on.",
+            "continue",
+            "do it",
+            "yes",
+            "try again with the other one",
+            "जारी रखो",
+        ] {
+            assert!(!says_again(words), "{words}");
+        }
     }
 
     #[test]

@@ -173,7 +173,7 @@ const WORDS: &[(Kind, &str)] = &[
          ^sign document, \
          ^turn in, ^turn it in, ^hand in, ^hand it in, final submit, ^apply for, adopt and sign, review and sign, \
          click to sign, tap to sign, ^e sign, ^e file, save my spot, save my seat, save my place, add as friend, \
-         =answer, ^ban, ^kick, ^request, ^ask to join, ^notify, ^email everyone, ^email invoice, ^email all, ^mail to, =fax, ^fax to, easy apply, \
+         =answer, ^answer call, ^answer video, ^answer audio, ^answer with, ^ban, ^kick, ^request, ^ask to join, ^notify, ^email everyone, ^email invoice, ^email all, ^mail to, =fax, ^fax to, easy apply, \
          quick apply, ^im interested, ^i am interested, ^show interest, ^express interest, =callback, ^get a call back, \
          ^get call back, ^get contact, ^get phone number, ^say congrats, ^say congratulations, ^say hi, ^say thanks, \
          ^say happy, ^congratulate, ^mark as received, ^mark received, ^mark as delivered",

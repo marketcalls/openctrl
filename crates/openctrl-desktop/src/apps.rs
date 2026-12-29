@@ -125,6 +125,15 @@ fn app(path: PathBuf) -> App {
     }
 }
 
+/// The one among these that the person has chosen for web pages.
+pub fn browser(apps: &[App]) -> Option<App> {
+    use crate::mac::system;
+    let chosen = system::chosen_browser()?;
+    let chosen = system::real_place(&chosen);
+    let is_it = |app: &&App| system::real_place(&app.path) == chosen;
+    apps.iter().find(is_it).cloned()
+}
+
 /// Opens the app or brings it to the front. `then` runs on any thread, once the system is done.
 pub fn open(app: &Path, then: impl FnOnce(Outcome) + Send + 'static) {
     let path = NSString::from_str(&app.to_string_lossy());
@@ -187,6 +196,15 @@ mod tests {
             named.path, path,
             "the file is still called what it is called"
         );
+    }
+
+    #[test]
+    fn the_chosen_browser_is_one_of_the_apps() {
+        let apps = installed();
+        let browser = browser(&apps).unwrap();
+        assert!(apps.contains(&browser));
+        assert!(!browser.name.is_empty());
+        assert_eq!(super::browser(&[]), None);
     }
 
     #[test]

@@ -87,6 +87,22 @@ fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    // "Click Save" goes to the window in front, whatever that is.
+    for special in ["asks_first", "asks_inside"] {
+        let mut bench = Bench::with(special);
+        let look = bench.look();
+        let before = bench.windows.in_front();
+        assert!(before.is_some_and(|it| it.pid == bench.app.id()));
+        let mut other = Bench::new();
+        assert_ne!(other.windows.in_front(), before);
+        assert_eq!(bench.windows.in_front(), None, "it is not in front");
+        let close = Action::CloseApp(look.front.name.clone());
+        assert_eq!(bench.run(&look, close), Ok(Some("asks".into())));
+        let front = bench.windows.in_front();
+        assert!(front.is_some(), "{special}: the question is behind");
+        // A question of its own is another window, one inside is not.
+        assert_eq!(front != before, special == "asks_first", "{special}");
+    }
     // One that does nothing asks nothing.
     let mut bench = Bench::with("stays");
     let look = bench.look();

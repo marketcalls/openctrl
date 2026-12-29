@@ -79,7 +79,9 @@ mod desktop {
     use crate::session::Session;
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
-    use openctrl_core::screen::{Desktop, Look, Picture, Settled, Signal, Target, Trouble, Word};
+    use openctrl_core::screen::{
+        Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
+    };
     use std::path::Path;
     use std::time::Duration;
     use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
@@ -167,6 +169,14 @@ mod desktop {
             // SAFETY: only asks for a number. It is zero if this program may not know it.
             let copies = unsafe { GetClipboardSequenceNumber() };
             (copies != 0).then(|| copies.into())
+        }
+
+        fn in_front(&mut self) -> Option<InFront> {
+            self.worker
+                .ask(Some(LIMIT), None, |desk| {
+                    desk.front_window().ok().map(super::system::in_front)
+                })
+                .ok()?
         }
 
         fn settle(&mut self, limit: Duration) -> Settled {

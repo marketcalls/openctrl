@@ -508,8 +508,8 @@ impl Tools for Stage {
     }
 
     /// The real ones.
-    fn rules(&self) -> Rules {
-        Rules::default()
+    fn rules(&self) -> Result<Rules, Problem> {
+        Ok(Rules::default())
     }
 
     fn asks(&self) -> bool {

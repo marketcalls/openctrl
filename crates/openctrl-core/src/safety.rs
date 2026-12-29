@@ -35,7 +35,7 @@ mod ways_around;
 
 use crate::action::{Action, Keys};
 use crate::address::Address;
-use crate::screen::{Running, Target, Window};
+use crate::screen::{InFront, Running, Target, Window};
 pub use canvas::{Canvas, Painted, Written};
 use decision::Decision;
 pub(crate) use draw::is_painted;
@@ -117,6 +117,8 @@ pub struct Told {
     /// The person has just chosen this very step themselves: by a number, by its whole name or by its key. Whoever wants no
     /// questions has ordered it with that, whatever it does.
     pub chose_it: bool,
+    /// What was in front when they began to say it. Nothing if that is not known, or if openctrl itself was still at work.
+    pub said_to: Option<InFront>,
     /// Addresses and phone numbers that were typed after a text from somebody else was read, and that the person never named.
     pub strangers: Vec<String>,
     /// A message went out during this task.

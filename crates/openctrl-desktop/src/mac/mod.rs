@@ -46,8 +46,8 @@ use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, Look, MenuItem, Picture, Place, Role, Running, Settled, Signal,
-    Target, Trouble, Window, Word,
+    Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
+    Signal, Target, Trouble, Window, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -318,6 +318,15 @@ impl Desktop for Mac {
 
     fn copies(&mut self) -> Option<u64> {
         u64::try_from(system::copies()).ok()
+    }
+
+    fn in_front(&mut self) -> Option<InFront> {
+        let pid = self.front_pid().ok()?;
+        let window = dials::front_window(&system::windows(), pid);
+        Some(InFront {
+            pid,
+            window: window.unwrap_or_default().into(),
+        })
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {

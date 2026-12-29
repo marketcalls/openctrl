@@ -674,6 +674,9 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
         set(element, "AXSelectedTextRange", all);
         return Some(Ok(()));
     }
+    if name == "AXFrontmost" && screen(|it| it.unfocused.contains(element))? {
+        return Some(Err(Failed::Unknown));
+    }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
     let (slow, narrowest) = screen(|it| (it.slow, it.narrowest))?;
     let is_single = screen(|it| it.single.contains(element))?;

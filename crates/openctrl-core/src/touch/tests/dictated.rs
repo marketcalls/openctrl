@@ -178,11 +178,26 @@ fn an_order_is_told_from_the_next_sentence() {
         "can you scroll down",
         "Do you know how far the moon is?",
         "Okay, can you summarize it?",
+        "Attach the invoice from downloads.",
+        "Underline the heading",
+        "please highlight the total",
+        "Italicize the title",
+        "Delete the last sentence.",
+        "Remove the first paragraph",
+        "delete this line",
+        "Delete the second paragraph",
+        "Remove the previous sentence",
+        "Remove the last two sentences",
     ] {
         assert!(sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
     }
     for said in [
         "Delete the old version.",
+        "Delete the last invoice.",
+        "Delete the last line about the price.",
+        "Remove the red line.",
+        "Remove the line about Sam.",
+        "Attached is the invoice.",
         "I will be late.",
         "Tell Sam that I am late.",
         "What a day",

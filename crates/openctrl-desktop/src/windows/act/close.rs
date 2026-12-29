@@ -15,6 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 /// What the task loop gets if the app asks something instead of closing.
 const ASKS: &str = "asks";
+/// The person would click in whatever is in front.
+const ASKS_BEHIND: &str = "It asks something before it closes, but its question is behind other windows. Open the app to see it.";
 /// A question stays until somebody answers. What goes away sooner only said that something is being saved.
 const STAYS: Duration = Duration::from_millis(500);
 
@@ -49,7 +51,7 @@ impl Desk {
             let asking = asking.count();
             asks_since = (asking == open.len()).then(|| asks_since.unwrap_or_else(Instant::now));
             if asks_since.is_some_and(|it| it.elapsed() > STAYS) {
-                show_question(open.iter().map(|it| *it.0), signal);
+                self.show_question(open.iter().map(|it| *it.0), signal)?;
                 return Ok(Some(ASKS.into()));
             }
             if start.elapsed() > BUSY {
@@ -58,7 +60,7 @@ impl Desk {
                 if !waits && asking == 0 {
                     return Err(Trouble::Unclear);
                 }
-                show_question(open.iter().map(|it| *it.0), signal);
+                self.show_question(open.iter().map(|it| *it.0), signal)?;
                 return Ok(Some(ASKS.into()));
             }
             listen(Duration::from_millis(50));
@@ -71,6 +73,28 @@ impl Desk {
             let now = self.windows.glimpse(&self.uia, window, end);
             now.is_some_and(|now| asks_anew(&before.nodes, &now.nodes))
         })
+    }
+
+    /// Whoever answers says it to the window in front. It can be behind another one, minimized or on another virtual desktop, and
+    /// Windows goes there with the window.
+    fn show_question(
+        &self,
+        mut open: impl Iterator<Item = HWND> + Clone,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let front = self.front_window().ok();
+        let is_front = |it: HWND| front == Some(it) || front == Some(system::asking(it));
+        if open.clone().any(is_front) {
+            return Ok(());
+        }
+        // Another window of the same app would only cover it.
+        let asking = open.clone().find(|it| has_question(*it));
+        let shown = asking.or_else(|| open.next()).map(|it| bring(it, signal));
+        match shown {
+            Some(Err(Trouble::LostFocus(_))) => Err(Trouble::Failed(ASKS_BEHIND.into())),
+            Some(shown) => shown,
+            None => Ok(()),
+        }
     }
 }
 
@@ -99,13 +123,4 @@ fn is_closed(window: HWND) -> bool {
 
 fn has_question(window: HWND) -> bool {
     system::asking(window) != window
-}
-
-/// On another virtual desktop nobody sees the question. Windows goes there with the window.
-fn show_question(mut open: impl Iterator<Item = HWND> + Clone, signal: &Signal) {
-    let first = open.clone().next();
-    if let Some(window) = first.filter(|_| open.all(system::is_elsewhere)) {
-        // It asks in any case, also if nobody sees it.
-        let _ = bring(window, signal);
-    }
 }

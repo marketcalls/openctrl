@@ -52,6 +52,7 @@ impl Judge<'_> {
         let thing = row.map(|row| format!(" \u{201c}{}\u{201d}", shown(row, 40)));
         let act = match kind {
             Kind::Share if self.is_way_out(name) => Act::way_out(name),
+            Kind::Discard if self.loses_changes() => Act::in_dialog(kind, name),
             _ => Act::named(kind, name),
         };
         let plays = kind == Kind::Discard && self.plays_a_card(name);
@@ -59,6 +60,12 @@ impl Judge<'_> {
         // Whoever asked for the game asked for its moves.
         let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !plays));
         deletes(asked, row.filter(|_| kind == Kind::Delete))
+    }
+
+    /// "Leave" ends a call, but in "Leave site? Changes may not be saved" it is no answer to "hang up".
+    fn loses_changes(&self) -> bool {
+        let mut texts = self.target.around.iter();
+        texts.any(|text| says(&read(text).words, &["changes", "unsaved", "saved", "lose"]))
     }
 
     /// "Share" alone opens a list, and on some systems the way to a file leads through it.

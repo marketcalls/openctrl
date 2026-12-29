@@ -74,6 +74,44 @@ const SAME: &[&str] = &[
     "get, install, download",
 ];
 
+/// What stands on a button, and what people say for it. Not the other way round: "leave the meeting" does not end it for everybody.
+const CALLED: &[(&str, &str)] = &[
+    (
+        "add participants, add participant, add members, add member, add people",
+        "add to group, add to call, add to chat, add to meeting, invite",
+    ),
+    (
+        "leave, leave call, leave meeting, end, end call, hang up",
+        "hang up, hangup, end call, end meeting, leave call, leave meeting",
+    ),
+    (
+        "answer, answer call, accept, accept call",
+        "answer call, accept call, take call, pick up, answer phone",
+    ),
+    (
+        "decline, decline call, reject, reject call, ignore",
+        "reject, decline, ignore call",
+    ),
+    (
+        "start video, start camera, start my video, turn on video, turn on camera",
+        "turn on camera, switch on camera, start camera, turn on video, switch on video, start video, turn on webcam",
+    ),
+    ("start recording", "record"),
+    (
+        "report spam, report junk, report as spam, report as junk",
+        "mark as spam, mark as junk, move to spam, move to junk, report as spam",
+    ),
+    ("discard, discard draft", "delete draft, throw draft"),
+    ("remove", "take out, take off"),
+    (
+        "send cancellation, cancel meeting, cancel event",
+        "cancel meeting, cancel appointment, cancel event, call off",
+    ),
+];
+
+/// "Cancel the meeting" deletes it from a calendar. The mail about an order is not deleted by "cancel the order".
+const CANCELLED: &str = "cancel meeting, cancel appointment, cancel event, cancel reminder, cancel alarm, cancel invitation, call off";
+
 /// What costs again and again, or for nothing in return, is not meant by "buy it". Then the request has to say one of the words on
 /// the right.
 const OF_ITS_OWN: &[(&str, &str)] = &[
@@ -175,21 +213,27 @@ impl Act {
             .unwrap_or_default()
     }
 
-    fn is_ordered(&self, request: &Request, told: &Told) -> bool {
+    /// `is_message` if somebody gets a message by it.
+    fn is_ordered(&self, request: &Request, told: &Told, is_message: bool) -> bool {
         const SWITCHES: Verbs = Verbs {
             all: "turn, switch, tick, untick, uncheck, enable, disable, activate, deactivate, toggle, change, set, make",
             on_buttons: "turn switch tick enable change set",
             weak: "",
             about: About::Anything,
+            can_wait: false,
         };
         const EXPORTS: Verbs = Verbs {
             all: "export, download",
             on_buttons: "export download",
             weak: "",
             about: About::Anything,
+            can_wait: false,
         };
+        let presses = request.presses_return();
         match &self.by {
-            By::Perhaps => return !request.holds_back(&self.kind.asked_with()),
+            By::Perhaps => {
+                return presses != Some(false) && !request.holds_back(&self.kind.asked_with());
+            }
             By::Program(file) => return starts(file, request),
             _ => {}
         }
@@ -197,14 +241,12 @@ impl Act {
             return false;
         }
         let said = self.said();
-        let own = || {
-            // The request is read like this, too.
-            let said = said.join(" ").replace("do not", "dont");
-            let is_same = |list: &&&str| list.split(", ").any(|it| it == said);
-            let same = SAME.iter().find(is_same).map(|list| list.split(", "));
-            let mut all = same.into_iter().flatten().chain([said.as_str()]);
-            all.any(|words| request.orders_words(&words.split_whitespace().collect::<Vec<_>>()))
-        };
+        // The words on the button are the clearest order and the clearest no.
+        match self.says_to(&said, request) {
+            Some(is_ordered) => return is_ordered,
+            None if is_message && presses.is_some() => return presses == Some(true),
+            None => {}
+        }
         let by_kind = || {
             let has = |list: &str| said.iter().any(|word| is_in(list, word));
             let mut others = OF_ITS_OWN.iter().filter(|(on_button, _)| has(on_button));
@@ -215,7 +257,24 @@ impl Act {
             By::WayOut(_) => request.orders(&EXPORTS),
             _ => false,
         };
-        own() || by_kind() || otherwise()
+        by_kind() || otherwise()
+    }
+
+    /// What the request says about its own words, or about others that people use for this button.
+    fn says_to(&self, said: &[String], request: &Request) -> Option<bool> {
+        // The request is read like this, too.
+        let said = said.join(" ").replace("do not", "dont");
+        let has = |list: &str, it: &str| list.split(", ").any(|one| one == it);
+        let same = SAME.iter().filter(|list| has(list, &said)).copied();
+        let name = self.name().map(|name| names::read(name).words.join(" "));
+        let called = CALLED.iter().filter(|(buttons, _)| {
+            let is_name = |name: &String| has(buttons, name);
+            matches!(self.by, By::Button(_)) && name.as_ref().is_some_and(is_name)
+        });
+        let others = same.chain(called.map(|(_, words)| *words));
+        let others = others.flat_map(|list| list.split(", "));
+        let says = |words: &str| request.says_to(&words.split_whitespace().collect::<Vec<_>>());
+        others.chain([said.as_str()]).filter_map(says).max()
     }
 
     /// "Delete account" for "delete the mail", and "Reply all" for whoever said not to.
@@ -236,11 +295,19 @@ impl Act {
         }
     }
 
+    /// In a message or on a page, the words of the exception can stand for something else.
+    fn can_have_exceptions(&self) -> bool {
+        matches!(self.kind, Kind::Delete | Kind::Uninstall | Kind::Pay)
+    }
+
     /// What the person can say to have it done.
     fn advice(&self) -> String {
         const LONGEST: usize = 6;
         let usual = self.kind.order();
-        let is_order = |words: &str| self.is_ordered(&Request::of(words), &Told::default());
+        let is_order = |words: &str| {
+            let (request, told) = (Request::of(words), Told::default());
+            self.is_ordered(&request, &told, false)
+        };
         let Some(name) = self.name() else {
             return usual.into();
         };
@@ -269,12 +336,14 @@ fn starts(file: &str, request: &Request) -> bool {
         on_buttons: "run start launch execute install",
         weak: "",
         about: About::Anything,
+        can_wait: false,
     };
     const OPENS: Verbs = Verbs {
         all: "open, play",
         on_buttons: "open",
         weak: "",
         about: About::Anything,
+        can_wait: false,
     };
     const DOCUMENTS: &str = "\
         invoice invoices bill bills receipt document documents doc report letter statement order resume cv contract photo \
@@ -300,6 +369,7 @@ impl Question {
             on_buttons: "change save",
             weak: "",
             about: About::Anything,
+            can_wait: false,
         };
         const SEVERAL: &str = "all every everyone everybody each both them they and also too others list group several many two \
                                three four five six seven eight nine ten messages mails";
@@ -313,13 +383,18 @@ impl Question {
         let left_out = |why: &str, advice: &str| {
             Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
         };
-        let missing = (needs.acts.iter()).find(|act| !act.is_ordered(&request, told));
+        let is_missing = |act: &&Act| !act.is_ordered(&request, told, needs.is_message);
+        let missing = needs.acts.iter().find(is_missing);
         if let Some(act) = missing {
             let advice = format!(
                 "Say \u{201c}{}\u{201d}, and openctrl does it.",
                 act.advice()
             );
             return Some(left_out("you did not ask for it", &advice));
+        }
+        if needs.acts.iter().any(Act::can_have_exceptions) && self.is_excepted(&request) {
+            let advice = "Say it once more without the exception, and openctrl does it.";
+            return Some(left_out("you said not to", advice));
         }
         let sends = (needs.acts.iter()).any(|act| matches!(act.kind, Kind::Send | Kind::Share));
         if let Some(stranger) = told.stranger_in(&self.about).filter(|_| sends) {
@@ -348,6 +423,15 @@ impl Question {
         })
     }
 
+    /// Whether it is about the invoice in "delete the old mails, but not the invoice".
+    fn is_excepted(&self, request: &Request) -> bool {
+        let words = names::read(&format!("{}\n{}", self.title, self.about)).words;
+        let one = |word: &str| word.trim_end_matches('s').to_owned();
+        let words: Vec<_> = words.iter().map(|word| one(word)).collect();
+        let is_here = |thing: &Vec<&str>| thing.iter().all(|word| words.contains(&one(word)));
+        request.exceptions().iter().any(is_here)
+    }
+
     /// Whether a second time would do it twice.
     pub(crate) fn counts(&self) -> bool {
         self.needs.acts.iter().any(|act| act.by != By::Perhaps)
@@ -368,6 +452,7 @@ impl Told {
             on_buttons: "",
             weak: "",
             about: About::Anything,
+            can_wait: false,
         };
         const PICTURES: &str = "photo photos picture pictures image images video videos clip clips song logo screenshot pdf file \
                                 recording";
@@ -381,6 +466,13 @@ impl Told {
                         && !request.holds_back(&kind.asked_with())
                         && is_for_it())
             }
+            Kind::Delete => {
+                let says = |words: &str| {
+                    request.says_to(&words.split_whitespace().collect::<Vec<_>>()) == Some(true)
+                };
+                let is_cancelled = || CANCELLED.split(", ").any(says);
+                orders() || (!request.holds_back(&kind.asked_with()) && is_cancelled())
+            }
             _ => orders(),
         }
     }
@@ -393,7 +485,7 @@ impl Told {
 }
 
 impl Kind {
-    fn asked_with(self) -> Verbs<'static> {
+    pub(super) fn asked_with(self) -> Verbs<'static> {
         let (all, on_buttons, weak) = match self {
             Kind::Pay => (
                 "pay, transfer, send money, buy, purchase, order, book, reserve, check out, checkout, donate, tip, recharge, \
@@ -500,6 +592,7 @@ impl Kind {
             on_buttons,
             weak,
             about,
+            can_wait: true,
         }
     }
 

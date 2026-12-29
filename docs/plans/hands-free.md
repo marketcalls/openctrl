@@ -23,6 +23,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
+| "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
+| "print", then "print" once more | Opens the window for printing, and then prints |
 | "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
@@ -58,6 +60,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
   asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,
   nothing is clicked.
+- **A window that comes up while somebody speaks** gets nothing of it. openctrl says "Calendar came to the front. Say it once more if
+  you mean this window." The same goes for a new question of the same app. A choice by number is not held up by that.
+- **"Try again"** repeats a short command that did not work. "Go on" is about the task before it.
 - **"Saved", "Closed the tab" and "Copied"** are only said if it is so, and so is "Went back", or "Pasted" and "Dragged it there"
   for files. If the app asks something first, such as where to save it or whether to replace a file, openctrl says so. "Click"
   and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As long as the question is
@@ -78,8 +83,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   openctrl writes the sentences that wait. "Scratch that" leaves them out and changes nothing in the text. Before "send it",
   "press enter" and "click send" it asks once more. Any other clear command drops them.
 - **With the questions switched off,** nobody hears "Write this, or do it?". After a text, "open …", "search for …", "can you tell
-  me …" and a question with "what" or "how" are for openctrl. Everything else is written, also "delete the old version", because
-  "scratch that" takes a text back and nothing takes back what was deleted. "Type I am late and send it to Sam" goes to the AI,
+  me …" and a question with "what" or "how" are for openctrl, and so are "attach …", "underline …" and "delete the last sentence".
+  Everything else is written, also "delete the old version", because "scratch that" takes a text back and nothing takes back what
+  was deleted. "Type I am late and send it to Sam" goes to the AI,
   "type I will sign it and send it back" is written. A number, a key or the whole name of a button is an order by itself.
 - **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
   words are for the window behind it.

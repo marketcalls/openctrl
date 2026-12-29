@@ -26,7 +26,7 @@ use openctrl_core::ai::Ai;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
-    Desktop, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
+    Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
 };
 use openctrl_core::settings::Settings;
 use openctrl_core::task::{Budget, Outcome, Report};
@@ -324,6 +324,10 @@ impl<S: System> System for Opens<S> {
         self.system.installed()
     }
 
+    fn browser(&self, apps: &[App]) -> Option<App> {
+        self.system.browser(apps)
+    }
+
     fn open_app(&self, app: &App, then: Then) {
         (self.observer.tell)(&Event::Acted);
         self.system.open_app(app, then);
@@ -390,7 +394,7 @@ impl<T: Tools> Tools for Measured<T> {
         Ok(Box::new(Acting { desktop, tell }))
     }
 
-    fn rules(&self) -> Rules {
+    fn rules(&self) -> Result<Rules, Problem> {
         self.tools.rules()
     }
 
@@ -448,6 +452,10 @@ struct Acting {
 }
 
 impl Desktop for Acting {
+    fn in_front(&mut self) -> Option<InFront> {
+        self.desktop.in_front()
+    }
+
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.desktop.look(picture)
     }

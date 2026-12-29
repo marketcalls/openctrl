@@ -14,7 +14,7 @@ use crate::screen::{Control, Look, Role, Trouble, WindowId};
 use crate::short::Short;
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 /// After a longer time, nobody goes on with the same text.
 const STILL_MEANT: Duration = Duration::from_secs(60);
@@ -29,8 +29,9 @@ pub struct Typed {
     earlier: Vec<(String, Option<char>)>,
     /// The dot at the end of what the person said, if it was left out.
     dot: Option<char>,
-    /// When it was typed, or when the person last had to do with it.
-    pub since: Instant,
+    /// When it was typed, or when the person last had to do with it. By the clock, because no other time goes on while the computer
+    /// sleeps.
+    pub since: SystemTime,
     /// Keys or a click came after it, so nobody knows where the caret is.
     pub(super) is_left: bool,
     /// The AI wrote something after it, so this is not the last text any more.
@@ -73,7 +74,7 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
     const VERBS: &str = "open close go search find look click press show scroll play pause start stop make create draw switch \
                          turn set add move copy paste cut save select choose change replace fix correct translate summarize \
                          explain read check take visit launch download undo redo print minimize maximize zoom type write insert \
-                         reply";
+                         reply attach underline italicize highlight";
     let said = plain_words(wish.in_english());
     let is_in = |list: &str, word: &str| list.split_whitespace().any(|it| it == word);
     let said = said.iter().map(String::as_str);
@@ -95,9 +96,32 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
         }
         ["do", "you", "know", asks, ..] => is_in(ASKS, asks) && is_question(),
         ["tell", second, ..] => second == "me",
+        // "Delete the old version" can be the next sentence for Sam, but this is about the text itself.
+        ["delete" | "remove", ref what @ ..] => names_a_part_of_the_text(what),
         [first, ..] => is_in(ASKS, first) && is_question() || is_in(VERBS, first),
         [] => false,
     }
+}
+
+/// "The last sentence", "this line", "the first two paragraphs"
+fn names_a_part_of_the_text(what: &[&str]) -> bool {
+    const NUMBERS: [&str; 4] = ["two", "three", "four", "five"];
+    let what = what.strip_prefix(&["the"]).unwrap_or(what);
+    let [which, rest @ ..] = what else {
+        return false;
+    };
+    let rest = match rest {
+        [number, rest @ ..] if NUMBERS.contains(number) => rest,
+        rest => rest,
+    };
+    let is_part = |part: &str| {
+        let one = part.strip_suffix('s').unwrap_or(part);
+        ["sentence", "paragraph", "line"].contains(&one)
+    };
+    let places = [
+        "first", "second", "third", "last", "previous", "this", "these",
+    ];
+    places.contains(which) && matches!(rest, [part] if is_part(part))
 }
 
 /// Said to openctrl it needs no answer, but many messages end with it.
@@ -135,7 +159,7 @@ impl Typed {
             text: text.trim().into(),
             earlier: Vec::new(),
             dot,
-            since: Instant::now(),
+            since: SystemTime::now(),
             is_left: false,
             is_followed: false,
             has_selected: false,
@@ -237,7 +261,7 @@ impl Typed {
                 *earlier = replaced(earlier, old, new).unwrap_or_else(|| std::mem::take(earlier));
             }
         }
-        self.since = Instant::now();
+        self.since = SystemTime::now();
         (self.is_left, self.has_selected) = (false, false);
         Some(self)
     }
@@ -247,7 +271,7 @@ impl Typed {
         self.text.extend((0..times).map(|_| '\n'));
         self.dot = None; // it would come to the next line
         self.has_selected = false;
-        self.since = Instant::now();
+        self.since = SystemTime::now();
     }
 
     /// If one whole sentence follows another, the first one gets its dot back.
@@ -261,26 +285,26 @@ impl Typed {
 
     /// Whether the person may still go on with it, as far as the time tells.
     pub fn is_recent(&self) -> bool {
-        self.since.elapsed() < STILL_MEANT
+        self.since.elapsed().is_ok_and(|ago| ago < STILL_MEANT)
     }
 
     /// They begin to speak, and a long sentence takes its time.
     pub fn begins_to_go_on(&mut self) {
         if self.is_recent() {
-            self.since = Instant::now();
+            self.since = SystemTime::now();
         }
     }
 
     /// The person was asked about these words and went on speaking.
     pub fn is_unanswered(&mut self, wish: Wish) {
         self.unanswered = Some(wish);
-        self.since = Instant::now();
+        self.since = SystemTime::now();
     }
 
     /// The person has decided about the sentences that waited.
     pub fn answered(&mut self) {
         self.unanswered = None;
-        self.since = Instant::now();
+        self.since = SystemTime::now();
     }
 
     /// `touch` is what openctrl understood of `wish`, if it was that kind of command.
@@ -323,7 +347,7 @@ impl Typed {
         system: Option<System>,
         hands: &mut Hands,
     ) -> (Outcome, Option<Typed>) {
-        self.since = Instant::now(); // they may have read the question for a while
+        self.since = SystemTime::now(); // they may have read the question for a while
         let look = match hands.desktop.look_at_front(false) {
             Ok(look) => look,
             Err(trouble) => return (local::stuck(trouble), Some(self)),

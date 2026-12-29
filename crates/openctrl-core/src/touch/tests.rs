@@ -16,8 +16,8 @@ use super::*;
 use crate::safety::{Approved, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
 use crate::screen::{
-    ControlId, Desktop, Picture, Role, Running, Settled, Signal, Target, Trouble, Window, WindowId,
-    Word,
+    ControlId, Desktop, InFront, Picture, Role, Running, Settled, Signal, Target, Trouble, Window,
+    WindowId, Word,
 };
 use crate::task::{Consent, Person};
 use std::time::Duration;
@@ -39,6 +39,8 @@ struct Desk {
     caret: Option<usize>,
     window: u64,
     dialog: bool,
+    /// Another app is in front.
+    calendar: bool,
     /// There is more in the window than the list shows.
     cut: bool,
     picture: Option<Picture>,
@@ -85,6 +87,13 @@ impl Desk {
     }
 
     fn app(&self) -> Running {
+        if self.calendar {
+            return Running {
+                name: "Calendar".into(),
+                id: "com.example.calendar".into(),
+                pid: 2,
+            };
+        }
         Running {
             name: "Notes".into(),
             id: self.app.into(),
@@ -264,6 +273,13 @@ impl Desktop for Desk {
 
     fn copies(&mut self) -> Option<u64> {
         self.copies
+    }
+
+    fn in_front(&mut self) -> Option<InFront> {
+        Some(InFront {
+            pid: self.app().pid,
+            window: self.window,
+        })
     }
 
     fn settle(&mut self, _: Duration) -> Settled {
@@ -1326,6 +1342,27 @@ fn keys_have_the_names_that_are_printed_on_them() {
         read("press tab 100 times"),
         Some(Touch::Keys(..))
     ));
+}
+
+/// In a mail app or an editor the same keys begin a new mail or a new text.
+#[test]
+fn a_new_window_opens_where_there_are_pages_or_files() {
+    for text in ["new window", "open a new window", "open new window"] {
+        let mut page = Desk::browser(controls(&[(Role::Link, "News")]));
+        assert_eq!(says(text, &mut page), done("Opened a new window"), "{text}");
+        let mut files = Desk::new(controls(&[(Role::List, "Files")]));
+        files.app = MAC_FILES;
+        assert_eq!(says(text, &mut files), done("Opened a new window"));
+        for desk in [page, files] {
+            let [Action::Key(_, keys)] = &desk.did[..] else {
+                panic!("{:?}", desk.did);
+            };
+            assert_eq!((keys.key.as_str(), keys.main), ("n", true));
+        }
+        let mut mail = Desk::new(controls(&[(Role::List, "Messages")]));
+        assert_eq!(says(text, &mut mail), Touched::Nothing);
+        assert!(mail.did.is_empty());
+    }
 }
 
 #[test]

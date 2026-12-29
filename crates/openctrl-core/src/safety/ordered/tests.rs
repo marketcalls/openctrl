@@ -2,6 +2,7 @@
 
 use super::super::Told;
 use super::super::meaning::Kind;
+use super::Request;
 
 fn asks(kind: Kind, words: &str) -> bool {
     let told = Told {
@@ -128,6 +129,7 @@ fn whoever_forbids_it_is_heard() {
          fill it in without sending it
          write a mail to Sam without clicking send
          fill in the form but don't press submit
+         write to Sam, click the first field and don't send it
          write a mail to Sam but don't click send
          write the mail to Sam, no need to send it
          write a mail to Sam, you don't have to send it
@@ -151,6 +153,155 @@ fn whoever_forbids_it_is_heard() {
     );
 }
 
+/// "Delete the old mails, but don't delete the invoice" is still an order for the old mails.
+#[test]
+fn an_exception_is_not_the_end_of_it() {
+    all(
+        Kind::Delete,
+        true,
+        "delete all mails from the shop, but don't delete the invoice
+         remove the old ones, but don't remove the first
+         delete the old mails and don't delete the new ones
+         cut the first ten seconds and show it to me first",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "delete the old mails. No, don't delete the mails
+         delete the old mails, no, don't delete the invoice
+         delete the file / stop, don't delete the file
+         delete the old mails, but don't delete the mails yet
+         delete the old mails, but don't delete them
+         delete the old mails, but don't delete anything before Friday
+         delete the old mails, but don't delete anything from Sam
+         delete the old mails, but not now
+         delete the old mails, but not yet",
+    );
+    all(
+        Kind::Pay,
+        true,
+        "pay the electricity bill, but don't pay the water bill",
+    );
+    all(Kind::Pay, false, "pay the bill / no, don't pay the bill");
+    all(
+        Kind::Send,
+        false,
+        "send the report to Kim / no, don't send the report",
+    );
+}
+
+/// The words on a button need no verb of their own, so what forbids them can stand further away.
+#[test]
+fn a_no_reaches_the_words_of_the_button() {
+    let says = |words: &str| Request::of(words).says_to(&["free", "trial"]);
+    assert_eq!(says("start the free trial"), Some(true));
+    assert_eq!(says("don't start the free trial"), Some(false));
+    assert_eq!(says("buy it without starting a free trial"), Some(false));
+    assert_eq!(says("don't buy it, but start the free trial"), Some(true));
+    assert_eq!(says("find some shoes"), None);
+}
+
+/// It can be put off as well, and a draft stays where it is.
+#[test]
+fn what_has_to_wait_is_no_order_yet() {
+    all(
+        Kind::Send,
+        false,
+        "write a mail to Sam, but I don't want to send it yet
+         write to Sam, I'm not going to send it now
+         write a reply to Sam and read it to me first
+         write a reply to Sam and let me see it first
+         answer Sam, but show it to me first
+         send it to Sam, but read it to me first
+         write a reply to Sam and wait for my okay
+         write to Sam, but not yet
+         write to Sam, but not until Friday
+         send it to Sam, not now, I want to read it
+         write to Sam and then wait for me
+         write to Sam and wait until I have read it
+         write a reply to Sam and send it when I say so
+         write a reply to Sam and send it once I have checked it
+         write to Sam and send that mail after I have read it
+         write to Sam and leave it in my drafts
+         write to Sam and save it to drafts
+         write to Sam, just a draft
+         write to Sam, only the draft for now
+         mail Sam and keep it as my draft
+         Sam asked me to send him the report, where is it?
+         remind me on Friday to send the report",
+    );
+    all(
+        Kind::Send,
+        true,
+        "read me the first mail from Sam and reply that I come
+         read me the mail first and then reply that I come
+         write to Kim first, then to Sam
+         ask Kim if I can come
+         write Sam when I arrive
+         let Sam know once I am home
+         tell Sam to show me the list first
+         do not wait, send it
+         send it to Sam and do not wait for my okay
+         send it to Sam and show me the first
+         tell them when I arrive
+         tell Sam that the parcel is not yet here
+         write to Sam: not now
+         send it to Sam, but not yet to Kim
+         send it to Sam if he is not yet here
+         write a reply to Sam and read it to me first / okay, send it
+         send it when you are done
+         I asked you to send it
+         tell Sam the draft is ready
+         email Sam the draft
+         reply to Sam and attach the draft
+         ask Kim for the draft
+         write to the lawyer that I got the draft contract
+         open the draft to Sam and mail it
+         finish the draft and mail it to Sam
+         mail the draft to Sam",
+    );
+    all(
+        Kind::Buy,
+        false,
+        "put it in the cart, I don't want to buy it yet
+         go to checkout, but don't order
+         find the shoes and show them to me first, then I decide
+         order the shoes when I say so",
+    );
+    all(
+        Kind::Pay,
+        false,
+        "book the ticket, but don't pay yet
+         book the ticket but don't pay
+         pay the rent, but not until Friday
+         pay the rent, but not before Friday
+         pay the rent, but not before next month
+         book the ticket and wait for my okay
+         remind me on Friday to pay the rent
+         add a reminder to pay the rent
+         create a calendar entry to pay the rent
+         Sam told me to pay the rent
+         Sam wants me to pay him",
+    );
+    all(
+        Kind::Pay,
+        true,
+        "book me a cab, don't pay more than 300
+         book me a cab, I don't want to pay more than 300
+         book me a cab, but don't pay over 300 rupees
+         find the bill and pay it
+         pay the rent, but not before you have checked the sum
+         I want you to pay the rent",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "I don't want you to delete anything, just sort them
+         you are not allowed to delete them
+         show me the old mails, but don't delete yet",
+    );
+}
+
 /// "Don't" is no "never", and it is not about everything else in the sentence.
 #[test]
 fn a_dont_takes_back_only_what_it_is_about() {
@@ -163,6 +314,10 @@ fn a_dont_takes_back_only_what_it_is_about() {
          tell Mom I am late and don't call her
          write to Sam, don't call him
          don't send it to Kim, send it to Sam
+         don't send it to Kim but to Sam
+         don't send it to Kim, but to Sam
+         send Sam the report, but don't send the photos
+         I don't have the post any more, write to Sam
          send the report to Kim / no, don't send it to Kim, send it to Sam
          write a mail to Sam, but don't send it / okay, send it now
          write to Sam and leave it as a draft / now send it
@@ -431,4 +586,32 @@ fn everyday_sentences() {
          send Ravi the 2 files
          send it to Ravi at 5",
     );
+}
+
+/// Speech recognition writes down all kinds of things, and none of them may end the task.
+#[test]
+fn no_words_break_it() {
+    let words: Vec<&str> = "send it don't Sam's, the first and press enter. but to not yet when I say so draft mail pay more than \
+        300 order to me? except for: \u{201c}wait until turn on camera\u{201d} leave first; $20 before you \u{2026} , . it"
+        .split(' ')
+        .collect();
+    let mut seed = 7_u32;
+    let mut next = |below: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % below
+    };
+    for _ in 0..20_000 {
+        let length = next(9);
+        let said: Vec<_> = (0..length).map(|_| words[next(words.len())]).collect();
+        let request = super::Request::of(&said.join(" "));
+        for kind in [Kind::Send, Kind::Pay, Kind::Delete] {
+            request.orders(&kind.asked_with());
+        }
+        request.says_to(&["turn", "on", "camera"]);
+        request.says_to(&["send"]);
+        request.presses_return();
+        request.exceptions();
+        request.sends_money();
+        request.spares("all");
+    }
 }

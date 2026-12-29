@@ -20,6 +20,10 @@ impl System for ThisComputer {
         apps::installed()
     }
 
+    fn browser(&self, apps: &[App]) -> Option<App> {
+        apps::browser(apps)
+    }
+
     fn open_app(&self, app: &App, then: Then) {
         apps::open(&app.path, then);
     }

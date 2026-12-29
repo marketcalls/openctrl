@@ -38,6 +38,7 @@ This computer is a Mac
 as File, Export, also if the list does not show it. The names are in the language of the app. After a wrong one you hear which \
 there are.
 - A screenshot is a step of its own, for the whole screen or for one app. Never use keys for it.
+- The first menu, called Apple, has Lock Screen, Sleep, Restart and Shut Down.
 - Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
 - Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
 path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
@@ -61,8 +62,9 @@ for a gear. `shift+f10` opens the menu of what is selected.
 - A screenshot is a step of its own, for the whole screen or for one app. Never use keys for it.
 - The settings of Windows are in the app Settings, with its pages in the list on the left. Those of an app are often behind a gear \
 or in File, Options.
-- Files are in the app File Explorer. `alt+d` goes to the address field, which takes a path or the name of a folder such as \
-Downloads. `return` opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renames, `main+shift+n` makes a \
+- Files are in the app File Explorer. Downloads, Documents and the other folders of the person are in the list on the left. Any \
+other folder opens with a double click, or is found with the search field. Nothing can be typed into the address field. `return` \
+opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renames, `main+shift+n` makes a \
 folder, `alt+return` tells the size, and `delete` puts into the Recycle Bin.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `f12` save under another name, `main+w` close the tab, `alt+f4` \
 close the window, `main+z` undo, `main+y` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, \
@@ -156,6 +158,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The rules let nobody type there, because the same field also runs programs.
+    #[test]
+    fn it_does_not_lead_to_the_address_field_of_the_windows_file_app() {
+        let line = WINDOWS
+            .lines()
+            .find(|line| line.contains("app File Explorer"))
+            .unwrap();
+        assert!(!line.contains("alt+d"), "{line}");
+        assert!(line.contains("list on the left"), "{line}");
+        assert!(
+            line.contains("Nothing can be typed into the address field"),
+            "{line}"
+        );
     }
 
     #[test]

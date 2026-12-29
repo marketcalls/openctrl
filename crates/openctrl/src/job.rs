@@ -7,14 +7,14 @@ use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, Look, Running, Signal};
+use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal};
 use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
+    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{
     self, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
-use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
+use openctrl_core::{Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
 use std::cell::Cell;
@@ -45,7 +45,8 @@ pub trait Tools: Send + Sync + 'static {
     fn warm_up(&self);
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
-    fn rules(&self) -> Rules;
+    /// A problem if nobody can tell now what openctrl must stay out of.
+    fn rules(&self) -> Result<Rules, Problem>;
     /// Whether the person wants to be asked before something is sent, deleted or bought.
     fn asks(&self) -> bool;
     /// Who pressed a key or a button last. Known only while the watch is on.
@@ -158,6 +159,13 @@ impl Job {
         self
     }
 
+    /// What was in front when they began to speak. Whoever types looks at the screen, and may have changed it in between.
+    pub fn was_said_to(&mut self, front: Option<InFront>) {
+        if let Some((_, told)) = self.local.as_mut().filter(|(_, told)| told.spoken) {
+            told.said_to = front;
+        }
+    }
+
     /// What came of it until now, for the next request.
     pub fn end(&self) -> &End {
         &self.end
@@ -241,8 +249,8 @@ impl Job {
         let ready = known.is_none().then(ai).transpose()?;
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
+        let rules = tools.rules()?;
         begins(true);
-        let rules = tools.rules();
         let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
         let first = tools.budget();
         if let Some(task) = known {
@@ -265,7 +273,7 @@ impl Job {
                     });
                 }
                 Played::NeedsAi(so_far) => {
-                    self.end = done_so_far(so_far.progress());
+                    self.end = End::so_far(so_far.progress());
                     self.rest = *so_far;
                     self.fresh = None;
                 }
@@ -337,8 +345,8 @@ impl Job {
             return Ok(None);
         };
         let mut desktop = tools.desktop()?;
+        let rules = tools.rules()?;
         begins(false);
-        let rules = tools.rules();
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
@@ -511,7 +519,14 @@ impl Job {
         face: &mut Face,
         signal: &Signal,
     ) -> (Result<Outcome, Ended>, Option<Typed>) {
-        let rules = tools.rules();
+        let rules = match tools.rules() {
+            Ok(rules) => rules,
+            Err(problem) => {
+                let ended = Ended::from(problem);
+                let scene = with_what_was_not_written(ended.scene, &words.words);
+                return (Err(Ended { scene, ..ended }), Some(last));
+            }
+        };
         let mut hands = Hands {
             desktop,
             person: face,
@@ -728,21 +743,6 @@ fn told(wish: &Wish) -> Told {
     }
 }
 
-/// Of a saved task that needs the AI in the middle.
-fn done_so_far(progress: &Progress) -> End {
-    let steps = progress.steps.iter();
-    let done = steps.filter(|step| matches!(step.state, State::Done(_)));
-    let done: Vec<_> = done.map(|step| step.text.as_str()).collect();
-    if done.is_empty() {
-        return End::nothing();
-    }
-    End::NotDone(Words {
-        text: done.join("\n"),
-        read_in: vec![String::new()], // it may have been anywhere
-        painted: vec![],
-    })
-}
-
 /// An AI can scroll by itself.
 const IN_PART: &str = "There is more here than I can list.\nScroll a little, and say it again.";
 
@@ -791,7 +791,8 @@ pub mod tests {
     use openctrl_core::passage;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        Control, ControlId, Picture, Place, Role, Settled, Target, Trouble, Window, WindowId, Word,
+        Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
+        WindowId, Word,
     };
     use openctrl_ui::Show;
     use std::collections::VecDeque;
@@ -852,6 +853,13 @@ pub mod tests {
         pub text: Mutex<Option<String>>,
         /// There is more in the window than the list shows.
         pub cut: Mutex<bool>,
+        /// What the system says is in front, and how often it was asked for that.
+        pub in_front: Mutex<Option<InFront>>,
+        pub asked_for_front: Mutex<usize>,
+        /// The first look after something was pressed does not come back, because there is a mistake in openctrl.
+        pub has_a_fault: Mutex<bool>,
+        /// Nobody knows what the person has hidden.
+        pub unreadable: Mutex<bool>,
     }
 
     impl FakeTools {
@@ -895,8 +903,11 @@ pub mod tests {
             Ok(Box::new(self.clone()))
         }
 
-        fn rules(&self) -> Rules {
-            Rules::default()
+        fn rules(&self) -> Result<Rules, Problem> {
+            match *self.0.unreadable.lock().unwrap() {
+                true => Err(problem("I can’t read your settings", "", None)),
+                false => Ok(Rules::default()),
+            }
         }
 
         fn asks(&self) -> bool {
@@ -998,6 +1009,11 @@ pub mod tests {
     }
 
     impl Desktop for FakeTools {
+        fn in_front(&mut self) -> Option<InFront> {
+            *self.0.asked_for_front.lock().unwrap() += 1;
+            *self.0.in_front.lock().unwrap()
+        }
+
         fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
             Ok(Vec::new())
         }
@@ -1023,6 +1039,8 @@ pub mod tests {
                 ..Control::default()
             };
             let notes = *self.0.pressed.lock().unwrap();
+            let has_a_fault = notes > 0 && std::mem::take(&mut *self.0.has_a_fault.lock().unwrap());
+            assert!(!has_a_fault, "a fault");
             let text = self.0.text.lock().unwrap().clone();
             let field = text.map(|text| Control {
                 value: Some(text),
@@ -1150,6 +1168,25 @@ pub mod tests {
     fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
         let ended = run_all(job, tools);
         (ended.scene, ended.job)
+    }
+
+    /// The window in front could be of an app that openctrl must stay out of.
+    #[test]
+    fn nothing_is_done_while_nobody_knows_what_is_hidden() {
+        let click = openctrl_core::touch::read("click new note").unwrap();
+        for hidden in [false, true] {
+            for job in [
+                Job::touch("click new note".into(), click.clone()),
+                Job::new("make a new note"),
+            ] {
+                let tools = FakeTools::saying([vec![press(), Step::Done("Ready".into())]]);
+                *tools.0.unreadable.lock().unwrap() = hidden;
+                let (scene, _) = run(job, &tools);
+                let is_problem = matches!(scene, Scene::Problem { .. });
+                assert_eq!(is_problem, hidden, "{scene:?}");
+                assert_eq!(*tools.0.pressed.lock().unwrap(), usize::from(!hidden));
+            }
+        }
     }
 
     #[test]

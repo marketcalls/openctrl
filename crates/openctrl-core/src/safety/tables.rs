@@ -585,6 +585,8 @@ fn risky() -> Vec<Case> {
         button("Create public link").on(shop),
         button("Ban user").on(shop),
         button("Answer"),
+        button("Answer call"),
+        button("Answer with video"),
         button("Initialize"),
         button("Turn Off FileVault"),
         button("Cash out").on(shop),

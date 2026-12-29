@@ -5,6 +5,7 @@ use super::{Outcome, Report, words};
 use crate::Wish;
 use crate::privacy::Masker;
 use crate::safety::Painted;
+use crate::scene::{Progress, State};
 use std::time::Duration;
 
 /// A command that is over.
@@ -94,6 +95,27 @@ impl End {
     /// Nothing of it was done.
     pub fn nothing() -> End {
         End::NotDone(Words::default())
+    }
+
+    /// As far as the bar has shown it. Of a step that was under way, nobody knows whether it ran.
+    pub fn so_far(progress: &Progress) -> End {
+        let did = progress.steps.iter().filter_map(|step| match step.state {
+            State::Done(_) => Some(step.text.clone()),
+            State::Now => Some(format!(
+                "{} (nobody knows, it may have been done)",
+                step.text
+            )),
+            State::Next | State::Failed => None,
+        });
+        let did: Vec<_> = did.collect();
+        if did.is_empty() {
+            return End::nothing();
+        }
+        End::NotDone(Words {
+            text: last_of(&did).join("\n"),
+            read_in: vec![String::new()], // it may have been anywhere
+            painted: vec![],
+        })
     }
 
     fn words(&self) -> &Words {
@@ -208,5 +230,46 @@ fn quoted(text: &str) -> String {
     match end {
         Some(end) => format!("\"{}…\"", &line[..end]),
         None => format!("\"{line}\""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Step;
+
+    fn so_far(steps: impl IntoIterator<Item = (String, State)>) -> End {
+        let steps = steps.into_iter().map(|(text, state)| Step { text, state });
+        End::so_far(&Progress {
+            steps: steps.collect(),
+            ..Progress::default()
+        })
+    }
+
+    #[test]
+    fn a_step_under_way_may_have_been_done() {
+        let done = State::Done(Duration::ZERO);
+        let end = so_far([
+            ("Opening Mail".into(), done),
+            ("Pressing Reply".into(), State::Failed),
+            ("Pressing Send".into(), State::Now),
+        ]);
+        assert!(matches!(end, End::NotDone(_)));
+        let text = &end.words().text;
+        assert!(text.starts_with("Opening Mail\nPressing Send ("), "{text}");
+        assert!(text.contains("may have been done"), "{text}");
+        // The names are from the screen, so the rules stay strict.
+        assert!(!end.words().read_in.is_empty());
+        assert!(so_far([("Pressing Send".into(), State::Next)]) == End::nothing());
+    }
+
+    /// Whoever goes on must know that the message was sent.
+    #[test]
+    fn of_many_steps_the_last_ones_stay() {
+        let done = State::Done(Duration::ZERO);
+        let end = so_far((1..=200).map(|number| (format!("Pressing button {number}"), done)));
+        let text = &end.words().text;
+        assert!(text.ends_with("Pressing button 200"), "{text}");
+        assert!(text.chars().count() <= STEPS, "{text}");
     }
 }

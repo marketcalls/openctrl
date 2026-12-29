@@ -63,7 +63,7 @@ impl Mac {
                 browser.map_or(Ok(()), |it| self.until_in_front(&it, signal))?;
                 Ok(None)
             }
-            Action::CloseApp(_) => close_app(found, signal),
+            Action::CloseApp(_) => self.close_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),
             Action::Arrange(_, position) => arrange(found, *position, signal),
             Action::Adjust(dial) => dials::turn(*dial, signal),
@@ -127,6 +127,11 @@ impl Mac {
 
     fn focus_window(&mut self, found: &Found, signal: &Signal) -> Done {
         let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+        self.bring(window, found, signal).map(|()| None)
+    }
+
+    /// Puts this window of the app in front.
+    fn bring(&self, window: &Element, found: &Found, signal: &Signal) -> Result<(), Trouble> {
         signal.check()?;
         // Each of them alone is not enough for some apps, so only the result counts.
         let _ = window.set("AXMinimized", &Value::Flag(false));
@@ -142,7 +147,7 @@ impl Mac {
                 focused.is_some_and(|it| is_inside(&it, window))
             };
             if front == Ok(found.target.app.pid) && has_focus() {
-                return Ok(None);
+                return Ok(());
             }
             if Instant::now() > end {
                 let name = front.map_or(String::new(), |pid| running(pid).name);
@@ -516,6 +521,30 @@ fn opened(answer: &Receiver<apps::Outcome>, signal: &Signal) -> Done {
 
 /// What `close_app` gives back if the app is still there and wants to know something first, such as what to do with unsaved work.
 const ASKS: &str = "asks";
+
+/// The person would click in whatever is in front.
+const ASKS_BEHIND: &str = "It asks something before it closes, but its question is behind other windows. Open the app to see it.";
+
+fn is_behind(trouble: Trouble) -> Trouble {
+    match trouble {
+        Trouble::LostFocus(_) => Trouble::Failed(ASKS_BEHIND.into()),
+        other => other,
+    }
+}
+
+impl Mac {
+    /// Asks the app to quit, and shows what it asks.
+    fn close_app(&self, found: &Found, signal: &Signal) -> Done {
+        let done = close_app(found, signal)?;
+        if done.is_some()
+            && self.front_pid() != Ok(found.target.app.pid)
+            && let Some(window) = question(&found.app)
+        {
+            self.bring(&window, found, signal).map_err(is_behind)?;
+        }
+        Ok(done)
+    }
+}
 
 /// Asks the app to quit, as its own menu does.
 fn close_app(found: &Found, signal: &Signal) -> Done {

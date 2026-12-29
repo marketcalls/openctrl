@@ -220,6 +220,60 @@ fn an_app_that_asks_whether_to_save_is_not_closed() {
     assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
 }
 
+/// "Click Save" goes to the window in front, whatever that is.
+#[test]
+fn the_question_of_an_app_that_closes_comes_to_the_front() {
+    let mut desk = things();
+    let window = desk.app.window.clone();
+    let app = Element::app(fake::APP);
+    let behind = app.clone();
+    fake::when_asked_to_quit(move || {
+        asks(&window);
+        fake::set(&behind, "AXFrontmost", Value::Flag(false));
+    });
+    assert_eq!(close(&mut desk, "Things"), Ok(Some("asks".into())));
+    assert_eq!(app.flag("AXFrontmost"), Some(true));
+
+    // Some app keeps the front for itself.
+    let mut desk = things();
+    let window = desk.app.window.clone();
+    fake::when_asked_to_quit(move || {
+        asks(&window);
+        let app = Element::app(fake::APP);
+        fake::set(&app, "AXFrontmost", Value::Flag(false));
+        fake::never_has_the_focus(&app);
+    });
+    let Err(Trouble::Failed(why)) = close(&mut desk, "Things") else {
+        panic!("nobody can answer it there")
+    };
+    assert!(why.contains("behind other windows"), "{why}");
+}
+
+/// What has come up since then can be a window of the same app.
+#[test]
+fn the_window_in_front_is_told_without_reading_it() {
+    let (mut desk, _) = Desk::new("AXButton Send");
+    let place = Place {
+        x: 0.0,
+        y: 0.0,
+        width: 400.0,
+        height: 300.0,
+    };
+    let bar = Place {
+        height: 20.0,
+        ..place
+    };
+    fake::lists(&[(7, place), (fake::APP, bar), (fake::APP, place)]);
+    let front = desk.mac.in_front();
+    assert_eq!(
+        front,
+        Some(InFront {
+            pid: fake::APP,
+            window: 3
+        })
+    );
+}
+
 /// Does this when the app is asked for its window for the first time after this moment.
 fn once_it_is(moment: Instant, then: impl FnOnce() + 'static) {
     fake::when_asked(

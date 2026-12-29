@@ -3,6 +3,7 @@
 
 mod asks;
 mod edit;
+mod front;
 mod grid;
 mod instead;
 mod keys;
@@ -266,6 +267,9 @@ impl Touch {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };
+        if let Some(why) = self.came_up(&look, told, hands.desktop) {
+            return Touched::Over(Outcome::Said(why));
+        }
         if let Some(chosen) = self.in_open_menu(&look, told, hands) {
             leave(last);
             return chosen;
@@ -514,10 +518,15 @@ fn press_keys(
     for time in 0..times {
         if time > 0 {
             // The key before may have moved the focus.
-            look = match hands.desktop.look_at_front(false) {
+            let now = match hands.desktop.look_at_front(false) {
                 Ok(look) => look,
                 Err(trouble) => return Touched::Over(local::stuck(trouble)),
             };
+            if let Some(why) = front::came_between(&look, &now, stroke) {
+                let text = format!("{why}\nI stopped after {time} of {times} times.");
+                return Touched::Over(Outcome::Said(text));
+            }
+            look = now;
         }
         let Some(action) = key(stroke, system, &look) else {
             return Touched::Nothing;

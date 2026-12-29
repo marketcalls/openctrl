@@ -293,6 +293,14 @@ pub enum Settled {
     StillMoving,
 }
 
+/// Enough to notice that something else has come to the front. The numbers are those of the system, so they mean the same for every
+/// desktop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InFront {
+    pub pid: u32,
+    pub window: u64,
+}
+
 /// The system, as the task loop sees it. All calls may block, so they never run on the UI thread.
 pub trait Desktop {
     /// Reads the front window. `picture` asks for a picture that was taken at the same moment.
@@ -320,6 +328,11 @@ pub trait Desktop {
 
     /// Another number as soon as anything was copied, by any app. It says nothing about what was copied. Nothing if nobody can tell.
     fn copies(&mut self) -> Option<u64> {
+        None
+    }
+
+    /// What has the keyboard now, without reading it. Nothing if nobody can tell.
+    fn in_front(&mut self) -> Option<InFront> {
         None
     }
 
