@@ -147,8 +147,44 @@ pub fn is_english(names: &[&str], computer: bool) -> bool {
 ///
 /// Not with a line break or a tab. No key makes one everywhere without sending the message or running something.
 pub fn is_typed_over(role: Role, on_page: bool, text: &str) -> bool {
-    let is_key = |it: char| it.is_control() || matches!(it, '\u{2028}' | '\u{2029}');
-    role == Role::TextArea && on_page && !text.contains(is_key)
+    misses_a_change(role, on_page) && !text.contains(is_key)
+}
+
+/// Whether the page may never hear of a text that was only set.
+pub fn misses_a_change(role: Role, on_page: bool) -> bool {
+    role == Role::TextArea && on_page
+}
+
+fn is_key(it: char) -> bool {
+    it.is_control() || matches!(it, '\u{2028}' | '\u{2029}')
+}
+
+/// The text in two parts. The first one can be set and the last one typed, so that the page hears of all of it. That one is as
+/// short as it can be without taking a letter apart: an emoji or a letter of another script can be several characters, but
+/// nothing belongs to the one before a plain letter. A space goes along, because a page may drop it at the end. Nothing if there
+/// is nothing to type at the end.
+pub fn last_letters(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_end_matches(is_break);
+    let is_space = |it: char| it.is_whitespace() && !is_key(it);
+    let mut letters = text.char_indices().rev().peekable();
+    let (mut start, mut is_seen) = (text.len(), false);
+    while let Some((at, letter)) = letters.next() {
+        if is_key(letter) {
+            break;
+        }
+        start = at;
+        is_seen |= !is_space(letter);
+        let follows_a_space = letters.peek().is_some_and(|(_, it)| is_space(*it));
+        let is_apart = letter.is_ascii_alphanumeric() || is_space(letter);
+        if is_seen && is_apart && !follows_a_space {
+            break;
+        }
+    }
+    is_seen.then(|| text.split_at(start))
+}
+
+fn is_break(it: char) -> bool {
+    matches!(it, '\r' | '\n' | '\u{2028}' | '\u{2029}')
 }
 
 /// Whether what is selected is all of the text. A page counts its line breaks and pictures now this way and now that.
@@ -160,6 +196,16 @@ pub fn is_all(text: &str, selected: &str) -> bool {
             .collect()
     };
     letters(selected) == letters(text)
+}
+
+/// Whether both have the same lines. Between two of them, one page has an empty line and another one has none.
+pub fn has_same_lines(text: &str, other: &str) -> bool {
+    let lines = |text: &str| -> Vec<String> {
+        let lines = text.split(is_break).filter(|line| !is_all("", line));
+        lines.map(String::from).collect()
+    };
+    let (lines, others) = (lines(text), lines(other));
+    lines.len() == others.len() && lines.iter().zip(&others).all(|(a, b)| is_all(a, b))
 }
 
 /// A text that Windows was asked for with a limit of `most`, with the sign for "cut" if there can be more of it. Without that sign
@@ -243,6 +289,59 @@ mod tests {
         // A line in a form tells its page, and so does an app that is no page.
         assert!(!is_typed_over(Role::TextField, true, "Sam"));
         assert!(!is_typed_over(Role::TextArea, false, "Dear Sam"));
+    }
+
+    #[test]
+    fn of_a_text_with_several_lines_only_the_end_is_typed() {
+        for (text, set, typed) in [
+            (
+                "Hi Sam\nI will come at six",
+                "Hi Sam\nI will come at si",
+                "x",
+            ),
+            ("Hi Sam\r\nSee you.", "Hi Sam\r\nSee yo", "u."),
+            // Many fields end with an empty line of their own.
+            ("Hi Sam\nSee you\n\n", "Hi Sam\nSee yo", "u"),
+            // A page may drop a space at the end.
+            ("Hi Sam\nI will come at 6", "Hi Sam\nI will come at", " 6"),
+            ("Hi Sam\nI will come at  6", "Hi Sam\nI will come at", "  6"),
+            // No letter is taken apart.
+            ("Hi\nok👍🏽", "Hi\no", "k👍🏽"),
+            ("Hi\nSee you 👍🏽", "Hi\nSee you", " 👍🏽"),
+            ("Hi\ncafe\u{301}", "Hi\ncaf", "e\u{301}"),
+            ("नमस्ते\nमैं कल आऊँगा कि", "नमस्ते\nमैं कल आऊँगा", " कि"),
+            ("你好\n明天见", "你好\n", "明天见"),
+            ("One\nA", "One\n", "A"),
+            ("Hello", "Hell", "o"),
+            ("A", "", "A"),
+        ] {
+            assert_eq!(last_letters(text), Some((set, typed)), "{text:?}");
+            assert!(!typed.contains(is_key));
+        }
+        // Tab could go to the button beside it.
+        for text in ["", "\n", "  ", "One\t", "One\n  "] {
+            assert_eq!(last_letters(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_page_may_have_empty_lines_of_its_own_but_none_may_be_lost() {
+        let text = "Hi Sam\nI will come at six";
+        for same in [
+            text,
+            "Hi Sam\r\n\r\nI will come at\u{a0}six\n",
+            "Hi Sam\u{2028}I will come at six",
+        ] {
+            assert!(has_same_lines(text, same), "{same:?}");
+        }
+        for other in [
+            "",
+            "Hi SamI will come at six",
+            "Hi Sam\nI will come at si",
+            "Hi Sam\nI will come\nat six",
+        ] {
+            assert!(!has_same_lines(text, other), "{other:?}");
+        }
     }
 
     #[test]

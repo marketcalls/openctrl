@@ -604,7 +604,8 @@ fn a_browser_behind_another_window_tells_its_address_the_first_time() {
 /// The heading shows what the page itself knows. Such a field is a part of the page that can be written in.
 const CHAT: &str = "<!doctype html><html lang=en><title>Chat</title><h1 id=heard>Nothing</h1>
 <div id=message contenteditable role=textbox aria-label=Message>I will come at five</div>
-<script>message.oninput = () => heard.textContent = 'Heard ' + message.textContent</script>";
+<script>message.oninput = () =>
+    heard.textContent = 'Heard ' + message.innerText.trim().replace(/\\n+/g, ' / ')</script>";
 
 #[test]
 #[ignore = "opens a browser"]
@@ -619,14 +620,15 @@ fn a_page_hears_of_a_message_that_was_changed() {
     });
     let message = look.controls.iter().find(is_message).unwrap();
     assert_eq!(message.role, Role::TextArea);
-    for wanted in ["I will come at six", ""] {
+    // Two lines cannot be typed, because Return could send the first one.
+    for wanted in ["I will come at six", "Hi Sam\nI will come at seven", ""] {
         let change = Action::SetValue(message.id, wanted.into());
         let target = windows.find(&change, &look).unwrap();
         let start = Instant::now();
         let changed = windows.act(approve(&change, &target), &Signal::default());
         println!("{changed:?} after {:?}", start.elapsed());
         assert_eq!(changed, Ok(None));
-        let heard = format!("Heard {wanted}");
+        let heard = format!("Heard {}", wanted.replace('\n', " / "));
         look_until(&mut windows, |it| {
             let mut headings = it.controls.iter().filter(|it| it.role == Role::Heading);
             headings.any(|it| it.name.trim() == heard.trim())

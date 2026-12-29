@@ -2,9 +2,9 @@
 
 use super::super::desk::Desk;
 use super::super::find::Found;
-use super::super::habits::{is_all, is_typed_over};
+use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
 use super::super::input::letters::{Field, Sign, type_into};
-use super::super::input::{self, Button, Event, Input, chord, key};
+use super::super::input::{self, Button, Event, Input, chord, half_done, key};
 use super::super::keys::{Piece, code, pieces};
 use super::super::post::{
     NextKey, hand_over, has_kept_up, has_taken, on_keyboard, post, takes_letters,
@@ -12,7 +12,7 @@ use super::super::post::{
 use super::super::read::Roots;
 use super::super::system;
 use super::super::tree::takes_text;
-use super::super::uia::{Failed, flag};
+use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
 use super::field::{Selected, content, is_at_end, is_whole, select};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
@@ -257,15 +257,12 @@ impl Desk {
     pub fn set_text(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {
         let element = found.element()?;
         let before = content(element)?;
-        let is_there = || {
-            let now = content(element).ok().flatten();
-            now.is_some_and(|it| is_same_text(&it, wanted))
-        };
-        if is_there() {
+        if shows(element, wanted) {
             return Ok(None);
         }
+        let (role, on_page) = (found.control()?.role, found.on_page);
         if let Some(old) = &before
-            && is_typed_over(found.control()?.role, found.on_page, wanted)
+            && is_typed_over(role, on_page, wanted)
         {
             match self.select_all(found, old, signal) {
                 Ok(()) => return self.type_over(found, old, wanted, signal),
@@ -278,10 +275,14 @@ impl Desk {
             .now(UIA_ValueIsReadOnlyPropertyId)
             .is_ok_and(|it| flag(&it) == Some(false));
         let value: Result<IUIAutomationValuePattern, _> = element.pattern(UIA_ValuePatternId);
+        // Without what is in it, nobody could tell whether the end has arrived behind the rest.
+        let is_unheard = before.is_some() && misses_a_change(role, on_page);
+        let parts = last_letters(wanted).filter(|_| is_unheard);
+        let first = parts.map_or(wanted, |(first, _)| first);
         if let Some(value) = value.ok().filter(|_| can_be_set) {
             found.ready(signal)?;
             // SAFETY: Windows copies the text.
-            let set = unsafe { value.SetValue(&BSTR::from(wanted)) }.map_err(Failed::from);
+            let set = unsafe { value.SetValue(&BSTR::from(first)) }.map_err(Failed::from);
             if set == Err(Failed::NoAnswer) {
                 after_sending(set, found.window()?)?;
             }
@@ -289,10 +290,18 @@ impl Desk {
             // nothing has not changed.
             let has_changed = || {
                 let now = content(element).ok().flatten();
-                is_there() || now.is_some() && before.is_some() && now != before
+                shows(element, first) || now.is_some() && before.is_some() && now != before
             };
             if wait_until(SIGN, has_changed) {
-                return Ok(None);
+                return match parts {
+                    Some((first, last)) => {
+                        let done = self.type_the_end(found, first, last, wanted, signal);
+                        done.map_err(|trouble| half_done(true, trouble))
+                    }
+                    // An empty text has no end that could be typed.
+                    None if is_unheard => Err(Trouble::Unclear),
+                    None => Ok(None),
+                };
             }
             if set.is_ok() && before.is_none() {
                 return Err(Trouble::Unclear);
@@ -302,6 +311,42 @@ impl Desk {
         let old = before.as_deref().ok_or_else(cannot_select)?;
         self.select_all(found, old, signal)?;
         self.type_over(found, old, wanted, signal)
+    }
+
+    /// The page hears of these letters, and then it reads all of the text. If they do not arrive, the field keeps a text without
+    /// its end, so that nobody takes it for the whole one and sends it.
+    fn type_the_end(
+        &mut self,
+        found: &Found,
+        first: &str,
+        last: &str,
+        wanted: &str,
+        signal: &Signal,
+    ) -> Done {
+        let element = found.element()?;
+        let shows = |text: &str| {
+            let now = content(element).ok().flatten();
+            now.is_some_and(|it| has_same_lines(&it, text))
+        };
+        if !wait_until(SIGN, || shows(first)) {
+            return Err(Trouble::Unclear);
+        }
+        self.take_focus(found, false, signal)?;
+        self.has_keys(found, false)?;
+        signal.check()?;
+        // The caret can be anywhere, also if the field had the focus all the time.
+        let is_behind = is_at_end(element)
+            || select(element, false) && wait_until(SIGN / 2, || is_at_end(element));
+        if !is_behind {
+            return Err(Trouble::Unclear);
+        }
+        let before = content(element)?;
+        self.send_text(found, &pieces(last), before.as_deref(), "", signal)?;
+        if wait_until(SIGN, || shows(wanted)) {
+            Ok(None)
+        } else {
+            Err(Trouble::Unclear)
+        }
     }
 
     /// Selects all of the text in this field. `old` is what it says about that.
@@ -331,11 +376,7 @@ impl Desk {
             }
             _ => self.send_text(found, &pieces(wanted), Some(old), old, signal)?,
         }
-        let is_there = || {
-            let now = content(element).ok().flatten();
-            now.is_some_and(|it| is_same_text(&it, wanted))
-        };
-        if wait_until(SIGN, is_there) {
+        if wait_until(SIGN, || shows(element, wanted)) {
             Ok(None)
         } else {
             Err(Trouble::Unclear)
@@ -416,6 +457,11 @@ impl Desk {
         keyboard.send_key(&chord(keys, code, needs_shift), selects_the_same)?;
         Ok(None)
     }
+}
+
+fn shows(field: &Element, text: &str) -> bool {
+    let now = content(field).ok().flatten();
+    now.is_some_and(|it| is_same_text(&it, text))
 }
 
 fn cannot_select() -> Trouble {
