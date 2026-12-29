@@ -19,7 +19,7 @@ use crate::screen::{
     ControlId, Desktop, InFront, Picture, Role, Running, Settled, Signal, Target, Trouble, Window,
     WindowId, Word,
 };
-use crate::task::{Consent, Person};
+use crate::task::{Consent, End, Person};
 use std::time::Duration;
 
 /// A window with some controls, and what happened to them.

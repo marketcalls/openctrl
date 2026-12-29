@@ -74,9 +74,11 @@ impl Numbers {
     pub fn show(&mut self, places: &[Place], cx: &mut Context<Self>) {
         self.leave(cx);
         let sheets = place::marks(&(self.system.displays)(), places);
-        let touches = self.system.touches;
+        let System {
+            touches, scrolls, ..
+        } = self.system;
         self.keeping = Some(cx.spawn(async move |this, cx| {
-            let mut before = touches();
+            let (mut before, scrolled) = (touches(), scrolls());
             for marks in sheets {
                 if Self::open(&this, marks, cx).await.is_none() {
                     return;
@@ -84,7 +86,7 @@ impl Numbers {
             }
             let (mut left, mut touched) = (STAY, Duration::ZERO);
             // After a click, or when the person scrolls, the numbers stand on something else.
-            while !left.is_zero() && touched < PERHAPS_FOR_THE_BAR {
+            while !left.is_zero() && touched < PERHAPS_FOR_THE_BAR && scrolls() == scrolled {
                 cx.background_executor().timer(LOOK_AGAIN).await;
                 left = left.saturating_sub(LOOK_AGAIN);
                 let bar = this.update(cx, |this, _| {

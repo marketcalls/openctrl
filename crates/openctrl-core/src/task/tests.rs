@@ -100,11 +100,15 @@ fn the_ai_knows_the_computer_and_the_day() {
     stage.computer = Computer {
         system: Some(System::Windows),
         today: "Tuesday, 29 December 2026".into(),
+        itself: "You are the model small.".into(),
     };
     stage.play("light and next");
     let first = stage.told_ai(0);
     contains(&first, "This computer runs Windows");
-    contains(&first, "SCREEN Today is Tuesday, 29 December 2026.");
+    contains(
+        &first,
+        "SCREEN Today is Tuesday, 29 December 2026.\nYou are the model small.\n\n",
+    );
     let later = stage.told_ai(1) + &stage.told_ai(2);
     assert!(!later.contains("Today is"), "{later}");
 }
@@ -177,6 +181,7 @@ fn a_longer_talk_is_remembered_in_the_own_words() {
                 place: "com.example.sketch".into(),
                 canvas: Some(Canvas::Drawing),
             }],
+            did: vec![format!("Pressing {answer}")],
         }),
         ago: Duration::from_secs(minutes * 60),
     };
@@ -208,6 +213,7 @@ fn a_longer_talk_is_remembered_in_the_own_words() {
         "\"what does the page say\" (30 minutes ago): you answered it\n",
     );
     contains_not(&request, "Prices went up");
+    contains_not(&request, "Pressing It is 144");
     // The last three count in full, but only while they are fresh.
     let many = |count: u64| {
         let one = |_| earlier("what does it say", "Prices", &["news.example.org"], 0);

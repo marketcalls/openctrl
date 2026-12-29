@@ -4,6 +4,8 @@ use super::{BETWEEN, LOOKS};
 use crate::screen::{Control, Look, Role};
 use crate::task::Hands;
 
+/// The end of everything that openctrl says about a question of an app.
+pub(crate) const HOW_TO_ANSWER: &str = "Say \u{201c}click\u{201d} and the name of the button.";
 pub(super) const ASKS: &str =
     "It asks something first.\nSay \u{201c}click\u{201d} and the name of the button.";
 

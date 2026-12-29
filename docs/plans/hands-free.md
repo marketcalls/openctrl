@@ -57,7 +57,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **Numbers can be said as people say them:** "three hundred twelve", "three twelve" and "three one two" are all 312.
 - **"Also" is checked like a click.** Afterwards openctrl looks whether everything is still selected, and says so if the list let
   go of something. A question before deleting names all of them.
-- **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The keys and the
+- **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. On Windows the
+  numbers stay if somebody scrolls while the bar has the keyboard, because Windows does not say what the last input was. The keys and the
   buttons of the bar do not take it away, so a number can be said while the keys are held, or typed into the bar. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
@@ -93,6 +94,12 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   "type I will sign it and send it back" is written. A number, a key or the whole name of a button is an order by itself.
 - **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
   words are for the window behind it.
+- **"Copy that" and "close it"** mean the answer as long as it is shown, in the bar or as a note. "Hmm", "okay" and "I see" leave
+  it there. "Put that into my notes" means all of it, up to about 4,000 characters.
+- **"Which ones did you delete?"** is answered with the names of the steps of the last task.
+- **"OK" or "no" to an app that asks something** presses nothing. openctrl says once more to say "click" and the name of the button.
+- **Questions about openctrl** get what is true now: the model, what today has cost, the limit, where speech is turned into text and
+  what can be said.
 - **A question while a task runs** gets its answer below the running step, and the task goes on.
 - **Signs in a dictated text** are comma, full stop, question mark, exclamation mark, and open or close bracket and quote. After
   "a", "the" or "this" they stay words, and so does "a new line of code". Period, colon and dash count only after "insert" and

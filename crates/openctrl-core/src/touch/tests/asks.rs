@@ -24,6 +24,13 @@ fn window(id: WindowId, dialog: bool) -> Window {
 }
 
 #[test]
+fn a_hint_that_an_app_asks_is_known_as_one() {
+    assert!(End::Answered(ASKS.into()).app_asks());
+    assert!(!End::Answered("It asks something".into()).app_asks());
+    assert!(!End::NotDone(ASKS.into()).app_asks());
+}
+
+#[test]
 fn save_presses_the_button_of_the_window_that_asks() {
     for buttons in [
         &["Cancel", "New Folder", "Save"][..],

@@ -386,9 +386,14 @@ fn in_quotes(masked: &str, limit: usize) -> String {
 
 /// A longer text that was read, with a mark before every line. Masked before the marks come in between.
 pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
-    let lines: Vec<_> = text.lines().map(visible).collect();
-    let masked = masker.mask(&lines.join("\n"));
-    let text = shorten(masked.as_str(), limit);
+    let all: Vec<_> = text.lines().map(visible).collect();
+    let masked = masker.mask(&all.join("\n"));
+    lines(masked.as_str(), limit)
+}
+
+/// The same for a text that is masked later, with everything around it.
+pub(super) fn lines(text: &str, limit: usize) -> String {
+    let text = shorten(text, limit);
     let lines: Vec<_> = text.lines().map(|line| format!("| {line}")).collect();
     lines.join("\n")
 }

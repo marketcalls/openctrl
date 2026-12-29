@@ -18,7 +18,7 @@ pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
 pub use text::is_for_the_ai;
-pub use typed::{Typed, Waiting, may_go_on, says_thanks, sounds_like_an_order};
+pub use typed::{Typed, Waiting, may_go_on, says_no_thanks, says_thanks, sounds_like_an_order};
 
 use crate::action::{Action, Keys};
 use crate::answer;
@@ -28,6 +28,7 @@ use crate::safety::Told;
 use crate::screen::{Control, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
+pub(crate) use asks::HOW_TO_ANSWER;
 use asks::{ASKS, asks_about_it, asks_first, in_dialog};
 use keys::Wanted;
 use std::slice;

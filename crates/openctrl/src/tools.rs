@@ -9,7 +9,7 @@ use openctrl_core::ai::{Ai, AiTrouble};
 use openctrl_core::learned::Task;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Running, Signal};
-use openctrl_core::settings::{AiChoice, Settings};
+use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::task::{Budget, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::stop::{StopProof, StopWatch};
@@ -106,6 +106,10 @@ impl Tools for RealTools {
 
     fn budget(&self) -> Budget {
         budget(&self.settings().unwrap_or_default(), self.purse.today())
+    }
+
+    fn about_itself(&self) -> String {
+        about_itself(&self.settings().unwrap_or_default(), self.purse.today())
     }
 
     fn spent(&self, dollars: f64) {
@@ -207,6 +211,36 @@ fn budget(settings: &Settings, spent_today: f64) -> Budget {
     }
 }
 
+fn about_itself(settings: &Settings, spent_today: f64) -> String {
+    let mut about = Vec::new();
+    if let Some(ai) = &settings.ai {
+        let whose = match &ai.address {
+            Some(_) => "at an address that the person gave".into(),
+            None => format!("of {}", ai.provider),
+        };
+        about.push(format!("You are the model {} {whose}.", ai.model));
+        let tells = provider(ai).is_ok_and(|provider| provider.tells_cost(&ai.model));
+        about.push(match settings.daily_limit {
+            _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
+            Some(cents) => format!(
+                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. It asks before it goes over that.",
+                f64::from(cents) / 100.0
+            ),
+            None => format!("Until now openctrl used about ${spent_today:.2} today, and there is no limit."),
+        });
+    }
+    about.push(match settings.speech.by {
+        SpeechBy::ThisComputer => {
+            "What the person says aloud is turned into text on this computer.".into()
+        }
+        SpeechBy::Sarvam => {
+            "What the person says aloud goes to the speech service on the internet that they chose, and comes back as text."
+                .into()
+        }
+    });
+    about.join(" ")
+}
+
 fn no_way(why: &str) -> Problem {
     let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
     problem("I can’t reach your AI", why, fix)
@@ -277,6 +311,50 @@ mod tests {
             let meant = understand(command, std::slice::from_ref(&notes));
             assert_eq!(meant, Meaning::Open(notes), "{command}");
         }
+    }
+
+    /// "How much have I spent today?" "Does my voice leave this computer?"
+    #[test]
+    fn an_ai_can_answer_questions_about_openctrl_itself() {
+        let mut settings = Settings {
+            ai: Some(AiChoice {
+                model: "claude-haiku-5-5".into(),
+                ..choice("Anthropic", None)
+            }),
+            daily_limit: Some(1000),
+            ..Settings::default()
+        };
+        assert_eq!(
+            about_itself(&settings, 0.416),
+            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
+             before it goes over that. What the person says aloud is turned into text on this computer."
+        );
+        settings.daily_limit = None;
+        let text = about_itself(&settings, 0.416);
+        assert!(
+            text.contains("about $0.42 today, and there is no limit."),
+            "{text}"
+        );
+        settings.ai = Some(choice("Mistral", None));
+        settings.speech.by = SpeechBy::Sarvam;
+        let text = about_itself(&settings, 0.0);
+        assert!(text.contains("the model small of Mistral."), "{text}");
+        assert!(
+            text.contains("Nobody knows what it costs") && !text.contains('$'),
+            "{text}"
+        );
+        assert!(
+            text.contains("to the speech service on the internet"),
+            "{text}"
+        );
+        assert!(!text.contains("on this computer"), "{text}");
+        settings.ai = Some(choice("mine", Some("http://localhost:9000/v1")));
+        let text = about_itself(&settings, 0.0);
+        assert!(
+            text.contains("the model small at an address that the person gave."),
+            "{text}"
+        );
+        assert!(text.contains("$0.00 today"), "nobody pays for it: {text}");
     }
 
     fn choice(provider: &str, address: Option<&str>) -> AiChoice {

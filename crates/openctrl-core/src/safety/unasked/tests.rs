@@ -807,6 +807,21 @@ fn a_private_app_that_nobody_named_is_left_out() {
     // An app can be called like what is left out here.
     assert_eq!(app("Desktop", "open the desktop app"), None);
     assert_eq!(app("Desktop", words), left_out("Desktop"));
+    // Whatever it is written with.
+    for name in [
+        "\u{2708}",
+        "\u{5fae}\u{4fe1}",
+        "\u{0c9a}\u{0cbe}\u{0c9f}\u{0ccd}",
+        "+",
+        "7",
+    ] {
+        assert_eq!(app(name, words), left_out(name), "{name}");
+        let named = format!("say hi to Sam in {name}");
+        assert_ne!(app(name, "say hi to Sam"), None, "{name}");
+        if name != "+" && name != "\u{2708}" {
+            assert_eq!(app(name, &named), None, "{name}");
+        }
+    }
     let mut chosen = start("Chat", APP).said("number 4");
     chosen.told.chose_it = true;
     assert_eq!(unasked(chosen), None);

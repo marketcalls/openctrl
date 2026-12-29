@@ -6,6 +6,6 @@ mod mac;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, displays, pointer, touches};
+pub use mac::{Panel, chosen_accent, displays, pointer, scrolls, touches};
 #[cfg(target_os = "windows")]
-pub use windows::{Panel, chosen_accent, displays, pointer, touches};
+pub use windows::{Panel, chosen_accent, displays, pointer, scrolls, touches};

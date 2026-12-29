@@ -2,7 +2,7 @@
 
 mod agents;
 
-use crate::ending::problem;
+use crate::ending::{answer, problem};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::LastAgent;
@@ -13,7 +13,7 @@ use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal};
 use openctrl_core::short::Short;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Numbered, Touch, Typed};
+use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
@@ -144,6 +144,8 @@ enum Begun {
     GoesOn(Box<Job>),
     /// The words are no command. This is what there is to say to them.
     Says(&'static str),
+    /// They were meant for an app that asks something. This is how to answer it.
+    HowTo(String),
 }
 
 /// Like a talk that goes on. After a longer time, nobody means what was said before, and more would only make each command slower
@@ -294,6 +296,7 @@ impl<S: System> LocalEngine<S> {
                 match now.begin(wish) {
                     Begun::New => number,
                     Begun::Says(text) => return now.show(only_says(text)),
+                    Begun::HowTo(text) => return now.show(answer(&text, None)),
                     Begun::GoesOn(job) => {
                         drop(now);
                         return worker.work(&task, number, *job);
@@ -516,6 +519,10 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(task.now, Now::Unfinished(_)) && is_recent || task.asked_back()
     }
 
+    fn app_asks(&self) -> bool {
+        lock(&self.task).app_asks().is_some()
+    }
+
     fn numbers_left(&self) {
         let mut task = lock(&self.task);
         if let Now::Numbered(_) = task.now {
@@ -699,6 +706,12 @@ impl Task {
         }
         let before = self.number;
         self.number += 1;
+        if let Now::Finished = last
+            && let Some(how) = self.app_asks()
+            && (matches!(wish.short(), Some(Short::Yes | Short::No)) || says_no_thanks(wish))
+        {
+            return Begun::HowTo(how.into());
+        }
         Begun::Says(match (wish.short(), last) {
             (Some(Short::Afresh), _) => {
                 self.forget();
@@ -774,6 +787,13 @@ impl Task {
     fn asked_back(&self) -> bool {
         let last = self.before.last();
         last.is_some_and(|last| last.is_recent() && last.earlier.end.asks())
+    }
+
+    /// How to answer an app that asks something, if they were told that last.
+    fn app_asks(&self) -> Option<&str> {
+        let last = self.before.last().filter(|last| last.is_recent())?;
+        let end = &last.earlier.end;
+        end.app_asks().then(|| end.text())
     }
 
     fn over(&mut self, end: End) {
@@ -1599,6 +1619,32 @@ pub mod tests {
         assert_eq!(desk.answer(), "It is not saved");
         assert!(!desk.engine.asked_back());
         desk.then("No.");
+        assert_eq!(desk.answer(), "What should I do instead?");
+    }
+
+    /// The word alone is not enough for the app, and saying nothing would look as if it had been.
+    #[test]
+    fn a_yes_to_an_app_that_asks_something_hears_once_more_how_to_say_it() {
+        const HINT: &str =
+            "It asks something first.\nSay \u{201c}click\u{201d} and the name of the button.";
+        let says = |text: &str| vec![AiStep::Say(text.into())];
+        let tools = FakeTools::saying([says(HINT), says("It is warm")]);
+        let mut desk = Desk::with(tools.clone(), "make a new note");
+        assert!(matches!(desk.next(), Scene::Answer { .. }));
+        for words in ["Okay.", "Yes.", "No.", "No thanks.", "yes"] {
+            assert!(desk.engine.app_asks(), "{words}");
+            desk.then(words);
+            let Scene::Answer { title, text, .. } = desk.next() else {
+                panic!("{words}");
+            };
+            assert_eq!(format!("{title}.\n{text}"), HINT, "{words}");
+        }
+        assert_eq!(*tools.0.asked.lock().unwrap(), 1);
+        assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+        desk.then("how is the weather");
+        assert_eq!(desk.answer(), "It is warm");
+        assert!(!desk.engine.app_asks());
+        desk.then("no");
         assert_eq!(desk.answer(), "What should I do instead?");
     }
 
@@ -2548,6 +2594,7 @@ pub mod tests {
 
         let first = told(&tools, 0);
         assert!(first.starts_with("18 - 23\n\nToday is "), "{first}");
+        assert!(first.contains("\nIt cost $0.00 today.\n\n"), "{first}");
         let second = told(&tools, 1);
         assert!(
             second.contains("- \"18 - 23\": you answered it\n"),

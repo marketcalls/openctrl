@@ -7,6 +7,7 @@ use crate::command::App;
 use crate::safety::{Question, Told, Unasked, Verdict};
 use crate::screen::{Look, Target, Trouble};
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
+use crate::touch::HOW_TO_ANSWER;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +86,7 @@ impl Local {
             (_, Err(end)) => end,
             // It has not closed yet, and the person may not look at it.
             (Local::Close(app), Ok(Some(_))) => Outcome::Said(format!(
-                "{} asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.",
+                "{} asks something before it closes.\n{HOW_TO_ANSWER}",
                 app.name
             )),
             (_, Ok(place)) => Outcome::Done(place.map_or_else(|| self.done(), saved_in)),
@@ -698,7 +699,7 @@ mod tests {
     use crate::safety::{Approved, Question, fake};
     use crate::scene::Scene;
     use crate::screen::{Desktop, Running, Settled, Signal, Target, Window, WindowId};
-    use crate::task::Person;
+    use crate::task::{End, Person};
     use std::time::Duration;
 
     /// Two windows, and what happened.
@@ -820,6 +821,7 @@ mod tests {
         let outcome = Local::Close(app).carry_out(&Told::default(), &mut hands);
         let asks = "Notes asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.";
         assert_eq!(outcome, Outcome::Said(asks.into()));
+        assert!(End::Answered(asks.into()).app_asks());
     }
 
     /// They can scroll as often as they like, also if nobody knows whether anything moved.

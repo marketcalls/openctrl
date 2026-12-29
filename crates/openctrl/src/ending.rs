@@ -44,7 +44,7 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
     }
 }
 
-fn answer(text: &str, about: Option<Place>) -> Scene {
+pub fn answer(text: &str, about: Option<Place>) -> Scene {
     let (title, rest) = title(text).unwrap_or(("", text));
     Scene::Answer {
         title: title.into(),

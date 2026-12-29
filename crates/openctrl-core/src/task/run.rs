@@ -345,7 +345,8 @@ impl<'w, 'a> Run<'w, 'a> {
         // Again if a task goes on the next day.
         let today = &self.worker.computer.today;
         if memory.today != *today {
-            text = format!("Today is {today}.\n\n");
+            let itself = &self.worker.computer.itself;
+            text = format!("Today is {today}.\n{itself}").trim_end().to_owned() + "\n\n";
             memory.today.clone_from(today);
         }
         if !memory.notes.is_empty() {

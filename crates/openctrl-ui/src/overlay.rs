@@ -4,7 +4,7 @@ use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::Preferences;
-use crate::note::{Notes, Words};
+use crate::note::{self, Notes, Words};
 use crate::numbers::{self, Numbers, TheBar};
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
@@ -177,6 +177,10 @@ impl Overlay {
             .detach();
         cx.subscribe(&overlay.numbers, |this, _, _: &numbers::Left, cx| {
             this.numbers_left(cx);
+        })
+        .detach();
+        cx.subscribe(&overlay.notes, |this, _, _: &note::Left, cx| {
+            this.note_left(cx);
         })
         .detach();
         if let Some(visits) = overlay.engine.visits() {
@@ -353,6 +357,7 @@ impl Overlay {
         match event {
             BarEvent::Dismissed => {
                 self.notes.update(cx, |notes, cx| notes.leave(cx));
+                self.note_left(cx);
                 if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
                     self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
                     self.engine.numbers_left();
@@ -431,6 +436,12 @@ impl Overlay {
         });
         if self.wanted == State::Watching {
             self.leaving = Some(self.leave_after(DONE_STAYS, cx));
+        }
+    }
+
+    fn note_left(&mut self, cx: &mut Context<Self>) {
+        if let Slot::Open { window, .. } = self.slot {
+            let _ = window.update(cx, |bar, _, _| bar.note_left());
         }
     }
 
@@ -1130,6 +1141,62 @@ mod tests {
         assert_eq!(desk.state(cx), State::Watching);
     }
 
+    /// The answer stands beside a control, and not in the bar that hears them.
+    #[gpui::test]
+    fn a_note_can_be_copied_and_closed_by_voice(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        let say = |words: &str, cx: &mut TestAppContext| {
+            hear(&desk, says(words), cx);
+            hear(&desk, Moment::Over(words.to_string().into()), cx);
+            hear(&desk, open(), cx);
+        };
+        let submitted = || desk.engine.submitted.borrow().last().cloned().unwrap();
+        say("where is it", cx);
+        answer_about_something(&desk, cx);
+        after(4000, cx);
+        say("copy that", cx);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("Here"));
+        assert!(note(&desk, cx).0);
+        assert_eq!(submitted(), "where is it");
+        say("close it", cx);
+        assert_eq!(note(&desk, cx), (false, false));
+        assert_eq!(submitted(), "where is it");
+    }
+
+    #[gpui::test]
+    fn what_a_note_said_leaves_with_it(cx: &mut TestAppContext) {
+        let ways: [fn(&Desk, &mut TestAppContext); 3] = [
+            |_, cx| after(8000, cx),
+            |desk, cx| desk.show(working(), cx),
+            |desk, cx| {
+                let bar = desk.window(cx);
+                bar.update(cx, |_, _, cx| cx.emit(BarEvent::Dismissed))
+                    .unwrap();
+                cx.run_until_parked();
+                desk.press(1, cx);
+            },
+        ];
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        for (at, way) in ways.into_iter().enumerate() {
+            hear(&desk, open(), cx);
+            hear(&desk, says("where"), cx);
+            hear(&desk, Moment::Over("where is it".to_string().into()), cx);
+            hear(&desk, open(), cx);
+            answer_about_something(&desk, cx);
+            way(&desk, cx);
+            assert_eq!(note(&desk, cx), (false, false), "{at}");
+            hear(&desk, open(), cx);
+            hear(&desk, says("copy that"), cx);
+            hear(&desk, Moment::Over("copy that".to_string().into()), cx);
+            let last = desk.engine.submitted.borrow().last().cloned();
+            assert_eq!(last.as_deref(), Some("copy that"), "{at}");
+        }
+    }
+
     fn numbers(desk: &Desk, cx: &mut TestAppContext) -> Entity<Numbers> {
         let numbers = |overlay: &Overlay, _: &App| overlay.numbers.clone();
         let numbers = desk.overlay.read_with(cx, numbers);
@@ -1252,6 +1319,22 @@ mod tests {
         desk.keys("enter", cx);
         assert_eq!(desk.engine.submitted.borrow().last().unwrap(), "7");
         assert_eq!(desk.engine.forgotten.get(), 0);
+    }
+
+    /// Where the system tells the wheel from the keys. What the numbers stood on is somewhere else then.
+    #[gpui::test]
+    fn numbers_leave_when_somebody_scrolls_with_the_bar_in_use(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        desk.show(numbered(), cx);
+        desk.press(1, cx);
+        after(1000, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (3, 0));
+        crate::note::tests::scroll();
+        after(200, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (0, 1));
     }
 
     /// A minute is long enough for that as well, and nothing keeps numbers on the screen for ever.

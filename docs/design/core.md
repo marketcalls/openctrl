@@ -250,7 +250,7 @@ the user speaks, the task waits. A coding agent gets the words with its answer.
 **Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model: "stop"
 ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit, "forget
 that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If the model
-has just asked something, "yes" is the answer to that. "Try again" right after a short command that did not work repeats that
+has just asked something, "yes" is the answer to that. If an app asks something, openctrl says once more how to answer it. "Try again" right after a short command that did not work repeats that
 command, and not the task before it. If a part of it may have been done already, openctrl says so and repeats nothing. After an hour, a mere "yes" continues no task any more. The time while the computer slept
 counts, too.
 

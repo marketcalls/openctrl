@@ -21,17 +21,24 @@ use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-fn computer() -> Computer {
-    let system = match std::env::consts::OS {
+fn system() -> Option<System> {
+    match std::env::consts::OS {
         "macos" => Some(System::Mac),
         "windows" => Some(System::Windows),
         "linux" => Some(System::Linux),
         _ => None,
-    };
+    }
+}
+
+fn computer(itself: String) -> Computer {
     // Without the name of the time zone, which would tell where the person lives.
     let now = jiff::Zoned::now().strftime("%A, %-d %B %Y, %H:%M (UTC%:z)");
     let today = now.to_string();
-    Computer { system, today }
+    Computer {
+        system: system(),
+        today,
+        itself,
+    }
 }
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
@@ -60,6 +67,8 @@ pub trait Tools: Send + Sync + 'static {
     fn call(&self) -> Option<Vec<String>>;
     /// With what was spent today.
     fn budget(&self) -> Budget;
+    /// What an AI may tell about openctrl itself, such as which model it is and what it cost today, in whole sentences.
+    fn about_itself(&self) -> String;
     /// Adds it to what was spent today. Less than nothing takes something back.
     fn spent(&self, dollars: f64);
     /// What worked before for exactly these words, unless the person switched that off.
@@ -296,7 +305,7 @@ impl Job {
                 per_command: first.per_command + self.more,
                 spent_today: first.spent_today - self.counted,
             },
-            computer: computer(),
+            computer: computer(tools.about_itself()),
         };
         let rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         let report = worker.go_on(rest);
@@ -361,10 +370,10 @@ impl Job {
         };
         let touched = match local {
             AtOnce::Local(local) => match self.about_a_call(local, tools) {
-                Some(touch) => touch.carry_out(told, computer().system, &mut hands, typed),
+                Some(touch) => touch.carry_out(told, system(), &mut hands, typed),
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
-            AtOnce::Touch(touch) => touch.carry_out(told, computer().system, &mut hands, typed),
+            AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -545,7 +554,7 @@ impl Job {
             signal,
             did: false,
         };
-        let (outcome, now) = last.go_on(&words.words, &told(words), computer().system, &mut hands);
+        let (outcome, now) = last.go_on(&words.words, &told(words), system(), &mut hands);
         let done = match outcome {
             Outcome::Done(_) => Ok(outcome),
             outcome => {
@@ -966,6 +975,10 @@ pub mod tests {
                 per_command: 1.0,
                 spent_today: self.day(),
             }
+        }
+
+        fn about_itself(&self) -> String {
+            format!("It cost ${:.2} today.", self.day().abs())
         }
 
         fn spent(&self, dollars: f64) {

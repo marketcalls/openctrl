@@ -127,9 +127,19 @@ fn names_a_part_of_the_text(what: &[&str]) -> bool {
 
 /// Said to openctrl it needs no answer, but many messages end with it.
 pub fn says_thanks(wish: &Wish) -> bool {
+    thanks_with_a_no(wish) == Some(false)
+}
+
+/// "No, thank you."
+pub fn says_no_thanks(wish: &Wish) -> bool {
+    thanks_with_a_no(wish) == Some(true)
+}
+
+fn thanks_with_a_no(wish: &Wish) -> Option<bool> {
     let words = plain_words(wish.in_english());
     let has = |word: &str| words.iter().any(|it| it == word);
-    wish.short() == Some(Short::Kind) && (has("thank") || has("thanks")) && !has("no")
+    let thanks = wish.short() == Some(Short::Kind) && (has("thank") || has("thanks"));
+    thanks.then(|| has("no"))
 }
 
 /// "Send it", "send the message now". Before anything is sent, openctrl asks anyway.

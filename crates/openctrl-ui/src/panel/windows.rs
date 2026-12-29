@@ -203,6 +203,11 @@ pub fn touches() -> u32 {
     TOUCHES.load(Ordering::Relaxed)
 }
 
+/// Always the same, because Windows only tells when the last input was, and not what it was.
+pub fn scrolls() -> u32 {
+    0
+}
+
 /// The accent colour, only if the person chose one.
 pub fn chosen_accent() -> Option<Rgba> {
     let settings = UISettings::new().ok()?;

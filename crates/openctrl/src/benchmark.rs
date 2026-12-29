@@ -300,6 +300,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.asked_back()
     }
 
+    fn app_asks(&self) -> bool {
+        self.engine.app_asks()
+    }
+
     fn has_typed(&self) -> bool {
         self.engine.has_typed()
     }
@@ -417,6 +421,10 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn budget(&self) -> Budget {
         self.tools.budget()
+    }
+
+    fn about_itself(&self) -> String {
+        self.tools.about_itself()
     }
 
     fn spent(&self, dollars: f64) {

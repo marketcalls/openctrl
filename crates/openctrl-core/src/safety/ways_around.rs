@@ -443,6 +443,8 @@ fn the_person_can_close_a_window_of_the_system_that_asks_for_nothing_private() {
         ),
         chosen(button("OK"), says, &gone).read_in_part(),
         chosen(escape(), says, &["Are you sure you want to open it?", "OK"]),
+        // Nobody knows what it can be answered with.
+        chosen(escape(), says, &gone[..1]),
     ];
     for case in others {
         let verdict = case.verdict();

@@ -273,7 +273,6 @@ impl Judge<'_> {
                 self.unknown(control)
             }
             Meaning::Unknown if self.only_refuses_cookies(control, name) => Decision::Go,
-            _ if self.only_refuses_a_permission(control, name) => Decision::Go,
             Meaning::Unknown => match hint().filter(|hint| hint.warns) {
                 Some(hint) if self.asks_something() || !opens => by_hint(hint),
                 _ if !decides && self.is_only_chosen(control, &around) => Decision::Go,

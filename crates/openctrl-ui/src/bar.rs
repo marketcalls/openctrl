@@ -27,7 +27,7 @@ use gpui::{
     Window, div, point, px,
 };
 use openctrl_core::short::Short;
-use openctrl_core::touch::says_thanks;
+use openctrl_core::touch::{says_no_thanks, says_thanks};
 use openctrl_core::{Action, Fix, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -127,6 +127,8 @@ pub struct Bar {
     leaves: bool,
     /// What was shown just before the person spoke, and until when. They may say what stands on its button.
     was_shown: Option<(Scene, Instant)>,
+    /// The answer that stands beside what it is about, and not in the bar.
+    noted: Option<Scene>,
     /// How far the person has read a long answer.
     read: ScrollHandle,
     /// Ends a moment after the bar got the keyboard.
@@ -165,14 +167,49 @@ fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
 
 /// Whether somebody says what stands on this button, and nothing else.
 fn says_button(wish: &Wish, label: &str) -> bool {
-    let words = |text: &str| {
-        let text = text.to_lowercase();
-        let words = text.split(|c: char| !c.is_alphanumeric());
-        let words = words.filter(|word| !["", "please", "the"].contains(word));
-        words.map(String::from).collect::<Vec<_>>()
+    let label = without_fillers(label);
+    says(wish, |words| *words == label)
+}
+
+fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.any(|text| are_meant(&without_fillers(text)))
+}
+
+fn without_fillers(text: &str) -> Vec<String> {
+    let text = text.to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words = words.filter(|word| !["", "please", "the"].contains(word));
+    words.map(String::from).collect()
+}
+
+/// What "copy that" and "close it" press on an answer. An app behind it could only copy something else.
+fn meant_for_an_answer(wish: &Wish) -> Option<Pressed> {
+    const IT: [&str; 7] = [
+        "it",
+        "that",
+        "this",
+        "answer",
+        "text",
+        "translation",
+        "summary",
+    ];
+    let is = |does: &str| {
+        says(wish, |words| {
+            let (first, rest) = words.split_first().unzip();
+            let is_it = |words: &[String]| words.iter().all(|word| IT.contains(&word.as_str()));
+            first.is_some_and(|first| first == does) && rest.is_some_and(is_it)
+        })
     };
-    let label = words(label);
-    words(&wish.words) == label || wish.english.as_deref().is_some_and(|it| words(it) == label)
+    match () {
+        () if is("copy") => Some(Pressed::Copy),
+        () if is("close") => Some(Pressed::Close),
+        () => None,
+    }
+}
+
+fn leaves(wish: &Wish) -> bool {
+    wish.short() == Some(Short::Leave)
 }
 
 /// Half a sentence can mean the opposite, so the task gets nothing of it.
@@ -262,6 +299,7 @@ impl Bar {
             repairs: false,
             leaves: false,
             was_shown: None,
+            noted: None,
             read: ScrollHandle::new(),
             begins_to_type: None,
             is_used: false,
@@ -683,21 +721,56 @@ impl Bar {
     /// Whether they only said what stands on a button. Then it is pressed.
     fn says_what_is_shown(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let Some((scene, _)) = self.was_shown.take().filter(|_| wish.spoken) else {
-            return wish.spoken && self.scene.is_none() && self.answers_news(wish, cx);
+            let is_free = wish.spoken && self.scene.is_none();
+            return is_free && (self.is_about_the_note(wish, cx) || self.answers_news(wish, cx));
         };
-        let is_read = matches!(scene, Scene::Answer { .. } | Scene::Done { .. });
-        if is_read && self.reads_on(wish) {
+        let is_answer = matches!(scene, Scene::Answer { .. });
+        let is_read = is_answer || matches!(scene, Scene::Done { .. });
+        // Whoever thanks has read it.
+        let goes_on_reading =
+            || is_answer && self.asks_for_nothing(wish) && !says_thanks(wish) && !leaves(wish);
+        if is_read && self.reads_on(wish) || goes_on_reading() {
             self.scene = Some(scene);
             return true;
         }
         let mut buttons = buttons(&scene).into_iter();
-        let Some((_, pressed)) = buttons.find(|(label, _)| says_button(wish, label)) else {
+        let said = buttons.find(|(label, _)| says_button(wish, label));
+        drop(buttons);
+        let said = said.map(|(_, pressed)| pressed);
+        let said = said.or_else(|| meant_for_an_answer(wish).filter(|_| is_answer));
+        let Some(pressed) = said else {
             return false;
         };
-        drop(buttons);
         self.scene = Some(scene);
         self.press(pressed, cx);
         true
+    }
+
+    /// The same for an answer that stands beside what it is about.
+    fn is_about_the_note(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let Some(pressed) = meant_for_an_answer(wish).filter(|_| self.noted.is_some()) else {
+            return false;
+        };
+        self.press(pressed, cx);
+        true
+    }
+
+    /// Call it when the note is gone.
+    pub fn note_left(&mut self) {
+        self.noted = None;
+    }
+
+    /// Whether the words change nothing, as far as openctrl is concerned.
+    fn asks_for_nothing(&self, wish: &Wish) -> bool {
+        match wish.short() {
+            // The engine says once more how to answer the app.
+            Some(Short::Yes) => !self.engine.asked_back() && !self.engine.app_asks(),
+            Some(Short::Kind) if says_no_thanks(wish) => !self.engine.app_asks(),
+            // It can be the end of a message.
+            Some(Short::Kind) if says_thanks(wish) => !self.engine.has_typed(),
+            Some(Short::Kind | Short::Leave) => true,
+            _ => false,
+        }
     }
 
     /// Whether they want to see the rest of an answer that is longer than its card. Then it moves by most of what is shown.
@@ -791,7 +864,8 @@ impl Bar {
 
     /// The answer stands somewhere else, so there is room for the next words.
     pub fn answered_elsewhere(&mut self, cx: &mut Context<Self>) {
-        self.scene = None;
+        let scene = self.scene.take();
+        self.noted = scene.filter(|scene| matches!(scene, Scene::Answer { .. }));
         self.steps_open = false;
         self.submitted.clear();
         self.ask_for(self.invites(), cx);
@@ -862,15 +936,8 @@ impl Bar {
             self.ask_for(self.invites(), cx);
             return cx.notify();
         }
-        let asks_for_nothing = match wish.short() {
-            Some(Short::Yes) => !self.engine.asked_back(),
-            // It can be the end of a message.
-            Some(Short::Kind) if says_thanks(&wish) && self.engine.has_typed() => false,
-            Some(Short::Kind | Short::Leave) => true,
-            _ => false,
-        };
-        if asks_for_nothing {
-            if wish.short() == Some(Short::Leave) {
+        if self.asks_for_nothing(&wish) {
+            if leaves(&wish) {
                 cx.emit(BarEvent::Dismissed);
             }
             self.scene = None;
@@ -949,6 +1016,7 @@ impl Bar {
             self.read = ScrollHandle::new(); // from the top
         }
         self.scene = Some(scene);
+        self.noted = None;
         if std::mem::take(&mut self.starting) {
             self.input.update(cx, |input, cx| input.clear(cx));
         }
@@ -1004,7 +1072,7 @@ impl Bar {
             }
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
-                let words = match &self.scene {
+                let words = match self.scene.as_ref().or(self.noted.as_ref()) {
                     Some(Scene::Answer { title, text, .. }) => format!("{title}\n{text}"),
                     Some(Scene::Done { text, .. }) => text.clone(),
                     _ => return,
@@ -1542,6 +1610,7 @@ pub mod tests {
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
         pub works: std::cell::Cell<bool>,
         pub asked_back: std::cell::Cell<bool>,
+        pub app_asks: std::cell::Cell<bool>,
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
         /// How often numbers have left.
@@ -1596,6 +1665,10 @@ pub mod tests {
 
         fn asked_back(&self) -> bool {
             self.asked_back.get()
+        }
+
+        fn app_asks(&self) -> bool {
+            self.app_asks.get()
         }
 
         fn has_typed(&self) -> bool {
@@ -2316,6 +2389,103 @@ pub mod tests {
         hear(&desk, [says("close"), over("Close.")], cx);
         assert!(desk.has_said(BarEvent::Dismissed));
         assert_eq!(submitted(&desk), ["plan it"]);
+    }
+
+    /// Nobody says only "copy". The app behind may have something selected, and that would be copied instead.
+    #[gpui::test]
+    fn it_and_that_mean_the_answer_that_is_shown(cx: &mut TestAppContext) {
+        let answer = || Scene::Answer {
+            title: "Friday".into(),
+            text: "at three".into(),
+            about: None,
+        };
+        for words in [
+            "Copy that.",
+            "copy it",
+            "Copy the answer please",
+            "copy this text",
+            "copy the translation",
+        ] {
+            cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+            let desk = at_the_end(answer(), cx);
+            hear(&desk, [open(), says("copy"), over(words)], cx);
+            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(copied.as_deref(), Some("Friday\nat three"), "{words}");
+            assert!(shows(&desk, "Copy", cx), "{words}");
+            assert_eq!(submitted(&desk), ["plan it"], "{words}");
+        }
+        for words in ["Close it.", "close that", "close the answer"] {
+            let desk = at_the_end(answer(), cx);
+            hear(&desk, [open(), says("close"), over(words)], cx);
+            assert!(desk.has_said(BarEvent::Dismissed), "{words}");
+            assert_eq!(submitted(&desk), ["plan it"], "{words}");
+        }
+        for words in [
+            "copy that file",
+            "copy the link",
+            "close the window",
+            "copy it and close it",
+        ] {
+            let desk = at_the_end(answer(), cx);
+            hear(&desk, [open(), says("c"), over(words)], cx);
+            assert_eq!(submitted(&desk), ["plan it", words]);
+        }
+        let done = Scene::Done {
+            progress: Progress::default(),
+            text: "It is open".into(),
+            undo: None,
+        };
+        let desk = at_the_end(done, cx);
+        hear(&desk, [open(), says("copy"), over("copy it")], cx);
+        assert_eq!(submitted(&desk), ["plan it", "copy it"]);
+    }
+
+    /// Somebody who reads says "hmm", and not because they have read it to the end.
+    #[gpui::test]
+    fn a_word_that_asks_for_nothing_leaves_an_answer_there(cx: &mut TestAppContext) {
+        let answer = Scene::Answer {
+            title: "The printer".into(),
+            text: "Hold both buttons.\nThen wait.".into(),
+            about: None,
+        };
+        let desk = at_the_end(answer.clone(), cx);
+        for words in ["Hmm.", "Okay.", "I see."] {
+            hear(&desk, [open(), says(words), over(words)], cx);
+            assert!(shows(&desk, "Copy", cx), "{words}");
+            assert!(desk.text(cx).is_empty(), "{words}");
+        }
+        hear(&desk, [says("thanks"), over("Thank you.")], cx);
+        assert!(!is_shown(&desk, cx), "they have read it");
+        assert_eq!(submitted(&desk), ["plan it"]);
+        desk.engine.asked_back.set(true);
+        desk.show(answer, cx);
+        hear(&desk, [says("okay"), over("Okay.")], cx);
+        assert_eq!(submitted(&desk), ["plan it", "Okay."]);
+    }
+
+    /// "It asks something first." "OK." The engine says once more what counts.
+    #[gpui::test]
+    fn an_answer_to_an_app_gets_a_word_back(cx: &mut TestAppContext) {
+        let hint = || Scene::Answer {
+            title: "It asks something first.".into(),
+            text: String::new(),
+            about: None,
+        };
+        let answers = ["Okay.", "Yes.", "No.", "No thanks."];
+        for is_shown in [true, false] {
+            let desk = at_the_end(hint(), cx);
+            for (at, words) in answers.into_iter().enumerate() {
+                desk.engine.app_asks.set(true);
+                if is_shown && at > 0 {
+                    desk.show(hint(), cx);
+                }
+                hear(&desk, [open(), says(words), over(words)], cx);
+                assert_eq!(submitted(&desk).last().unwrap(), words);
+            }
+            hear(&desk, [says("hmm"), over("Hmm.")], cx);
+            hear(&desk, [says("thanks"), over("Thanks.")], cx);
+            assert_eq!(submitted(&desk).len(), 5);
+        }
     }
 
     fn read_to(desk: &Desk, cx: &mut TestAppContext) -> Pixels {

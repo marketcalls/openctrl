@@ -128,17 +128,29 @@ pub fn pointer() -> Point<Pixels> {
 
 /// Another number as soon as the person has clicked, scrolled or typed, in any app.
 pub fn touches() -> u32 {
+    /// Left and right button, and a key.
+    const KINDS: [u32; 3] = [1, 3, 10];
+    KINDS
+        .into_iter()
+        .map(count)
+        .fold(scrolls(), u32::wrapping_add)
+}
+
+/// Another number as soon as they have scrolled.
+pub fn scrolls() -> u32 {
+    const WHEEL: u32 = 22;
+    count(WHEEL)
+}
+
+/// How many events of this kind came from the devices.
+fn count(kind: u32) -> u32 {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventSourceCounterForEventType(source: i32, kind: u32) -> u32;
     }
-    /// What comes from the devices.
     const DEVICES: i32 = 1;
-    /// Left and right button, a key, the wheel.
-    const KINDS: [u32; 4] = [1, 3, 10, 22];
     // SAFETY: only reads a counter of the system.
-    let count = |kind| unsafe { CGEventSourceCounterForEventType(DEVICES, kind) };
-    KINDS.into_iter().map(count).fold(0, u32::wrapping_add)
+    unsafe { CGEventSourceCounterForEventType(DEVICES, kind) }
 }
 
 /// The accent colour, only if the person chose one.

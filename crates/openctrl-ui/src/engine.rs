@@ -32,6 +32,11 @@ pub trait Engine {
         false
     }
 
+    /// Whether they were told last that an app asks something. A "yes" or "no" is then meant for that app.
+    fn app_asks(&self) -> bool {
+        false
+    }
+
     /// Whether a text was typed for them a moment ago, so that their next words can belong to it.
     fn has_typed(&self) -> bool {
         false

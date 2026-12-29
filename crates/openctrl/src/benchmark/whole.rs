@@ -528,6 +528,10 @@ impl Tools for Stage {
         None
     }
 
+    fn about_itself(&self) -> String {
+        String::new()
+    }
+
     fn budget(&self) -> Budget {
         Budget::default()
     }

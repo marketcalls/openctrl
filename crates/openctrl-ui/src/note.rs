@@ -52,6 +52,7 @@ impl Words {
 pub struct System {
     pub displays: fn() -> Vec<Display>,
     pub touches: fn() -> u32,
+    pub scrolls: fn() -> u32,
 }
 
 impl Default for System {
@@ -59,6 +60,7 @@ impl Default for System {
         System {
             displays: panel::displays,
             touches: panel::touches,
+            scrolls: panel::scrolls,
         }
     }
 }
@@ -72,6 +74,11 @@ pub struct Notes {
     /// Opens the windows, and closes them when it is time. Dropped with the note.
     keeping: Option<Task<()>>,
 }
+
+/// The person has closed it, or its time was over.
+pub struct Left;
+
+impl EventEmitter<Left> for Notes {}
 
 impl Notes {
     pub fn new(preferences: Entity<Preferences>) -> Notes {
@@ -116,6 +123,7 @@ impl Notes {
                     }
                     if left == Some(Duration::ZERO) && !this.is_read(cx) {
                         this.close(cx);
+                        cx.emit(Left);
                         return true;
                     }
                     this.card.is_none()
@@ -165,8 +173,11 @@ impl Notes {
         let kept = this.update(cx, |this, cx| {
             this.card = Some(card);
             let entity = card.entity(cx).ok()?;
-            cx.subscribe(&entity, |this, _, _: &Closed, cx| this.leave(cx))
-                .detach();
+            cx.subscribe(&entity, |this, _, _: &Closed, cx| {
+                this.leave(cx);
+                cx.emit(Left);
+            })
+            .detach();
             Some(entity.read(cx).size)
         });
         let Ok(Some(size)) = kept else {
@@ -390,6 +401,7 @@ pub(crate) mod tests {
     use std::rc::Rc;
 
     thread_local!(static TOUCHES: Cell<u32> = const { Cell::new(0) });
+    thread_local!(static SCROLLS: Cell<u32> = const { Cell::new(0) });
 
     /// One display, and a person who does nothing until a test says so.
     pub fn system() -> System {
@@ -405,7 +417,14 @@ pub(crate) mod tests {
                 }]
             },
             touches: || TOUCHES.get(),
+            scrolls: || SCROLLS.get(),
         }
+    }
+
+    /// That is a touch as well.
+    pub fn scroll() {
+        SCROLLS.set(SCROLLS.get() + 1);
+        touch();
     }
 
     /// The person clicks somewhere.

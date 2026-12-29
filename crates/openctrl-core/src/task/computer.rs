@@ -16,6 +16,8 @@ pub struct Computer {
     pub system: Option<System>,
     /// Such as "Tuesday, 29 December 2026". An AI does not know it by itself.
     pub today: String,
+    /// What is true about openctrl itself now, such as which AI was chosen and what it cost today, in whole sentences.
+    pub itself: String,
 }
 
 impl Computer {
@@ -105,8 +107,10 @@ mod tests {
     use super::super::rules::RULES;
     use super::*;
     use crate::action::Action;
+    use crate::command::{Meaning, understand};
     use crate::safety::{Rules, Told, Verdict};
     use crate::screen::{Control, ControlId, Role, Running, Target, Window};
+    use crate::short::short;
     use crate::steps::read_action;
     use serde_json::json;
 
@@ -184,6 +188,21 @@ mod tests {
             line.contains("Nothing can be typed into the address field"),
             "{line}"
         );
+    }
+
+    /// The AI passes it on to people who ask what they can say.
+    #[test]
+    fn what_the_rules_say_that_can_be_said_is_understood() {
+        let (_, about) = RULES
+            .split_once("Questions about openctrl\n")
+            .expect("the block");
+        let (about, _) = about.split_once("\n\n").unwrap_or((about, ""));
+        let said: Vec<_> = about.split('"').skip(1).step_by(2).collect();
+        assert!(said.len() > 12, "{said:?}");
+        for words in said {
+            let is_known = short(words).is_some() || understand(words, &[]) != Meaning::Unknown;
+            assert!(is_known, "{words}");
+        }
     }
 
     #[test]

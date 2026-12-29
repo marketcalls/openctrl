@@ -465,10 +465,10 @@ impl Question {
         let (added, own): (Vec<_>, Vec<_>) = words.into_iter().partition(|word| is_in(ADDED, word));
         let words = if own.is_empty() { added } else { own };
         let is_named = |word: &String| told.names(word) || told.calls_app(word);
-        if told.chose_it || told.has_words(&name) || words.iter().all(is_named) {
+        if told.chose_it || !words.is_empty() && words.iter().all(is_named) {
             return None;
         }
-        let name = called.unwrap_or_else(|| words.join(" "));
+        let name = called.unwrap_or_else(|| words.join(" ")); // it can be only a sign, and then nobody can say it
         Some(Unasked::LeftOut(format!(
             "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
              {name}\u{201d}."
