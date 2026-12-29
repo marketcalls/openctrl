@@ -13,6 +13,8 @@ type Job = Box<dyn FnOnce(&mut Desk) + Send>;
 /// How often a thread that watches an app takes in what Windows has for it, and how often a waiting one looks whether it was
 /// stopped.
 const BEAT: Duration = Duration::from_millis(50);
+/// Under a heavy load Windows can fail to start what reads the screen, and a moment later it works.
+const TRIES: u32 = 10;
 
 pub struct Worker {
     jobs: Sender<Job>,
@@ -64,13 +66,16 @@ impl Worker {
         }
         let end = limit.map(|it| Instant::now() + it);
         loop {
-            match answer.recv_timeout(BEAT) {
+            let ended = match answer.recv_timeout(BEAT) {
                 Ok(answer) => return Ok(answer),
-                Err(RecvTimeoutError::Disconnected) => return Err(Silence::Ended),
-                Err(RecvTimeoutError::Timeout) => {}
-            }
+                Err(why) => why == RecvTimeoutError::Disconnected,
+            };
+            // Whatever else went wrong, the person hears that Stop worked.
             if signal.is_some_and(|it| it.check() == Err(Trouble::Stopped)) {
                 return Err(Silence::Stopped);
+            }
+            if ended {
+                return Err(Silence::Ended);
             }
             if end.is_some_and(|it| Instant::now() > it) {
                 return Err(Silence::Late);
@@ -85,7 +90,11 @@ fn work(jobs: &Receiver<Job>, only: Option<u32>) {
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
         return;
     }
-    if let Ok(mut desk) = Desk::new(only) {
+    let desk = (0..TRIES).find_map(|_| {
+        let desk = Desk::new(only);
+        desk.map_err(|_| thread::sleep(BEAT)).ok()
+    });
+    if let Some(mut desk) = desk {
         let mut last = Instant::now();
         loop {
             // While nothing is watched, there is nothing to take in either, and the thread sleeps.
@@ -130,6 +139,23 @@ mod tests {
         let slow = |_: &mut Desk| thread::sleep(Duration::from_secs(2));
         assert_eq!(worker.ask(None, Some(&signal), slow), Err(Silence::Stopped));
         assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    /// It happened in a test on a busy computer: the person had pressed Stop, and heard that the screen cannot be read.
+    #[test]
+    fn stop_counts_also_if_something_else_goes_wrong() {
+        let ends = || {
+            let (jobs, waiting) = channel::<Job>();
+            thread::spawn(move || drop(waiting.recv()));
+            Worker { jobs, only: None }
+        };
+        let signal = Signal::default();
+        assert_eq!(ends().ask(None, Some(&signal), |_| 7), Err(Silence::Ended));
+        signal.stop();
+        assert_eq!(
+            ends().ask(None, Some(&signal), |_| 7),
+            Err(Silence::Stopped)
+        );
     }
 
     #[test]
