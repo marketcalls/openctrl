@@ -3,6 +3,7 @@
 
 mod edit;
 mod grid;
+mod instead;
 mod keys;
 mod menus;
 mod names;
@@ -16,11 +17,13 @@ pub use typed::{Typed, may_go_on, says_thanks};
 
 use crate::action::Action;
 use crate::answer;
+use crate::dictation::chosen_cell;
 use crate::local;
 use crate::safety::Told;
 use crate::screen::{Control, Look, Place};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
+use keys::Wanted;
 use std::slice;
 use std::time::Duration;
 
@@ -264,9 +267,15 @@ impl Touch {
                 };
             }
             Touch::Keys(stroke, times) => {
-                let pressed = press_keys(stroke, *times, look, told, system, hands);
-                if pressed != Touched::Nothing {
-                    leave(last);
+                let instead = instead::of_keys(stroke, &look, told, hands);
+                let pressed = instead
+                    .unwrap_or_else(|| press_keys(stroke, *times, look, told, system, hands));
+                match (&pressed, last.as_mut()) {
+                    (Touched::Nothing, _) => {}
+                    (Touched::Over(Outcome::Done(_)), Some(last)) if stroke.begins_a_line() => {
+                        last.begins_a_line(*times);
+                    }
+                    _ => leave(last),
                 }
                 return pressed;
             }
@@ -275,6 +284,14 @@ impl Touch {
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
                 let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
                 let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
+                    let is_only_text = field.is_none() && text::perhaps_in_field(text).is_none();
+                    if let Some(cell) = chosen_cell(&look).filter(|_| is_only_text) {
+                        // The next value belongs into another one.
+                        *last = None;
+                        let action = Action::Type(cell.id, text.clone());
+                        let typed = local::step(&action, &look, told, hands);
+                        return Touched::Over(typed.map_or_else(|end| end, |_| typed_it()));
+                    }
                     let is_there = |name: &String| !names::called(name, &fields).is_empty();
                     return match field {
                         Some(name) if !is_there(name) => nothing(&look),
@@ -486,11 +503,12 @@ fn press_keys(
         return Touched::Over(Outcome::Said(why.into()));
     }
     if stroke.may_be_asked_about() && asks_first(&look, hands) {
-        let why = "It asks something first.\nWhat should I answer?";
-        return Touched::Over(Outcome::Said(why.into()));
+        return Touched::Over(Outcome::Said(ASKS.into()));
     }
     Touched::Over(Outcome::Done(stroke.done()))
 }
+
+const ASKS: &str = "It asks something first.\nWhat should I answer?";
 
 /// So often, and so long each time, openctrl looks whether something came of the keys.
 const LOOKS: u32 = 4;
@@ -533,15 +551,19 @@ fn asks_first(before: &Look, hands: &mut Hands) -> bool {
 }
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
-    let has_pages = look.window.as_ref()?.address.is_some()
-        || matches!(look.front.id.as_str(), "com.apple.finder" | "explorer.exe");
+    let is_browser = look.window.as_ref()?.address.is_some();
+    let has_pages =
+        is_browser || matches!(look.front.id.as_str(), "com.apple.finder" | "explorer.exe");
     if stroke.is_for_pages() && !has_pages {
         return None;
     }
     // The keys go to whatever has the focus. If nothing has it, any control stands for the window.
     let has_focus = look.controls.iter().find(|it| it.focused);
     let control = has_focus.or_else(|| look.controls.first())?;
-    Some(Action::Key(control.id, stroke.keys(system)?))
+    let mut keys = stroke.keys(system)?;
+    // There, the shorter one closes only the tab.
+    keys.shift |= is_browser && keys.main && *stroke == Stroke::Wanted(Wanted::CloseWindow);
+    Some(Action::Key(control.id, keys))
 }
 
 /// All that a person could press, as they stand on the screen.

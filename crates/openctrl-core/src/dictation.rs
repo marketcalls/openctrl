@@ -4,6 +4,7 @@
 //! copy. They are never sent, and nothing is ever typed a second time.
 
 use crate::action::Action;
+use crate::safety::typing::is_in_sheet;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Control, ControlId, Desktop, Look, Role, Signal, Target, Trouble};
 use std::collections::HashSet;
@@ -214,7 +215,18 @@ fn with_caret(look: &Look) -> Option<&Control> {
     let mut focused = look.controls.iter().filter(|control| control.focused);
     let only = focused.next().filter(|_| focused.next().is_none())?;
     let takes_text = matches!(only.role, Role::TextField | Role::TextArea);
-    (takes_text && only.enabled).then_some(only)
+    let is_cell = chosen_cell(look).is_some();
+    (takes_text && only.enabled || is_cell).then_some(only)
+}
+
+/// The cell of a sheet that takes what is typed, if it is the only thing with the focus. On a website, something else can be
+/// called like one.
+pub(crate) fn chosen_cell(look: &Look) -> Option<&Control> {
+    let is_site = look.window.as_ref()?.address.is_some();
+    let mut focused = look.controls.iter().filter(|control| control.focused);
+    let only = focused.next().filter(|_| focused.next().is_none())?;
+    let is_cell = only.role == Role::Cell && is_in_sheet(&only.name);
+    (is_cell && only.enabled && !is_site).then_some(only)
 }
 
 /// The words are the person's own, and nothing else was read.
@@ -779,6 +791,15 @@ mod tests {
             assert!(matches!(refused, Err(Refused::NoField(_))), "{role:?}");
             assert_eq!(forbidden(&mut screen, &Rules::default()), None);
         }
+        // The cell that is chosen in a sheet takes them, but one in a list of a website can only be called so.
+        let cell = || vec![control(Role::Cell, "B7", "")];
+        let mut sheet = screen("Sheets", "com.example.sheets", "Budget", cell());
+        let chosen = field(&mut sheet, &Rules::default()).expect("a cell");
+        assert_eq!(write(&mut sheet, chosen, "Rent"), Ending::Typed);
+        assert_eq!(sheet.typed, [("B7".into(), "Rent".into())]);
+        let mut site = screen("Browser", "com.example.browser", "Inbox", cell());
+        site.window.address = Some(Ok("https://example.com/inbox".into()));
+        assert!(field(&mut site, &Rules::default()).is_err());
         let mut locked = chat();
         locked.controls[0].enabled = false;
         assert!(field(&mut locked, &Rules::default()).is_err());

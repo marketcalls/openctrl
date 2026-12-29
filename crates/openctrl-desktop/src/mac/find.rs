@@ -86,6 +86,17 @@ pub struct Found {
     pub at: Instant,
 }
 
+/// Another app, the search of the system, or another desktop. In a text, Control with an arrow also moves the caret.
+fn belong_to_the_system(keys: &Keys, role: Role) -> bool {
+    let is_arrow = matches!(keys.key.as_str(), "left" | "right" | "up" | "down");
+    let is_text = matches!(
+        role,
+        Role::TextField | Role::TextArea | Role::PasswordField | Role::Cell
+    );
+    let is_switch = keys.main && matches!(keys.key.as_str(), "tab" | "space");
+    is_switch || keys.other && !keys.main && is_arrow && !is_text
+}
+
 impl Mac {
     pub(super) fn aim(&mut self, action: &Action, look: &Look) -> Result<Aim, Trouble> {
         let here = Here {
@@ -454,6 +465,12 @@ impl Mac {
                 })
             }
         };
+        if let (Action::Key(_, keys), Some(control)) = (action, &found.target.control)
+            && belong_to_the_system(keys, control.role)
+        {
+            let why = "The Mac itself takes these keys, and I cannot press them. To get to another app, open it by its name.";
+            return Err(Trouble::Failed(why.into()));
+        }
         if let Some(keys) = keys {
             found.target.pressed_by_key = pressed(&keys, &read, index, element)?;
             found.target.menu_item = shortcut(&keys, &front.element)?;

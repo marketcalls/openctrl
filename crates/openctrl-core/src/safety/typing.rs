@@ -15,7 +15,7 @@ use crate::screen::{Control, Role};
 use std::collections::HashSet;
 
 /// "B2", the name of a cell in a sheet to calculate in. A website names its rows as it likes, so there it says nothing.
-fn is_in_sheet(name: &str) -> bool {
+pub(crate) fn is_in_sheet(name: &str) -> bool {
     let name = name.trim();
     let line = name.trim_start_matches(|it: char| it.is_ascii_uppercase());
     let letters = name.len() - line.len();
@@ -282,6 +282,17 @@ impl Judge<'_> {
 
     /// Line breaks and other characters that act like keys.
     fn special_letters(&self, control: &Control, text: &str) -> Decision {
+        let is_end = |c: char| c == '\t' || is_break(c);
+        if control.role == Role::Cell && is_in_sheet(&control.name) && !self.in_browser() {
+            // After the first one, another cell has the focus.
+            let value = text.strip_suffix("\r\n").or(text.strip_suffix(is_end));
+            if value.unwrap_or(text).contains(is_end) {
+                return never(ONE_VALUE);
+            }
+            if text.ends_with('\t') {
+                return Decision::Go;
+            }
+        }
         let field = control.role != Role::TextArea || self.in_context();
         let leaves = text.contains(|c: char| {
             (c == '\t' && field) || (c.is_control() && c != '\t' && !is_break(c))
@@ -734,7 +745,7 @@ impl Judge<'_> {
             "main v" | "main shift v" | "main alt shift v" => self.type_into(Some(control), None),
             // In a dialog the same keys can press a button, whatever the menu says.
             _ if dialog && !edits => self.unknown_keys(&named(keys)),
-            "main w" | "main q" | "alt f4" => self.close(),
+            "main w" | "main shift w" | "main q" | "alt f4" => self.close(),
             "main alt v" if self.in_files() && !on_windows && !types(control.role) => {
                 self.move_files_here()
             }
@@ -781,6 +792,9 @@ fn is_correction(old: &str, new: &str) -> bool {
 }
 
 /// In many message windows, each of these sends what stands before it.
+const ONE_VALUE: &str =
+    "A cell takes one value. Type one, press tab or return, and go on in the next cell.";
+
 fn is_break(c: char) -> bool {
     matches!(
         c,

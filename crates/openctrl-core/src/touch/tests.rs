@@ -2,6 +2,7 @@ mod cut;
 mod grid;
 mod menus;
 mod more;
+mod strokes;
 
 use super::keys::Wanted;
 use super::*;
@@ -44,6 +45,8 @@ struct Desk {
     open: Option<usize>,
     /// What is selected in the window.
     selected: Vec<String>,
+    /// So often there is still something to scroll to.
+    moves: u32,
 }
 
 impl Desk {
@@ -164,6 +167,21 @@ impl Desktop for Desk {
                 let at = self.caret.unwrap_or(value.len());
                 value.insert_str(at, new);
                 self.caret = self.caret.map(|at| at + new.len());
+            }
+        }
+        let begins_a_line = |keys: &Keys| keys.key == "return" && keys.shift;
+        if let Action::Key(id, keys) = &action
+            && begins_a_line(keys)
+        {
+            let field = self.controls.iter_mut().find(|it| it.id == *id);
+            if let Some(value) = field.and_then(|it| it.value.as_mut()) {
+                value.push('\n');
+            }
+        }
+        if matches!(action, Action::Scroll { .. }) && self.moves > 0 {
+            self.moves -= 1;
+            for control in &mut self.controls {
+                control.place.y -= 40.0;
             }
         }
         if let Action::Replace { control, old, new } = &action {

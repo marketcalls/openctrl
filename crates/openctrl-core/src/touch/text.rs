@@ -1,5 +1,6 @@
 //! "Type hello world" writes just that. "Type a reply to Sam" is for the AI, which has to think of one first.
 
+use super::keys;
 use crate::address::is_site_ending;
 use crate::spoken::plain_words;
 
@@ -112,6 +113,9 @@ fn is_to_be_written(text: &str) -> bool {
     ];
     let words = plain_words(text);
     let words: Vec<_> = words.iter().map(String::as_str).take(5).collect();
+    if keys::new_line(&words).is_some() {
+        return true;
+    }
     match words[..] {
         ["something" | "it" | "this" | "that" | "what"] | ["something", "about" | "like", ..] => {
             true

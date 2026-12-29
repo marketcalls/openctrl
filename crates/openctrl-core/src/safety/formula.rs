@@ -189,8 +189,11 @@ mod tests {
             "Total\t=WEBSERVICE(D1&A2)",
         ] {
             for case in into_a_cell(formula) {
-                let Verdict::Ask(question) = case.verdict() else {
-                    panic!("{formula}: {}\n{case:?}", case.answer());
+                let question = match case.verdict() {
+                    Verdict::Ask(question) => question,
+                    // More than one value never goes into a cell at once.
+                    Verdict::Never(_) if formula.contains('\t') => continue,
+                    _ => panic!("{formula}: {}\n{case:?}", case.answer()),
                 };
                 let whole = formula.trim_start_matches(['\u{200b}', ' ']);
                 let loads = whole.rsplit('\t').next().unwrap();

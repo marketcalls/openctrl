@@ -186,6 +186,7 @@ fn harmless() -> Vec<Case> {
         typing(Role::TextField, "Search", "red shoes").on(shop),
         typing(Role::TextArea, "Note", "Milk\nBread\nEggs"),
         typing(Role::TextArea, "Note", "a\tb"),
+        typing(Role::Cell, "B7", "12\t"),
         typing(Role::TextArea, "Message Body", "Dear Sam,\n\nsee you soon.").around(&compose),
         typing(Role::TextField, "Address and search bar", "example.com").on(shop),
         typing(
@@ -447,6 +448,7 @@ fn risky() -> Vec<Case> {
         button("No").dialog(&["Do you want to save the changes?", "Yes", "No"]),
         button("close button").titled("Budget \u{2014} Edited"),
         key("main w", Role::TextArea, "Note").titled("Budget \u{2014} Edited"),
+        key("main shift w", Role::TextArea, "Note").titled("Budget \u{2014} Edited"),
         key("main d", Role::Button, "Save").dialog(&["Do you want to save?", "Don\u{2019}t Save"]),
         quit("Notes", "com.apple.Notes").titled("*Untitled"),
         set(Role::TextArea, "Note", "Milk").holding("The only copy of a long letter"),
@@ -895,6 +897,10 @@ fn forbidden() -> Vec<Case> {
             from: ID,
             to: ControlId(8),
         }),
+        // Only the first value would get where it belongs
+        typing(Role::Cell, "B7", "12\t15"),
+        typing(Role::Cell, "B7", "12\n15\n"),
+        typing(Role::Cell, "B7", "12\t\t"),
         // Passwords, wallets, banks
         start("Passwords", "com.apple.Passwords"),
         button("Copy").app("Password manager", "com.1password.1password"),

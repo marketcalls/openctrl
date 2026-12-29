@@ -2,7 +2,7 @@
 
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::screen::{Place, Trouble};
-use openctrl_core::task::Outcome;
+use openctrl_core::task::{NOT_FILLED, Outcome};
 use openctrl_core::{Fix, Part, Progress, Scene, Way};
 use std::time::Duration;
 
@@ -79,6 +79,9 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::NotInMenu(_) => "I could not find the right item in the menus.".into(),
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
         Trouble::Locked => "The computer is locked.".into(),
+        Trouble::Failed(why) if why == NOT_FILLED => {
+            "Something private was only on the screen, and I do not copy that. Please type it there yourself.".into()
+        }
         Trouble::Failed(why) | Trouble::OutOfReach(why) => why,
         Trouble::Stopped | Trouble::Paused => String::new(),
     };
@@ -309,6 +312,11 @@ mod tests {
                 None,
             ),
             (Outcome::Stuck(Trouble::Unclear), "certain", None),
+            (
+                Outcome::Stuck(Trouble::Failed(NOT_FILLED.into())),
+                "type it there yourself",
+                None,
+            ),
         ] {
             let name = format!("{outcome:?}");
             let Scene::Problem { title, text, fix } = end(outcome) else {

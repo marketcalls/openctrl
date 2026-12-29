@@ -1,0 +1,286 @@
+//! What is done instead of pressing the keys that usually stand for it.
+
+use super::*;
+use crate::action::Direction;
+
+fn to_the_end(direction: Direction) -> Action {
+    Action::Scroll {
+        control: None,
+        direction,
+        pages: 50.0,
+    }
+}
+
+fn keys(text: &str, id: u32) -> Action {
+    let mut keys = Keys::default();
+    for part in text.split(' ') {
+        match part {
+            "main" => keys.main = true,
+            "shift" => keys.shift = true,
+            "alt" => keys.alt = true,
+            key => keys.key = key.into(),
+        }
+    }
+    Action::Key(ControlId(id), keys)
+}
+
+fn on(system: System, text: &str, desk: &mut Desk) -> Touched {
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    carry_out(&read(text).unwrap(), desk, Some(system), &go)
+}
+
+/// In a list of files the keys for it open what is selected, and in a field they only move the caret.
+#[test]
+fn whoever_goes_to_the_end_turns_the_wheel() {
+    for role in [Role::Row, Role::TextField, Role::TextArea, Role::Button] {
+        for (text, direction, end) in [
+            ("scroll to the bottom", Direction::Down, "This is the end"),
+            ("go to the end", Direction::Down, "This is the end"),
+            ("go to top", Direction::Up, "This is the top"),
+        ] {
+            let mut desk = Desk::new(controls(&[(role, "report"), (Role::Text, "Hello")]));
+            desk.controls[0].focused = true;
+            // The first one gets there, and the second one moves nothing.
+            desk.moves = 1;
+            assert_eq!(says(text, &mut desk), done(end), "{role:?} {text}");
+            assert_eq!(desk.did, vec![to_the_end(direction); 2], "{role:?} {text}");
+        }
+    }
+    // Some pages load more and more.
+    let mut desk = Desk::browser(controls(&[(Role::Link, "Next")]));
+    desk.moves = 1000;
+    assert_eq!(
+        says("scroll to the bottom", &mut desk),
+        done("Scrolled down")
+    );
+    assert!(desk.did.len() < 10, "{}", desk.did.len());
+    desk.moves = 1000;
+    assert_eq!(says("scroll to the top", &mut desk), done("Scrolled up"));
+}
+
+/// There the caret has to go along.
+#[test]
+fn in_a_document_the_keys_go_to_its_end() {
+    for (system, top, bottom) in [
+        (System::Mac, "main up", "main down"),
+        (System::Windows, "main home", "main end"),
+    ] {
+        for (text, pressed) in [("go to top", top), ("go to the end", bottom)] {
+            let mut desk = writing("Dear Sam");
+            desk.controls[0].place = desk.window().place;
+            assert!(matches!(
+                on(system, text, &mut desk),
+                Touched::Over(Outcome::Done(_))
+            ));
+            assert_eq!(desk.did, [keys(pressed, 1)], "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_new_line_begins_without_sending_anything() {
+    for (text, times) in [
+        ("new line", 1),
+        ("New line.", 1),
+        ("start a new line", 1),
+        ("insert a new line", 1),
+        ("type new line", 1),
+        ("new paragraph", 2),
+        ("type a new paragraph", 2),
+        ("begin new paragraph", 2),
+    ] {
+        let mut desk = writing("");
+        says("type Dear Sam", &mut desk);
+        desk.did.clear();
+        let begun = says(text, &mut desk);
+        assert!(
+            matches!(begun, Touched::Over(Outcome::Done(_))),
+            "{text}: {begun:?}"
+        );
+        assert_eq!(desk.did, vec![keys("shift return", 1); times], "{text}");
+        // It is still the same letter.
+        assert!(desk.last.as_ref().is_some_and(|it| !it.is_left), "{text}");
+        says("type Thank you", &mut desk);
+        let next = Action::Type(ControlId(1), "Thank you".into());
+        assert_eq!(desk.did.last(), Some(&next), "{text}");
+    }
+    // It would send this one, or there is nothing to write into.
+    for role in [Role::TextField, Role::Button] {
+        let mut desk = Desk::new(controls(&[(role, "Search")]));
+        desk.controls[0].focused = true;
+        let said = says("new line", &mut desk);
+        assert!(matches!(said, Touched::Over(Outcome::Said(_))), "{said:?}");
+        assert!(desk.did.is_empty());
+    }
+    for text in ["type a new line of code", "new lines for the play"] {
+        assert!(!matches!(read(text), Some(Touch::Keys(..))), "{text}");
+    }
+}
+
+/// A field that does not tell what is in it gets no space at the beginning of a line either.
+#[test]
+fn a_new_line_is_remembered_where_nobody_can_read_the_text() {
+    let mut desk = writing("");
+    desk.controls[0].value = None;
+    says("type We meet at five", &mut desk);
+    says("new line", &mut desk);
+    says("type Bring the plans", &mut desk);
+    let next = Action::Type(ControlId(1), "Bring the plans".into());
+    assert_eq!(desk.did.last(), Some(&next));
+}
+
+#[test]
+fn a_window_closes_by_its_own_button() {
+    let window = || {
+        Desk::browser(controls(&[
+            (Role::TextArea, "Note"),
+            (Role::Button, "Close window"),
+        ]))
+    };
+    for text in [
+        "close this window",
+        "Close the window.",
+        "close window",
+        "close the current window",
+    ] {
+        for system in [System::Mac, System::Windows] {
+            let mut desk = window();
+            assert_eq!(on(system, text, &mut desk), done("Closed the window"));
+            assert_eq!(desk.did, [Action::Press(ControlId(2))], "{text}");
+        }
+    }
+    let mut desk = window();
+    let asks = Window {
+        id: WindowId(9),
+        dialog: true,
+        ..desk.window()
+    };
+    desk.then = Some((1, asks));
+    let said = says("close this window", &mut desk);
+    assert_eq!(
+        said,
+        wants("It asks something first.\nWhat should I answer?")
+    );
+    // Some have none, or show it only under the pointer. Then the keys, but not those that close only a tab.
+    for (system, is_browser, pressed) in [
+        (System::Mac, false, "main w"),
+        (System::Mac, true, "main shift w"),
+        (System::Windows, false, "alt f4"),
+        (System::Windows, true, "alt f4"),
+    ] {
+        let mut desk = window();
+        desk.controls.pop();
+        if !is_browser {
+            desk.address = None;
+        }
+        assert_eq!(
+            on(system, "close this window", &mut desk),
+            done("Closed the window")
+        );
+        assert_eq!(desk.did, [keys(pressed, 1)], "{system:?} {is_browser}");
+    }
+}
+
+/// On a Mac, the key with this name takes away what is before the caret.
+#[test]
+fn delete_is_the_key_that_is_called_so_on_this_keyboard() {
+    for (text, system, pressed) in [
+        ("press delete", System::Mac, "backspace"),
+        ("press command delete", System::Mac, "main backspace"),
+        ("press forward delete", System::Mac, "delete"),
+        ("press delete", System::Windows, "delete"),
+        ("press forward delete", System::Windows, "delete"),
+        ("press backspace", System::Mac, "backspace"),
+    ] {
+        let mut desk = writing("Dear Samm");
+        on(system, text, &mut desk);
+        assert_eq!(desk.did, [keys(pressed, 1)], "{text} on {system:?}");
+    }
+    let mut desk = writing("Dear Samm");
+    assert_eq!(says("press delete", &mut desk), done("Pressed Delete"));
+}
+
+#[test]
+fn a_value_goes_into_the_cell_that_is_chosen() {
+    let sheet = |name: &str| {
+        let mut desk = Desk::new(controls(&[(Role::Cell, name), (Role::Cell, "C7")]));
+        desk.controls[0].focused = true;
+        desk
+    };
+    let mut desk = sheet("B7");
+    for value in ["120", "Rent"] {
+        assert_eq!(says(&format!("type {value}"), &mut desk), done("Typed it"));
+        let typed = Action::Type(ControlId(1), value.into());
+        assert_eq!(desk.did.last(), Some(&typed));
+    }
+    // What was written before that is no longer what "scratch that" means.
+    let mut desk = Desk::new(controls(&[(Role::TextArea, "Note"), (Role::Cell, "B7")]));
+    desk.controls[0].focused = true;
+    says("type Rent for May", &mut desk);
+    assert!(desk.last.is_some());
+    desk.controls[0].focused = false;
+    desk.controls[1].focused = true;
+    assert_eq!(says("type 120", &mut desk), done("Typed it"));
+    assert!(desk.last.is_none());
+    let mut mail = sheet("Q3");
+    mail.address = Some("https://example.com/mail");
+    let mut two = sheet("B7");
+    two.controls[1].focused = true;
+    let mut off = sheet("B7");
+    off.controls[0].enabled = false;
+    for mut desk in [sheet("Invoice from Sam"), mail, two, off] {
+        assert_eq!(says("type 120", &mut desk), Touched::Nothing);
+        assert!(desk.did.is_empty());
+    }
+}
+
+/// There can be up to 400 of them.
+#[test]
+fn numbers_above_a_hundred_can_be_said_in_words() {
+    let names: Vec<_> = (1..=400).map(|it| format!("Button {it}")).collect();
+    let all: Vec<_> = names.iter().map(|it| (Role::Button, it.as_str())).collect();
+    let numbered = Numbered::Controls(controls(&all));
+    for (text, number) in [
+        ("click three hundred twelve", 312),
+        ("one hundred and five", 105),
+        ("a hundred and forty two", 142),
+        ("two hundred", 200),
+        ("three twelve", 312),
+        ("two forty five", 245),
+        ("one twenty", 120),
+        ("three one two", 312),
+        ("one zero five", 105),
+        ("double click one hundred ten", 110),
+        ("312", 312),
+        ("forty two", 42),
+        ("one four", 14),
+    ] {
+        let found = read_number(text, &numbered);
+        let (Some(Touch::Numbered(it, How::Press | How::DoubleClick)), wanted) =
+            (found, format!("Button {number}"))
+        else {
+            panic!("{text}")
+        };
+        assert_eq!(it.name, wanted, "{text}");
+    }
+    let Some(Touch::Move(from, to)) = read_number("drag one hundred to two hundred ten", &numbered)
+    else {
+        panic!("no drag")
+    };
+    assert_eq!(
+        (from.name.as_str(), to.name.as_str()),
+        ("Button 100", "Button 210")
+    );
+    for text in [
+        "2 and 3",
+        "one to two",
+        "remind me at 3",
+        "three hundred people",
+        "five hundred",
+        "zero one two",
+        "three hundred and",
+        "three hundred zero",
+    ] {
+        assert_eq!(read_number(text, &numbered), None, "{text}");
+    }
+}

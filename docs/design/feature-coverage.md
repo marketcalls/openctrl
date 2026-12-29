@@ -90,7 +90,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | "Show numbers" on everything clickable, press and drag by number; "show grid" for places without a name; menus of the menu bar by name and number (built) | 1, 4 |
 | Clicks by name, keys, common shortcuts and typed words by voice, without AI; asks whether the next sentence belongs to the text; "mute" in a call means the own microphone (built) | 1 |
 | Dictation into a named field; removes fillers, applies corrections | 4 |
-| Edit text by command: change, delete, insert, capitalize and select the words that are named, and nothing else; take back what was typed last (built, by voice without AI, in English); new line or paragraph | 1, 4 |
+| Edit text by command: change, delete, insert, capitalize and select the words that are named, and nothing else; take back what was typed last; new line or paragraph (built, by voice without AI, in English) | 1, 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
 | While media plays, only short commands such as stop, pause and louder count, and a yes with its number; during a call only stop (built) | 1 |
 | The same with the wake word for everything else, and with headphones as in silence | 4 |

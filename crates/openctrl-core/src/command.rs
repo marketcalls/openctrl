@@ -681,13 +681,7 @@ mod tests {
             assert_eq!(understood(text), "close Calculator", "{text}");
         }
         assert_eq!(understood("close editor"), "close Text Editor");
-        for text in [
-            "close studio",
-            "close",
-            "quit",
-            "close this window",
-            "close mail and go",
-        ] {
+        for text in ["close studio", "close", "quit", "close mail and go"] {
             assert_eq!(understood(text), "unknown", "{text}");
         }
     }

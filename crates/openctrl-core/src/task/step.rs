@@ -589,8 +589,9 @@ const CHANGED: &str =
     "It changed while the person was asked, so their yes does not count for it any more.";
 const NO_QUESTION: &str =
     "The person had to allow this before, and now there is nothing to ask them.";
-const NOT_FILLED: &str =
-    "It holds a placeholder whose value the person did not write, so it was not typed.";
+/// The AI has seen something private on the screen and wants to type it elsewhere.
+pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private value only if the person gave it, and only if its \
+    word is written exactly as you got it. If only the screen showed it, do the rest first, and then ask the person for it.";
 
 const STILL_LOADING: &str =
     "After the last step the screen was still changing, so you have not seen yet what came of it.";

@@ -48,6 +48,7 @@ pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use picture::written_at;
 pub(crate) use replay::Replay;
+pub use step::NOT_FILLED;
 pub(crate) use visit::Nobody;
 pub use visit::{Hands, Heard, Visit};
 

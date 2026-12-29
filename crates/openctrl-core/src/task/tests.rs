@@ -1916,6 +1916,29 @@ fn a_private_value_from_the_screen_is_neither_sent_nor_typed_elsewhere() {
     assert_eq!(stage.value("Name"), "");
 }
 
+/// So the AI has to know that it may ask for it, and that the rest can be done without it.
+#[test]
+fn a_private_value_from_the_screen_is_typed_once_the_person_gives_it() {
+    let code = pane(
+        2,
+        "Mail",
+        "Codes",
+        vec![field("One-time code", "483920"), field("Name", "")],
+    );
+    let replies = [
+        says([fill("Name", "HIDDEN_"), done("Typed.")]),
+        says([step(Step::Ask("What is the one-time code?".into(), vec![]))]),
+        says([fill("Name", "HIDDEN_"), done("Typed.")]),
+    ];
+    let mut stage = stage(vec![code], replies);
+    stage.person.answers = ["483920".into()].into();
+    let outcome = stage.play("copy the code into the name").outcome;
+    assert_eq!(outcome, done_with("Typed."));
+    contains(&stage.told_ai(1), "ask the person for it");
+    contains_not(&stage.told_ai(2), "483920");
+    assert_eq!(stage.value("Name"), "483920");
+}
+
 #[test]
 fn nothing_of_a_private_value_is_left_where_a_long_text_is_cut() {
     let card = "4111 1111 1111 1111";

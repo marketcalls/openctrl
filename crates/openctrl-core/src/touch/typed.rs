@@ -128,6 +128,13 @@ impl Typed {
         Some(self)
     }
 
+    /// After a new line, what comes next still belongs to it.
+    pub(super) fn begins_a_line(&mut self, times: u8) {
+        self.text.extend((0..times).map(|_| '\n'));
+        self.dot = None; // it would come to the next line
+        self.since = Instant::now();
+    }
+
     /// If one whole sentence follows another, the first one gets its dot back.
     fn missing_dot(&self, field: &Control, next: &str) -> Option<char> {
         let is_sentence = plain_words(&self.text).len() > 2;

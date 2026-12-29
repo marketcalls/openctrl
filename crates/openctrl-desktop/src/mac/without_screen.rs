@@ -481,6 +481,49 @@ fn a_shortcut_is_not_pressed_before_the_menus_have_told_what_it_does() {
     assert_eq!(desk.mac.find(&shortcut, &look), Err(Trouble::NoAnswer));
 }
 
+/// The system takes them before any app does, so nothing would happen and nobody would hear why.
+#[test]
+fn keys_that_belong_to_the_system_are_not_pressed() {
+    let with_control = |key: &str| Keys {
+        other: true,
+        ..keys(key, false)
+    };
+    let (mut desk, drawn) = Desk::new("AXTextArea Body=Dear Sam\nAXButton Send\nAXSlider Volume");
+    let look = desk.look();
+    let mut press =
+        |name: &str, keys: Keys| desk.mac.find(&Action::Key(id(&look, name), keys), &look);
+    for (name, keys) in [
+        ("Body", keys("tab", true)),
+        ("Send", keys("tab", true)),
+        ("Body", keys("space", true)),
+        ("Send", with_control("left")),
+        ("Send", with_control("up")),
+    ] {
+        let Err(Trouble::Failed(why)) = press(name, keys.clone()) else {
+            panic!("{name} {keys:?}")
+        };
+        assert!(why.contains("The Mac itself takes these keys"), "{why}");
+    }
+    // In a text they go to the beginning or the end of a line if the person has turned the others off.
+    for (name, keys) in [
+        ("Body", with_control("left")),
+        ("Send", keys("tab", false)),
+        ("Send", keys("space", false)),
+        ("Send", with_control("tab")),
+        ("Send", keys("left", true)),
+        (
+            "Send",
+            Keys {
+                other: true,
+                ..keys("left", true)
+            },
+        ),
+    ] {
+        assert!(press(name, keys.clone()).is_ok(), "{name} {keys:?}");
+    }
+    drop(drawn);
+}
+
 #[test]
 fn the_draft_and_the_recipients_are_told_by_their_fields() {
     let secret = "\nAXTextField Password=open sesame";

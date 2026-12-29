@@ -21,7 +21,12 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
-| "go back", "new tab", "copy", "undo", "save", "zoom in", "go to top" | Presses the shortcut of this system |
+| "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
+| "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
+| "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing |
+| "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
+| "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it |
+| "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
 | "insert a comma after Kim", "replace and with a comma" | Writes the sign. "The word comma" is the word |
@@ -39,6 +44,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   still asks before it deletes something, and names what is selected. Everything that is about the window closes the menu, too.
   While a menu is open, no key goes into it except escape. The first menu, the one of the system, stays closed: it lists what was
   opened last.
+- **Numbers can be said as people say them:** "three hundred twelve", "three twelve" and "three one two" are all 312.
 - **"Also" is checked like a click.** Afterwards openctrl looks whether everything is still selected, and says so if the list let
   go of something. A question before deleting names all of them.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is

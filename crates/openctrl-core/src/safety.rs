@@ -25,7 +25,7 @@ mod refused;
 mod said;
 #[cfg(test)]
 mod tables;
-mod typing;
+pub(crate) mod typing;
 mod visited;
 #[cfg(test)]
 mod ways_around;

@@ -482,10 +482,35 @@ pub(crate) fn only_number(words: &[&str]) -> Option<u32> {
     {
         return Some(number);
     }
-    match (numbers(words), words) {
-        ((found, rest), _) if rest.is_empty() && found.len() == 1 => found.first().copied(),
-        _ => None,
+    match numbers(words) {
+        (found, rest) if rest.is_empty() && found.len() == 1 => found.first().copied(),
+        _ => hundreds(words),
     }
+}
+
+/// "Three hundred and twelve", "three twelve", "three one two". Only from real numbers, or "one to two" would become one.
+fn hundreds(words: &[&str]) -> Option<u32> {
+    let from_one = |word: &str| digit(word).filter(|it| *it > 0);
+    let (first, rest) = words.split_first()?;
+    let (first, rest) = match (*first, rest) {
+        ("hundred", rest) => (1, rest),
+        ("a", ["hundred", rest @ ..]) => (1, rest),
+        (_, ["hundred", rest @ ..]) => (from_one(first)?, rest),
+        (_, [ten, one]) if let (Some(ten), Some(one)) = (digit(ten), digit(one)) => {
+            return Some(from_one(first)? * 100 + ten * 10 + one);
+        }
+        (_, [ten, ..]) if teen(ten).or_else(|| tens(ten)).is_some() => (from_one(first)?, rest),
+        _ => return None,
+    };
+    let below = match rest {
+        [] => 0,
+        ["and", rest @ ..] | rest => match rest {
+            [one] => teen(one).or_else(|| tens(one)).or_else(|| from_one(one))?,
+            [ten, one] => tens(ten)? + from_one(one)?,
+            _ => return None,
+        },
+    };
+    Some(first * 100 + below)
 }
 
 /// Whether the text says this number, as digits or spoken.

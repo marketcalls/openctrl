@@ -49,6 +49,10 @@ pub enum Wanted {
     Top,
     Bottom,
     DeleteWord,
+    NewLine,
+    /// With an empty line before it.
+    NewParagraph,
+    CloseWindow,
 }
 
 /// More than this is a mistake of the speech to text.
@@ -56,7 +60,8 @@ const MOST_TIMES: u32 = 20;
 
 pub(super) fn read(words: &[&str]) -> Option<(Stroke, u8)> {
     if let Some(wanted) = wanted(words) {
-        return Some((Stroke::Wanted(wanted), 1));
+        let times = if wanted == Wanted::NewParagraph { 2 } else { 1 };
+        return Some((Stroke::Wanted(wanted), times));
     }
     let (words, times) = times(words);
     let keys = match words {
@@ -106,6 +111,7 @@ fn printed(words: &[&str]) -> Option<Printed> {
         ["space" | "spacebar"] | ["space", "bar"] => "space",
         ["backspace"] | ["back", "space"] => "backspace",
         ["delete"] => "delete",
+        ["forward", "delete"] => FORWARD_DELETE,
         ["up" | "down" | "left" | "right"] => rest[0],
         [way @ ("up" | "down" | "left" | "right"), "arrow"] => way,
         ["arrow", way @ ("up" | "down" | "left" | "right")] => way,
@@ -128,6 +134,9 @@ fn printed(words: &[&str]) -> Option<Printed> {
         ..keys
     })
 }
+
+/// A Mac calls the key "delete" that takes away what is before the caret.
+const FORWARD_DELETE: &str = "forward delete";
 
 fn is_letter(word: &str) -> bool {
     word.len() == 1 && word.bytes().all(|it| it.is_ascii_alphanumeric())
@@ -174,8 +183,25 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
         ["go" | "scroll", "to", "top"] => Top,
         ["go" | "scroll", "to", "bottom" | "end"] => Bottom,
         ["delete", "word"] | ["delete", "last" | "that", "word"] => DeleteWord,
-        _ => return None,
+        ["close", "window"] | ["close", "this" | "current", "window"] => CloseWindow,
+        words => return new_line(words),
     })
+}
+
+/// "New line", "start a new paragraph", "type new line".
+pub(super) fn new_line(words: &[&str]) -> Option<Wanted> {
+    let words = match words {
+        [
+            "type" | "start" | "begin" | "insert" | "add" | "make",
+            words @ ..,
+        ] => words,
+        words => words,
+    };
+    match words.strip_prefix(&["a"]).unwrap_or(words) {
+        ["new", "line"] => Some(Wanted::NewLine),
+        ["new", "paragraph"] => Some(Wanted::NewParagraph),
+        _ => None,
+    }
 }
 
 impl Stroke {
@@ -211,7 +237,11 @@ impl Stroke {
         let is_mac = system? == System::Mac;
         Some(match self {
             Stroke::Keys(printed) => Keys {
-                key: printed.key.clone(),
+                key: match printed.key.as_str() {
+                    "delete" if is_mac => "backspace".into(),
+                    FORWARD_DELETE => "delete".into(),
+                    key => key.into(),
+                },
                 shift: printed.shift,
                 alt: printed.alt,
                 main: if is_mac {
@@ -235,7 +265,13 @@ impl Stroke {
 
     /// Where to save it, or whether to leave the page.
     pub(super) fn may_be_asked_about(&self) -> bool {
-        matches!(self, Stroke::Wanted(Wanted::Save | Wanted::CloseTab))
+        use Wanted::*;
+        matches!(self, Stroke::Wanted(Save | CloseTab | CloseWindow))
+    }
+
+    /// What comes next belongs to the same text.
+    pub(super) fn begins_a_line(&self) -> bool {
+        matches!(self, Stroke::Wanted(Wanted::NewLine | Wanted::NewParagraph))
     }
 
     pub(super) fn done(&self) -> String {
@@ -248,7 +284,7 @@ impl Stroke {
 
 impl Wanted {
     #[cfg(test)]
-    pub(super) const ALL: [Wanted; 24] = {
+    pub(super) const ALL: [Wanted; 25] = {
         use Wanted::*;
         [
             Back,
@@ -275,6 +311,7 @@ impl Wanted {
             Top,
             Bottom,
             DeleteWord,
+            CloseWindow,
         ]
     };
 
@@ -315,10 +352,13 @@ impl Wanted {
             (Bottom, false) => "main end",
             (DeleteWord, true) => "alt backspace",
             (DeleteWord, false) => "main backspace",
+            (NewLine | NewParagraph, _) => "shift return",
+            (CloseWindow, true) => "main w",
+            (CloseWindow, false) => "alt f4",
         }
     }
 
-    fn done(self) -> &'static str {
+    pub(super) fn done(self) -> &'static str {
         use Wanted::*;
         match self {
             Back => "Went back",
@@ -345,6 +385,9 @@ impl Wanted {
             Top => "This is the top",
             Bottom => "This is the end",
             DeleteWord => "Deleted the word",
+            NewLine => "New line",
+            NewParagraph => "New paragraph",
+            CloseWindow => "Closed the window",
         }
     }
 }
