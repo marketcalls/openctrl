@@ -806,6 +806,34 @@ fn a_menu_command_goes_nowhere_if_the_focus_moved() {
     assert_eq!(desk.sent(), Vec::<String>::new());
 }
 
+/// What an app does with a number that is too large is up to it. A volume could end at its loudest.
+#[test]
+fn a_slider_takes_only_a_number_between_its_ends() {
+    let (mut desk, drawn) = Desk::new("AXSlider Volume=0.5\nAXSlider Zoom=1");
+    let (volume, zoom) = (drawn[0].clone(), drawn[1].clone());
+    fake::set(&volume, "AXValue", Value::Number(0.5));
+    fake::set(&volume, "AXMinValue", Value::Number(0.0));
+    fake::set(&volume, "AXMaxValue", Value::Number(1.0));
+    let look = desk.look();
+    let (first, second) = (id(&look, "Volume"), id(&look, "Zoom"));
+    let mut set = |it, to: &str| desk.run(&look, Action::SetValue(it, to.into()));
+    let refused = |why: &str| Err(Trouble::Failed(why.into()));
+    for wrong in ["40", "-1"] {
+        let range = refused("This control takes a number from 0 to 1.");
+        assert_eq!(set(first, wrong), range, "{wrong}");
+    }
+    for wrong in ["loud", "inf", "NaN", ""] {
+        let number = refused("This control takes a number.");
+        assert_eq!(set(first, wrong), number, "{wrong}");
+    }
+    assert!(matches!(volume.get("AXValue"), Ok(Value::Number(0.5))));
+    assert_eq!(set(first, " 1 "), Ok(None));
+    assert!(matches!(volume.get("AXValue"), Ok(Value::Number(1.0))));
+    // This one does not say how far it goes.
+    assert_eq!(set(second, "40"), Ok(None));
+    assert!(matches!(zoom.get("AXValue"), Ok(Value::Number(40.0))));
+}
+
 #[test]
 fn a_button_and_a_field_get_nothing_if_another_window_came_to_the_front() {
     let set = |it| Action::SetValue(it, "Alex".into());

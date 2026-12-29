@@ -12,6 +12,7 @@ pub mod matching;
 pub mod menus;
 pub mod more;
 pub mod near;
+pub mod number;
 pub mod page;
 pub mod places;
 pub mod quiet;

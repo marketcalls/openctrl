@@ -20,6 +20,7 @@ use super::{
     more, picture,
 };
 use crate::apps;
+use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
 use crate::seen::shown::{Wanted, settle, until_shown};
 use crate::stop::TypingSecret;
@@ -769,10 +770,14 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
     match control.role {
         Role::TextField | Role::TextArea => replace_text(found, wanted, watch, signal),
         Role::Slider => {
-            let number: f64 = wanted
-                .trim()
-                .parse()
-                .map_err(|_| Trouble::Failed("This control takes a number.".into()))?;
+            let number = number_in(wanted)?;
+            let end = |name| {
+                sure(element.get(name)).map(|it| match it {
+                    Some(Value::Number(end)) => Some(end),
+                    _ => None,
+                })
+            };
+            is_between(number, end("AXMinValue")?, end("AXMaxValue")?)?;
             found.ready(signal)?;
             after_sending(
                 element.set("AXValue", &Value::Number(number)),

@@ -27,6 +27,7 @@ use super::tree::{above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, show};
+use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
@@ -1018,13 +1019,6 @@ fn to_the_side(
     Ok(false)
 }
 
-fn number_in(wanted: &str) -> Result<f64, Trouble> {
-    let number: Option<f64> = wanted.trim().parse().ok();
-    number
-        .filter(|it| it.is_finite())
-        .ok_or_else(|| Trouble::Failed("This control takes a number.".into()))
-}
-
 fn set_number(
     element: &Element,
     wanted: f64,
@@ -1043,14 +1037,7 @@ fn set_number(
     // SAFETY: only asks, and then sets a number that the control accepts.
     unsafe {
         let (least, most) = (range.CurrentMinimum(), range.CurrentMaximum());
-        if let (Ok(least), Ok(most)) = (least, most)
-            && most > least
-            && !(least..=most).contains(&wanted)
-        {
-            return Err(Trouble::Failed(format!(
-                "This control takes a number from {least} to {most}."
-            )));
-        }
+        is_between(wanted, least.ok(), most.ok())?;
         ready()?;
         Ok(sent(range.SetValue(wanted)))
     }
@@ -1091,14 +1078,6 @@ mod tests {
         assert!(is_same_text("a\r", "a"));
         assert!(is_same_text("a\u{a0}b", "a b"));
         assert!(!is_same_text("a b", "a\nb"));
-    }
-
-    #[test]
-    fn a_number_that_makes_no_sense_is_not_sent() {
-        assert_eq!(number_in(" 20 "), Ok(20.0));
-        for wanted in ["", "loud", "NaN", "inf"] {
-            assert!(number_in(wanted).is_err(), "{wanted}");
-        }
     }
 
     #[test]
