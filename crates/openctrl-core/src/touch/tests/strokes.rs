@@ -117,6 +117,62 @@ fn a_new_line_begins_without_sending_anything() {
     }
 }
 
+/// There, Shift and Return would only break the line inside of a paragraph or of a point of a list.
+#[test]
+fn a_new_line_in_a_document_is_a_real_one() {
+    let real = |action: &Action, target: &Target, told: &Told| {
+        Rules::default().judge(action, target, told)
+    };
+    let pressed = |app: &'static str, field: &str, said: &str| {
+        let mut desk = writing("Milk");
+        desk.app = app;
+        desk.controls[0].name = field.into();
+        let end = carry_out(&read(said).unwrap(), &mut desk, Some(System::Mac), &real);
+        let is_done = matches!(end, Touched::Over(Outcome::Done(_)));
+        assert!(is_done, "{said} in {app}, {field}: {end:?}");
+        desk.did
+    };
+    let documents = [
+        "com.apple.iwork.pages",
+        "com.apple.iwork.keynote",
+        "com.apple.Notes",
+        "WINWORD.EXE",
+        "powerpnt.exe",
+    ];
+    for app in documents {
+        for (said, times) in [("new line", 1), ("new paragraph", 2)] {
+            assert_eq!(
+                pressed(app, "Page 1", said),
+                vec![keys("return", 1); times],
+                "{app}"
+            );
+        }
+        // Such an app can have a chat or comments beside the document, and there Return can send.
+        for field in ["Comment", "Reply", "Message to all", "Chat", "Search"] {
+            let shift = [keys("shift return", 1)];
+            assert_eq!(pressed(app, field, "new line"), shift, "{app}, {field}");
+        }
+    }
+    // In all others nobody knows what Return does, or it makes no difference.
+    for app in ["com.example.notes", "com.apple.dt.Xcode"] {
+        let shift = [keys("shift return", 1)];
+        assert_eq!(pressed(app, "Page 1", "new line"), shift, "{app}");
+    }
+    let mut dialog = writing("Milk");
+    dialog.app = documents[0];
+    let asks = Window {
+        dialog: true,
+        ..dialog.window()
+    };
+    dialog.then = Some((0, asks));
+    says("new line", &mut dialog);
+    assert_eq!(
+        dialog.did,
+        [keys("shift return", 1)],
+        "Return presses its button"
+    );
+}
+
 /// Everybody saves in the middle of a long letter, and of that the list shows only the beginning.
 #[test]
 fn keys_that_change_nothing_in_a_text_do_not_end_it() {

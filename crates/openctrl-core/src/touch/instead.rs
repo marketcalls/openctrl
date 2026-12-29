@@ -3,11 +3,13 @@
 use super::asks::{ASKS, asks_first, in_dialog};
 use super::keys::{Stroke, Wanted};
 use super::{Touched, names};
-use crate::action::{Action, Direction};
+use crate::action::{Action, Direction, Keys};
 use crate::local;
 use crate::safety::Told;
+use crate::safety::typing::is_for_documents;
 use crate::screen::{Control, Look, Role, Trouble};
-use crate::task::{Hands, Outcome};
+use crate::spoken::plain_words;
+use crate::task::{Hands, Outcome, System};
 use std::time::Duration;
 
 /// As far as one step may scroll.
@@ -117,6 +119,34 @@ fn only_one_line(look: &Look) -> Option<Touched> {
 }
 
 pub(super) const ONLY_ONE_LINE: &str = "This field has only one line.";
+
+/// The keys for it in this place. Return alone can send, but in a document Shift and Return would only break the line inside of a
+/// paragraph, or of a point of a list.
+pub(super) fn keys_in(
+    control: &Control,
+    look: &Look,
+    stroke: &Stroke,
+    system: Option<System>,
+) -> Option<Keys> {
+    let mut keys = stroke.keys(system)?;
+    if stroke.begins_a_line() && is_document(control, look) {
+        keys.shift = false;
+    }
+    Some(keys)
+}
+
+/// The rules let Return pass in these apps. So this has to leave out what can be a chat or a comment beside the document, and a
+/// dialog, where Return presses a button.
+fn is_document(control: &Control, look: &Look) -> bool {
+    const CAN_SEND: [&str; 11] = [
+        "message", "messages", "comment", "comments", "reply", "replies", "chat", "search", "find",
+        "send", "ask",
+    ];
+    let name = plain_words(&control.name);
+    let can_send = name.iter().any(|word| CAN_SEND.contains(&word.as_str()));
+    let is_dialog = look.window.as_ref().is_none_or(|window| window.dialog);
+    is_for_documents(&look.front.id) && !can_send && !is_dialog
+}
 
 fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
     let is_button = |it: &&Control| it.role == Role::Button && it.enabled;

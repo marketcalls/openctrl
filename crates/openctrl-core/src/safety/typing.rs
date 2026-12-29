@@ -24,6 +24,29 @@ pub(crate) fn is_in_sheet(name: &str) -> bool {
         && line.chars().all(|it| it.is_ascii_digit())
 }
 
+/// A word processor, or an app for slides or notes. Return only begins a new paragraph in their documents.
+pub(crate) fn is_for_documents(app: &str) -> bool {
+    const APPS: [&str; 13] = [
+        "com.apple.notes",
+        "com.apple.textedit",
+        "com.apple.iwork.pages",
+        "com.apple.iwork.keynote",
+        "com.microsoft.word",
+        "com.microsoft.powerpoint",
+        "com.microsoft.onenote.mac",
+        "notepad.exe",
+        "microsoft.windowsnotepad_8wekyb3d8bbwe",
+        "wordpad.exe",
+        "winword.exe",
+        "powerpnt.exe",
+        "onenote.exe",
+    ];
+    let is = |entry: &&str| {
+        places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
+    };
+    APPS.iter().any(is)
+}
+
 impl Judge<'_> {
     pub fn set(&self, control: Option<&Control>, text: &str) -> Decision {
         let Some(control) = control else {
@@ -495,26 +518,7 @@ impl Judge<'_> {
 
     /// An app whose texts stay on this computer until somebody sends them.
     pub fn writes_documents(&self) -> bool {
-        const APPS: [&str; 13] = [
-            "com.apple.notes",
-            "com.apple.textedit",
-            "com.apple.iwork.pages",
-            "com.apple.iwork.keynote",
-            "com.microsoft.word",
-            "com.microsoft.powerpoint",
-            "com.microsoft.onenote.mac",
-            "notepad.exe",
-            "microsoft.windowsnotepad_8wekyb3d8bbwe",
-            "wordpad.exe",
-            "winword.exe",
-            "powerpnt.exe",
-            "onenote.exe",
-        ];
-        let app = &self.target.app.id;
-        let is = |entry: &&str| {
-            places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
-        };
-        self.in_editor() || APPS.iter().any(is)
+        self.in_editor() || is_for_documents(&self.target.app.id)
     }
 
     /// Return only begins a new line there.

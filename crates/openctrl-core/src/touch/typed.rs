@@ -1,6 +1,6 @@
 //! What was typed for the person a moment ago. They may go on with it: "type Hi Sam", and after a breath "the contract is wrong".
 
-use super::instead::ONLY_ONE_LINE;
+use super::instead::{ONLY_ONE_LINE, keys_in};
 use super::keys::{Stroke, Wanted};
 use super::signs::{self, Piece};
 use super::{Edit, Touch, edit, names, text};
@@ -362,8 +362,8 @@ pub(super) fn write(
             ),
             Piece::Text(words) => Action::Type(field.id, words.clone()),
             Piece::Line => {
-                let keys = line.keys(system).ok_or(Outcome::Stuck(Trouble::Gone))?;
-                Action::Key(field.id, keys)
+                let keys = keys_in(field, look, &line, system);
+                Action::Key(field.id, keys.ok_or(Outcome::Stuck(Trouble::Gone))?)
             }
         };
         local::step(&action, look, told, hands)?;

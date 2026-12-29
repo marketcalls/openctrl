@@ -67,6 +67,17 @@ fn a_text_can_end_with_a_new_line() {
 }
 
 #[test]
+fn a_list_in_a_document_gets_a_new_point_for_each_line() {
+    let mut desk = writing("");
+    desk.app = "com.apple.iwork.pages";
+    hears("Type Milk new line Eggs", &mut desk);
+    let Action::Key(_, keys) = &desk.did[1] else {
+        panic!("{:?}", desk.did)
+    };
+    assert_eq!((keys.key.as_str(), keys.shift), ("return", false));
+}
+
+#[test]
 fn a_new_line_goes_only_where_there_are_lines() {
     for role in [Role::TextField, Role::Cell] {
         let mut desk = writing("");
@@ -128,4 +139,23 @@ fn who_types_the_command_gets_the_words() {
     let mut desk = writing("");
     says("type Milk comma new line Eggs", &mut desk);
     assert_eq!(value(&desk), "Milk comma new line Eggs");
+}
+
+/// The person said it in other words, and only a service made this of them.
+#[test]
+fn a_mere_translation_is_not_written_without_a_question() {
+    let mut desk = writing("");
+    says("type Hi Sam", &mut desk);
+    let look = desk.look(false).unwrap();
+    let typed = desk.last.as_mut().unwrap();
+    let waits = crate::Wish::spoken("I need the new one.", None);
+    let line = read("new line").unwrap();
+    let said = crate::Wish::spoken("new line", None);
+    typed.is_unanswered(waits.clone());
+    let what = typed.what_waits(Some(&line), &said, &look);
+    assert_eq!(what, Waiting::Written(waits.clone()));
+    let translated = waits.translated_from(Some("Hindi".into()));
+    typed.is_unanswered(translated.clone());
+    let what = typed.what_waits(Some(&line), &said, &look);
+    assert_eq!(what, Waiting::Asked(translated));
 }

@@ -606,7 +606,7 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     // The keys go to whatever has the focus. If nothing has it, any control stands for the window.
     let has_focus = look.controls.iter().find(|it| it.focused);
     let control = has_focus.or_else(|| look.controls.first())?;
-    let mut keys = stroke.keys(system)?;
+    let mut keys = instead::keys_in(control, look, stroke, system)?;
     // There, the shorter one closes only the tab.
     keys.shift |= is_browser && keys.main && *stroke == Stroke::Wanted(Wanted::CloseWindow);
     if stroke.is_only_delete() && has_focus.is_some() && is_about_files(look) && !in_dialog(look) {
