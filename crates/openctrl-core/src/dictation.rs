@@ -242,7 +242,7 @@ fn on_one_line(words: &str) -> String {
     words.join(" ")
 }
 
-fn needs_space(before: &str, words: &str) -> bool {
+pub(crate) fn needs_space(before: &str, words: &str) -> bool {
     let (Some(last), Some(first)) = (before.chars().next_back(), words.chars().next()) else {
         return false;
     };

@@ -5,7 +5,7 @@ use crate::voice::{Listening, Moment, PLAYS_BUT_STOP};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
 use openctrl_core::short::Short;
-use openctrl_core::{Action, Scene, Weight, Wish};
+use openctrl_core::{Action, Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 
@@ -60,6 +60,22 @@ fn number(last: Option<u8>) -> u8 {
         if tens != ones && Some(number) != last {
             return number;
         }
+    }
+}
+
+/// What to say to a question that has no yes. Nothing if it has one.
+fn which(choices: &[Choice]) -> Option<String> {
+    let is_yes = |choice: &&Choice| matches!(choice.weight, Weight::Main | Weight::Danger);
+    if choices.iter().any(|choice| is_yes(&choice)) {
+        return None;
+    }
+    let names = choices
+        .iter()
+        .filter(|choice| choice.weight == Weight::Quiet);
+    let names: Vec<_> = names.map(|choice| format!("“{}”", choice.label)).collect();
+    match &names[..] {
+        [one, other] => Some(format!("Say which one: {one} or {other}")),
+        _ => Some("Say which one".into()),
     }
 }
 
@@ -126,8 +142,13 @@ impl Bar {
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
                 // They want something else than what they were asked about.
-                if !self.engine.add(&wish) {
-                    self.submit(wish, window, cx);
+                if self.engine.add(&wish) {
+                    return;
+                }
+                match (wish.short(), which(choices)) {
+                    // As a new command it would end the question.
+                    (Some(Short::Yes), Some(hint)) => self.asked.hint = Some(Hint::Words(hint)),
+                    _ => self.submit(wish, window, cx),
                 }
             }
         }
@@ -234,7 +255,7 @@ mod tests {
     use super::*;
     use crate::voice::{Aside, Open};
     use gpui::TestAppContext;
-    use openctrl_core::{Choice, Progress};
+    use openctrl_core::Progress;
 
     fn asked(by_voice: ByVoice, choices: &[(&str, Weight)]) -> Scene {
         let choice = |(label, weight): &(&str, Weight)| Choice {
@@ -427,6 +448,26 @@ mod tests {
         assert!(desk.engine.pressed.borrow().is_empty());
         assert!(desk.engine.added.borrow().is_empty());
         assert!(desk.engine.answered.borrow().is_empty());
+    }
+
+    /// To "Write this, or do it?" a yes says nothing. As a new command it would end the question.
+    #[gpui::test]
+    fn a_yes_to_one_of_two_is_asked_for_again(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        let either = [
+            ("Write it", Weight::Quiet),
+            ("Do it", Weight::Quiet),
+            ("Neither", Weight::No),
+        ];
+        desk.show(asked(ByVoice::Plainly, &either), cx);
+        desk.engine.works.set(false); // it takes in no words
+        let before = submitted(&desk).len();
+        say(&desk, "Yes.", cx);
+        assert_eq!(line(&desk, cx), "Say which one: “Write it” or “Do it”");
+        assert_eq!(submitted(&desk).len(), before);
+        assert!(desk.engine.pressed.borrow().is_empty());
+        say(&desk, "Write it.", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
 
     /// The line below a question tells what counts, and that must not be hidden when a video starts.

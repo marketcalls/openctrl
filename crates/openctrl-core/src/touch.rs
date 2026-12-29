@@ -4,8 +4,10 @@
 mod keys;
 mod names;
 mod text;
+mod typed;
 
 pub use keys::Stroke;
+pub use typed::{Typed, may_go_on};
 
 use crate::action::Action;
 use crate::answer;
@@ -104,8 +106,14 @@ fn how<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
 }
 
 impl Touch {
-    /// By the same rules as everything else. Blocks, so never on the UI thread.
-    pub fn carry_out(&self, told: &Told, system: Option<System>, hands: &mut Hands) -> Touched {
+    /// By the same rules as everything else. Blocks, so never on the UI thread. `last` is what was typed a moment ago.
+    pub fn carry_out(
+        &self,
+        told: &Told,
+        system: Option<System>,
+        hands: &mut Hands,
+        last: &mut Option<Typed>,
+    ) -> Touched {
         let look = match hands.desktop.look(false) {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
@@ -119,7 +127,11 @@ impl Touch {
                 };
             }
             Touch::Keys(stroke, times) => {
-                return press_keys(stroke, *times, look, told, system, hands);
+                let pressed = press_keys(stroke, *times, look, told, system, hands);
+                if pressed != Touched::Nothing {
+                    leave(last);
+                }
+                return pressed;
             }
             Touch::Type(text, field) => {
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
@@ -127,7 +139,17 @@ impl Touch {
                 let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
                     return Touched::Nothing;
                 };
-                (Action::Type(field.id, text), "Typed it".into())
+                let before = last.take();
+                let is_same = |it: &&Typed| it.field(&look).is_some_and(|it| it.id == field.id);
+                let whole = match before.as_ref().filter(is_same) {
+                    Some(before) => before.and(field, &text),
+                    None => text.clone(),
+                };
+                if let Err(end) = local::step(&Action::Type(field.id, whole), &look, told, hands) {
+                    return Touched::Over(end);
+                }
+                *last = Typed::new(&look, field, &text, told);
+                return Touched::Over(typed_it());
             }
             Touch::Named(name, how) => {
                 let found = names::called(name, &look.controls);
@@ -150,8 +172,19 @@ impl Touch {
                 (how.action(control), how.done(control))
             }
         };
+        leave(last);
         let pressed = local::step(&action, &look, told, hands);
         Touched::Over(pressed.map_or_else(|end| end, |_| Outcome::Done(done)))
+    }
+}
+
+fn typed_it() -> Outcome {
+    Outcome::Done("Typed it".into())
+}
+
+fn leave(last: &mut Option<Typed>) {
+    if let Some(last) = last {
+        last.is_left = true;
     }
 }
 

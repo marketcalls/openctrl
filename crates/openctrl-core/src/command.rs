@@ -55,6 +55,10 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     }
     let english = indian::in_english(text).map(with_the);
     let text = english.as_deref().unwrap_or(text);
+    // In a text, the signs at the end are a part of it.
+    if let Some(touch @ Touch::Type(..)) = touch::read(text) {
+        return Meaning::Touch(touch);
+    }
     // A question mark is none of the address before it.
     let text = text.trim_end_matches(|c: char| c.is_whitespace() || ".,!?;:\u{2026}".contains(c));
     match exact(text, apps) {
@@ -1077,6 +1081,23 @@ mod tests {
         let link = [app("Link"), app("Phone Link")];
         let exact = Meaning::Open(app("Link"));
         assert_eq!(understand("open the link", &link), exact);
+    }
+
+    /// "Type are you coming?" is a question to somebody.
+    #[test]
+    fn a_text_keeps_the_signs_at_its_end() {
+        for (said, text) in [
+            ("Type Are you coming?", "Are you coming?"),
+            (
+                "Type: Hi Sam, the contract is wrong.",
+                "Hi Sam, the contract is wrong.",
+            ),
+            ("Type hello.", "hello"),
+            ("type example.com.", "example.com"),
+        ] {
+            let typed = Meaning::Touch(Touch::Type(text.into(), None));
+            assert_eq!(understand(said, &apps()), typed, "{said}");
+        }
     }
 
     #[test]

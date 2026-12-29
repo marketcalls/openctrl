@@ -14,7 +14,7 @@ use openctrl_core::screen::Control;
 use openctrl_core::screen::Signal;
 use openctrl_core::short::Short;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Touch};
+use openctrl_core::touch::{self, Touch, Typed};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     meant, suggest, understand,
@@ -83,6 +83,8 @@ struct Task {
     left: Option<(u64, Box<Job>)>,
     /// The person types or speaks into the bar, and may be about to ask for something.
     is_used: bool,
+    /// What was typed for the person a moment ago. They may go on with it.
+    typed: Option<Typed>,
 }
 
 /// A command that is over.
@@ -510,9 +512,13 @@ impl Worker {
                 }
             };
             // Not earlier, because the task before may have done something until now.
-            let job = job.after(lock(&task).just_before(Instant::now()));
+            let (before, mut typed) = {
+                let mut task = lock(&task);
+                (task.just_before(Instant::now()), task.typed.take())
+            };
+            let job = job.after(before);
             let end = job.end().clone();
-            let run = || job.run(&*worker.tools, &mut face, &signal, &begins);
+            let run = || job.run(&*worker.tools, &mut face, &signal, &begins, &mut typed);
             let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
                 let text = "This is a fault in openctrl. What was done before that stays done.";
                 let problem = problem("Something went wrong", text, None);
@@ -523,6 +529,11 @@ impl Worker {
             });
             let mut task = lock(&task);
             drop(turn);
+            // Whoever says something new has not answered yet. Whoever says "stop" has.
+            if let Some(typed) = typed.as_mut().filter(|_| task.number == number) {
+                typed.unanswered = None;
+            }
+            task.typed = typed;
             if task.number != number {
                 task.ended_late(number, ended.end);
             } else {
@@ -622,6 +633,7 @@ impl Task {
     fn forget(&mut self) {
         self.before.clear();
         self.left = None;
+        self.typed = None;
     }
 
     /// Whether the last thing that the person was told is a question.
@@ -1366,6 +1378,214 @@ pub mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    /// In a window where the caret stands in an empty message.
+    fn dictates(first: &str, replies: Vec<Vec<AiStep>>) -> (Desk, FakeTools) {
+        let tools = FakeTools::saying(replies);
+        *tools.0.text.lock().unwrap() = Some(String::new());
+        let mut desk = Desk::with(tools.clone(), first);
+        assert_eq!(desk.answer(), "Typed it");
+        (desk, tools)
+    }
+
+    impl Desk {
+        fn hears(&mut self, words: &str) {
+            let (show, scenes) = Show::new();
+            self.engine.submit(&Wish::spoken(words, None), show);
+            self.scenes = scenes;
+        }
+
+        /// What the question "Write this, or do it?" is about.
+        fn asks_about(&mut self) -> String {
+            match self.next() {
+                Scene::Question { title, about, .. } if title == "Write this, or do it?" => about,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    fn text(tools: &FakeTools) -> String {
+        tools.0.text.lock().unwrap().clone().unwrap()
+    }
+
+    fn asked(tools: &FakeTools) -> usize {
+        *tools.0.asked.lock().unwrap()
+    }
+
+    const MAIL: &str = "Type: Hi Sam, the old contract is wrong.";
+    const NEXT: &str = "Delete the old version and send me the new one.";
+    const WRITE: Action = Action::Choose(0);
+    const DO: Action = Action::Choose(1);
+    const NEITHER: Action = Action::Choose(2);
+
+    /// People breathe between two sentences. The second one is for Sam, and no order to delete something.
+    #[test]
+    fn what_follows_a_text_is_written_or_done_as_the_person_says() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears(NEXT);
+        assert_eq!(desk.asks_about(), NEXT);
+        assert_eq!(asked(&tools), 0, "the AI is not even asked");
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        let both = format!("Hi Sam, the old contract is wrong. {NEXT}");
+        assert_eq!(text(&tools), both);
+        desk.hears("See you on Monday.");
+        assert_eq!(desk.asks_about(), "See you on Monday.", "it goes on");
+        desk.engine.press(NEITHER);
+        assert_eq!(desk.answer(), "Nothing more was done");
+        assert_eq!((text(&tools), asked(&tools), pressed(&tools)), (both, 0, 0));
+
+        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
+        desk.hears("Make a new note");
+        desk.asks_about();
+        desk.engine.press(DO);
+        assert_eq!(desk.answer(), "A new note is open");
+        assert!(told(&tools, 0).contains("Make a new note"));
+        desk.hears("And another one");
+        assert_eq!(desk.answer(), "A new note is open", "the text is over");
+        assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.");
+    }
+
+    /// Whoever goes on speaking has not seen the question, and none of their sentences may get lost.
+    #[test]
+    fn two_more_sentences_are_asked_about_together() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears("Delete the old version.");
+        desk.asks_about();
+        desk.hears("I need the new one.");
+        assert_eq!(
+            desk.asks_about(),
+            "Delete the old version.\nI need the new one."
+        );
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        let all = "Hi Sam, the old contract is wrong. Delete the old version. I need the new one.";
+        assert_eq!(text(&tools), all, "a new line could send it");
+
+        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
+        desk.hears("Make a new note");
+        desk.asks_about();
+        desk.hears("with the date of today");
+        desk.asks_about();
+        desk.engine.press(DO);
+        desk.answer();
+        assert!(told(&tools, 0).contains("Make a new note\nwith the date of today"));
+
+        // Whoever says stop, or something clear, has given up the sentence before.
+        for clear in ["stop", "mute"] {
+            let (mut desk, _) = dictates(MAIL, vec![]);
+            desk.hears("Delete the old version.");
+            desk.asks_about();
+            if !desk.engine.add(&Wish::spoken(clear, None)) {
+                desk.hears(clear);
+            }
+            desk.answer();
+            desk.hears("I need the new one.");
+            assert_eq!(desk.asks_about(), "I need the new one.", "{clear}");
+        }
+    }
+
+    /// Alone, "type hello." is written without the dot.
+    #[test]
+    fn a_sentence_gets_its_dot_back_when_another_one_follows() {
+        for (first, next, all) in [
+            (
+                "Type I am late today.",
+                "Start without me.",
+                "I am late today. Start without me.",
+            ),
+            (
+                "Type I am late today",
+                "Start without me.",
+                "I am late today Start without me.",
+            ),
+            ("Type मैं कल आऊँगा।", "शुरू करो", "मैं कल आऊँगा। शुरू करो"),
+            ("Type Sam.", "Miller", "Sam Miller"),
+            ("Type 98 76 54.", "32 10", "98 76 54 32 10"),
+        ] {
+            let (mut desk, tools) = dictates(first, vec![]);
+            desk.hears(next);
+            desk.asks_about();
+            desk.engine.press(WRITE);
+            assert_eq!(desk.answer(), "Typed it");
+            assert_eq!(text(&tools), all);
+        }
+    }
+
+    #[test]
+    fn who_types_twice_gets_a_space_between() {
+        let (mut desk, tools) = dictates("type See you at five.", vec![]);
+        desk.hears("Type Bring the tickets.");
+        assert_eq!(desk.answer(), "Typed it");
+        assert_eq!(text(&tools), "See you at five Bring the tickets");
+    }
+
+    /// Asked every time, nobody would like to dictate.
+    #[test]
+    fn what_is_certainly_no_text_is_done_without_that_question() {
+        let is_done = |desk: &mut Desk, wish: Wish| {
+            let (show, scenes) = Show::new();
+            desk.engine.submit(&wish, show);
+            desk.scenes = scenes;
+            assert_eq!(desk.answer(), "A new note is open");
+        };
+        for words in [
+            "Send it.",
+            "send the message now",
+            "Type a reply to Sam",
+            "भेजो",
+        ] {
+            let (mut desk, _) = dictates(MAIL, vec![new_note()]);
+            let english = (words == "भेजो").then_some("Send it.");
+            is_done(&mut desk, Wish::spoken(words, english));
+        }
+        // Who types into the bar has the text field for texts.
+        let (mut desk, _) = dictates(MAIL, vec![new_note()]);
+        is_done(&mut desk, NEXT.into());
+        // The mail is sent, or the person has deleted the text.
+        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
+        *tools.0.text.lock().unwrap() = Some(String::new());
+        is_done(&mut desk, Wish::spoken(NEXT, None));
+        // There is no field any more.
+        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
+        *tools.0.text.lock().unwrap() = None;
+        is_done(&mut desk, Wish::spoken(NEXT, None));
+        // Nothing was typed.
+        let tools = FakeTools::saying([new_note()]);
+        *tools.0.text.lock().unwrap() = Some("Hi Sam".into());
+        let mut desk = Desk::with(tools, "mute");
+        desk.answer();
+        is_done(&mut desk, Wish::spoken(NEXT, None));
+    }
+
+    /// The field can be gone when the answer comes, and then something else has the caret.
+    #[test]
+    fn a_text_that_was_agreed_to_goes_nowhere_else() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears(NEXT);
+        desk.asks_about();
+        *tools.0.text.lock().unwrap() = Some("Password for Sam".into());
+        desk.engine.press(WRITE);
+        let Scene::Answer { title, .. } = desk.next() else {
+            panic!("no answer")
+        };
+        assert_eq!(title, "The text from before is not there any more");
+        assert_eq!(text(&tools), "Password for Sam");
+    }
+
+    #[test]
+    fn a_translation_does_not_go_on_with_a_text() {
+        let (mut desk, tools) = dictates("type मैं कल आऊँगा", vec![]);
+        let (show, scenes) = Show::new();
+        let wish = Wish::spoken("I will bring the tickets.", None);
+        let wish = wish.translated_from(Some("Hindi".into()));
+        desk.engine.submit(&wish, show);
+        desk.scenes = scenes;
+        assert_eq!(desk.answer(), "I only caught a translation of that");
+        assert_eq!((text(&tools).as_str(), asked(&tools)), ("मैं कल आऊँगा", 0));
+        desk.hears("मैं टिकट लाऊँगा");
+        assert_eq!(desk.asks_about(), "मैं टिकट लाऊँगा");
     }
 
     fn pressed(tools: &FakeTools) -> usize {

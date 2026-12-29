@@ -1,16 +1,16 @@
 //! One task with the AI, from the person's words to the last scene.
 
 use crate::ending::{self, Problem, problem};
-use crate::face::Face;
+use crate::face::{Face, Meant};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Control, Desktop, Running, Signal};
+use openctrl_core::screen::{Control, Desktop, Look, Running, Signal};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
 };
-use openctrl_core::touch::{How, Touch, Touched};
+use openctrl_core::touch::{How, Touch, Touched, Typed, may_go_on};
 use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -88,9 +88,9 @@ impl From<Problem> for Ended {
 pub struct Job {
     rest: Rest,
     /// The person's words, as long as nothing was done yet.
-    fresh: Option<String>,
-    /// Of the person's words only a translation is left.
-    is_translated: bool,
+    fresh: Option<Wish>,
+    /// What they asked for before.
+    earlier: Vec<Earlier>,
     /// Comes before the AI, or instead of it. With the person's words.
     local: Option<(AtOnce, Told)>,
     /// Dollars of this task that were already added to the day.
@@ -112,8 +112,8 @@ impl Job {
         let wish = wish.into();
         Job {
             rest: Rest::new(told(&wish)),
-            is_translated: wish.translated_from.is_some(),
-            fresh: Some(wish.words),
+            fresh: Some(wish),
+            earlier: Vec::new(),
             local: None,
             counted: 0.0,
             more: 0.0,
@@ -139,7 +139,8 @@ impl Job {
     /// With what the person asked for in the last minutes. A task that goes on has heard of it already.
     pub fn after(mut self, earlier: Vec<Earlier>) -> Job {
         if self.fresh.is_some() {
-            self.rest = self.rest.after(earlier);
+            self.rest = self.rest.after(earlier.clone());
+            self.earlier = earlier;
         }
         self
     }
@@ -160,15 +161,16 @@ impl Job {
     }
 
     /// Blocks until the task ends. Calls `begins` once nothing is missing any more, and says whether it hears from then on what
-    /// the person adds.
+    /// the person adds. `typed` is what was typed for them a moment ago, before this and after it.
     pub fn run(
         mut self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
     ) -> Ended {
-        match self.try_to_run(tools, face, signal, begins) {
+        match self.try_to_run(tools, face, signal, begins, typed) {
             Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
             // that is done already would be done twice.
@@ -186,23 +188,26 @@ impl Job {
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
     ) -> Result<Ended, Problem> {
-        if let Some((local, told)) = &self.local {
-            let ended = self.at_once(local, told, tools, face, signal, begins)?;
-            if let Some(ended) = ended {
-                return Ok(ended);
-            }
-            if let AtOnce::Touch(Touch::Named(name, How::Press)) = local
-                && tools.ai()?.is_none()
-            {
-                return Ok(not_here(name));
-            }
-            self.local = None; // from here on, it is a task like any other
+        if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
+            return Ok(ended);
         }
+        if let Some(last) = typed.take()
+            && let Some(ended) = self.perhaps_text(last, tools, face, signal, begins, typed)?
+        {
+            return Ok(ended);
+        }
+        if let Some((AtOnce::Touch(Touch::Named(name, How::Press)), _)) = &self.local
+            && tools.ai()?.is_none()
+        {
+            return Ok(not_here(name));
+        }
+        self.local = None; // from here on, it is a task like any other
         let known = self.fresh.as_ref();
         // The person did not say these words themselves, and in English they may have meant something else.
-        let known = known.filter(|_| !self.is_translated);
-        let known = known.and_then(|words| tools.learned(words));
+        let known = known.filter(|wish| wish.translated_from.is_none());
+        let known = known.and_then(|wish| tools.learned(&wish.words));
         let ai = || tools.ai()?.ok_or_else(no_ai);
         // Without one, only what is known already can be done.
         let ready = known.is_none().then(ai).transpose()?;
@@ -267,7 +272,7 @@ impl Job {
         let job = report.rest.map(|rest| Job {
             rest,
             fresh: None,
-            is_translated: false,
+            earlier: Vec::new(),
             local: None,
             counted: meter.counted.get(),
             more: match report.outcome {
@@ -293,13 +298,15 @@ impl Job {
     /// person allowed openctrl to notice keys. Nothing if the AI has to do it.
     fn at_once(
         &self,
-        local: &AtOnce,
-        told: &Told,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
         begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
     ) -> Result<Option<Ended>, Problem> {
+        let Some((local, told)) = &self.local else {
+            return Ok(None);
+        };
         let mut desktop = tools.desktop()?;
         begins(false);
         let rules = tools.rules();
@@ -311,12 +318,13 @@ impl Job {
         };
         let touched = match local {
             AtOnce::Local(local) => Touched::Over(local.carry_out(told, &mut hands)),
-            AtOnce::Touch(touch) => touch.carry_out(told, computer().system, &mut hands),
+            AtOnce::Touch(touch) => touch.carry_out(told, computer().system, &mut hands, typed),
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
             Touched::Nothing => return Ok(None),
             Touched::Which(numbered) => {
+                forget_the_question(typed);
                 let places = numbered.iter().map(|control| control.place);
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
@@ -327,8 +335,78 @@ impl Job {
                 }));
             }
         };
+        forget_the_question(typed);
+        Ok(Some(self.over(outcome, tools)))
+    }
+
+    /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
+    /// Sam and no order, and nobody but the person can tell. Nothing if it is an order.
+    fn perhaps_text(
+        &mut self,
+        mut last: Typed,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
+    ) -> Result<Option<Ended>, Problem> {
+        let Some(wish) = self.fresh.clone().filter(may_go_on) else {
+            return Ok(None);
+        };
+        let mut desktop = tools.desktop()?;
+        let is_there = |look: Look| last.field(&look).is_some();
+        if !desktop.look(false).is_ok_and(is_there) {
+            return Ok(None);
+        }
+        if wish.translated_from.is_some() {
+            *typed = Some(last);
+            let again =
+                "I only caught a translation of that.\nPlease say it once more in your own words.";
+            return Ok(Some(self.over(Outcome::Said(again.into()), tools)));
+        }
+        let all = match last.unanswered.take() {
+            Some(mut before) => {
+                before.add(&wish);
+                before
+            }
+            None => wish,
+        };
+        begins(false);
+        let outcome = match face.text_or_order(&all.words, signal) {
+            Some(Meant::Order) => {
+                self.rest = Rest::new(told(&all)).after(self.earlier.clone());
+                self.fresh = Some(all);
+                return Ok(None);
+            }
+            Some(Meant::Text) => {
+                let rules = tools.rules();
+                let mut hands = Hands {
+                    desktop: &mut *desktop,
+                    person: face,
+                    judge: &|action, target, told| rules.judge(action, target, told),
+                    signal,
+                };
+                let (outcome, now) = last.go_on(&all.words, &told(&all), &mut hands);
+                *typed = now;
+                outcome
+            }
+            Some(Meant::Neither) => {
+                *typed = Some(last);
+                Outcome::Refused
+            }
+            None => {
+                last.is_unanswered(all);
+                *typed = Some(last);
+                Outcome::Stopped
+            }
+        };
+        Ok(Some(self.over(outcome, tools)))
+    }
+
+    /// Without the AI.
+    fn over(&self, outcome: Outcome, tools: &dyn Tools) -> Ended {
         tools.ended(&outcome, false);
-        Ok(Some(Ended {
+        Ended {
             end: match &outcome {
                 Outcome::Done(text) => End::Done(text.clone().into()),
                 Outcome::Said(text) => End::Answered(text.clone().into()),
@@ -337,7 +415,14 @@ impl Job {
             scene: ending::scene(outcome, None, self.progress(), ""),
             job: None,
             numbered: Vec::new(),
-        }))
+        }
+    }
+}
+
+/// After a clear command, nobody means the sentence before it any more.
+fn forget_the_question(typed: &mut Option<Typed>) {
+    if let Some(typed) = typed {
+        typed.unanswered = None;
     }
 }
 
@@ -465,7 +550,7 @@ pub mod tests {
     use openctrl_core::learned::Memory;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        Control, ControlId, Look, Place, Role, Settled, Target, Trouble, Window, WindowId,
+        Control, ControlId, Place, Role, Settled, Target, Trouble, Window, WindowId,
     };
     use openctrl_ui::Show;
     use std::collections::VecDeque;
@@ -508,6 +593,8 @@ pub mod tests {
         pub changes: Mutex<String>,
         /// While the test holds it, the AI thinks.
         pub thinking: Mutex<()>,
+        /// What stands in the field with the caret. Without it, there is no field.
+        pub text: Mutex<Option<String>>,
     }
 
     impl FakeTools {
@@ -652,6 +739,12 @@ pub mod tests {
                 ..Control::default()
             };
             let notes = *self.0.pressed.lock().unwrap();
+            let text = self.0.text.lock().unwrap().clone();
+            let field = text.map(|text| Control {
+                value: Some(text),
+                focused: true,
+                ..control(5, Role::TextArea, "Message".into())
+            });
             let window = Window {
                 id: WindowId(1),
                 app: app(),
@@ -671,14 +764,17 @@ pub mod tests {
                         ..control(3, Role::Switch, "Light".into())
                     },
                     control(4, Role::Button, "Delete note".into()),
-                ],
+                ]
+                .into_iter()
+                .chain(field)
+                .collect(),
                 ..Look::default()
             })
         }
 
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
-                Action::Press(id) => *id,
+                Action::Press(id) | Action::Type(id, _) => *id,
                 Action::Adjust(_) => return Ok(Target::default()),
                 Action::Arrange(..) => {
                     return Ok(Target {
@@ -694,12 +790,22 @@ pub mod tests {
                 window: look.window.clone(),
                 control: look.controls.iter().find(|c| c.id == id).cloned(),
                 language: Some("en".into()),
+                complete: true,
                 ..Target::default()
             })
         }
 
-        fn act(&mut self, _: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
+        fn act(&mut self, it: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
+            if let Action::Type(_, more) = it.action() {
+                self.0
+                    .text
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_default()
+                    .push_str(more);
+                return Ok(None);
+            }
             *self.0.pressed.lock().unwrap() += 1;
             let changes = std::mem::take(&mut *self.0.changes.lock().unwrap());
             *self.0.title.lock().unwrap() += &changes;
@@ -726,7 +832,7 @@ pub mod tests {
         let (show, _scenes) = Show::new();
         let signal = Signal::default();
         let (mut face, _buttons) = face(show, &signal, PATIENCE);
-        job.run(tools, &mut face, &signal, &|_| {})
+        job.run(tools, &mut face, &signal, &|_| {}, &mut None)
     }
 
     fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
@@ -947,6 +1053,15 @@ pub mod tests {
         // Other words were never done before.
         let (scene, _) = run(Job::new("Turn off the light"), &tools);
         assert!(matches!(scene, Scene::Problem { .. }), "{scene:?}");
+    }
+
+    /// The person said something else, and these words are only what a service made of it.
+    #[test]
+    fn a_translation_starts_no_saved_task() {
+        let tools = after_two_times(3);
+        let wish = Wish::spoken(LIGHT, None).translated_from(Some("Hindi".into()));
+        run(Job::new(wish), &tools);
+        assert_eq!(*tools.0.asked.lock().unwrap(), 3);
     }
 
     #[test]

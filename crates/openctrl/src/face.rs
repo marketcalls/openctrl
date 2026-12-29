@@ -75,6 +75,13 @@ enum Takes {
     Nothing,
 }
 
+/// What the person meant with words that they said after a text.
+pub enum Meant {
+    Text,
+    Order,
+    Neither,
+}
+
 enum Answer {
     Choice(usize),
     Words(Wish),
@@ -200,6 +207,30 @@ impl Face {
         };
         self.ask(asked, signal)
             .map(|answer| matches!(answer, Answer::Choice(0)))
+    }
+
+    /// Whether the words belong to the text that was typed before them. Nothing if the person has not said it.
+    pub fn text_or_order(&mut self, words: &str, signal: &Signal) -> Option<Meant> {
+        let choices = vec![
+            choice("Write it", Weight::Quiet),
+            choice("Do it", Weight::Quiet),
+            choice("Neither", Weight::No),
+        ];
+        let asked = Asked {
+            title: "Write this, or do it?".into(),
+            about: words.into(),
+            choices,
+            write: false,
+            by_voice: ByVoice::Plainly,
+            takes: Takes::Nothing,
+            is_a_yes: true,
+        };
+        match self.ask(asked, signal)? {
+            Answer::Choice(0) => Some(Meant::Text),
+            Answer::Choice(1) => Some(Meant::Order),
+            Answer::Choice(_) => Some(Meant::Neither),
+            Answer::Words(_) | Answer::Wish => None,
+        }
     }
 
     /// For someone who could press the buttons of openctrl as well, because they run on the same computer.

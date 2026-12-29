@@ -20,6 +20,10 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.
+- **What is said after a text** may belong to it: "type Hi Sam, the contract is wrong", a breath, "delete the old version". For a
+  minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
+  sentence as an order. Clear commands such as "press enter" and "send it" are done without that question. Between two texts there
+  is a space.
 - **"In the subject" at the end** names the field if one on the screen is called exactly that. If one is only called something like
   it, the AI decides. In a field for mail addresses, "sam at example dot com" gets its sign.
 - **Keys for pages** ("go back", "new tab") work only where a page or a folder is in front. Elsewhere the AI decides.
@@ -37,4 +41,6 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - Until a word can wake it, the first press of the shortcut needs a hand.
 - An app that shows its controls to nobody has no names and no numbers. There only the AI can click, by what it sees in a
   picture. A grid will help without AI.
+- A dictated sentence that sounds like a clear command, such as "close the window", is still carried out. Whoever wants it written
+  begins with "type".
 - Passwords stay a matter of hands. openctrl asks before it types into such a field.

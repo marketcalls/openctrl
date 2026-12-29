@@ -15,6 +15,7 @@ struct Desk {
     address: Option<&'static str>,
     looked: usize,
     did: Vec<Action>,
+    last: Option<Typed>,
 }
 
 impl Desk {
@@ -131,6 +132,7 @@ impl Person for Nobody {
 type Judge = dyn Fn(&Action, &Target, &Told) -> Verdict;
 
 fn carry_out(touch: &Touch, desk: &mut Desk, system: Option<System>, judge: &Judge) -> Touched {
+    let mut last = desk.last.take();
     let mut hands = Hands {
         desktop: desk,
         person: &mut Nobody,
@@ -141,7 +143,9 @@ fn carry_out(touch: &Touch, desk: &mut Desk, system: Option<System>, judge: &Jud
         words: Some("as I said".into()),
         ..Told::default()
     };
-    touch.carry_out(&told, system, &mut hands)
+    let end = touch.carry_out(&told, system, &mut hands, &mut last);
+    desk.last = last;
+    end
 }
 
 fn says(text: &str, desk: &mut Desk) -> Touched {
@@ -303,6 +307,156 @@ fn where_the_text_belongs_is_no_part_of_it() {
     }
     let two = ["To", "Subject", "Subject"];
     assert_eq!(types("type hello in the subject", &two, 0), None);
+}
+
+/// Says both one after the other. `now` is what the field with the caret holds then. Returns what the second one typed.
+fn after(first: &str, now: Option<&str>, second: &str) -> String {
+    let mut desk = Desk::new(controls(&[
+        (Role::TextArea, "Note"),
+        (Role::TextField, "Title"),
+    ]));
+    desk.controls[0].focused = true;
+    assert_eq!(says(first, &mut desk), done("Typed it"));
+    desk.controls[0].value = now.map(Into::into);
+    says(second, &mut desk);
+    match desk.did.pop() {
+        Some(Action::Type(_, text)) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// "See you at fiveBring the tickets".
+#[test]
+fn a_text_after_a_text_begins_with_a_space_if_it_needs_one() {
+    for now in [
+        Some("See you at five"),
+        Some("See you at five\n"),
+        Some("See you at five\n\nSam Miller"),
+        Some("Hi Sam. See you at five"),
+        Some("SEE YOU at five"),
+        // The field does not tell.
+        None,
+    ] {
+        let text = after("type See you at five", now, "type Bring the tickets");
+        assert_eq!(text, " Bring the tickets", "{now:?}");
+    }
+    let by_hand = "See you at five, or six";
+    assert_eq!(
+        after("type See you at five", Some(by_hand), "type or seven"),
+        " or seven"
+    );
+    for (now, second, text) in [
+        ("See you at five ", "type Bring it", "Bring it"),
+        ("See you at five", "type , not six", ", not six"),
+        // The person has deleted it, or another field has the caret by now.
+        ("", "type Bring it", "Bring it"),
+        ("Dear Sam", "type Bring it", "Bring it"),
+        (
+            "See you at five",
+            "type Bring it in the title field",
+            "Bring it",
+        ),
+    ] {
+        assert_eq!(
+            after("type See you at five", Some(now), second),
+            text,
+            "{now}"
+        );
+    }
+    assert_eq!(after("type 明日", Some("明日"), "type 五時"), "五時");
+}
+
+/// After that, only the person sees where the caret stands.
+#[test]
+fn after_a_key_no_space_is_added() {
+    let mut desk = Desk::new(controls(&[(Role::TextArea, "Note")]));
+    desk.controls[0].focused = true;
+    says("type Hi Sam", &mut desk);
+    desk.controls[0].value = Some("Hi Sam\n".into());
+    says("press left", &mut desk);
+    says("type See you", &mut desk);
+    assert_eq!(
+        desk.did.last(),
+        Some(&Action::Type(ControlId(1), "See you".into()))
+    );
+}
+
+#[test]
+fn nobody_goes_on_with_a_password() {
+    let mut desk = Desk::new(controls(&[(Role::PasswordField, "Password")]));
+    desk.controls[0].focused = true;
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    carry_out(&read("type hello").unwrap(), &mut desk, None, &go);
+    assert!(desk.last.is_none());
+}
+
+/// Then the words after it are no text either. Another window can have a field with the same words in it.
+#[test]
+fn a_text_is_over_once_the_caret_has_left_it() {
+    let look = |change: &dyn Fn(&mut Look)| {
+        let mut desk = Desk::new(controls(&[
+            (Role::TextArea, "Note"),
+            (Role::TextArea, "Other"),
+        ]));
+        desk.controls[0].focused = true;
+        says("type Hi Sam", &mut desk);
+        desk.controls[0].value = Some("Hi Sam".into());
+        let mut look = desk.look(false).unwrap();
+        change(&mut look);
+        desk.last.unwrap().field(&look).is_some()
+    };
+    let window = |look: &mut Look| look.window.take().unwrap();
+    assert!(look(&|_| {}));
+    assert!(!look(&|look| look.controls[0].focused = false));
+    assert!(!look(&|look| {
+        look.controls[0].focused = false;
+        look.controls[1].focused = true;
+    }));
+    assert!(!look(
+        &|look| look.controls[0].value = Some("Hi Samuel".into())
+    ));
+    assert!(!look(&|look| look.controls[0].enabled = false));
+    assert!(!look(&|look| look.controls[0].role = Role::PasswordField));
+    assert!(!look(&|look| {
+        window(look);
+    }));
+    assert!(!look(&|look| {
+        let other = Window {
+            id: crate::screen::WindowId(9),
+            ..window(look)
+        };
+        look.window = Some(other);
+    }));
+}
+
+#[test]
+fn an_order_is_known_as_one_before_anybody_asks() {
+    let may = |words: &str, english: Option<&str>| may_go_on(&crate::Wish::spoken(words, english));
+    for text in [
+        "Delete the old version and send me the new one.",
+        "Send the new one to Kim.",
+        "Send it to me by Friday",
+        "The type is wrong",
+        "नया वाला मुझे भेज दो",
+    ] {
+        assert!(may(text, None), "{text}");
+    }
+    for order in [
+        "Send it.",
+        "Please send the mail now",
+        "type a reply",
+        "Can you type a poem",
+        "stop",
+        "yes",
+        "wait",
+    ] {
+        assert!(!may(order, None), "{order}");
+        assert!(!may("ଅଟକାଅ", Some(order)), "{order}");
+    }
+    assert!(
+        !may_go_on(&"Delete the old version".into()),
+        "typed into the bar"
+    );
 }
 
 /// "Sam at example.com" is no address.

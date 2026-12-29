@@ -3,6 +3,12 @@
 use crate::address::is_site_ending;
 use crate::spoken::plain_words;
 
+/// Whether they begin with "type". Then it is an order, also if somebody has to think of the text first.
+pub(super) fn says_type(words: &str) -> bool {
+    let first = without_asking(words.trim()).split_whitespace().next();
+    first.is_some_and(|word| plain_words(word) == ["type"])
+}
+
 /// What to write, and the name of the field if the person said one.
 pub(super) fn read(text: &str) -> Option<(String, Option<String>)> {
     let text = without_asking(text.trim());

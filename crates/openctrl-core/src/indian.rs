@@ -138,6 +138,52 @@ pub const DO: &[&str] = &[
     "کرو",
 ];
 
+/// "Write", also before "give" as in "लिख दो".
+const WRITE: &[&str] = &[
+    "लिखो",
+    "लिखें",
+    "लिखिए",
+    "लिख",
+    "लिहा",
+    "likho",
+    "likh",
+    "எழுது",
+    "எழுதுங்க",
+    "எழுதுங்கள்",
+    "ezhuthu",
+    "eluthu",
+    "రాయి",
+    "రాయండి",
+    "ಬರೆ",
+    "ಬರೆಯಿರಿ",
+    "എഴുതൂ",
+    "എഴുതുക",
+    "লেখো",
+    "লিখো",
+    "লিখুন",
+    "લખો",
+    "ਲਿਖੋ",
+    "لکھو",
+];
+
+const THIS: &[&str] = &[
+    "यह",
+    "ये",
+    "इसे",
+    "हे",
+    "yeh",
+    "ye",
+    "ise",
+    "இதை",
+    "దీన్ని",
+    "ಇದನ್ನು",
+    "ഇത്",
+    "এটা",
+    "આ",
+    "ਇਹ",
+    "یہ",
+];
+
 /// "Hey", "no", "a little", "at once" and what else people call out around a stop.
 pub const AROUND_STOP: &[&str] = &[
     "अरे",
@@ -855,6 +901,20 @@ fn verbs(words: &[&str]) -> Option<usize> {
         .iter()
         .rposition(|word| !does(word) && !is(ADDED, word));
     last.map(|last| last + 1)
+}
+
+/// "Write" for "यह लिखो" and "do" for "कर दो". Nothing if there is more in the words.
+pub fn write_or_do(words: &[&str]) -> Option<&'static str> {
+    let words = match words {
+        [this, rest @ ..] if is(THIS, this) => rest,
+        words => words,
+    };
+    match words {
+        [write] if is(WRITE, write) => Some("write"),
+        [write, give] if is(WRITE, write) && does(give) => Some("write"),
+        [_, ..] if words.iter().all(|word| does(word)) => Some("do"),
+        _ => None,
+    }
 }
 
 /// Whether they only say to stop what plays, as in "गाना बंद करो" and "music stop பண்ணு".

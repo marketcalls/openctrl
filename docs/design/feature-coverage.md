@@ -88,7 +88,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Keeps wireless headphones at full quality; pauses when locked or asleep; recovers when a device drops. Built for the Mac and Windows: while the computer is locked nobody is heard and a task waits, afterwards both go on, and the display stays on while openctrl listens or works, until nobody has said a word or come back from a pause for 5 minutes | 4 |
 | Sound cues | 4 |
 | "Show numbers" on everything clickable, and press by number (built); drag by number | 1, 4 |
-| Clicks by name, keys, common shortcuts and typed words by voice, without AI (built) | 1 |
+| Clicks by name, keys, common shortcuts and typed words by voice, without AI; asks whether the next sentence belongs to the text (built) | 1 |
 | Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, select, insert, capitalize, new line or paragraph | 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
