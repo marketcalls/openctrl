@@ -217,7 +217,7 @@ impl Agents {
     /// Takes the bar, unless the person is in the middle of something there.
     fn begin(&self, signal: &Signal) -> Result<(u64, Face), String> {
         let mut task = lock(&self.task);
-        if !matches!(task.now, Now::Finished | Now::Unfinished(_)) {
+        if task.is_used || !matches!(task.now, Now::Finished | Now::Unfinished(_)) {
             return Err(BUSY.into());
         }
         let (show, scenes) = Show::new();
@@ -687,6 +687,28 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         drop(thinking);
+    }
+
+    /// Their next letters would go into another app, and Return would say "Allow".
+    #[test]
+    fn whoever_types_or_speaks_into_the_bar_keeps_it() {
+        let (new, allowed) = (Desk::new(), Desk::allowed());
+        for mut desk in [new, allowed] {
+            desk.engine.is_used(true);
+            let reply = desk.call(steps([press()])).join().unwrap();
+            assert!(
+                reply.failed && reply.text.contains("later"),
+                "{}",
+                reply.text
+            );
+            assert_eq!(desk.pressed(), 0);
+            assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+        }
+        let desk = Desk::allowed();
+        desk.engine.is_used(true);
+        desk.engine.is_used(false);
+        assert!(!desk.call(steps([press()])).join().unwrap().failed);
+        assert_eq!(desk.pressed(), 1);
     }
 
     /// Between a task that broke off and the "go on" of the person.

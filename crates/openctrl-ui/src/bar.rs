@@ -37,6 +37,8 @@ const ICON_PLACE: &str = if cfg!(target_os = "macos") {
     "with its icon next to the clock"
 };
 
+/// Whoever gets the keyboard writes the first letter within this time.
+const BEGINS_TO_TYPE: Duration = Duration::from_secs(5);
 /// An answer this soon was meant for something else: the key or click was already on its way.
 const TOO_SOON: Duration = Duration::from_secs(1);
 
@@ -121,6 +123,10 @@ pub struct Bar {
     leaves: bool,
     /// What was shown just before the person spoke, and until when. They may say what stands on its button.
     was_shown: Option<(Scene, Instant)>,
+    /// Ends a moment after the bar got the keyboard.
+    begins_to_type: Option<Task<()>>,
+    /// What the engine heard last about whether the person uses the bar.
+    is_used: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -200,6 +206,7 @@ impl Bar {
             cx.notify();
         })
         .detach();
+        cx.observe_self(Self::tell_whether_used).detach();
         let scene = shortcut
             .err()
             .map(|ShortcutError::Refused(_)| Scene::Problem {
@@ -248,6 +255,26 @@ impl Bar {
             repairs: false,
             leaves: false,
             was_shown: None,
+            begins_to_type: None,
+            is_used: false,
+        }
+    }
+
+    /// Whether somebody else would interrupt the person here. Not if it is only open, because it can listen for hours.
+    fn uses(&self, cx: &App) -> bool {
+        let has_words = self.scene.is_none() && !self.input.read(cx).text().trim().is_empty();
+        let may_be_music = self.open.is_some_and(|open| open.plays || open.taken);
+        has_words
+            || self.begins_to_type.is_some()
+            || self.listening.is_some()
+            || self.speaks_to.is_some()
+            || self.begins_to_speak.is_some() && !may_be_music
+    }
+
+    fn tell_whether_used(&mut self, cx: &mut Context<Self>) {
+        let is_used = self.uses(cx);
+        if std::mem::replace(&mut self.is_used, is_used) != is_used {
+            self.engine.is_used(is_used);
         }
     }
 
@@ -286,9 +313,8 @@ impl Bar {
             To::Nobody => {
                 if matches!(&moment, Moment::Over(wish) if !wish.is_empty()) {
                     self.asked.say_again();
-                    cx.notify();
                 }
-                return;
+                return cx.notify();
             }
             To::Task { paused } if is_last => return self.task_hears(moment, paused, window, cx),
             To::Task { .. } => self.engine.wait(),
@@ -588,6 +614,13 @@ impl Bar {
         }
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
+        self.begins_to_type = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BEGINS_TO_TYPE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.begins_to_type = None;
+                cx.notify();
+            });
+        }));
         self.getting_ready = true;
         if std::mem::take(&mut self.repairs) && self.engine.is_unfinished() {
             cx.defer_in(window, |this, window, cx| {
@@ -704,6 +737,7 @@ impl Bar {
         self.put_away(cx);
         self.leaves = false;
         self.starting = false;
+        self.begins_to_type = None;
         self.submitted.clear();
         self.steps_open = false;
         self.getting_ready = false;
@@ -1433,6 +1467,8 @@ pub mod tests {
         pub unfinished: std::cell::Cell<bool>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
+        /// The person types or speaks.
+        pub used: std::cell::Cell<bool>,
     }
 
     impl Engine for FakeEngine {
@@ -1468,6 +1504,10 @@ pub mod tests {
         fn answer(&self, wish: &Wish) {
             self.answered.borrow_mut().push(wish.words.clone());
             *self.english.borrow_mut() = wish.english.clone();
+        }
+
+        fn is_used(&self, used: bool) {
+            self.used.set(used);
         }
 
         fn is_unfinished(&self) -> bool {
@@ -1991,6 +2031,68 @@ pub mod tests {
             assert!(desk.has_said(BarEvent::Listen(false)), "{words}");
             assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume], "{words}");
         }
+    }
+
+    /// A coding agent would take the bar away in the middle of a word.
+    #[gpui::test]
+    fn the_bar_is_theirs_while_they_type_or_speak(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let used = || desk.engine.used.get();
+        assert!(used(), "they have just opened it to type");
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+        assert!(!used());
+        desk.write("cal", cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert!(used(), "they look for the next word");
+        desk.keys("backspace backspace backspace", cx);
+        assert!(!used());
+
+        let loud = |open| Moment::Open(Open { level: 0.5, ..open });
+        hear(&desk, [open()], cx);
+        assert!(!used(), "it can listen for hours");
+        hear(&desk, [loud(Open::default())], cx);
+        assert!(used(), "the first word is not known yet");
+        hear(&desk, [says("what time")], cx);
+        assert!(used());
+        hear(&desk, [over(""), open()], cx);
+        assert!(!used());
+        for besides in [
+            Open {
+                plays: true,
+                ..Open::default()
+            },
+            Open {
+                taken: true,
+                ..Open::default()
+            },
+        ] {
+            hear(&desk, [loud(besides)], cx);
+            assert!(!used(), "music plays for hours, too");
+        }
+        hear(&desk, [closed(""), Moment::Starting], cx);
+        assert!(used(), "with the key");
+        let hide = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| bar.hidden(cx);
+        desk.window.update(cx, hide).unwrap();
+        assert!(!used());
+    }
+
+    /// Words that wait for Return are theirs too, but not a finished task.
+    #[gpui::test]
+    fn only_words_that_can_still_be_sent_keep_the_bar(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let kept = Moment::Kept {
+            words: "open the".into(),
+            why: "It broke off.".into(),
+        };
+        hear(&desk, [Moment::Starting, says("open the"), kept], cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert!(desk.engine.used.get());
+        desk.keys("enter", cx);
+        desk.show(done(), cx);
+        assert!(!desk.engine.used.get());
     }
 
     fn repair(label: &str, way: Way) -> Scene {

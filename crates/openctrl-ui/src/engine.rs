@@ -19,6 +19,9 @@ pub trait Engine {
     /// The person answered the question that is shown in their own words.
     fn answer(&self, wish: &Wish);
 
+    /// Whether the person types or speaks into the bar right now. Then it belongs to them, and nobody else gets it.
+    fn is_used(&self, _used: bool) {}
+
     /// Whether the last task ended early and could still go on.
     fn is_unfinished(&self) -> bool {
         false

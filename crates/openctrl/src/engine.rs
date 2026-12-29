@@ -81,6 +81,8 @@ struct Task {
     before: Vec<Before>,
     /// A task that ended early, with its number. Then a short command came in between, and it can still go on after that.
     left: Option<(u64, Box<Job>)>,
+    /// The person types or speaks into the bar, and may be about to ask for something.
+    is_used: bool,
 }
 
 /// A command that is over.
@@ -405,6 +407,10 @@ impl<S: System> Engine for LocalEngine<S> {
         if let Now::Working(buttons) = &lock(&self.task).now {
             buttons.answer(wish);
         }
+    }
+
+    fn is_used(&self, used: bool) {
+        lock(&self.task).is_used = used;
     }
 
     fn is_unfinished(&self) -> bool {
