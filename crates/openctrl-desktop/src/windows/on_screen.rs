@@ -1095,6 +1095,11 @@ fn a_window_goes_where_it_is_put() {
 #[ignore = "needs a screen"]
 fn a_place_that_does_not_exist_is_told_and_no_key_goes_out() {
     let mut bench = Bench::new();
+    // Only the list tells of keys, and this one shows that it does.
+    let look = bench.look();
+    let down = Action::Key(id(&look, Role::Row, "Line 2"), keys("down", false));
+    assert_eq!(bench.run(&look, down), Ok(None));
+    bench.expect("key Lines");
     let look = bench.look();
     let window = look.window.as_ref().unwrap().id;
     let mut put = |position| bench.run(&look, Action::Arrange(window, position));
