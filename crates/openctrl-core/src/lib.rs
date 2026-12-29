@@ -10,7 +10,7 @@ mod command;
 pub mod dictation;
 pub mod drawing;
 pub mod hold;
-mod indian;
+pub mod indian;
 pub mod learned;
 pub mod local;
 mod pixels;

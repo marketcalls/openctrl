@@ -4,6 +4,7 @@
 use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::{ByVoice, Said, answer};
+use openctrl_core::indian;
 use openctrl_core::local::Local;
 use openctrl_core::short::Short;
 use openctrl_core::{Choice, Meaning, Weight, Wish, meant};
@@ -93,6 +94,10 @@ fn sound(wish: &Wish) -> Option<&'static str> {
     if is_next(wish.in_english()) {
         return Some("next song");
     }
+    // Only here, where something plays for certain. The key for it begins to play in silence.
+    if stops_what_plays(wish.in_english()) || indian::stops_what_plays(&wish.words) {
+        return Some("play or pause the music");
+    }
     let Meaning::Do(Local::Adjust(dial)) = meant(wish, &[]) else {
         return None;
     };
@@ -105,6 +110,26 @@ fn sound(wish: &Wish) -> Option<&'static str> {
         // Or nobody could take that back.
         Dial::SoundOn => Some("turn on the sound"),
         _ => None,
+    }
+}
+
+fn stops_what_plays(text: &str) -> bool {
+    const NOTHING: [&str; 8] = [
+        "please", "the", "this", "that", "now", "can", "could", "you",
+    ];
+    const PLAYS: [&str; 7] = ["music", "song", "track", "video", "film", "movie", "it"];
+    let text = text.to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words
+        .filter(|word| !word.is_empty() && !NOTHING.contains(word))
+        .collect();
+    match words[..] {
+        ["stop", "playing"] => true,
+        ["stop" | "pause", what]
+        | ["stop", "playing", what]
+        | ["turn" | "switch", "off", what]
+        | ["turn" | "switch", what, "off"] => PLAYS.contains(&what),
+        _ => false,
     }
 }
 
@@ -167,6 +192,59 @@ mod tests {
         }
     }
 
+    /// The phone rings, and the person wants silence.
+    #[test]
+    fn whatever_plays_can_be_stopped_in_the_words_that_people_use() {
+        let play = Some(Aside::Sound("play or pause the music"));
+        for words in [
+            "Stop the music.",
+            "Stop the music, please.",
+            "please stop the song",
+            "Can you stop the music?",
+            "Stop this song",
+            "Pause the video.",
+            "pause the film",
+            "Pause the movie, please",
+            "Turn off the music.",
+            "Turn the music off.",
+            "turn it off",
+            "switch off the video",
+            "Stop playing.",
+            "stop playing the music",
+            "गाना बंद करो",
+            "गाना बंद कर दो।",
+            "म्यूज़िक बंद करो",
+            "गाना रोको",
+            "video band karo",
+            "music stop karo",
+            "gaana band karo",
+            "गाणं बंद करा",
+            "பாட்டை நிறுத்து",
+            "மியூசிக்கை நிறுத்து.",
+            "music stop பண்ணு",
+            "paatu niruthu",
+            "పాట ఆపు",
+            "ಹಾಡು ನಿಲ್ಲಿಸಿ",
+            "പാട്ട് നിർത്തൂ",
+            "গান বন্ধ করো",
+            "ગીત બંધ કરો",
+            "ਗਾਣਾ ਬੰਦ ਕਰੋ",
+            "گانا بند کرو",
+        ] {
+            assert!(said(words) == play, "{words}");
+            let wish = Wish::spoken(words, Some("Stop the music."));
+            assert!(read(&wish) == play, "{words}");
+        }
+        assert!(
+            said("Pause it.") == Some(Aside::Pause),
+            "or the task that runs"
+        );
+        assert!(said("Stop it.") == Some(Aside::Stop));
+        // Without a film the same words are a command, and pressing the key for it could begin to play something.
+        let music = meant(&"stop the music".into(), &[]);
+        assert_eq!(music, Meaning::Unknown);
+    }
+
     #[test]
     fn whatever_else_a_film_says_counts_for_nothing() {
         for words in [
@@ -188,6 +266,19 @@ mod tests {
             "The next one.",
             "Play the video of the attic",
             "Stop the car!",
+            "Stop the music and call Sam",
+            "I said stop the music",
+            "Don't stop the music.",
+            "Turn off the light.",
+            "Turn off the computer",
+            "Turn off",
+            "Turn the music on",
+            "The music",
+            "गाना",
+            "गाना बजाओ",
+            "दरवाज़ा बंद करो",
+            "गाना बंद मत करो",
+            "பாட்டு பாடு",
             "Wait for me.",
             "Forget everything.",
             "seven",

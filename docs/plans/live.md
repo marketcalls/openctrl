@@ -47,7 +47,8 @@ Each part is useful without the next one, and goes to the owner to try.
 2. **Hands-free.** A click on the microphone in the bar, and it listens until the next click or until the bar closes.
    - A pause of 0.9 s ends a sentence, and 2 s after a word like "and". Too short cuts people off, too long feels slow.
    - While the computer plays sound itself, a video could give commands. So only a few words count, and only if nothing else is
-     said: stop, wait, pause, play, louder, quieter, mute, unmute, next, and a yes with the number that the question shows. None of
+     said: stop, wait, pause, play, louder, quieter, mute, unmute, next, and a yes with the number that the question shows, also
+     "stop the music", "pause the video" and "गाना बंद करो". None of
      them does harm if the video said it. The bar tells which ones count now, and the keys that are held always work.
    - After such a "wait" the task goes on with a click on Resume, or with "go on" once it is quiet. A video could say that, too.
    - Only what is over within four seconds is recognized then, so a song or a film that talks on costs nothing.

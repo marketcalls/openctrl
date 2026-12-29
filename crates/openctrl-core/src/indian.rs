@@ -375,6 +375,60 @@ pub const SHORT: &[(Short, &[&str])] = &[
 /// "Please" and "now".
 pub const POLITE: &[&str] = &["कृपया", "अभी", "இப்போ", "దయచేసి"];
 
+/// What can play, also the English words in the letters of the language. The longer forms are what it is called as the object.
+const PLAYS: &[&str] = &[
+    "music",
+    "song",
+    "video",
+    "film",
+    "movie",
+    // Hindi and Marathi
+    "गाना",
+    "गाने",
+    "गाणं",
+    "गाणे",
+    "गाणी",
+    "संगीत",
+    "म्यूजिक",
+    "म्यूज़िक",
+    "वीडियो",
+    "फिल्म",
+    "फ़िल्म",
+    "gaana",
+    "gana",
+    "gaane",
+    // Tamil
+    "பாட்டு",
+    "பாட்டை",
+    "மியூசிக்",
+    "மியூசிக்கை",
+    "வீடியோ",
+    "வீடியோவை",
+    "paattu",
+    "paatu",
+    "pattu",
+    // Telugu, Kannada and Malayalam
+    "పాట",
+    "మ్యూజిక్",
+    "వీడియో",
+    "ಹಾಡು",
+    "ಹಾಡನ್ನು",
+    "ವಿಡಿಯೋ",
+    "പാട്ട്",
+    "വീഡിയോ",
+    // Bengali, Gujarati, Punjabi, Odia and Urdu
+    "গান",
+    "গানটা",
+    "ভিডিও",
+    "ગીત",
+    "વીડિયો",
+    "ਗਾਣਾ",
+    "ਵੀਡੀਓ",
+    "ଗୀତ",
+    "گانا",
+    "ویڈیو",
+];
+
 /// "Open" in one word. It comes last, as in "Chrome खोलो".
 pub const OPEN: &[&str] = &[
     "खोलो",
@@ -801,6 +855,26 @@ fn verbs(words: &[&str]) -> Option<usize> {
         .iter()
         .rposition(|word| !does(word) && !is(ADDED, word));
     last.map(|last| last + 1)
+}
+
+/// Whether they only say to stop what plays, as in "गाना बंद करो" and "music stop பண்ணு".
+pub fn stops_what_plays(text: &str) -> bool {
+    let words = command(text);
+    let [what, verbs @ ..] = &words[..] else {
+        return false;
+    };
+    let verbs = match verbs {
+        [object, verbs @ ..] if is(OBJECT, object) => verbs,
+        verbs => verbs,
+    };
+    let stops = |word: &str| is(STOP, word) || is(&["stop", "pause", "off"], word);
+    // "Closed" alone only says how it is, and "music band" is something else.
+    let is_closed =
+        verbs.iter().any(|word| is(CLOSED, word)) && verbs.iter().any(|word| does(word));
+    let is_known = |word: &&str| stops(word) || is(CLOSED, word) || does(word);
+    is(PLAYS, what)
+        && (is_closed || verbs.iter().any(|word| stops(word)))
+        && verbs.iter().all(is_known)
 }
 
 /// The same command as in English, if the words that say what to do are at the end: "Chrome खोलो" is "open Chrome".
