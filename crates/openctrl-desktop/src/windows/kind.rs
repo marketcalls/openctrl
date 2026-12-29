@@ -174,9 +174,33 @@ pub fn is_password(told: &Told) -> bool {
 }
 
 fn finds_things(told: &Told) -> bool {
+    told.aria == "searchbox" || told.class == SEARCH || is_called_a_search(told)
+}
+
+fn is_called_a_search(told: &Told) -> bool {
     let name = told.name.to_lowercase();
-    let first = name.split(|c: char| !c.is_alphanumeric()).next();
-    told.aria == "searchbox" || matches!(first, Some("search" | "find" | "filter"))
+    let mut words = name.split(|c: char| !c.is_alphanumeric());
+    let first = words.find(|it| !it.is_empty());
+    matches!(first, Some("search" | "find" | "filter"))
+}
+
+/// The name of a control. `searches` is whether it is in something that holds a search, see below.
+pub fn name(told: &Told, searches: bool) -> String {
+    let is_field = told.kind == is::EDIT && !is_password(told);
+    let is_foreign = is_field && (searches || told.class == SEARCH) && !is_called_a_search(told);
+    match told.name.trim() {
+        "" if is_foreign => "Search".into(),
+        own if is_foreign => format!("Search ({own})"),
+        _ => told.name.clone(),
+    }
+}
+
+/// The field for searching in the old folders, in the control panel and in the windows for choosing a file.
+const SEARCH: &str = "SearchEditBox";
+
+/// Folders of Windows call their field for searching in the language of Windows, and what is around it the same everywhere.
+pub fn holds_a_search(told: &Told) -> bool {
+    told.id == "FileExplorerSearchBox"
 }
 
 /// The buttons in the corner of a window are named in the language of Windows, and "Close" alone could be anything.
@@ -237,6 +261,45 @@ mod tests {
             ..told(is::BUTTON)
         };
         assert!(!is_password(&button));
+    }
+
+    /// The folders of Windows put a picture in front of the name, and other languages have other words.
+    #[test]
+    fn a_field_to_search_is_known_in_every_language() {
+        let part = |told: &Told| kind(told, 0);
+        let search = (Role::TextField, Part::Search);
+        assert_eq!(part(&field("\u{e721} Search Web")), search);
+        assert_eq!(part(&field("Research")), (Role::TextField, Part::Plain));
+        let classic = Told {
+            class: "SearchEditBox".into(),
+            ..field("Suchfeld")
+        };
+        assert_eq!(part(&classic), search);
+        assert_eq!(name(&classic, false), "Search (Suchfeld)");
+        assert_eq!(
+            name(&field("Web durchsuchen"), true),
+            "Search (Web durchsuchen)"
+        );
+        assert_eq!(name(&field(""), true), "Search");
+        // These say it themselves, or are no such field.
+        assert_eq!(name(&field("Search Web"), true), "Search Web");
+        assert_eq!(name(&field("Name"), false), "Name");
+        let clear = Told {
+            name: "Löschen".into(),
+            ..told(is::BUTTON)
+        };
+        assert_eq!(name(&clear, true), "Löschen");
+        let secret = Told {
+            password: true,
+            ..field("Kennwort")
+        };
+        assert_eq!(name(&secret, true), "Kennwort");
+        let folder = |id: &str| Told {
+            id: id.into(),
+            ..told(is::GROUP)
+        };
+        assert!(holds_a_search(&folder("FileExplorerSearchBox")));
+        assert!(!holds_a_search(&folder("PART_AutoSuggestBox")));
     }
 
     #[test]

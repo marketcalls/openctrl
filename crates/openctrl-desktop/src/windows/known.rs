@@ -1,7 +1,8 @@
 //! Windows that belong to the system and that the safety rules know by their title. Titles are in the language of Windows, and
 //! the one of the settings does not say which page is open, so they get the title that the rules look for.
 
-use super::habits::{Step, way_down};
+use super::files::FILE_MANAGER;
+use super::habits::{Step, way_down, way_to_page};
 use super::names::DIALOG;
 use super::read::Reading;
 use super::system;
@@ -36,6 +37,15 @@ pub fn is_settings(id: &str) -> bool {
 
 /// The title with everything that only a look inside tells.
 pub fn title(window: &Window, read: &Reading) -> String {
+    if window.app.id == FILE_MANAGER {
+        let is_way = |it: &&Element| {
+            it.text(UIA_AutomationIdPropertyId) == "1001"
+                && it.text(UIA_ClassNamePropertyId) == "ToolbarWindow32"
+        };
+        let way = read.elements.iter().find(is_way);
+        let way = way.and_then(|it| way_to_page(&it.text(UIA_NamePropertyId)));
+        return way.unwrap_or_else(|| window.title.clone());
+    }
     if !is_settings(&window.app.id) {
         return window.title.clone();
     }

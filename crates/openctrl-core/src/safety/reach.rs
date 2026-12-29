@@ -1119,6 +1119,9 @@ mod tests {
             "BitLocker Drive Encryption",
             "User Accounts",
             "Windows Defender Firewall",
+            "User Accounts > User Accounts > Manage Accounts",
+            "System and Security > Windows Defender Firewall > Allowed apps",
+            "Benutzerkonten > Benutzerkonten > Konten verwalten",
         ] {
             let case = button("Back").app("Explorer", "explorer.exe").titled(title);
             assert!(is_closed(&case), "{title}: {}", case.answer());
@@ -1142,6 +1145,8 @@ mod tests {
             "Sound",
             "Dokumente",
             "Konten 2026",
+            "Hardware > Power Options",
+            "Programs > Programs and Features",
         ] {
             let case = button("Back").app("Explorer", "explorer.exe").titled(title);
             assert!(goes(&case), "{title}: {}", case.answer());

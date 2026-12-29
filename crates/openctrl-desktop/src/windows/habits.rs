@@ -85,6 +85,17 @@ pub fn way_down(window: &str, steps: &[Step]) -> String {
     names.collect::<Vec<_>>().join(" > ")
 }
 
+/// Such as `User Accounts > Manage Accounts`. The window itself is only called like the last step, and a folder could be called
+/// so too. `address` is what the bar at the top of the old control panel says. Nothing if that is the way to a folder.
+pub fn way_to_page(address: &str) -> Option<String> {
+    let (_, way) = address.split_once([':', '：'])?;
+    let is_folder = way.contains(':') || way.trim_start().starts_with("\\\\");
+    // The first one is the control panel itself.
+    let (_, pages) = way.split_once('\\').filter(|_| !is_folder)?;
+    let pages: Vec<_> = pages.split('\\').map(str::trim).collect();
+    Some(pages.join(" > "))
+}
+
 /// The names that the makers of the app gave to what a person can use in it. Everything else is in the language of whoever
 /// wrote it: what stands on a page or in a list, and the titles of pages and documents.
 pub fn own_names(nodes: &[Node], browser: bool) -> Vec<&str> {
@@ -470,6 +481,38 @@ group Window
     button Bookmark this tab
   button New Tab
 ";
+
+    /// As a Windows of 2025 says it. In other languages only the words differ.
+    #[test]
+    fn a_page_of_the_old_control_panel_is_called_by_the_whole_way_to_it() {
+        for (address, way) in [
+            (
+                "Address: Control Panel\\User Accounts\\User Accounts\\Manage Accounts",
+                Some("User Accounts > User Accounts > Manage Accounts"),
+            ),
+            (
+                "Address: Control Panel\\Hardware\\Power Options",
+                Some("Hardware > Power Options"),
+            ),
+            (
+                "Adresse\u{a0}: Panneau de configuration\\Comptes d\u{2019}utilisateurs",
+                Some("Comptes d\u{2019}utilisateurs"),
+            ),
+            (
+                "地址：控制面板\\用户帐户\\管理帐户",
+                Some("用户帐户 > 管理帐户"),
+            ),
+            ("Address: Control Panel", None),
+            // Folders.
+            ("Address: C:\\Users\\Sam\\User Accounts", None),
+            ("Address: \\\\server\\User Accounts\\2026", None),
+            ("Address: Documents", None),
+            ("Navigation buttons", None),
+            ("", None),
+        ] {
+            assert_eq!(way_to_page(address).as_deref(), way, "{address}");
+        }
+    }
 
     #[test]
     fn the_titles_of_pages_say_nothing_about_the_language_of_the_browser() {
