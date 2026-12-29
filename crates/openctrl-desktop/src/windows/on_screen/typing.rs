@@ -365,11 +365,11 @@ fn some_words_of_a_text_are_changed_and_nothing_else() {
         old: old.into(),
         new: new.into(),
     };
-    // To the end of the line above the last one.
-    let below = Action::Select(message, "\r\nBest, Sam".into());
-    assert_eq!(bench.run(&look, below), Ok(None));
-    let left = Action::Key(message, keys("left", false));
-    assert_eq!(bench.run(&look, left), Ok(None));
+    // To the end of the line above the last one. Whoever comes to the field is at the end of its text.
+    for to in ["up", "end"] {
+        let to = Action::Key(message, keys(to, false));
+        assert_eq!(bench.run(&look, to), Ok(None));
+    }
     let is_back = || Ok(Some(String::new()));
     for (old, new) in [
         ("cat", "dog"),
