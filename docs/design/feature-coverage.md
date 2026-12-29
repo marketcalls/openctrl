@@ -31,7 +31,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text | 1 |
-| List, focus, tile, minimize and hide windows; show the desktop; switch back; list, switch and close tabs | 1 |
+| List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings | 1 |
 | Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |
 | Screenshot of one app's window, by the name of the app or the one in front, with nothing else in it | 1 |
@@ -45,7 +45,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Its own pointer on screen shows where it is about to press | 1 |
 | After finishing, looks at the result once more if there is a sign that something was missed (built) | 1 |
 | Very long tasks pause, say what is left and offer Continue | 1 |
-| Several displays: sees and acts on the one in use | 1 |
+| Several displays: sees and acts on the one in use; moves a window to the other one (built) | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |
 | Find, read, move and reveal files; create folders; screenshots of an area; open and save dialogs | 5 |
 | Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |

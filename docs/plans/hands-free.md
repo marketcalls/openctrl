@@ -13,6 +13,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "select India", "choose file", "tick I agree", "uncheck newsletter" | The same, but only if exactly that is there. Otherwise the AI gets the words |
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
 | "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
+| "full screen", "leave full screen" | Gives this window the whole display and takes it back. On Windows only for browsers and folders; for others openctrl says which key to name |
+| "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on |
 | "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, if nothing in the window is called so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |

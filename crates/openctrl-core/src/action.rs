@@ -89,7 +89,7 @@ pub enum Click {
     Right,
 }
 
-/// Where a window goes on the display that it is on.
+/// Where a window goes. On the display that it is on, if nothing else is said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Position {
     Left,
@@ -97,6 +97,12 @@ pub enum Position {
     /// All of the display, but no full screen of its own.
     Full,
     Minimized,
+    /// Alone on the display, without anything of the system around it.
+    FullScreen,
+    /// Out of that again, to where it was before.
+    NoFullScreen,
+    /// The same part of another display.
+    NextDisplay,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

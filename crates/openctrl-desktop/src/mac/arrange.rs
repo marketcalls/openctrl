@@ -26,6 +26,7 @@ pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Pla
             best
         }
     });
+    let at = |it: &Place| *it == display;
     let left = (display.width / 2.0).floor();
     match position {
         Position::Left => Some(Place {
@@ -38,7 +39,38 @@ pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Pla
             ..display
         }),
         Position::Full => Some(display),
-        Position::Minimized => None,
+        Position::NextDisplay => {
+            let next = displays.iter().cycle().skip_while(|it| !at(it)).nth(1)?;
+            (*next != display).then(|| same_share(window, display, *next))
+        }
+        Position::Minimized | Position::FullScreen | Position::NoFullScreen => None,
+    }
+}
+
+/// What was the left half stays the left half, however large the other display is.
+fn same_share(window: Place, from: Place, to: Place) -> Place {
+    let (wide, high) = (to.width / from.width, to.height / from.height);
+    let (width, height) = (
+        (window.width * wide).min(to.width),
+        (window.height * high).min(to.height),
+    );
+    // One that reaches over an edge comes in.
+    let inside = |at: f32, first: f32, last: f32| at.max(first).min(last.max(first));
+    Place {
+        x: inside(
+            to.x + (window.x - from.x) * wide,
+            to.x,
+            to.x + to.width - width,
+        )
+        .round(),
+        y: inside(
+            to.y + (window.y - from.y) * high,
+            to.y,
+            to.y + to.height - height,
+        )
+        .round(),
+        width: width.round(),
+        height: height.round(),
     }
 }
 
@@ -120,6 +152,24 @@ mod tests {
         let window = place(950.0, 100.0, 300.0, 200.0);
         let right = goal(window, &displays, Position::Right).unwrap();
         assert_eq!(right, place(1401.0, 0.0, 400.0, 600.0));
+    }
+
+    #[test]
+    fn a_window_keeps_its_share_on_the_next_display() {
+        let first = place(0.0, 30.0, 1000.0, 700.0);
+        let second = place(1000.0, 0.0, 2000.0, 1400.0);
+        let displays = [first, second];
+        let next = |window| goal(window, &displays, Position::NextDisplay).unwrap();
+        let left = place(0.0, 30.0, 500.0, 700.0);
+        assert_eq!(next(left), place(1000.0, 0.0, 1000.0, 1400.0));
+        // And back again.
+        assert_eq!(next(next(left)), left);
+        // Half of it was out of sight.
+        let edge = place(-100.0, 600.0, 400.0, 400.0);
+        assert_eq!(next(edge), place(1000.0, 600.0, 800.0, 800.0));
+        assert_eq!(goal(left, &[first], Position::NextDisplay), None);
+        // A display that mirrors the first one is at the same place.
+        assert_eq!(goal(left, &[first, first], Position::NextDisplay), None);
     }
 
     #[test]

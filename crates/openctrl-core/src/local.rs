@@ -146,6 +146,9 @@ impl Local {
             Local::Arrange(Position::Right) => "The window is on the right",
             Local::Arrange(Position::Full) => "The window fills the screen",
             Local::Arrange(Position::Minimized) => "The window is minimized",
+            Local::Arrange(Position::FullScreen) => "The window is in full screen",
+            Local::Arrange(Position::NoFullScreen) => "The window is out of full screen",
+            Local::Arrange(Position::NextDisplay) => "The window is on the other display",
             Local::SideBySide => "The windows are side by side",
             Local::Scroll(Direction::Up) => "Scrolled up",
             Local::Scroll(Direction::Down) => "Scrolled down",
@@ -438,6 +441,9 @@ fn mode(thing: &[&str]) -> Option<Dial> {
 }
 
 fn arrange(words: &[&str]) -> Option<Local> {
+    if let Some(position) = full_screen(words).or_else(|| other_display(words)) {
+        return Some(Local::Arrange(position));
+    }
     let local = match words {
         ["scroll" | "page", "up"] => Local::Scroll(Direction::Up),
         ["scroll" | "page", "down"] => Local::Scroll(Direction::Down),
@@ -476,6 +482,43 @@ fn arrange(words: &[&str]) -> Option<Local> {
     Some(local)
 }
 
+/// "Leave full screen", "make this window full screen".
+fn full_screen(words: &[&str]) -> Option<Position> {
+    let words = words.strip_suffix(&["mode"]).unwrap_or(words);
+    let ([before @ .., "fullscreen" | "full-screen"] | [before @ .., "full", "screen"]) = words
+    else {
+        return None;
+    };
+    match before {
+        [] | ["go" | "enter"] | ["go", "to" | "into"] | ["turn" | "switch", "on"] => {
+            Some(Position::FullScreen)
+        }
+        ["leave" | "exit" | "end" | "stop" | "quit" | "no"]
+        | ["turn" | "switch", "off"]
+        | ["go" | "get", "out", "of"] => Some(Position::NoFullScreen),
+        ["make" | "put" | "show", window @ ..] => {
+            let window = window.strip_suffix(&["in"]).unwrap_or(window);
+            this(window).then_some(Position::FullScreen)
+        }
+        _ => None,
+    }
+}
+
+/// "Move this window to the other screen".
+fn other_display(words: &[&str]) -> Option<Position> {
+    let [
+        "move" | "put" | "send" | "show",
+        window @ ..,
+        "to" | "on",
+        "other" | "next" | "another",
+        "screen" | "display" | "monitor",
+    ] = words
+    else {
+        return None;
+    };
+    this(window).then_some(Position::NextDisplay)
+}
+
 fn half(side: &str) -> Option<Position> {
     match side {
         "left" => Some(Position::Left),
@@ -496,7 +539,7 @@ fn two(windows: &[&str]) -> bool {
     )
 }
 
-const SUGGESTED: [&str; 19] = [
+const SUGGESTED: [&str; 22] = [
     "Mute the sound",
     "Turn on the sound",
     "Turn up the volume",
@@ -508,6 +551,9 @@ const SUGGESTED: [&str; 19] = [
     "Put two windows side by side",
     "Maximize this window",
     "Minimize this window",
+    "Full screen",
+    "Leave full screen",
+    "Move this window to the other screen",
     "Make the screen brighter",
     "Dim the screen",
     "Play or pause the music",
@@ -866,6 +912,21 @@ mod tests {
                 "minimize, minimise this window, hide this window",
             ),
             (
+                Local::Arrange(Position::FullScreen),
+                "full screen, Fullscreen., go full screen, enter full screen mode, make this window full screen, \
+                 put it in full screen, turn on full screen",
+            ),
+            (
+                Local::Arrange(Position::NoFullScreen),
+                "leave full screen, exit full screen, exit fullscreen, please leave the full screen mode, \
+                 turn off full screen, get out of full screen",
+            ),
+            (
+                Local::Arrange(Position::NextDisplay),
+                "move this window to the other screen, put it on the other display, move the window to the next monitor, \
+                 send this to another screen",
+            ),
+            (
                 Local::SideBySide,
                 "side by side, put these two windows side by side, put my windows side by side",
             ),
@@ -914,6 +975,11 @@ mod tests {
             "take a screenshot and send it to Sam",
             "open the last screenshot",
             "do not take a screenshot",
+            "make the video full screen",
+            "why is this full screen",
+            "move this file to the other screen",
+            "move this to the other folder",
+            "the other screen",
         ] {
             assert_eq!(read(text), None, "{text}");
         }

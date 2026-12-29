@@ -187,6 +187,97 @@ fn a_minimized_window_that_goes_to_one_half_is_shown_there() {
     assert_eq!(away.flag("AXMinimized"), Some(false));
 }
 
+/// The place of the front window after this.
+fn arranged(desk: &mut Desk, position: Position) -> (Result<Option<String>, Trouble>, Place) {
+    let look = desk.look();
+    let window = look.window.as_ref().unwrap().id;
+    let done = desk.run(&look, Action::Arrange(window, position));
+    let window = &desk.app.window;
+    let place = read::place(window.get("AXPosition").ok(), window.get("AXSize").ok());
+    (done, place)
+}
+
+#[test]
+fn a_window_goes_into_full_screen_and_out_of_it_and_only_if_it_is_not_there_yet() {
+    let (mut desk, _) = Desk::new("");
+    let window = desk.app.window.clone();
+    let done = arranged(&mut desk, Position::FullScreen).0;
+    assert!(
+        matches!(done, Err(Trouble::Failed(_))),
+        "it cannot: {done:?}"
+    );
+    assert!(desk.sent().is_empty());
+
+    fake::set(&window, "AXFullScreen", Value::Flag(false));
+    assert_eq!(arranged(&mut desk, Position::NoFullScreen).0, Ok(None));
+    assert!(desk.sent().is_empty());
+    for _ in 0..2 {
+        assert_eq!(arranged(&mut desk, Position::FullScreen).0, Ok(None));
+        assert_eq!(window.flag("AXFullScreen"), Some(true));
+    }
+    assert_eq!(desk.sent(), ["set AXFullScreen"]);
+
+    // Nothing else works there, and the person hears what to say.
+    for position in [Position::Left, Position::NextDisplay, Position::Minimized] {
+        let Err(Trouble::Failed(why)) = arranged(&mut desk, position).0 else {
+            panic!("{position:?}")
+        };
+        assert!(why.contains("\u{201c}leave full screen\u{201d}"), "{why}");
+    }
+    assert_eq!(arranged(&mut desk, Position::NoFullScreen).0, Ok(None));
+    assert_eq!(window.flag("AXFullScreen"), Some(false));
+}
+
+/// Otherwise "leave full screen and put it on the left" would end with a window of any size.
+#[test]
+fn a_window_that_leaves_full_screen_is_waited_for_until_it_stands_still() {
+    let (mut desk, _) = Desk::new("");
+    let window = desk.app.window.clone();
+    move_to(&window, PLACE);
+    fake::set(&window, "AXFullScreen", Value::Flag(true));
+    for step in 1..=5_u32 {
+        let size = Value::Size(900.0 - 60.0 * f64::from(step), 600.0);
+        fake::set_after(Duration::from_millis(100) * step, &window, "AXSize", size);
+    }
+    let (done, place) = arranged(&mut desk, Position::NoFullScreen);
+    assert_eq!((done, place.width), (Ok(None), 600.0));
+}
+
+#[test]
+fn a_window_goes_to_the_other_display_and_back() {
+    let half = Place {
+        x: 0.0,
+        y: 30.0,
+        width: 500.0,
+        height: 700.0,
+    };
+    let (mut desk, _) = Desk::new("");
+    move_to(&desk.app.window, half);
+    let (done, place) = arranged(&mut desk, Position::NextDisplay);
+    let alone = Trouble::Failed("There is no other display.".into());
+    assert_eq!((done, place), (Err(alone), half));
+    // Above the first one, and as wide.
+    fake::has_a_second_display(Place {
+        x: 0.0,
+        y: -1400.0,
+        width: 1000.0,
+        height: 1400.0,
+    });
+    for slow in [0, 200] {
+        fake::moves_slowly(Duration::from_millis(slow));
+        let there = Place {
+            y: -1400.0,
+            height: 1400.0,
+            ..half
+        };
+        assert_eq!(
+            arranged(&mut desk, Position::NextDisplay),
+            (Ok(None), there)
+        );
+        assert_eq!(arranged(&mut desk, Position::NextDisplay), (Ok(None), half));
+    }
+}
+
 #[test]
 fn a_window_that_glides_to_its_place_is_waited_for() {
     let half = Place {

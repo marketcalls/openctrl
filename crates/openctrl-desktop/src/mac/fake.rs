@@ -40,6 +40,8 @@ struct Screen {
     slow: Duration,
     narrowest: f64,
     coming: Vec<(Instant, Element, String, Value)>,
+    /// Beside the first one.
+    second_display: Option<Place>,
     /// How often an app has begun to drag something with the help of the system.
     drags: isize,
     /// What the app does when it is asked to quit.
@@ -505,13 +507,19 @@ pub fn browsers() -> Option<Vec<PathBuf>> {
 }
 
 pub fn displays() -> Option<Vec<Place>> {
-    screen(|_| ())?;
-    Some(vec![Place {
+    let second = screen(|it| it.second_display)?;
+    let first = Place {
         x: 0.0,
         y: 30.0,
         width: 1000.0,
         height: 700.0,
-    }])
+    };
+    Some([Some(first), second].into_iter().flatten().collect())
+}
+
+/// From now on there is one more.
+pub fn has_a_second_display(place: Place) {
+    screen(|it| it.second_display = Some(place));
 }
 
 pub fn drags() -> Option<isize> {

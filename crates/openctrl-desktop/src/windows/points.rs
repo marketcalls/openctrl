@@ -129,7 +129,7 @@ pub fn arranged(position: Position, free: Area, outer: Area, seen: Area) -> Opti
             left: middle,
             ..free
         },
-        Position::Full | Position::Minimized => return None,
+        _ => return None,
     };
     Some(Area {
         left: half.left - (seen.left - outer.left),
@@ -147,9 +147,19 @@ pub fn is_arranged(position: Position, free: Area, seen: Area) -> bool {
     let fits = match position {
         Position::Left => near(seen.left, free.left) && seen.right + 3 >= middle,
         Position::Right => near(seen.left, middle) || near(seen.right, free.right),
-        Position::Full | Position::Minimized => true,
+        _ => return true,
     };
-    fits && (matches!(position, Position::Full | Position::Minimized) || near(seen.top, free.top))
+    fits && near(seen.top, free.top)
+}
+
+/// Whether a window is alone on its display. One that is only maximized can cover all of it, too, if the task bar hides. It keeps
+/// its title.
+pub fn is_full_screen(seen: Area, display: Area, maximized_with_title: bool) -> bool {
+    let covers = seen.left <= display.left
+        && seen.top <= display.top
+        && seen.right >= display.right
+        && seen.bottom >= display.bottom;
+    covers && !maximized_with_title
 }
 
 /// Where a scroll bar has to go, in percent of its way. `seen` is how much of the content can be seen at once, in percent.
@@ -289,6 +299,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_window_in_full_screen_is_told_from_a_maximized_one() {
+        let display = area(0, 0, 1920, 1080);
+        assert!(is_full_screen(display, display, false));
+        assert!(!is_full_screen(display, display, true));
+        // The task bar can be seen.
+        assert!(!is_full_screen(area(0, 0, 1920, 1040), display, false));
+        // The display on the left of it.
+        assert!(!is_full_screen(area(-1920, 0, 0, 1080), display, false));
     }
 
     #[test]

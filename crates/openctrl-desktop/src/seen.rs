@@ -13,6 +13,7 @@ pub mod menus;
 pub mod more;
 pub mod near;
 pub mod page;
+pub mod places;
 pub mod quiet;
 pub mod reading;
 pub mod selected;

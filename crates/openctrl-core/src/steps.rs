@@ -108,7 +108,8 @@ static OFFERS: [Offer; 29] = [
     ),
     (
         "arrange",
-        "Moves a window to a half of the display, over all of it, or out of the way.",
+        "Moves a window to a half of the display, over all of it, out of the way, or to another display. In full screen nothing \
+         else is there, and no other place works until it is out of that again.",
         &["window", "position"],
     ),
     (
@@ -399,11 +400,14 @@ fn meaning(mut parts: Parts) -> Option<Step> {
     parts.nothing_else(Step::Do(action))
 }
 
-const POSITIONS: [(&str, Position); 4] = [
+const POSITIONS: [(&str, Position); 7] = [
     ("left", Position::Left),
     ("right", Position::Right),
     ("full", Position::Full),
     ("minimized", Position::Minimized),
+    ("full screen", Position::FullScreen),
+    ("no full screen", Position::NoFullScreen),
+    ("next display", Position::NextDisplay),
 ];
 
 const CLICKS: [(&str, Click); 3] = [

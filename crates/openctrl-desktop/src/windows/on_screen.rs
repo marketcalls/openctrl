@@ -13,6 +13,7 @@ use super::post::pointer;
 use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, page, program};
 use super::{Windows, apps, permissions, system, text};
+use crate::seen::places::no_other_display;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Approved, Rules, Told, Verdict};
@@ -30,9 +31,9 @@ use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::SystemServices::SS_BLACKRECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, SM_CMONITORS,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -1087,6 +1088,25 @@ fn a_window_goes_where_it_is_put() {
     assert_eq!(bench.run(&look, Action::FocusWindow(window)), Ok(None));
     assert!(!system::is_minimized(bench.handle));
     assert_eq!(system::front_window(), Some(bench.handle));
+}
+
+/// The machine that tests this has one display, and this window is no browser.
+#[test]
+#[ignore = "needs a screen"]
+fn a_place_that_does_not_exist_is_told_and_no_key_goes_out() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let window = look.window.as_ref().unwrap().id;
+    let mut put = |position| bench.run(&look, Action::Arrange(window, position));
+    assert_eq!(put(Position::NoFullScreen), Ok(None));
+    let done = put(Position::FullScreen);
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+    // SAFETY: only reads a setting.
+    if unsafe { GetSystemMetrics(SM_CMONITORS) } == 1 {
+        assert_eq!(put(Position::NextDisplay), Err(no_other_display()));
+    }
+    let lines = bench.rest();
+    assert!(!lines.iter().any(|it| it.starts_with("key")), "{lines:?}");
 }
 
 #[test]

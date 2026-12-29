@@ -1,6 +1,7 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 mod close;
+mod displays;
 mod field;
 mod keyboard;
 mod more;
@@ -26,6 +27,7 @@ use super::tree::{above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, show};
+use crate::seen::places::in_full_screen;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
@@ -62,7 +64,14 @@ impl Desk {
             }
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::FocusWindow(_) => bring(found.window()?, signal).map(|()| None),
-            Action::Arrange(_, position) => arrange(found.window()?, *position, signal),
+            Action::Arrange(_, position) => match position {
+                Position::FullScreen => displays::full_screen(found, true, signal),
+                Position::NoFullScreen => displays::full_screen(found, false, signal),
+                Position::Minimized => arrange(found.window()?, *position, signal),
+                _ if displays::is_full_screen(found.window()?) => Err(in_full_screen()),
+                Position::NextDisplay => displays::next_display(found, signal),
+                _ => arrange(found.window()?, *position, signal),
+            },
             Action::Adjust(dial) => dials::turn(*dial, signal),
             Action::Photograph(_) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
@@ -953,7 +962,8 @@ fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {
         Position::Left | Position::Right if is_full() || system::is_minimized(window) => {
             show(SW_SHOWNORMAL)
         }
-        Position::Left | Position::Right => {}
+        // The others are not for here.
+        _ => {}
     }
     let is_so = match position {
         Position::Full => wait_until(SIGN * 2, is_full),

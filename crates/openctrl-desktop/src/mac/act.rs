@@ -20,6 +20,7 @@ use super::{
     more, picture,
 };
 use crate::apps;
+use crate::seen::places::{in_full_screen, no_other_display, stays};
 use crate::seen::shown::{Wanted, settle, until_shown};
 use crate::stop::TypingSecret;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
@@ -579,9 +580,11 @@ fn close_windows(found: &Found, signal: &Signal) -> Done {
 
 fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
     let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+    if let Position::FullScreen | Position::NoFullScreen = position {
+        return full_screen(found, position == Position::FullScreen, signal);
+    }
     if window.flag("AXFullScreen") == Some(true) {
-        let why = "This window is in full screen. Leave that first.";
-        return Err(Trouble::Failed(why.into()));
+        return Err(in_full_screen());
     }
     signal.check()?;
     if position == Position::Minimized {
@@ -599,7 +602,10 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
     }
     let now = || place_of(window);
     let before = now();
-    let no_display = || Trouble::Failed("There is no display for this window.".into());
+    let no_display = || match position {
+        Position::NextDisplay => no_other_display(),
+        _ => Trouble::Failed("There is no display for this window.".into()),
+    };
     let goal = places::goal(before, &places::displays(), position).ok_or_else(no_display)?;
     let size = Value::Size(goal.width.into(), goal.height.into());
     let corner = |x: f32| Value::Point(x.into(), goal.y.into());
@@ -607,21 +613,59 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
     let _ = window.set("AXSize", &size);
     let _ = window.set("AXPosition", &corner(goal.x));
     let _ = window.set("AXSize", &size);
-    let after = at_rest(now, before, goal);
+    // Displays can stand above each other.
+    let is_high = |it: Place| position != Position::NextDisplay || (it.y - goal.y).abs() < NEAR;
+    let is_there = |it: Place| is_near(it, goal) && is_high(it);
+    let after = at_rest(now, before, is_there);
     let wide = after.width - goal.width;
     let x = match position {
         // It cannot get this narrow. Then it reaches over the middle and not over the edge.
         Position::Right if wide > 1.0 => goal.x - wide,
         _ => goal.x,
     };
-    if after == before && !is_near(before, goal) {
+    if after == before && !is_there(before) {
         return Err(Trouble::Failed("This window cannot be moved.".into()));
     }
     if (after.x - x).abs() >= NEAR {
         let _ = window.set("AXPosition", &corner(x));
-        at_rest(now, after, Place { x, ..after });
+        at_rest(now, after, |it| is_near(it, Place { x, ..after }));
     }
     Ok(None)
+}
+
+/// The system takes about a second to show how the window grows or shrinks.
+const GROWS: Duration = Duration::from_secs(4);
+
+fn full_screen(found: &Found, wanted: bool, signal: &Signal) -> Done {
+    let window = found.window.as_ref().ok_or(Trouble::Gone)?;
+    let now = || window.flag("AXFullScreen");
+    match now() {
+        None => return Err(Trouble::Failed("This window has no full screen.".into())),
+        Some(now) if now == wanted => return Ok(None),
+        Some(_) => {}
+    }
+    signal.check()?;
+    after_sending(window.set("AXFullScreen", &Value::Flag(wanted)), &found.app)?;
+    if !wait_until(GROWS, || now() == Some(wanted)) {
+        return Err(stays(!wanted));
+    }
+    // Whoever puts it on one half next must not do that while it still shrinks.
+    until_still(|| place_of(window), GROWS);
+    Ok(None)
+}
+
+/// Until a window has not moved for a moment.
+fn until_still(now: impl Fn() -> Place, limit: Duration) {
+    const STILL: Duration = Duration::from_millis(300);
+    let end = Instant::now() + limit;
+    let (mut last, mut since) = (now(), Instant::now());
+    while since.elapsed() < STILL && Instant::now() < end {
+        listen(Duration::from_millis(20));
+        let next = now();
+        if next != last {
+            (last, since) = (next, Instant::now());
+        }
+    }
 }
 
 /// What is a little off, because a window can only grow in steps, is as good as there.
@@ -633,11 +677,11 @@ fn is_near(a: Place, b: Place) -> bool {
 
 /// The place of a window that was moved, once it is at the goal or moves no more. Some apps let it glide there, and until it
 /// begins they tell the old place.
-fn at_rest(now: impl Fn() -> Place, before: Place, goal: Place) -> Place {
+fn at_rest(now: impl Fn() -> Place, before: Place, is_there: impl Fn(Place) -> bool) -> Place {
     const RESTS: Duration = Duration::from_millis(150);
     let end = Instant::now() + SIGN;
     let (mut last, mut since) = (now(), Instant::now());
-    while !is_near(last, goal) && Instant::now() < end {
+    while !is_there(last) && Instant::now() < end {
         if last != before && since.elapsed() > RESTS {
             break;
         }

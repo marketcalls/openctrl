@@ -46,6 +46,7 @@ fn harmless() -> Vec<Case> {
         quit("Calendar", "com.apple.iCal"),
         case(Action::FocusWindow(WindowId(3))),
         case(Action::Arrange(WindowId(3), Position::Left)).after_reading(),
+        case(Action::Arrange(WindowId(3), Position::NoFullScreen)).after_reading(),
         adjust(Dial::Louder).after_reading().agent(),
         adjust(Dial::Screenshot),
         adjust(Dial::Screenshot).after_reading(),
@@ -1333,7 +1334,16 @@ fn a_site_may_hear_what_it_showed_itself() {
 fn common_keys_on_windows_do_what_they_say() {
     const FILES: &str = "explorer.exe";
     let asks = |case: Case| matches!(case.verdict(), super::Verdict::Ask(_));
-    let harmless = ["f2", "f6", "f11", "alt d", "main shift n", "main shift s"];
+    let harmless = [
+        "f2",
+        "f6",
+        "f11",
+        "alt d",
+        "main shift n",
+        "main shift s",
+        "other shift left",
+        "other shift right",
+    ];
     for keys in harmless {
         let row = || key(keys, Role::Row, "scan-1");
         let text = || key(keys, Role::TextArea, "Text");

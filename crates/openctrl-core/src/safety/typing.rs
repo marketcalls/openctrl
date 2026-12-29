@@ -872,7 +872,17 @@ const CONSOLES: [&str; 12] = [
     "shift f7",
 ];
 
-const HARMLESS_ON_WINDOWS: [&str; 6] = ["f2", "f6", "f11", "alt d", "main shift n", "main shift s"];
+const HARMLESS_ON_WINDOWS: [&str; 8] = [
+    "f2",
+    "f6",
+    "f11",
+    "alt d",
+    "main shift n",
+    "main shift s",
+    // They move the window to another display.
+    "other shift left",
+    "other shift right",
+];
 
 const HARMLESS: [&str; 55] = [
     "main c",
