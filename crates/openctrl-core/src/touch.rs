@@ -243,7 +243,7 @@ impl Touch {
         last: &mut Option<Typed>,
     ) -> Touched {
         let needs_picture = matches!(self, Touch::ShowGrid | Touch::InGrid(..));
-        let look = match hands.desktop.look(needs_picture) {
+        let look = match hands.desktop.look_at_front(needs_picture) {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };
@@ -491,7 +491,7 @@ fn press_keys(
     for time in 0..times {
         if time > 0 {
             // The key before may have moved the focus.
-            look = match hands.desktop.look(false) {
+            look = match hands.desktop.look_at_front(false) {
                 Ok(look) => look,
                 Err(trouble) => return Touched::Over(local::stuck(trouble)),
             };

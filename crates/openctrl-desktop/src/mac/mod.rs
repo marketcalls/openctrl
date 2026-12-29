@@ -209,20 +209,8 @@ impl Mac {
 }
 
 impl Mac {
-    /// The person may have taken a while to say yes.
-    fn still_there(&mut self, approved: &Approved, judged: &Found) -> Result<Found, Trouble> {
-        let now = self.search(approved.action(), judged.aim.clone())?;
-        if !matching::still_counts(judged.seen(), now.seen())
-            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
-        {
-            return Err(Trouble::Gone);
-        }
-        Ok(now)
-    }
-}
-
-impl Desktop for Mac {
-    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+    /// `others` says whether every app is asked for its windows.
+    fn look_around(&mut self, picture: bool, others: bool) -> Result<Look, Trouble> {
         self.session.is_open()?;
         let front = self.front()?;
         let shown = front.window.as_ref();
@@ -262,10 +250,33 @@ impl Desktop for Mac {
         let focus = front.focus.as_ref().filter(|it| !is_secret(it));
         look.selection = focus.and_then(selection);
         look.before_caret = focus.and_then(before_caret);
-        let front_window = front.window.as_ref().map(|it| &it.0);
-        look.others = self.windows.others(front_window, self.only);
+        if others {
+            let front_window = front.window.as_ref().map(|it| &it.0);
+            look.others = self.windows.others(front_window, self.only);
+        }
         self.keep(&look, elements, shot);
         Ok(look)
+    }
+
+    /// The person may have taken a while to say yes.
+    fn still_there(&mut self, approved: &Approved, judged: &Found) -> Result<Found, Trouble> {
+        let now = self.search(approved.action(), judged.aim.clone())?;
+        if !matching::still_counts(judged.seen(), now.seen())
+            || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
+        {
+            return Err(Trouble::Gone);
+        }
+        Ok(now)
+    }
+}
+
+impl Desktop for Mac {
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.look_around(picture, true)
+    }
+
+    fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.look_around(picture, false)
     }
 
     fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {

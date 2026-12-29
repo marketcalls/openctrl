@@ -149,6 +149,41 @@ fn question(number: u64, safety: bool) -> Said {
     Said::Question { number, safety }
 }
 
+/// Knows the window in front, and would take long for all others.
+struct Slow;
+
+impl Desktop for Slow {
+    fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+        panic!("nobody needs the other windows")
+    }
+
+    fn look_at_front(&mut self, _: bool) -> Result<Look, Trouble> {
+        Ok(Look::default())
+    }
+
+    fn find(&mut self, _: &action::Action, _: &Look) -> Result<Target, Trouble> {
+        Err(Trouble::Gone)
+    }
+
+    fn act(&mut self, _: Approved, _: &Signal) -> Result<Option<String>, Trouble> {
+        Err(Trouble::Gone)
+    }
+
+    fn settle(&mut self, _: Duration) -> Settled {
+        Settled::Quiet
+    }
+}
+
+/// Otherwise the benchmark would measure something slower than what people use.
+#[test]
+fn a_look_at_the_front_window_stays_one() {
+    let mut desktop = Acting {
+        desktop: Box::new(Slow),
+        tell: Arc::new(|_: &Event| ()),
+    };
+    assert_eq!(desktop.look_at_front(false), Ok(Look::default()));
+}
+
 #[test]
 fn a_yes_counts_only_for_the_question_that_is_open_and_only_once() {
     let folder = Folder::new();

@@ -105,8 +105,11 @@ impl Local {
 
     fn try_once(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let look = if self.needs_look() {
-            let look = hands.desktop.look(false).map_err(stuck)?;
-            without_menu(look, told, hands)?
+            let look = match self {
+                Local::Scroll(_) => hands.desktop.look_at_front(false),
+                _ => hands.desktop.look(false),
+            };
+            without_menu(look.map_err(stuck)?, told, hands)?
         } else {
             Look::default()
         };
@@ -691,6 +694,8 @@ mod tests {
     struct Desk {
         did: Vec<Action>,
         looked: usize,
+        /// How often it was asked for all windows.
+        looked_around: usize,
         windows: usize,
         /// What the next steps run into.
         troubles: Vec<Trouble>,
@@ -701,16 +706,23 @@ mod tests {
     }
 
     impl Desktop for Desk {
-        fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+        fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+            self.looked_around += 1;
+            let windows = (1..=self.windows as u64).map(|id| window(id, false));
+            Ok(Look {
+                others: windows.skip(1).collect(),
+                ..self.look_at_front(picture)?
+            })
+        }
+
+        fn look_at_front(&mut self, _: bool) -> Result<Look, Trouble> {
             self.looked += 1;
-            let mut windows = (1..=self.windows as u64).map(|id| window(id, false));
             Ok(Look {
                 front: Running {
                     name: "Notes".into(),
                     ..Running::default()
                 },
-                window: windows.next(),
-                others: windows.collect(),
+                window: (self.windows > 0).then(|| window(1, false)),
                 ..Look::default()
             })
         }
@@ -814,6 +826,25 @@ mod tests {
     fn go(action: &Action, target: &Target, told: &Told) -> Verdict {
         assert!(told.words.is_some());
         fake::go(action, target)
+    }
+
+    /// Every other app would have to say which windows it has.
+    #[test]
+    fn only_whoever_moves_windows_asks_all_apps_about_them() {
+        for (text, around) in [
+            ("scroll down", 0),
+            ("set the volume to 40 percent", 0),
+            ("put two windows side by side", 1),
+            ("put this window on the left", 1),
+        ] {
+            let mut desk = Desk {
+                windows: 2,
+                ..Desk::default()
+            };
+            carry_out(text, &mut desk, &mut Someone::default(), &go);
+            assert!(!desk.did.is_empty(), "{text}");
+            assert_eq!(desk.looked_around, around, "{text}");
+        }
     }
 
     #[test]

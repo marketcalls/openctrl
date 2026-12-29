@@ -14,6 +14,8 @@ mod visit;
 mod words;
 
 #[cfg(test)]
+mod around;
+#[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
 mod mistaken;

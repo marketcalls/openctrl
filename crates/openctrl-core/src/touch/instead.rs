@@ -84,7 +84,7 @@ fn to_the_end(direction: Direction, look: &Look, told: &Told, hands: &mut Hands)
             Ok(_) => false,
         };
         hands.desktop.settle(AT_REST);
-        let now = match hands.desktop.look(false) {
+        let now = match hands.desktop.look_at_front(false) {
             Ok(now) => now,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };

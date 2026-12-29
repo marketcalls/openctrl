@@ -198,6 +198,8 @@ pub struct World {
     pub judged_around: Vec<Written>,
     /// For each look, whether it was to bring a picture.
     pub looks: Vec<bool>,
+    /// How often all apps were asked which windows they have.
+    pub looked_around: u32,
     /// How often the task said that nobody may be there any more.
     pub left: u32,
     /// The keys that the person said yes to, with their places.
@@ -248,6 +250,7 @@ impl World {
             slow_to_read: 0,
             left: 0,
             looks: Vec::new(),
+            looked_around: 0,
             judged_over: Vec::new(),
             judged_around: Vec::new(),
             agreed_keys: Vec::new(),
@@ -797,8 +800,8 @@ fn control_of(action: &Action) -> Option<ControlId> {
 
 pub struct FakeDesktop(pub Shared);
 
-impl Desktop for FakeDesktop {
-    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+impl FakeDesktop {
+    fn look_at(&mut self, picture: bool) -> Result<Look, Trouble> {
         let mut world = self.0.borrow_mut();
         world.looks.push(picture);
         world.now(Moment::Look);
@@ -810,6 +813,20 @@ impl Desktop for FakeDesktop {
                 ..world.look()
             }),
         }
+    }
+}
+
+impl Desktop for FakeDesktop {
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.0.borrow_mut().looked_around += 1;
+        self.look_at(picture)
+    }
+
+    fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        Ok(Look {
+            others: Vec::new(),
+            ..self.look_at(picture)?
+        })
     }
 
     fn words(&mut self, _picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {

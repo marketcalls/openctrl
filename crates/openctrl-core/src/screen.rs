@@ -298,6 +298,11 @@ pub trait Desktop {
     /// Reads the front window. `picture` asks for a picture that was taken at the same moment.
     fn look(&mut self, picture: bool) -> Result<Look, Trouble>;
 
+    /// The same for whoever needs nothing but the front window. The others may be missing, because it takes time to ask every app.
+    fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.look(picture)
+    }
+
     /// The words in a picture, line by line, recognized on this computer. An error if nobody can say what is in it. That is
     /// something else than a picture without words.
     fn words(&mut self, _picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {

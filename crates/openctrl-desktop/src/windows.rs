@@ -128,7 +128,13 @@ mod desktop {
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
             self.session.is_open()?;
             self.worker
-                .ask(Some(LIMIT), None, move |desk| desk.look(picture))?
+                .ask(Some(LIMIT), None, move |desk| desk.look(picture, true))?
+        }
+
+        fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+            self.session.is_open()?;
+            self.worker
+                .ask(Some(LIMIT), None, move |desk| desk.look(picture, false))?
         }
 
         /// Not on the thread of the desk, because it needs nothing from there and can take a second.

@@ -104,6 +104,18 @@ fn a_task_with_fixed_content_is_saved_after_it_worked_twice() {
     assert_eq!(requests(&twice), [LIGHT]);
 }
 
+/// It looks for the window that it goes to in the newest list, and no AI looks again.
+#[test]
+fn a_saved_task_knows_all_windows_after_every_step() {
+    let memory = after(2, LIGHT, page, light_and_name);
+    let mut stage = stage(page(), []);
+    let played = stage.again(memory.find(LIGHT).unwrap());
+    assert!(matches!(played, Played::Ended(_)));
+    let world = stage.world.borrow();
+    assert!(world.looks.len() > 2);
+    assert_eq!(world.looked_around as usize, world.looks.len());
+}
+
 #[test]
 fn everything_that_was_typed_has_to_be_named_in_the_request() {
     let words = "Turn on the light and enter a good name";

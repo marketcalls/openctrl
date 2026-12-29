@@ -645,6 +645,8 @@ fn tells_its_address_the_first_time(name: &str) -> bool {
     let start = Instant::now();
     let look = windows.look(false).unwrap();
     println!("the look took {:?}", start.elapsed());
+    let front = windows.look_at_front(false).unwrap();
+    assert!(front.others.is_empty(), "nobody asked for them");
     let addresses = look.others.iter().filter_map(|it| it.address.clone()?.ok());
     let addresses: Vec<String> = addresses.collect();
     let is_there = addresses.iter().any(|it| it.ends_with("outer.html"));

@@ -256,7 +256,8 @@ impl Desk {
         }
     }
 
-    pub fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+    /// `others` says whether it also lists the windows of all other apps.
+    pub fn look(&mut self, picture: bool, others: bool) -> Result<Look, Trouble> {
         let front = self.front()?;
         self.watch(front.app.pid, front.handle);
         // At the same time as the controls are read, so that both show the same moment.
@@ -275,6 +276,10 @@ impl Desk {
             .focus
             .as_ref()
             .filter(|it| !is_secret(it, front.scale));
+        let others = match others {
+            true => self.windows.others(&self.uia, front.handle, self.only),
+            false => Vec::new(),
+        };
         let look = Look {
             number: self.number,
             front: front.app.clone(),
@@ -283,7 +288,7 @@ impl Desk {
                 title: known::title(&front.window, &read),
                 ..front.window.clone()
             }),
-            others: self.windows.others(&self.uia, front.handle, self.only),
+            others,
             controls: chosen.into_iter().map(|(_, control)| control).collect(),
             cut: cut || read.cut,
             selection: focus.and_then(selection),

@@ -1,6 +1,7 @@
 mod asks;
 mod cut;
 mod files;
+mod front;
 mod grid;
 mod lists;
 mod menus;
@@ -25,6 +26,8 @@ struct Desk {
     app: &'static str,
     address: Option<&'static str>,
     looked: usize,
+    /// How often it was asked for all windows.
+    looked_around: usize,
     did: Vec<Action>,
     last: Option<Typed>,
     /// All of a text of which the list shows only the beginning.
@@ -123,6 +126,11 @@ impl Desk {
 
 impl Desktop for Desk {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.looked_around += 1;
+        self.look_at_front(picture)
+    }
+
+    fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.looked += 1;
         if let Some((_, picture, written)) =
             (self.later).take_if(|(looks, ..)| self.looked > *looks)

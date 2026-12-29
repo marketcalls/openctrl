@@ -421,8 +421,7 @@ impl Run<'_, '_> {
             return Ok(());
         }
         let settled = self.settle()?;
-        // What an app paints is in no list.
-        let seen = self.look(self.picture.is_some())?;
+        let seen = self.look_after(action)?;
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,

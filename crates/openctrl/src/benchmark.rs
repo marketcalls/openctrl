@@ -444,6 +444,10 @@ impl Desktop for Acting {
         self.desktop.look(picture)
     }
 
+    fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+        self.desktop.look_at_front(picture)
+    }
+
     fn find(&mut self, action: &action::Action, look: &Look) -> Result<Target, Trouble> {
         self.desktop.find(action, look)
     }

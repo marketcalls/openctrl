@@ -64,6 +64,20 @@ fn the_window_behind_the_front_one_comes_first_whatever_its_app_is() {
     assert_eq!(others(&mut desk), ["N", "B"]);
 }
 
+/// Each of them can take a while to answer, and "scroll down" is only about the one in front.
+#[test]
+fn whoever_needs_only_the_front_window_does_not_wait_for_other_apps() {
+    let mut desk = screen();
+    window(NOTES, "N", at(200.0, 150.0));
+    fake::lists(&[(fake::APP, PLACE), (NOTES, at(200.0, 150.0))]);
+    let front = desk.mac.look_at_front(false).unwrap();
+    assert!(front.others.is_empty());
+    let all = desk.look();
+    assert_eq!(all.others.len(), 1);
+    assert_eq!(front.window, all.window);
+    assert_eq!(front.controls, all.controls);
+}
+
 /// Two that fill the screen can only be told apart by the order in which their app names them.
 #[test]
 fn windows_at_the_same_place_keep_the_order_of_their_app() {

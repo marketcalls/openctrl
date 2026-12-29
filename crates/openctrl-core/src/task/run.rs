@@ -15,7 +15,7 @@ use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{Verdict, place_of};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
-    Control, ControlId, Look, Place, Running, Settled, Target, Trouble, Window, Word,
+    Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
 };
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -103,6 +103,18 @@ impl Waits {
         self.so_far += pause;
         (self.so_far <= PATIENCE).then_some(pause)
     }
+}
+
+fn is_about_windows(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::OpenApp(_)
+            | Action::CloseApp(_)
+            | Action::OpenUrl(_)
+            | Action::FocusWindow(_)
+            | Action::Arrange(..)
+            | Action::Menu(_)
+    )
 }
 
 /// For the AI. The rules tell it what each of them is for.
@@ -727,10 +739,44 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     pub(super) fn look(&mut self, picture: bool) -> Result<Seen, Outcome> {
+        self.read(|desktop| desktop.look(picture))
+    }
+
+    /// After a step. Asking all apps for their windows takes time, and the AI gets a new list with its next request. So this is
+    /// the list from before, unless the step may have changed it.
+    pub(super) fn look_after(&mut self, action: &Action) -> Result<Seen, Outcome> {
+        // What an app paints is in no list.
+        let picture = self.picture.is_some();
+        // A saved task may go on in any of these windows, and no AI looks again.
+        if self.expected.is_some() || is_about_windows(action) {
+            return self.look(picture);
+        }
+        let mut seen = self.read(|desktop| desktop.look_at_front(picture))?;
+        if matches!(
+            seen.hidden,
+            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_))
+        ) {
+            return Ok(seen);
+        }
+        let before = &self.memory.newest;
+        let front = |seen: &Seen| seen.look.window.as_ref().map(|window| window.id);
+        seen.look.others.clone_from(&before.look.others);
+        // "Nothing changed" would be wrong if a window has opened behind this one, and the AI would do it once more.
+        let is_known = front(&seen).is_some() && front(&seen) == front(before);
+        if is_known && !seen.same_after(before, action, &self.memory.touched) {
+            return Ok(seen);
+        }
+        self.look(picture)
+    }
+
+    fn read(
+        &mut self,
+        look: impl Fn(&mut dyn Desktop) -> Result<Look, Trouble>,
+    ) -> Result<Seen, Outcome> {
         let mut tried = false;
         loop {
             self.hold()?;
-            match self.worker.desktop.look(picture) {
+            match look(&mut *self.worker.desktop) {
                 // A person left it open. See `local::without_menu`.
                 Ok(look) if !look.menu.is_empty() && !tried => {
                     tried = true;

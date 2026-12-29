@@ -31,7 +31,7 @@ fn asks_now(before: &Look, hands: &mut Hands, is_question: fn(&Look) -> bool) ->
     let id = |look: &Look| look.window.as_ref().map(|window| window.id);
     for _ in 0..LOOKS {
         hands.desktop.settle(BETWEEN);
-        let Ok(now) = hands.desktop.look(false) else {
+        let Ok(now) = hands.desktop.look_at_front(false) else {
             return Some(false);
         };
         let is_new = in_dialog(&now) && (id(&now) != id(before) || !in_dialog(before));

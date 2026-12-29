@@ -104,7 +104,7 @@ impl Dictation<'_> {
     }
 
     fn look(&mut self) -> Result<Look, String> {
-        let look = self.desktop.look(false);
+        let look = self.desktop.look_at_front(false);
         look.map_err(|trouble| why_not(&trouble))
     }
 
@@ -312,6 +312,8 @@ mod tests {
         controls: Vec<Control>,
         around: Vec<String>,
         looks: u64,
+        /// How often it was asked for all windows.
+        looked_around: u64,
         /// What stands before the caret.
         before: Option<String>,
         /// What the desktop reports after it has typed.
@@ -356,6 +358,7 @@ mod tests {
             around: controls.iter().map(|it| it.name.clone()).collect(),
             controls,
             looks: 0,
+            looked_around: 0,
             before: None,
             reports: None,
             typed: Vec::new(),
@@ -385,7 +388,12 @@ mod tests {
     }
 
     impl Desktop for Screen {
-        fn look(&mut self, _picture: bool) -> Result<Look, Trouble> {
+        fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+            self.looked_around += 1;
+            self.look_at_front(picture)
+        }
+
+        fn look_at_front(&mut self, _picture: bool) -> Result<Look, Trouble> {
             self.looks += 1;
             let mut controls = self.controls.clone();
             for (line, control) in controls.iter_mut().enumerate() {
@@ -549,6 +557,16 @@ mod tests {
         assert_eq!(typed(", see you", Some("Hello")), ", see you");
         let (before, words) = ("\u{4eca}\u{65e5}", "\u{306f}");
         assert_eq!(typed(words, Some(before)), words, "written without spaces");
+    }
+
+    /// It looks again and again while the person speaks.
+    #[test]
+    fn no_other_app_is_asked_for_its_windows() {
+        let (mut screen, rules) = (chat(), Rules::default());
+        let there = field(&mut screen, &rules).unwrap();
+        assert_eq!(forbidden(&mut screen, &rules), None);
+        assert_eq!(write(&mut screen, there, "hi"), Ending::Typed);
+        assert_eq!(screen.looked_around, 0);
     }
 
     #[test]
