@@ -11,6 +11,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 |---|---|
 | "click Save", "right click the report", "double click notes" | Presses what has this name in the window in front |
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
+| "drag 3 to 7", while the numbers are there | Takes one thing to the other |
+| "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in", "go to top" | Presses the shortcut of this system |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
@@ -21,6 +23,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
+- **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
+  asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,
+  nothing is clicked.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.
 - **What is said after a text** may belong to it: "type Hi Sam, the contract is wrong", a breath, "delete the old version". For a
   minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
@@ -36,17 +41,17 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 
 ## Next parts
 
-1. **Places without controls,** such as a drawing or a game: a grid over the screen, made finer by voice.
+1. **A grid that stays** after a click, for drawing and for games.
 2. **Pictures for the AI,** with private text covered. Built, see [pictures.md](pictures.md). No real AI has got one yet.
 3. **A word that wakes it,** recognized on the computer only, so that nobody has to press a key to open the bar.
-4. **Numbers that stay on,** and dragging from one number to another.
+4. **Numbers that stay on.**
 5. **Steady scrolling** until the person speaks.
 
 ## What keeps a person from relying on it
 
 - Until a word can wake it, the first press of the shortcut needs a hand.
-- An app that shows its controls to nobody has no names and no numbers. There only the AI can click, by what it sees in a
-  picture. A grid will help without AI.
+- An app that shows its controls to nobody has no names and no numbers. There the grid helps, and an AI that can see. On a Mac,
+  both need the permission for Screen Recording.
 - A dictated sentence that sounds like a clear command, such as "close the window", is still carried out. Whoever wants it written
   begins with "type".
 - Passwords stay a matter of hands. openctrl asks before it types into such a field.

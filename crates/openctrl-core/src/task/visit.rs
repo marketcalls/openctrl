@@ -197,6 +197,10 @@ impl Ai for Nobody {
         Err(AiTrouble::Other("Nobody is asked here.".into()))
     }
 
+    fn sees(&self) -> bool {
+        false
+    }
+
     fn used(&self) -> Usage {
         Usage::default()
     }

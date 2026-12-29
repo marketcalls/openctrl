@@ -6,11 +6,11 @@ use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Control, Desktop, Look, Running, Signal};
+use openctrl_core::screen::{Desktop, Look, Running, Signal};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
 };
-use openctrl_core::touch::{How, Touch, Touched, Typed, may_go_on};
+use openctrl_core::touch::{How, Numbered, Touch, Touched, Typed, may_go_on};
 use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -70,7 +70,7 @@ pub struct Ended {
     /// For the next request, which may go on from here.
     pub end: End,
     /// What has a number on the screen now, in this order.
-    pub numbered: Vec<Control>,
+    pub numbered: Option<Numbered>,
 }
 
 impl From<Problem> for Ended {
@@ -79,7 +79,7 @@ impl From<Problem> for Ended {
             scene: problem.into(),
             job: None,
             end: End::nothing(),
-            numbered: Vec::new(),
+            numbered: None,
         }
     }
 }
@@ -234,7 +234,7 @@ impl Job {
                         end: End::from(&*report),
                         scene: ending::scene(report.outcome, report.about, progress, ""),
                         job: None,
-                        numbered: Vec::new(),
+                        numbered: None,
                     });
                 }
                 Played::NeedsAi(so_far) => {
@@ -286,7 +286,7 @@ impl Job {
         let progress = face.progress().clone();
         let scene = ending::scene(report.outcome, report.about, progress, &more);
         let scene = with_what_was_found(scene, report.so_far.found_out);
-        let numbered = Vec::new();
+        let numbered = None;
         Ok(Ended {
             scene,
             job,
@@ -326,13 +326,13 @@ impl Job {
             Touched::Nothing => return Ok(None),
             Touched::Which(numbered) => {
                 forget_the_question(typed);
-                let places = numbered.iter().map(|control| control.place);
+                let places = numbered.places();
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
-                    scene: Scene::Numbers(places.collect()),
+                    scene: Scene::Numbers(places),
                     job: None,
                     end: End::nothing(),
-                    numbered,
+                    numbered: Some(numbered),
                 }));
             }
         };
@@ -415,7 +415,7 @@ impl Job {
             },
             scene: ending::scene(outcome, None, self.progress(), ""),
             job: None,
-            numbered: Vec::new(),
+            numbered: None,
         }
     }
 }
@@ -472,6 +472,10 @@ impl Ai for Meter<'_> {
         let reply = self.ai.ask(request, signal, each);
         self.count();
         reply
+    }
+
+    fn sees(&self) -> bool {
+        self.ai.sees()
     }
 
     fn used(&self) -> Usage {
@@ -553,7 +557,7 @@ pub mod tests {
     use openctrl_core::passage;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        Control, ControlId, Place, Role, Settled, Target, Trouble, Window, WindowId,
+        Control, ControlId, Picture, Place, Role, Settled, Target, Trouble, Window, WindowId, Word,
     };
     use openctrl_ui::Show;
     use std::collections::VecDeque;
@@ -573,6 +577,11 @@ pub mod tests {
         pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
         pub pressed: Mutex<usize>,
+        pub sees: Mutex<bool>,
+        /// How often a picture was taken.
+        pub pictures: Mutex<usize>,
+        /// The point of the last click where nothing has a name.
+        pub clicked: Mutex<Option<(f32, f32)>>,
         pub spent: Mutex<Vec<f64>>,
         /// What the day had cost each time the AI was asked.
         pub day: Mutex<Vec<f64>>,
@@ -717,6 +726,10 @@ pub mod tests {
             })
         }
 
+        fn sees(&self) -> bool {
+            *self.0.sees.lock().unwrap()
+        }
+
         fn used(&self) -> Usage {
             Usage {
                 dollars: *self.0.paid.lock().unwrap(),
@@ -726,7 +739,11 @@ pub mod tests {
     }
 
     impl Desktop for FakeTools {
-        fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+        fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+            Ok(Vec::new())
+        }
+
+        fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,
@@ -755,10 +772,16 @@ pub mod tests {
                 place: place(0.0, 800.0, 600.0),
                 ..Window::default()
             };
+            *self.0.pictures.lock().unwrap() += usize::from(picture);
+            let picture = picture.then(|| Picture {
+                png: [1].into(),
+                place: window.place,
+            });
             Ok(Look {
                 number: 1,
                 front: app(),
                 window: Some(window),
+                picture,
                 controls: vec![
                     control(1, Role::Button, "New note".into()),
                     control(2, Role::Text, format!("{notes} notes")),
@@ -779,6 +802,7 @@ pub mod tests {
             let id = match action {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
                 Action::Replace { control, .. } => *control,
+                Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) => return Ok(Target::default()),
                 Action::Arrange(..) => {
                     return Ok(Target {
@@ -807,6 +831,10 @@ pub mod tests {
                 return Ok(None);
             }
             if let Action::Key(..) = it.action() {
+                return Ok(None);
+            }
+            if let Action::ClickAt { x, y, .. } = it.action() {
+                *self.0.clicked.lock().unwrap() = Some((*x, *y));
                 return Ok(None);
             }
             if let Action::Type(_, more) = it.action() {

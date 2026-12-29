@@ -10,11 +10,10 @@ use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
-use openctrl_core::screen::Control;
 use openctrl_core::screen::Signal;
 use openctrl_core::short::Short;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Touch, Typed};
+use openctrl_core::touch::{self, Numbered, Touch, Typed};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     meant, suggest, understand,
@@ -119,7 +118,7 @@ enum Now {
     /// It ended early, and the person can let it go on.
     Unfinished(Box<Job>),
     /// These have their numbers on the screen.
-    Numbered(Vec<Control>),
+    Numbered(Numbered),
 }
 
 struct Opening {
@@ -275,9 +274,9 @@ impl<S: System> Engine for LocalEngine<S> {
                 return vec![meant(sentence(text), "App")];
             }
             Meaning::Do(_)
-            | Meaning::Touch(Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers) => {
-                Some(meant(sentence(text), COMPUTER))
-            }
+            | Meaning::Touch(
+                Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
+            ) => Some(meant(sentence(text), COMPUTER)),
             _ => None,
         };
         let found = suggest(text, &apps).into_iter();
@@ -537,10 +536,10 @@ impl Worker {
             if task.number != number {
                 task.ended_late(number, ended.end);
             } else {
-                task.now = match ended.job {
-                    Some(job) => Now::Unfinished(Box::new(job)),
-                    None if !ended.numbered.is_empty() => Now::Numbered(ended.numbered),
-                    None => Now::Finished,
+                task.now = match (ended.job, ended.numbered) {
+                    (Some(job), _) => Now::Unfinished(Box::new(job)),
+                    (None, Some(numbered)) => Now::Numbered(numbered),
+                    (None, None) => Now::Finished,
                 };
                 task.over(ended.end);
                 task.show(ended.scene);
@@ -1648,6 +1647,18 @@ pub mod tests {
         assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 0));
     }
 
+    /// Everything around the AI has to pass this on.
+    #[test]
+    fn an_ai_that_can_see_gets_a_picture() {
+        for sees in [true, false] {
+            let tools = FakeTools::saying([vec![AiStep::Say("A cat".into())]]);
+            *tools.0.sees.lock().unwrap() = sees;
+            let mut desk = Desk::with(tools.clone(), "what is in this photo?");
+            desk.answer();
+            assert_eq!(*tools.0.pictures.lock().unwrap() > 0, sees);
+        }
+    }
+
     #[test]
     fn if_nothing_has_that_name_the_ai_gets_the_words() {
         let tools = FakeTools::saying([new_note()]);
@@ -1707,6 +1718,26 @@ pub mod tests {
         desk.then("one");
         desk.next();
         assert_eq!(pressed(&tools), 1);
+    }
+
+    /// The second number belongs to the finer grid, and not to the one before.
+    #[test]
+    fn two_numbers_of_the_grid_click_where_nothing_has_a_name() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "show the grid");
+        let Scene::Numbers(coarse) = desk.next() else {
+            panic!("no grid")
+        };
+        desk.then("nine");
+        let Scene::Numbers(fine) = desk.next() else {
+            panic!("no finer grid")
+        };
+        assert!((fine[0].x - coarse[8].x).abs() < 70.0);
+        desk.then("2");
+        assert_eq!(desk.answer(), "Clicked there");
+        let clicked = *tools.0.clicked.lock().unwrap();
+        assert_eq!(clicked, Some((fine[1].x, fine[1].y)));
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
     }
 
     #[test]

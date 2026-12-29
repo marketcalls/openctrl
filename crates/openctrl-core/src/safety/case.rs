@@ -396,6 +396,13 @@ impl Case {
         self
     }
 
+    /// By its number in the grid. What stands there was read, and `over` can add something.
+    pub fn pointed(mut self) -> Case {
+        self.told.written_there.get_or_insert_default();
+        self.told.points_there = true;
+        self
+    }
+
     /// A coding agent asks.
     pub fn agent(mut self) -> Case {
         self.told.words = None;

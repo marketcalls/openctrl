@@ -2,12 +2,14 @@
 //! None of it needs an AI. If the words fit nothing on the screen, the AI gets them.
 
 mod edit;
+mod grid;
 mod keys;
 mod names;
 mod text;
 mod typed;
 
 pub use edit::Edit;
+pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
 pub use typed::{Typed, may_go_on};
 
@@ -25,6 +27,10 @@ pub enum Touch {
     Named(String, How),
     /// One of those that had a number on the screen a moment ago.
     Numbered(Box<Control>, How),
+    /// One of those that had a number, taken to another one.
+    Move(Box<Control>, Box<Control>),
+    /// A point that had a number, where nothing has a name.
+    InGrid(Box<Grid>, Chosen),
     /// So many times.
     Keys(Stroke, u8),
     /// Just these letters, into the field with the caret or into the one with this name.
@@ -32,6 +38,14 @@ pub enum Touch {
     /// Changes the text in the field with the caret.
     Edit(Edit),
     ShowNumbers,
+    ShowGrid,
+}
+
+/// What has numbers on the screen, in the order of the numbers, from 1.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Numbered {
+    Controls(Vec<Control>),
+    Points(Grid),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +58,8 @@ pub enum How {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Touched {
     Over(Outcome),
-    /// The person has to say which one. In the order in which they are numbered, from 1.
-    Which(Vec<Control>),
+    /// The person has to say which one.
+    Which(Numbered),
     /// Nothing here fits the words.
     Nothing,
 }
@@ -65,6 +79,13 @@ pub fn read(text: &str) -> Option<Touch> {
     if let ["show", "numbers"] | ["show", "me", "numbers"] | ["numbers"] = words[..] {
         return Some(Touch::ShowNumbers);
     }
+    if let ["show", "grid"]
+    | ["show", "me" | "a", "grid"]
+    | ["show", "me", "a", "grid"]
+    | ["grid"] = words[..]
+    {
+        return Some(Touch::ShowGrid);
+    }
     if let Some((stroke, times)) = keys::read(&words) {
         return Some(Touch::Keys(stroke, times));
     }
@@ -73,14 +94,43 @@ pub fn read(text: &str) -> Option<Touch> {
     (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
 }
 
-/// The one that the person means, by the number that it had: "7", "click 7", "right click on number 7".
-pub fn read_number(text: &str, numbered: &[Control]) -> Option<Touch> {
+/// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".
+pub fn read_number(text: &str, numbered: &Numbered) -> Option<Touch> {
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let (how, rest) = how(&words).unwrap_or((How::Press, &words));
-    let number = answer::only_number(rest)?;
-    let control = numbered.get(usize::try_from(number).ok()?.checked_sub(1)?)?;
-    Some(Touch::Numbered(Box::new(control.clone()), how))
+    match numbered {
+        Numbered::Points(grid) => {
+            let chosen = grid.read(&words)?;
+            Some(Touch::InGrid(Box::new(grid.clone()), chosen))
+        }
+        Numbered::Controls(controls) => {
+            let one = |words: &[&str]| Some(Box::new(nth(words, controls)?.clone()));
+            if let Some((from, to)) = from_to(&words, one) {
+                return Some(Touch::Move(from, to));
+            }
+            let (how, rest) = how(&words).unwrap_or((How::Press, &words));
+            Some(Touch::Numbered(one(rest)?, how))
+        }
+    }
+}
+
+/// The one with this number.
+fn nth<'a, T>(words: &[&str], all: &'a [T]) -> Option<&'a T> {
+    let number = answer::only_number(words)?;
+    all.get(usize::try_from(number).ok()?.checked_sub(1)?)
+}
+
+/// "Drag 7 to 12".
+fn from_to<T>(words: &[&str], one: impl Fn(&[&str]) -> Option<T>) -> Option<(T, T)> {
+    let ["drag" | "move", rest @ ..] = words else {
+        return None;
+    };
+    let rest = match rest {
+        ["from", rest @ ..] => rest,
+        rest => rest,
+    };
+    let mut ways = (1..rest.len()).filter(|at| matches!(rest[*at], "to" | "onto" | "into" | "on"));
+    ways.find_map(|at| Some((one(&rest[..at])?, one(&rest[at + 1..])?)))
 }
 
 /// Without the words that say nothing about what is meant.
@@ -121,16 +171,22 @@ impl Touch {
         hands: &mut Hands,
         last: &mut Option<Typed>,
     ) -> Touched {
-        let look = match hands.desktop.look(false) {
+        let needs_picture = matches!(self, Touch::ShowGrid | Touch::InGrid(..));
+        let look = match hands.desktop.look(needs_picture) {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };
         let (action, done) = match self {
+            Touch::ShowGrid => return grid::over(&look, system),
+            Touch::InGrid(grid, chosen) => {
+                leave(last);
+                return grid.carry_out(*chosen, &look, told, hands);
+            }
             Touch::ShowNumbers => {
                 let numbered = numbered(&look);
                 return match numbered.is_empty() {
                     true => Touched::Over(Outcome::Said("I see nothing here to press.".into())),
-                    false => Touched::Which(numbered),
+                    false => Touched::Which(Numbered::Controls(numbered)),
                 };
             }
             Touch::Keys(stroke, times) => {
@@ -168,7 +224,7 @@ impl Touch {
                 let control = match &found[..] {
                     [] => return Touched::Nothing,
                     [control] => *control,
-                    _ => return Touched::Which(in_order(found)),
+                    _ => return Touched::Which(Numbered::Controls(in_order(found))),
                 };
                 if !control.enabled {
                     let why = format!("\u{201c}{}\u{201d} is switched off.", shown(control));
@@ -178,10 +234,16 @@ impl Touch {
             }
             Touch::Numbered(before, how) => {
                 let Some(control) = same(before, &look.controls) else {
-                    let why = "It is not there any more. Say \u{201c}show numbers\u{201d} again.";
-                    return Touched::Over(Outcome::Said(why.into()));
+                    return Touched::Over(Outcome::Said(NOT_THERE.into()));
                 };
                 (how.action(control), how.done(control))
+            }
+            Touch::Move(from, to) => {
+                let there = |it: &Control| same(it, &look.controls).map(|it| it.id);
+                let (Some(from), Some(to)) = (there(from), there(to)) else {
+                    return Touched::Over(Outcome::Said(NOT_THERE.into()));
+                };
+                (Action::Drag { from, to }, MOVED.into())
             }
         };
         leave(last);
@@ -189,6 +251,9 @@ impl Touch {
         Touched::Over(pressed.map_or_else(|end| end, |_| Outcome::Done(done)))
     }
 }
+
+const NOT_THERE: &str = "It is not there any more. Say \u{201c}show numbers\u{201d} again.";
+const MOVED: &str = "Dragged it there";
 
 fn typed_it() -> Outcome {
     Outcome::Done("Typed it".into())
@@ -342,6 +407,16 @@ fn same<'a>(before: &Control, now: &'a [Control]) -> Option<&'a Control> {
             && it.place.is_nearly(before.place)
     };
     now.iter().find(is_same)
+}
+
+impl Numbered {
+    /// Where the numbers belong.
+    pub fn places(&self) -> Vec<Place> {
+        match self {
+            Numbered::Controls(controls) => controls.iter().map(|control| control.place).collect(),
+            Numbered::Points(grid) => grid.points().collect(),
+        }
+    }
 }
 
 impl Place {

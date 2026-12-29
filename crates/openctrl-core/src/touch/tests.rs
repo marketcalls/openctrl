@@ -1,9 +1,14 @@
+mod grid;
+
 use super::keys::Wanted;
 use super::*;
 use crate::action::Keys;
 use crate::safety::{Approved, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
-use crate::screen::{ControlId, Desktop, Role, Running, Settled, Signal, Target, Trouble, Window};
+use crate::screen::{
+    ControlId, Desktop, Picture, Role, Running, Settled, Signal, Target, Trouble, Window, WindowId,
+    Word,
+};
 use crate::task::{Consent, Person};
 use std::time::Duration;
 
@@ -18,6 +23,10 @@ struct Desk {
     last: Option<Typed>,
     /// All of a text of which the list shows only the beginning.
     long: String,
+    window: u64,
+    picture: Option<Picture>,
+    /// What stands in the picture. Nothing if nobody can read it.
+    written: Option<Vec<Vec<Word>>>,
 }
 
 impl Desk {
@@ -47,6 +56,7 @@ impl Desk {
 
     fn window(&self) -> Window {
         Window {
+            id: WindowId(self.window),
             app: self.app(),
             address: self.address.map(|it| Ok(it.into())),
             place: Place {
@@ -74,14 +84,19 @@ impl Desk {
 }
 
 impl Desktop for Desk {
-    fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.looked += 1;
         Ok(Look {
             front: self.app(),
             window: Some(self.window()),
             controls: self.controls.clone(),
+            picture: self.picture.clone().filter(|_| picture),
             ..Look::default()
         })
+    }
+
+    fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        self.written.clone().ok_or(Trouble::NoAnswer)
     }
 
     fn find(&mut self, action: &Action, _: &Look) -> Result<Target, Trouble> {
@@ -89,7 +104,9 @@ impl Desktop for Desk {
             Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
             Action::Key(id, _) | Action::Type(id, _) => *id,
             Action::Replace { control: id, .. } | Action::Select(id, _) => *id,
-            Action::ReadText(id) => *id,
+            Action::ReadText(id) | Action::Drag { from: id, .. } => *id,
+            // Nothing in the list is there.
+            Action::ClickAt { .. } | Action::DragAt { .. } => ControlId(0),
             other => panic!("{other:?}"),
         };
         Ok(Target {
@@ -839,7 +856,7 @@ fn if_more_than_one_fits_the_person_chooses_by_its_number() {
     let Touched::Which(which) = says("click reply", &mut desk) else {
         panic!("pressed one of them")
     };
-    assert_eq!((which.len(), desk.did.len()), (3, 0));
+    assert_eq!((which.places().len(), desk.did.len()), (3, 0));
     for (text, id, how) in [
         ("2", 3, How::Press),
         ("Two.", 3, How::Press),
@@ -917,7 +934,7 @@ fn numbers_go_line_by_line_to_all_that_can_be_pressed() {
     all[5].enabled = false;
     all[7].place = all[6].place;
     let mut desk = Desk::new(all);
-    let Touched::Which(which) = says("show numbers", &mut desk) else {
+    let Touched::Which(Numbered::Controls(which)) = says("show numbers", &mut desk) else {
         panic!("no numbers")
     };
     let names: Vec<_> = which.iter().map(|it| it.name.as_str()).collect();

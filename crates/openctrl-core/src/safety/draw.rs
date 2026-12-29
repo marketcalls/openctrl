@@ -45,7 +45,7 @@ impl Judge<'_> {
             return Decision::Go;
         }
         self.painted_button().and(|| {
-            if canvas.is_some() || self.agreed_here() {
+            if canvas.is_some() || self.agreed_here() || self.points_there() {
                 return Decision::Go;
             }
             self.nameless("Click here?")
@@ -77,7 +77,7 @@ impl Judge<'_> {
         self.painted_button()
             .and(|| self.drops_into_something())
             .and(|| {
-                if is_drawn && canvas.is_some() || self.agreed_here() {
+                if is_drawn && (canvas.is_some() || self.points_there()) || self.agreed_here() {
                     return Decision::Go;
                 }
                 self.nameless("Drag this here?")
@@ -181,6 +181,11 @@ impl Judge<'_> {
         let here = self.here();
         let agreed = |place| self.told.agreed_sites.contains(place);
         here.as_ref().is_some_and(agreed) || self.told.painted_in(here.as_deref()).is_some()
+    }
+
+    /// To ask "Click here?" would only repeat what they have just said.
+    fn points_there(&self) -> bool {
+        self.told.points_there && self.told.written_there.is_some()
     }
 
     /// Whether a line would go where the picture asks for a signature, such as in a scanned form.

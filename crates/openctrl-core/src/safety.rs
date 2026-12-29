@@ -98,6 +98,9 @@ pub struct Told {
     pub fills_in_secret: bool,
     /// Only for a click at a point of the picture and for a line: what the computer recognized there. No list has it.
     pub written_there: Option<Written>,
+    /// The person has just chosen this very point themselves, by its number in a grid over the window. Only together with
+    /// `written_there`, so that the rules know what stands at it.
+    pub points_there: bool,
     /// What the sites know already, so that an address tells them nothing new.
     pub visited: Visited,
 }

@@ -144,10 +144,9 @@ pub trait Ai {
     /// on it.
     fn used(&self) -> Usage;
 
-    /// Whether it understands pictures. It can turn out later that it does not.
-    fn sees(&self) -> bool {
-        false
-    }
+    /// Whether it understands pictures. It can turn out later that it does not. Without a default, because whatever stands around an
+    /// AI and forgets to pass this on makes it blind, and nobody notices.
+    fn sees(&self) -> bool;
 }
 
 #[cfg(test)]

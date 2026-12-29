@@ -108,6 +108,10 @@ impl Ai for Counted {
         reply
     }
 
+    fn sees(&self) -> bool {
+        self.ai.sees()
+    }
+
     fn used(&self) -> Usage {
         self.ai.used()
     }
@@ -179,6 +183,10 @@ mod tests {
             }
             let _ = each(Step::Done(String::new()));
             next.trouble.map_or(Ok(Reply::default()), Err)
+        }
+
+        fn sees(&self) -> bool {
+            false
         }
 
         fn used(&self) -> Usage {

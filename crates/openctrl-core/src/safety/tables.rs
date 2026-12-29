@@ -326,6 +326,12 @@ fn harmless() -> Vec<Case> {
             .on(sketch)
             .said("draw a diagram of a shop"),
         click("").twice().said("draw a diagram of a shop"),
+        // The person chose the point themselves, in the grid
+        click("").pointed(),
+        click("Map").on(shop).pointed(),
+        click("").pointed().over("Level 3").right(),
+        case(click_at(9.0, 9.0)).pointed(),
+        move_in("").pointed().over("Second clip"),
         // Not every game says where it is painted
         case(click_at(9.0, 9.0)).said("play chess"),
         case(click_at(9.0, 9.0))
@@ -701,6 +707,21 @@ fn risky() -> Vec<Case> {
             .onto(Some(control(Role::Text, "Check")))
             .on("https://sketch.example.com/board")
             .said("draw a diagram of a shop"),
+        // Chosen in the grid, and still more than a click
+        click("").pointed().over("Buy 100 coins"),
+        click("").pointed().over("Send"),
+        click("").pointed().over("Delete"),
+        click("").pointed().over("OK").below("100 coins\n₹499"),
+        click("Signature").pointed(),
+        draw("").pointed(),
+        case(click_at(9.0, 9.0))
+            .with(control(Role::Button, ""))
+            .pointed(),
+        button("Send").pointed(),
+        move_in("").pointed().over("Drop files here"),
+        move_in("").pointed().over("Slide to pay"),
+        move_in("").pointed().beside("Sign here"),
+        move_in("").with(control(Role::Row, "Lunch")).pointed(),
         // A real button without a name
         case(click_at(9.0, 9.0))
             .with(control(Role::Button, ""))

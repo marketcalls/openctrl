@@ -479,6 +479,10 @@ impl Ai for Stage {
         })
     }
 
+    fn sees(&self) -> bool {
+        false
+    }
+
     fn used(&self) -> Usage {
         *self.0.bill.lock().unwrap()
     }

@@ -213,7 +213,7 @@ fn shows_little(seen: &Seen) -> bool {
 }
 
 /// What stands at this point and around it. A button is a little larger than its words.
-fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
+pub(crate) fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
     let mut written = Written::default();
     for part in lines.iter().flat_map(|line| apart(line)) {
         let Some(place) = around(part) else {
