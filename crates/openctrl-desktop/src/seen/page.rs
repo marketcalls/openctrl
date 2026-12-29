@@ -2,7 +2,7 @@
 
 use super::tree::{Node, above, is_usable, takes_text};
 use super::words::Part;
-use openctrl_core::screen::{Place, Unreadable};
+use openctrl_core::screen::{Beyond, Place, Unreadable};
 
 /// From the pages in one window that are not inside another page. `None` in the list is a page that tells no address.
 pub fn address(pages: &[Option<String>], browser: bool) -> Option<Result<String, Unreadable>> {
@@ -63,6 +63,30 @@ pub fn is_for_selection(nodes: &[Node], index: usize) -> bool {
     is_command && above(nodes, index).any(|it| matches!(nodes[it].part, Part::Menu | Part::Toolbar))
 }
 
+/// On which side of the view something is that is scrolled out of it. Nothing for what a page only puts aside because nobody is to
+/// see it.
+pub fn beyond(view: Place, place: Place) -> Option<Beyond> {
+    let is_beside = place.x < view.x + view.width && place.x + place.width > view.x;
+    let can_be_seen = place.width > 1.0 && place.height > 1.0;
+    // What comes next is near, however long the page is.
+    let is_near = |away: f32| (0.0..=view.height).contains(&away);
+    let beyond = Beyond {
+        above: is_near(view.y - (place.y + place.height)),
+        below: is_near(place.y - (view.y + view.height)),
+    };
+    (is_beside && can_be_seen && beyond.is_any()).then_some(beyond)
+}
+
+/// Notes at the page around this that it goes on there. The nodes can still be in any order.
+pub fn goes_on(nodes: &mut [Node], index: usize, beyond: Beyond) {
+    let page = pages_around(nodes, index).next();
+    if let Some(page) = page {
+        let known = &mut nodes[page].beyond;
+        known.above |= beyond.above;
+        known.below |= beyond.below;
+    }
+}
+
 /// The part that both have, if there is one.
 pub fn overlap(a: Place, b: Place) -> Option<Place> {
     let (left, top) = (a.x.max(b.x), a.y.max(b.y));
@@ -87,6 +111,67 @@ mod tests {
             .map(|it| (!it.is_empty()).then(|| it.to_string()))
             .collect();
         address(&pages, browser)
+    }
+
+    #[test]
+    fn only_what_comes_next_above_or_below_is_beyond_the_view() {
+        let place = |x, y, width, height| Place {
+            x,
+            y,
+            width,
+            height,
+        };
+        let view = place(100.0, 200.0, 800.0, 600.0);
+        let above = Beyond {
+            above: true,
+            below: false,
+        };
+        let below = Beyond {
+            above: false,
+            below: true,
+        };
+        for (thing, wanted) in [
+            (place(120.0, 170.0, 300.0, 20.0), Some(above)),
+            (place(120.0, 800.0, 300.0, 20.0), Some(below)),
+            (place(120.0, 1390.0, 300.0, 20.0), Some(below)),
+            // In a row of pictures, far away for people who listen to a page, and too small for a person.
+            (place(900.0, 300.0, 300.0, 20.0), None),
+            (place(950.0, 850.0, 300.0, 20.0), None),
+            (place(-9900.0, 170.0, 300.0, 20.0), None),
+            (place(120.0, -9900.0, 300.0, 20.0), None),
+            (place(120.0, 850.0, 1.0, 1.0), None),
+            // In view.
+            (place(120.0, 780.0, 300.0, 40.0), None),
+        ] {
+            assert_eq!(beyond(view, thing), wanted, "{thing:?}");
+        }
+    }
+
+    #[test]
+    fn the_page_around_it_goes_on() {
+        let mut nodes = tree(
+            "group\n  page Shop\n    group\n      page Reviews\n        text Good\n  text Bar",
+        );
+        let below = Beyond {
+            above: false,
+            below: true,
+        };
+        for from in [4, 3, 5] {
+            goes_on(&mut nodes, from, below);
+        }
+        let which = |nodes: &[Node]| -> Vec<_> {
+            let on = nodes.iter().filter(|it| it.beyond.is_any());
+            on.map(|it| it.name.clone()).collect()
+        };
+        assert_eq!(which(&nodes), ["Reviews"]);
+        let above = Beyond {
+            above: true,
+            below: false,
+        };
+        goes_on(&mut nodes, 2, below);
+        goes_on(&mut nodes, 2, above);
+        assert_eq!(which(&nodes), ["Shop", "Reviews"]);
+        assert!(nodes[1].beyond.above && nodes[1].beyond.below);
     }
 
     #[test]

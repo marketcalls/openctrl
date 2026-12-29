@@ -249,7 +249,7 @@ impl Uia {
         Ok(Element::new(raw))
     }
 
-    /// What a list says is selected in it.
+    /// What a list says is selected in it. Nothing of them is read yet, so none of them equals anything until it is `known`.
     pub fn selected(&self, list: &Element) -> Result<Vec<Element>, Failed> {
         let pattern: IUIAutomationSelectionPattern = list.pattern(UIA_SelectionPatternId)?;
         // SAFETY: only asks.

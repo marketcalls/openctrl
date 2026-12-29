@@ -38,9 +38,10 @@ impl Desk {
         }
         found.ready(signal)?;
         after_sending(sent(unsafe { item.AddToSelection() }), found.window()?)?;
+        // A list that takes only one lets go of the others.
         let has_all = || {
             let now = self.uia.selected(&list).unwrap_or_default();
-            is_selected() && before.iter().all(|it| now.contains(it))
+            is_selected() && now.len() > before.len()
         };
         match wait_until(SIGN, has_all) {
             true => Ok(None),

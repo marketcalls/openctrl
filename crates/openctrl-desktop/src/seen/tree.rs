@@ -2,7 +2,7 @@
 
 use super::drawing::{self, free};
 use super::words::{self, Part, cut, tidy};
-use openctrl_core::screen::{Control, ControlId, Place, Role};
+use openctrl_core::screen::{Beyond, Control, ControlId, Place, Role};
 
 /// One thing in a window. A list of them is in reading order: what is inside something comes directly after it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +25,8 @@ pub struct Node {
     pub disabled: bool,
     pub focused: bool,
     pub place: Place,
+    /// Of a web page.
+    pub beyond: Beyond,
 }
 
 const LONGEST_NAME: usize = 200;
@@ -179,7 +181,8 @@ pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
         .filter_map(|index| {
             let area = areas.contains(&index).then_some(2);
             let focus = nodes[index].focused.then_some(2);
-            let rank = area.or_else(|| rank(nodes, index)).or(focus)?;
+            let page = nodes[index].beyond.is_any().then_some(2);
+            let rank = area.or(page).or_else(|| rank(nodes, index)).or(focus)?;
             Some((rank, !nodes[index].focused, index))
         })
         .collect();
@@ -282,6 +285,7 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         // The names of the cells beside it say nothing.
         row: row(nodes, index).filter(|_| !is_in_sheet(nodes, index)),
         free: free(nodes, index),
+        beyond: node.beyond,
     }
 }
 
@@ -517,6 +521,21 @@ group
         let (all, cut) = choose(&nodes, 500);
         assert!(!cut);
         assert_eq!(all.len(), 202);
+    }
+
+    /// Whoever reads the list has to know that it is only a part, and by which number to get the rest.
+    #[test]
+    fn a_page_that_goes_on_is_listed_before_all_that_is_on_it() {
+        let mut window = String::from("group\n  page\n");
+        for number in 0..200 {
+            window += &format!("    button Button {number}\n");
+        }
+        let mut nodes = tree(&window);
+        let first = |nodes: &[Node]| choose(nodes, 150).0[0].1.clone();
+        assert_eq!(first(&nodes).name, "Button 0");
+        nodes[1].beyond.below = true;
+        assert!(first(&nodes).beyond.below);
+        assert_eq!(first(&nodes).role, Role::Group);
     }
 
     #[test]
