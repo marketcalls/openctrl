@@ -301,6 +301,7 @@ mod tests {
             "a new line of code",
             "We open the new line on Monday",
             "our new line of shoes",
+            "Our new line opens on Monday",
             "This comma is wrong",
             "the word comma is short",
             "It came to a full stop",

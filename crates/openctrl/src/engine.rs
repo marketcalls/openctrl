@@ -1728,6 +1728,16 @@ pub mod tests {
         desk.hears("Type Bye");
         desk.answer();
         assert_eq!(text(&tools), format!("{all}\nBye"));
+        // The dot of the model does not come back behind another sign.
+        let (mut desk, tools) = dictates("type Hello", vec![]);
+        desk.hears("Type Dear Sam and Kim comma.");
+        desk.answer();
+        desk.hears("Thank you for the plan.");
+        desk.asks_about();
+        desk.engine.press(WRITE);
+        desk.answer();
+        let all = "Hello Dear Sam and Kim, Thank you for the plan.";
+        assert_eq!(text(&tools), all);
     }
 
     /// With or without a text before it.
@@ -1808,6 +1818,17 @@ pub mod tests {
         assert_eq!(desk.answer(), "A new note is open");
         let all = "Hi Sam, the old contract is wrong. 5 Main Street.";
         assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 2));
+    }
+
+    #[test]
+    fn whoever_takes_back_what_the_ai_wrote_loses_nothing_from_before() {
+        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
+        desk.hears("Type my address");
+        desk.answer();
+        desk.hears("Scratch that.");
+        assert_eq!(desk.answer(), "A new note is open");
+        let mail = "Hi Sam, the old contract is wrong.";
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (mail, 2));
     }
 
     #[test]
