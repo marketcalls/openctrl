@@ -26,6 +26,8 @@ pub trait Body {
     fn forbidden(&mut self) -> Option<String>;
     fn write(&mut self, field: Self::Field, words: &str) -> Ending;
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble>;
+    /// Whether one was on since the bar was opened. If it goes away, that very one is waited for.
+    fn had_microphone(&self) -> bool;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
@@ -333,6 +335,7 @@ pub mod tests {
         pub problem: Option<Moment>,
         refused: Option<Refused>,
         pub no_microphone: Option<Trouble>,
+        pub had_microphone: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
@@ -358,6 +361,7 @@ pub mod tests {
                 problem: None,
                 refused: None,
                 no_microphone: None,
+                had_microphone: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
                 call: Rc::default(),
@@ -382,11 +386,14 @@ pub mod tests {
             (shown, did)
         }
 
-        /// What has ended the listening without a key.
-        pub fn ends_hands_free(mut self) -> Ended {
+        /// What has ended the listening without a key, and whether the bar hears that it goes on.
+        pub fn ends_hands_free(mut self) -> (Ended, bool) {
             let (keys, changes) = channel();
             self.keys = Some(keys);
-            listen_on(&mut self, &changes, Duration::ZERO, &mut |_| {})
+            let mut waits = false;
+            let mut show = |moment| waits = matches!(moment, Moment::Closed { pauses: true, .. });
+            let ended = listen_on(&mut self, &changes, Duration::ZERO, &mut show);
+            (ended, waits)
         }
 
         /// The same without a key being held.
@@ -464,6 +471,7 @@ pub mod tests {
             if let Some(trouble) = self.no_microphone.clone() {
                 return Err(trouble);
             }
+            self.had_microphone = true;
             self.did.borrow_mut().push("microphone on".into());
             Ok(Box::new(Sound {
                 did: self.did.clone(),
@@ -477,6 +485,10 @@ pub mod tests {
                 piece: self.piece,
                 heard: false,
             }))
+        }
+
+        fn had_microphone(&self) -> bool {
+            self.had_microphone
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {

@@ -1587,6 +1587,49 @@ fn keys_go_to_whatever_has_the_focus() {
 }
 
 #[test]
+fn what_a_key_takes_back_is_known() {
+    let by = |text: &str| read(text).unwrap().taken_back_by();
+    let undo = read("undo");
+    for text in [
+        "type hello",
+        "delete word",
+        "new paragraph",
+        "cut",
+        "press backspace",
+        "press return",
+        "press space twice",
+        "press command b",
+        "press shift x",
+        "delete the last word",
+    ] {
+        assert_eq!(by(text), undo, "{text}");
+    }
+    assert_eq!(by("close tab"), read("reopen tab"));
+    for text in [
+        "click Send",
+        "tick I agree",
+        "copy",
+        "save",
+        "go back",
+        "close window",
+        "press escape",
+        "press down",
+        "press command w",
+        "press alt f",
+        "press f5",
+        "show numbers",
+    ] {
+        assert_eq!(by(text), None, "{text}");
+    }
+    for text in ["undo that", "Undo it.", "please undo this"] {
+        assert!(takes_back(text), "{text}");
+    }
+    for text in ["undo", "redo that", "undo that change", "do that"] {
+        assert!(!takes_back(text), "{text}");
+    }
+}
+
+#[test]
 fn pages_turn_only_where_there_are_pages() {
     let one = || controls(&[(Role::Link, "News")]);
     for text in ["go back", "reload", "close tab", "next tab"] {

@@ -108,6 +108,9 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
         (&CLOSING, Local::Close),
     ] {
         if let (true, wanted) = split(text, verbs) {
+            if kills_something(text, &wanted) {
+                return Meaning::Unknown;
+            }
             return match &named_so(&wanted, apps)[..] {
                 [only] => Meaning::Do(local(only.clone())),
                 _ => Meaning::Unknown,
@@ -141,6 +144,14 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
         1 => Meaning::Open(found.remove(0)),
         _ => Meaning::Several(found),
     }
+}
+
+/// "Kill the numbers" is said about what is on the screen. Only "kill the numbers app" means the app of that name.
+fn kills_something(text: &str, wanted: &[&str]) -> bool {
+    let is = |word: Option<&&str>, of: &[&str]| {
+        word.is_some_and(|word| of.contains(&word.to_lowercase().as_str()))
+    };
+    split(text, &[&["kill"]]).0 && is(wanted.first(), &["the", "my"]) && !is(wanted.last(), &KINDS)
 }
 
 fn exactly<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
@@ -592,6 +603,8 @@ mod tests {
             "please force close calculator",
             "force stop calculator",
             "kill Calculator",
+            "kill the calculator app",
+            "force quit the calculator",
         ] {
             assert_eq!(understood(text), "end Calculator", "{text}");
         }
@@ -600,6 +613,10 @@ mod tests {
             "force quit",
             "force quit studio",
             "kill the noise",
+            // Said about what is on the screen, too.
+            "kill the calculator",
+            "kill my calculator",
+            "kill the studio",
             "force Calculator",
             "do not force quit Calculator",
         ] {

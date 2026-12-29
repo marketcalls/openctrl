@@ -6,6 +6,7 @@ use crate::events::Events;
 use crate::home::{Changed, Home, OpenAgain, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice, MenuChoices};
 use crate::overlay::{Back, Listens, Options, Overlay, Update, WantsSettings};
+use crate::panel::Panel;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -363,6 +364,13 @@ impl Windows {
         if let Some(window) = self.settings
             && window.update(cx, front).is_ok()
         {
+            cx.spawn(async move |_, cx| {
+                let panel = window.update(cx, |_, window, _| Panel::of(window));
+                if let Ok(Some(panel)) = panel {
+                    panel.restore();
+                }
+            })
+            .detach();
             self.overlay.update(cx, Overlay::settings_are_in_front);
             return;
         }
@@ -613,6 +621,92 @@ mod tests {
             }
             cx.run_until_parked();
         }
+    }
+
+    fn is_there<T: 'static + gpui::Render>(cx: &TestAppContext) -> bool {
+        let all = cx.windows();
+        all.iter().any(|window| window.downcast::<T>().is_some())
+    }
+
+    /// The person sees this window, and not the one with their half-written mail behind it.
+    #[gpui::test]
+    fn what_is_said_of_the_window_in_front_is_not_for_the_app_behind(cx: &mut TestAppContext) {
+        type Show = fn(&mut Windows, &mut Context<Windows>);
+        let settings: (Show, fn(&TestAppContext) -> bool) =
+            (|it, cx| it.settings(None, cx), is_there::<SettingsWindow>);
+        let welcome: (Show, fn(&TestAppContext) -> bool) =
+            (|it, cx| it.setup(cx), is_there::<SetupWindow>);
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+        cx.run_until_parked();
+        let say = |words: &str, cx: &mut TestAppContext| {
+            for moment in [
+                Moment::Open(Open::default()),
+                Moment::Over(words.to_string().into()),
+            ] {
+                desk.overlay
+                    .update(cx, |overlay, cx| overlay.hear(moment, cx));
+                cx.run_until_parked();
+            }
+            desk.engine.submitted.take()
+        };
+        for (show, is_there) in [settings, welcome] {
+            assert_eq!(say("close this window", cx), ["close this window"]);
+            desk.windows.update(cx, show);
+            cx.run_until_parked();
+            assert!(is_there(cx));
+            assert_eq!(
+                say("close this window", cx),
+                ["close this window"],
+                "it is behind"
+            );
+            let own = cx
+                .windows()
+                .into_iter()
+                .find(|it| it.downcast::<Bar>().is_none());
+            let to_the_front = |_, window: &mut Window, _: &mut App| window.activate_window();
+            own.unwrap().update(cx, to_the_front).unwrap();
+            assert_eq!(
+                say("scroll down", cx),
+                ["scroll down"],
+                "that is for the app"
+            );
+            assert!(is_there(cx));
+            assert!(say("close this window", cx).is_empty());
+            assert!(!is_there(cx));
+        }
+        assert!(!desk.listens.borrow().contains(&Listens::Not));
+    }
+
+    /// They belong to an app that nobody sees, and the one that seems to stand on a switch could be "Send".
+    #[gpui::test]
+    fn no_numbers_stand_on_a_window_of_openctrl(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+        cx.run_until_parked();
+        for _ in 0..2 {
+            desk.windows.update(cx, |it, cx| it.settings(None, cx));
+            cx.run_until_parked();
+        }
+        for moment in [
+            Moment::Open(Open::default()),
+            Moment::Over("show numbers".to_string().into()),
+        ] {
+            desk.overlay
+                .update(cx, |overlay, cx| overlay.hear(moment, cx));
+            cx.run_until_parked();
+        }
+        let left = desk.engine.forgotten.get();
+        let numbers = openctrl_core::Scene::Numbers(vec![crate::note::tests::ABOUT; 3]);
+        assert!(desk.engine.show.borrow().as_ref().unwrap().scene(numbers));
+        cx.run_until_parked();
+        assert_eq!(desk.engine.forgotten.get(), left + 1);
+        let bar = window::<Bar>(cx).downcast::<Bar>().unwrap();
+        let said = bar.read_with(cx, |bar, _| match bar.scene() {
+            Some(openctrl_core::Scene::Answer { title, text, .. }) => format!("{title} {text}"),
+            scene => panic!("{scene:?}"),
+        });
+        assert!(said.unwrap().contains("close this window"));
     }
 
     /// It starts openctrl again by itself, and two of them would be in each other's way.

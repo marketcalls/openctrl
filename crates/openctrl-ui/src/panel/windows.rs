@@ -24,6 +24,8 @@ pub struct Panel(HWND);
 
 /// The window that had the keyboard before the bar took it. Windows does not give it back by itself.
 static BEFORE: AtomicIsize = AtomicIsize::new(0);
+/// The bar, once it has taken the keyboard.
+static BAR: AtomicIsize = AtomicIsize::new(0);
 
 impl Panel {
     /// Nothing in tests, where windows are not real.
@@ -69,6 +71,7 @@ impl Panel {
             if front != self.0 {
                 BEFORE.store(front.0 as isize, Ordering::Relaxed);
             }
+            BAR.store(self.0.0 as isize, Ordering::Relaxed);
             // Allowed, because the person just pressed our shortcut or clicked on us.
             let _ = SetForegroundWindow(self.0);
         }
@@ -95,6 +98,9 @@ impl Panel {
         }
     }
 
+    /// GPUI does that itself when it brings a window to the front.
+    pub fn restore(&self) {}
+
     pub fn hide(&self) {
         self.give_keyboard_back();
         // SAFETY: our own window.
@@ -120,6 +126,15 @@ impl Panel {
                 SWP_NOACTIVATE,
             )
         };
+    }
+
+    /// Whether the person works in this window now, or did until the bar took the keyboard.
+    pub fn is_in_front(&self) -> bool {
+        // SAFETY: only asks which window has the keyboard.
+        let front = unsafe { GetForegroundWindow() }.0 as isize;
+        let this = self.0.0 as isize;
+        let is_the_bar = front != 0 && front == BAR.load(Ordering::Relaxed);
+        front == this || is_the_bar && BEFORE.load(Ordering::Relaxed) == this
     }
 
     /// The top left corner.

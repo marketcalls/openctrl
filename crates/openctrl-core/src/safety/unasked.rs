@@ -75,6 +75,7 @@ const SAME: &[&str] = &[
     "hang up, hangup, end call, leave call",
     "sign up, signup, register, create account, create my account",
     "get, install, download",
+    "restore, put back, bring back, recover, undelete, undo",
 ];
 
 /// What stands on a button, and what people say for it. Not the other way round: "leave the meeting" does not end it for everybody.
@@ -106,6 +107,10 @@ const CALLED: &[(&str, &str)] = &[
     ),
     ("discard, discard draft", "delete draft, throw draft"),
     ("remove", "take out, take off"),
+    (
+        "unsend, unsend message, recall, recall message, delete for everyone, remove for everyone",
+        "take it back, take that back, take this back, take back message, take back mail, unsend, undo",
+    ),
     (
         "send cancellation, cancel meeting, cancel event",
         "cancel meeting, cancel appointment, cancel event, call off",
@@ -388,8 +393,11 @@ impl Question {
             about: About::Anything,
             can_wait: false,
         };
+        // No numbers in digits, because "I come at 12" is one message, and no "team", which is one group.
         const SEVERAL: &str = "all every everyone everybody each both them they and also too others list group several many two \
-                               three four five six seven eight nine ten messages mails";
+                               three four five six seven eight nine ten messages mails emails texts replies answers comments \
+                               invitations invites reminders people customers clients guests participants members friends \
+                               colleagues students parents contacts";
         told.words.as_ref()?;
         if let Some(place) = &self.allows {
             return self.stays_private(place, told);

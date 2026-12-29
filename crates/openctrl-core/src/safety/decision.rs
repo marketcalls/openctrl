@@ -107,6 +107,11 @@ pub(super) fn led(decision: Decision) -> Decision {
     needs(decision, |needs| needs.led = true)
 }
 
+/// The same decision about a button that only opens the form for a message.
+pub(super) fn is_no_message(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.is_message = false)
+}
+
 pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {
     if let Decision::Ask(asked) = &mut decision {
         change(&mut asked.needs);

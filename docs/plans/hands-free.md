@@ -22,6 +22,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
+| "undo that" | Takes back what openctrl did last, if that was less than five minutes ago: opens the closed tab again, or takes out the text. For everything else the AI hears what was done. "Undo" alone is always the key |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
 | "print", then "print" once more | Opens the window for printing, and then prints |
@@ -29,8 +30,10 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press the Windows key", "open the start menu" | Opens Start, only on Windows. "Press Windows T" goes to the taskbar and "press Windows B" to the icons beside the clock |
 | "press Windows L" | Locks the computer, only on Windows. If it does not lock within three seconds, openctrl says so |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
-| "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. The AI cannot do it |
-| "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
+| "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. After "kill the" the word "app" has to follow, because "kill the music" means something else. On Windows a website that was installed as an app is not ended, because the whole browser would go with it. The AI cannot do it |
+| "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab. If a window of openctrl is in front, it is that one |
+| "open your settings", "openctrl settings" | Opens the settings of openctrl. "Open the settings" are those of the computer |
+| "move the bar down", "put the bar in the top right corner" | The bar goes there and opens there from now on. "Move the bar back" takes it to its first place |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
@@ -58,6 +61,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **Numbers can be said as people say them:** "three hundred twelve", "three twelve" and "three one two" are all 312.
 - **"Also" is checked like a click.** Afterwards openctrl looks whether everything is still selected, and says so if the list let
   go of something. A question before deleting names all of them.
+- **No two numbers sound alike.** "Fifteen" and "fifty" are easily mixed up, so nothing on the screen gets the number 50, and "fifty"
+  counts as 15. The same goes for 30 to 90.
+- **No numbers on a window of openctrl.** They would belong to the app behind it, which nobody sees. openctrl says so instead.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. On Windows the
   numbers stay if somebody scrolls while the bar has the keyboard, because Windows does not say what the last input was. The keys and the
   buttons of the bar do not take it away, so a number can be said while the keys are held, or typed into the bar. The control is
@@ -76,7 +82,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **Files on a Mac** can be neither cut nor dragged by openctrl. Whoever tries hears what works: "copy", open the other folder, and
   "press command option V".
 - **A microphone that goes away,** such as a headset without power: the bar says so. If the same one is back within five minutes and
-  the bar is still open, openctrl listens again by itself. It never takes another one. A click on the microphone begins at once.
+  the bar is still open, openctrl listens again by itself. The bar stays open for that time, also below an answer. It never takes
+  another microphone. A click on the microphone begins at once.
   Not tried with a real headset yet.
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
@@ -99,7 +106,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
   words are for the window behind it.
 - **"Copy that" and "close it"** mean the answer as long as it is shown, in the bar or as a note. "Hmm", "okay" and "I see" leave
-  it there. "Put that into my notes" means all of it, up to about 4,000 characters.
+  it there. "Close it" takes only the answer away, and openctrl goes on listening. "Close" alone is the button and closes the bar,
+  too. If openctrl has just told about a window that came up, "close it" is that window. "Put that into my notes" means all of the
+  answer, up to about 4,000 characters.
 - **"Which ones did you delete?"** is answered with the names of the steps of the last task.
 - **"OK" or "no" to an app that asks something** presses nothing. openctrl says once more to say "click" and the name of the button.
 - **Questions about openctrl** get what is true now: the model, what today has cost, the limit, where speech is turned into text and

@@ -25,6 +25,28 @@ fn happens(case: &Case) -> bool {
     question(case).is_none_or(|it| it.unasked(&case.told) == Some(Unasked::Goes))
 }
 
+/// "Reply" often only opens the form. But then nobody can have written anything yet.
+#[test]
+fn a_reply_is_a_message_unless_every_field_is_certainly_empty() {
+    let reply = |fields: &[(&str, &str)]| {
+        let page = button("Reply").on("https://films.example.org/7");
+        page.around(&["Where is the link?"]).fields(fields)
+    };
+    let empty = ("Add a comment", "");
+    for (case, is_message) in [
+        (reply(&[empty]), false),
+        (reply(&[("Search", "links"), empty]), false),
+        (reply(&[("Add a comment", "Yes")]), true),
+        (reply(&[("Search", "links")]), true),
+        (reply(&[]), true),
+        (reply(&[empty]).read_in_part(), true),
+    ] {
+        let question = question(&case).expect("a question");
+        let fields = &case.target.fields;
+        assert_eq!(question.sends_a_message(), is_message, "{fields:?}");
+    }
+}
+
 /// One line: a name of a button, and what the person says for it. Without these words the same button is left out.
 #[test]
 fn a_button_is_ordered_with_its_own_words() {
@@ -88,6 +110,13 @@ fn the_usual_words_order_a_button_with_another_name() {
         ("Delete event", "cancel the dentist appointment"),
         ("Delete", "call off the meeting with Sam"),
         ("Send cancellation", "cancel my meeting with Sam"),
+        ("Restore", "put it back"),
+        ("Restore the selected items", "bring the file back"),
+        ("Restore file", "undelete it"),
+        ("Restore", "undo that"),
+        ("Unsend", "take it back"),
+        ("Recall message", "take the message back"),
+        ("Delete for everyone", "take that back"),
     ] {
         assert!(happens(&button(name).said(words)), "{name}: {words}");
         assert!(!happens(&button(name).said("look at it")), "{name}");
@@ -103,6 +132,11 @@ fn the_usual_words_order_nothing_more() {
         ("End meeting", "leave the meeting"),
         ("End for all", "hang up"),
         ("Report user", "mark this mail as spam"),
+        ("Delete", "take it back"),
+        ("Delete", "put it back"),
+        ("Delete for me", "take that back"),
+        ("Unsend", "take me back to the list"),
+        ("Overwrite", "put it back"),
         ("Delete", "cancel my order"),
         (
             "Delete",

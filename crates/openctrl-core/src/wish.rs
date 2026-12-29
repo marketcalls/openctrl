@@ -1,7 +1,7 @@
 //! What a person asks for.
 
 use crate::short::{Short, says_again, short};
-use crate::spoken::written;
+use crate::spoken::{joined, written};
 use std::fmt;
 
 /// The person's own words. If those are in another language, a service for speech may also have said what they mean in English,
@@ -37,9 +37,9 @@ impl Wish {
     /// With what the person said later about the same thing.
     pub fn add(&mut self, more: &Wish) {
         if self.english.is_some() || more.english.is_some() {
-            self.english = Some(format!("{}\n{}", self.in_english(), more.in_english()));
+            self.english = Some(joined(self.in_english(), more.in_english()));
         }
-        self.words = format!("{}\n{}", self.words, more.words);
+        self.words = joined(&self.words, &more.words);
         self.spoken |= more.spoken;
         if self.translated_from.is_none() {
             self.translated_from.clone_from(&more.translated_from);
@@ -98,6 +98,19 @@ impl fmt::Debug for Wish {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_no_before_a_breath_counts_for_what_comes_after_it() {
+        let mut wish = Wish::spoken("Sam को लिखो, but don't", Some("Write to Sam, but don't."));
+        wish.add(&Wish::spoken("send करो", Some("Send it.")));
+        assert_eq!(wish.words, "Sam को लिखो, but don't send करो");
+        assert_eq!(wish.in_english(), "Write to Sam, but don't Send it.");
+        wish.add(&"Thanks".into());
+        assert_eq!(
+            wish.in_english(),
+            "Write to Sam, but don't Send it.\nThanks"
+        );
+    }
 
     #[test]
     fn stop_counts_in_any_language_that_was_translated() {

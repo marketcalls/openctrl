@@ -358,10 +358,46 @@ fn whoever_types_into_a_cell_that_takes_nothing_hears_why() {
     }
 }
 
+/// "Fifteen" and "fifty" are heard one for the other, and what has the wrong number may be "Delete".
+#[test]
+fn no_two_numbers_sound_alike() {
+    let numbers: Vec<_> = (0..400).map(number).collect();
+    assert_eq!(numbers[..3], [1, 2, 3]);
+    assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]));
+    let names: Vec<_> = numbers.iter().map(|it| format!("Button {it}")).collect();
+    let all: Vec<_> = names.iter().map(|it| (Role::Button, it.as_str())).collect();
+    let numbered = Numbered::Controls(controls(&all));
+    for (heard, meant) in [
+        (30, 13),
+        (40, 14),
+        (50, 15),
+        (60, 16),
+        (70, 17),
+        (80, 18),
+        (90, 19),
+    ] {
+        for hundred in [0, 100, 300] {
+            assert!(!numbers.contains(&(hundred + heard)), "{heard}");
+            let Some(Touch::Numbered(it, How::Press)) =
+                read_number(&format!("click {}", hundred + heard), &numbered)
+            else {
+                panic!("{heard}")
+            };
+            assert_eq!(it.name, format!("Button {}", hundred + meant));
+        }
+    }
+    let Some(Touch::Move(from, to)) = read_number("drag fifty to ninety", &numbered) else {
+        panic!("no drag")
+    };
+    assert_eq!((&*from.name, &*to.name), ("Button 15", "Button 19"));
+}
+
 /// There can be up to 400 of them.
 #[test]
 fn numbers_above_a_hundred_can_be_said_in_words() {
-    let names: Vec<_> = (1..=400).map(|it| format!("Button {it}")).collect();
+    let names: Vec<_> = (0..400)
+        .map(|it| format!("Button {}", number(it)))
+        .collect();
     let all: Vec<_> = names.iter().map(|it| (Role::Button, it.as_str())).collect();
     let numbered = Numbered::Controls(controls(&all));
     for (text, number) in [

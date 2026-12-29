@@ -235,6 +235,28 @@ impl Stroke {
         )
     }
 
+    /// After anything that changes no text, the undo keys would take back something else.
+    pub(super) fn taken_back_by(&self) -> Option<Wanted> {
+        use Wanted::*;
+        const ON_TEXT: [&str; 7] = ["b", "i", "u", "x", "v", "z", "y"];
+        const WRITES: [&str; 5] = ["backspace", "delete", FORWARD_DELETE, "return", "space"];
+        let changes = match self {
+            Stroke::Wanted(CloseTab) => return Some(ReopenTab),
+            Stroke::Wanted(wanted) => matches!(
+                wanted,
+                Undo | Redo | Cut | Paste | DeleteWord | NewLine | NewParagraph
+            ),
+            Stroke::Keys(printed) => {
+                let key = printed.key.as_str();
+                match printed.command || printed.control {
+                    true => ON_TEXT.contains(&key),
+                    false => WRITES.contains(&key) || key.len() == 1 && !printed.alt,
+                }
+            }
+        };
+        changes.then_some(Undo)
+    }
+
     pub(crate) fn opens_start(&self) -> bool {
         *self == Stroke::Wanted(Wanted::Start)
     }
@@ -427,8 +449,9 @@ impl Wanted {
             Copy => "Copied",
             Cut => "Cut",
             Paste => "Pasted",
-            Undo => "Undone",
-            Redo => "Done again",
+            // Nobody knows whether there was something to undo.
+            Undo => "Pressed undo",
+            Redo => "Pressed redo",
             SelectAll => "Selected all",
             Save => "Saved",
             Find => "Say \u{201c}type\u{201d} and the word to find",

@@ -3,8 +3,8 @@ use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, size};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSColor, NSColorSpace, NSEvent, NSPanel, NSScreen, NSView, NSWindow, NSWindowAnimationBehavior,
-    NSWindowStyleMask,
+    NSApplication, NSColor, NSColorSpace, NSEvent, NSNormalWindowLevel, NSPanel, NSScreen, NSView,
+    NSWindow, NSWindowAnimationBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSUserDefaults, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -65,6 +65,13 @@ impl Panel {
         self.0.setHasShadow(false);
     }
 
+    /// If it was minimized. Bringing it to the front may not be enough for that.
+    pub fn restore(&self) {
+        if self.0.isMiniaturized() {
+            self.0.deminiaturize(None);
+        }
+    }
+
     pub fn hide(&self) {
         self.0.orderOut(None);
     }
@@ -81,6 +88,19 @@ impl Panel {
         if frame != self.0.frame() {
             self.0.setFrame_display(frame, true);
         }
+    }
+
+    /// Whether the person works in this window now. The bar does not count, because it only floats above the others.
+    pub fn is_in_front(&self) -> bool {
+        let Some(main) = MainThreadMarker::new() else {
+            return false;
+        };
+        let app = NSApplication::sharedApplication(main);
+        let is_ordinary = |it: &Retained<NSWindow>| {
+            it.level() == NSNormalWindowLevel && it.isVisible() && !it.isMiniaturized()
+        };
+        let first = app.orderedWindows().iter().find(is_ordinary);
+        app.isActive() && first.is_some_and(|first| first == self.0)
     }
 
     /// The top left corner.

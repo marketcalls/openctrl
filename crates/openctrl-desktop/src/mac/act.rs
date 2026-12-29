@@ -556,7 +556,7 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     } else if is_stopped() {
         Err(Trouble::Stopped)
     } else {
-        Err(Trouble::Failed(still_open(&found.target.app.name)))
+        Err(Trouble::Failed(still_open(&found.target.app, None)))
     }
 }
 

@@ -3,7 +3,7 @@
 
 use crate::scene_view::ECHO;
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
-use openctrl_core::screen::Place;
+use openctrl_core::{screen::Place, touch};
 
 /// Of the bar and of every card.
 pub const WIDTH: Pixels = px(420.0);
@@ -47,8 +47,43 @@ pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Po
     inside(area, corner, in_units(SMALLEST, display.scale))
 }
 
+/// Where a person can send the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
 /// How far from the edge, in points.
 const FROM_BOTTOM: Pixels = px(72.0);
+const FROM_SIDE: Pixels = px(24.0);
+
+/// Where the bar goes on the display that it is on, and what to remember of that. Without an edge it goes back to where it was at
+/// first.
+pub fn sent(displays: &[Display], corner: Point<Pixels>, edges: &[Edge]) -> (Point<Pixels>, Moved) {
+    let Some(display) = display_of(displays, corner) else {
+        return (corner, None);
+    };
+    let area = display.area;
+    if edges.is_empty() {
+        return (open_at(&[display], area.origin, None), None);
+    }
+    let size = in_units(SMALLEST, display.scale);
+    let (side, bottom) = (FROM_SIDE * display.scale, FROM_BOTTOM * display.scale);
+    let mut to = corner;
+    for edge in edges {
+        match edge {
+            Edge::Top => to.y = area.top() + side,
+            Edge::Bottom => to.y = area.bottom() - bottom - size.height,
+            Edge::Left => to.x = area.left() + side,
+            Edge::Right => to.x = area.right() - side - size.width,
+        }
+    }
+    let to = inside(area, to, size);
+    (to, moved(displays, to))
+}
 
 /// In the middle above the bottom of the display with the pointer, where it hides little of what a person writes.
 pub fn at_bottom(
@@ -200,7 +235,7 @@ pub const NUMBER: Size<Pixels> = size(px(30.0), px(18.0));
 pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
     let displays = displays.iter().map(|display| (display, Vec::new()));
     let mut found: Vec<OnDisplay> = displays.collect();
-    for (number, place) in (1..).zip(places) {
+    for (at, place) in places.iter().enumerate() {
         let here = found
             .iter_mut()
             .find(|(display, _)| display.area.contains(&on(display, *place).center()));
@@ -210,7 +245,7 @@ pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
         let size = in_units(NUMBER, display.scale);
         let corner = on(display, *place).origin - point(size.width / 4.0, size.height / 2.0);
         let mark = Bounds::new(inside(display.area, corner, size), size);
-        marks.push((number, mark));
+        marks.push((touch::number(at), mark));
     }
     let of_display = |(display, marks): OnDisplay| {
         let all = marks.iter().map(|(_, mark)| *mark);
@@ -359,6 +394,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_bar_goes_to_an_edge_and_opens_there_again() {
+        use Edge::{Bottom, Left, Right, Top};
+        let all = displays();
+        let first = open_at(&all, at(10.0, 40.0), None);
+        for (edges, to) in [
+            (vec![Top], at(f32::from(first.x), 54.0)),
+            (vec![Bottom], at(f32::from(first.x), 930.0 - 72.0 - 63.0)),
+            (vec![Left], at(24.0, f32::from(first.y))),
+            (
+                vec![Bottom, Right],
+                at(1500.0 - 24.0 - 433.0, 930.0 - 135.0),
+            ),
+        ] {
+            let (corner, moved) = sent(&all, first, &edges);
+            assert_eq!(corner, to, "{edges:?}");
+            assert_eq!(open_at(&all, at(10.0, 40.0), moved), to, "{edges:?}");
+        }
+        // It stays on its display, whatever the pointer does.
+        let second = open_at(&all, at(1600.0, -200.0), None);
+        let (corner, moved) = sent(&all, second, &[Left]);
+        assert_eq!(corner, at(1524.0, f32::from(second.y)));
+        assert_eq!(sent(&all, corner, &[]), (second, None));
+        assert!(moved.is_some());
+        let double = Display {
+            scale: 2.0,
+            ..area(0.0, 0.0, 2000.0, 1000.0)
+        };
+        let (corner, _) = sent(&[double], at(500.0, 300.0), &[Top, Right]);
+        assert_eq!(corner, at(2000.0 - 48.0 - 866.0, 48.0));
+        assert_eq!(sent(&[], first, &[Top]), (first, None));
+    }
+
     fn thing(x: f32, y: f32) -> Place {
         Place {
             x,
@@ -385,6 +453,13 @@ mod tests {
         assert_eq!(first.window.size, size(px(230.0), px(218.0)));
         assert_eq!(first.numbers, [(1, at(0.0, 0.0)), (3, at(200.0, 200.0))]);
         assert_eq!(second.numbers, [(2, at(0.0, 0.0))]);
+    }
+
+    #[test]
+    fn the_numbers_on_the_screen_are_those_that_can_be_said() {
+        let all = marks(&displays(), &[thing(100.0, 200.0); 32]);
+        let numbers: Vec<_> = all[0].numbers.iter().map(|it| it.0).collect();
+        assert_eq!(numbers[28..], [29, 31, 32, 33]);
     }
 
     #[test]

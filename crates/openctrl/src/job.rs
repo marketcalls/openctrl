@@ -14,7 +14,7 @@ use openctrl_core::task::{
 use openctrl_core::touch::{
     self, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
-use openctrl_core::{Part, Progress, Scene, Way, Wish};
+use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
 use std::cell::Cell;
@@ -279,7 +279,7 @@ impl Job {
                     let progress = face.progress().clone();
                     return Ok(Ended {
                         end: End::from(&*report),
-                        scene: ending::scene(report.outcome, report.about, progress, ""),
+                        scene: ending::card(&report, progress, None),
                         job: None,
                         numbered: None,
                         in_part: false,
@@ -318,6 +318,9 @@ impl Job {
         meter.count(); // the service may have told more by now
         tools.learn(&report);
         tools.ended(&report.outcome, false);
+        let more = format!("${:.2}", first.per_command);
+        let more = report.rest.is_some().then_some(&*more);
+        let scene = ending::card(&report, face.progress().clone(), more);
         let job = report.rest.map(|rest| Job {
             rest,
             fresh: None,
@@ -331,9 +334,6 @@ impl Job {
             },
             end: end.clone(),
         });
-        let more = format!("${:.2}", first.per_command);
-        let progress = face.progress().clone();
-        let scene = ending::scene(report.outcome, report.about, progress, &more);
         let scene = with_what_was_found(scene, report.so_far.found_out);
         let numbered = None;
         Ok(Ended {
@@ -648,13 +648,15 @@ impl Job {
     /// Without the AI.
     fn over(&self, outcome: Outcome, tools: &dyn Tools) -> Ended {
         tools.ended(&outcome, false);
+        let end = match &outcome {
+            Outcome::Done(text) => End::Done(text.clone().into()),
+            Outcome::Said(text) => End::Answered(text.clone().into()),
+            _ => End::nothing(),
+        };
+        let scene = ending::scene(outcome, None, self.progress(), "");
         Ended {
-            end: match &outcome {
-                Outcome::Done(text) => End::Done(text.clone().into()),
-                Outcome::Said(text) => End::Answered(text.clone().into()),
-                _ => End::nothing(),
-            },
-            scene: ending::scene(outcome, None, self.progress(), ""),
+            scene: ending::hint(scene, &end),
+            end,
             job: None,
             numbered: None,
             in_part: false,
@@ -682,10 +684,16 @@ fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
             text: with(text),
             fix,
         },
-        Scene::Answer { title, text, about } => Scene::Answer {
+        Scene::Answer {
+            title,
+            text,
+            about,
+            it,
+        } => Scene::Answer {
             title,
             text: with(text),
             about,
+            it,
         },
         scene => scene,
     }
@@ -755,6 +763,7 @@ fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
             title: text,
             text: found,
             about: None,
+            it: It::Answer,
         },
         (scene, _) => scene,
     }
@@ -795,6 +804,10 @@ fn not_here(touch: &Touch) -> Option<String> {
         Touch::Edit(_) => Some(
             "I do not find these words where the caret is.\nPut it into the text, and say them as they stand there.".into(),
         ),
+        Touch::TakeBack => Some(
+            "I cannot take that back without an AI.\nSay \u{201c}undo\u{201d}, and I press the undo keys in the window in front."
+                .into(),
+        ),
         _ => None,
     }
 }
@@ -814,13 +827,14 @@ pub mod tests {
     use crate::face::{PATIENCE, face};
     use openctrl_core::action::Action;
     use openctrl_core::ai::Turn;
-    use openctrl_core::learned::Memory;
+    use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
         Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
         WindowId, Word,
     };
+    use openctrl_core::task::{ForGood, SoFar};
     use openctrl_ui::Show;
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -1376,6 +1390,64 @@ pub mod tests {
         assert_eq!(title, "The reply of the AI broke off");
         assert!(text.starts_with("The meeting is at five."), "{text}");
         assert!(text.ends_with("I can go on from here."), "{text}");
+    }
+
+    #[test]
+    fn a_task_that_can_go_on_says_where_it_is() {
+        let tools = FakeTools::default();
+        let lost = || Err(AiTrouble::BrokenReply);
+        let replies = VecDeque::from([Ok(vec![press()]), lost(), lost()]);
+        *tools.0.replies.lock().unwrap() = replies;
+        let (scene, job) = run(Job::new("make a new note"), &tools);
+        assert!(job.is_some());
+        let Scene::Problem { text, .. } = scene else {
+            panic!("{scene:?}")
+        };
+        assert!(
+            text.starts_with("The last step was: Pressing New note.\n"),
+            "{text}"
+        );
+
+        // An answer or "done" says it itself.
+        let tools = FakeTools::saying([vec![press(), Step::Done("It is there.".into())]]);
+        let (scene, _) = run(Job::new("make a new note"), &tools);
+        assert!(matches!(scene, Scene::Done { text, .. } if text == "It is there"));
+    }
+
+    /// Nobody can see on the card who got something already.
+    #[test]
+    fn a_saved_task_that_ends_early_says_what_was_done_too() {
+        let report = |outcome| Report {
+            outcome,
+            about: None,
+            read_in: Vec::new(),
+            painted: Vec::new(),
+            so_far: SoFar {
+                did: vec!["Pressing Send".into()],
+                for_good: vec![ForGood {
+                    step: "Pressing Send".into(),
+                    about: "Kim".into(),
+                    is_message: true,
+                    is_certain: true,
+                }],
+                found_out: None,
+            },
+            turns: 0,
+            usage: Usage::default(),
+            rest: None,
+            record: Record::default(),
+        };
+        let card = |outcome| match ending::card(&report(outcome), Progress::default(), None) {
+            Scene::Done { text, .. } | Scene::Problem { text, .. } => text,
+            scene => panic!("{scene:?}"),
+        };
+        assert_eq!(card(Outcome::Stopped), "Stopped. 1 message was sent");
+        let stuck = card(Outcome::Stuck(Trouble::NoAnswer));
+        assert_eq!(
+            stuck,
+            "1 message was sent.\n\nThe app did not answer in time."
+        );
+        assert_eq!(card(Outcome::Done("All sent.".into())), "All sent");
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod menu_bar;
 mod note;
 mod numbers;
 mod overlay;
+mod own;
 mod panel;
 mod parts;
 #[cfg(all(test, target_os = "macos"))]

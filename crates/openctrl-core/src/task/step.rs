@@ -1,12 +1,12 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
-use super::memory::{Key, Last, control, controls_of, found_again};
+use super::memory::{Key, Last, Whose, control, controls_of, found_again};
 use super::no_questions;
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
 use super::words;
-use super::{Consent, Outcome};
+use super::{Consent, ForGood, Outcome};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::safety::typing::selects_much;
@@ -35,7 +35,27 @@ enum Fate {
     /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
     Corrected,
     /// It may have happened.
-    Unclear,
+    Unclear(Whose),
+}
+
+/// What a step does that needs a yes, or would need one if the person had not asked for it.
+#[derive(Clone, Copy, Default)]
+struct Risky {
+    is_message: bool,
+    /// A second time would do it twice.
+    counts: bool,
+}
+
+impl Risky {
+    fn of(verdict: &Verdict) -> Risky {
+        match verdict {
+            Verdict::Ask(question) => Risky {
+                is_message: question.sends_a_message(),
+                counts: question.counts(),
+            },
+            _ => Risky::default(),
+        }
+    }
 }
 
 impl Run<'_, '_> {
@@ -104,15 +124,12 @@ impl Run<'_, '_> {
         if key.leads_nowhere() {
             return Ok(not(Trouble::Gone));
         }
-        if self.memory.unsure.contains(key) {
-            return Ok(not(Trouble::Unclear));
-        }
         let Some(real) = filled(action, |text| self.memory.masker.fill_in(text)) else {
             return Ok(not(Trouble::Failed(NOT_FILLED.into())));
         };
         self.memory.told.fills_in_secret =
             !matches!(action, Action::WaitFor(..)) && real != *action;
-        let fate = self.attempt(&real);
+        let fate = self.attempt(&real, key);
         self.memory.told.fills_in_secret = false;
         fate
     }
@@ -150,9 +167,9 @@ impl Run<'_, '_> {
             }
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
-            Fate::Unclear => {
+            Fate::Unclear(whose) => {
                 let in_part = action.typed().is_some() || matches!(action, Action::Draw(..));
-                self.ask_what_came_of_it(&doing, in_part, known, key)?;
+                self.ask_what_came_of_it(&doing, in_part, known, (key, whose))?;
             }
         }
         self.note(NOTHING_AFTER.into());
@@ -160,7 +177,7 @@ impl Run<'_, '_> {
     }
 
     /// Everything is looked up again after a yes and after a pause, because seconds went by.
-    fn attempt(&mut self, action: &Action) -> Result<Fate, Outcome> {
+    fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
         let mut unasked = None;
         let mut was_a_question = false;
@@ -190,6 +207,11 @@ impl Run<'_, '_> {
             if expected.is_some_and(|expected| !expected.is(action, &target)) {
                 return Ok(not(Trouble::Gone));
             }
+            let whose = Whose::of(&target);
+            let mut unsure = self.memory.unsure.iter();
+            if unsure.any(|(it, before)| it == key && !before.is_for_another(&whose)) {
+                return Ok(Fate::Not(Trouble::Unclear, MAY_BE_DONE.into()));
+            }
             let doing = words::doing(action, &target);
             if agreed.is_none() && doing != self.memory.progress.now() {
                 self.begin(doing.clone());
@@ -198,7 +220,7 @@ impl Run<'_, '_> {
             let look = &self.memory.newest.look;
             let has_sheets = |it: &Control| !page::sheets_in(it, look).is_empty();
             self.memory.told.around_a_sheet = target.control.as_ref().is_some_and(has_sheets);
-            let (verdict, risky, sends) = self.verdict(action, &target);
+            let (verdict, risky) = self.verdict(action, &target);
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
                 continue;
@@ -238,7 +260,7 @@ impl Run<'_, '_> {
                             Consent::No => return Ok(Fate::Refused),
                             Consent::Instead => {
                                 // What they said is no yes, not even if it names this step. So the rules ask again.
-                                if risky && can_commit(action) {
+                                if risky.is_some() && can_commit(action) {
                                     self.memory.risky.push(doing);
                                 }
                                 self.is_corrected();
@@ -263,7 +285,7 @@ impl Run<'_, '_> {
                 }
             };
             // Whatever comes of it, from now on every risky step needs a yes of its own.
-            if risky && can_commit(action) {
+            if risky.is_some() && can_commit(action) {
                 self.memory.risky.push(doing.clone());
             }
             // Whoever is asked about the same site again and again stops reading.
@@ -318,9 +340,11 @@ impl Run<'_, '_> {
             self.memory.touched.extend(places);
             let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
-            self.reply.risky = risky;
+            self.reply.risky = risky.is_some();
             let selects = selects_much(action);
             let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
+            let is_message = risky.is_some_and(|it| it.is_message);
+            let about = words::about(approved.target(), is_message);
             let result = self.worker.desktop.act(approved, self.worker.signal);
             if let (Some(painted), Ok(_)) = (painted, &result) {
                 let all = &mut self.memory.painted;
@@ -331,10 +355,18 @@ impl Run<'_, '_> {
                 result,
                 Ok(_) | Err(Trouble::Paused | Trouble::Unclear | Trouble::NoAnswer)
             );
-            if risky && may_have_run {
+            if risky.is_some_and(|it| it.counts) && may_have_run {
+                self.memory.for_good.push(ForGood {
+                    step: doing.clone(),
+                    about,
+                    is_message,
+                    is_certain: result.is_ok(),
+                });
+            }
+            if risky.is_some() && may_have_run {
                 self.memory.ran.push(doing);
             }
-            self.memory.told.sent |= sends && may_have_run;
+            self.memory.told.sent |= is_message && may_have_run;
             if let Action::Type(_, text)
             | Action::SetValue(_, text)
             | Action::Replace { new: text, .. } = action
@@ -351,9 +383,9 @@ impl Run<'_, '_> {
             return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
                 Err(Trouble::Paused | Trouble::Locked) => Ok(Fate::Interrupted),
-                Err(Trouble::Unclear) => Ok(Fate::Unclear),
+                Err(Trouble::Unclear) => Ok(Fate::Unclear(whose)),
                 // The app may still do it when it comes back.
-                Err(Trouble::NoAnswer) if risky || !harmless => Ok(Fate::Unclear),
+                Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
@@ -412,20 +444,16 @@ impl Run<'_, '_> {
     ///
     /// A step of a saved task that needed a yes before needs one every time, whatever the request names.
     ///
-    /// Also gives back whether the step is risky, and whether it sends a message.
-    fn verdict(&self, action: &Action, target: &Target) -> (Verdict, bool, bool) {
-        let sends = |verdict: &Verdict| match verdict {
-            Verdict::Ask(question) => question.sends_a_message(),
-            _ => false,
-        };
+    /// Also gives back whether the step is risky.
+    fn verdict(&self, action: &Action, target: &Target) -> (Verdict, Option<Risky>) {
         let verdict = (self.worker.judge)(action, target, &self.memory.told);
         if !matches!(verdict, Verdict::Go(_)) {
-            let sends = sends(&verdict);
-            return (verdict, true, sends);
+            let risky = Risky::of(&verdict);
+            return (verdict, Some(risky));
         }
         let asked = self.expected.as_ref().is_some_and(|e| e.asked);
         if !can_commit(action) && !asked {
-            return (verdict, false, false);
+            return (verdict, None);
         }
         let mut nobody_said = Told {
             read_foreign_text: asked,
@@ -446,12 +474,12 @@ impl Run<'_, '_> {
             nobody_said.written_there = told.written_there.clone();
         }
         let stricter = (self.worker.judge)(action, target, &nobody_said);
-        let sends = sends(&stricter);
+        let risky = Some(Risky::of(&stricter));
         match stricter {
-            Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true, false),
-            Verdict::Go(_) => (verdict, false, false),
-            stricter if asked || !self.memory.risky.is_empty() => (stricter, true, sends),
-            _ => (verdict, true, sends),
+            Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), risky),
+            Verdict::Go(_) => (verdict, None),
+            stricter if asked || !self.memory.risky.is_empty() => (stricter, risky),
+            _ => (verdict, risky),
         }
     }
 
@@ -582,14 +610,14 @@ impl Run<'_, '_> {
         doing: &str,
         in_part: bool,
         known: &str,
-        key: Key,
+        step: (Key, Whose),
     ) -> Result<(), Outcome> {
         self.settle()?;
         if self.worker.person.wants_no_questions() {
             let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
-                self.memory.unsure.push(key);
+                self.memory.unsure.push(step);
                 NOT_AGAIN
             } else {
                 AGAIN_IF_IT_FAILED
@@ -623,7 +651,7 @@ impl Run<'_, '_> {
                 self.tell_step(known, &format!("{unclear} The person says: {answer}"));
             }
             None => {
-                self.memory.unsure.push(key);
+                self.memory.unsure.push(step);
                 self.tell_step(
                     known,
                     &format!("{unclear} The person did not answer. {NOT_AGAIN}"),
@@ -700,6 +728,8 @@ const A_PART: &str = "No, only a part";
 const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
     if you cannot see it either, do not write the beginning again.";
 const NOT_AGAIN: &str = "It will not be done again in this task.";
+const MAY_BE_DONE: &str = "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the \
+    rest, and name at the end what is missing.";
 const AGAIN_IF_IT_FAILED: &str =
     "Look at the screen, and do it again only if it shows that it did not work.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";

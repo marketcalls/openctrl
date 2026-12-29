@@ -2,8 +2,8 @@
 
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::screen::{Place, Trouble};
-use openctrl_core::task::{NOT_FILLED, Outcome};
-use openctrl_core::{Fix, Part, Progress, Scene, Way};
+use openctrl_core::task::{End, NOT_FILLED, Outcome, Report, SoFar};
+use openctrl_core::{Fix, It, Part, Progress, Scene, Way};
 use std::time::Duration;
 
 /// Longer than this is a text and no title.
@@ -30,17 +30,28 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, more: &
         Outcome::Stuck(trouble) => stuck(trouble).into(),
         Outcome::TooLong => problem(
             "This takes longer than usual",
-            "Look at what is done so far. If it goes the right way, I can go on.",
+            "If it goes the right way, say \u{201c}go on\u{201d}, and I do the rest.",
             Some(("Keep going", Way::GoOn)),
         )
         .into(),
         Outcome::TooExpensive => problem(
             "This would cost more than you allowed",
-            &format!("If you let me go on, it is {more} more at most."),
+            &format!("If you say \u{201c}go on\u{201d}, it is {more} more at most."),
             Some(("Keep going", Way::GoOn)),
         )
         .into(),
         Outcome::AiFailed(trouble) => ai_failed(trouble).into(),
+    }
+}
+
+/// Of a task that an AI worked on, or one that was saved. Without `more`, it cannot go on.
+pub fn card(report: &Report, progress: Progress, more: Option<&str>) -> Scene {
+    let is_over = matches!(report.outcome, Outcome::Done(_) | Outcome::Said(_));
+    let outcome = report.outcome.clone();
+    let scene = scene(outcome, report.about, progress, more.unwrap_or_default());
+    match is_over {
+        true => scene,
+        false => with_what_was_done(scene, &report.so_far, more.is_some()),
     }
 }
 
@@ -50,6 +61,87 @@ pub fn answer(text: &str, about: Option<Place>) -> Scene {
         title: title.into(),
         text: rest.into(),
         about,
+        it: It::Answer,
+    }
+}
+
+/// The words are openctrl's own, because no AI was asked.
+pub fn hint(scene: Scene, end: &End) -> Scene {
+    match scene {
+        Scene::Answer {
+            title, text, about, ..
+        } => Scene::Answer {
+            title,
+            text,
+            about,
+            it: match end.is_about_a_window() {
+                true => It::Window,
+                false => It::Hint,
+            },
+        },
+        scene => scene,
+    }
+}
+
+/// For a task that ended before its time. The card takes the place of the steps, and nobody should have to look in every chat.
+fn with_what_was_done(scene: Scene, so_far: &SoFar, goes_on: bool) -> Scene {
+    let sent = what_was_sent(so_far);
+    match scene {
+        Scene::Done {
+            progress,
+            text,
+            undo,
+        } => {
+            let sent = sent.map(|sent| format!(". {sent}")).unwrap_or_default();
+            Scene::Done {
+                progress,
+                text: text + &sent,
+                undo,
+            }
+        }
+        Scene::Problem { title, text, fix } => {
+            let sent = sent.map(|sent| format!("{sent}."));
+            let steps = last_steps(so_far).filter(|_| goes_on);
+            let done: Vec<_> = sent.into_iter().chain(steps).collect();
+            let done = done.join("\n");
+            let text = match done.is_empty() {
+                true => text,
+                false => format!("{done}\n\n{text}"),
+            };
+            Scene::Problem { title, text, fix }
+        }
+        scene => scene,
+    }
+}
+
+fn what_was_sent(so_far: &SoFar) -> Option<String> {
+    let messages = so_far.for_good.iter().filter(|it| it.is_message);
+    let (sent, perhaps): (Vec<_>, Vec<_>) = messages.partition(|it| it.is_certain);
+    let messages = |count: usize| match count {
+        1 => "1 message".into(),
+        count => format!("{count} messages"),
+    };
+    let were = |count| if count == 1 { "was" } else { "were" };
+    match (sent.len(), perhaps.len()) {
+        (0, 0) => None,
+        (0, perhaps) => Some(format!("{} may have been sent", messages(perhaps))),
+        (sent, 0) => Some(format!("{} {} sent", messages(sent), were(sent))),
+        (sent, perhaps) => Some(format!(
+            "{} {} sent, and {perhaps} more may have been",
+            messages(sent),
+            were(sent)
+        )),
+    }
+}
+
+/// Their names and no number, because a file that gets a new name takes several of them.
+fn last_steps(so_far: &SoFar) -> Option<String> {
+    let did = &so_far.did;
+    let last = did[did.len().saturating_sub(3)..].join(", ");
+    match did.len() {
+        0 => None,
+        1 => Some(format!("The last step was: {last}.")),
+        _ => Some(format!("The last steps were: {last}.")),
     }
 }
 
@@ -194,6 +286,92 @@ pub fn problem(title: &str, text: &str, fix: Option<(&str, Way)>) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::task::ForGood;
+
+    /// Such as the invitation to a whole list, when the person says "stop".
+    #[test]
+    fn a_task_that_ended_early_says_what_was_done() {
+        let step = |step: &str, is_message, is_certain| ForGood {
+            step: step.into(),
+            about: "Kim".into(),
+            is_message,
+            is_certain,
+        };
+        let sent = || step("Pressing Send", true, true);
+        let perhaps = || step("Pressing Send", true, false);
+        let gone = || step("Pressing Delete", false, true);
+        let did = |names: &[&str]| names.iter().map(|it| it.to_string()).collect();
+        let ends = |outcome: Outcome, for_good: Vec<ForGood>, goes_on| {
+            let scene = scene(outcome, None, Progress::default(), "$1.00");
+            let names = [
+                "Opening Mail",
+                "Filling in To",
+                "Filling in Text",
+                "Pressing Send",
+            ];
+            let so_far = SoFar {
+                did: did(&names),
+                for_good,
+                found_out: None,
+            };
+            match with_what_was_done(scene, &so_far, goes_on) {
+                Scene::Done { text, .. } | Scene::Problem { text, .. } => text,
+                scene => panic!("{scene:?}"),
+            }
+        };
+        for (for_good, text) in [
+            (vec![], "Stopped"),
+            (vec![gone()], "Stopped"),
+            (vec![sent()], "Stopped. 1 message was sent"),
+            (
+                vec![sent(), gone(), sent()],
+                "Stopped. 2 messages were sent",
+            ),
+            (vec![perhaps()], "Stopped. 1 message may have been sent"),
+            (
+                vec![sent(), sent(), perhaps()],
+                "Stopped. 2 messages were sent, and 1 more may have been",
+            ),
+        ] {
+            assert_eq!(ends(Outcome::Stopped, for_good, false), text);
+        }
+        let stuck = || Outcome::Stuck(Trouble::NoAnswer);
+        let plain = "The app did not answer in time.";
+        assert_eq!(ends(stuck(), vec![], false), plain);
+        let text = ends(stuck(), vec![sent()], false);
+        assert_eq!(text, format!("1 message was sent.\n\n{plain}"));
+
+        // Whoever decides whether it goes on wants to know where it is.
+        let last = "The last steps were: Filling in To, Filling in Text, Pressing Send.";
+        let text = ends(Outcome::TooLong, vec![sent(), sent()], true);
+        assert!(
+            text.starts_with(&format!("2 messages were sent.\n{last}\n\n")),
+            "{text}"
+        );
+        assert!(text.contains("say \u{201c}go on\u{201d}"), "{text}");
+        let text = ends(Outcome::TooExpensive, vec![], true);
+        assert!(text.starts_with(&format!("{last}\n\n")), "{text}");
+        assert!(text.contains("say \u{201c}go on\u{201d}"), "{text}");
+        assert!(text.contains("$1.00"), "{text}");
+        let lost = Outcome::AiFailed(AiTrouble::NoInternet);
+        let text = ends(lost, vec![], true);
+        assert!(text.starts_with(last), "{text}");
+
+        let none = SoFar::default();
+        let card = || scene(Outcome::TooLong, None, Progress::default(), "$1.00");
+        assert_eq!(with_what_was_done(card(), &none, true), card());
+        let one = SoFar {
+            did: did(&["Opening Mail"]),
+            ..SoFar::default()
+        };
+        let Scene::Problem { text, .. } = with_what_was_done(card(), &one, true) else {
+            panic!("no problem")
+        };
+        assert!(
+            text.starts_with("The last step was: Opening Mail.\n\n"),
+            "{text}"
+        );
+    }
 
     fn end(outcome: Outcome) -> Scene {
         scene(outcome, None, Progress::default(), "$1.00")
@@ -221,6 +399,7 @@ mod tests {
                 title: title.into(),
                 text: text.into(),
                 about: None,
+                it: It::Answer,
             };
             assert_eq!(found, expected);
         }

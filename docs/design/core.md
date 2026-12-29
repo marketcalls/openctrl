@@ -241,8 +241,8 @@ long. So the picture is sent by default, and left out only for:
 If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
 
 The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The first
-failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched the questions off) the task pauses, says what is
-left and offers to go on. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
+failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched the questions off) the task pauses, says how
+many messages it has sent and what it did last, and offers to go on. The next command knows who already got a message. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
 openctrl stops and says so.
 Words the user adds while a task runs end the plan: no further step of it runs, and the model hears them in the next turn. While
 the user speaks, the task waits. A coding agent gets the words with its answer.
@@ -379,7 +379,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - A file that the browser warns about is kept only if they said so. Refusing a site that wants to show notifications, or to use
     the camera or the location, needs no order.
   - After a text from somebody else was read, a message does not go to an address that only this text names. A second message
-    needs a request that speaks of several. Private text does not go into a site that only the text named.
+    needs a request that speaks of several, such as "my unread emails" or "the guests". If nobody knows whether a message went out,
+    nothing more goes to the same person. Private text does not go into a site that only the text named.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses

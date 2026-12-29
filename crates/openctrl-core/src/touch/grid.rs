@@ -33,8 +33,8 @@ pub enum Chosen {
 const COARSE: (f32, f32) = (120.0, 90.0);
 /// Two digits have just enough room, and the smallest buttons are not much smaller.
 const FINE: (f32, f32) = (30.0, 24.0);
-/// Three digits take longer to say, and are heard wrong more often.
-const MOST: usize = 99;
+/// Then the last one has the 99. Three digits take longer to say, and are heard wrong more often.
+const MOST: usize = 92;
 
 const CHANGED: &str = "It looks different there now. Say \u{201c}show grid\u{201d} again.";
 const OTHER_WINDOW: &str =

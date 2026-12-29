@@ -273,9 +273,19 @@ impl Judge<'_> {
         !self.writes_documents()
             && fields.any(|field| {
                 let name = names::read(&field.name).words;
-                let searches = says(&name, &["search", "find", "filter", "document"]);
-                !field.content.trim().is_empty() && !searches && counts(&name)
+                !field.content.trim().is_empty() && !searches(&name) && counts(&name)
             })
+    }
+
+    /// There is a field for a text, and it is certain that nothing stands in it.
+    pub fn has_nothing_to_send(&self) -> bool {
+        let fields = self.target.fields.iter();
+        let mut fields = fields
+            .filter(|field| !searches(&names::read(&field.name).words))
+            .peekable();
+        self.target.complete
+            && fields.peek().is_some()
+            && fields.all(|field| field.content.trim().is_empty())
     }
 
     /// Without the name of the button itself, and without what somebody wrote into a field: that is no warning.
@@ -366,6 +376,11 @@ pub fn is_postal_code(name: &str) -> bool {
         && words
             .split(' ')
             .all(|word| word == "pincode" || is_beside(word))
+}
+
+/// What stands in such a field goes to nobody.
+fn searches(name: &[String]) -> bool {
+    says(name, &["search", "find", "filter", "document"])
 }
 
 /// Whether one of these phrases is in it.

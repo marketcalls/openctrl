@@ -43,7 +43,7 @@ pub enum Ended {
     ForGood,
     /// The lock, or a fault after a while.
     ForNow,
-    /// There is no microphone, or not any more.
+    /// The microphone that was on is not there any more.
     Unplugged,
 }
 
@@ -61,12 +61,13 @@ pub fn listen_on<B: Body>(
     };
     let ended = if why == LOCKED {
         Ended::ForNow
-    } else if Some(&why) == reason(no_sound(&Trouble::Gone)).as_ref() {
+    } else if body.had_microphone() && Some(&why) == reason(no_sound(&Trouble::Gone)).as_ref() {
         Ended::Unplugged
     } else {
         Ended::ForGood
     };
-    show(Moment::Closed { why });
+    let pauses = ended != Ended::ForGood;
+    show(Moment::Closed { why, pauses });
     ended
 }
 
@@ -604,7 +605,17 @@ mod tests {
     }
 
     fn closed(why: &str) -> Moment {
-        Moment::Closed { why: why.into() }
+        Moment::Closed {
+            why: why.into(),
+            pauses: false,
+        }
+    }
+
+    fn pauses(why: &str) -> Moment {
+        Moment::Closed {
+            why: why.into(),
+            pauses: true,
+        }
     }
 
     /// What was said while the computer plays, or during a call.
@@ -1029,7 +1040,7 @@ mod tests {
             let sound = voice(5).chain([Next::Hears(Heard::Lost(why))]);
             let (shown, _) = run(world(sound));
             assert!(
-                matches!(shown.last(), Some(Moment::Closed { why }) if !why.is_empty()),
+                matches!(shown.last(), Some(Moment::Closed { why, pauses: false }) if !why.is_empty()),
                 "{shown:?}"
             );
         }
@@ -1038,7 +1049,7 @@ mod tests {
             sound.chain(room(13))
         };
         let (shown, _) = run(world(crash().chain(crash()).chain(crash())));
-        assert!(matches!(shown.last(), Some(Moment::Closed { why }) if !why.is_empty()));
+        assert!(matches!(shown.last(), Some(Moment::Closed { why, .. }) if !why.is_empty()));
     }
 
     fn unheard() -> Moment {
@@ -1076,13 +1087,13 @@ mod tests {
         let (shown, did) = run(world(next.chain(room(20)).chain([STOP])));
         // Without words, so that a task that has paused for them goes on.
         assert_eq!(commands(&shown), [""]);
-        assert_eq!(shown.last(), Some(&closed(LOCKED)));
+        assert_eq!(shown.last(), Some(&pauses(LOCKED)));
         assert_eq!(did.last().unwrap(), "microphone off");
 
         let world = world([Next::Room, STOP]);
         *world.locked.borrow_mut() = true;
         let (shown, did) = run(world);
-        assert_eq!(shown, [closed(LOCKED)]);
+        assert_eq!(shown, [pauses(LOCKED)]);
         assert_eq!(did, [""; 0]);
     }
 
@@ -1094,19 +1105,25 @@ mod tests {
             world.no_microphone = Some(trouble);
             world
         };
-        for (world, ended) in [
-            (world([Next::Room, STOP]), Ended::ForGood),
-            (world([Next::Room, Next::Locked]), Ended::ForNow),
-            (world([Next::Room, Next::Unplugged]), Ended::Unplugged),
+        let mut again = without(Trouble::Gone);
+        again.had_microphone = true;
+        // The bar has to know it as well, or it leaves and ends the waiting.
+        for (world, ended, pauses) in [
+            (world([Next::Room, STOP]), Ended::ForGood, false),
+            (world([Next::Room, Next::Locked]), Ended::ForNow, true),
+            (world([Next::Room, Next::Unplugged]), Ended::Unplugged, true),
             (
                 world(voice(5).chain([so_far("see")]).chain([Next::Unplugged])),
                 Ended::Unplugged,
+                true,
             ),
-            (without(Trouble::Gone), Ended::Unplugged),
-            (without(Trouble::Busy), Ended::ForGood),
-            (without(Trouble::NotAllowed), Ended::ForGood),
+            (again, Ended::Unplugged, true),
+            // Nobody knows for which one to wait.
+            (without(Trouble::Gone), Ended::ForGood, false),
+            (without(Trouble::Busy), Ended::ForGood, false),
+            (without(Trouble::NotAllowed), Ended::ForGood, false),
         ] {
-            assert_eq!(world.ends_hands_free(), ended);
+            assert_eq!(world.ends_hands_free(), (ended, pauses));
         }
     }
 
@@ -1242,7 +1259,7 @@ mod tests {
             assert_eq!(did.last().unwrap(), "microphone off");
         }
         let (shown, _) = run(world([Next::Room, Next::Unplugged]));
-        assert_eq!(shown.last(), Some(&closed("No microphone is connected.")));
+        assert_eq!(shown.last(), Some(&pauses("No microphone is connected.")));
     }
 
     /// The words went nowhere, and a task waits for them. Without the reason nobody would know that they are not heard.
@@ -1251,12 +1268,18 @@ mod tests {
         let unplugged = voice(5).chain([so_far("no, the")]).chain([Next::Unplugged]);
         let too_long = voice(5).chain([so_far("and then")]).chain(voice(2000));
         for (next, why) in [
-            (unplugged.collect::<Vec<_>>(), "No microphone is connected."),
-            (too_long.collect(), "Two minutes are the most for one time."),
+            (
+                unplugged.collect::<Vec<_>>(),
+                pauses("No microphone is connected."),
+            ),
+            (
+                too_long.collect(),
+                closed("Two minutes are the most for one time."),
+            ),
         ] {
             let (shown, _) = run(world(next));
             assert!(matches!(&shown[shown.len() - 2], Moment::Kept { .. }));
-            assert_eq!(shown.last(), Some(&closed(why)));
+            assert_eq!(shown.last(), Some(&why));
         }
     }
 

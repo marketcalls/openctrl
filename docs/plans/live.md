@@ -45,7 +45,7 @@ Each part is useful without the next one, and goes to the owner to try.
    - A question that takes words is answered by voice. A question about safety is not.
    - Done when: tests with a fake desktop show that no step of the old plan runs after the new words.
 2. **Hands-free.** A click on the microphone in the bar, and it listens until the next click or until the bar closes.
-   - A pause of 0.9 s ends a sentence, and 2 s after a word like "and". Too short cuts people off, too long feels slow.
+   - A pause of 0.9 s ends a sentence, and 2 s after a word like "and" or "don't". What follows still belongs to it. Too short cuts people off, too long feels slow.
    - While the computer plays sound itself, a video could give commands. So only a few words count, and only if nothing else is
      said: stop, wait, pause, play, louder, quieter, mute, unmute, next, and a yes with the number that the question shows, also
      "stop the music", "pause the video" and "गाना बंद करो". None of

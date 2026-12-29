@@ -3,12 +3,13 @@
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::habits::asks_anew;
+use super::super::names::is_made_of_a_website;
 use super::super::read::Reading;
 use super::super::system;
 use super::super::uia::{ABOVE_US, ANSWER};
 use super::super::watch::listen;
 use super::{BUSY, Done, SIGN, bring};
-use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
+use crate::closing::{ASKS, ASKS_BEHIND, ENDS, runs_inside, still_open};
 use openctrl_core::screen::{Signal, Trouble};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
@@ -55,7 +56,9 @@ impl Desk {
                 // Switched off, so it waits for something, whatever that is.
                 let waits = open.iter().all(|(it, _)| !system::is_enabled(**it));
                 if !waits && asking == 0 {
-                    return Err(Trouble::Failed(still_open(&found.target.app.name)));
+                    let app = &found.target.app;
+                    let browser = self.browser_around(found);
+                    return Err(Trouble::Failed(still_open(app, browser.as_deref())));
                 }
                 self.show_question(open.iter().map(|it| *it.0), signal)?;
                 return Ok(Some(ASKS.into()));
@@ -67,6 +70,10 @@ impl Desk {
     /// The system does it, and the app cannot save anything.
     pub fn end_app(&mut self, found: &Found, signal: &Signal) -> Done {
         let app = &found.target.app;
+        // Its window belongs to the program that shows every other page as well.
+        if let Some(browser) = self.browser_around(found) {
+            return Err(Trouble::Failed(runs_inside(&browser)));
+        }
         // The frame around an app from the store belongs to a program that all of them share.
         let mut programs: Vec<_> = found.windows.iter().map(|it| system::app_of(*it)).collect();
         programs.retain(|it| self.windows.programs.running(*it).id == app.id);
@@ -87,6 +94,14 @@ impl Desk {
             listen(Duration::from_millis(50));
         }
         Ok(None)
+    }
+
+    /// The name of the browser, if the app is made of a website.
+    fn browser_around(&mut self, found: &Found) -> Option<String> {
+        let app = &found.target.app;
+        let is_website = |it: &HWND| is_made_of_a_website(&system::entry(*it), &app.id);
+        let is_inside = found.windows.iter().any(is_website);
+        is_inside.then(|| self.windows.programs.running(app.pid).name)
     }
 
     fn asks_inside(&mut self, window: HWND, before: Option<&Reading>) -> bool {

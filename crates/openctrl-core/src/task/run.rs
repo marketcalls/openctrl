@@ -18,6 +18,7 @@ use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
 };
+use crate::spoken::joined;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -226,6 +227,7 @@ impl<'w, 'a> Run<'w, 'a> {
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),
+                for_good: self.memory.for_good.clone(),
                 found_out: Some(self.memory.said.join("\n"))
                     .filter(|text| !text.is_empty() && outcome != Outcome::Stopped),
             },
@@ -316,10 +318,9 @@ impl<'w, 'a> Run<'w, 'a> {
                 // All of it, or the rules would only see one half of the request.
                 if told.english.is_some() || english.is_some() {
                     let before = told.english.take().unwrap_or_else(|| known.clone());
-                    told.english = Some(format!("{before}\n{}", wish.in_english()));
+                    told.english = Some(joined(&before, wish.in_english()));
                 }
-                *known += "\n";
-                *known += words;
+                *known = joined(known, words);
             }
             memory.learned = true;
             memory.record.correct();

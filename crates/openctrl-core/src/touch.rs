@@ -30,6 +30,7 @@ use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
 use asks::{ASKS, asks_about_it, asks_first, in_dialog};
+pub(crate) use front::IF_THIS_WINDOW;
 use keys::Wanted;
 use std::slice;
 use std::time::Duration;
@@ -62,6 +63,8 @@ pub enum Touch {
     Edit(Edit),
     ShowNumbers,
     ShowGrid,
+    /// What openctrl did last, and no key does that.
+    TakeBack,
 }
 
 /// What has numbers on the screen, in the order of the numbers, from 1.
@@ -130,6 +133,13 @@ pub fn read(text: &str) -> Option<Touch> {
     (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
 }
 
+/// Whether it is about what was done last. "Undo" alone is the key, whatever came before.
+pub fn takes_back(text: &str) -> bool {
+    let words = said(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    matches!(words[..], ["undo", "it" | "this" | "that"])
+}
+
 fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
     let (name, tick) = match words {
         ["select" | "choose" | "pick", name @ ..] => (name, None),
@@ -175,10 +185,26 @@ pub fn read_number(text: &str, numbered: &Numbered) -> Option<Touch> {
     }
 }
 
+/// "Fifty" sounds like "fifteen", so nothing gets the 50. What bears such a number could be "Delete".
+fn sounds_like_a_teen(number: usize) -> bool {
+    number % 10 == 0 && number % 100 >= 30
+}
+
+/// The number of the thing at this place in the list.
+pub fn number(place: usize) -> usize {
+    let mut all = (1..).filter(|it| !sounds_like_a_teen(*it));
+    all.nth(place).unwrap_or(usize::MAX)
+}
+
 /// The one with this number.
 fn nth<'a, T>(words: &[&str], all: &'a [T]) -> Option<&'a T> {
-    let number = answer::only_number(words)?;
-    all.get(usize::try_from(number).ok()?.checked_sub(1)?)
+    let mut wanted = usize::try_from(answer::only_number(words)?).ok()?;
+    if sounds_like_a_teen(wanted) {
+        // There is no such number on the screen, so the person said the other one.
+        wanted = wanted / 100 * 100 + 10 + wanted % 100 / 10;
+    }
+    let mut all = all.iter().enumerate();
+    all.find_map(|(place, it)| (number(place) == wanted).then_some(it))
 }
 
 /// "Drag 7 to 12".
@@ -257,6 +283,16 @@ impl Touch {
         has_place.then_some(text)
     }
 
+    /// What takes it back in the app where it was done, if keys can do that.
+    pub fn taken_back_by(&self) -> Option<Touch> {
+        let wanted = match self {
+            Touch::Type(..) | Touch::Edit(_) => Wanted::Undo,
+            Touch::Keys(stroke, _) => stroke.taken_back_by()?,
+            _ => return None,
+        };
+        Some(Touch::Keys(Stroke::Wanted(wanted), 1))
+    }
+
     /// By the same rules as everything else. Blocks, so never on the UI thread. `last` is what was typed a moment ago.
     pub fn carry_out(
         &self,
@@ -284,6 +320,7 @@ impl Touch {
         let mut is_chosen = true;
         let (action, done) = match self {
             Touch::ShowGrid => return grid::over(&look, system),
+            Touch::TakeBack => return Touched::Nothing,
             Touch::InGrid(grid, chosen) => {
                 leave(last);
                 return grid.carry_out(*chosen, &look, told, hands);

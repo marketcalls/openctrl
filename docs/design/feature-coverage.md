@@ -158,6 +158,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Errors in plain words, with one button that leads to the fix | 1 |
 | After a fault of its own, openctrl starts again and brings the bar back to whoever spoke to it (built) | 1 |
 | Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version; the bar comes back and listens to whoever spoke to it before | 1 |
+| Open the app's own settings, close its windows and move the bar by voice (built) | 1 |
 | Change the app's own settings by command: spoken replies, effort, background mode | 5 |
 | Search inside settings | 5 |
 | Updates can also install by themselves, if the user turns that on | 7 |

@@ -1,0 +1,191 @@
+//! What a person says about the windows of openctrl itself. Whatever else they say is for the app behind those.
+
+use crate::panel::Panel;
+use crate::place::Edge;
+use crate::settings::SettingsWindow;
+use crate::setup::SetupWindow;
+use gpui::{AnyWindowHandle, App};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Own {
+    /// The one in front. Without one, the words are for an app.
+    Close,
+    Minimize,
+    Settings,
+    /// The bar goes to these edges, or back to where it was at first.
+    Move(Vec<Edge>),
+}
+
+/// `words` are in small letters, without signs and without "please" and "the".
+pub fn read(words: &[String]) -> Option<Own> {
+    // "openctrl's" comes as two words.
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let words: Vec<_> = words.into_iter().filter(|word| *word != "s").collect();
+    match words[..] {
+        ["close", ref what @ ..] if is_window(what) => Some(Own::Close),
+        ["minimize" | "minimise", ref what @ ..] if is_window(what) => Some(Own::Minimize),
+        ["open", "up", ref what @ ..]
+        | ["show", "me", ref what @ ..]
+        | ["open" | "show", ref what @ ..]
+            if are_own_settings(what) =>
+        {
+            Some(Own::Settings)
+        }
+        ["move" | "put", "bar", ref to @ ..] => edges(to).map(Own::Move),
+        _ => None,
+    }
+}
+
+/// Only of the window that is in front.
+fn is_window(what: &[&str]) -> bool {
+    const IT: [&str; 7] = [
+        "it", "this", "that", "window", "settings", "your", "openctrl",
+    ];
+    what.iter().all(|word| IT.contains(word))
+}
+
+/// Any others are those of the computer or of an app.
+fn are_own_settings(what: &[&str]) -> bool {
+    matches!(
+        what,
+        ["your" | "openctrl", "settings"]
+            | ["your", "own", "settings"]
+            | ["settings", "of", "openctrl"]
+            | ["open", "control", "settings"] // how it sounds
+    )
+}
+
+fn edges(to: &[&str]) -> Option<Vec<Edge>> {
+    const BETWEEN: [&str; 13] = [
+        "to", "at", "on", "in", "into", "of", "a", "further", "more", "screen", "side", "edge",
+        "corner",
+    ];
+    let (mut edges, mut is_first_place) = (Vec::new(), false);
+    for word in to {
+        edges.push(match *word {
+            "top" | "up" | "upper" => Edge::Top,
+            "bottom" | "down" | "lower" => Edge::Bottom,
+            "left" => Edge::Left,
+            "right" => Edge::Right,
+            "back" | "middle" | "center" | "centre" => {
+                is_first_place = true;
+                continue;
+            }
+            word if BETWEEN.contains(&word) => continue,
+            _ => return None,
+        });
+    }
+    let has = |edge| edges.contains(&edge);
+    let is_both = has(Edge::Top) && has(Edge::Bottom) || has(Edge::Left) && has(Edge::Right);
+    (!is_both && (is_first_place || !edges.is_empty())).then_some(edges)
+}
+
+/// The one that the person works in, if there is one. The bar and its numbers only float above the others.
+pub fn in_front(cx: &mut App) -> Option<AnyWindowHandle> {
+    let is_one = |it: &AnyWindowHandle| {
+        it.downcast::<SettingsWindow>().is_some() || it.downcast::<SetupWindow>().is_some()
+    };
+    let active = cx.active_window();
+    let mut all = cx.windows().into_iter().filter(is_one);
+    all.find(|it| {
+        let panel = it.update(cx, |_, window, _| Panel::of(window)).ok();
+        match panel.flatten() {
+            Some(panel) => panel.is_in_front(),
+            None => active == Some(*it),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::place::Edge::{Bottom, Left, Right, Top};
+
+    fn own(text: &str) -> Option<Own> {
+        let words: Vec<_> = text.split(' ').map(String::from).collect();
+        read(&words)
+    }
+
+    #[test]
+    fn a_window_of_openctrl_can_be_closed_and_minimized() {
+        for (does, means) in [("close", Own::Close), ("minimize", Own::Minimize)] {
+            for what in [
+                "",
+                "it",
+                "this",
+                "that",
+                "window",
+                "this window",
+                "settings",
+                "your settings",
+                "openctrl settings",
+                "openctrl s settings",
+                "settings window",
+            ] {
+                let text = format!("{does} {what}");
+                assert_eq!(own(text.trim()), Some(means.clone()), "{text}");
+            }
+            for what in ["tab", "all windows", "mail", "other window", "settings app"] {
+                assert_eq!(own(&format!("{does} {what}")), None, "{what}");
+            }
+        }
+    }
+
+    /// "The settings" and "my settings" are those of the computer.
+    #[test]
+    fn only_its_own_settings_are_meant_by_name() {
+        for text in [
+            "open your settings",
+            "show me your settings",
+            "show your settings",
+            "open up your settings",
+            "open openctrl settings",
+            "open openctrl s settings",
+            "open settings of openctrl",
+            "open open control settings",
+        ] {
+            assert_eq!(own(text), Some(Own::Settings), "{text}");
+        }
+        for text in [
+            "open settings",
+            "open my settings",
+            "show settings",
+            "open mail settings",
+            "open your mail",
+            "your settings",
+            "change your settings",
+            "open control settings",
+        ] {
+            assert_eq!(own(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_bar_goes_where_they_send_it() {
+        for (text, edges) in [
+            ("move bar down", vec![Bottom]),
+            ("move bar to bottom", vec![Bottom]),
+            ("put bar at top of screen", vec![Top]),
+            ("move bar to left", vec![Left]),
+            ("move bar to right side", vec![Right]),
+            ("put bar in upper right corner", vec![Top, Right]),
+            ("move bar further down", vec![Bottom]),
+            ("move bar back", vec![]),
+            ("put bar in middle", vec![]),
+        ] {
+            assert_eq!(own(text), Some(Own::Move(edges)), "{text}");
+        }
+        for text in [
+            "move bar",
+            "move bar up and down",
+            "move bar up down",
+            "put bar at left right",
+            "move bar to second page",
+            "move window down",
+            "move bar chart down",
+            "put sam in bar",
+        ] {
+            assert_eq!(own(text), None, "{text}");
+        }
+    }
+}

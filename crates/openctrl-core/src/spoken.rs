@@ -6,11 +6,11 @@ use crate::indian;
 use std::ops::Range;
 
 /// Nobody ends a sentence with one of these. They take a breath.
-const UNFINISHED: [&str; 40] = [
+const UNFINISHED: [&str; 45] = [
     "and", "or", "but", "then", "to", "the", "a", "an", "at", "of", "for", "from", "with", "into",
     "about", "by", "as", "than", "until", "my", "your", "our", "their", "is", "because", "if",
     "when", "which", "called", "named", "saying", "dot", "slash", "dash", "hyphen", "comma", "uh",
-    "um", "er", "hmm",
+    "um", "er", "hmm", "dont", "never", "without", "except", "unless",
 ];
 /// Nor with these.
 const BEGUN: [&[&str]; 9] = [
@@ -44,7 +44,7 @@ pub fn is_unfinished(spoken: &str) -> bool {
     // The model sets a full stop after every pause, so it says nothing.
     let words = spoken.split_whitespace();
     let words: Vec<_> = words
-        .map(|word| without_mark(word).0.to_lowercase())
+        .map(|word| without_mark(word).0.replace(APOSTROPHES, "").to_lowercase())
         .collect();
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let is_begun = |words: &[&str]| BEGUN.iter().any(|begun| words.ends_with(begun));
@@ -69,10 +69,23 @@ pub fn is_unfinished(spoken: &str) -> bool {
             &before[before.len().saturating_sub(2)..],
         ),
         "that" => said(&TELLS, before),
+        // "Do not", but "why not?" and "I hope not" are whole.
+        "not" => before
+            .last()
+            .is_none_or(|it| ["do", "does", "should", "must", "but", "and"].contains(it)),
         word if NEEDS_MORE.contains(&word) => before.last().is_none_or(|it| COMMAND.contains(it)),
         word if PLEASE.contains(&word) => before.is_empty() || is_begun(before),
         word => UNFINISHED.contains(&word) || is_begun(&words) || indian::goes_on(word),
     }
+}
+
+/// What was said first, and what the person added later. After "but don't" and a breath, "send it" is no order.
+pub fn joined(before: &str, more: &str) -> String {
+    if is_unfinished(before) {
+        let before = before.trim_end().trim_end_matches(MARKS);
+        return format!("{before} {}", more.trim_start());
+    }
+    format!("{before}\n{more}")
 }
 
 /// The words, with "example dot com" as "example.com". Everything else stays as it is.
@@ -174,12 +187,13 @@ mod tests {
             If|open the calculator if|when|Search for|Sam at the rate|open my dash|write hello Sam comma|turn on|\
             switch off the light and turn|zoom in on|put this on|Chrome open பண்ணிட்டு|Chrome open pannitu|Chrome खोलकर|\
             Sam को|sam ko|Sam-க்கு|Samக்கு|मुझे|उसके बाद|लेकिन|ஆனா|அப்பறம்|तो|Chrome में|Chrome खोल के|\
-            open www dot example dot|Open example dot com slash";
+            open www dot example dot|Open example dot com slash|Don't|Don\u{2019}t.|do not|Write Sam a mail, but don't|\
+            Write it, but please do not|never|Buy it without|Delete all of them except|open it unless";
         const ENDS: &str = "Turn it on.|turn the light on|switch it on|Undo that.|delete that|send that|Log in.|sign in|\
             log me in|zoom in|what is that|What does it say|read what they say|thank you|Thank you.|how are you|\
             Is the shop open|Calculator open|press enter|click search|Open the calculator, please.|open calculator now|\
             open calculator also|Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
-            open example dot to|Can you open the calculator|what can I type";
+            open example dot to|Can you open the calculator|what can I type|Why not?|of course not|I hope not|never mind";
         for words in WAITS.split('|') {
             assert!(is_unfinished(words), "{words}");
         }
@@ -205,6 +219,31 @@ mod tests {
         for words in ["Chrome open karo.", "Chrome open பண்ணு.", "Chrome खोलो।"]
         {
             assert!(!is_unfinished(words), "{words}");
+        }
+    }
+
+    /// What takes something back must reach the words that come after the breath.
+    #[test]
+    fn what_comes_after_a_breath_belongs_to_the_words_before_it() {
+        for (before, more, all) in [
+            (
+                "Write it, but don't.",
+                "Send it.",
+                "Write it, but don't Send it.",
+            ),
+            (
+                "Delete all except",
+                "the first",
+                "Delete all except the first",
+            ),
+            (
+                "Open the notes.",
+                "Read them.",
+                "Open the notes.\nRead them.",
+            ),
+            ("Don't stop.", "Go on", "Don't stop.\nGo on"),
+        ] {
+            assert_eq!(joined(before, more), all);
         }
     }
 

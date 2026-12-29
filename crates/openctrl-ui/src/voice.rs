@@ -63,6 +63,8 @@ pub enum Moment {
     /// Hands-free is over. `why` is empty if the person wanted that.
     Closed {
         why: String,
+        /// It waits to go on by itself, such as for the microphone that went away. One that does not says so at the end.
+        pauses: bool,
     },
 }
 
@@ -133,7 +135,8 @@ impl fmt::Debug for Moment {
             Moment::Open(now) => write!(f, "{now:?}"),
             Moment::Aside(aside) => write!(f, "Aside({aside:?})"),
             Moment::Quiet => f.write_str("Quiet"),
-            Moment::Closed { why } => write!(f, "Closed({why})"),
+            Moment::Closed { why, pauses: true } => write!(f, "Pauses({why})"),
+            Moment::Closed { why, .. } => write!(f, "Closed({why})"),
         }
     }
 }

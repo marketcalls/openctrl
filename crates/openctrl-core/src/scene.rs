@@ -26,6 +26,7 @@ pub enum Scene {
         text: String,
         /// What on the screen it is about, if it is one thing there.
         about: Option<Place>,
+        it: It,
     },
     /// Each of these places has its number on the screen, from 1. The person says or types one of them.
     Numbers(Vec<Place>),
@@ -40,6 +41,16 @@ pub enum Scene {
         text: String,
         fix: Option<Fix>,
     },
+}
+
+/// What "copy that" and "close it" mean while an answer is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum It {
+    Answer,
+    /// openctrl only says how its own work went, and nobody wants to copy that.
+    Hint,
+    /// It tells of a window that came up, and that is what they mean.
+    Window,
 }
 
 /// The one button that leads to the solution.

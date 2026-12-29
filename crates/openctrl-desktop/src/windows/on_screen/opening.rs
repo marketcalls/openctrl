@@ -2,6 +2,7 @@
 
 use super::super::test_window;
 use super::*;
+use crate::closing;
 use openctrl_core::screen::Place;
 use std::path::Path;
 
@@ -106,9 +107,28 @@ fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
     // One that does nothing asks nothing, and the person learns how to end it.
     let mut bench = Bench::with("stays");
     let look = bench.look();
-    let name = look.front.name.clone();
-    let still_open = Trouble::Failed(crate::closing::still_open(&name));
-    assert_eq!(bench.run(&look, Action::CloseApp(name)), Err(still_open));
+    let close = Action::CloseApp(look.front.name.clone());
+    let still_open = Trouble::Failed(closing::still_open(&look.front, None));
+    assert_eq!(bench.run(&look, close), Err(still_open));
+}
+
+/// To end it, everything else in the browser would have to go as well.
+#[test]
+#[ignore = "needs a screen"]
+fn an_app_made_of_a_website_is_not_ended_by_force() {
+    let mut bench = Bench::with("website stays");
+    let look = bench.look();
+    let app = look.front.clone();
+    assert_eq!(app.name, test_window::WEBSITE);
+    let browser = system::Programs::default().running(app.pid).name;
+    assert_ne!(browser, app.name);
+    let end = Action::EndApp(app.name.clone());
+    let inside = Trouble::Failed(closing::runs_inside(&browser));
+    assert_eq!(bench.run(&look, end), Err(inside));
+    assert_eq!(bench.app.try_wait().unwrap(), None, "it still runs");
+    let still_open = Trouble::Failed(closing::still_open(&app, Some(&browser)));
+    let close = Action::CloseApp(app.name);
+    assert_eq!(bench.run(&look, close), Err(still_open));
 }
 
 /// Whoever only speaks has no other way to a window that openctrl has made small.

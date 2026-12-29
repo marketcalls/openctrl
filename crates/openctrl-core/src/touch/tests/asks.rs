@@ -28,6 +28,17 @@ fn a_hint_that_an_app_asks_is_known_as_one() {
     assert!(End::Answered(ASKS.into()).app_asks());
     assert!(!End::Answered("It asks something".into()).app_asks());
     assert!(!End::NotDone(ASKS.into()).app_asks());
+    for (text, is_about_one) in [
+        (ASKS, true),
+        (
+            "Notes shows a new window.\nSay it once more if you mean this window.",
+            true,
+        ),
+        ("I see nothing here to press.", false),
+    ] {
+        let end = End::Answered(text.into());
+        assert_eq!(end.is_about_a_window(), is_about_one, "{text}");
+    }
 }
 
 #[test]

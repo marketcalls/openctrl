@@ -1,6 +1,6 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, led, never, of_kind};
+use super::decision::{Decision, ask, is_no_message, led, never, of_kind};
 use super::draw::is_a_shape;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
@@ -225,7 +225,11 @@ impl Judge<'_> {
             Meaning::Replies
                 if self.in_browser() && !around.is_empty() && !meaning::offers_answers(texts()) =>
             {
-                self.does(Kind::Send, Some(control))
+                let sends = self.does(Kind::Send, Some(control));
+                match self.has_nothing_to_send() {
+                    true => is_no_message(sends),
+                    false => sends,
+                }
             }
             Meaning::Agrees => hint().map_or_else(|| self.unknown(control), by_hint),
             Meaning::Goes if self.is_in_other_letters() => self.unknown(control),

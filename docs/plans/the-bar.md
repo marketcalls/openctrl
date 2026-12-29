@@ -26,7 +26,8 @@ commands from step 5. Nothing here clicks or types into another app, so the rule
 2. An address that hides where it leads, such as `https://mybank.com@192.0.2.7`, or one that is not a web page, is refused. (Task 1)
 3. Two apps fit the words: openctrl does not guess, it shows both. (Task 1)
 4. An app was removed after the list was made: the bar says so, and the next command works. (Task 4)
-5. The bar covers something: it can be dragged away, stays there, and never opens on a display that is gone. (Task 3)
+5. The bar covers something: it can be dragged away, or sent away by voice ("move the bar down"), stays there, and never opens on
+   a display that is gone. (Task 3)
 
 ## Tasks
 

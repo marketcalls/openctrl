@@ -6,8 +6,9 @@ use crate::events::Events;
 use crate::home::Preferences;
 use crate::note::{self, Notes, Words};
 use crate::numbers::{self, Numbers, TheBar};
+use crate::own;
 use crate::panel::{self, Panel};
-use crate::place::{self, Moved, SMALLEST};
+use crate::place::{self, Display, Edge, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
@@ -238,11 +239,31 @@ impl Overlay {
         }
     }
 
-    /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them.
+    /// If the bar asked for them, it leaves only now. Otherwise the app from before would come back in front of them. Whoever
+    /// speaks without a key is still heard, or they would need a hand from now on.
     pub fn settings_are_in_front(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.asked_for_settings) {
-            self.leave(cx);
+        if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
+            self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
+            self.numbers_left(cx);
         }
+        if !std::mem::take(&mut self.asked_for_settings) || self.is_busy(cx) || self.asks(cx) {
+            return;
+        }
+        let Slot::Open { window, .. } = self.slot else {
+            return;
+        };
+        if !window.read(cx).is_ok_and(Bar::is_open_soon) {
+            return self.want(State::Hidden, cx);
+        }
+        let _ = window.update(cx, |bar, _, cx| bar.answered_elsewhere(cx));
+        self.want(State::Watching, cx);
+        let keep = self.preferences.read(cx).settings().keep_visible;
+        self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
+        // They open in the middle.
+        let below = |this: &mut Overlay, displays: &[Display]| {
+            this.corner = place::sent(displays, this.corner, &[Edge::Bottom]).0;
+        };
+        self.place_after(below, cx);
     }
 
     fn leave(&mut self, cx: &mut Context<Self>) {
@@ -389,6 +410,7 @@ impl Overlay {
                 self.leave(cx);
             }
             BarEvent::Update(now) => cx.emit(Update(*now)),
+            BarEvent::SceneChanged if self.refuses_numbers(cx) => {}
             BarEvent::SceneChanged if self.puts_numbers(cx) => {
                 self.notes.update(cx, |notes, cx| notes.leave(cx));
                 self.want(State::Watching, cx);
@@ -422,6 +444,17 @@ impl Overlay {
                 }
             }
             BarEvent::Resized => self.place_again(cx),
+            BarEvent::NoteRead => {
+                self.notes.update(cx, |notes, cx| notes.leave(cx));
+                self.note_left(cx);
+            }
+            BarEvent::Move(edges) => {
+                let edges = edges.clone();
+                let send = move |this: &mut Overlay, displays: &[Display]| {
+                    (this.corner, this.moved) = place::sent(displays, this.corner, &edges);
+                };
+                self.place_after(send, cx);
+            }
             BarEvent::Listen(true) => {
                 self.numbers
                     .update(cx, |numbers, _| numbers.bar_was_clicked());
@@ -429,6 +462,20 @@ impl Overlay {
             }
             BarEvent::Listen(false) | BarEvent::Typed => cx.emit(Listens::Not),
         }
+    }
+
+    /// They would stand on a window of openctrl, and belong to an app that nobody sees.
+    fn refuses_numbers(&mut self, cx: &mut Context<Self>) -> bool {
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        let comes = self.scene(cx, |scene| matches!(scene, Scene::Numbers(_)));
+        if !comes || own::in_front(cx).is_none() {
+            return false;
+        }
+        self.engine.numbers_left();
+        let _ = window.update(cx, Bar::refuses_numbers);
+        true
     }
 
     /// Whether numbers now stand on the screen. With anything else that the bar shows, the last ones leave.
@@ -477,7 +524,9 @@ impl Overlay {
             return false;
         };
         let answer = window.read(cx).ok().and_then(|bar| match bar.scene() {
-            Some(Scene::Answer { title, text, about }) => {
+            Some(Scene::Answer {
+                title, text, about, ..
+            }) => {
                 let words = Words {
                     title: title.clone(),
                     text: text.clone(),
@@ -497,7 +546,7 @@ impl Overlay {
         }
         let listens = window.update(cx, |bar, _, cx| {
             bar.answered_elsewhere(cx);
-            bar.is_open() || bar.is_listening()
+            bar.is_open_soon() || bar.is_listening()
         });
         if listens.unwrap_or(false) || keep {
             self.want(State::Watching, cx);
@@ -544,7 +593,7 @@ impl Overlay {
                     };
                     // The system knows where the pointer is now. The window only knows where it saw it last.
                     let in_use = window.update(cx, |bar, window, _| {
-                        if bar.is_listening() || bar.is_open() {
+                        if bar.is_listening() || bar.is_open_soon() {
                             return Some(true);
                         }
                         let corner = Panel::of(window)?.corner()?;
@@ -711,6 +760,15 @@ impl Overlay {
 
     /// The bar keeps its corner while what is below it grows and shrinks.
     fn place_again(&self, cx: &mut Context<Self>) {
+        self.place_after(|_, _| {}, cx);
+    }
+
+    /// `change` gets the displays and says where the corner is from now on.
+    fn place_after(
+        &self,
+        change: impl FnOnce(&mut Overlay, &[Display]) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             let window = this.update(cx, |this, _| match this.slot {
                 Slot::Open { window, .. } => Some(window),
@@ -723,7 +781,9 @@ impl Overlay {
             };
             let place = this.update(cx, |this, _| {
                 this.notice_drag(&panel);
-                let place = place::fit(&panel::displays(), this.corner, size);
+                let displays = panel::displays();
+                change(this, &displays);
+                let place = place::fit(&displays, this.corner, size);
                 this.placed = place.origin;
                 place
             });
@@ -792,7 +852,9 @@ mod tests {
     use crate::updates::tests::FakeUpdater;
     use gpui::TestAppContext;
     use openctrl_core::settings::{Keys, Settings};
-    use openctrl_core::{Action, Choice, Progress, State as StepState, Step as TaskStep, Weight};
+    use openctrl_core::{
+        Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight,
+    };
 
     struct Desk {
         overlay: Entity<Overlay>,
@@ -1100,6 +1162,7 @@ mod tests {
             title: "It is on".into(),
             text: "word ".repeat(words),
             about: None,
+            it: It::Answer,
         };
         desk.show(scene, cx);
         let state = desk.state(cx);
@@ -1130,6 +1193,7 @@ mod tests {
             title: "Here".into(),
             text: String::new(),
             about: Some(crate::note::tests::ABOUT),
+            it: It::Answer,
         };
         desk.show(scene, cx);
     }
@@ -1188,9 +1252,16 @@ mod tests {
         assert_eq!(copied.as_deref(), Some("Here"));
         assert!(note(&desk, cx).0);
         assert_eq!(submitted(), "where is it");
-        say("close it", cx);
-        assert_eq!(note(&desk, cx), (false, false));
-        assert_eq!(submitted(), "where is it");
+        let wanted = wishes(&desk, cx);
+        for words in ["close it", "Close."] {
+            say(words, cx);
+            assert_eq!(note(&desk, cx), (false, false), "{words}");
+            assert_eq!(submitted(), "where is it", "{words}");
+            assert_eq!(desk.state(cx), State::Watching, "{words}");
+            assert!(wanted.borrow().is_empty(), "it still listens");
+            say("where is it", cx);
+            answer_about_something(&desk, cx);
+        }
     }
 
     #[gpui::test]
@@ -1443,6 +1514,7 @@ mod tests {
             title: "Here".into(),
             text: String::new(),
             about,
+            it: It::Answer,
         };
         desk.show(scene, cx);
         assert_eq!(note(&desk, cx), (false, false));
@@ -1571,9 +1643,70 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(60));
         assert!(!hear(&desk, Moment::Quiet, cx));
         let why = String::new();
-        assert!(hear(&desk, Moment::Closed { why }, cx));
+        assert!(hear(&desk, Moment::Closed { why, pauses: false }, cx));
         cx.executor().advance_clock(Duration::from_secs(10));
         cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    /// A headset that drops out for a moment, just after something was done.
+    #[gpui::test]
+    fn the_bar_waits_together_with_the_listening(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        let closed = |pauses| Moment::Closed {
+            why: "The microphone is gone.".into(),
+            pauses,
+        };
+        desk.submit(cx);
+        wanted.borrow_mut().clear();
+        hear(&desk, open(), cx);
+        desk.show(done(), cx);
+        hear(&desk, closed(true), cx);
+        after(30_000, cx);
+        assert_eq!(desk.state(cx), State::Watching);
+        assert!(wanted.borrow().is_empty());
+        hear(&desk, closed(false), cx);
+        after(2_000, cx);
+        assert_eq!(desk.state(cx), State::Hidden);
+        assert_eq!(*wanted.borrow(), [OFF]);
+    }
+
+    /// The bar stays below a note only to listen, and that goes on in a moment.
+    #[gpui::test]
+    fn the_bar_waits_beside_a_note_as_well(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        for (pauses, state) in [(true, State::Watching), (false, State::Hidden)] {
+            desk.press(1, cx);
+            hear(&desk, open(), cx);
+            hear(&desk, says("where"), cx);
+            hear(&desk, Moment::Over("where is it".to_string().into()), cx);
+            let why = String::new();
+            hear(&desk, Moment::Closed { why, pauses }, cx);
+            answer_about_something(&desk, cx);
+            assert!(note(&desk, cx).0, "{pauses}");
+            assert_eq!(desk.state(cx), state, "{pauses}");
+            desk.press(1, cx);
+        }
+    }
+
+    /// The computer locks itself in the evening. Nobody expects a microphone that is on as soon as they unlock it the next day.
+    #[gpui::test]
+    fn the_bar_does_not_wait_all_night(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        hear(&desk, open(), cx);
+        desk.show(done(), cx);
+        let why = String::new();
+        hear(&desk, Moment::Closed { why, pauses: true }, cx);
+        let bar = desk.window(cx);
+        bar.update(cx, |bar, _, _| bar.waits_since(Duration::from_secs(290)))
+            .unwrap();
+        after(10_000, cx);
+        assert_eq!(desk.state(cx), State::Watching);
+        bar.update(cx, |bar, _, _| bar.waits_since(Duration::from_secs(301)))
+            .unwrap();
+        after(2_000, cx);
         assert_eq!(desk.state(cx), State::Hidden);
     }
 
@@ -1789,7 +1922,7 @@ mod tests {
         assert!(listened(cx));
         // Nothing was said for a minute, because a new version is loading.
         let why = String::new();
-        hear(&desk, Moment::Closed { why }, cx);
+        hear(&desk, Moment::Closed { why, pauses: false }, cx);
         assert!(listened(cx));
         desk.keys("x", cx);
         assert!(!listened(cx), "now they type");
@@ -1807,6 +1940,78 @@ mod tests {
         desk.overlay.update(cx, Overlay::settings_are_in_front);
         cx.run_until_parked();
         assert_ne!(desk.state(cx), State::Hidden);
+    }
+
+    /// The voice is needed most where something has to be repaired.
+    #[gpui::test]
+    fn whoever_asks_for_the_settings_by_voice_is_still_heard(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let wanted = wishes(&desk, cx);
+        hear(&desk, open(), cx);
+        let refused = Scene::Problem {
+            title: "I cannot use the AI that you chose".into(),
+            text: String::new(),
+            fix: Some(openctrl_core::Fix {
+                label: "Open the settings".into(),
+                way: openctrl_core::Way::Settings(Part::Ai),
+            }),
+        };
+        desk.show(refused, cx);
+        hear(&desk, says("open"), cx);
+        let words = "open the settings".to_string();
+        hear(&desk, Moment::Over(words.into()), cx);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        hear(&desk, open(), cx);
+        after(30_000, cx);
+        assert_eq!(
+            desk.state(cx),
+            State::Watching,
+            "the settings keep the keyboard"
+        );
+        let is_empty = desk
+            .window(cx)
+            .read_with(cx, |bar, _| bar.scene().is_none());
+        assert!(is_empty.unwrap(), "it would stand in front of them");
+        assert!(wanted.borrow().is_empty());
+        let why = String::new();
+        hear(&desk, Moment::Closed { why, pauses: false }, cx);
+        after(2_000, cx);
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    /// They come up over the app that the numbers belong to, and nobody has asked the bar for them.
+    #[gpui::test]
+    fn no_numbers_stay_when_the_settings_come(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        hear(&desk, open(), cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        desk.show(numbered(), cx);
+        assert_eq!(shown(cx), 3);
+        let before = desk.engine.forgotten.get();
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
+        assert_eq!(shown(cx), 0);
+        assert!(desk.engine.forgotten.get() > before);
+    }
+
+    /// Nobody could stop it any more.
+    #[gpui::test]
+    fn a_task_stays_in_the_bar_when_the_settings_come(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(working(), cx);
+        hear(&desk, open(), cx);
+        let words = "open your settings".to_string();
+        hear(&desk, Moment::Over(words.into()), cx);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
+        let works = |bar: &Bar, _: &gpui::App| matches!(bar.scene(), Some(Scene::Working(_)));
+        assert!(desk.window(cx).read_with(cx, works).unwrap());
+        after(30_000, cx);
+        assert_eq!(desk.state(cx), State::Watching);
     }
 
     /// Goes to the settings from a problem, comes back and presses Return.

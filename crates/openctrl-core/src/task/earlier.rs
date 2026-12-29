@@ -1,12 +1,12 @@
 //! What the person asked for a moment ago, so that the next words can go on from there: "18 - 23", and then "add 11 to that".
 
 use super::page::{lines, passage, quote};
-use super::{Outcome, Report, words};
+use super::{Outcome, Report, SoFar, words};
 use crate::Wish;
 use crate::privacy::Masker;
 use crate::safety::Painted;
 use crate::scene::{Progress, State};
-use crate::touch::HOW_TO_ANSWER;
+use crate::touch::{HOW_TO_ANSWER, IF_THIS_WINDOW};
 use std::time::Duration;
 
 /// A command that is over.
@@ -78,23 +78,19 @@ impl<T: Into<String>> From<T> for Words {
 
 impl From<&Report> for End {
     fn from(report: &Report) -> End {
-        let did = last_of(&report.so_far.did);
-        let words = |text: &str, did: &[String]| Words {
+        let mut did = steps_of(&report.so_far);
+        let words = |text: &str, did: Vec<String>| Words {
             text: text.into(),
             read_in: report.read_in.clone(),
             painted: report.painted.clone(),
-            did: did.to_vec(),
+            did,
         };
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text, did)),
             Outcome::Said(text) => End::Answered(words(text, did)),
             _ => {
-                let all: Vec<_> = did
-                    .iter()
-                    .chain(&report.so_far.found_out)
-                    .cloned()
-                    .collect();
-                End::NotDone(words(&all.join("\n"), &[]))
+                did.extend(report.so_far.found_out.clone());
+                End::NotDone(words(&did.join("\n"), Vec::new()))
             }
         }
     }
@@ -121,7 +117,7 @@ impl End {
             return End::nothing();
         }
         End::NotDone(Words {
-            text: last_of(&did).join("\n"),
+            text: last_of(&did, STEPS).join("\n"),
             read_in: vec![String::new()], // it may have been anywhere
             ..Words::default()
         })
@@ -129,6 +125,15 @@ impl End {
 
     pub fn text(&self) -> &str {
         &self.words().text
+    }
+
+    /// Only an answer, or it did not even begin.
+    pub fn did_nothing(&self) -> bool {
+        match self {
+            End::Done(_) => false,
+            End::Answered(words) => words.did.is_empty(),
+            End::NotDone(words) => words.text.is_empty(),
+        }
     }
 
     fn words(&self) -> &Words {
@@ -144,6 +149,12 @@ impl End {
     /// Whether they were told that an app asks something, and how to answer it.
     pub fn app_asks(&self) -> bool {
         matches!(self, End::Answered(words) if words.text.ends_with(HOW_TO_ANSWER))
+    }
+
+    /// Whether they were told of a window that came up. Then "close it" is about that one.
+    pub fn is_about_a_window(&self) -> bool {
+        let came_up = matches!(self, End::Answered(words) if words.text.ends_with(IF_THIS_WINDOW));
+        came_up || self.app_asks()
     }
 
     /// Where the AI may have got its words from.
@@ -164,6 +175,8 @@ const LONGEST: usize = 400;
 /// Except of the last long answer. The person has read it, and "put that into my notes" means all of it.
 const LAST_ANSWER: usize = 4_000;
 const STEPS: usize = 1_000;
+/// Of those that nobody can take back, because one of them missing is a message that somebody gets twice.
+const FOR_GOOD: usize = 4_000;
 
 /// Which answer that is.
 fn last_answer(earlier: &[Earlier]) -> Option<usize> {
@@ -181,12 +194,35 @@ fn cut(text: &str) -> &'static str {
     }
 }
 
+/// First who got something or what is gone, and then the other steps.
+fn steps_of(so_far: &SoFar) -> Vec<String> {
+    let for_good = &so_far.for_good;
+    let is_known = |step: &&String| for_good.iter().any(|it| it.step == **step);
+    let others: Vec<_> = so_far
+        .did
+        .iter()
+        .filter(|step| !is_known(step))
+        .cloned()
+        .collect();
+    let for_good: Vec<_> = for_good.iter().map(ToString::to_string).collect();
+    let all = [(for_good, FOR_GOOD), (others, STEPS)];
+    let all = all.iter().flat_map(|(steps, most)| {
+        let last = last_of(steps, *most);
+        let cut = match steps.len() - last.len() {
+            0 => None,
+            cut => Some(format!("({cut} earlier steps are left out here)")),
+        };
+        cut.into_iter().chain(last.iter().cloned())
+    });
+    all.collect()
+}
+
 /// So many steps as fit. The last ones matter: whoever goes on must know that the message was sent.
-fn last_of(steps: &[String]) -> &[String] {
+fn last_of(steps: &[String], most: usize) -> &[String] {
     let mut letters = 0;
     let fits = steps.iter().rev().take_while(|step| {
         letters += step.chars().count() + 1;
-        letters <= STEPS
+        letters <= most
     });
     &steps[steps.len() - fits.count()..]
 }
@@ -260,14 +296,18 @@ pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Optio
         };
         if end.is_from_the_screen() {
             let (what, longest, cut) = match end {
-                End::NotDone(_) => (" (this was done before it ended)", STEPS + LONGEST, ""),
+                End::NotDone(_) => {
+                    let longest = FOR_GOOD + STEPS + LONGEST;
+                    (" (this was done before it ended)", longest, "")
+                }
                 _ if Some(at) == last_answer => ("", LAST_ANSWER, cut(&words.text)),
                 _ => ("", LONGEST, ""),
             };
             add(what, &words.text, longest, cut);
         }
         if Some(at) == last_steps {
-            add(" (these steps were done)", &words.did.join("\n"), STEPS, "");
+            let steps = words.did.join("\n");
+            add(" (these steps were done)", &steps, FOR_GOOD + STEPS, "");
         }
     }
     let head =
@@ -292,7 +332,7 @@ mod tests {
     use crate::ai::Usage;
     use crate::learned::Record;
     use crate::scene::Step;
-    use crate::task::SoFar;
+    use crate::task::{ForGood, SoFar};
 
     fn so_far(steps: impl IntoIterator<Item = (String, State)>) -> End {
         let steps = steps.into_iter().map(|(text, state)| Step { text, state });
@@ -359,6 +399,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_what_did_something_can_be_taken_back() {
+        let words = |did: &[&str]| Words {
+            text: "Two are left".into(),
+            did: did.iter().map(|it| it.to_string()).collect(),
+            ..Words::default()
+        };
+        assert!(End::Answered(words(&[])).did_nothing());
+        assert!(!End::Answered(words(&["Pressing Archive"])).did_nothing());
+        assert!(!End::Done(words(&[])).did_nothing());
+        assert!(End::nothing().did_nothing());
+    }
+
+    #[test]
+    fn the_names_of_the_steps_leave_after_a_while() {
+        let words = Words {
+            text: "They are deleted".into(),
+            did: vec!["Pressing first.dmg".into()],
+            ..Words::default()
+        };
+        for (ago, stays) in [(FRESH / 2, true), (FRESH, false)] {
+            let earlier = Earlier {
+                ago,
+                ..before("clean up", End::Done(words.clone()))
+            };
+            let [earlier] = &remembered(vec![earlier])[..] else {
+                panic!("it is gone")
+            };
+            assert_eq!(earlier.end.text(), "They are deleted");
+            assert_eq!(!earlier.end.words().did.is_empty(), stays);
+        }
+    }
+
     /// The name of a step may be somebody else's text, so it stands with what was read. But that alone makes no rule stricter.
     #[test]
     fn what_was_done_is_known_by_its_names() {
@@ -369,7 +442,7 @@ mod tests {
             painted: vec![],
             so_far: SoFar {
                 did: did.iter().map(|it| it.to_string()).collect(),
-                found_out: None,
+                ..SoFar::default()
             },
             turns: 1,
             usage: Usage::default(),
@@ -406,6 +479,51 @@ mod tests {
         let nothing = End::from(&report(Outcome::Said("Four".into()), &[]));
         let all = [before("what is two and two", nothing)];
         assert_eq!(from_the_screen(&all, &mut Masker::default()), None);
+    }
+
+    /// "Stop", and then "send it to the others".
+    #[test]
+    fn who_got_it_stays_known_however_many_steps_there_were() {
+        let sent = |to: &str, is_certain| ForGood {
+            step: "Pressing Send".into(),
+            about: to.into(),
+            is_message: true,
+            is_certain,
+        };
+        let names: Vec<_> = (1..=40).map(|number| format!("Person {number}")).collect();
+        let mut for_good: Vec<_> = names.iter().map(|name| sent(name, true)).collect();
+        for_good.push(sent("Kim", false));
+        let did = (1..=41).flat_map(|_| ["Filling in To", "Filling in Message", "Pressing Send"]);
+        let report = |outcome: Outcome| Report {
+            outcome,
+            about: None,
+            read_in: vec![],
+            painted: vec![],
+            so_far: SoFar {
+                did: did.clone().map(String::from).collect(),
+                for_good: for_good.clone(),
+                found_out: None,
+            },
+            turns: 1,
+            usage: Usage::default(),
+            rest: None,
+            record: Record::default(),
+        };
+        for outcome in [Outcome::Stopped, Outcome::Done("That is all".into())] {
+            let all = [before("send it to everybody", End::from(&report(outcome)))];
+            let text = from_the_screen(&all, &mut Masker::default()).unwrap();
+            for name in &names {
+                assert!(
+                    text.contains(&format!("| Pressing Send: {name}\n")),
+                    "{text}"
+                );
+            }
+            let unclear = "| Pressing Send: Kim (nobody knows whether that worked)\n";
+            assert!(text.contains(unclear), "{text}");
+            assert_eq!(text.matches("Pressing Send").count(), 41, "each only once");
+            assert!(text.contains("Filling in Message"), "{text}");
+            assert!(text.contains("earlier steps are left out here)"), "{text}");
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
-use crate::screen::{Control, Target, Trouble, visible};
+use crate::screen::{Control, Field, Target, Trouble, visible};
 use crate::spoken::plain_words;
 use std::time::Duration;
 
@@ -68,6 +68,29 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
 
 const NAME: usize = 40;
 const TITLE: usize = 80;
+/// Of somebody who got a message, or of something that is gone.
+const LONGEST_ABOUT: usize = 60;
+
+/// Whom a message is for, or what is deleted, as far as the window shows it. "Pressing Send" is the same for everybody.
+pub(super) fn about(target: &Target, is_message: bool) -> String {
+    let row = target.control.as_ref().and_then(|it| it.row.clone());
+    let is_to = |field: &&Field| {
+        let words = plain_words(&field.name);
+        let is_to =
+            |word: &String| matches!(word.as_str(), "to" | "cc" | "recipient" | "recipients");
+        is_message && words.iter().any(is_to)
+    };
+    let to = || {
+        let fields = target.fields.iter().filter(is_to);
+        let all: Vec<_> = fields.map(|field| field.content.trim()).collect();
+        all.join(" ")
+    };
+    let selected = || target.selected.join(", ");
+    let title = || target.window.as_ref().map(|it| it.title.clone());
+    let all = [row, Some(to()), Some(selected()), title()];
+    let first = all.into_iter().flatten().find(|it| !it.trim().is_empty());
+    short(&first.unwrap_or_default(), LONGEST_ABOUT)
+}
 
 fn name(control: Option<&Control>) -> String {
     match control.map(|control| short(&control.name, NAME)) {

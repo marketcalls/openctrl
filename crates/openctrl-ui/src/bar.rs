@@ -6,8 +6,9 @@ use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
 use crate::home::{Changed, Preferences};
 use crate::icon::{self, Icon};
+use crate::own::{self, Own};
 use crate::parts::{Button, Kind, SEMIBOLD, pressable, surface};
-use crate::place::SMALLEST;
+use crate::place::{Edge, SMALLEST};
 use crate::scene_view::{Pressed, SceneView, with_finished_steps};
 use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
@@ -28,9 +29,9 @@ use gpui::{
 };
 use openctrl_core::short::Short;
 use openctrl_core::touch::{says_no_thanks, says_thanks};
-use openctrl_core::{Action, Fix, Part, Progress, Scene, Way, Weight, Wish};
+use openctrl_core::{Action, Fix, It, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
 
 const ICON_PLACE: &str = if cfg!(target_os = "macos") {
@@ -66,6 +67,10 @@ pub enum BarEvent {
     Typed,
     /// Another window took the keyboard.
     KeyboardLost,
+    /// The person has read the note, and goes on speaking.
+    NoteRead,
+    /// To these edges of the display, or back to where it was at first.
+    Move(Vec<Edge>),
     /// What is shown got higher or lower.
     Resized,
 }
@@ -99,6 +104,8 @@ pub struct Bar {
     listening: Option<Listening>,
     /// It listens without a key.
     open: Option<Open>,
+    /// Since when it only waits to listen again, such as for the microphone. By the clock, because a computer can sleep.
+    pauses: Option<SystemTime>,
     /// What the bar itself put into the line last. Anything else there was typed.
     wrote: String,
     /// What those words mean, if they were spoken in another language.
@@ -152,6 +159,9 @@ enum To {
 
 /// Between a card that leaves because the person begins to speak, and their first word. The key has to be held for a moment.
 const STILL_KNOWN: Duration = Duration::from_secs(2);
+
+/// For how long the bar stays while it only waits to listen again.
+const PAUSES: Duration = Duration::from_secs(5 * 60);
 
 /// What can be said to a card that is only there to be read. A question has rules of its own, see [`asked`].
 fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
@@ -285,6 +295,7 @@ impl Bar {
             news: None,
             listening: None,
             open: None,
+            pauses: None,
             wrote: String::new(),
             english: None,
             translated_from: None,
@@ -329,8 +340,9 @@ impl Bar {
         self.asked_to_listen = false;
         match moment {
             Moment::Open(now) => return self.keep_open(Some(now), window, cx),
-            Moment::Closed { why } => {
+            Moment::Closed { why, pauses } => {
                 self.keep_open(None, window, cx);
+                self.pauses = pauses.then(SystemTime::now);
                 if !why.is_empty() {
                     self.about_words = Some(why);
                     self.needs_settings = true;
@@ -559,6 +571,12 @@ impl Bar {
                 }
                 !paused
             }
+            Moment::Over(wish) if self.is_about_openctrl(&wish, cx) => {
+                if !paused {
+                    self.engine.press(Action::Resume);
+                }
+                !paused
+            }
             Moment::Over(wish) => match self.short_for_task(&wish) {
                 Some(Short::Wait) => self.waits("Say “go on” when I should continue"),
                 Some(Short::No) => self.waits("What should I do instead?"),
@@ -616,6 +634,17 @@ impl Bar {
     /// It listens hands-free, whether someone speaks or not.
     pub fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+
+    /// The same, or it will in a moment, such as when the microphone is back. Nobody expects that the next day.
+    pub fn is_open_soon(&self) -> bool {
+        let is_soon = |since: SystemTime| since.elapsed().is_ok_and(|time| time < PAUSES);
+        self.is_open() || self.pauses.is_some_and(is_soon)
+    }
+
+    #[cfg(test)]
+    pub fn waits_since(&mut self, time: Duration) {
+        self.pauses = Some(SystemTime::now() - time);
     }
 
     /// The person speaks right now.
@@ -724,7 +753,11 @@ impl Bar {
             let is_free = wish.spoken && self.scene.is_none();
             return is_free && (self.is_about_the_note(wish, cx) || self.answers_news(wish, cx));
         };
-        let is_answer = matches!(scene, Scene::Answer { .. });
+        let it = match scene {
+            Scene::Answer { it, .. } => Some(it),
+            _ => None,
+        };
+        let is_answer = it.is_some();
         let is_read = is_answer || matches!(scene, Scene::Done { .. });
         // Whoever thanks has read it.
         let goes_on_reading =
@@ -737,9 +770,15 @@ impl Bar {
         let said = buttons.find(|(label, _)| says_button(wish, label));
         drop(buttons);
         let said = said.map(|(_, pressed)| pressed);
-        let said = said.or_else(|| meant_for_an_answer(wish).filter(|_| is_answer));
-        let Some(pressed) = said else {
-            return false;
+        let pressed = match (said, meant_for_an_answer(wish), it) {
+            (Some(pressed), ..) => pressed,
+            // It has gone already. Only the word on the button closes everything, because no word brings the bar back.
+            (_, Some(Pressed::Close), Some(It::Answer | It::Hint)) if self.is_open() => {
+                return true;
+            }
+            (_, Some(pressed), Some(It::Answer)) => pressed,
+            (_, Some(Pressed::Close), Some(It::Hint)) => Pressed::Close,
+            _ => return false,
         };
         self.scene = Some(scene);
         self.press(pressed, cx);
@@ -751,8 +790,44 @@ impl Bar {
         let Some(pressed) = meant_for_an_answer(wish).filter(|_| self.noted.is_some()) else {
             return false;
         };
-        self.press(pressed, cx);
+        if matches!(pressed, Pressed::Close) && self.is_open() {
+            cx.emit(BarEvent::NoteRead);
+        } else {
+            self.press(pressed, cx);
+        }
         true
+    }
+
+    /// Whether it was about openctrl itself. That is done here, because the engine only knows the windows of other apps.
+    fn is_about_openctrl(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let about = texts.find_map(|text| own::read(&without_fillers(text)));
+        match about {
+            Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
+            Some(Own::Move(edges)) => cx.emit(BarEvent::Move(edges)),
+            Some(does @ (Own::Close | Own::Minimize)) => {
+                let Some(window) = own::in_front(cx) else {
+                    return false;
+                };
+                let _ = window.update(cx, |_, window, _| match does {
+                    Own::Close => window.remove_window(),
+                    _ => window.minimize_window(),
+                });
+            }
+            None => return false,
+        }
+        true
+    }
+
+    /// Instead of the numbers that have just come.
+    pub fn refuses_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let why = Scene::Answer {
+            title: "This is my own window".into(),
+            text: "I press nothing in it. Say \u{201c}close this window\u{201d} to go on.".into(),
+            about: None,
+            it: It::Window,
+        };
+        self.show(why, window, cx);
     }
 
     /// Call it when the note is gone.
@@ -883,6 +958,7 @@ impl Bar {
         self.getting_ready = false;
         self.listening = None;
         self.open = None;
+        self.pauses = None;
         self.about_words = None;
         self.needs_settings = false;
         self.asked_to_listen = false;
@@ -931,7 +1007,7 @@ impl Bar {
 
     fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.leaves = false;
-        if self.says_what_is_shown(&wish, cx) {
+        if self.says_what_is_shown(&wish, cx) || self.is_about_openctrl(&wish, cx) {
             self.input.update(cx, |input, cx| input.clear(cx));
             self.ask_for(self.invites(), cx);
             return cx.notify();
@@ -2028,7 +2104,10 @@ pub mod tests {
     }
 
     fn closed(why: &str) -> Moment {
-        Moment::Closed { why: why.into() }
+        Moment::Closed {
+            why: why.into(),
+            pauses: false,
+        }
     }
 
     pub fn submitted(desk: &Desk) -> Vec<String> {
@@ -2380,6 +2459,7 @@ pub mod tests {
             title: "Friday".into(),
             text: "at three".into(),
             about: None,
+            it: It::Answer,
         };
         let desk = at_the_end(answer(), cx);
         hear(&desk, [open(), says("copy"), over("Copy.")], cx);
@@ -2398,6 +2478,7 @@ pub mod tests {
             title: "Friday".into(),
             text: "at three".into(),
             about: None,
+            it: It::Answer,
         };
         for words in [
             "Copy that.",
@@ -2414,12 +2495,22 @@ pub mod tests {
             assert!(shows(&desk, "Copy", cx), "{words}");
             assert_eq!(submitted(&desk), ["plan it"], "{words}");
         }
+        // It is only the answer that goes. Without a hand, nobody could make it listen again.
         for words in ["Close it.", "close that", "close the answer"] {
             let desk = at_the_end(answer(), cx);
             hear(&desk, [open(), says("close"), over(words)], cx);
-            assert!(desk.has_said(BarEvent::Dismissed), "{words}");
+            assert!(!is_shown(&desk, cx), "{words}");
+            assert!(!desk.has_said(BarEvent::Dismissed), "{words}");
             assert_eq!(submitted(&desk), ["plan it"], "{words}");
         }
+        // With a held key it listens again whenever they want.
+        let desk = at_the_end(answer(), cx);
+        let come = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+            bar.type_now(window, cx);
+        };
+        desk.window.update(cx, come).unwrap();
+        hear(&desk, [Moment::Starting, over("close it")], cx);
+        assert!(desk.has_said(BarEvent::Dismissed));
         for words in [
             "copy that file",
             "copy the link",
@@ -2440,6 +2531,82 @@ pub mod tests {
         assert_eq!(submitted(&desk), ["plan it", "copy it"]);
     }
 
+    /// "Notes shows a new window." "Close it." Nobody means the card that says so.
+    #[gpui::test]
+    fn it_is_the_window_that_a_hint_tells_about(cx: &mut TestAppContext) {
+        let hint = |it| Scene::Answer {
+            title: "Notes shows a new window.".into(),
+            text: String::new(),
+            about: None,
+            it,
+        };
+        for (it, words, goes_on) in [
+            (It::Window, "Close it.", true),
+            (It::Window, "close this", true),
+            (It::Window, "copy this", true),
+            (It::Hint, "copy that", true),
+            (It::Hint, "Close it.", false),
+        ] {
+            cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+            let desk = at_the_end(hint(it), cx);
+            hear(&desk, [open(), says("c"), over(words)], cx);
+            let is_last = submitted(&desk).last().is_some_and(|last| last == words);
+            assert_eq!(is_last, goes_on, "{it:?} {words}");
+            assert!(!desk.has_said(BarEvent::Dismissed), "{it:?} {words}");
+            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(copied.as_deref(), Some("before"), "{it:?} {words}");
+        }
+        // Whoever holds a key can always come back.
+        let desk = at_the_end(hint(It::Hint), cx);
+        let come = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
+            bar.type_now(window, cx);
+        };
+        desk.window.update(cx, come).unwrap();
+        hear(&desk, [Moment::Starting, over("close it")], cx);
+        assert!(desk.has_said(BarEvent::Dismissed));
+        // The word on the button is the button.
+        let desk = at_the_end(hint(It::Window), cx);
+        hear(&desk, [open(), says("close"), over("Close.")], cx);
+        assert!(desk.has_said(BarEvent::Dismissed));
+    }
+
+    #[gpui::test]
+    fn what_is_about_openctrl_itself_begins_no_task(cx: &mut TestAppContext) {
+        for (words, event) in [
+            ("Open your settings.", BarEvent::WantsSettings(None)),
+            ("Move the bar down.", BarEvent::Move(vec![Edge::Bottom])),
+        ] {
+            let desk = Desk::new(cx);
+            hear(&desk, [open(), says("o"), over(words)], cx);
+            assert!(desk.has_said(event.clone()), "{words}");
+            assert!(submitted(&desk).is_empty() && desk.text(cx).is_empty());
+            // The bar stands in the way of what the task does, and the task goes on.
+            let desk = at_work(cx);
+            hear(&desk, [open(), says("o"), over(words)], cx);
+            assert!(desk.has_said(event), "{words}");
+            assert!(desk.engine.added.borrow().is_empty(), "{words}");
+            assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume], "{words}");
+        }
+        // In their own language, with what it means in English.
+        let desk = Desk::new(cx);
+        let wish = Wish::spoken("உன் settings திற", Some("Open your settings."));
+        hear(&desk, [open(), says("உன்"), Moment::Over(wish)], cx);
+        assert!(desk.has_said(BarEvent::WantsSettings(None)));
+    }
+
+    /// Whoever closes it does not wait for a microphone any more.
+    #[gpui::test]
+    fn a_closed_bar_waits_for_nothing(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let why = String::new();
+        hear(&desk, [open(), Moment::Closed { why, pauses: true }], cx);
+        let waits = |cx: &TestAppContext| desk.window.read_with(cx, |bar, _| bar.is_open_soon());
+        assert!(waits(cx).unwrap());
+        let hide = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| bar.hidden(cx);
+        desk.window.update(cx, hide).unwrap();
+        assert!(!waits(cx).unwrap());
+    }
+
     /// Somebody who reads says "hmm", and not because they have read it to the end.
     #[gpui::test]
     fn a_word_that_asks_for_nothing_leaves_an_answer_there(cx: &mut TestAppContext) {
@@ -2447,6 +2614,7 @@ pub mod tests {
             title: "The printer".into(),
             text: "Hold both buttons.\nThen wait.".into(),
             about: None,
+            it: It::Answer,
         };
         let desk = at_the_end(answer.clone(), cx);
         for words in ["Hmm.", "Okay.", "I see."] {
@@ -2470,6 +2638,7 @@ pub mod tests {
             title: "It asks something first.".into(),
             text: String::new(),
             about: None,
+            it: It::Answer,
         };
         let answers = ["Okay.", "Yes.", "No.", "No thanks."];
         for is_shown in [true, false] {
@@ -2500,6 +2669,7 @@ pub mod tests {
             title: "The page".into(),
             text: "One more line.\n".repeat(lines),
             about: None,
+            it: It::Answer,
         };
         let desk = at_the_end(answer(200), cx);
         hear(&desk, [open(), says("scroll"), over("Scroll down.")], cx);
@@ -3236,6 +3406,7 @@ pub mod tests {
             title: "The page".into(),
             text: "One more line.\n".repeat(200),
             about: None,
+            it: It::Answer,
         };
         // An answer is all that the person wanted, so it may take more room than a question.
         for (scene, least, most) in [(scene, 200.0, 420.0), (answer, 500.0, 720.0)] {

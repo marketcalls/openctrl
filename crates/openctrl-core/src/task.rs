@@ -189,8 +189,34 @@ pub struct Report {
 pub struct SoFar {
     /// The steps that worked, in the words of the bar.
     pub did: Vec<String>,
+    /// Those that nobody can take back, also if nobody knows whether they worked.
+    pub for_good: Vec<ForGood>,
     /// Answers that the AI had already given when the task ended without being done.
     pub found_out: Option<String>,
+}
+
+/// A step that sent, deleted or paid something.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ForGood {
+    /// In the words of the bar, such as "Pressing Send".
+    pub step: String,
+    /// Who got it, or what is gone.
+    pub about: String,
+    pub is_message: bool,
+    pub is_certain: bool,
+}
+
+impl fmt::Display for ForGood {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.step)?;
+        if !self.about.is_empty() {
+            write!(f, ": {}", self.about)?;
+        }
+        match self.is_certain {
+            true => Ok(()),
+            false => f.write_str(" (nobody knows whether that worked)"),
+        }
+    }
 }
 
 /// Without anything that was typed or shown.

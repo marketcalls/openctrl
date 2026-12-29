@@ -34,7 +34,7 @@ use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::screen::Place;
 use openctrl_core::settings::{AiChoice, Appearance, Settings, SpeechBy};
-use openctrl_core::{Choice, Fix, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
+use openctrl_core::{Choice, Fix, It, Part, Progress, Scene, State, Step as TaskStep, Way, Weight};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -125,6 +125,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                 title: "Yes, until 4:30 pm".into(),
                 text: "The call ends at 3:30, and the next thing on Thursday is the dentist.".into(),
                 about: None,
+                it: It::Answer,
             },
             false,
         ),
@@ -134,6 +135,7 @@ fn scenes() -> Vec<(Scene, bool)> {
                 text: "இந்தப் பக்கத்தில் மூன்று கட்டுரைகள் உள்ளன. முதலாவது நேற்று எழுதப்பட்டது, மற்ற இரண்டும் போன வாரம்."
                     .into(),
                 about: None,
+                it: It::Answer,
             },
             false,
         ),
@@ -484,7 +486,7 @@ fn listening() {
             plays: true,
             ..Open::default()
         }),
-        Moment::Closed { why },
+        Moment::Closed { why, pauses: false },
     ];
     let looks = [("light", Appearance::Light), ("dark", Appearance::Dark)];
     let looks = looks.into_iter().flat_map(|(look, appearance)| {

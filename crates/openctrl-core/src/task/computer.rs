@@ -204,7 +204,9 @@ mod tests {
         };
         assert!(said.len() > 12, "{said:?}");
         for words in said {
-            let is_known = short(words).is_some()
+            // The bar does this one itself, and its own tests say the same words.
+            let is_known = words == "open your settings"
+                || short(words).is_some()
                 || understand(words, std::slice::from_ref(&notes)) != Meaning::Unknown;
             assert!(is_known, "{words}");
         }

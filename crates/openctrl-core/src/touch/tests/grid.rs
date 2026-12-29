@@ -80,7 +80,10 @@ fn a_grid_covers_the_window_with_numbers_that_can_be_said() {
         };
         desk.picture.as_mut().unwrap().place = place;
         let points = grid("show grid", &mut desk).places();
-        assert!((1..=99).contains(&points.len()), "{width} {height}");
+        assert!(
+            !points.is_empty() && number(points.len() - 1) <= 99,
+            "{width} {height}"
+        );
         assert!(points.iter().all(|point| place.holds(*point)));
         // From left to right, and then the next line.
         let next = |pair: &[Place]| pair[0].y < pair[1].y || pair[0].x < pair[1].x;
@@ -119,7 +122,11 @@ fn the_first_number_comes_closer_and_the_second_one_clicks() {
     let fine = closer("nine", &coarse, &mut desk);
     assert_eq!(desk.did, []);
     let points = fine.places();
-    assert!((9..=99).contains(&points.len()), "{}", points.len());
+    assert!(
+        points.len() >= 9 && number(points.len() - 1) <= 99,
+        "{}",
+        points.len()
+    );
     let is_near =
         |point: &Place| (point.x - near.x).abs() < 70.0 && (point.y - near.y).abs() < 60.0;
     assert!(points.iter().all(is_near));

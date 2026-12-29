@@ -2,7 +2,7 @@
 
 mod agents;
 
-use crate::ending::{answer, problem};
+use crate::ending::{answer, hint, problem};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::LastAgent;
@@ -133,7 +133,11 @@ const PERHAPS_DONE: &str =
 
 impl Before {
     fn is_recent(&self) -> bool {
-        self.since.elapsed().is_ok_and(|ago| ago < STILL_MEANT)
+        self.is_within(STILL_MEANT)
+    }
+
+    fn is_within(&self, time: Duration) -> bool {
+        self.since.elapsed().is_ok_and(|ago| ago < time)
     }
 }
 
@@ -152,6 +156,8 @@ enum Begun {
 /// and dearer. It is never written to the disk.
 const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
 const MOST_BEFORE: usize = 12;
+/// Later, "undo that" is more likely about their own work.
+const JUST_DONE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 enum Now {
@@ -307,7 +313,10 @@ impl<S: System> LocalEngine<S> {
                 match now.begin(wish) {
                     Begun::New => number,
                     Begun::Says(text) => return now.show(only_says(text)),
-                    Begun::HowTo(text) => return now.show(answer(&text, None)),
+                    Begun::HowTo(text) => {
+                        let answer = answer(&text, None);
+                        return now.show(hint(answer, &End::Answered(text.into())));
+                    }
                     Begun::GoesOn(job) => {
                         drop(now);
                         return worker.work(&task, number, *job);
@@ -826,6 +835,19 @@ impl Task {
         Some(self.before.pop()?.earlier.wish)
     }
 
+    /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
+    fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
+        let last = self.before.last()?;
+        if self.typed.is_some() || last.earlier.end.did_nothing() || !last.is_within(JUST_DONE) {
+            return None;
+        }
+        let by_keys = match meant(&last.earlier.wish, apps) {
+            Meaning::Touch(touch) => touch.taken_back_by(),
+            _ => None,
+        };
+        Some(by_keys.unwrap_or(Touch::TakeBack))
+    }
+
     /// Whether "try again" would do something a second time.
     fn is_done_perhaps(&self) -> bool {
         let last = self.before.last();
@@ -897,7 +919,12 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
-        Meaning::Touch(touch) => return worker.work(task, number, Job::touch(wish.clone(), touch)),
+        Meaning::Touch(touch) => {
+            let is_about_the_last = touch::takes_back(wish.in_english());
+            let last = is_about_the_last.then(|| lock(task).what_was_done(apps));
+            let touch = last.flatten().unwrap_or(touch);
+            return worker.work(task, number, Job::touch(wish.clone(), touch));
+        }
         Meaning::Unknown => {
             if wish.spoken {
                 system.not_understood();
@@ -1028,6 +1055,7 @@ pub mod tests {
     use crate::job::tests::{FakeTools, press};
     use futures::StreamExt;
     use futures::executor::block_on;
+    use openctrl_core::It;
     use openctrl_core::ai::Step as AiStep;
     use std::path::PathBuf;
 
@@ -1334,6 +1362,7 @@ pub mod tests {
         desk.hears("click new note");
         let shown = format!("{:?}", desk.next());
         assert!(shown.contains("Notes came to the front"), "{shown}");
+        assert!(shown.contains("it: Window"), "that is what they close");
         assert_eq!(pressed(&tools), 0);
         // Now they have seen it. It is not compared with what they spoke to before.
         desk.hears("click new note");
@@ -1654,17 +1683,28 @@ pub mod tests {
         let says = |text: &str| vec![AiStep::Say(text.into())];
         let tools = FakeTools::saying([says(HINT), says("It is warm")]);
         let mut desk = Desk::with(tools.clone(), "make a new note");
-        assert!(matches!(desk.next(), Scene::Answer { .. }));
+        assert!(matches!(desk.next(), Scene::Answer { it: It::Answer, .. }));
         for words in ["Okay.", "Yes.", "No.", "No thanks.", "yes"] {
             assert!(desk.engine.app_asks(), "{words}");
             desk.then(words);
-            let Scene::Answer { title, text, .. } = desk.next() else {
+            let Scene::Answer {
+                title, text, it, ..
+            } = desk.next()
+            else {
                 panic!("{words}");
             };
             assert_eq!(format!("{title}.\n{text}"), HINT, "{words}");
+            assert_eq!(it, It::Window, "{words}");
         }
         assert_eq!(*tools.0.asked.lock().unwrap(), 1);
         assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+        let age = |hours: u64| {
+            let mut task = lock(&desk.engine.task);
+            let last = task.before.last_mut().unwrap();
+            last.since -= Duration::from_secs(hours * 60 * 60);
+        };
+        age(2);
+        assert!(!desk.engine.app_asks(), "nobody means that any more");
         desk.then("how is the weather");
         assert_eq!(desk.answer(), "It is warm");
         assert!(!desk.engine.app_asks());
@@ -2401,10 +2441,11 @@ pub mod tests {
         desk.asks_about();
         *tools.0.text.lock().unwrap() = Some("Password for Sam".into());
         desk.engine.press(WRITE);
-        let Scene::Answer { title, .. } = desk.next() else {
+        let Scene::Answer { title, it, .. } = desk.next() else {
             panic!("no answer")
         };
         assert_eq!(title, "The text from before is not there any more");
+        assert_eq!(it, It::Hint);
         assert_eq!(text(&tools), "Password for Sam");
     }
 
@@ -2432,6 +2473,64 @@ pub mod tests {
         let mut desk = Desk::with(tools.clone(), "click new note");
         assert_eq!(desk.answer(), "Pressed New note");
         assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 0));
+    }
+
+    /// The app in front may hold a letter of their own, and the undo keys would take the last words out of that.
+    #[test]
+    fn undo_that_means_what_openctrl_did_last() {
+        const BY_KEY: &str = "Pressed undo";
+        let after = |first: &str, then: &str, has_ai: bool| {
+            let tools = FakeTools::saying([ready()]);
+            *tools.0.no_ai.lock().unwrap() = !has_ai;
+            *tools.0.text.lock().unwrap() = Some("abc".into());
+            let mut desk = Desk::with(tools.clone(), first);
+            if first.starts_with("open") {
+                desk.finish(Ok(()));
+            }
+            desk.next();
+            desk.then(then);
+            (desk.answer(), desk, tools)
+        };
+        // No key takes these back. The AI knows what was done, and sees what is there now.
+        for first in [
+            "open calculator",
+            "click new note",
+            "press escape",
+            "close window",
+        ] {
+            for that in ["undo that", "Undo it.", "please undo this"] {
+                let (answer, _, tools) = after(first, that, true);
+                assert_eq!(answer, "Ready", "{first}, {that}");
+                assert!(told(&tools, 0).contains(first), "{first}, {that}");
+            }
+            let (answer, ..) = after(first, "undo that", false);
+            assert!(answer.starts_with("I cannot take that back"), "{answer}");
+            // Whoever names the key alone gets it.
+            assert_eq!(after(first, "undo", true).0, BY_KEY, "{first}");
+        }
+        for first in [
+            "type hello",
+            "press delete",
+            "paste",
+            "new line",
+            "undo",
+            "redo",
+        ] {
+            assert_eq!(after(first, "undo that", true).0, BY_KEY, "{first}");
+        }
+        // Nothing was done, so they mean something of their own.
+        assert_eq!(after("show me the word", "undo that", true).0, BY_KEY);
+        let (_, mut desk, _) = after("open calculator", "undo", true);
+        desk.then("open calculator");
+        desk.finish(Ok(()));
+        desk.next();
+        for before in &mut lock(&desk.engine.task).before {
+            before.since -= Duration::from_secs(10 * 60);
+        }
+        desk.then("undo that");
+        assert_eq!(desk.answer(), BY_KEY, "that was long ago");
+        let tools = FakeTools::default();
+        assert_eq!(Desk::with(tools, "undo that").answer(), BY_KEY);
     }
 
     #[test]

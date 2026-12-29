@@ -826,6 +826,9 @@ mod tests {
         let asks = "Notes asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.";
         assert_eq!(outcome, Outcome::Said(asks.into()));
         assert!(End::Answered(asks.into()).app_asks());
+        let about =
+            "Say \u{201c}click\u{201d} and the name of the button. That works in every app.";
+        assert!(!End::Answered(about.into()).app_asks(), "nothing waits");
     }
 
     /// They can scroll as often as they like, also if nobody knows whether anything moved.
@@ -1266,6 +1269,12 @@ mod tests {
             Ok(vec![Action::Adjust(Dial::SoundOff)])
         );
         assert!(!mute.needs_look() && scroll.needs_look());
+        let notes = App {
+            name: "Notes".into(),
+            path: "/Apps/Notes.app".into(),
+        };
+        let end = Local::End(notes);
+        assert!(!end.needs_look(), "what hangs gives no answer");
     }
 
     #[test]

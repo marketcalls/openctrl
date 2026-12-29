@@ -7,6 +7,8 @@ use crate::safety::{Told, Verdict};
 use crate::screen::{Control, ControlId, Look, Target};
 use crate::task::Hands;
 
+pub(crate) const IF_THIS_WINDOW: &str = "Say it once more if you mean this window.";
+
 impl Touch {
     /// What came to the front since they began to say this, if it is not for them to say where it goes.
     ///
@@ -26,7 +28,7 @@ impl Touch {
             }
             true => return None,
         };
-        let again = format!("{came}\nSay it once more if you mean this window.");
+        let again = format!("{came}\n{IF_THIS_WINDOW}");
         Some(stays_closed(look, told, hands).unwrap_or(again))
     }
 }

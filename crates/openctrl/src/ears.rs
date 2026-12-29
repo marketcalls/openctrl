@@ -280,11 +280,7 @@ impl Listener {
             router.pauses(number, false);
             let ended = self.listen_safely(None, changes);
             router.pauses(number, true);
-            match ended {
-                // There was none from the beginning, so nobody knows for which one to wait.
-                Ended::Unplugged if lock(&used).is_none() => Ended::ForGood,
-                ended => ended,
-            }
+            ended
         };
         let is_back = || {
             let settings = home::look(&folder);
@@ -370,6 +366,7 @@ fn broken(by_key: bool) -> Moment {
         true => problem(title, text, None),
         false => Moment::Closed {
             why: format!("{title}. {text}"),
+            pauses: false,
         },
     }
 }
@@ -554,6 +551,10 @@ impl Body for ThisComputer<'_> {
         let recording = microphone::record(&choice.microphone.id)?;
         *lock(self.microphone) = Some(choice.microphone.id.clone());
         Ok(Box::new(recording))
+    }
+
+    fn had_microphone(&self) -> bool {
+        lock(self.microphone).is_some()
     }
 
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
@@ -835,6 +836,7 @@ mod tests {
     use openctrl_core::Part;
     use openctrl_core::hold::End;
     use openctrl_core::settings::{self, Keys};
+    use std::cell::Cell;
 
     const BAR: HoldKey = HoldKey::Shortcut(Keys::AltSpace);
 
@@ -932,7 +934,7 @@ mod tests {
         let why = loop {
             assert!(Instant::now() < end, "nobody said why");
             match moments.try_recv() {
-                Ok((Aim::Bar, Moment::Closed { why })) => break why,
+                Ok((Aim::Bar, Moment::Closed { why, .. })) => break why,
                 _ => thread::sleep(Duration::from_millis(5)),
             }
         };
@@ -1053,6 +1055,27 @@ mod tests {
         assert!(listened > 1);
     }
 
+    /// A headset that is taken off and put on again all day.
+    #[test]
+    fn a_microphone_that_worked_in_between_is_waited_for_as_long_as_before() {
+        let (_wants, changes) = channel();
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            microphone: Duration::from_secs(1),
+            worked: Duration::ZERO,
+        };
+        let since = Cell::new(Instant::now());
+        let mut listened = 0;
+        let listen = || {
+            listened += 1;
+            since.set(Instant::now());
+            if listened < 4 { Unplugged } else { ForGood }
+        };
+        let is_back = || since.get().elapsed() > Duration::from_millis(400);
+        listen_again_and_again(&changes, &waits, listen, || false, is_back);
+        assert_eq!(listened, 4);
+    }
+
     /// Nobody looks for it while the computer is locked, and that can take all night.
     #[test]
     fn the_time_behind_the_lock_does_not_count_for_the_microphone() {
@@ -1093,6 +1116,7 @@ mod tests {
             (Some("desk"), &both[..], None, true),
             (Some("desk"), &[], None, false),
             (None, &both[..], None, false),
+            (None, &[], None, false),
         ] {
             assert_eq!(is_back(used, all, wanted), expected, "{used:?} {wanted:?}");
         }

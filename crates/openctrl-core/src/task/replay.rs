@@ -129,6 +129,7 @@ impl<'w, 'a> Replay<'w, 'a> {
         Report {
             so_far: SoFar {
                 did,
+                for_good: self.run.memory.for_good,
                 found_out: None,
             },
             // Whatever else was the reason, the person hears that Stop worked.

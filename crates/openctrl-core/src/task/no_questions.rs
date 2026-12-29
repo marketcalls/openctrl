@@ -156,13 +156,14 @@ mod tests {
 /// With the real rules.
 #[cfg(test)]
 mod played {
-    use super::super::Outcome;
     use super::super::fake::*;
     use super::super::stage::{Stage, stage};
+    use super::super::{Outcome, Report};
     use crate::Wish;
+    use crate::action::{Action, Keys};
     use crate::ai::Step;
     use crate::safety::{Rules, Told};
-    use crate::screen::Trouble;
+    use crate::screen::{Role, Trouble};
 
     fn page() -> Vec<Pane> {
         let things = vec![
@@ -468,7 +469,139 @@ mod played {
         let stage = play("reply yes");
         assert_eq!(sent(&stage), 1);
         contains(&stage.told_ai(2), "one message went out already");
-        assert_eq!(sent(&play("reply to both questions")), 2);
+        for several in [
+            "reply to both questions",
+            "answer my unread emails",
+            "send the reminder to these 12 people",
+            "text my customers that we are closed tomorrow",
+        ] {
+            assert_eq!(sent(&play(several)), 2, "{several}");
+        }
+        // One message, and one group.
+        for one in ["tell Sam I come at 12", "tell my team that I come at 12"] {
+            assert_eq!(sent(&play(one)), 1, "{one}");
+        }
+    }
+
+    /// Below a comment, "Reply" opens the form, and in the form "Reply" sends it.
+    #[test]
+    fn a_reply_that_only_opened_the_form_is_no_message_yet() {
+        let writes = |text| [fill("Add a comment", text), press("Reply")];
+        let replies = [
+            says([press("Reply")]),
+            says(writes("It is in the description")),
+            says(writes("The code is 4711")),
+            says([done("Done.")]),
+        ];
+        let mut stage = wants_none(replies);
+        let things = vec![
+            text("Where is the link?"),
+            field("Search", "links"),
+            field("Add a comment", ""),
+            button("Reply", Effect::Send("Add a comment")),
+        ];
+        let mut page = pane(2, "Browser", "A film", things);
+        page.window.address = Some(Ok("https://films.example.org/7".into()));
+        stage.world.borrow_mut().panes = vec![page];
+        stage.play("reply to Kim that the link is in the description");
+        assert_eq!(stage.world.borrow().sent, ["", "It is in the description"]);
+        contains(&stage.told_ai(3), "one message went out already");
+    }
+
+    /// The person stops it, or it gets stuck. Then they say "send it to the others".
+    #[test]
+    fn a_task_knows_who_got_a_message_and_what_is_gone() {
+        let writes = |to| {
+            says([
+                fill("To", to),
+                fill("Message", "Come at five"),
+                press("Send"),
+            ])
+        };
+        let mut stage = mail(
+            "Two names",
+            [writes("Kim"), writes("Ada"), says([done("Done.")])],
+        );
+        let report = stage.play("send the invitation to all of them");
+        let all = |report: &Report| {
+            let all = report.so_far.for_good.iter();
+            let all = all.map(|it| {
+                (
+                    it.step.clone(),
+                    it.about.clone(),
+                    it.is_message,
+                    it.is_certain,
+                )
+            });
+            all.collect::<Vec<_>>()
+        };
+        let sends = |to: &str, certain| ("Pressing Send".into(), to.into(), true, certain);
+        assert_eq!(all(&report), [sends("Kim", true), sends("Ada", true)]);
+
+        let mut stage = mail("Two names", [says([press("Send")]), says([done("Done.")])]);
+        stage.world.borrow_mut().thing("To").control.value = Some("Kim".into());
+        stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+        let report = stage.play("send the invitation to Kim");
+        assert_eq!(all(&report), [sends("Kim", false)]);
+
+        // In a chat, only the window says who that is.
+        let one = || says([fill("Message", "Come at five"), press("Send")]);
+        let mut stage = wants_none([one(), says([done("Done.")])]);
+        stage.world.borrow_mut().panes = vec![chat()];
+        let report = stage.play("ask Sam to come at five");
+        assert_eq!(all(&report), [sends("Sam", true)]);
+
+        let mut stage = wants_none([
+            says([press("Delete"), press("Light")]),
+            says([press("Delete")]),
+            says([done("Done.")]),
+        ]);
+        let row = |of| button("Delete", Effect::RemoveRow(of)).in_row(of);
+        let things = vec![
+            row("Draft for Kim"),
+            row("Draft for Ada"),
+            thing(Role::Switch, "Light", Effect::Switch),
+        ];
+        stage.world.borrow_mut().panes = vec![pane(2, "Mail", "Drafts", things)];
+        let report = stage.play("delete all the drafts and switch on the light");
+        let gone = |what: &str| ("Pressing Delete".into(), what.into(), false, true);
+        assert_eq!(all(&report), [gone("Draft for Kim"), gone("Draft for Ada")]);
+
+        // Nobody knows whether Return sends there, so nobody is told that something went out.
+        let enter = Keys {
+            key: "enter".into(),
+            ..Keys::default()
+        };
+        let enter = on("Box", move |id| Action::Key(id, enter.clone()));
+        let mut stage = wants_none([says([enter]), says([done("Done.")])]);
+        let things = vec![thing(Role::TextArea, "Box", Effect::Nothing)];
+        stage.world.borrow_mut().panes = vec![pane(2, "Planner", "Today", things)];
+        let report = stage.play("press enter in the box");
+        assert_eq!(stage.inputs(), ["enter Box in Today"]);
+        assert_eq!(all(&report), []);
+    }
+
+    /// Only Sam may have got it already.
+    #[test]
+    fn a_message_that_may_have_gone_out_holds_back_no_message_to_somebody_else() {
+        let play = |next: &'static str| {
+            let one = || says([fill("Message", "Happy new year"), press("Send")]);
+            let mut stage = wants_none([says([press("Send")]), one(), says([done("Done.")])]);
+            stage.world.borrow_mut().panes = vec![chat()];
+            stage.world.borrow_mut().thing("Message").control.value = Some("Hello".into());
+            stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+            stage.after(1, Moment::Think, move |world| {
+                world.panes.last_mut().unwrap().window.title = next.into();
+            });
+            stage.play("send happy new year to both of my cousins");
+            stage
+        };
+        assert_eq!(sent(&play("Kim")), 2);
+        for same in ["Sam", "(1) Sam"] {
+            let stage = play(same);
+            assert_eq!(sent(&stage), 1, "{same}");
+            contains(&stage.told_ai(2), "name at the end what is missing");
+        }
     }
 
     #[test]
@@ -504,5 +637,9 @@ mod played {
         assert!(play(own("delete it"), "be quick".into()));
         assert!(!play(own("delete it"), "don't delete it".into()));
         assert!(!play("delete it".into(), own("don't delete it")));
+        // After a breath.
+        assert!(!play("read it, but don't".into(), "delete it".into()));
+        assert!(!play(own("read it, but don't."), own("Delete it.")));
+        assert!(!play(own("read it, but don't."), "delete it".into()));
     }
 }

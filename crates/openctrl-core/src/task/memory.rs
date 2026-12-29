@@ -1,18 +1,21 @@
 //! What a task remembers from its first turn to its last one.
 
+use super::ForGood;
 use super::earlier::{Earlier, remembered};
 use super::page::Seen;
-use super::words::title;
+use super::same::is_same_title;
+use super::words::{self, title};
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
 use crate::safety::{Painted, Told, place_of};
 use crate::scene::{Progress, State};
-use crate::screen::{Control, ControlId, Look, Place, Role, WindowId};
+use crate::screen::{Control, ControlId, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
 use std::fmt;
 use std::mem::{Discriminant, discriminant};
+use std::time::Instant;
 
 /// A task that has ended but can go on: what was said, and which steps ran already.
 pub struct Rest {
@@ -34,13 +37,15 @@ pub struct Rest {
     pub(super) risky: Vec<String>,
     /// Those of them that ran, or may have.
     pub(super) ran: Vec<String>,
+    /// Those that sent, deleted or paid something, and for whom.
+    pub(super) for_good: Vec<ForGood>,
     /// What was done without a question since something last changed on the screen: the title and the text of the question.
     pub(super) unasked: Vec<(String, String)>,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
     /// Steps that may have happened, and nobody could say.
-    pub(super) unsure: Vec<Key>,
+    pub(super) unsure: Vec<(Key, Whose)>,
     /// The steps of replies that broke off, in all the ways in which the next reply may begin with them again.
     pub(super) broken: Vec<Vec<Key>>,
     pub(super) last: Last,
@@ -166,6 +171,7 @@ impl Rest {
             turns: 0,
             risky: Vec::new(),
             ran: Vec::new(),
+            for_good: Vec::new(),
             unasked: Vec::new(),
             refused_once: false,
             failed: Vec::new(),
@@ -271,6 +277,42 @@ impl Rest {
 impl fmt::Debug for Rest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Rest after {} turns", self.turns)
+    }
+}
+
+/// Whom a step is for, as far as the window shows it. The button is the same for everybody.
+#[derive(Clone)]
+pub(super) struct Whose {
+    about: String,
+    window: Option<Window>,
+    at: Instant,
+}
+
+impl Whose {
+    pub(super) fn of(target: &Target) -> Whose {
+        Whose {
+            about: words::about(target, true),
+            window: target.window.clone(),
+            at: Instant::now(),
+        }
+    }
+
+    /// Only if that is certain, because otherwise somebody gets the same message twice.
+    pub(super) fn is_for_another(&self, now: &Whose) -> bool {
+        let passed = now.at.saturating_duration_since(self.at);
+        let differs = |then: &str, now: &str| {
+            let is_empty = then.trim().is_empty() || now.trim().is_empty();
+            !is_empty && !is_same_title(then, now, passed)
+        };
+        let (Some(then), Some(there)) = (&self.window, &now.window) else {
+            return false;
+        };
+        let page = |window: &Window| {
+            let address = window.address.clone()?.ok()?;
+            address.split(['?', '#']).next().map(String::from)
+        };
+        let is_another_page = page(then).zip(page(there)).is_some_and(|(a, b)| a != b);
+        differs(&self.about, &now.about) && (is_another_page || differs(&then.title, &there.title))
     }
 }
 
@@ -383,4 +425,56 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::WaitFor(..) => (None, None),
     };
     first.into_iter().chain(second)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::Field;
+
+    /// If that is wrong once, somebody gets the same message twice.
+    #[test]
+    fn a_message_is_for_somebody_else_only_if_the_window_says_so() {
+        let whose = |to: &str, title: &str, address: Option<&str>| {
+            Whose::of(&Target {
+                fields: vec![Field {
+                    name: "To".into(),
+                    content: to.into(),
+                }],
+                window: Some(Window {
+                    title: title.into(),
+                    address: address.map(|it| Ok(it.into())),
+                    ..Window::default()
+                }),
+                ..Target::default()
+            })
+        };
+        let (sam, kim) = (
+            "https://chat.example.org/sam?tab=1",
+            "https://chat.example.org/kim",
+        );
+        let first = whose("Sam", "New message", Some(sam));
+        for (now, is_for_another) in [
+            (whose("Kim", "New message", Some(kim)), true),
+            (whose("Kim", "Message to Kim", Some(sam)), true),
+            // The field alone may only show the name in another way.
+            (whose("Kim", "New message", Some(sam)), false),
+            (
+                whose(
+                    "Kim",
+                    "New message",
+                    Some("https://chat.example.org/sam?tab=2"),
+                ),
+                false,
+            ),
+            (whose("Kim", "New message", None), false),
+            // The page went on by itself after the message.
+            (whose("Sam", "Message sent", Some(kim)), false),
+            (whose("", "", Some(kim)), false),
+            (Whose::of(&Target::default()), false),
+        ] {
+            let about = (&now.about, &now.window);
+            assert_eq!(first.is_for_another(&now), is_for_another, "{about:?}");
+        }
+    }
 }
