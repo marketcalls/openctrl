@@ -320,6 +320,7 @@ impl<'w, 'a> Run<'w, 'a> {
             rules: Some(Masked::fixed(self.worker.computer.rules())),
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
+            kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -344,7 +345,8 @@ impl<'w, 'a> Run<'w, 'a> {
             };
             let ran = self.reply.ran;
             self.broke_off();
-            if request.picture.is_some() && !self.worker.ai.sees() {
+            let had_picture = request.picture.is_some() || request.kept.is_some();
+            if had_picture && !self.worker.ai.sees() {
                 self.note(picture::REFUSED.into());
                 self.memory.learned = true;
                 return Ok(());
@@ -448,6 +450,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(why) => self.note(why.into()),
             },
             Step::Look => self.look_closer(),
+            Step::Keep => return Ok(self.keep_picture()),
             Step::Ask(..) if self.is_corrected() => self.note(NOT_ASKED.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {

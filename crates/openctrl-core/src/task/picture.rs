@@ -10,12 +10,18 @@ use crate::drawing::Drawing;
 use crate::privacy::Masker;
 use crate::safety::{Canvas, Told};
 use crate::screen::{Control, ControlId, Look, Place, Role, Trouble, Word, visible};
+use std::ops::ControlFlow;
 
 pub(super) const NONE: &str = "There is no picture for you, so work with the list of controls.";
 const NOT_TAKEN: &str = "There is no picture, because openctrl could not take one of this window. Work with the list of controls.";
 const NOT_CERTAIN: &str = "There is no picture, because openctrl could not make certain that everything private in it is covered. \
     Work with the list of controls.";
 const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more.";
+const NOTHING_TO_KEEP: &str = "There is no picture that could be kept. Use look first.";
+const KEPT: &str = "The picture is kept. It comes with every message from now on.";
+const ONLY_KEPT: &str = "The picture that comes with this message is the one that you kept. It does not show this window.";
+const WITH_KEPT: &str = "Two pictures come with this message. The first one is the one that you kept, and the second one shows this \
+    window. What follows is about the second one.";
 const WITHOUT: &str =
     "There was no picture that this place could be in. Look at the picture that comes now.";
 const OUTSIDE: &str = "This place is outside the picture.";
@@ -41,9 +47,22 @@ impl Run<'_, '_> {
         }
     }
 
-    /// Covers what is private, and says for the AI what it has to know about the picture. After the list of controls, because
+    /// Covers what is private, and says for the AI what it has to know about its pictures. After the list of controls, because
     /// then the masker knows what is private in this window.
     pub(super) fn cover(&mut self, seen: &Seen) -> Option<String> {
+        let about = self.cover_newest(seen);
+        if self.memory.kept.is_none() || !self.worker.ai.sees() {
+            return about;
+        }
+        let which = if self.picture.is_some() {
+            WITH_KEPT
+        } else {
+            ONLY_KEPT
+        };
+        Some(about.map_or(which.into(), |about| format!("{which}\n{about}")))
+    }
+
+    fn cover_newest(&mut self, seen: &Seen) -> Option<String> {
         let asked = std::mem::take(&mut self.memory.look_closer);
         self.picture = None;
         if seen.hidden.is_some() || !self.worker.ai.sees() {
@@ -80,6 +99,25 @@ impl Run<'_, '_> {
             return self.note(IS_THERE.into());
         }
         self.memory.learned = true;
+    }
+
+    /// The AI wants to go on seeing this picture when another window is in front.
+    pub(super) fn keep_picture(&mut self) -> ControlFlow<()> {
+        let Some(picture) = &self.picture else {
+            let why = if self.worker.ai.sees() {
+                NOTHING_TO_KEEP
+            } else {
+                NONE
+            };
+            self.note(why.into());
+            // The steps after it count on the picture.
+            return ControlFlow::Break(());
+        };
+        // Whoever only keeps pictures comes to an end.
+        self.memory.learned |= self.memory.kept.is_none();
+        self.memory.kept = Some(picture.clone());
+        self.note(KEPT.into());
+        ControlFlow::Continue(())
     }
 
     /// The same step with a place on the screen instead of one in the picture. Says for the AI why there is none.

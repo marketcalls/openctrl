@@ -3,7 +3,7 @@
 use super::fake::*;
 use super::stage::{Stage, stage};
 use super::*;
-use crate::ai::Step;
+use crate::ai::{AiTrouble, Step};
 use crate::drawing::Drawing;
 use crate::privacy::MaskedPicture;
 use crate::screen::{ControlId, Picture, Place, Role, Word};
@@ -28,14 +28,18 @@ fn sheet() -> Vec<Pane> {
     vec![pane(2, "Notes", "First", things)]
 }
 
-/// 200 by 240 pixels for 100 by 120 points, all of them white.
 fn white() -> Picture {
+    painted(255)
+}
+
+/// 200 by 240 pixels for 100 by 120 points, all of them the same.
+fn painted(shade: u8) -> Picture {
     let mut png = Vec::new();
     let mut encoder = Encoder::new(&mut png, 200, 240);
     encoder.set_color(ColorType::Grayscale);
     encoder.set_depth(BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&[255; 200 * 240]).unwrap();
+    writer.write_image_data(&[shade; 200 * 240]).unwrap();
     writer.finish().unwrap();
     Picture {
         png: png.into(),
@@ -170,6 +174,132 @@ fn an_ai_that_cannot_see_gets_none() {
     assert!(!stage.world.borrow().looks.contains(&true));
     let told = stage.told_ai(1);
     assert!(told.contains("There is no picture"), "{told}");
+}
+
+/// "Draw this photo" goes from the photo to a sheet, and nobody draws what they only saw once.
+#[test]
+fn a_photo_that_the_ai_keeps_comes_along_to_where_it_draws() {
+    let photo = pane(
+        3,
+        "Photos",
+        "Holiday",
+        vec![thing(Role::Image, "", Effect::Nothing)],
+    );
+    let mut panes = sheet();
+    panes.push(photo);
+    let notes = step(Step::Do(Action::FocusWindow(panes[0].window.id)));
+    let replies = [
+        says([step(Step::Keep), notes]),
+        says([press("One")]),
+        says([done("Drawn.")]),
+    ];
+    let mut stage = seeing(panes, replies);
+    stage.at(Moment::Act, |world| world.picture = Some(painted(0)));
+    let report = stage.play("draw this photo in my notes");
+    assert_eq!(report.outcome, Outcome::Done("Drawn.".into()));
+    let (newest, kept) = (stage.ai.pictures.borrow(), stage.ai.kept.borrow());
+    assert!(kept[0].is_none() && kept[1] == newest[0] && kept[2] == newest[0]);
+    assert!(newest[1].is_some() && newest[1] != newest[0]);
+    drop((newest, kept));
+    let told = stage.told_ai(1);
+    assert!(
+        told.contains("The picture is kept.") && told.contains("Two pictures come"),
+        "{told}"
+    );
+}
+
+#[test]
+fn without_a_picture_there_is_nothing_to_keep() {
+    let replies = [says([step(Step::Keep)]), says([press("One"), done("On.")])];
+    let mut stage = seeing(sheet(), replies);
+    stage.play("switch it on");
+    assert!(stage.ai.kept.borrow().iter().all(Option::is_none));
+    let told = stage.told_ai(1);
+    assert!(
+        told.contains("There is no picture that could be kept"),
+        "{told}"
+    );
+}
+
+/// Otherwise it would draw something from its head.
+#[test]
+fn what_comes_after_a_picture_that_could_not_be_kept_is_not_done() {
+    let replies = [
+        says([step(Step::Keep), press("One")]),
+        says([done("There is no photo.")]),
+    ];
+    let mut stage = seeing(sheet(), replies);
+    stage.play("switch it on");
+    assert!(stage.inputs().is_empty(), "{:?}", stage.inputs());
+}
+
+#[test]
+fn whoever_only_keeps_pictures_comes_to_an_end() {
+    for words in ["draw a cat", "switch it on"] {
+        let mut stage = seeing(sheet(), []);
+        stage.ai.otherwise = Some(Box::new(|_| says([step(Step::Keep)])));
+        let report = stage.play(words);
+        assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+        assert!(stage.requests() < 6, "{words}: {}", stage.requests());
+    }
+}
+
+/// The person allows it to go on.
+#[test]
+fn a_kept_picture_is_still_there_after_a_pause() {
+    let mut stage = seeing(sheet(), [says([step(Step::Keep), press("One")])]);
+    let nobody = || Says {
+        end: Err(AiTrouble::NoInternet),
+        ..says([])
+    };
+    stage.ai.otherwise = Some(Box::new(move |_| nobody()));
+    let report = stage.play("draw this photo in my notes");
+    let rest = report.rest.expect("something to go on with");
+    let last = says([done("Drawn.")]);
+    stage.ai.replies.borrow_mut().push_back(last);
+    let before = stage.requests();
+    stage.with(|worker| worker.go_on(rest));
+    assert!(stage.ai.kept.borrow()[before].is_some());
+}
+
+/// The person can choose another AI in between, one that sees nothing.
+#[test]
+fn an_ai_that_turns_out_to_be_blind_gets_no_kept_picture_either() {
+    let replies = [says([look()]), says([step(Step::Keep), press("One")])];
+    let mut stage = seeing(sheet(), replies);
+    let nobody = || Says {
+        end: Err(AiTrouble::NoInternet),
+        ..says([])
+    };
+    stage.ai.otherwise = Some(Box::new(move |_| nobody()));
+    let report = stage.play("switch it on");
+    let rest = report.rest.expect("something to go on with");
+    stage.ai.refuses_pictures.set(true);
+    let last = says([press("Two"), done("On.")]);
+    stage.ai.replies.borrow_mut().push_back(last);
+    let before = stage.requests();
+    let report = stage.with(|worker| worker.go_on(rest));
+    assert_eq!(report.outcome, Outcome::Done("On.".into()));
+    assert_eq!(pictures(&stage)[before..], [false, false]);
+    let kept = stage.ai.kept.borrow();
+    assert!(kept[before].is_some() && kept[before + 1].is_none());
+    let told = stage.told_ai(before + 1);
+    assert!(told.contains("The picture could not be used"), "{told}");
+    assert!(!told.contains("The picture that comes with"), "{told}");
+}
+
+/// It is still there when the window in front may not be seen.
+#[test]
+fn a_kept_picture_is_not_taken_for_one_of_this_window() {
+    let replies = [says([step(Step::Keep), press("One")]), says([done("No.")])];
+    let mut stage = seeing(sheet(), replies);
+    let bank = pane(5, "Bank", "Account of Sam", vec![text("Balance")]);
+    stage.at(Moment::Act, |world| world.show(bank));
+    stage.play("draw a cat");
+    assert_eq!(pictures(&stage)[..2], [true, false]);
+    let told = stage.told_ai(1);
+    assert!(told.contains("It does not show this window."), "{told}");
+    assert!(!told.contains("Two pictures"), "{told}");
 }
 
 // What is in it

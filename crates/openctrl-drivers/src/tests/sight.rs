@@ -3,8 +3,9 @@
 use super::server::Answer;
 use super::wire::{ALL, End, steps};
 use super::*;
-use openctrl_core::privacy::Masker;
+use openctrl_core::privacy::{MaskedPicture, Masker};
 use openctrl_core::screen::{Picture, Place};
+use serde_json::Value;
 
 /// One white pixel, as a file.
 const PIXEL: &[u8] = &[
@@ -13,7 +14,8 @@ const PIXEL: &[u8] = &[
     56, 246, 20, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
-fn with_picture() -> Request {
+/// White, or painted over.
+fn pixel(covered: bool) -> MaskedPicture {
     let picture = Picture {
         png: PIXEL.into(),
         place: Place {
@@ -22,10 +24,50 @@ fn with_picture() -> Request {
             ..Place::default()
         },
     };
-    let picture = Masker::new(None).cover(&picture, &[], &[]);
+    let places = if covered { vec![picture.place] } else { vec![] };
+    let picture = Masker::new(None).cover(&picture, &[], &places);
+    picture.expect("a picture")
+}
+
+fn with_picture() -> Request {
     Request {
-        picture: Some(picture.expect("a picture")),
+        picture: Some(pixel(false)),
         ..request()
+    }
+}
+
+/// The files in it, in this order.
+fn files(json: &Value) -> Vec<String> {
+    match json {
+        // The beginning of every such file.
+        Value::String(text) => {
+            let from = text.find("iVBORw0KGgo");
+            from.map(|from| text[from..].into()).into_iter().collect()
+        }
+        Value::Array(parts) => parts.iter().flat_map(files).collect(),
+        Value::Object(parts) => parts.values().flat_map(files).collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn a_kept_picture_goes_along_before_the_newest() {
+    for speaks in ALL {
+        let sent = |kept: bool, newest: bool| {
+            let done = r#"{"steps":[{"n":1,"do":"done","text":"Done."}]}"#;
+            let server = Server::new([Answer::stream(&steps(speaks, &[done], End::Finished))]);
+            let request = Request {
+                kept: kept.then(|| pixel(true)),
+                picture: newest.then(|| pixel(false)),
+                ..request()
+            };
+            send(&connection(speaks, &server).that_sees(), &request).unwrap();
+            files(&server.seen()[0].json())
+        };
+        let (kept, newest) = (sent(true, false), sent(false, true));
+        assert_eq!((kept.len(), newest.len()), (1, 1), "{speaks:?}");
+        assert_ne!(kept, newest, "{speaks:?}");
+        assert_eq!(sent(true, true), [kept, newest].concat(), "{speaks:?}");
     }
 }
 
@@ -107,6 +149,14 @@ fn who_refuses_a_picture_gets_no_more() {
         let connection = connection(Speaks::Common, &server).that_sees();
         assert!(send(&connection, &with_picture()).is_err());
         assert!(!connection.sees(), "{status} {words}");
+        let server = Server::new([refusal(status, words)]);
+        let connection = super::connection(Speaks::Common, &server).that_sees();
+        let kept = Request {
+            kept: Some(pixel(false)),
+            ..request()
+        };
+        assert!(send(&connection, &kept).is_err());
+        assert!(!connection.sees(), "kept: {status} {words}");
     }
 }
 

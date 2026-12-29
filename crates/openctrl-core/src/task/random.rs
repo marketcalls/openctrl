@@ -139,6 +139,7 @@ fn any_step(chance: &Chance, look: &Look) -> Step {
         1 if chance.percent(30) => Step::Say("Three.".into()),
         2 if chance.percent(50) => Step::Ask("Which one?".into(), Vec::new()),
         3 if chance.percent(50) => Step::Look,
+        3 if chance.percent(50) => Step::Keep,
         4 | 5 => {
             let app = chance.one(&apps).copied().unwrap_or_default();
             Step::Do(Action::OpenApp(app.into()))

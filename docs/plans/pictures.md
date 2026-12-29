@@ -15,7 +15,9 @@ photo and draw it" and "play chess with me" need that.
    there is no picture, and the AI is told so.
 3. **The AI can click at a point of the picture.** It is told how large the picture is, and for an area to draw in, where that
    begins in it. If the window has moved since, nothing is clicked, and the AI gets a new picture.
-4. **Not every AI can see.** One that cannot is offered no picture. If a service refuses the first one, the task goes on without.
+4. **A photo stays in view.** Normally only the newest picture goes along. To draw a photo in another app, the AI can keep one, and
+   then sees it together with the sheet that it draws on. Only one is kept, and only until the task is over.
+5. **Not every AI can see.** One that cannot is offered no picture. If a service refuses the first one, the task goes on without.
    A model on the person's own computer gets none, because many of those cannot see and only fail.
 
 ## Safety
@@ -38,7 +40,7 @@ On one Mac with an Apple chip, while it was also building:
 | The first time after a new version was installed | more than 5 seconds, because the system prepares it |
 | Memory of the test program with it | 95 MB at most |
 
-If the first time takes too long, there is no picture in that turn. openctrl could prepare this in the background later.
+If the first time takes too long, openctrl tries it once more. If that is not enough either, there is no picture in that turn.
 
 ## Not in this part
 
@@ -49,7 +51,7 @@ If the first time takes too long, there is no picture in that turn. openctrl cou
 ## Done when
 
 - [x] Tests with a fake desktop: when a picture goes along, what is black in it, clicks at the right place, a window that has moved,
-      an AI that cannot see, and what asks first.
+      an AI that cannot see, a photo that is kept, and what asks first.
 - [x] The words of a picture are recognized on a real Mac and on real Windows.
 - [ ] A real AI finds a button in a picture and clicks it, on both systems.
 - [ ] A real AI draws a photo on a drawing site, plays a game of chess, and cuts a video.

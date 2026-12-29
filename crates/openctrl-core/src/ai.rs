@@ -19,6 +19,8 @@ pub struct Request {
     pub turns: Vec<Turn>,
     /// Of the newest look only.
     pub picture: Option<MaskedPicture>,
+    /// One that the AI wants to go on seeing, such as the photo that it draws. It comes before the other one.
+    pub kept: Option<MaskedPicture>,
 }
 
 #[derive(Clone, Debug)]
@@ -37,6 +39,8 @@ pub enum Step {
     Do(Action),
     /// The next turn needs a picture.
     Look,
+    /// The newest picture comes along with every request from now on.
+    Keep,
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.

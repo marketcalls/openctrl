@@ -274,7 +274,8 @@ impl Connection {
                         AiTrouble::WrongChoice(_) | AiTrouble::Other(_)
                     );
                     // No service says it in the same way. If it was about something else, the next request says so again.
-                    if request.picture.is_some() && about_it && so_far.handed == 0 {
+                    let had_picture = request.picture.is_some() || request.kept.is_some();
+                    if had_picture && about_it && so_far.handed == 0 {
                         self.sees.store(false, Ordering::Relaxed);
                     }
                     return Err(failure);

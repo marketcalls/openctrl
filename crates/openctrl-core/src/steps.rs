@@ -27,7 +27,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 25] = [
+static OFFERS: [Offer; 26] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -111,6 +111,12 @@ static OFFERS: [Offer; 25] = [
         &[],
     ),
     (
+        "keep",
+        "Keeps the newest picture, so that you still see it when another window is in front. For a photo that you are to \
+         draw: keep it first, and then go to where you draw. Only one is kept.",
+        &[],
+    ),
+    (
         "ask",
         "Asks what only the person knows. Put it last.",
         &["question", "choices?"],
@@ -132,7 +138,7 @@ static OFFERS: [Offer; 25] = [
 const TALK: [&str; 3] = ["ask", "say", "done"];
 
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
-const WITH_PICTURE: [&str; 2] = ["look", "click_at"];
+const WITH_PICTURE: [&str; 3] = ["look", "keep", "click_at"];
 
 fn offers(sees: bool) -> impl Iterator<Item = &'static Offer> {
     let works = move |(step, ..): &&Offer| sees || !WITH_PICTURE.contains(step);
@@ -317,6 +323,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
         ),
         "look" => return parts.nothing_else(Step::Look),
+        "keep" => return parts.nothing_else(Step::Keep),
         "ask" => {
             let question = parts.words("question")?;
             let choices = match parts.0.get("choices") {
@@ -581,6 +588,7 @@ mod tests {
                 Step::Do(Action::WaitFor("Sent".into(), Duration::from_millis(2500))),
             ),
             (r#"{"n":1,"do":"look"}"#, Step::Look),
+            (r#"{"n":1,"do":"keep"}"#, Step::Keep),
             (
                 r#"{"n":1,"do":"ask","question":"Which Sam?","choices":["Sam A","Sam B"]}"#,
                 Step::Ask("Which Sam?".into(), vec!["Sam A".into(), "Sam B".into()]),
@@ -636,8 +644,12 @@ mod tests {
 
     /// The examples of what an AI is offered now.
     fn offered(sees: bool) -> Vec<(&'static str, Step)> {
-        let needs_picture =
-            |step: &Step| matches!(step, Step::Look | Step::Do(Action::ClickAt { .. }));
+        let needs_picture = |step: &Step| {
+            matches!(
+                step,
+                Step::Look | Step::Keep | Step::Do(Action::ClickAt { .. })
+            )
+        };
         let mut all: Vec<_> = all().into_iter().collect();
         all.retain(|(_, step)| sees || !needs_picture(step));
         all

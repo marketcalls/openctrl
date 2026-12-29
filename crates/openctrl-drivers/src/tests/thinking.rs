@@ -352,7 +352,7 @@ fn a_picture_that_is_gone_counts_as_a_change() {
     }
     for (picture, goes_back) in [(None, true), (Some(b"a picture".as_slice()), false)] {
         let mut talk = request();
-        let sent = talk::with_picture(&talk, picture, speaks, false, true).unwrap();
+        let sent = talk::with_pictures(&talk, picture.as_slice(), speaks, false, true).unwrap();
         let mut originals = Originals::default();
         originals.add(sent.chat_history, LOOK, original.clone());
         talk.turns.push(Turn::Ai(Masked::fixed(LOOK)));

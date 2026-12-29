@@ -6,7 +6,7 @@ use super::words::title;
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
-use crate::privacy::{Masked, Masker};
+use crate::privacy::{Masked, MaskedPicture, Masker};
 use crate::safety::{Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
@@ -56,6 +56,8 @@ pub struct Rest {
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
+    /// The picture that the AI wants to go on seeing.
+    pub(super) kept: Option<MaskedPicture>,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -152,6 +154,7 @@ impl Rest {
             announced: false,
             learned: false,
             look_closer: false,
+            kept: None,
             read: HashSet::new(),
             before: None,
             newest: Seen::default(),

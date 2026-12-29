@@ -41,13 +41,14 @@ pub(crate) fn request(
     in_turn: bool,
     sees: bool,
 ) -> Option<CompletionRequest> {
-    let picture = request.picture.as_ref().map(|picture| picture.png());
-    with_picture(request, picture, speaks, in_turn, sees)
+    let pictures = request.kept.iter().chain(&request.picture);
+    let pictures: Vec<_> = pictures.map(|picture| picture.png()).collect();
+    with_pictures(request, &pictures, speaks, in_turn, sees)
 }
 
-pub(crate) fn with_picture(
+pub(crate) fn with_pictures(
     request: &Request,
-    picture: Option<&[u8]>,
+    pictures: &[&[u8]],
     speaks: Speaks,
     in_turn: bool,
     sees: bool,
@@ -63,7 +64,7 @@ pub(crate) fn with_picture(
             Turn::Ai(words) => talk.ai(words.as_str()),
         }
     }
-    let same_next_time = talk.finish(picture)?;
+    let same_next_time = talk.finish(pictures)?;
     let last = talk.messages.pop()?;
     let tool = ToolDefinition::new(
         ToolName::new(TOOL).ok()?,
@@ -226,8 +227,8 @@ impl Talk {
         }
     }
 
-    /// Returns where the next request will still be the same: before the picture, which only the newest look has.
-    fn finish(&mut self, picture: Option<&[u8]>) -> Option<CachePoint> {
+    /// Returns where the next request will still be the same: before the pictures, which only the newest message has.
+    fn finish(&mut self, pictures: &[&[u8]]) -> Option<CachePoint> {
         self.no_result();
         if self.open.is_empty() && !self.messages.is_empty() {
             self.open.push(UserContent::text(GO_ON));
@@ -236,7 +237,7 @@ impl Talk {
             message: self.messages.len(),
             items: self.open.len(),
         };
-        if let Some(png) = picture {
+        for &png in pictures {
             self.add(UserContent::image_raw(png, Some(ImageMediaType::PNG), None));
         }
         self.close();

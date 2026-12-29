@@ -86,6 +86,8 @@ pub struct FakeAi {
     pub asked: RefCell<Vec<String>>,
     /// The picture of every request.
     pub pictures: RefCell<Vec<Option<MaskedPicture>>>,
+    /// The kept ones, in the same way.
+    pub kept: RefCell<Vec<Option<MaskedPicture>>>,
     pub sees: Cell<bool>,
     pub refuses_pictures: Cell<bool>,
     /// Goes on with its steps although it was told to end.
@@ -152,7 +154,8 @@ impl Ai for FakeAi {
         self.world.borrow_mut().not_after_the_end("A request");
         self.asked.borrow_mut().push(as_text(request));
         self.pictures.borrow_mut().push(request.picture.clone());
-        if request.picture.is_some() && self.refuses_pictures.get() {
+        self.kept.borrow_mut().push(request.kept.clone());
+        if (request.picture.is_some() || request.kept.is_some()) && self.refuses_pictures.get() {
             self.sees.set(false);
             return Err(AiTrouble::Other("No pictures, please.".into()));
         }

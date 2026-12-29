@@ -28,6 +28,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         otherwise: None,
         asked: RefCell::default(),
         pictures: RefCell::default(),
+        kept: RefCell::default(),
         sees: Cell::new(false),
         refuses_pictures: Cell::new(false),
         does_not_listen: Cell::new(false),

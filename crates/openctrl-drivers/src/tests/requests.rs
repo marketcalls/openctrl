@@ -23,13 +23,14 @@ fn second_round() -> Request {
             Turn::Person(Masked::fixed("And close it.")),
         ],
         picture: None,
+        kept: None,
     }
 }
 
 fn sent(speaks: Speaks, request: &Request, picture: Option<&[u8]>) -> Value {
     let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
     let in_turn = speaks == Speaks::Common;
-    let request = talk::with_picture(request, picture, speaks, in_turn, true).unwrap();
+    let request = talk::with_pictures(request, picture.as_slice(), speaks, in_turn, true).unwrap();
     let mut each = |_| ControlFlow::Continue(());
     connection(speaks, &server)
         .once(

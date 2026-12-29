@@ -29,12 +29,13 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Open and close apps and sites, reusing an open tab | 1 |
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus | 1 |
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
+| See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text | 1 |
 | List, focus, tile, minimize and hide windows; show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings | 1 |
 | Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |
 | Screenshot of one app's window, by the name of the app or the one in front, with nothing else in it | 1 |
-| Read text on screen (OCR), click text found by OCR, zoom for detail | 1 |
+| Read text on screen (OCR), click text found by OCR, zoom for detail. Built: the words in a picture for the AI, and a click on them | 1 |
 | Clipboard, never items marked secret by a password manager; copy a whole passage, off-screen parts too | 1 |
 | Safe line breaks in chat apps (Shift + Enter) | 1 |
 | Undo, several steps back | 1 |

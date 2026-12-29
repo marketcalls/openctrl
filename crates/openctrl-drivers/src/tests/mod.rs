@@ -49,6 +49,7 @@ fn request() -> Request {
             Turn::Screen(Masked::fixed("[7] button Save")),
         ],
         picture: None,
+        kept: None,
     }
 }
 
