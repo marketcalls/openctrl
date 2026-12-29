@@ -188,9 +188,9 @@ impl<S: Shelf> Models<S> {
 fn words(why: Trouble) -> String {
     let gigabytes = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
     match why {
-        Trouble::Offline => {
-            "It cannot be reached. Are you online? What is here already stays.".into()
-        }
+        Trouble::Offline => "It cannot be reached. Are you online? If other pages open, your network may not let openctrl \
+                             through: it needs github.com and githubusercontent.com. What is here already stays."
+            .into(),
         Trouble::NoSpace { needed: 0, .. } => "There is too little free space.".into(),
         Trouble::NoSpace { needed, free } => format!(
             "It needs {} of free space, and there are {}.",
@@ -462,6 +462,16 @@ mod tests {
             assert_eq!(desk.models.state(english()), SpeechModel::Loading(0));
             desk.steps.send(Step::End(Ok(()))).unwrap();
         }
+    }
+
+    /// In a company the browser may work while openctrl gets no answer. Then its administrator has to know what to allow.
+    #[test]
+    fn who_is_online_and_gets_no_model_reads_which_places_it_needs() {
+        let why = words(Trouble::Offline);
+        let host = openctrl_speech::MODELS_ADDRESS.split('/').nth(2);
+        assert!(why.contains(host.expect("a host")), "{why}");
+        // That one only leads to the file.
+        assert!(why.contains("githubusercontent.com"), "{why}");
     }
 
     #[test]
