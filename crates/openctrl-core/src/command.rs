@@ -53,7 +53,7 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     if let Some(local) = indian::without_do(text).and_then(|text| local::read(&text)) {
         return Meaning::Do(local);
     }
-    let english = indian::in_english(text);
+    let english = indian::in_english(text).map(with_the);
     let text = english.as_deref().unwrap_or(text);
     // A question mark is none of the address before it.
     let text = text.trim_end_matches(|c: char| c.is_whitespace() || ".,!?;:\u{2026}".contains(c));
@@ -118,8 +118,56 @@ fn exactly<'a>(name: &str, apps: &'a [App]) -> Option<&'a App> {
     })
 }
 
+/// What is open or shown in a window. Some apps have such a word in their name.
+const THINGS: [&str; 14] = [
+    "link",
+    "file",
+    "folder",
+    "image",
+    "picture",
+    "video",
+    "document",
+    "attachment",
+    "message",
+    "email",
+    "chat",
+    "note",
+    "tab",
+    "page",
+];
+
+/// If the words point at something in the window, such as "the link": the word for it.
+fn pointed_at(words: &[String]) -> Option<&str> {
+    let points = |word: &&String| ["up", "the", "this", "that", "my"].contains(&word.as_str());
+    let [pointing @ .., thing] = words else {
+        return None;
+    };
+    // "My files" is what a person calls the app, and "the files" are in front of them.
+    let is_mine = pointing.last().is_some_and(|word| word == "my");
+    let one = thing.strip_suffix('s').filter(|_| !is_mine);
+    let is_thing = THINGS.contains(&thing.as_str()) || one.is_some_and(|it| THINGS.contains(&it));
+    let is_pointed = pointing.last().is_some_and(|word| word != "up");
+    (is_thing && is_pointed && pointing.iter().all(|word| points(&word))).then_some(thing)
+}
+
+/// Indian languages have no "the", so "link खोलो" can mean the one in the window as well.
+fn with_the(command: String) -> String {
+    match command.rsplit_once(' ') {
+        Some((verb @ ("open" | "close" | "go to"), thing))
+            if THINGS.contains(&thing.to_lowercase().as_str()) =>
+        {
+            format!("{verb} the {thing}")
+        }
+        _ => command,
+    }
+}
+
 /// The apps with the name in these words. "My calculator application" and "the app called calculator" say no more than the name.
 fn named_so(words: &[&str], apps: &[App]) -> Vec<App> {
+    let lower: Vec<_> = words.iter().map(|word| word.to_lowercase()).collect();
+    if let Some(thing) = pointed_at(&lower) {
+        return exactly(thing, apps).cloned().into_iter().collect();
+    }
     let mut words = words;
     loop {
         let is_kind = |word: &str| KINDS.contains(&word) || CALLED.contains(&word);
@@ -955,6 +1003,80 @@ mod tests {
             understand("open photo", &one),
             Meaning::Open(app("Photo Booth"))
         );
+    }
+
+    /// Otherwise "open the link" opens an app with this word in its name, and "close the message" closes all of the chat app.
+    #[test]
+    fn a_thing_in_the_window_is_no_app() {
+        let app = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::new(),
+        };
+        let apps = [
+            "Phone Link",
+            "File Explorer",
+            "Image Capture",
+            "Messages",
+            "Notes",
+            "Mail",
+            "Photos",
+            "System Settings",
+            "Video Editor",
+        ]
+        .map(app);
+        for text in [
+            "Open the link",
+            "Open the link, please.",
+            "Can you open the link?",
+            "open up the link",
+            "open this link",
+            "open my link",
+            "Open the file.",
+            "open the files",
+            "open the image",
+            "open the video",
+            "Close the message",
+            "close that message",
+            "close my message",
+            "close the note",
+            "quit the note",
+            // These languages have no "the".
+            "link kholo",
+            "link को खोलो",
+            "Link open பண்ணு",
+            "message band karo",
+            "message बंद करो",
+            "Message மூடு",
+        ] {
+            assert_eq!(understand(text, &apps), Meaning::Unknown, "{text}");
+            let wish = Wish::spoken(text, Some("Close the message."));
+            assert_eq!(meant(&wish, &apps), Meaning::Unknown, "{text}");
+        }
+        for (text, name) in [
+            ("open the messages", "Messages"),
+            ("open message", "Messages"),
+            ("open my messages", "Messages"),
+            ("open the message app", "Messages"),
+            ("open the notes", "Notes"),
+            ("open link", "Phone Link"),
+            ("open the phone link", "Phone Link"),
+            ("open the file explorer", "File Explorer"),
+            ("open my files", "File Explorer"),
+            ("open the photo", "Photos"),
+            ("open the settings", "System Settings"),
+            ("Messages खोलो", "Messages"),
+            ("mail kholo", "Mail"),
+            ("Photo खोलो", "Photos"),
+        ] {
+            assert_eq!(understand(text, &apps), Meaning::Open(app(name)), "{text}");
+        }
+        for text in ["close the mail", "close the mail app", "Mail बंद करो"] {
+            let mail = Meaning::Do(Local::Close(app("Mail")));
+            assert_eq!(understand(text, &apps), mail, "{text}");
+        }
+        let link = [app("Link"), app("Phone Link")];
+        let exact = Meaning::Open(app("Link"));
+        assert_eq!(understand("open the link", &link), exact);
     }
 
     #[test]
