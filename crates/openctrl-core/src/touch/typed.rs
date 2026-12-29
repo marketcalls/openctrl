@@ -3,7 +3,7 @@
 use super::{names, text};
 use crate::Wish;
 use crate::action::Action;
-use crate::dictation::needs_space;
+use crate::dictation::behind;
 use crate::local;
 use crate::passage::replaced;
 use crate::safety::Told;
@@ -106,12 +106,6 @@ impl Typed {
         }
     }
 
-    /// The next text for this field, with a space in front if it needs one.
-    pub(super) fn and(&self, field: &Control, next: &str) -> String {
-        let is_apart = self.is_left || !needs_space(&self.before(field), next);
-        format!("{}{next}", if is_apart { "" } else { " " })
-    }
-
     /// With what was typed before it.
     pub(super) fn after(mut self, before: Typed) -> Typed {
         self.earlier = before.earlier;
@@ -180,7 +174,7 @@ impl Typed {
         // Sentences that came one by one. In a chat, a new line would send the first one.
         let words = words.lines().collect::<Vec<_>>().join(" ");
         let dot = self.missing_dot(field, &words).map(String::from);
-        let text = dot.unwrap_or_default() + &self.and(field, &words);
+        let text = dot.unwrap_or_default() + &next(&look, field, Some(&self), &words);
         let action = Action::Type(field.id, text);
         match local::step(&action, &look, told, hands) {
             Ok(_) => {
@@ -190,6 +184,17 @@ impl Typed {
             Err(end) => (end, Some(self)),
         }
     }
+}
+
+/// What to type into this field next, with a space in front if it needs one. `last` is what was typed there before.
+pub(super) fn next(look: &Look, field: &Control, last: Option<&Typed>, words: &str) -> String {
+    let told = match field.focused {
+        true => look.before_caret.as_deref(),
+        // Whoever comes to a field is at the end of its text.
+        false => content(field),
+    };
+    let last = last.filter(|it| !it.is_left).map(|it| it.before(field));
+    behind(told.or(last.as_deref()).unwrap_or_default(), words)
 }
 
 /// Nothing if the field does not tell, or not all.

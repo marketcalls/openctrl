@@ -940,6 +940,54 @@ fn after_a_change_the_caret_is_where_it_was() {
 }
 
 #[test]
+fn a_look_tells_what_stands_before_the_caret() {
+    let long = format!("{}. ", "See you at five ".repeat(200));
+    let far = long.len();
+    let (hi, long) = ("Hi \u{1f600}\nSam", long.as_str());
+    for (text, (start, count), before) in [
+        (hi, (0, 0), Some("")),
+        (hi, (2, 0), Some("i")),
+        (hi, (5, 0), Some("\u{1f600}")),
+        (hi, (6, 0), Some("\n")),
+        // What is selected gets replaced.
+        (hi, (2, 7), Some("i")),
+        (long, (far - 1, 0), Some(".")),
+    ] {
+        for says_parts in [true, false] {
+            let (mut desk, mail) = Desk::new("AXTextArea Body=Hi\nAXButton Send");
+            fake::set(&mail[0], "AXValue", fake::text(text));
+            desk.app.focus(&mail[0]);
+            fake::set(&mail[0], "AXSelectedTextRange", Value::Range(start, count));
+            if !says_parts {
+                fake::answer(&mail[0], "AXStringForRange", Err(Failed::Unknown));
+            }
+            let look = desk.look();
+            assert_eq!(look.before_caret.as_deref(), before, "{start} {says_parts}");
+            // Nobody can tell what is before the caret if the app does not say where it is.
+            fake::answer(&mail[0], "AXSelectedTextRange", Err(Failed::Unknown));
+            assert_eq!(desk.look().before_caret, None, "{start}");
+        }
+    }
+}
+
+#[test]
+fn nobody_asks_what_is_selected_or_before_the_caret_in_a_secret_field() {
+    for (field, subrole) in [
+        ("Words", "AXSecureTextField"),
+        ("Your password", ""),
+        ("PIN", ""),
+        ("One-time code", ""),
+    ] {
+        let (mut desk, drawn) = Desk::new(&format!("AXTextField {field}=123"));
+        fake::set(&drawn[0], "AXSubrole", fake::text(subrole));
+        desk.app.focus(&drawn[0]);
+        fake::set(&drawn[0], "AXSelectedTextRange", Value::Range(1, 2));
+        let look = desk.look();
+        assert_eq!((look.selection, look.before_caret), (None, None), "{field}");
+    }
+}
+
+#[test]
 fn nobody_says_that_the_caret_is_back_if_it_is_not() {
     let (mut desk, mail) = Desk::new("AXTextArea Body=See you at five, Kim");
     desk.app.focus(&mail[0]);

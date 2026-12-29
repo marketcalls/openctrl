@@ -34,7 +34,9 @@ mod window;
 mod without_screen;
 
 use crate::permissions::{Permission, granted};
-use crate::seen::{around, drawing, matching, menus, near, page, quiet, reading, tree, typed};
+use crate::seen::{
+    around, drawing, matching, menus, near, page, quiet, reading, tree, typed, words,
+};
 use crate::session::Session;
 use act::give_way;
 use ax::{ANSWER, Element, Failed, Value, sure};
@@ -257,7 +259,9 @@ impl Desktop for Mac {
         look.menu = open_menu(&front.element, &look.controls);
         let shot = shot.and_then(|it| it.join().ok().flatten());
         look.picture = shot.as_ref().map(|it| it.picture.clone());
-        look.selection = front.focus.as_ref().and_then(selection);
+        let focus = front.focus.as_ref().filter(|it| !is_secret(it));
+        look.selection = focus.and_then(selection);
+        look.before_caret = focus.and_then(before_caret);
         let front_window = front.window.as_ref().map(|it| &it.0);
         look.others = self.windows.others(front_window, self.only);
         self.keep(&look, elements, shot);
@@ -396,26 +400,51 @@ fn open_menu(app: &Element, controls: &[Control]) -> Vec<MenuItem> {
     items
 }
 
-/// What is selected, unless it is in a password field.
-fn selection(focus: &Element) -> Option<String> {
-    // Without all of these answers it could be one.
+/// Whether nobody else may see what is in it. Without all of these answers it can be such a field.
+fn is_secret(focus: &Element) -> bool {
     let ask = |name| {
-        Some(
-            sure(focus.get(name))
-                .ok()?
-                .and_then(Value::text)
-                .unwrap_or_default(),
-        )
+        let answer = sure(focus.get(name)).ok()?;
+        Some(answer.and_then(Value::text).unwrap_or_default())
     };
-    let (role, subrole) = (ask("AXRole")?, ask("AXSubrole")?);
+    let (Some(role), Some(subrole)) = (ask("AXRole"), ask("AXSubrole")) else {
+        return true;
+    };
     let (role, _) = kind::kind(&role, &subrole, "");
-    for name in ["AXDescription", "AXTitle", "AXPlaceholderValue"] {
-        if kind::is_password(role, &subrole, &ask(name)?) {
-            return None;
-        }
-    }
+    let names = ["AXDescription", "AXTitle", "AXPlaceholderValue"];
+    let is_password = |name: String| {
+        kind::is_password(role, &subrole, &name)
+            || tree::takes_text(role) && words::is_secret(&name)
+    };
+    names
+        .into_iter()
+        .any(|name| ask(name).is_none_or(is_password))
+}
+
+/// What is selected. Never ask this of a password field.
+fn selection(focus: &Element) -> Option<String> {
     let text = focus.text("AXSelectedText")?;
     (!text.is_empty()).then(|| kind::cut(&text, LONGEST_SELECTION))
+}
+
+/// The letter before the caret, or nothing if the app does not say where that is. Never ask this of a password field.
+fn before_caret(focus: &Element) -> Option<String> {
+    let Ok(Value::Range(caret, _)) = focus.get("AXSelectedTextRange") else {
+        return None;
+    };
+    if caret == 0 {
+        return Some(String::new());
+    }
+    // Some letters count as two.
+    let start = caret.saturating_sub(2);
+    let part = match focus.part(start, caret - start) {
+        Ok(part) => part.text()?,
+        // Not every app gives out a part.
+        Err(_) => {
+            let text: Vec<_> = focus.text("AXValue")?.encode_utf16().collect();
+            String::from_utf16_lossy(text.get(start..caret)?)
+        }
+    };
+    part.chars().next_back().map(String::from)
 }
 
 /// A control of a look, and what this Mac knows about it besides.

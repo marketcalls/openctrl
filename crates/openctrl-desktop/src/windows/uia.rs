@@ -418,6 +418,24 @@ impl Element {
             Some(first.GetText(i32::try_from(most).ok()?).ok()?.to_string())
         }
     }
+
+    /// The letter before the caret, or nothing if it does not say. Only of something that is no password field.
+    pub fn before_caret(&self) -> Option<String> {
+        let pattern: IUIAutomationTextPattern = self.pattern(UIA_TextPatternId).ok()?;
+        let (start, end) = (TextPatternRangeEndpoint_Start, TextPatternRangeEndpoint_End);
+        // SAFETY: only asks. What it moves is a range of its own.
+        let text = unsafe {
+            let first = pattern.GetSelection().ok()?.GetElement(0).ok()?;
+            let before = first.Clone().ok()?;
+            before.MoveEndpointByRange(end, &first, start).ok()?;
+            // Some letters count as two.
+            before
+                .MoveEndpointByUnit(start, TextUnit_Character, -2)
+                .ok()?;
+            before.GetText(4).ok()?.to_string()
+        };
+        Some(text.chars().next_back().map_or(String::new(), String::from))
+    }
 }
 
 pub fn number(value: &VARIANT) -> Option<i32> {

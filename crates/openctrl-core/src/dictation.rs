@@ -71,24 +71,14 @@ impl Dictation<'_> {
         self.off_limits(&look)
     }
 
-    /// After the key is up. `before` is what stands in front of the caret, if the system tells that.
-    pub fn write(
-        &mut self,
-        field: Field,
-        words: &str,
-        before: Option<&str>,
-        signal: &Signal,
-    ) -> Ending {
+    /// After the key is up.
+    pub fn write(&mut self, field: Field, words: &str, signal: &Signal) -> Ending {
         let words = on_one_line(words);
         if words.is_empty() {
             return Ending::Nothing;
         }
-        let space = before.is_some_and(|before| needs_space(before, &words));
-        let text = if space {
-            format!(" {words}")
-        } else {
-            words.clone()
-        };
+        let before = field.look.before_caret.as_deref().unwrap_or_default();
+        let text = behind(before, &words);
         match self.type_into(&field, text, signal) {
             Ok(()) => Ending::Typed,
             Err(why) => Ending::Kept { words, why },
@@ -242,7 +232,13 @@ fn on_one_line(words: &str) -> String {
     words.join(" ")
 }
 
-pub(crate) fn needs_space(before: &str, words: &str) -> bool {
+/// The words, with a space in front if they need one there.
+pub(crate) fn behind(before: &str, words: &str) -> String {
+    let space = if needs_space(before, words) { " " } else { "" };
+    format!("{space}{words}")
+}
+
+fn needs_space(before: &str, words: &str) -> bool {
     let (Some(last), Some(first)) = (before.chars().next_back(), words.chars().next()) else {
         return false;
     };
@@ -304,6 +300,8 @@ mod tests {
         controls: Vec<Control>,
         around: Vec<String>,
         looks: u64,
+        /// What stands before the caret.
+        before: Option<String>,
         /// What the desktop reports after it has typed.
         reports: Option<Trouble>,
         /// Everything that was typed, with the name of the field.
@@ -346,6 +344,7 @@ mod tests {
             around: controls.iter().map(|it| it.name.clone()).collect(),
             controls,
             looks: 0,
+            before: None,
             reports: None,
             typed: Vec::new(),
         }
@@ -385,6 +384,7 @@ mod tests {
                 front: self.app.clone(),
                 window: Some(self.window.clone()),
                 controls,
+                before_caret: self.before.clone(),
                 ..Look::default()
             })
         }
@@ -451,22 +451,14 @@ mod tests {
         dictation.forbidden()
     }
 
-    fn write(screen: &mut Screen, field: Field, words: &str, before: Option<&str>) -> Ending {
-        write_with(
-            screen,
-            field,
-            words,
-            before,
-            &Signal::default(),
-            &Rules::default(),
-        )
+    fn write(screen: &mut Screen, field: Field, words: &str) -> Ending {
+        write_with(screen, field, words, &Signal::default(), &Rules::default())
     }
 
     fn write_with(
         screen: &mut Screen,
         field: Field,
         words: &str,
-        before: Option<&str>,
         signal: &Signal,
         rules: &Rules,
     ) -> Ending {
@@ -476,14 +468,14 @@ mod tests {
             desktop: screen,
             judge: &judge,
         };
-        dictation.write(field, words, before, signal)
+        dictation.write(field, words, signal)
     }
 
     /// Speaks while the screen changes, and expects that nothing is typed. Gives back why.
     fn kept(mut screen: Screen, change: impl FnOnce(&mut Screen)) -> String {
         let field = field(&mut screen, &Rules::default()).expect("a field");
         change(&mut screen);
-        let ending = write(&mut screen, field, "See you at five", None);
+        let ending = write(&mut screen, field, "See you at five");
         assert_eq!(screen.typed, [], "typed into another field");
         let Ending::Kept { words, why } = ending else {
             panic!("{ending:?}")
@@ -495,8 +487,9 @@ mod tests {
 
     fn typed(words: &str, before: Option<&str>) -> String {
         let mut screen = chat();
+        screen.before = before.map(Into::into);
         let field = field(&mut screen, &Rules::default()).expect("a field");
-        assert_eq!(write(&mut screen, field, words, before), Ending::Typed);
+        assert_eq!(write(&mut screen, field, words), Ending::Typed);
         let (name, text) = screen.typed.pop().expect("something typed");
         assert_eq!((name.as_str(), screen.typed.len()), ("Message", 0));
         text
@@ -528,7 +521,7 @@ mod tests {
         for words in ["", " ", "\n"] {
             let mut screen = chat();
             let field = field(&mut screen, &Rules::default()).unwrap();
-            let ending = write(&mut screen, field, words, Some("Hello"));
+            let ending = write(&mut screen, field, words);
             assert_eq!((ending, screen.typed.len()), (Ending::Nothing, 0));
         }
     }
@@ -596,7 +589,7 @@ mod tests {
         let field = field(&mut screen, &Rules::default()).unwrap();
         screen.around.truncate(4);
         screen.around.push("Bring the tickets".into());
-        assert_eq!(write(&mut screen, field, "Yes", None), Ending::Typed);
+        assert_eq!(write(&mut screen, field, "Yes"), Ending::Typed);
     }
 
     /// The other person comes, writes and reads while the words are spoken.
@@ -617,7 +610,7 @@ mod tests {
             let field = field(&mut screen, &Rules::default()).unwrap();
             screen.around = before;
             screen.around.extend(now.map(String::from));
-            let ending = write(&mut screen, field, "Yes", None);
+            let ending = write(&mut screen, field, "Yes");
             assert_eq!(ending, Ending::Typed, "{then:?}");
         }
     }
@@ -662,7 +655,7 @@ mod tests {
         for control in &mut moved.controls {
             control.place.x += 300.0;
         }
-        let ending = write(&mut moved, field, "Yes", None);
+        let ending = write(&mut moved, field, "Yes");
         assert_eq!(ending, Ending::Typed, "only the window has moved");
     }
 
@@ -693,7 +686,7 @@ mod tests {
         screen.focus("Password");
         let why = forbidden(&mut screen, &Rules::default()).expect("a reason");
         assert!(why.contains("password"), "{why}");
-        let ending = write(&mut screen, field, "See you at five", None);
+        let ending = write(&mut screen, field, "See you at five");
         assert!(matches!(ending, Ending::Kept { .. }));
         assert_eq!(screen.typed, []);
     }
@@ -760,7 +753,7 @@ mod tests {
             ..Rules::default()
         };
         let signal = Signal::default();
-        let ending = write_with(&mut screen, field, "Yes", None, &signal, &hidden);
+        let ending = write_with(&mut screen, field, "Yes", &signal, &hidden);
         let Ending::Kept { why, .. } = ending else {
             panic!("{ending:?}")
         };
@@ -802,7 +795,7 @@ mod tests {
         let field = field(&mut screen, &Rules::default()).unwrap();
         let signal = Signal::default();
         signal.stop();
-        let ending = write_with(&mut screen, field, "Yes", None, &signal, &Rules::default());
+        let ending = write_with(&mut screen, field, "Yes", &signal, &Rules::default());
         assert!(matches!(ending, Ending::Kept { .. }));
         assert_eq!(screen.typed, []);
     }
@@ -819,7 +812,7 @@ mod tests {
             let mut screen = chat();
             let field = field(&mut screen, &Rules::default()).unwrap();
             screen.reports = Some(trouble);
-            let ending = write(&mut screen, field, "Yes", None);
+            let ending = write(&mut screen, field, "Yes");
             let Ending::Kept { words, why } = ending else {
                 panic!("{ending:?}")
             };

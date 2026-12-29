@@ -453,6 +453,22 @@ pub fn get(element: &Element, name: &str) -> Option<Answer> {
     })
 }
 
+pub fn part(element: &Element, start: usize, count: usize) -> Option<Answer> {
+    const NAME: &str = "AXStringForRange";
+    let answer = get(element, NAME)?;
+    if screen(|it| {
+        it.things
+            .get(element)
+            .is_some_and(|it| it.contains_key(NAME))
+    })? {
+        return Some(answer);
+    }
+    let text = own_text(element, "AXValue").unwrap_or_default();
+    let text: Vec<u16> = text.encode_utf16().collect();
+    let part = text.get(start..start + count).map(String::from_utf16_lossy);
+    Some(part.map(Value::Text).ok_or(Failed::Unknown))
+}
+
 /// Everything that has been on its way for long enough.
 fn arrive() {
     let now = Instant::now();

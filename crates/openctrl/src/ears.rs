@@ -403,7 +403,7 @@ impl Body for ThisComputer<'_> {
                     .into(),
             };
         };
-        self.dictation(|dictation| dictation.write(field, words, None, &signal))
+        self.dictation(|dictation| dictation.write(field, words, &signal))
     }
 
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {

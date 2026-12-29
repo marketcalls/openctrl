@@ -271,6 +271,10 @@ impl Desk {
         self.typed.note(&read.elements, &read.nodes);
         self.number += 1;
         let shot = shot.and_then(picture::Coming::wait);
+        let focus = front
+            .focus
+            .as_ref()
+            .filter(|it| !is_secret(it, front.scale));
         let look = Look {
             number: self.number,
             front: front.app.clone(),
@@ -282,7 +286,8 @@ impl Desk {
             others: self.windows.others(&self.uia, front.handle, self.only),
             controls: chosen.into_iter().map(|(_, control)| control).collect(),
             cut: cut || read.cut,
-            selection: selection(&front),
+            selection: focus.and_then(selection),
+            before_caret: focus.and_then(Element::before_caret),
             picture: shot.as_ref().map(|it| it.picture.clone()),
             // An open menu is a part of the window here.
             menu: Vec::new(),
@@ -439,12 +444,8 @@ pub fn no_app() -> Trouble {
     Trouble::Failed("No app is in front.".into())
 }
 
-/// What is selected, unless it is in a password field.
-fn selection(front: &Front) -> Option<String> {
-    let focus = front.focus.as_ref()?;
-    if is_secret(focus, front.scale) {
-        return None;
-    }
+/// What is selected. Never ask this of a password field.
+fn selection(focus: &Element) -> Option<String> {
     let text = focus.selected_text(LONGEST_SELECTION)?;
     (!text.is_empty()).then(|| up_to(text, LONGEST_SELECTION))
 }

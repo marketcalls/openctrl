@@ -284,10 +284,7 @@ impl Touch {
                 };
                 let is_same = |it: &Typed| it.field(&look).is_some_and(|it| it.id == field.id);
                 let before = last.take().filter(is_same);
-                let whole = match &before {
-                    Some(before) => before.and(field, &text),
-                    None => text.clone(),
-                };
+                let whole = typed::next(&look, field, before.as_ref(), &text);
                 if let Err(end) = local::step(&Action::Type(field.id, whole), &look, told, hands) {
                     return Touched::Over(end);
                 }

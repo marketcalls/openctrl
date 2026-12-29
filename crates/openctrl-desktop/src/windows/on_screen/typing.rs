@@ -353,6 +353,32 @@ fn typing_adds_to_what_is_in_a_field() {
 
 #[test]
 #[ignore = "needs a screen"]
+fn a_look_tells_what_stands_before_the_caret() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let fill = Action::SetValue(message, "Hi \u{1f600}\r\nSam".into());
+    assert_eq!(bench.run(&look, fill), Ok(None));
+    let mut told = Vec::new();
+    for key in ["end", "home", "left", "left", "left"] {
+        let key = Action::Key(message, keys(key, false));
+        assert_eq!(bench.run(&look, key), Ok(None));
+        told.push(bench.look().before_caret);
+    }
+    let last = |it: &Option<String>| it.as_ref().and_then(|it| it.chars().next_back());
+    let told: Vec<_> = told.iter().map(last).collect();
+    assert_eq!(told[0], Some('m'));
+    assert!(told[1].is_some_and(char::is_whitespace), "{told:?}");
+    assert_eq!(told[2], Some('\u{1f600}'), "{told:?}");
+    // Some fields go over both halves of it with one key.
+    assert!(
+        told[3..].contains(&Some('i')) || told[3..].contains(&Some(' ')),
+        "{told:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a screen"]
 fn some_words_of_a_text_are_changed_and_nothing_else() {
     let mut bench = Bench::new();
     let look = bench.look();

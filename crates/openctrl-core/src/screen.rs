@@ -163,6 +163,9 @@ pub struct Look {
     /// and files that are nobody else's business.
     pub menu: Vec<MenuItem>,
     pub selection: Option<String>,
+    /// The letter before the caret, or before what is selected, in the field with the focus. Empty at the beginning of the text,
+    /// and nothing if nobody can tell. No AI needs it.
+    pub before_caret: Option<String>,
     pub picture: Option<Picture>,
 }
 

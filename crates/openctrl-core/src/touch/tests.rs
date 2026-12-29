@@ -86,6 +86,16 @@ impl Desk {
         }
     }
 
+    fn before_caret(&self) -> Option<String> {
+        let before = &self.controls.first()?.value.as_ref()?[..self.caret?];
+        Some(
+            before
+                .chars()
+                .next_back()
+                .map_or(String::new(), String::from),
+        )
+    }
+
     fn pressed(&self) -> Vec<&str> {
         let name = |id: &ControlId| {
             let control = self.controls.iter().find(|it| it.id == *id);
@@ -110,6 +120,7 @@ impl Desktop for Desk {
             controls: self.controls.clone(),
             cut: self.cut,
             menu: self.open_items(),
+            before_caret: self.before_caret(),
             picture: self.picture.clone().filter(|_| picture),
             ..Look::default()
         })
@@ -687,6 +698,55 @@ fn a_text_after_a_text_begins_with_a_space_if_it_needs_one() {
         );
     }
     assert_eq!(after("type 明日", Some("明日"), "type 五時"), "五時");
+}
+
+/// The person has written it by hand, or dictated it with the key.
+#[test]
+fn a_space_comes_behind_a_text_that_was_there_already() {
+    for (caret, focus, text) in [
+        (Some(16), 0, " Bring it"),
+        (Some(3), 0, " Bring it"),
+        (Some(4), 0, "Bring it"),
+        (Some(0), 0, "Bring it"),
+        // The app does not say where the caret is.
+        (None, 0, "Bring it"),
+        // Whoever comes to a field is at the end of its text.
+        (None, 1, " Bring it"),
+    ] {
+        let mut desk = writing("See you at five.");
+        desk.controls[0].focused = focus == 0;
+        desk.controls[1].focused = focus == 1;
+        desk.caret = caret;
+        assert_eq!(
+            says("type Bring it in the note", &mut desk),
+            done("Typed it")
+        );
+        let typed = Action::Type(ControlId(1), text.into());
+        assert_eq!(desk.did, [typed], "{caret:?} {focus}");
+    }
+}
+
+/// The person can also put it elsewhere by hand.
+#[test]
+fn where_the_caret_is_counts_more_than_what_was_typed_last() {
+    for (by_key, caret, text) in [
+        (true, 3, " all"),
+        (true, 8, "all"),
+        (false, 3, " all"),
+        (false, 8, "all"),
+    ] {
+        let mut desk = writing("");
+        desk.caret = Some(0);
+        says("type See you at five", &mut desk);
+        if by_key {
+            says("press left", &mut desk);
+        }
+        desk.controls[0].value = Some("See you at five".into());
+        desk.caret = Some(caret);
+        says("type all", &mut desk);
+        let typed = Action::Type(ControlId(1), text.into());
+        assert_eq!(desk.did.last(), Some(&typed), "{by_key} {caret}");
+    }
 }
 
 /// After that, only the person sees where the caret stands.

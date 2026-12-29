@@ -160,6 +160,28 @@ impl Element {
         value.as_deref().map_or(Err(Failed::Unknown), read)
     }
 
+    /// A part of the text, counted as the system does it.
+    pub fn part(&self, start: usize, count: usize) -> Answer {
+        #[cfg(test)]
+        if let Some(answer) = super::fake::part(self, start, count) {
+            return answer;
+        }
+        let range = write(&Value::Range(start, count)).ok_or(Failed::Unknown)?;
+        let mut value: *const CFType = ptr::null();
+        // SAFETY: this name takes a range, and `value` is a valid place for the answer.
+        let error = unsafe {
+            self.0.copy_parameterized_attribute_value(
+                &CFString::from_str("AXStringForRange"),
+                &range,
+                NonNull::from(&mut value),
+            )
+        };
+        outcome(error)?;
+        // SAFETY: the system hands this value over to the caller, who has to release it.
+        let value = NonNull::new(value.cast_mut()).map(|it| unsafe { CFRetained::from_raw(it) });
+        value.as_deref().map_or(Err(Failed::Unknown), read)
+    }
+
     /// All of them with one question.
     pub fn get_all(&self, names: &Names) -> Result<Vec<Answer>, Failed> {
         #[cfg(test)]
