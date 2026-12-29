@@ -661,7 +661,7 @@ impl Overlay {
 
     fn notice_drag(&mut self, panel: &Panel) {
         if let Some(corner) = panel.corner()
-            && corner != self.placed
+            && place::is_elsewhere(corner, self.placed)
         {
             (self.corner, self.placed) = (corner, corner);
             self.moved = place::moved(&panel::displays(), corner);

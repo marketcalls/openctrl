@@ -21,6 +21,13 @@ pub struct Display {
     pub scale: f32,
 }
 
+/// Whether somebody has put the window elsewhere. The system may round a place to whole pixels, and that is nobody's doing.
+pub fn is_elsewhere(now: Point<Pixels>, placed: Point<Pixels>) -> bool {
+    const ONE: Pixels = px(1.0);
+    let away = now - placed;
+    away.x.abs().max(away.y.abs()) >= ONE
+}
+
 /// Where a person dragged the bar, in points from the top left of the display it was on.
 pub type Moved = Option<Point<Pixels>>;
 
@@ -316,6 +323,23 @@ mod tests {
         assert_eq!(open_at(&displays(), at(1600.0, -200.0), None), second);
         // Between two displays, or while one is being unplugged.
         assert_eq!(open_at(&displays(), at(-50.0, 5000.0), None), first);
+    }
+
+    /// Windows knows only whole pixels.
+    #[test]
+    fn a_rounded_place_was_not_chosen_by_anybody() {
+        for scale in [1.0, 1.25, 1.5] {
+            let display = Display {
+                scale,
+                ..area(0.0, 0.0, 1366.0, 728.0)
+            };
+            let placed = open_at(&[display], at(5.0, 5.0), None);
+            let rounded = placed.map(|side| px(f32::from(side).round()));
+            assert!(!is_elsewhere(rounded, placed), "{scale}");
+            for (x, y) in [(1.0, 0.0), (0.0, -1.0), (-200.0, 90.0)] {
+                assert!(is_elsewhere(placed + at(x, y), placed), "{scale} {x} {y}");
+            }
+        }
     }
 
     #[test]
