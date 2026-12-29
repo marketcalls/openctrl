@@ -375,6 +375,70 @@ fn numbers_above_a_hundred_can_be_said_in_words() {
     }
 }
 
+/// There is no such key on a Mac, and the words can be the name of something in the window.
+#[test]
+fn the_start_menu_opens_with_its_key() {
+    let said = |system, text: &str| {
+        let names = [(Role::Button, "Windows Update"), (Role::TextField, "Name")];
+        let mut desk = Desk::new(controls(&names));
+        desk.controls[1].focused = true;
+        (on(system, text, &mut desk), desk.did)
+    };
+    for text in [
+        "press windows",
+        "press the windows key",
+        "press the windows button",
+        "open start",
+        "open the start menu",
+        "show the start menu",
+    ] {
+        let (touched, did) = said(System::Windows, text);
+        assert_eq!(touched, done("Opened Start"), "{text}");
+        assert_eq!(did, [keys("main escape", 2)], "{text}");
+        let (touched, did) = said(System::Mac, text);
+        match text {
+            "press windows" => assert_eq!(did, [Action::Press(ControlId(1))]),
+            _ => assert_eq!((touched, did.len()), (Touched::Nothing, 0), "{text}"),
+        }
+    }
+    let mut desk = Desk::new(controls(&[(Role::Button, "Windows")]));
+    on(System::Windows, "press windows", &mut desk);
+    assert_eq!(desk.did, [Action::Press(ControlId(1))]);
+}
+
+#[test]
+fn a_key_is_called_as_it_is_on_this_keyboard() {
+    for (system, said, expected) in [
+        (System::Windows, "press windows E", "Pressed Windows E"),
+        (System::Windows, "press command E", "Pressed Windows E"),
+        (System::Mac, "press command E", "Pressed Command E"),
+        (System::Windows, "press control E", "Pressed Control E"),
+    ] {
+        let mut desk = Desk::new(controls(&[(Role::TextField, "Name")]));
+        assert_eq!(on(system, said, &mut desk), done(expected), "{said}");
+    }
+}
+
+/// Nothing is ever typed into the address of a folder, so nobody is invited to.
+#[test]
+fn the_address_of_a_folder_is_no_field_to_type_into() {
+    let folder = |app: &'static str, system| {
+        let mut desk = Desk {
+            app,
+            ..Desk::new(controls(&[(Role::TextField, "Address Bar")]))
+        };
+        let touched = on(system, "address bar", &mut desk);
+        assert!(desk.did.is_empty(), "{:?}", desk.did);
+        touched
+    };
+    let Touched::Over(Outcome::Said(why)) = folder("explorer.exe", System::Windows) else {
+        panic!("nothing was said")
+    };
+    assert!(why.contains("\u{201c}click Downloads\u{201d}"), "{why}");
+    // The AI knows the way there.
+    assert_eq!(folder("com.apple.finder", System::Mac), Touched::Nothing);
+}
+
 /// What is said next is a new command, so a bare word would never get into the field.
 #[test]
 fn whoever_opens_a_field_hears_how_to_write_into_it() {

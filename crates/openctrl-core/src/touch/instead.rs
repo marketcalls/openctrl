@@ -35,6 +35,9 @@ pub(super) fn of_keys(
             Some(to_the_end(Direction::Down, look, told, hands))
         }
         Wanted::NewLine | Wanted::NewParagraph => only_one_line(look),
+        Wanted::AddressField if look.front.id == "explorer.exe" => {
+            Some(Touched::Over(Outcome::Said(NOT_INTO_A_FOLDER.into())))
+        }
         Wanted::CloseWindow => {
             let button = buttons(look).find(|it| it.name == "Close window")?;
             Some(by_its_button(button, *wanted, look, told, hands))
@@ -56,6 +59,10 @@ pub(super) fn of_keys(
         _ => None,
     }
 }
+
+/// Whatever is typed there can also start a program.
+const NOT_INTO_A_FOLDER: &str = "I do not type there.\nSay \u{201c}click Downloads\u{201d} for a folder in the list on the left, or \
+                                 \u{201c}double click\u{201d} and the name of a folder.";
 
 fn focused(look: &Look) -> Option<&Control> {
     look.controls.iter().find(|it| it.focused)

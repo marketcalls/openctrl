@@ -849,6 +849,9 @@ impl Judge<'_> {
             name,
             "main c" | "main x" | "main v" | "main a" | "main z" | "main shift z"
         );
+        if on_windows && OF_WINDOWS.contains(&name) {
+            return Decision::Go;
+        }
         if !self.in_english() {
             return self.not_english(&named(keys));
         }
@@ -1057,6 +1060,18 @@ const CONSOLES: [&str; 12] = [
     "main shift k",
     "shift f5",
     "shift f7",
+];
+
+/// They belong to Windows and not to the app in front, and only show something: Start, the quick settings, the icons beside the
+/// clock, the desktop, the files, the settings and the taskbar.
+const OF_WINDOWS: [&str; 7] = [
+    "main escape",
+    "other a",
+    "other b",
+    "other d",
+    "other e",
+    "other i",
+    "other t",
 ];
 
 const HARMLESS_ON_WINDOWS: [&str; 8] = [

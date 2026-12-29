@@ -292,6 +292,15 @@ impl Touch {
                     false => Touched::Which(Numbered::Controls(numbered)),
                 };
             }
+            // Whoever has such a button in front of them means that one.
+            Touch::Named(name, How::Press)
+                if name == "windows"
+                    && system == Some(System::Windows)
+                    && !look.controls.iter().any(|it| names::is_whole(name, it)) =>
+            {
+                let start = Touch::Keys(Stroke::Wanted(Wanted::Start), 1);
+                return start.carry_out(told, system, hands, last);
+            }
             Touch::Keys(stroke, times) => {
                 let told = &told.chosen();
                 let instead = instead::of_keys(stroke, &look, told, hands);
@@ -550,7 +559,7 @@ fn press_keys(
     if asks {
         return Touched::Over(Outcome::Said(ASKS.into()));
     }
-    Touched::Over(Outcome::Done(stroke.done()))
+    Touched::Over(Outcome::Done(stroke.done(system)))
 }
 
 const MAC_FILES: &str = "com.apple.finder";
@@ -614,7 +623,9 @@ fn has_copied(before: u64, hands: &mut Hands) -> bool {
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     let is_browser = look.window.as_ref()?.address.is_some();
-    let has_pages = is_browser || has_files(look);
+    // The files of a Mac have no field for an address, and into that of Windows openctrl never types.
+    let goes_to_address = *stroke == Stroke::Wanted(Wanted::AddressField);
+    let has_pages = is_browser || has_files(look) && !goes_to_address;
     if stroke.is_for_pages() && !has_pages {
         return None;
     }

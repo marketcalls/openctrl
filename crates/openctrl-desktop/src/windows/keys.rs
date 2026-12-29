@@ -56,6 +56,23 @@ const SIGNS: [(char, &str); 6] = [
     ('\u{8}', "backspace"),
 ];
 
+/// What Windows does not take from a program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnlyByHand {
+    /// There is another way to lock the computer.
+    Lock,
+    Nothing,
+}
+
+pub fn only_by_hand(keys: &Keys) -> Option<OnlyByHand> {
+    let held = (keys.main, keys.alt, keys.shift, keys.other);
+    match (held, keys.key.to_lowercase().as_str()) {
+        ((false, false, false, true), "l") => Some(OnlyByHand::Lock),
+        ((true, true, false, false), "delete") => Some(OnlyByHand::Nothing),
+        _ => None,
+    }
+}
+
 fn named(name: &str) -> Option<u16> {
     NAMED.iter().find(|it| it.0 == name).map(|it| it.1)
 }
@@ -184,6 +201,24 @@ pub mod tests {
             shift: holds("shift"),
             alt: holds("alt"),
             other: holds("other"),
+        }
+    }
+
+    /// As input from a program they do nothing at all, and nobody would notice.
+    #[test]
+    fn the_keys_that_windows_takes_from_no_program_are_known() {
+        for (written, expected) in [
+            ("other+l", Some(OnlyByHand::Lock)),
+            ("other+L", Some(OnlyByHand::Lock)),
+            ("main+alt+delete", Some(OnlyByHand::Nothing)),
+            ("main+l", None),
+            ("l", None),
+            ("other+shift+l", None),
+            ("other+e", None),
+            ("main+delete", None),
+            ("main+alt+shift+delete", None),
+        ] {
+            assert_eq!(only_by_hand(&keys(written)), expected, "{written}");
         }
     }
 

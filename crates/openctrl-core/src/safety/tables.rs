@@ -1457,6 +1457,32 @@ fn a_site_may_hear_what_it_showed_itself() {
     assert!(asks(said("open the plan")));
 }
 
+/// They belong to Windows and not to the app in front, so its language and its questions do not matter.
+#[test]
+fn the_keys_that_only_show_something_of_windows_go() {
+    let keys = |keys: &str| key(keys, Role::Button, "Abbrechen");
+    for name in [
+        "main escape",
+        "other a",
+        "other b",
+        "other d",
+        "other e",
+        "other i",
+        "other t",
+    ] {
+        let case = |id| keys(name).app("Plans", id).language(Some("de"));
+        assert_eq!(case("plans.exe").answer(), "go", "{name}");
+        assert_eq!(
+            case("plans.exe").dialog(&["Sichern?"]).answer(),
+            "go",
+            "{name}"
+        );
+        assert_ne!(case("com.example.plans").answer(), "go", "{name}");
+    }
+    let locks = keys("other l").app("Plans", "plans.exe");
+    assert_ne!(locks.answer(), "go");
+}
+
 #[test]
 fn common_keys_on_windows_do_what_they_say() {
     const FILES: &str = "explorer.exe";

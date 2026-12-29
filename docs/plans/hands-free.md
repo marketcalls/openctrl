@@ -25,11 +25,13 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
 | "print", then "print" once more | Opens the window for printing, and then prints |
-| "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command |
+| "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command. In a folder openctrl never types into the address, and says what works instead |
+| "press the Windows key", "open the start menu" | Opens Start, only on Windows. "Press Windows T" goes to the taskbar and "press Windows B" to the icons beside the clock |
+| "press Windows L" | Locks the computer, only on Windows. If it does not lock within three seconds, openctrl says so |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
-| "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one |
+| "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac; on Windows the cells are not recognized yet |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
 | "type Dear Sam comma new line thank you full stop" | Writes the signs and begins the line |

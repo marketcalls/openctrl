@@ -5,7 +5,7 @@ use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
 use super::super::input::letters::{Field, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, half_done, key};
-use super::super::keys::{Piece, code, pieces};
+use super::super::keys::{OnlyByHand, Piece, code, only_by_hand, pieces};
 use super::super::post::{
     NextKey, hand_over, has_kept_up, has_taken, on_keyboard, post, takes_letters,
 };
@@ -16,12 +16,14 @@ use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
 use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
+use crate::seen::focus::no_focus;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
@@ -168,7 +170,13 @@ impl Desk {
                 return Ok(true);
             }
         }
-        self.has_keys(found, false).map(|()| true)
+        match self.has_keys(found, false) {
+            // Nothing came to the front, and whoever hears that tries the same control again.
+            Err(Trouble::LostFocus(other)) if found.is_in_front().is_ok() => {
+                Err(no_focus(&found.control()?.name, &other))
+            }
+            keys => keys.map(|()| true),
+        }
     }
 
     /// The same, but whatever is typed next adds to what is in the field. Many fields select all of their text when they get
@@ -479,6 +487,11 @@ impl Desk {
     }
 
     pub fn press_keys(&mut self, found: &Found, keys: &Keys, signal: &Signal) -> Done {
+        match only_by_hand(keys) {
+            Some(OnlyByHand::Lock) => return lock(signal),
+            Some(OnlyByHand::Nothing) => return Err(Trouble::Failed(ONLY_BY_HAND.into())),
+            None => {}
+        }
         let window = found.window()?;
         let (thread, _) = system::thread_and_process(window);
         let (code, needs_shift) = code(&keys.key, on_keyboard(thread))
@@ -509,6 +522,20 @@ impl Desk {
         let keyboard = self.keyboard(found, true, signal)?;
         keyboard.send_key(&chord(keys, code, needs_shift), selects_the_same)?;
         Ok(None)
+    }
+}
+
+const ONLY_BY_HAND: &str = "Windows takes these keys only from a real keyboard.";
+
+/// Whoever says it leaves the computer alone and has to be able to rely on it.
+fn lock(signal: &Signal) -> Done {
+    const LIMIT: Duration = Duration::from_secs(3);
+    signal.check()?;
+    // SAFETY: it has no conditions. It only asks for it and does not wait.
+    let asked = unsafe { LockWorkStation() };
+    match asked.is_ok() && wait_until(LIMIT, crate::session::is_locked) {
+        true => Ok(None),
+        false => Err(Trouble::Failed("Windows did not lock.".into())),
     }
 }
 

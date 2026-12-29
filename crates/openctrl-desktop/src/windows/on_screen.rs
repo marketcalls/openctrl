@@ -623,6 +623,36 @@ fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Nothing came to the front, so the AI must not hear that. It would try the same once more.
+#[test]
+#[ignore = "needs a screen"]
+fn a_text_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let escape = Action::Key(id(&look, Role::Text, "Here"), keys("escape", false));
+    let result = bench.run(&look, escape);
+    let Err(Trouble::Failed(why)) = result else {
+        panic!("{result:?}");
+    };
+    let expected = "\u{201c}Here\u{201d} cannot have the keyboard. \u{201c}Name\u{201d} has it.";
+    assert!(why.starts_with(expected), "{why}");
+    assert_eq!(bench.rest(), [""; 0]);
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn another_window_in_front_is_still_named_as_that() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let escape = Action::Key(id(&look, Role::Text, "Here"), keys("escape", false));
+    let target = bench.windows.find(&escape, &look).unwrap();
+    let _other = Bench::new();
+    let approved = approve(&escape, &target);
+    let result = bench.windows.act(approved, &Signal::default());
+    assert!(matches!(result, Err(Trouble::LostFocus(_))), "{result:?}");
+    assert_eq!(bench.rest(), [""; 0]);
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_key_goes_to_a_list_that_keeps_what_is_selected() {

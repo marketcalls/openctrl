@@ -92,7 +92,10 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
         return Meaning::Do(local);
     }
     if let Some(touch) = touch::read(text) {
-        return Meaning::Touch(touch);
+        // An app can have this very name.
+        let app = || exactly(&plain(&split(text, &OPENING).1), apps).cloned();
+        let app = matches!(&touch, Touch::Keys(stroke, _) if stroke.opens_start()).then(app);
+        return app.flatten().map_or(Meaning::Touch(touch), Meaning::Open);
     }
     if let Some(name) = local::read_pictured(text) {
         return match &called(&name, apps)[..] {
@@ -502,6 +505,27 @@ mod tests {
         assert!(!asks("open the browser", &[own]));
         let tamil = Wish::spoken("browser-ஐ திற", Some("Open the browser."));
         assert!(asks_for_the_browser(&tamil, &apps()));
+    }
+
+    #[test]
+    fn an_app_called_start_wins_over_the_menu_of_windows() {
+        let opens = |text: &str, apps: &[App]| matches!(understand(text, apps), Meaning::Open(_));
+        let mut apps = apps();
+        assert!(!opens("open start", &apps));
+        apps.push(App {
+            name: "Start".into(),
+            path: "/Apps/Start.app".into(),
+        });
+        assert!(opens("Open Start.", &apps));
+        for text in ["open the start menu", "press the windows key"] {
+            assert!(!opens(text, &apps), "{text}");
+        }
+        // Not so with the words that mean something in every window.
+        apps.push(App {
+            name: "Print".into(),
+            path: "/Apps/Print.app".into(),
+        });
+        assert!(!opens("print", &apps));
     }
 
     fn understood(text: &str) -> String {

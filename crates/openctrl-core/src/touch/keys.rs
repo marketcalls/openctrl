@@ -54,6 +54,8 @@ pub enum Wanted {
     /// With an empty line before it.
     NewParagraph,
     CloseWindow,
+    /// The Windows key alone. Only Windows has it.
+    Start,
 }
 
 /// More than this is a mistake of the speech to text.
@@ -186,6 +188,12 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
         ["go" | "scroll", "to", "bottom" | "end"] => Bottom,
         ["delete", "word"] | ["delete", "last" | "that", "word"] => DeleteWord,
         ["close", "window"] | ["close", "this" | "current", "window"] => CloseWindow,
+        ["open", "start"] | ["open" | "show", "start", "menu"] => Start,
+        [
+            "press" | "hit" | "push" | "tap",
+            "windows" | "win",
+            "key" | "button",
+        ] => Start,
         words => return new_line(words),
     })
 }
@@ -227,6 +235,10 @@ impl Stroke {
         )
     }
 
+    pub(crate) fn opens_start(&self) -> bool {
+        *self == Stroke::Wanted(Wanted::Start)
+    }
+
     /// Nothing for a shortcut that was called by what it does.
     pub(super) fn named_key(&self) -> Option<&str> {
         match self {
@@ -238,6 +250,9 @@ impl Stroke {
     /// Nothing if nobody knows which system this is.
     pub(super) fn keys(&self, system: Option<System>) -> Option<Keys> {
         let is_mac = system? == System::Mac;
+        if *self == Stroke::Wanted(Wanted::Start) && system != Some(System::Windows) {
+            return None;
+        }
         Some(match self {
             Stroke::Keys(printed) => Keys {
                 key: match printed.key.as_str() {
@@ -308,9 +323,9 @@ impl Stroke {
         matches!(self, Stroke::Keys(printed) if printed.key == "escape")
     }
 
-    pub(super) fn done(&self) -> String {
+    pub(super) fn done(&self, system: Option<System>) -> String {
         match self {
-            Stroke::Keys(printed) => format!("Pressed {}", printed.name()),
+            Stroke::Keys(printed) => format!("Pressed {}", printed.name(system)),
             Stroke::Wanted(wanted) => wanted.done().into(),
         }
     }
@@ -318,7 +333,7 @@ impl Stroke {
 
 impl Wanted {
     #[cfg(test)]
-    pub(super) const ALL: [Wanted; 26] = {
+    pub(super) const ALL: [Wanted; 27] = {
         use Wanted::*;
         [
             Back,
@@ -347,6 +362,7 @@ impl Wanted {
             Bottom,
             DeleteWord,
             CloseWindow,
+            Start,
         ]
     };
 
@@ -391,6 +407,7 @@ impl Wanted {
             (NewLine | NewParagraph, _) => "shift return",
             (CloseWindow, true) => "main w",
             (CloseWindow, false) => "alt f4",
+            (Start, _) => "main escape",
         }
     }
 
@@ -425,18 +442,23 @@ impl Wanted {
             NewLine => "New line",
             NewParagraph => "New paragraph",
             CloseWindow => "Closed the window",
+            Start => "Opened Start",
         }
     }
 }
 
 impl Printed {
     /// "Control C"
-    fn name(&self) -> String {
+    fn name(&self, system: Option<System>) -> String {
+        let command = match system {
+            Some(System::Mac) => "Command",
+            _ => "Windows",
+        };
         let held = [
             (self.control, "Control"),
             (self.alt, "Alt"),
             (self.shift, "Shift"),
-            (self.command, "Command"),
+            (self.command, command),
         ];
         let held = held.iter().filter(|it| it.0).map(|it| it.1.to_owned());
         let mut key = self.key.clone();

@@ -69,6 +69,8 @@ for a gear. `shift+f10` opens the menu of what is selected.
 - A screenshot is a step of its own, for the whole screen or for one app. Never use keys for it.
 - The settings of Windows are in the app Settings, with its pages in the list on the left. Those of an app are often behind a gear \
 or in File, Options.
+- `main+escape` opens Start, where the button Power has Sleep, Shut down and Restart. `other+l` locks the computer. `other+t` goes \
+to the taskbar, `other+b` to the icons beside the clock, and `other+a` opens the quick settings.
 - Files are in the app File Explorer. Downloads, Documents and the other folders of the person are in the list on the left. Any \
 other folder opens with a double click, or is found with the search field. Nothing can be typed into the address field. `return` \
 opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renames, `main+shift+n` makes a \

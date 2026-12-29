@@ -1605,9 +1605,15 @@ fn everyday_keys_need_no_yes_and_what_they_press_is_judged() {
     };
     for system in [System::Mac, System::Windows] {
         for wanted in Wanted::ALL {
+            if wanted == Wanted::Start && system == System::Mac {
+                continue;
+            }
             let mut field = controls(&[(Role::TextField, "Title")]);
             field[0].focused = true;
             let mut desk = Desk::browser(field);
+            if system == System::Windows {
+                desk.app = "browser.exe";
+            }
             let touch = Touch::Keys(Stroke::Wanted(wanted), 1);
             let end = carry_out(&touch, &mut desk, Some(system), &real);
             let expected = matches!(end, Touched::Over(Outcome::Done(_)));

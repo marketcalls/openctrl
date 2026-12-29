@@ -20,6 +20,7 @@ use super::{
     more, picture,
 };
 use crate::apps;
+use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
 use crate::seen::shown::{Wanted, settle, until_shown};
@@ -440,18 +441,6 @@ impl Found {
         }
         Ok(())
     }
-}
-
-/// Only names, and never what is in a field.
-fn no_focus(name: &str, other: &str) -> Trouble {
-    let quoted = |name: &str| match name.trim() {
-        "" => "A control without a name".into(),
-        name => format!("\u{201c}{name}\u{201d}"),
-    };
-    let (name, other) = (quoted(name), quoted(other));
-    Trouble::Failed(format!(
-        "{name} cannot have the keyboard. {other} has it. Name that one instead."
-    ))
 }
 
 /// Until the app says that something has changed, and at most this long.

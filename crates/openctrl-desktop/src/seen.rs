@@ -9,6 +9,7 @@ pub mod around;
 pub mod clock;
 pub mod drawing;
 pub mod files;
+pub mod focus;
 pub mod matching;
 pub mod menus;
 pub mod more;
