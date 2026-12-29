@@ -631,7 +631,9 @@ fn is_open_on_windows(title: &str) -> bool {
     }
     match path.as_slice() {
         [] => false,
-        [category] => WINDOWS_CATEGORIES.contains(&category.as_str()),
+        [page] => {
+            WINDOWS_CATEGORIES.contains(&page.as_str()) || WINDOWS_ALONE.contains(&page.as_str())
+        }
         [category, pages @ ..] => {
             // Their pages have the name of the app or the printer. "Set as default" stands only there.
             const OF_THEIR_OWN: [&str; 2] = ["default apps", "printers scanners"];
@@ -844,6 +846,19 @@ const WINDOWS_CATEGORIES: [&str; 11] = [
     "windows update",
 ];
 
+/// Pages of Windows 10 that show their own name and nothing about where they belong.
+const WINDOWS_ALONE: [&str; 9] = [
+    "night light settings",
+    "advanced display settings",
+    "advanced scaling settings",
+    "windows hd color settings",
+    "graphics settings",
+    "app volume and device preferences",
+    "manage sound devices",
+    "configure storage sense",
+    "view update history",
+];
+
 /// What is known to be harmless in each category.
 const WINDOWS_PAGES: [(&str, &[&str]); 11] = [
     (
@@ -867,6 +882,7 @@ const WINDOWS_PAGES: [(&str, &[&str]); 11] = [
             "storage",
             "storage sense",
             "multitasking",
+            "tablet",
             "tablet mode",
             "about",
         ],
@@ -1065,6 +1081,11 @@ mod tests {
             "Settings > Devices > Printers & scanners",
             "Settings > Ease of Access > Magnifier",
             "Settings > Update & Security > Windows Update",
+            "Settings > System > Tablet",
+            // In Windows 10 these say nothing about where they belong.
+            "Settings > Night light settings",
+            "Settings > Advanced scaling settings",
+            "Settings > App volume and device preferences",
             "Settings > Apps > Installed apps",
             "Settings > Apps > Apps & features",
             // The page of one app or one printer is called like it.
@@ -1131,6 +1152,11 @@ mod tests {
             "Settings > Apps > Default apps > VPN",
             "Settings > Apps > Web Reader > Default apps",
             "Settings > System > Display > Web Reader",
+            // Pages of single apps, networks and people are called so too, or like something else.
+            "Settings > Advanced options",
+            "Settings > Office upstairs",
+            "Settings > Night light settings > Display",
+            "Settings > Privacy > Night light settings",
             "Settings > Update & Security",
             "Settings > Update & Security > Windows Security",
             "Settings > Personalization > Lock screen",

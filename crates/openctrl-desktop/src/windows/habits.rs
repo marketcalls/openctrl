@@ -85,6 +85,55 @@ pub fn way_down(window: &str, steps: &[Step]) -> String {
     names.collect::<Vec<_>>().join(" > ")
 }
 
+/// What the settings of Windows 10 say about one of their things. Its parent comes before it.
+#[derive(Clone, Debug)]
+pub struct Said {
+    pub parent: Option<usize>,
+    pub class: String,
+    pub id: String,
+    pub name: String,
+    pub chosen: bool,
+}
+
+/// The same as [`way_down`] for Windows 10. It has no such headings, but a list on the left with the category above it and the
+/// page beside it, or a page of its own without a list. Only `Settings` if not all of it fits together.
+pub fn older_way_down(window: &str, said: &[Said]) -> String {
+    let is = |it: usize, class: &str, id: &str| said[it].class == class && said[it].id == id;
+    let only = |class: &str, id: &str| -> Vec<usize> {
+        let all = 0..said.len();
+        all.filter(|&it| is(it, class, id)).collect()
+    };
+    let beside = |list: usize| {
+        let is_beside = move |it: &usize| said[*it].parent == said[list].parent;
+        let above = (0..list).rev().find(is_beside)?;
+        let page = (list + 1..said.len()).find(is_beside)?;
+        let heading = (page + 1..said.len()).find(|&it| said[it].parent == Some(page))?;
+        let mut chosen = (list..page).filter(|&it| said[it].chosen);
+        let (chosen, more) = (chosen.next()?, chosen.next());
+        let fits = more.is_none()
+            && is(above, "TextBlock", "")
+            && is(page, "LandmarkTarget", "")
+            && is(heading, "TextBlock", "")
+            && said[heading].name == said[chosen].name;
+        fits.then(|| vec![above, heading])
+    };
+    let lists = only("ListView", "PagesListView");
+    let titles = only("TextBlock", "pageTitle");
+    let way = match (titles.as_slice(), lists.as_slice()) {
+        ([title], []) => vec![*title],
+        ([], [list]) => beside(*list).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let of = i32::try_from(way.len()).unwrap_or(0);
+    let step = |(position, it): (i32, usize)| Step {
+        name: said[it].name.clone(),
+        position,
+        of,
+    };
+    let steps: Vec<_> = (1..).zip(way).map(step).collect();
+    way_down(window, &steps)
+}
+
 /// Such as `User Accounts > Manage Accounts`. The window itself is only called like the last step, and a folder could be called
 /// so too. `address` is what the bar at the top of the old control panel says. Nothing if that is the way to a folder.
 pub fn way_to_page(address: &str) -> Option<String> {
@@ -610,6 +659,118 @@ group Window
             way_down("Settings", &printer),
             "Settings > Printers > x / Display / y"
         );
+    }
+
+    /// As a real one said it. Each line is indented like the thing that it is in: class, id, name, and `*` if it is chosen.
+    fn older(lines: &str) -> Vec<Said> {
+        let mut said: Vec<Said> = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        for line in lines.lines().filter(|it| !it.trim().is_empty()) {
+            let depth = (line.len() - line.trim_start().len()) / 2;
+            let parts: Vec<_> = line.trim().split('|').collect();
+            open.truncate(depth);
+            let name = parts[2].trim_end_matches('*');
+            said.push(Said {
+                parent: open.last().copied(),
+                class: parts[0].into(),
+                id: parts[1].into(),
+                name: name.into(),
+                chosen: name != parts[2],
+            });
+            open.push(said.len() - 1);
+        }
+        said
+    }
+
+    const PRINTERS: &str = "Windows.UI.Core.CoreWindow||Settings
+  TextBlock|SettingsLabel|Settings
+  Button|HomeButton|Home
+    TextBlock||Home
+  LandmarkTarget|SettingsSearchBox|
+    TextBox|TextBox|Search box, Find a setting
+  TextBlock||Devices
+  ListView|PagesListView|
+    ListViewItem|SettingsPageDevices|Bluetooth & other devices
+      TextBlock|Text|Bluetooth & other devices
+    ListViewItem|SettingsPageDevicesPrinters|Printers & scanners*
+      TextBlock|Text|Printers & scanners
+  LandmarkTarget||
+    TextBlock||Printers & scanners
+    ScrollViewer|ItemsControlScrollViewer|
+      ListViewItem||Office upstairs*";
+
+    const NIGHT: &str = "Windows.UI.Core.CoreWindow||Settings
+  TextBlock|SettingsLabel|Settings
+  Button|HomeButton|Home
+  TextBlock|pageTitle|Night light settings
+  LandmarkTarget|pageContent|
+    ScrollViewer|ItemsControlScrollViewer|
+      Button|SystemSettings_Display_BlueLight_ManualToggleOn_Button|Turn on now";
+
+    #[test]
+    fn the_older_settings_say_which_page_is_open() {
+        let way = |lines: &str| older_way_down("Settings", &older(lines));
+        assert_eq!(way(PRINTERS), "Settings > Devices > Printers & scanners");
+        assert_eq!(way(NIGHT), "Settings > Night light settings");
+        // Whoever names a printer does not choose the page.
+        assert_eq!(
+            way(&NIGHT.replace("Night light settings", "x > Display")),
+            "Settings > x / Display"
+        );
+    }
+
+    #[test]
+    fn the_older_settings_say_nothing_if_not_everything_fits() {
+        let way = |lines: &str| older_way_down("Settings", &older(lines));
+        for (old, new) in [
+            // The page is still changing.
+            (
+                "    TextBlock||Printers & scanners\n",
+                "    TextBlock||Mouse\n",
+            ),
+            ("    TextBlock||Printers & scanners\n", ""),
+            (
+                "    TextBlock||Printers & scanners\n",
+                "    TextBlock|Text|Printers & scanners\n",
+            ),
+            (
+                "Printers|Printers & scanners*",
+                "Printers|Printers & scanners",
+            ),
+            (
+                "Devices|Bluetooth & other devices",
+                "Devices|Bluetooth & other devices*",
+            ),
+            ("  TextBlock||Devices\n", ""),
+            ("  TextBlock||Devices\n", "  TextBlock||\n"),
+            ("  LandmarkTarget||\n", "  LandmarkTarget|pageContent|\n"),
+            ("ListView|PagesListView|", "ListView|SomeOtherList|"),
+            // Only one of the two kinds of pages can be there.
+            (
+                "  TextBlock||Devices\n",
+                "  TextBlock|pageTitle|Display\n  TextBlock||Devices\n",
+            ),
+        ] {
+            assert!(PRINTERS.contains(old), "{old}");
+            assert_eq!(
+                way(&PRINTERS.replacen(old, new, 1)),
+                "Settings",
+                "{old} -> {new}"
+            );
+        }
+        let twice = NIGHT.replace(
+            "  LandmarkTarget|",
+            "  TextBlock|pageTitle|Display\n  LandmarkTarget|",
+        );
+        assert_eq!(way(&twice), "Settings");
+        // The page with all categories.
+        let first = "Windows.UI.Core.CoreWindow||Settings
+  ScrollViewer||
+    TextBlock|SettingsAppTitle|Windows Settings
+    GridView|PageGroupsListView|
+      GridViewItem|SettingsPageGroupPCSystem|System";
+        assert_eq!(way(first), "Settings");
+        assert_eq!(way(""), "Settings");
     }
 
     #[test]

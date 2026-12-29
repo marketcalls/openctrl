@@ -197,7 +197,12 @@ fn the_settings_say_which_page_is_open() {
 
     explorer("ms-settings:privacy-webcam");
     let look = look_until(&mut windows, |it| title(it).contains("Camera"));
-    assert_eq!(title(&look), "Settings > Privacy & security > Camera");
+    // Windows 10 calls the category differently.
+    let titles = [
+        "Settings > Privacy & security > Camera",
+        "Settings > Privacy > Camera",
+    ];
+    assert!(titles.contains(&title(&look)), "{}", title(&look));
 }
 
 /// Windows puts such an app to sleep when it is closed. It keeps the frame for a while and only hides it.

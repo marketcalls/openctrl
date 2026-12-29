@@ -160,7 +160,7 @@ impl Chosen {
             let now = Selected::of(field);
             now.is_some_and(|it| it.selected.is_empty() && it.caret().0 == caret)
         };
-        wait_until(SIGN / 2, is_there).then(String::new)
+        wait_until(2 * SIGN, is_there).then(String::new)
     }
 }
 
@@ -192,14 +192,15 @@ pub fn select_words(field: &Element, words: &str, is_new: bool) -> Result<Option
     // It does not find words on two lines everywhere.
     let first = letters(before);
     let by_letters = || select_letters(&pattern, first..first + letters(words));
-    let ways: [&dyn Fn() -> Answer<()>; 2] = [&by_words, &by_letters];
+    // On a slow computer a browser takes a while to say what is selected. The last wait sees that of the first way, too.
+    let ways: [(&dyn Fn() -> Answer<()>, _); 2] = [(&by_words, SIGN / 2), (&by_letters, 2 * SIGN)];
     let is_selected = || {
         Selected::of(field)
             .is_some_and(|it| is_all(before, &it.before) && is_all(words, &it.selected))
     };
     let is_done = ways
         .iter()
-        .any(|select| select().is_ok() && wait_until(SIGN / 2, is_selected));
+        .any(|(select, limit)| select().is_ok() && wait_until(*limit, is_selected));
     Ok(is_done.then_some(Chosen {
         text,
         place,

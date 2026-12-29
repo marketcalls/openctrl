@@ -2,16 +2,17 @@
 //! the one of the settings does not say which page is open, so they get the title that the rules look for.
 
 use super::files::FILE_MANAGER;
-use super::habits::{Step, way_down, way_to_page};
+use super::habits::{Said, Step, older_way_down, way_down, way_to_page};
 use super::names::DIALOG;
 use super::read::Reading;
 use super::system;
+use super::tree::Node;
 use super::uia::Element;
 use openctrl_core::screen::Window;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_NamePropertyId,
-    UIA_PositionInSetPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_PositionInSetPropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetDlgItem;
 
@@ -68,5 +69,16 @@ pub fn title(window: &Window, read: &Reading) -> String {
         }
     };
     let steps: Vec<_> = steps.map(step).collect();
-    way_down(&window.title, &steps)
+    if !steps.is_empty() {
+        return way_down(&window.title, &steps);
+    }
+    let said = |(node, element): (&Node, &Element)| Said {
+        parent: node.parent,
+        class: element.text(UIA_ClassNamePropertyId),
+        id: element.text(UIA_AutomationIdPropertyId),
+        name: element.text(UIA_NamePropertyId),
+        chosen: element.flag(UIA_SelectionItemIsSelectedPropertyId) == Some(true),
+    };
+    let said: Vec<_> = read.nodes.iter().zip(&read.elements).map(said).collect();
+    older_way_down(&window.title, &said)
 }
