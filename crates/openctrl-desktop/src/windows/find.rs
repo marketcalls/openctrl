@@ -3,8 +3,8 @@
 use super::apps;
 use super::around::{self, Said};
 use super::aside::{self, Aside};
-use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered, no_app};
-use super::drawing::{beside, fits, no_sheet, still_fits, under};
+use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered, no_app, selection};
+use super::drawing::{beside, fits, name_there, no_sheet, still_fits, under};
 use super::files::{self, FILE_MANAGER, Which};
 use super::habits::{is_english, own_names, scrolled_part};
 use super::keys::{Piece, may_be_a_shortcut, pieces};
@@ -17,7 +17,7 @@ use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::pages::add_pages;
 use super::points::Area;
 use super::post::on_keyboard;
-use super::read::{Limits, Reading, Roots, read};
+use super::read::{Limits, Reading, Roots, is_secret, read};
 use super::same::{Listed, Meant, meant};
 use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_usable, takes_text};
@@ -78,6 +78,8 @@ struct Reached {
     control: Option<usize>,
     /// What stands beside the sheet.
     beside: Vec<String>,
+    /// What the app calls it, if it cannot be used.
+    name: Option<String>,
 }
 
 impl Reached {
@@ -215,6 +217,7 @@ impl Desk {
                 found.target.menu_item = item.path;
                 found.menu = Some(item.how);
                 found.target.selected = self.in_focus(&front)?;
+                found.target.selected_text = selected_text(front.focus.as_ref(), &front);
                 self.see_what_runs(&mut found, &front, None);
                 Ok(found)
             }
@@ -393,6 +396,7 @@ impl Desk {
             found.target.inner_pages = inner_pages_at(&read.nodes, dot(at));
         }
         found.target.around.extend(first.beside);
+        found.target.names_there.extend(first.name);
         if let Some(to) = to {
             let last = self.reached(&read, front, to)?;
             found.drop = last.hit.map(|it| read.elements[it].clone());
@@ -405,6 +409,7 @@ impl Desk {
                 None => inner.extend(inner_pages_at(&read.nodes, dot(to))),
             }
             found.target.around.extend(last.beside);
+            found.target.names_there.extend(last.name);
         }
         self.see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
@@ -434,6 +439,7 @@ impl Desk {
             hit,
             control: usable.or(sheet),
             beside: sheet.map_or(vec![], |it| beside(&read.nodes, it)),
+            name: name_there(&read.nodes, index, usable),
         })
     }
 
@@ -506,6 +512,12 @@ impl Desk {
             let element = &read.elements[index];
             let like = front.only(element);
             found.target.selected = self.selected_for(element, front.focus.as_ref(), &like)?;
+        }
+        if matches!(action, Action::Key(..) | Action::Type(..)) {
+            let element = &read.elements[index];
+            let focus = front.focus.as_ref();
+            let focus = focus.filter(|it| self.uia.is_inside(it, element));
+            found.target.selected_text = selected_text(focus.or(Some(element)), front);
         }
         self.see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
@@ -609,6 +621,7 @@ impl Desk {
         found.target.inner_pages = inner;
         if is_for_selection(nodes, index) {
             found.target.selected = self.in_focus(front)?;
+            found.target.selected_text = selected_text(front.focus.as_ref(), front);
         }
         let page = pages_around(nodes, index).next();
         let address = match outer {
@@ -749,6 +762,12 @@ impl Front {
     pub fn holds(&self, window: Option<HWND>) -> bool {
         window.is_some_and(|it| it == self.handle || self.popups.contains(&it))
     }
+}
+
+/// What is selected in this field, if it is for nothing secret.
+fn selected_text(field: Option<&Element>, front: &Front) -> Option<String> {
+    let field = field.filter(|it| !is_secret(it, front.scale));
+    field.and_then(selection)
 }
 
 fn with_window(action: &Action, aim: Aim, front: &Front) -> Found {

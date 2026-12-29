@@ -291,7 +291,7 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
 }
 
 /// Whether it only holds other things.
-fn is_frame(node: &Node) -> bool {
+pub fn is_frame(node: &Node) -> bool {
     let holds = matches!(
         node.part,
         Part::Page | Part::Dialog | Part::Form | Part::Toolbar | Part::Menu

@@ -218,6 +218,8 @@ pub struct Target {
     pub control: Option<Control>,
     /// Where a drag ends.
     pub drop: Option<Control>,
+    /// What the app itself calls the thing at a point, if nothing there can be used. For a drag, at both ends.
+    pub names_there: Vec<String>,
     /// All texts and button names of the dialog, form or message window around the control.
     pub around: Vec<String>,
     /// The texts around were read to the end. Without that, nothing is sent without a question.
@@ -230,6 +232,9 @@ pub struct Target {
     pub inner_pages: Vec<Result<String, Unreadable>>,
     /// For menu commands and keys: the names of the files, messages or rows that they apply to.
     pub selected: Vec<String>,
+    /// For keys, typed text and commands of a menu: what is selected in the field that they go to, because they take its place. At
+    /// most its beginning, never of a field for something secret, and nothing if nothing is selected or the app does not say so.
+    pub selected_text: Option<String>,
     /// For keys: the menu item of the app with this shortcut, with the names of its menus before it.
     pub menu_item: Vec<String>,
     /// For Return and Space: the button that they press here.

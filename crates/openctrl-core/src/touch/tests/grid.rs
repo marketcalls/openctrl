@@ -1,5 +1,6 @@
 use super::*;
 use crate::action::Click;
+use crate::wish::Wish;
 
 /// 800 by 600 points, and nothing in it has a name. `shows` stands for what it looks like.
 fn board(shows: u8) -> Desk {
@@ -191,6 +192,52 @@ fn what_is_painted_there_can_still_ask() {
     // Somewhere else, it does not matter.
     desk.written = Some(vec![word("Delete", 700.0, 500.0)]);
     assert_eq!(then("click 12", &coarse, &mut desk), done("Clicked there"));
+}
+
+/// Says yes to everything.
+struct Willing;
+
+impl Person for Willing {
+    fn show(&mut self, _: Scene) {}
+
+    fn allows(&mut self, _: &Question, _: bool, _: &Signal) -> Consent {
+        Consent::Yes
+    }
+
+    fn answers(&mut self, _: &str, _: &str, _: &[String], _: &Signal) -> Option<Wish> {
+        None
+    }
+
+    fn wait_for_resume(&mut self, _: &Signal) {}
+
+    fn added(&mut self) -> Vec<Wish> {
+        vec![]
+    }
+}
+
+/// The person said yes to the price that they saw in the question.
+#[test]
+fn a_yes_ends_with_another_price_in_the_picture() {
+    let mut desk = board(1);
+    let coarse = grid("show grid", &mut desk);
+    let at = coarse.places()[11];
+    let shop = |price: &str| {
+        let price = word(price, at.x - 20.0, at.y - 40.0);
+        vec![price, word("OK", at.x - 20.0, at.y - 6.0)]
+    };
+    let rules = Rules::default();
+    let judge =
+        move |action: &Action, target: &Target, told: &Told| rules.judge(action, target, told);
+    for (shows, price, clicks) in [(1, "$5", 1), (1, "$50", 0), (2, "$5", 0)] {
+        desk.did.clear();
+        (desk.picture, desk.written) = (Some(looks_like(1)), Some(shop("$5")));
+        // One look before the question, and one after it.
+        desk.later = Some((desk.looked + 1, looks_like(shows), shop(price)));
+        let touch = read_number("click 12", &coarse).unwrap();
+        let end = carry_out_with(&mut Willing, &touch, &mut desk, Some(System::Mac), &judge);
+        assert_eq!(desk.did.len(), clicks, "{shows} {price}: {end:?}");
+        assert_eq!(end == done("Clicked there"), clicks == 1, "{end:?}");
+    }
 }
 
 #[test]

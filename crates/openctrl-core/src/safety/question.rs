@@ -306,6 +306,7 @@ impl Judge<'_> {
             .around
             .iter()
             .map(String::as_str)
+            .chain(self.painted_around())
             .chain(row)
             .collect();
         let texts = texts.join("\n");

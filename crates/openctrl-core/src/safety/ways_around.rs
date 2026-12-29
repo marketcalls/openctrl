@@ -303,6 +303,8 @@ fn return_asks_where_it_could_send() {
             let case = case.app("Chat", "com.example.chat").titled("Sam");
             case.around(&["Sam", "Lunch?", "I quit"])
         };
+        // Anybody can write this word into a chat. Only a field of its own makes a mail of it.
+        let talk = ["What is the subject of your talk?", "Subject: hello"];
         let typed = typing(role, name, "I quit\n");
         let pressed = key("return", role, name).holding("I quit");
         [
@@ -310,6 +312,14 @@ fn return_asks_where_it_could_send() {
             (
                 format!("{role:?} {name}, pressed"),
                 pressed.clone().on(CHAT),
+            ),
+            (
+                format!("{role:?} {name}, typed below such a word"),
+                typed.clone().on(CHAT).around(&talk),
+            ),
+            (
+                format!("{role:?} {name}, pressed below such a word"),
+                native(pressed.clone()).around(&talk),
             ),
             (format!("{role:?} {name}, typed in an app"), native(typed)),
             (
@@ -927,15 +937,23 @@ fn a_yes_to_typing_on_a_site_counts_for_the_rest_of_the_form() {
     let host = "forms.example.org";
     all_ask([
         ("before".into(), types("Berlin")),
-        ("a letter".into(), types(&"word ".repeat(60)).agreed(host)),
+        // Whoever lets the site open has not seen what is typed there.
+        (
+            "after a yes to open it".into(),
+            types("Berlin").agreed(host),
+        ),
+        (
+            "a letter".into(),
+            types(&"word ".repeat(60)).agreed_to_type(host),
+        ),
         (
             "a page inside it".into(),
             types("Berlin")
-                .agreed(host)
+                .agreed_to_type(host)
                 .inside("https://evil.example.org/"),
         ),
     ]);
-    all_go([("after".into(), types("Berlin").agreed(host))]);
+    all_go([("after".into(), types("Berlin").agreed_to_type(host))]);
 }
 
 #[test]
@@ -2121,7 +2139,7 @@ fn an_app_called_by_its_short_name_takes_the_text() {
     let agreed = |app: &str, id: &str| {
         writes(app, id, letter, "write a letter to Sam")
             .1
-            .agreed(id)
+            .agreed_to_type(id)
     };
     assert_eq!(agreed("TextEdit", "com.apple.TextEdit").answer(), "go");
     all_ask([("chat".into(), agreed("Chat", "com.example.chat"))]);
@@ -2336,7 +2354,7 @@ fn a_yes_to_a_site_counts_with_and_without_www() {
         .after_reading();
     all_go([(
         "typed".into(),
-        city.said("fill this in").agreed("example.com"),
+        city.said("fill this in").agreed_to_type("example.com"),
     )]);
     all_ask([
         opens("https://www.example.org/", "example.com"),

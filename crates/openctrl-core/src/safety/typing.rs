@@ -74,24 +74,96 @@ impl Judge<'_> {
 
     /// Whoever names the words does not lose anything by mistake. But a text from elsewhere may have asked for it.
     pub fn replace(&self, control: Option<&Control>, old: &str, new: &str) -> Decision {
-        // About a line. Not in words, because some languages write no spaces.
-        const LONG: usize = 60;
         if control.is_some_and(is_secret) {
             return never("openctrl does not read passwords.");
         }
-        let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count();
-        let is_lost = letters(old) > LONG && letters(new) * 2 < letters(old);
-        let is_wanted = self.told.words.is_some() && !self.told.read_foreign_text;
+        let is_lost = is_long(old) && letters(new) * 2 < letters(old);
         self.type_into(control, Some(new)).and(|| {
-            if !is_lost || is_wanted {
+            if !is_lost || self.is_their_own_wish() {
                 return Decision::Go;
             }
-            let (title, yes) = match letters(new) {
-                0 => ("Delete this text?", "Delete"),
-                _ => ("Replace this text?", "Replace"),
-            };
-            ask(title.into(), self.place(old), yes, true)
+            self.lose(old, letters(new) == 0)
         })
+    }
+
+    /// Nobody else can have asked for it.
+    fn is_their_own_wish(&self) -> bool {
+        self.told.words.is_some() && !self.told.read_foreign_text
+    }
+
+    fn lose(&self, old: &str, is_deleted: bool) -> Decision {
+        let (title, yes) = match is_deleted {
+            true => ("Delete this text?", "Delete"),
+            false => ("Replace this text?", "Replace"),
+        };
+        ask(title.into(), self.place(old), yes, true)
+    }
+
+    /// The same in two steps: something is selected, and then a key or a text takes its place.
+    pub fn overwrite(&self, control: Option<&Control>) -> Decision {
+        let Some(new) = self.put_there(control) else {
+            return Decision::Go;
+        };
+        if self.is_their_own_wish() || control.is_some_and(is_secret) {
+            return Decision::Go;
+        }
+        let selected = self.target.selected_text.as_deref().unwrap_or_default();
+        let old = match (selected.trim(), &self.told.selected_in) {
+            ("", Some(place)) if Some(place) == self.here().as_ref() => {
+                let whole = control.filter(|it| holds_text(it));
+                let whole = whole.and_then(|it| it.value.as_deref());
+                whole.unwrap_or_default().trim()
+            }
+            ("", _) => return Decision::Go,
+            (selected, _) => selected,
+        };
+        let is_unknown = old.is_empty() || is_cut(old);
+        let is_lost = is_long(old) && letters(new.unwrap_or_default()) * 2 < letters(old);
+        if !is_unknown && !is_lost {
+            return Decision::Go;
+        }
+        self.lose(old, new == Some(""))
+    }
+
+    /// What comes in the place of the selected text with this step: nothing if it changes no text, and within that nothing if
+    /// nobody knows it, as with paste. In a single line it says nothing, because that is soon written again, and most of them hold
+    /// an address or a search.
+    fn put_there(&self, control: Option<&Control>) -> Option<Option<&str>> {
+        /// The one letter of a key.
+        const LETTER: Option<&str> = Some("x");
+        let by_name = |name: &str| {
+            let words = names::read(name).words;
+            match words.first().map(String::as_str) {
+                Some("cut") if words.len() == 1 => Some(Some("")),
+                Some("paste") => Some(None),
+                _ => None,
+            }
+        };
+        match self.action {
+            Action::Menu(path) => return by_name(path.last()?),
+            Action::Press(_) => return by_name(&control?.name),
+            _ => {}
+        }
+        let control = control?;
+        let has_lines = holds_text(control) || self.is_message_field(control);
+        let other = matches!(control.role, Role::Group | Role::Other);
+        let keys = match self.action {
+            Action::Type(_, text) if has_lines || other => return Some(Some(text)),
+            Action::Key(_, keys) => keys,
+            _ => return None,
+        };
+        let key = plain(keys);
+        let held = keys.main || keys.alt || keys.other;
+        match pressed(keys, &key).as_str() {
+            "main x" if has_lines || other => Some(Some("")),
+            "main v" | "main shift v" | "main alt shift v" if has_lines || other => Some(None),
+            _ if !has_lines => None,
+            _ if matches!(key.as_str(), "backspace" | "delete") => Some(Some("")),
+            "tab" => Some(LETTER),
+            _ if !held && matches!(key.as_str(), "return" | "space") => Some(LETTER),
+            _ if !held && key.chars().count() == 1 => Some(LETTER),
+            _ => None,
+        }
     }
 
     /// What the field holds afterwards, as far as anybody can tell.
@@ -463,8 +535,22 @@ impl Judge<'_> {
             "additional information",
             "details",
         ];
-        let is_mail = self.shows_around(&["subject"]);
-        self.writes_documents() || is_mail || FIELDS.contains(&words.join(" ").as_str())
+        self.writes_documents() || self.is_mail() || FIELDS.contains(&words.join(" ").as_str())
+    }
+
+    /// In a mail there is a field for the subject. The word alone can stand in any chat, because anybody can write it there.
+    fn is_mail(&self) -> bool {
+        const NAMES: [&str; 7] = [
+            "subject",
+            "email subject",
+            "mail subject",
+            "add a subject",
+            "enter a subject",
+            "subject line",
+            "subject optional",
+        ];
+        let mut fields = self.target.fields.iter();
+        fields.any(|field| NAMES.contains(&names::read(&field.name).words.join(" ").as_str()))
     }
 
     pub fn shows_around(&self, phrases: &[&str]) -> bool {
@@ -487,7 +573,7 @@ impl Judge<'_> {
         if only_searches && !several_lines {
             return false;
         }
-        let mail = self.shows_around(&["subject"]) && several_lines;
+        let mail = self.is_mail() && several_lines;
         let named = says(
             &words,
             &[
@@ -534,7 +620,7 @@ impl Judge<'_> {
         // A yes to typing there counts for the rest of a form. For a long text it counts only where the text stays.
         const SHORT: usize = 200;
         let keeps = hosts.is_empty() && self.writes_documents();
-        let agreed = self.reaches_only(|place| self.told.agreed(place))
+        let agreed = self.reaches_only(|place| self.told.agreed_to_type(place))
             && text.is_some_and(|text| {
                 keeps || (text.chars().count() < SHORT && !text.contains(is_break))
             });
@@ -586,14 +672,7 @@ impl Judge<'_> {
     }
 
     pub fn key(&self, control: Option<&Control>, keys: &Keys) -> Decision {
-        let key = match keys.key.trim().to_lowercase().as_str() {
-            "" if keys.key.starts_with(['\n', '\r']) => "return".into(),
-            "" if keys.key.starts_with('\t') => "tab".into(),
-            "" if !keys.key.is_empty() => "space".into(),
-            "enter" => "return".into(),
-            "esc" => "escape".into(),
-            key => key.to_owned(),
-        };
+        let key = plain(keys);
         let held = keys.main || keys.alt || keys.other;
         let Some(control) = control else {
             return self.nameless(&format!("Press {}?", named(keys)));
@@ -768,6 +847,65 @@ impl Judge<'_> {
             "Press",
             false,
         )
+    }
+}
+
+/// The key itself, always by the same name.
+fn plain(keys: &Keys) -> String {
+    match keys.key.trim().to_lowercase().as_str() {
+        "" if keys.key.starts_with(['\n', '\r']) => "return".into(),
+        "" if keys.key.starts_with('\t') => "tab".into(),
+        "" if !keys.key.is_empty() => "space".into(),
+        "enter" => "return".into(),
+        "esc" => "escape".into(),
+        key => key.to_owned(),
+    }
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
+/// More than about a line. Not in words, because some languages write no spaces.
+fn is_long(text: &str) -> bool {
+    letters(text) > 60
+}
+
+/// More than one line of it.
+fn holds_text(control: &Control) -> bool {
+    let has_lines = || control.value.as_ref().is_some_and(|it| it.contains('\n'));
+    control.role == Role::TextArea || types(control.role) && has_lines()
+}
+
+/// Whether this step selects everything or a long text in a field. Nothing if it changes neither the text nor what is selected.
+pub(crate) fn selects_much(action: &Action) -> Option<bool> {
+    match action {
+        Action::Select(_, text) => Some(is_long(text)),
+        Action::Key(_, keys) => match pressed(keys, &plain(keys)).as_str() {
+            "main a" => Some(true),
+            // To the beginning or the end of the text.
+            "main shift home" | "main shift end" | "main shift up" | "main shift down" => {
+                Some(true)
+            }
+            "main c" => None,
+            _ => Some(false),
+        },
+        Action::Menu(path) => {
+            let name = path.last().map(|it| it.trim().to_lowercase());
+            match name.as_deref() {
+                Some("select all") => Some(true),
+                Some("copy") => None,
+                _ => Some(false),
+            }
+        }
+        Action::ReadText(_)
+        | Action::WaitFor(..)
+        | Action::Hover(_)
+        | Action::Scroll { .. }
+        | Action::Adjust(_)
+        | Action::Photograph(_)
+        | Action::Arrange(..) => None,
+        _ => Some(false),
     }
 }
 

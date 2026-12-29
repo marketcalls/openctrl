@@ -357,6 +357,24 @@ impl Case {
         self
     }
 
+    /// This much is selected in the field.
+    pub fn with_selected(mut self, text: &str) -> Case {
+        self.target.selected_text = Some(text.into());
+        self
+    }
+
+    /// The step before this one selected much in this place, and the app does not say so.
+    pub fn just_selected_in(mut self, place: &str) -> Case {
+        self.told.selected_in = Some(place.into());
+        self
+    }
+
+    /// By this name for people who cannot see, although it is only a picture to the app.
+    pub fn called(mut self, name: &str) -> Case {
+        self.target.names_there.push(name.into());
+        self
+    }
+
     /// What stands above that.
     pub fn below(mut self, words: &str) -> Case {
         let written = self.told.written_there.get_or_insert_default();
@@ -368,6 +386,13 @@ impl Case {
     pub fn beside(mut self, words: &str) -> Case {
         let written = self.told.written_there.get_or_insert_default();
         written.beside = words.lines().map(Into::into).collect();
+        self
+    }
+
+    /// The next text in the same row, if there is none at the point itself.
+    pub fn close_to(mut self, words: &str) -> Case {
+        let written = self.told.written_there.get_or_insert_default();
+        written.near = words.lines().map(Into::into).collect();
         self
     }
 
@@ -444,6 +469,12 @@ impl Case {
     /// The person said yes to opening this site before.
     pub fn agreed(mut self, host: &str) -> Case {
         self.told.agreed_sites.push(host.into());
+        self
+    }
+
+    /// The person said yes to typing there before.
+    pub fn agreed_to_type(mut self, place: &str) -> Case {
+        self.told.agreed_to_type.push(place.into());
         self
     }
 

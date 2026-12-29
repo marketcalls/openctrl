@@ -59,7 +59,8 @@ impl Judge<'_> {
             Action::Photograph(name) => self.photograph(name),
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
-            Action::Press(_) | Action::Also(_) => self.press(control),
+            Action::Press(_) => self.press(control).and(|| self.overwrite(control)),
+            Action::Also(_) => self.press(control),
             Action::ClickAt { how, .. } => {
                 let opens = match how {
                     Click::Twice => self.opens(control),
@@ -76,6 +77,7 @@ impl Judge<'_> {
                 let named = control.filter(|control| !control.name.is_empty());
                 self.menu(path)
                     .and(|| named.map_or(Decision::Go, |control| self.press(Some(control))))
+                    .and(|| self.overwrite(control))
             }
             Action::Drag { .. } => self.drop(),
             Action::Draw(..) => self.draw(control),
@@ -92,8 +94,11 @@ impl Judge<'_> {
                 Some(_) => Decision::Go,
                 None => self.nameless("Select something here?"),
             },
-            Action::Type(_, text) => self.fill_in().and(|| self.type_into(control, Some(text))),
-            Action::Key(_, keys) => self.key(control, keys),
+            Action::Type(_, text) => self
+                .fill_in()
+                .and(|| self.type_into(control, Some(text)))
+                .and(|| self.overwrite(control)),
+            Action::Key(_, keys) => self.key(control, keys).and(|| self.overwrite(control)),
         }
     }
 

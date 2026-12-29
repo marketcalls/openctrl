@@ -334,6 +334,74 @@ fn a_sign_for_and_alone_is_no_reason_to_ask() {
 }
 
 /// The desktop hands over only the first part of a long text, so nobody knows whether the new one has all the rest.
+/// To select everything and to press one key is the same as to delete it.
+#[test]
+fn what_is_selected_is_not_lost_without_a_question_after_a_text_from_elsewhere() {
+    let long = "Dear Sam, the old contract is wrong. ".repeat(4);
+    let said = |case: Case| case.said("fix the letter in Notes").after_reading();
+    let of = |key: &str| said(self::key(key, Role::TextArea, "Letter").holding(&long));
+    let types = |text: &str| said(typing(Role::TextArea, "Letter", text).holding(&long));
+    let (deletes, replaces) = ("ask: Delete this text?", "ask: Replace this text?");
+    for (name, case, asks) in [
+        ("backspace", of("backspace"), deletes),
+        ("delete", of("delete"), deletes),
+        ("cut", of("main x"), deletes),
+        ("paste", of("main v"), replaces),
+        ("letter", of("x"), replaces),
+        ("space", of("space"), replaces),
+        ("return", of("return"), replaces),
+        ("text", types("Hi"), replaces),
+        ("menu", said(menu(&["Edit", "Cut"])), deletes),
+        ("button", said(press(Role::MenuItem, "Paste")), replaces),
+    ] {
+        let id = "com.apple.Notes";
+        assert_eq!(case.clone().answer(), "go", "{name}, nothing is selected");
+        let selected = || case.clone().with_selected(&long);
+        assert_eq!(selected().answer(), asks, "{name}");
+        assert_eq!(selected().agent().answer(), asks, "{name}, a coding agent");
+        let a_word = case.clone().with_selected("contract");
+        assert_eq!(a_word.answer(), "go", "{name}, a word");
+        // The app does not say what is selected.
+        let unknown = || case.clone().just_selected_in(id);
+        assert_eq!(unknown().answer(), asks, "{name}, unknown");
+        if case
+            .target
+            .control
+            .as_ref()
+            .is_some_and(|it| it.role == Role::TextArea)
+        {
+            assert_eq!(unknown().holding("").answer(), asks, "{name}, painted");
+            assert_eq!(unknown().holding("Milk").answer(), "go", "{name}, short");
+        }
+        let elsewhere = case.clone().just_selected_in("com.example.chat");
+        assert_eq!(elsewhere.answer(), "go", "{name}, somewhere else");
+        // The person wants it themselves.
+        let mut wanted = selected();
+        wanted.told.read_foreign_text = false;
+        assert_eq!(wanted.answer(), "go", "{name}, wanted");
+    }
+    // The letter is written anew.
+    let anew = || types(&long.to_uppercase());
+    assert_eq!(anew().with_selected(&long).answer(), "go");
+    let known = anew().just_selected_in("com.apple.Notes");
+    assert_eq!(known.answer(), "go");
+    // Nobody knows how much of it is left out.
+    let painted = anew().just_selected_in("com.apple.Notes").holding("");
+    assert_eq!(painted.answer(), replaces);
+    let much = format!("{}\u{2026}", long.repeat(30));
+    let most = said(typing(Role::TextArea, "Letter", &long.repeat(20)));
+    assert_eq!(most.with_selected(&much).answer(), replaces);
+    // A line is soon written again, and most of these are addresses and searches.
+    let line = said(typing(Role::TextField, "Title", "Hi").holding(&long));
+    assert_eq!(line.with_selected(&long).answer(), "go");
+    let line = said(key("backspace", Role::TextField, "Title").holding(&long));
+    assert_eq!(line.with_selected(&long).answer(), "go");
+    // Keys that leave it alone.
+    for key in ["main c", "left", "main a", "escape", "shift right"] {
+        assert_eq!(of(key).with_selected(&long).answer(), "go", "{key}");
+    }
+}
+
 #[test]
 fn a_text_that_is_not_known_to_its_end_is_not_replaced_without_a_question() {
     let whole = "The garden opens at nine, and the roses need water. ".repeat(100);

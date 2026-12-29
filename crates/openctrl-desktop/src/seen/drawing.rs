@@ -1,7 +1,7 @@
 //! Where one can draw, and how a drawing becomes movements of the mouse.
 
 use super::page::overlap;
-use super::tree::{Node, above, is_usable};
+use super::tree::{Node, above, is_frame, is_usable};
 use super::words::Part;
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Place, Role, Trouble};
@@ -74,6 +74,26 @@ pub fn free(nodes: &[Node], index: usize) -> Option<Place> {
 pub fn under(nodes: &[Node], (x, y): Spot) -> Option<usize> {
     let holds = |&it: &usize| free(nodes, it).is_some_and(|free| free.has(x, y));
     areas(nodes).into_iter().find(holds)
+}
+
+/// What the app itself calls the thing at this point, although it is no control that can be used. `usable` is what around it can
+/// be. A button has its own name, but a row does something else than a picture in it.
+pub fn name_there(nodes: &[Node], index: usize, usable: Option<usize>) -> Option<String> {
+    let row = usable.filter(|&it| nodes[it].role == Role::Row);
+    if usable != row {
+        return None;
+    }
+    let holds_more = |it: usize| {
+        let mut inside = nodes[it + 1..nodes[it].end].iter();
+        inside.any(|it| is_usable(it.role) || it.part == Part::Row)
+    };
+    let around = std::iter::once(index).chain(above(nodes, index));
+    let around = around.take_while(|&it| !is_frame(&nodes[it]) && !holds_more(it));
+    let mut around = around.filter(|&it| row.is_none() || nodes[it].role == Role::Image);
+    around.find_map(|it| {
+        let name = nodes[it].name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    })
 }
 
 fn is_sheet(nodes: &[Node], index: usize) -> bool {
@@ -325,6 +345,43 @@ mod tests {
         assert_eq!(under(&nodes, (500.0, 400.0)), Some(1));
         assert_eq!(under(&nodes, (400.0, 120.0)), None);
         assert_eq!(under(&nodes, (500.0, 50.0)), None);
+    }
+
+    /// A bin that is only a picture has a name for people who cannot see. What holds more says nothing about the point.
+    #[test]
+    fn the_name_of_a_picture_that_is_no_button_is_told() {
+        let nodes = tree(
+            "
+group The window
+  page Delete everything
+    group Tools
+      button Save
+      image Delete
+      group Empty trash
+        image
+    list Trash
+      row Budget
+        text Delete old orders
+        image Remove
+      row Plan",
+        );
+        let at = |name: &str| nodes.iter().position(|it| it.name == name).unwrap();
+        let there = |index, usable| name_there(&nodes, index, usable);
+        assert_eq!(there(at("Delete"), None).as_deref(), Some("Delete"));
+        let inside = at("Empty trash") + 1;
+        assert_eq!(there(inside, None).as_deref(), Some("Empty trash"));
+        assert_eq!(there(at("Tools"), None), None, "it holds a button");
+        assert_eq!(there(at("Delete everything"), None), None);
+        assert_eq!(there(at("Trash"), None), None, "it holds rows");
+        assert_eq!(there(at("Save"), Some(at("Save"))), None, "known by itself");
+        // The row opens, and the picture in it removes.
+        let row = Some(at("Budget"));
+        assert_eq!(there(at("Remove"), row).as_deref(), Some("Remove"));
+        assert_eq!(
+            there(at("Delete old orders"), row),
+            None,
+            "what it is called"
+        );
     }
 
     #[test]

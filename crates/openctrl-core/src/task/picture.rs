@@ -7,9 +7,12 @@ use super::run::Run;
 use super::words::is_about_pictures;
 use crate::action::Action;
 use crate::drawing::{Drawing, Spot};
+use crate::pixels::differ;
 use crate::privacy::Masker;
 use crate::safety::{Canvas, Told, Written};
-use crate::screen::{Control, ControlId, Look, Place, Role, Trouble, Word, visible};
+use crate::screen::{
+    Control, ControlId, Desktop, Look, Place, Role, Target, Trouble, Word, visible,
+};
 use std::ops::ControlFlow;
 
 pub(super) const NONE: &str = "There is no picture for you, so work with the list of controls.";
@@ -131,11 +134,10 @@ impl Run<'_, '_> {
         if let Action::Draw(area, drawing) = &action {
             self.memory.told.written_there = self.written_under(*area, drawing);
         }
-        let ends = match action {
-            Action::ClickAt { x, y, .. } => vec![(x, y)],
-            Action::DragAt { from, to } => vec![from, to],
-            _ => return Ok(action),
-        };
+        let ends = points(&action);
+        if ends.is_empty() {
+            return Ok(action);
+        }
         self.memory.look_closer = true;
         let (shown, now) = (&self.shown.look, &self.memory.newest.look);
         let (Some(sent), Some(picture)) = (&self.picture, &shown.picture) else {
@@ -157,10 +159,7 @@ impl Run<'_, '_> {
             (x, part.y + y / height * part.height)
         };
         self.read_again().ok_or(CHANGED)?;
-        let ends = ends.into_iter().map(there);
-        let written = ends.map(|(x, y)| written_at(&self.words, x, y));
-        self.memory.told.written_there = written.reduce(Written::and);
-        Ok(match action {
+        let action = match action {
             Action::ClickAt { x, y, how } => {
                 let (x, y) = there((x, y));
                 Action::ClickAt { x, y, how }
@@ -170,7 +169,31 @@ impl Run<'_, '_> {
                 to: there(to),
             },
             other => other,
-        })
+        };
+        self.memory.told.written_there = written_for(&action, &self.words);
+        Ok(action)
+    }
+
+    /// After a yes to a step in the picture. Gives back whether that yes can still count, and tells the rules what stands there
+    /// now.
+    pub(super) fn sees_the_same(
+        &mut self,
+        action: &Action,
+        target: &Target,
+    ) -> Result<bool, Outcome> {
+        if self.memory.told.written_there.is_none() || points(action).is_empty() {
+            return Ok(true);
+        }
+        let seen = self.look(true)?;
+        let before = &self.memory.newest.look;
+        let words = read_after_question(self.worker.desktop, action, target, before, &seen.look);
+        self.memory.is_shown(seen);
+        let Some(words) = words else {
+            return Ok(false);
+        };
+        self.words = words;
+        self.memory.told.written_there = written_for(action, &self.words);
+        Ok(true)
     }
 
     /// A step before this one may have changed what is painted there.
@@ -216,9 +239,42 @@ fn shows_little(seen: &Seen) -> bool {
         && seen.look.controls.iter().filter(|it| !is_text(it)).count() < FEW
 }
 
+/// Where a step goes to, if it is a place and no control.
+fn points(action: &Action) -> Vec<Spot> {
+    match action {
+        Action::ClickAt { x, y, .. } => vec![(*x, *y)],
+        Action::DragAt { from, to } => vec![*from, *to],
+        _ => vec![],
+    }
+}
+
+/// What stands where this step goes to.
+pub(crate) fn written_for(action: &Action, lines: &[Vec<Word>]) -> Option<Written> {
+    let written = points(action).into_iter();
+    let written = written.map(|(x, y)| written_at(lines, x, y));
+    written.reduce(Written::and)
+}
+
+/// Seconds go by while a person is asked, and a game may show another button or another price by now. Gives back what stands in
+/// the picture. Nothing if it looks different where the step goes to, or if nobody can tell.
+pub(crate) fn read_after_question(
+    desktop: &mut dyn Desktop,
+    action: &Action,
+    target: &Target,
+    before: &Look,
+    now: &Look,
+) -> Option<Vec<Vec<Word>>> {
+    let (then, picture) = (before.picture.as_ref()?, now.picture.as_ref()?);
+    if differ(then, picture, &page::painted(action, target, before)) {
+        return None;
+    }
+    desktop.words(picture).ok()
+}
+
 /// What stands at this point and around it. A button is a little larger than its words.
-pub(crate) fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
+fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
     let mut written = Written::default();
+    let mut next: Option<(f32, String)> = None;
     for part in lines.iter().flat_map(|line| apart(line)) {
         let Some(place) = around(part) else {
             continue;
@@ -239,12 +295,20 @@ pub(crate) fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
             &mut written.elsewhere
         };
         let words: Vec<_> = part.iter().map(|word| visible(&word.text)).collect();
-        list.push(words.join(" "));
+        let words = words.join(" ");
+        let in_row = down <= height / 2.0 && across <= CLOSE * height;
+        if in_row && next.as_ref().is_none_or(|(closest, _)| across < *closest) {
+            next = Some((across, words.clone()));
+        }
+        list.push(words);
+    }
+    if written.there.is_empty() {
+        written.near.extend(next.map(|(_, words)| words));
     }
     written
 }
 
-/// So many times the height of its letters, a text still belongs to the button below it.
+/// So many times the height of its letters, a text still belongs to the button below it or beside it.
 const CLOSE: f32 = 10.0;
 
 /// "Fold", "Call" and "Raise" stand in one line, and are three buttons.

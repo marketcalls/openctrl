@@ -8,6 +8,7 @@ use super::words;
 use super::{Consent, Outcome};
 use crate::action::{Action, Keys};
 use crate::address::Address;
+use crate::safety::typing::selects_much;
 use crate::safety::{Painted, Question, Told, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Role, Settled, Target, Trouble, visible};
@@ -214,6 +215,9 @@ impl Run<'_, '_> {
                         // The app comes back to the front, because the question had the focus.
                         self.settle()?;
                         self.waited = true;
+                        if !self.sees_the_same(action, &target)? {
+                            return Ok(not(Trouble::Failed(CHANGED.into())));
+                        }
                         agreed = Some((question, target));
                         asked_at = found_at;
                         continue;
@@ -234,9 +238,16 @@ impl Run<'_, '_> {
                 && let Some(site) = site(action, target)
                 && !self.memory.told.fills_in_secret
             {
-                let sites = &mut self.memory.told.agreed_sites;
-                if !sites.contains(&site) {
-                    sites.push(site);
+                let told = &mut self.memory.told;
+                let types = matches!(
+                    action,
+                    Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
+                );
+                if types && !told.agreed_to_type.contains(&site) {
+                    told.agreed_to_type.push(site.clone());
+                }
+                if !told.agreed_sites.contains(&site) {
+                    told.agreed_sites.push(site);
                 }
             }
             let key = agreed.as_ref();
@@ -275,6 +286,8 @@ impl Run<'_, '_> {
             let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
             self.reply.risky = risky;
+            let selects = selects_much(action);
+            let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
             let result = self.worker.desktop.act(approved, self.worker.signal);
             if let (Some(painted), Ok(_)) = (painted, &result) {
                 let all = &mut self.memory.painted;
@@ -287,6 +300,11 @@ impl Run<'_, '_> {
             );
             if risky && may_have_run {
                 self.memory.ran.push(doing);
+            }
+            match selects {
+                Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
+                Some(false) if result.is_ok() => self.memory.told.selected_in = None,
+                _ => {}
             }
             return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
@@ -816,8 +834,10 @@ fn same_question(
     let (asked_about, about) = (lines(asked), lines(question));
     let asked_about: Vec<_> = asked_about.iter().map(String::as_str).collect();
     let about: Vec<_> = about.iter().map(String::as_str).collect();
-    // A long text is cut in the question, and a clock in it moves the cut.
-    let about = all_the_same || say_the_same(&asked_about, &about, dialog, passed);
+    // A long text is cut in the question, and a clock in it moves the cut. But what stands in a picture is in no other list.
+    let is_in_picture = [&target.control, &target.drop].map(|it| is_painted(it.as_ref()));
+    let is_told = all_the_same && !is_in_picture.contains(&true);
+    let about = is_told || say_the_same(&asked_about, &about, dialog, passed);
     let around = all_the_same || (!dialog && still_say(&then, &now, passed));
     texts(asked) == texts(question)
         && about

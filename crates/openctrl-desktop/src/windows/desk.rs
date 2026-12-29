@@ -445,7 +445,7 @@ pub fn no_app() -> Trouble {
 }
 
 /// What is selected. Never ask this of a password field.
-fn selection(focus: &Element) -> Option<String> {
+pub fn selection(focus: &Element) -> Option<String> {
     let text = focus.selected_text(LONGEST_SELECTION)?;
     (!text.is_empty()).then(|| up_to(text, LONGEST_SELECTION))
 }

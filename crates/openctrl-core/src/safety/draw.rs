@@ -35,7 +35,8 @@ impl Judge<'_> {
     /// On what the app paints itself, no list says what is there. Only the words that were recognized in the picture do.
     pub fn click_at(&self, control: Option<&Control>) -> Decision {
         if !is_painted(control) {
-            return self.press(control);
+            // A row opens, and a picture of a bin in it does something else.
+            return self.press(control).and(|| self.named_there());
         }
         if control.is_some_and(|area| self.is_to_be_signed(area)) {
             let about = self.place("A click can count as much as a signature on paper.");
@@ -87,9 +88,7 @@ impl Judge<'_> {
 
     /// "Attach files" is painted on many pages.
     fn drops_into_something(&self) -> Decision {
-        let written = self.told.written_there.as_ref();
-        let mut there = written.into_iter().flat_map(|written| &written.there);
-        match there.any(|text| takes_files(&names::read(text).words)) {
+        match (self.written_on_it()).any(|text| takes_files(&names::read(text).words)) {
             true => ask("Drop it here?".into(), self.place(""), "Drop", true),
             false => Decision::Go,
         }
@@ -97,9 +96,28 @@ impl Judge<'_> {
 
     /// "Slide to pay" is a button, too, and one for what a click would be too easy for.
     fn slides_to_something(&self) -> bool {
-        let written = self.told.written_there.as_ref();
-        let mut there = written.into_iter().flat_map(|written| &written.there);
-        there.any(|text| says_to_slide(text))
+        self.written_on_it().any(|text| says_to_slide(text))
+    }
+
+    /// The words at the point, or the next ones in the row, because both can be on the same button. And what the app calls it.
+    fn written_on_it(&self) -> impl Iterator<Item = &String> {
+        let written = self.told.written_there.iter();
+        let written = written.flat_map(|written| written.there.iter().chain(&written.near));
+        written.chain(&self.target.names_there)
+    }
+
+    /// What the picture shows above a painted button, and what warns there. The app itself says nothing about it.
+    pub fn painted_around(&self) -> impl Iterator<Item = &str> {
+        let ends = [&self.target.control, &self.target.drop];
+        let is_painted = ends.into_iter().any(|it| is_painted(it.as_ref()));
+        let written = self.told.written_there.iter().filter(move |_| is_painted);
+        written.flat_map(|written| {
+            let far = written.beside.iter().chain(&written.elsewhere);
+            let far = far.filter(|text| {
+                meaning::hint([text.as_str()].into_iter()).is_some_and(|hint| hint.warns)
+            });
+            written.above.iter().chain(far).map(String::as_str)
+        })
     }
 
     /// Whether something that shows as a control is only moved around, such as a box with a label, in a drawing that the person
@@ -171,14 +189,9 @@ impl Judge<'_> {
     /// In a drawing, words belong to it. But whoever also wants it sent or deleted gets to a painted "Send" the same way. Only the
     /// word alone is one: "Delete old orders" is the label of a box.
     fn button_beside_the_drawing(&self) -> Decision {
-        let mut there = self
-            .told
-            .written_there
-            .iter()
-            .flat_map(|written| &written.there);
         let is_button =
             |text: &String| meaning::risk(&names::read(text)).is_some_and(|it| it.whole);
-        match self.told.wants_more_than_a_drawing() && there.any(is_button) {
+        match self.told.wants_more_than_a_drawing() && self.written_on_it().any(is_button) {
             true => self.painted_button(),
             false => Decision::Go,
         }
@@ -188,26 +201,45 @@ impl Judge<'_> {
     fn painted_button(&self) -> Decision {
         let nothing = Written::default();
         let written = self.told.written_there.as_ref().unwrap_or(&nothing);
-        let button = |words: &String| Control {
-            role: Role::Button,
-            name: words.clone(),
-            enabled: true,
-            ..Control::default()
-        };
-        let mut judged = written.there.iter().map(|words| {
-            let button = button(words);
-            self.named_in_the_picture(&button)
-                .and(|| self.agrees_to_something(&button, written))
+        self.first_that_asks(self.written_on_it(), |button| {
+            self.named_in_the_picture(button)
+                .and(|| self.agrees_to_something(button, written))
+        })
+    }
+
+    /// The same only for what the app calls it, because the words in the picture are those of the control.
+    fn named_there(&self) -> Decision {
+        self.first_that_asks(self.target.names_there.iter(), |button| {
+            self.named_in_the_picture(button)
+        })
+    }
+
+    fn first_that_asks<'a>(
+        &self,
+        mut names: impl Iterator<Item = &'a String>,
+        judge: impl Fn(&Control) -> Decision,
+    ) -> Decision {
+        let judged = names.find_map(|name| {
+            let button = Control {
+                role: Role::Button,
+                name: name.clone(),
+                enabled: true,
+                ..Control::default()
+            };
+            Some(judge(&button)).filter(|decision| !matches!(decision, Decision::Go))
         });
-        judged
-            .find(|decision| !matches!(decision, Decision::Go))
-            .unwrap_or(Decision::Go)
+        judged.unwrap_or(Decision::Go)
     }
 
     fn named_in_the_picture(&self, button: &Control) -> Decision {
         let name = names::read(&button.name);
         let warns = meaning::hint([button.name.as_str()].into_iter()).is_some_and(|it| it.warns);
-        if !warns && !name.foreign && !name.disguised && meaning::risk(&name).is_none() {
+        // "₹499" is a button that buys.
+        let is_unclear = name.foreign
+            || name.disguised
+            || meaning::of(&name) == Meaning::NotEnglish
+            || meaning::is_price(&button.name);
+        if !warns && !is_unclear && meaning::risk(&name).is_none() {
             return Decision::Go;
         }
         // Nobody knows whether these are the words of a button, or what is said about it.
@@ -225,7 +257,7 @@ impl Judge<'_> {
         }
         let near = written.there.iter().chain(&written.above);
         let far = written.beside.iter().chain(&written.elsewhere);
-        let texts = near.clone().chain(far).map(String::as_str);
+        let texts = near.chain(far).map(String::as_str);
         if let Some(hint) = meaning::hint(texts).filter(|hint| hint.warns) {
             return self.does_as_the_dialog_says(hint);
         }
@@ -244,7 +276,7 @@ impl Judge<'_> {
         self.told.canvas_in(self.here().as_deref())
     }
 
-    fn here(&self) -> Option<String> {
+    pub fn here(&self) -> Option<String> {
         place_of(&self.target.app, self.target.window.as_ref())
     }
 

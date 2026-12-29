@@ -8,7 +8,7 @@ use crate::local;
 use crate::pixels::differ;
 use crate::safety::Told;
 use crate::screen::{Look, Picture, Place, WindowId};
-use crate::task::{Hands, Outcome, System, written_at};
+use crate::task::{Hands, Outcome, System, written_for};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
@@ -138,13 +138,8 @@ impl Grid {
             return says(CHANGED);
         }
         let mut told = told.clone();
-        told.written_there = hands.desktop.words(now).ok().and_then(|lines| {
-            let written = ends.iter().map(|cell| {
-                let (x, y) = middle(*cell);
-                written_at(&lines, x, y)
-            });
-            written.reduce(|one, other| one.and(other))
-        });
+        let lines = hands.desktop.words(now).ok();
+        told.written_there = lines.and_then(|lines| written_for(&action, &lines));
         told.points_there = true;
         let end = local::step(&action, look, &told, hands);
         Touched::Over(end.map_or_else(|end| end, |_| Outcome::Done(done.into())))

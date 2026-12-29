@@ -4,9 +4,9 @@
 use crate::action::{Action, Dial, Direction, Position};
 use crate::answer::only_number;
 use crate::command::App;
-use crate::safety::{Told, Verdict};
-use crate::screen::{Look, Trouble};
-use crate::task::{Consent, Hands, Outcome};
+use crate::safety::{Question, Told, Verdict};
+use crate::screen::{Look, Target, Trouble};
+use crate::task::{Consent, Hands, Outcome, read_after_question, written_for};
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,6 +185,9 @@ pub(crate) fn step(
             Verdict::Ask(question)
                 if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
             {
+                if !still_asks(&question, action, &target, look, told, hands)? {
+                    return Err(Outcome::Said(CHANGED.into()));
+                }
                 question.person_said_yes()
             }
             Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
@@ -203,6 +206,33 @@ pub(crate) fn step(
             Err(trouble) => return Err(stuck(trouble)),
         }
     }
+}
+
+const CHANGED: &str =
+    "It changed while openctrl asked you, so nothing was done. Look again, and say it once more.";
+
+/// Whether the picture still shows what the person said yes to. Everything else is looked at again directly before the input.
+fn still_asks(
+    question: &Question,
+    action: &Action,
+    target: &Target,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+) -> Result<bool, Outcome> {
+    if told.written_there.is_none() {
+        return Ok(true);
+    }
+    let now = hands.desktop.look(true).map_err(stuck)?;
+    let lines = read_after_question(hands.desktop, action, target, look, &now);
+    let Some(written) = lines.and_then(|lines| written_for(action, &lines)) else {
+        return Ok(false);
+    };
+    let mut told = told.clone();
+    told.written_there = Some(written);
+    let again = (hands.judge)(action, target, &told);
+    Ok(matches!(again, Verdict::Ask(again)
+        if (&again.title, &again.about) == (&question.title, &question.about)))
 }
 
 /// At most this long for a menu to close.

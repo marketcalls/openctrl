@@ -2,7 +2,7 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
-use super::drawing::{beside, fits, no_sheet, still_fits, under};
+use super::drawing::{beside, fits, name_there, no_sheet, still_fits, under};
 use super::files::{self, FILE_MANAGER};
 use super::matching::{self, Focus, Seen, Wanted};
 use super::near::near;
@@ -10,7 +10,7 @@ use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::read::{Limits, Reading, read};
 use super::selected::{selected, selected_rows};
 use super::tree::{above, control, is_in_sheet, is_usable};
-use super::{Front, MOST_NODES, Mac, Remembered, keys, layout, menu, system};
+use super::{Front, MOST_NODES, Mac, Remembered, is_secret, keys, layout, menu, selection, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{
@@ -201,6 +201,7 @@ impl Mac {
                 found.target.menu_item = item.path;
                 found.element = Some(item.element);
                 found.target.selected = in_focus(&front)?;
+                found.target.selected_text = front.focus.as_ref().and_then(selected_text);
                 see_what_runs(&mut found, &front, None);
                 Ok(found)
             }
@@ -380,6 +381,7 @@ impl Mac {
             found.target.inner_pages = inner_pages_at(&read.nodes, dot(at));
         }
         found.target.around.extend(first.beside);
+        found.target.names_there.extend(first.name);
         if let Some(to) = to {
             let last = reached(&read, front, to)?;
             found.target.drop = last.control(&read);
@@ -389,6 +391,7 @@ impl Mac {
                 found.target.inner_pages.extend(pages);
             }
             found.target.around.extend(last.beside);
+            found.target.names_there.extend(last.name);
         }
         see_what_runs(&mut found, front, Some((&read, first.index)));
         Ok(found)
@@ -478,6 +481,11 @@ impl Mac {
         if matches!(action, Action::Key(..)) {
             found.target.selected = found.selected_now(front.focus.as_ref())?;
         }
+        if matches!(action, Action::Key(..) | Action::Type(..)) {
+            let field = &read.elements[index];
+            let focus = front.focus.as_ref().filter(|it| is_inside(it, field));
+            found.target.selected_text = selected_text(focus.unwrap_or(field));
+        }
         see_what_runs(&mut found, front, Some((&read, index)));
         Ok(found)
     }
@@ -499,6 +507,7 @@ impl Mac {
         found.target.inner_pages = inner;
         if is_for_selection(nodes, index) {
             found.target.selected = in_focus(front)?;
+            found.target.selected_text = front.focus.as_ref().and_then(selected_text);
         }
         let page = pages_around(nodes, index).next();
         found.target.window = Some(Window {
@@ -546,6 +555,8 @@ struct Reached {
     control: Option<usize>,
     /// What stands beside the sheet.
     beside: Vec<String>,
+    /// What the app calls it, if it cannot be used.
+    name: Option<String>,
 }
 
 impl Reached {
@@ -575,6 +586,7 @@ fn reached(read: &Reading, front: &Front, at: Spot) -> Result<Reached, Trouble> 
         is_known: hit.is_some(),
         control: usable.or(sheet),
         beside: sheet.map_or(vec![], |it| beside(&read.nodes, it)),
+        name: name_there(&read.nodes, index, usable),
     })
 }
 
@@ -707,6 +719,11 @@ fn see_what_runs(found: &mut Found, front: &Front, at: Option<(&Reading, usize)>
             found.target.runs = files::runs_something(&rows.unwrap_or_default(), until);
         }
     }
+}
+
+fn selected_text(field: &Element) -> Option<String> {
+    let field = Some(field).filter(|it| !is_secret(it));
+    field.and_then(selection)
 }
 
 fn in_focus(front: &Front) -> Result<Vec<String>, Trouble> {

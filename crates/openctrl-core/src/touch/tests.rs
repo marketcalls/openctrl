@@ -37,6 +37,8 @@ struct Desk {
     written: Option<Vec<Vec<Word>>>,
     /// The window that comes up after so many looks.
     then: Option<(usize, Window)>,
+    /// What the picture shows after so many looks, and what stands in it.
+    later: Option<(usize, Picture, Vec<Vec<Word>>)>,
     /// How often something was copied, and whether anything is selected.
     copies: Option<u64>,
     can_copy: bool,
@@ -116,6 +118,11 @@ impl Desk {
 impl Desktop for Desk {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.looked += 1;
+        if let Some((_, picture, written)) =
+            (self.later).take_if(|(looks, ..)| self.looked > *looks)
+        {
+            (self.picture, self.written) = (Some(picture), Some(written));
+        }
         let then = self.then.as_ref().filter(|(looks, _)| self.looked > *looks);
         Ok(Look {
             front: self.app(),
@@ -243,10 +250,20 @@ impl Person for Nobody {
 type Judge = dyn Fn(&Action, &Target, &Told) -> Verdict;
 
 fn carry_out(touch: &Touch, desk: &mut Desk, system: Option<System>, judge: &Judge) -> Touched {
+    carry_out_with(&mut Nobody, touch, desk, system, judge)
+}
+
+fn carry_out_with(
+    person: &mut dyn Person,
+    touch: &Touch,
+    desk: &mut Desk,
+    system: Option<System>,
+    judge: &Judge,
+) -> Touched {
     let mut last = desk.last.take();
     let mut hands = Hands {
         desktop: desk,
-        person: &mut Nobody,
+        person,
         judge,
         signal: &Signal::default(),
     };

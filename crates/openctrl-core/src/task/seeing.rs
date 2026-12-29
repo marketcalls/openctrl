@@ -7,6 +7,7 @@ use crate::action::{Click, Keys};
 use crate::ai::{AiTrouble, Step};
 use crate::drawing::{Drawing, Spot};
 use crate::privacy::MaskedPicture;
+use crate::safety::Rules;
 use crate::screen::{ControlId, Picture, Place, Role, Word};
 use png::{BitDepth, ColorType, Decoder, Encoder};
 use std::cell::Cell;
@@ -897,6 +898,28 @@ fn the_rules_hear_what_stands_around_a_click_too() {
     assert_eq!(written.elsewhere, [""; 0]);
 }
 
+/// A button can be much wider than its words, so the next text in the row may be its name. One that is far away is not.
+#[test]
+fn the_rules_hear_the_next_words_in_the_row_if_there_are_none_at_the_point() {
+    let near = |x: f32, words: &[(&str, f32)]| {
+        let mut stage = seeing(sheet(), [says([click(x * 2.0, 20.0), done("Pressed.")])]);
+        let line = words.iter().map(|&(it, x)| {
+            let mut word = word(it, x, 9.0, 4.0);
+            word.place.height = 2.0;
+            word
+        });
+        stage.world.borrow_mut().written = Some(vec![line.collect()]);
+        stage.play("play a game of chess");
+        let world = stage.world.borrow();
+        world.judged_around.last().unwrap().near.clone()
+    };
+    let row = [("Buy", 10.0), ("Back", 40.0), ("Sell", 90.0)];
+    assert_eq!(near(23.0, &row), ["Buy"]);
+    assert_eq!(near(30.0, &row), ["Back"]);
+    assert_eq!(near(12.0, &row), [""; 0], "it stands on another one");
+    assert_eq!(near(67.0, &row), [""; 0], "too far away");
+}
+
 /// Dragging a card begins and ends like a click. In a drawing only a signature matters.
 #[test]
 fn what_is_painted_under_a_line_is_told_to_the_rules_in_a_game() {
@@ -1000,6 +1023,45 @@ fn a_double_click_where_a_click_was_is_another_step() {
     let mut stage = seeing(sheet(), replies);
     stage.play("draw a diagram of a shop");
     assert_eq!(stage.inputs().len(), 2);
+}
+
+/// While the person reads the question, the game goes on. Their yes was to the old price and to the old button.
+#[test]
+fn a_yes_ends_with_another_price_or_another_button_in_the_picture() {
+    let shop = |price: &str| {
+        let line = |text: &str, y| {
+            let mut word = word(text, 45.0, y, 20.0);
+            word.place.height = 6.0;
+            vec![word]
+        };
+        Some(vec![line(price, 0.0), line("OK", 10.0)])
+    };
+    let elsewhere = with_black(place(0.0, 90.0, 40.0, 30.0));
+    let button = with_black(place(40.0, 8.0, 30.0, 10.0));
+    for (price, picture, bought) in [
+        ("₹99", white(), 1),
+        ("₹99", elsewhere.clone(), 1),
+        ("₹4999", elsewhere, 0),
+        ("₹99", button, 0),
+    ] {
+        let on_ok = click(100.0, 26.0);
+        let mut stage = seeing(
+            sheet(),
+            [says([on_ok, done("Went on.")]), says([done("-")])],
+        );
+        let mut world = stage.world.borrow_mut();
+        world.rules = Some(Rules::default());
+        world.written = shop("₹99");
+        drop(world);
+        stage.person.yes = [true].into();
+        let now = (picture.clone(), shop(price));
+        stage.at(Moment::Question, move |world| {
+            (world.picture, world.written) = (Some(now.0), now.1);
+        });
+        stage.play("play the game in front");
+        assert_eq!(stage.person.questions, ["Press “OK”?"], "{price}");
+        assert_eq!(stage.inputs().len(), bought, "{price}");
+    }
 }
 
 /// What did not work begins nothing that the next command could go on with.

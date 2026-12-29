@@ -46,7 +46,7 @@ use std::time::{Duration, Instant};
 pub use computer::{Computer, System};
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
-pub(crate) use picture::written_at;
+pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
 pub use step::NOT_FILLED;
 pub(crate) use visit::Nobody;

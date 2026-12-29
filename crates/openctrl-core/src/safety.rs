@@ -87,6 +87,8 @@ pub struct Told {
     pub read_in: Vec<String>,
     /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
     pub agreed_sites: Vec<String>,
+    /// The same, but only for typing there. Whoever lets a site open has not seen yet what goes into it.
+    pub agreed_to_type: Vec<String>,
     /// The person said yes to pressing exactly this key in this place during this task. It says nothing about any other key, and
     /// nothing about typing there. In mail, in a list and where something is selected, each one asks again.
     pub agreed_keys: Vec<(String, Keys)>,
@@ -101,6 +103,8 @@ pub struct Told {
     pub fills_in_secret: bool,
     /// Only for a click at a point of the picture and for a line: what the computer recognized there. No list has it.
     pub written_there: Option<Written>,
+    /// The last step selected everything or a long text there, by host or app id. Not every app says that itself.
+    pub selected_in: Option<String>,
     /// Something that the app paints itself lies in the control, such as the board on a page. The keys of the page play it.
     pub around_a_sheet: bool,
     /// The person has just chosen this very point themselves, by its number in a grid over the window. Only together with

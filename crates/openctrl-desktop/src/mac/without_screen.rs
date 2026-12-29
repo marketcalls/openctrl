@@ -394,6 +394,34 @@ AXButton Send";
     );
 }
 
+/// A key or a text takes the place of what is selected, and the rules have to know what gets lost.
+#[test]
+fn the_rules_hear_what_is_selected_where_a_key_goes() {
+    let (mut desk, all) = Desk::new(
+        "
+AXTextArea Body=Dear Sam, see you at five
+AXTextArea Note=Milk
+AXTextField Password=open sesame
+AXButton Send",
+    );
+    desk.app.focus(&all[0]);
+    fake::set(&all[0], "AXSelectedText", fake::text("see you at five"));
+    fake::set(&all[1], "AXSelectedText", fake::text(""));
+    fake::set(&all[2], "AXSelectedText", fake::text("sesame"));
+    let look = desk.look();
+    let (body, note) = (id(&look, "Body"), id(&look, "Note"));
+    let mut selected = |action: &Action| desk.mac.find(action, &look).unwrap().selected_text;
+    let there = Some("see you at five".to_owned());
+    assert_eq!(selected(&Action::Key(body, keys("delete", false))), there);
+    assert_eq!(selected(&Action::Type(body, "Hi".into())), there);
+    // Not what is selected somewhere else, and never a password.
+    assert_eq!(selected(&Action::Key(note, keys("delete", false))), None);
+    let password = id(&look, "Password");
+    let secret = Action::Key(password, keys("delete", false));
+    assert_eq!(selected(&secret), None);
+    assert_eq!(selected(&Action::Press(id(&look, "Send"))), None);
+}
+
 #[test]
 fn a_field_that_did_not_say_what_it_is_for_is_not_read() {
     for name in ["AXSubrole", "AXTitle"] {

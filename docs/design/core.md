@@ -346,6 +346,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
   document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
   settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
+  Then more than about a line of text is not deleted or replaced without a question either, in one step or by selecting it first.
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
   safety question.

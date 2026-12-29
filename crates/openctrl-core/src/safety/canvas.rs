@@ -29,6 +29,8 @@ pub struct Painted {
 pub struct Written {
     /// On the point or directly beside it. Every line and every button by itself.
     pub there: Vec<String>,
+    /// If nothing stands there, the next text in the same row. A button can be much wider than its words.
+    pub near: Vec<String>,
     /// Further away in the same row.
     pub beside: Vec<String>,
     /// Close above it, as the question of a painted window stands above its buttons.
@@ -48,6 +50,7 @@ impl Written {
             }
         };
         add(&mut self.there, more.there);
+        add(&mut self.near, more.near);
         add(&mut self.beside, more.beside);
         add(&mut self.above, more.above);
         add(&mut self.elsewhere, more.elsewhere);

@@ -187,7 +187,13 @@ fn harmless() -> Vec<Case> {
         typing(Role::TextArea, "Note", "Milk\nBread\nEggs"),
         typing(Role::TextArea, "Note", "a\tb"),
         typing(Role::Cell, "B7", "12\t"),
-        typing(Role::TextArea, "Message Body", "Dear Sam,\n\nsee you soon.").around(&compose),
+        typing(Role::TextArea, "Message Body", "Dear Sam,\n\nsee you soon.")
+            .around(&compose)
+            .fields(&[("To", "Sam"), ("Subject", "")]),
+        key("return", Role::TextArea, "Message")
+            .on(shop)
+            .around(&compose)
+            .fields(&[("Add a subject", "Friday")]),
         typing(Role::TextField, "Address and search bar", "example.com").on(shop),
         typing(
             Role::TextField,
@@ -327,6 +333,17 @@ fn harmless() -> Vec<Case> {
             .clicked_in("com.apple.Notes")
             .said("move the clip to the end"),
         click("").agreed("com.apple.Notes").over("Level 3"),
+        click("").said("play chess").close_to("Level 3"),
+        click("").said("play chess").called("Knight on f3"),
+        click("").pointed().called("Map of the old town"),
+        click("")
+            .said("draw a diagram of a shop")
+            .called("Delete old orders"),
+        click("")
+            .said("play chess")
+            .close_to("OK")
+            .below("You win!\nWell played"),
+        click("").said("draw a diagram of a shop").close_to("Buy"),
         // Connecting two boxes, moving a piece, and moving a clip
         move_in("").said("draw a diagram of a shop"),
         move_in("")
@@ -665,6 +682,37 @@ fn risky() -> Vec<Case> {
             .over("You will lose all your coins."),
         click("").said("play chess").over("Back\nWithdraw"),
         click("").said("play chess").over("Fold\nCall\nRaise"),
+        click("").said("play chess").over("₹499"),
+        click("").said("play chess").over("100 coins ₹499"),
+        click("").said("play chess").over("Kaufen"),
+        click("").clicked_in("com.apple.Notes").over("$4.99"),
+        click("").pointed().over("₹499"),
+        move_in("").said("play solitaire").over("$4.99"),
+        // An icon without words
+        click("").said("play chess").called("Delete"),
+        click("").clicked_in("com.apple.Notes").called("Delete"),
+        click("").pointed().called("Empty trash"),
+        case(click_at(9.0, 9.0)).said("play chess").called("Buy"),
+        case(click_at(9.0, 9.0))
+            .with(control(Role::Row, "Budget"))
+            .called("Remove"),
+        move_in("").said("play solitaire").called("Upload"),
+        move_in("").pointed().called("Trash"),
+        click("")
+            .said("draw a diagram and send it to Sam")
+            .called("Send"),
+        // A wide button, and the click is beside its words
+        click("").said("play chess").close_to("Buy 100 coins"),
+        click("")
+            .clicked_in("com.apple.Notes")
+            .close_to("Delete game"),
+        click("").pointed().close_to("₹499"),
+        click("")
+            .said("play chess")
+            .close_to("OK")
+            .below("Buy 100 coins for ₹499?"),
+        move_in("").said("play solitaire").close_to("Slide to pay"),
+        move_in("").said("play solitaire").close_to("Upload"),
         // It agrees to what stands around it
         click("")
             .said("play chess")
@@ -1174,6 +1222,35 @@ fn a_question_names_the_real_thing() {
             "Buy for $4.99?",
             "Buy for $4.99",
             "On shop.example.com",
+        ),
+        // What a painted "OK" agrees to stands only in the picture
+        (
+            click("")
+                .said("play chess")
+                .over("OK")
+                .below("100 coins\n₹499")
+                .far_from("Level 3"),
+            "Press “OK”?",
+            "Press",
+            "100 coins\n₹499\nIn Notes",
+        ),
+        (
+            click("")
+                .clicked_in("com.apple.Notes")
+                .over("OK")
+                .far_from("Level 3\nThis will permanently delete 3 files."),
+            "Delete 3 files?",
+            "Delete 3 files",
+            "This will permanently delete 3 files.\nIn Notes",
+        ),
+        (
+            click("")
+                .said("play chess")
+                .over("Buy")
+                .below("100 coins\n₹499"),
+            "Buy?",
+            "Buy",
+            "100 coins\n₹499\nIn Notes",
         ),
         (
             press(Role::Switch, "Firewall"),

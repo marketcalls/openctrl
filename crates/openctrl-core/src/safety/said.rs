@@ -31,6 +31,11 @@ impl Told {
         sites.any(|site| is_same(site, place))
     }
 
+    pub(super) fn agreed_to_type(&self, place: &str) -> bool {
+        let mut places = self.agreed_to_type.iter();
+        places.any(|agreed| is_same(agreed, place))
+    }
+
     /// Whether something in the request turns its meaning around.
     fn refuses(&self) -> bool {
         let mut texts = [&self.words, &self.english].into_iter().flatten();

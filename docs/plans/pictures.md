@@ -37,6 +37,10 @@ photo and draw it" and "play chess with me" need that.
   button. The same goes for where a line begins and ends when something is dragged in a game.
 - "OK", "Yes" and "Continue" say nothing themselves. So openctrl also reads what stands above them, and asks if that is a price, a
   purchase or a warning.
+- A button that shows only a price asks like "Buy". A button can be much wider than its words, so the next words in the same row
+  count too if nothing is written at the point itself.
+- A picture of a bin often has a name that only people who cannot see get to hear, such as "Delete". A click on it asks by that name.
+- After a yes openctrl looks at the picture again. If the button or the price has changed by then, nothing is clicked.
 - A click in an area that the app paints itself asks once in each app or site: "Click here?". Whoever asked for a drawing or a game
   is not asked. Only an order counts, such as "draw a house" or "add a box to the diagram", not "send the drawing to Sam".
 - That also holds for the next commands in the same app or site, for five minutes, so "a little higher" does not ask again.

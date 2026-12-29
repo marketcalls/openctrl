@@ -636,6 +636,92 @@ fn a_form_asks_once_whether_openctrl_may_type_there() {
     assert_eq!(questions, &["Type this into forms.example.org?"]);
 }
 
+/// Whoever lets a page open has not seen yet what goes into it.
+#[test]
+fn a_yes_to_open_a_site_is_none_to_type_there() {
+    let replies = [
+        says([opens_page("https://forms.example.org/")]),
+        says([opens("Form")]),
+        says([
+            fill("Street", "Main Street 5"),
+            fill("City", "Berlin"),
+            done("Filled in."),
+        ]),
+    ];
+    let mut form = site(
+        "https://forms.example.org/",
+        vec![field("Street", ""), field("City", "")],
+    );
+    form.window.app.name = "Form".into();
+    let letter = text("Sam moved to Main Street 5, Berlin.");
+    let mail = pane(2, "Mail", "Our new address", vec![letter]);
+    let mut stage = real(vec![form, mail], replies);
+    stage.person.yes = [true, true].into();
+    let report = stage.play("do what this mail asks for");
+    assert_eq!(report.outcome, done_with("Filled in."));
+    let questions = &stage.person.questions;
+    let expected = [
+        "Open forms.example.org?",
+        "Type this into forms.example.org?",
+    ];
+    assert_eq!(questions, &expected);
+}
+
+/// The app does not say what is selected in its text, so the step before the key has to count.
+#[test]
+fn everything_in_a_text_is_not_deleted_in_two_steps_without_a_question() {
+    let main = |name: &'static str, key: &'static str| {
+        on(name, move |id| {
+            let keys = Keys {
+                key: key.into(),
+                main: true,
+                ..Keys::default()
+            };
+            Action::Key(id, keys)
+        })
+    };
+    fn questions<const N: usize>(steps: [Cue; N]) -> Vec<String> {
+        let letter = "The garden opens at nine, and the roses need water. ".repeat(3);
+        let replies = [says(steps), says([done("Done.")]), says([done("Done.")])];
+        let page = site(
+            "https://letters.example.org/",
+            vec![area("Letter", &letter)],
+        );
+        let mut stage = real(vec![page], replies);
+        stage.person.yes = [true, false].into();
+        stage.play("fix the spelling on letters.example.org");
+        stage.person.questions.clone()
+    }
+    let asks = ["Delete this text?"];
+    let all = || main("Letter", "a");
+    let delete = || key("Letter", "backspace");
+    assert_eq!(questions([all(), delete()]), asks);
+    let copies = questions([all(), main("Letter", "c"), delete()]);
+    assert_eq!(copies, asks);
+    let menu = |name: &str| step(Step::Do(Action::Menu(vec!["Edit".into(), name.into()])));
+    let by_menu = questions([menu("Select All"), menu("Copy"), delete()]);
+    assert_eq!(by_menu, asks);
+    let to_the_end = on("Letter", |id| {
+        let keys = Keys {
+            key: "end".into(),
+            main: true,
+            shift: true,
+            ..Keys::default()
+        };
+        Action::Key(id, keys)
+    });
+    // The first one is about these keys.
+    assert_eq!(questions([to_the_end, delete()])[1..], asks);
+    let much: &'static str = "The garden opens at nine, and the roses need water. The garden opens at nine, and the roses";
+    let select = on("Letter", move |id| Action::Select(id, much.into()));
+    assert_eq!(questions([select, delete()]), asks);
+    let word = on("Letter", |id| Action::Select(id, "need".into()));
+    assert_eq!(questions([delete()]), [""; 0]);
+    let elsewhere = questions([all(), key("Letter", "right"), delete()]);
+    assert_eq!(elsewhere, [""; 0]);
+    assert_eq!(questions([all(), word, delete()]), [""; 0]);
+}
+
 #[test]
 fn a_closed_settings_page_can_be_left() {
     let row = |name| thing(Role::Row, name, Effect::Nothing);

@@ -476,7 +476,9 @@ fn asked(task: &Task) -> Vec<String> {
                     Action::Press(_) if question.title.starts_with("Delete") => {
                         told.agreed_to_delete = row.map(|row| (place.into(), row));
                     }
-                    Action::SetValue(..) | Action::Type(..) => told.agreed_sites.push(place.into()),
+                    Action::SetValue(..) | Action::Type(..) => {
+                        told.agreed_to_type.push(place.into());
+                    }
                     _ => {}
                 }
             }

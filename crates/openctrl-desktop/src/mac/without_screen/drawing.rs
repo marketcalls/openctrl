@@ -78,6 +78,33 @@ AXStaticText =Sign here",
     assert_eq!(target.control.unwrap().name, "Pencil");
 }
 
+/// It is no button to the app, and says all the same what it does.
+#[test]
+fn a_picture_with_a_name_is_known_at_a_point() {
+    let (mut desk, drawn) = Desk::new(
+        "
+AXImage
+AXImage Delete
+AXImage Upload",
+    );
+    lay_out(&drawn);
+    lay(&drawn[2], (0.0, 510.0), (100.0, 20.0));
+    let look = desk.look();
+    let (sheet, bin, upload) = ((300.0, 300.0), (50.0, 60.0), (50.0, 520.0));
+    let how = Click::Once;
+    let click = |(x, y)| Action::ClickAt { x, y, how };
+    let target = desk.mac.find(&click(bin), &look).unwrap();
+    assert_eq!(
+        (target.control, target.names_there),
+        (None, vec!["Delete".into()])
+    );
+    let target = desk.mac.find(&click(sheet), &look).unwrap();
+    assert_eq!(target.names_there, [""; 0]);
+    let drag = |from, to| Action::DragAt { from, to };
+    let target = desk.mac.find(&drag(bin, upload), &look).unwrap();
+    assert_eq!(target.names_there, ["Delete", "Upload"]);
+}
+
 /// The end of a movement can do more than its beginning.
 #[test]
 fn a_movement_from_point_to_point_reaches_what_is_at_both() {
