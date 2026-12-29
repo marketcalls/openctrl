@@ -766,6 +766,18 @@ fn after_a_pause_the_control_is_found_again() {
     contains(&stage.told_ai(1), "not there any more");
 }
 
+/// Or the computer would stay open for everybody, for as long as they are away.
+#[test]
+fn a_task_that_nobody_comes_back_to_lets_the_computer_lock_itself() {
+    for leaves in [true, false] {
+        let mut stage = long_task();
+        stage.person.leaves = leaves;
+        stage.after(1, Moment::Act, |w| w.signal.pause());
+        stage.play("light");
+        assert_eq!(stage.world.borrow().left, u32::from(leaves));
+    }
+}
+
 #[test]
 fn a_pause_during_a_question_does_not_ask_twice() {
     let mut stage = stage(page(), [says([press("Delete"), done("Gone.")])]);

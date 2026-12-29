@@ -260,6 +260,9 @@ pub trait Desktop {
 
     /// Waits until nothing moves any more, and never longer than `limit`.
     fn settle(&mut self, limit: Duration) -> Settled;
+
+    /// Nobody may be at the computer any more, so its display may go dark and it may lock itself, until the next look or step.
+    fn person_left(&mut self) {}
 }
 
 /// How the person stops or pauses everything from any thread. Clones belong together.

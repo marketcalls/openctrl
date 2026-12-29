@@ -172,7 +172,11 @@ pub(crate) fn step(
         match hands.desktop.act(approved, hands.signal) {
             Ok(place) => return Ok(place),
             // Nothing was sent yet, so this is no second time.
-            Err(Trouble::Paused) => hands.person.wait_for_resume(hands.signal),
+            Err(Trouble::Paused) => {
+                let desktop = &mut *hands.desktop;
+                let left = &mut || desktop.person_left();
+                hands.person.wait_until_back(hands.signal, left);
+            }
             Err(trouble) => return Err(stuck(trouble)),
         }
     }
@@ -525,6 +529,8 @@ mod tests {
         troubles: Vec<Trouble>,
         /// Where something is saved.
         place: Option<String>,
+        /// Somebody told it that the person may have left.
+        left: bool,
     }
 
     impl Desktop for Desk {
@@ -558,6 +564,10 @@ mod tests {
         fn settle(&mut self, _: Duration) -> Settled {
             Settled::Quiet
         }
+
+        fn person_left(&mut self) {
+            self.left = true;
+        }
     }
 
     #[derive(Default)]
@@ -582,6 +592,11 @@ mod tests {
         fn wait_for_resume(&mut self, signal: &Signal) {
             self.resumed += 1;
             signal.resume();
+        }
+
+        fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+            left();
+            self.wait_for_resume(signal);
         }
 
         fn added(&mut self) -> Vec<crate::Wish> {
@@ -710,6 +725,10 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &go);
         assert!(matches!(outcome, Outcome::Done(_)));
         assert_eq!((desk.did.len(), person.resumed), (1, 1));
+        assert!(
+            desk.left,
+            "the computer may lock itself if they do not come back"
+        );
 
         desk.troubles = vec![Trouble::Unclear];
         let outcome = carry_out("next song", &mut desk, &mut person, &go);

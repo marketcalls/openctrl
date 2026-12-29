@@ -192,6 +192,8 @@ pub struct World {
     pub judged_around: Vec<Written>,
     /// For each look, whether it was to bring a picture.
     pub looks: Vec<bool>,
+    /// How often the task said that nobody may be there any more.
+    pub left: u32,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
@@ -234,6 +236,7 @@ impl World {
             picture: None,
             written: None,
             slow_to_read: 0,
+            left: 0,
             looks: Vec::new(),
             judged_over: Vec::new(),
             judged_around: Vec::new(),
@@ -765,5 +768,9 @@ impl Desktop for FakeDesktop {
             return Settled::StillMoving;
         }
         Settled::Quiet
+    }
+
+    fn person_left(&mut self) {
+        self.0.borrow_mut().left += 1;
     }
 }

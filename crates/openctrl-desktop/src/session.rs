@@ -48,6 +48,11 @@ impl Session {
         Ok(())
     }
 
+    /// Until the next look or step.
+    pub fn person_left(&mut self) {
+        self.awake = None;
+    }
+
     #[cfg(all(test, target_os = "macos"))]
     pub fn stays_awake(&self) -> bool {
         self.awake.is_some()
@@ -287,5 +292,17 @@ mod tests {
             assert_eq!(session.is_open(), expected);
             assert_eq!(session.awake.is_some(), !locked);
         }
+    }
+
+    #[test]
+    fn whoever_left_during_a_pause_finds_their_computer_locked() {
+        pretend::LOCKED.set(Some(false));
+        let mut session = Session::default();
+        assert_eq!(session.is_open(), Ok(()));
+        session.person_left();
+        assert!(session.awake.is_none());
+        // The task goes on.
+        assert_eq!(session.is_open(), Ok(()));
+        assert!(session.awake.is_some());
     }
 }

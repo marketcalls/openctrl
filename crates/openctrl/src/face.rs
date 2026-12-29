@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 /// How long a question waits for the person. Then it counts as no.
 pub const PATIENCE: Duration = Duration::from_secs(10 * 60);
+/// How long a pause may be before the computer may lock itself.
+const AWAY: Duration = Duration::from_secs(5 * 60);
 /// Stop can also come from the keyboard, and that wakes nobody here.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// Whoever watches the keys can hear of a press a little later than the button.
@@ -29,6 +31,8 @@ pub struct Face {
     /// What was under way when the question came.
     progress: Progress,
     patience: Duration,
+    /// After so long in a pause, nobody may be there any more.
+    away: Duration,
     /// Tells who pressed last, if only a person may say yes.
     who: Option<Box<dyn Fn() -> Press + Send>>,
     /// Keeps a yes to a private app or site.
@@ -91,6 +95,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         shared,
         progress: Progress::default(),
         patience,
+        away: AWAY,
         who: None,
         keep: None,
     };
@@ -369,9 +374,19 @@ impl Person for Face {
     }
 
     fn wait_for_resume(&mut self, signal: &Signal) {
+        self.wait_until_back(signal, &mut || {});
+    }
+
+    fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+        let since = Instant::now();
+        let mut is_told = false;
         let mut now = self.shared.now();
         while signal.check() == Err(Trouble::Paused) {
             now = self.shared.wait(now);
+            if !is_told && since.elapsed() >= self.away {
+                left();
+                is_told = true;
+            }
         }
     }
 
@@ -801,6 +816,23 @@ mod tests {
             desk.face.wait_for_resume(&signal);
             assert!(start.elapsed() >= Duration::from_millis(50));
             assert_ne!(signal.check(), Err(Trouble::Paused));
+        }
+    }
+
+    #[test]
+    fn whoever_does_not_come_back_for_long_has_left() {
+        for (away, times) in [(Duration::from_millis(60), 1), (PATIENCE, 0)] {
+            let mut desk = Desk::new(PATIENCE);
+            desk.face.away = away;
+            desk.signal.pause();
+            let buttons = desk.buttons.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                buttons.press(Action::Resume);
+            });
+            let (signal, mut left) = (desk.signal.clone(), 0);
+            desk.face.wait_until_back(&signal, &mut || left += 1);
+            assert_eq!((left, signal.check()), (times, Ok(())));
         }
     }
 

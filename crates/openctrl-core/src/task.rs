@@ -81,6 +81,11 @@ pub trait Person {
     /// The person took the mouse. Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
+    /// The same, and calls `left` once if that takes so long that they may have left the computer.
+    fn wait_until_back(&mut self, signal: &Signal, _left: &mut dyn FnMut()) {
+        self.wait_for_resume(signal);
+    }
+
     /// Words that the person added since the last call.
     fn added(&mut self) -> Vec<Wish>;
 

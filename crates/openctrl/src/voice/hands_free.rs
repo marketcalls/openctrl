@@ -11,6 +11,7 @@ use openctrl_core::spoken::is_unfinished;
 use openctrl_desktop::microphone::Event;
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::Open;
+use std::any::Any;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::Duration;
 
@@ -22,7 +23,11 @@ const BREATH: Duration = Duration::from_secs(2);
 const MOST_LOST: u32 = 3;
 /// Samples without a word, until it asks whether anybody is still there.
 const QUIET: usize = 60 * SAMPLES_A_SECOND;
+/// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
+/// to find it open, and music can play for hours.
+const LEFT: usize = 5 * QUIET;
 const LOCKED: &str = "The computer is locked.";
+const TOO_LONG: &str = "Two minutes are the most for one time.";
 
 /// From opening the bar until it is closed. `changes` tells when nobody wants to be heard any more. Whoever presses the keys may
 /// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over.
@@ -55,7 +60,7 @@ fn attend<B: Body>(
         Ok(microphone) => microphone,
         Err(trouble) => return reason(no_sound(&trouble)),
     };
-    let _awake = body.stay_awake();
+    let mut awake = Awake::new(body);
     let mut sentences = Sentences::default();
     let mut now = Now::Nothing;
     let mut open = Open::default();
@@ -97,11 +102,14 @@ fn attend<B: Body>(
                 return None;
             }
             None => {
-                quiet += STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
+                let passed = STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
+                quiet += passed;
+                awake.passes(passed);
                 Vec::new()
             }
         };
         quiet += samples.len();
+        awake.passes(samples.len());
         around.hear(&samples);
         let parts = sentences.hear(&samples, now.pause());
         // The pause is longer than the time between two looks, so there is always one after the last word.
@@ -136,13 +144,16 @@ fn attend<B: Body>(
                 }
                 (Part::GoesOn(sound), Now::Beside(heard, _)) => heard.extend(sound),
                 (Part::Ends, Now::Beside(sound, besides)) => {
-                    if *besides == Besides::Plays || body.works() {
-                        Sentence::beside(sound, *besides, body, changes, show)?;
+                    let is_heard = *besides == Besides::Plays || body.works();
+                    if is_heard && Sentence::beside(sound, *besides, body, changes, show)? {
+                        awake.hears_a_word(body);
                     }
                     now = Now::Nothing;
                 }
                 (Part::Ends, Now::Sentence(sentence)) if let Some(besides) = sentence.besides => {
-                    sentence.end_beside(besides, changes, show)?;
+                    if sentence.end_beside(besides, changes, show)? {
+                        awake.hears_a_word(body);
+                    }
                     now = Now::Nothing;
                 }
                 (Part::Ends, Now::Sentence(sentence)) => {
@@ -157,6 +168,7 @@ fn attend<B: Body>(
                         caught => {
                             if matches!(caught, Caught::Words) {
                                 quiet = 0;
+                                awake.hears_a_word(body);
                             }
                             sentence.is_over(show);
                             (open.lost, lost_in_a_row) = (false, 0);
@@ -175,7 +187,12 @@ fn attend<B: Body>(
             sentence.now.level = open.level;
             match sentence.catch_up() {
                 Caught::Nothing => {}
-                Caught::Words => quiet = 0,
+                Caught::Words => {
+                    quiet = 0;
+                    if sentence.besides.is_none() {
+                        awake.hears_a_word(body);
+                    }
+                }
                 Caught::Lost(_) if sentence.besides.is_some() => now = Now::Ignored,
                 Caught::Lost(why) => {
                     lost_in_a_row += 1;
@@ -194,7 +211,7 @@ fn attend<B: Body>(
                 now = Now::Nothing;
             } else if is_too_long {
                 let words = std::mem::take(&mut sentence.now.words);
-                show(kept(words, "Two minutes are the most for one time."));
+                show(kept(words, TOO_LONG));
                 return None;
             } else {
                 sentence.show(show);
@@ -209,6 +226,34 @@ fn attend<B: Body>(
             quiet = 0;
             show(Moment::Quiet);
         }
+    }
+}
+
+/// Keeps the display on, but only as long as somebody seems to be there.
+struct Awake {
+    held: Option<Box<dyn Any>>,
+    /// Samples since the last word that counted.
+    since: usize,
+}
+
+impl Awake {
+    fn new(body: &mut impl Body) -> Awake {
+        Awake {
+            held: Some(body.stay_awake()),
+            since: 0,
+        }
+    }
+
+    fn passes(&mut self, samples: usize) {
+        self.since += samples;
+        if self.since >= LEFT {
+            self.held = None;
+        }
+    }
+
+    fn hears_a_word(&mut self, body: &mut impl Body) {
+        self.since = 0;
+        self.held.get_or_insert_with(|| body.stay_awake());
     }
 }
 
@@ -311,20 +356,20 @@ impl Sentence {
         })
     }
 
-    /// One that was over before anybody recognized it. Nothing if the person closed the bar meanwhile.
+    /// One that was over before anybody recognized it. Whether it counts, and nothing if the person closed the bar meanwhile.
     fn beside(
         sound: &[f32],
         besides: Besides,
         body: &mut impl Body,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
-    ) -> Option<()> {
+    ) -> Option<bool> {
         // Whether it can be recognized at all is told with the next one that counts.
-        if let Ok(mut sentence) = Sentence::begin(body) {
-            sentence.recognizer.hear(sound);
-            sentence.end_beside(besides, changes, show)?;
-        }
-        Some(())
+        let Ok(mut sentence) = Sentence::begin(body) else {
+            return Some(false);
+        };
+        sentence.recognizer.hear(sound);
+        sentence.end_beside(besides, changes, show)
     }
 
     fn end_beside(
@@ -332,15 +377,18 @@ impl Sentence {
         besides: Besides,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
-    ) -> Option<()> {
+    ) -> Option<bool> {
         // What got lost was most likely the film.
-        if !matches!(self.end(changes)?, Caught::Lost(_)) {
-            let wish = Wish::spoken(&self.now.words, self.english.as_deref());
-            if let Some(aside) = besides.counts(&wish) {
-                show(Moment::Aside(aside));
-            }
+        if matches!(self.end(changes)?, Caught::Lost(_)) {
+            return Some(false);
         }
-        Some(())
+        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
+        let aside = besides.counts(&wish);
+        let counts = aside.is_some();
+        if let Some(aside) = aside {
+            show(Moment::Aside(aside));
+        }
+        Some(counts)
     }
 
     /// Takes the words that were recognized meanwhile.
@@ -941,6 +989,74 @@ mod tests {
         let display = without_microphone.display.clone();
         run(without_microphone);
         assert_eq!(*display.borrow(), []);
+    }
+
+    /// After so many tenths of a second the display was held, and then let go, and so on.
+    fn display(world: World) -> Vec<(&'static str, usize)> {
+        let (display, all) = (world.display.clone(), world.next.borrow().len());
+        run(world);
+        let told = display.borrow().clone();
+        told.into_iter()
+            .map(|(what, left)| (what, all - left))
+            .collect()
+    }
+
+    /// Music goes on for hours after the person has left, and then anybody could use their computer.
+    #[test]
+    fn without_a_word_for_long_the_computer_may_lock_itself() {
+        let minutes = |many: usize| many * 600;
+        let music = || [Next::Plays(true)].into_iter();
+        let sounds: [Vec<Next>; 4] = [
+            room(minutes(6)).collect(),
+            music().chain(room(minutes(6))).collect(),
+            music().chain(voice(minutes(6))).collect(),
+            // Short sounds of a film are recognized, but none of them counts.
+            (0..minutes(6) / 20)
+                .flat_map(|_| voice(5).chain(room(15)))
+                .collect(),
+        ];
+        for (place, sounds) in sounds.into_iter().enumerate() {
+            let is_film = place == 3;
+            let begin = is_film.then_some(Next::Plays(true));
+            let mut world = world(begin.into_iter().chain(sounds).chain([STOP]));
+            world.final_words = "the president";
+            let told = display(world);
+            let [("stays awake", 0), ("may sleep", after)] = told[..] else {
+                panic!("{place}: {told:?}")
+            };
+            assert!(
+                (minutes(5) - 5..minutes(5) + 30).contains(&after),
+                "{place}: {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn with_each_word_that_counts_the_display_stays_on_again() {
+        let minutes = |many: usize| many * 600;
+        // They say something every four minutes.
+        let next = || (0..3).flat_map(|_| room(4 * 600).chain(sentence("see you")));
+        let told = display(world(next().chain([STOP])));
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[1].1 > minutes(12), "{told:?}");
+        // And here only after six, beside the music too.
+        for plays in [false, true] {
+            let next = [Next::Plays(plays)].into_iter().chain(room(minutes(6)));
+            let next = next.chain(voice(5)).chain(room(minutes(1)));
+            let mut world = world(next.chain([STOP]));
+            world.final_words = "stop";
+            let told = display(world);
+            let [
+                _,
+                ("may sleep", _),
+                ("stays awake", again),
+                ("may sleep", end),
+            ] = told[..]
+            else {
+                panic!("{plays}: {told:?}")
+            };
+            assert!(again > minutes(6) && end > minutes(7), "{plays}: {told:?}");
+        }
     }
 
     /// Bluetooth takes a moment to turn on and off, and the first words of the person would be lost.

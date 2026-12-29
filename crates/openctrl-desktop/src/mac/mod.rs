@@ -332,6 +332,10 @@ impl Desktop for Mac {
         }
         Settled::StillMoving
     }
+
+    fn person_left(&mut self) {
+        self.session.person_left();
+    }
 }
 
 fn may_control_apps() -> bool {

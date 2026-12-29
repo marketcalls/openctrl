@@ -658,7 +658,9 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(Trouble::Paused) => {
                     let progress = self.memory.progress.clone();
                     self.worker.person.show(Scene::Paused(progress));
-                    self.worker.person.wait_for_resume(self.worker.signal);
+                    let desktop = &mut *self.worker.desktop;
+                    let left = &mut || desktop.person_left();
+                    self.worker.person.wait_until_back(self.worker.signal, left);
                     paused = true;
                     self.waited = true;
                 }

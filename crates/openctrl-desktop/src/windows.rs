@@ -162,5 +162,9 @@ mod desktop {
                 .ask(Some(most), None, move |desk| desk.settle(limit))
                 .unwrap_or(Settled::StillMoving)
         }
+
+        fn person_left(&mut self) {
+            self.session.person_left();
+        }
     }
 }

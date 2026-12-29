@@ -28,6 +28,8 @@ pub struct FakePerson {
     /// What stood above each question of the AI.
     pub abouts: Vec<String>,
     pub waits: Vec<Duration>,
+    /// They stay away for long after each pause.
+    pub leaves: bool,
 }
 
 impl Person for FakePerson {
@@ -77,6 +79,13 @@ impl Person for FakePerson {
             self.adds.push_front(vec![words.into()]);
         }
         signal.resume();
+    }
+
+    fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+        if self.leaves {
+            left();
+        }
+        self.wait_for_resume(signal);
     }
 
     fn waits(&mut self, time: Duration, _: &Signal) {

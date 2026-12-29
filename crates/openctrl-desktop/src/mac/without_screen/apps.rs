@@ -64,6 +64,10 @@ fn the_display_stays_on_from_the_first_look_of_a_task_until_its_end() {
     assert!(!desk.mac.session.stays_awake());
     desk.look();
     assert!(desk.mac.session.stays_awake());
+    desk.mac.person_left();
+    assert!(!desk.mac.session.stays_awake(), "nobody watches it");
+    desk.look();
+    assert!(desk.mac.session.stays_awake(), "the task goes on");
     fake::is_locked(true);
     assert!(desk.mac.look(false).is_err());
     assert!(!desk.mac.session.stays_awake(), "a dark lock screen");
