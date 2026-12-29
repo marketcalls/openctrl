@@ -270,6 +270,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
     match trouble {
         Trouble::Gone => GONE.into(),
         Trouble::Several => "More than one control fits. Find another way to the right one.".into(),
+        Trouble::NotInMenu(names) => names.clone(),
         // Without its name, because it may be private.
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),

@@ -35,7 +35,8 @@ impl Computer {
 const MAC: &str = "\
 This computer is a Mac
 - The menu bar belongs to the app in front and has nearly everything that the app can do. The menu step reaches it at once, such \
-as File, Export, also if the list does not show it. The names are in the language of the app.
+as File, Export, also if the list does not show it. The names are in the language of the app. After a wrong one you hear which \
+there are.
 - Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
 - Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
 path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \

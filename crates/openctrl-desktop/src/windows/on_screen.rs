@@ -258,7 +258,10 @@ fn an_action_is_judged_by_what_it_would_reach() {
     let menu = find(Action::Menu(vec!["file".into(), "Save As\u{2026}".into()]));
     assert_eq!(menu.menu_item, ["File", "Save As..."]);
     let gone = Action::Menu(vec!["File".into(), "Print".into()]);
-    assert_eq!(bench.windows.find(&gone, &look), Err(Trouble::Gone));
+    let Err(Trouble::NotInMenu(instead)) = bench.windows.find(&gone, &look) else {
+        panic!("found it")
+    };
+    assert!(instead.contains("Save, Save As..."), "{instead}");
     assert_eq!(
         bench.rest(),
         Vec::<String>::new(),

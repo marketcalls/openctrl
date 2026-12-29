@@ -33,7 +33,7 @@ mod window;
 mod without_screen;
 
 use crate::permissions::{Permission, granted};
-use crate::seen::{around, drawing, matching, near, page, quiet, reading, tree, typed};
+use crate::seen::{around, drawing, matching, menus, near, page, quiet, reading, tree, typed};
 use crate::session::Session;
 use act::give_way;
 use ax::{ANSWER, Element, Failed, Value, sure};

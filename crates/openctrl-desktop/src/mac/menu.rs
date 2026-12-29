@@ -3,6 +3,7 @@
 use super::ax::{Answer, Element, Failed, Names, Value, is_late, sure};
 use super::keys::{Layout, Shortcut, is_shortcut};
 use super::kind::tidy;
+use super::menus::{self, Entry};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::Trouble;
 use std::time::Instant;
@@ -131,26 +132,60 @@ pub fn with_shortcut(
     Ok(None)
 }
 
-/// The item with these names, from the menu bar down.
+/// The item with these names, from the menu bar down. If there is none, the trouble says which ones there are instead.
 pub fn with_names(app: &Element, names: &[String], until: Instant) -> Result<Item, Trouble> {
     let reader = Reader::new(until);
     let mut here = reader.items(in_bar(app)?, &[])?;
+    let bar: Vec<_> = here
+        .iter()
+        .filter_map(|it| it.path.last().cloned())
+        .collect();
+    // What is under the first one belongs to the system, see `with_shortcut`.
+    let system = bar.first();
+    let is_english = |path: &[String]| is_english(&bar) && path.first() != system;
+    let missing = |path: &[String], all: Vec<Item>| {
+        let others = all.into_iter().filter(|it| it.path.first() != system);
+        menus::no_item(path, is_english(path), others.map(entry))
+    };
+    let mut path: Vec<String> = Vec::new();
     let (last, menus) = names.split_last().ok_or(Trouble::Gone)?;
     for name in menus {
-        let menu = only(here, name)?;
+        let menu = only(here, name, |all| missing(&path, all))?;
         here = reader.inside(&menu)?;
+        path = menu.path;
     }
-    only(here, last)
+    let item = only(here, last, |all| missing(&path, all))?;
+    if item.below.is_empty() {
+        return Ok(item);
+    }
+    let inside = reader.inside(&item)?;
+    Err(menus::no_end(
+        &item.path,
+        is_english(&item.path),
+        inside.into_iter().map(entry),
+    ))
 }
 
-fn only(items: Vec<Item>, name: &str) -> Result<Item, Trouble> {
-    let mut found = items
-        .into_iter()
-        .filter(|it| it.path.last().is_some_and(|title| is_called(title, name)));
-    match (found.next(), found.next()) {
-        (Some(item), None) => Ok(item),
-        (Some(_), Some(_)) => Err(Trouble::Several),
-        (None, _) => Err(Trouble::Gone),
+fn entry(mut item: Item) -> Entry {
+    Entry {
+        name: item.path.pop().unwrap_or_default(),
+        enabled: item.enabled,
+        is_menu: !item.below.is_empty(),
+    }
+}
+
+/// The one that is called so. `others` makes the trouble if there is none.
+fn only(
+    items: Vec<Item>,
+    name: &str,
+    others: impl Fn(Vec<Item>) -> Trouble,
+) -> Result<Item, Trouble> {
+    let is_it = |it: &Item| it.path.last().is_some_and(|title| is_called(title, name));
+    let (mut found, all): (Vec<_>, Vec<_>) = items.into_iter().partition(is_it);
+    match (found.pop(), found.is_empty()) {
+        (Some(item), true) => Ok(item),
+        (Some(_), false) => Err(Trouble::Several),
+        (None, _) => Err(others(all)),
     }
 }
 

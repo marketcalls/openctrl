@@ -186,6 +186,8 @@ pub struct World {
     /// in it.
     pub picture: Option<Picture>,
     pub written: Option<Vec<Vec<Word>>>,
+    /// What the menus have instead, if a step names something that is not in them.
+    pub not_in_menu: Option<String>,
     /// So many tries to read a picture bring no answer.
     pub slow_to_read: u32,
     /// What the rules heard about the points that were clicked, each only once.
@@ -237,6 +239,7 @@ impl World {
             judged_foreign: false,
             picture: None,
             written: None,
+            not_in_menu: None,
             slow_to_read: 0,
             left: 0,
             looks: Vec::new(),
@@ -458,6 +461,9 @@ impl World {
                 target.window = None;
             }
             Action::Adjust(_) => return Ok(Target::default()),
+            Action::Menu(_) if let Some(names) = &self.not_in_menu => {
+                return Err(Trouble::NotInMenu(names.clone()));
+            }
             Action::Menu(names) => {
                 let item = names.last().ok_or(Trouble::Gone)?;
                 target.control = Some(thing(Role::MenuItem, item, Effect::Nothing).control);

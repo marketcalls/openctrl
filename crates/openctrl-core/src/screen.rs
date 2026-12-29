@@ -213,6 +213,8 @@ pub enum Trouble {
     Gone,
     /// More than one control fits.
     Several,
+    /// No item in the menus of the app has this name. Which ones there are instead, for an AI that cannot see them.
+    NotInMenu(String),
     /// Something else came to the front. With its name.
     LostFocus(String),
     /// The person pressed Stop.

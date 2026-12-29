@@ -166,6 +166,10 @@ impl Run<'_, '_> {
                     self.wait_while_locked();
                     continue;
                 }
+                // Not even the names of the menus, if nobody may see what is in front.
+                Err(Trouble::NotInMenu(_)) if self.shown.hidden.is_some() => {
+                    return Ok(not(Trouble::Gone));
+                }
                 Err(trouble) => return failed(trouble),
             };
             let expected = self.expected.as_ref();

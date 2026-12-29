@@ -1359,6 +1359,34 @@ fn the_same_step_failing_twice_is_the_end() {
     contains(&stage.scenes().join("\n"), "Pressing Next");
 }
 
+/// Without the names it can only guess again.
+#[test]
+fn an_ai_that_calls_a_menu_item_by_a_wrong_name_hears_which_ones_there_are() {
+    const FILE: &str = "There is no such item. The menu File has: New, Export As\u{2026}, Close.";
+    let menu = |item: &str| {
+        let names = vec!["File".into(), item.into()];
+        says([step(Step::Do(Action::Menu(names)))])
+    };
+    let mut task = stage(page(), [menu("Export"), menu("Export")]);
+    task.at(Moment::Think, |w| w.not_in_menu = Some(FILE.into()));
+    let end = task.play("export this").outcome;
+    assert!(
+        matches!(end, Outcome::Stuck(Trouble::NotInMenu(_))),
+        "{end:?}"
+    );
+    contains(
+        &task.told_ai(1),
+        "The menu File has: New, Export As\u{2026}, Close.",
+    );
+
+    // Nobody may see what is in front, not even the names of its menus.
+    let bank = pane(5, "Bank", "Account of Sam", vec![text("Balance")]);
+    let mut task = stage(vec![bank], [menu("Export"), menu("Export")]);
+    task.at(Moment::Think, |w| w.not_in_menu = Some(FILE.into()));
+    task.play("export this");
+    contains_not(&task.ai.asked.borrow().join("\n"), "Export As");
+}
+
 #[test]
 fn three_turns_that_change_nothing_are_the_end() {
     let same = || says([press("Broken")]);

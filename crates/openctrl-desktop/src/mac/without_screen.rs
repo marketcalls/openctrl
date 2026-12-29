@@ -15,6 +15,7 @@ mod apps;
 mod browser;
 mod drawing;
 mod focus;
+mod menus;
 mod pointer;
 mod waiting;
 mod windows;

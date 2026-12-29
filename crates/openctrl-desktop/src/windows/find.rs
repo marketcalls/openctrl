@@ -202,9 +202,10 @@ impl Desk {
                 let (names, front) = (names.clone(), self.expect(here)?);
                 let read = self.read(&front)?;
                 let end = Instant::now() + MENUS;
-                let item = menu::with_names(front.handle, &read, &names, end)?;
+                let language = self.language(&front, &read);
+                let item = menu::with_names(front.handle, &read, &names, language.is_some(), end)?;
                 let mut found = self.whole_window(action, aim, &front, &read)?;
-                found.target.language = self.language(&front, &read);
+                found.target.language = language;
                 if !item.enabled {
                     return Err(switched_off());
                 }

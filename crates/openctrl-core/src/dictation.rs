@@ -261,7 +261,7 @@ fn is_written_without_spaces(last: char, first: char) -> bool {
 
 fn why_not(trouble: &Trouble) -> String {
     match trouble {
-        Trouble::Gone | Trouble::Several => GONE.into(),
+        Trouble::Gone | Trouble::Several | Trouble::NotInMenu(_) => GONE.into(),
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::Stopped => "You stopped it.".into(),
         Trouble::Paused => "You took the mouse.".into(),

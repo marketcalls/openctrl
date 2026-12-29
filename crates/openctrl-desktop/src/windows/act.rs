@@ -14,6 +14,7 @@ use super::input::{
 };
 use super::kind::{self, Part};
 use super::menu::{self, How};
+use super::menus::{self, Entry};
 use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
@@ -239,6 +240,8 @@ impl Desk {
             signal.check()
         };
         let mut item = first.clone();
+        // What was in the menus before the last one opened.
+        let mut before: Vec<String> = Vec::new();
         for (depth, name) in names.iter().skip(1).enumerate() {
             match depth {
                 0 => open_menu(&item, window, &|| found.ready(signal))?,
@@ -247,11 +250,15 @@ impl Desk {
             let end = Instant::now() + SIGN * 2;
             item = loop {
                 signal.check()?;
-                match self.in_open_menu(found, name) {
-                    Err(Trouble::Gone | Trouble::NoAnswer) if Instant::now() < end => {
+                match self.in_open_menu(found, name, &names[..=depth], &before) {
+                    Err(Trouble::NotInMenu(_) | Trouble::NoAnswer) if Instant::now() < end => {
                         listen(Duration::from_millis(30));
                     }
-                    found => break found?,
+                    Err(trouble) => return Err(trouble),
+                    Ok((element, all)) => {
+                        before = all;
+                        break element;
+                    }
                 }
             };
         }
@@ -266,7 +273,14 @@ impl Desk {
         after_sending(sent(choose()), window)
     }
 
-    fn in_open_menu(&mut self, found: &Found, name: &str) -> Result<Element, Trouble> {
+    /// With the names of everything in the open menus. `path` leads to the last one, and `before` was there without it.
+    fn in_open_menu(
+        &mut self,
+        found: &Found,
+        name: &str,
+        path: &[String],
+        before: &[String],
+    ) -> Result<(Element, Vec<String>), Trouble> {
         let front = self.front()?;
         if front.app.pid != found.target.app.pid {
             return Err(Trouble::LostFocus(front.app.name));
@@ -275,8 +289,22 @@ impl Desk {
         let nodes = &read.nodes;
         let is_open = |it: usize| above(nodes, it).any(|it| nodes[it].part == Part::Menu);
         let items = (0..nodes.len()).filter(|&it| nodes[it].role == Role::MenuItem && is_open(it));
-        let item = menu::only(items.collect(), name, |&it| Some(nodes[it].name.clone()))?;
-        Ok(read.elements[item].clone())
+        let items: Vec<usize> = items.collect();
+        let all = items.iter().map(|&it| nodes[it].name.clone()).collect();
+        let entry = |it: usize| Entry {
+            name: nodes[it].name.clone(),
+            enabled: !nodes[it].disabled,
+            is_menu: false,
+        };
+        let title = |&it: &usize| Some(nodes[it].name.clone());
+        let item = menu::only(items, name, title, |all| {
+            let new = all
+                .into_iter()
+                .filter(|&it| !before.contains(&nodes[it].name));
+            let is_english = found.target.language.is_some();
+            menus::no_item(path, is_english, new.map(entry))
+        })?;
+        Ok((read.elements[item].clone(), all))
     }
 
     fn press(&mut self, found: &Found, signal: &Signal) -> Done {

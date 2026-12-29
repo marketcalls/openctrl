@@ -5,6 +5,7 @@
 
 use super::keys::{is_shortcut, shortcut};
 use super::kind::is;
+use super::menus::{self, Entry};
 use super::names::{is_called, menu_text};
 use super::read::Reading;
 use super::uia::Element;
@@ -206,11 +207,13 @@ pub fn with_shortcut(
     Ok(found.map_or(Vec::new(), |(_, node)| vec![node.name.clone()]))
 }
 
-/// The item with these names, from the menu bar down.
+/// The item with these names, from the menu bar down. If there is none, the trouble says which ones there are instead.
+/// `english` is whether the app is in English.
 pub fn with_names(
     window: HWND,
     read: &Reading,
     names: &[String],
+    english: bool,
     until: Instant,
 ) -> Result<Item, Trouble> {
     let reader = Reader { window, until };
@@ -219,17 +222,35 @@ pub fn with_names(
     if here.is_empty() {
         return drawn(read, names);
     }
+    let title = |it: &Classic| it.path.last().cloned();
+    let mut path: Vec<String> = Vec::new();
     for name in menus {
-        let menu = only(here, name, |it| it.path.last().cloned())?;
+        let menu = only(here, name, title, |all| {
+            menus::no_item(&path, english, all.into_iter().map(entry))
+        })?;
         here = reader.inside(&menu)?;
+        path = menu.path;
     }
-    let item = only(here, last, |it| it.path.last().cloned())?;
-    if !item.below.is_invalid() {
-        return Err(Trouble::Failed(
-            "This is a menu and not an item in one.".into(),
-        ));
+    let item = only(here, last, title, |all| {
+        menus::no_item(&path, english, all.into_iter().map(entry))
+    })?;
+    if item.below.is_invalid() {
+        return Ok(reader.found(&item));
     }
-    Ok(reader.found(&item))
+    let inside = reader.inside(&item)?;
+    Err(menus::no_end(
+        &item.path,
+        english,
+        inside.into_iter().map(entry),
+    ))
+}
+
+fn entry(mut item: Classic) -> Entry {
+    Entry {
+        name: item.path.pop().unwrap_or_default(),
+        enabled: item.enabled,
+        is_menu: !item.below.is_invalid(),
+    }
 }
 
 /// In an app that draws its own menus.
@@ -246,7 +267,15 @@ fn drawn(read: &Reading, names: &[String]) -> Result<Item, Trouble> {
             )
         })
         .collect();
-    let item = only(items, first, |&it| Some(read.nodes[it].name.clone()))?;
+    let entry = |it: usize| Entry {
+        name: read.nodes[it].name.clone(),
+        enabled: !read.nodes[it].disabled,
+        is_menu: false,
+    };
+    let title = |&it: &usize| Some(read.nodes[it].name.clone());
+    let item = only(items, first, title, |all| {
+        menus::no_item(&[], true, all.into_iter().map(entry))
+    })?;
     Ok(Item {
         path: names.to_vec(),
         enabled: !read.nodes[item].disabled,
@@ -254,19 +283,19 @@ fn drawn(read: &Reading, names: &[String]) -> Result<Item, Trouble> {
     })
 }
 
-/// The one that is called so.
+/// The one that is called so. `others` makes the trouble if there is none.
 pub fn only<T>(
     items: Vec<T>,
     name: &str,
     title: impl Fn(&T) -> Option<String>,
+    others: impl FnOnce(Vec<T>) -> Trouble,
 ) -> Result<T, Trouble> {
-    let mut found = items
-        .into_iter()
-        .filter(|it| title(it).is_some_and(|title| is_called(&title, name)));
-    match (found.next(), found.next()) {
-        (Some(item), None) => Ok(item),
-        (Some(_), Some(_)) => Err(Trouble::Several),
-        (None, _) => Err(Trouble::Gone),
+    let is_it = |it: &T| title(it).is_some_and(|title| is_called(&title, name));
+    let (mut found, all): (Vec<_>, Vec<_>) = items.into_iter().partition(is_it);
+    match (found.pop(), found.is_empty()) {
+        (Some(item), true) => Ok(item),
+        (Some(_), false) => Err(Trouble::Several),
+        (None, _) => Err(others(all)),
     }
 }
 
@@ -279,7 +308,8 @@ mod tests {
     fn two_items_with_the_same_name_are_too_many() {
         let names = |names: &[&str]| names.iter().map(|it| it.to_string()).collect::<Vec<_>>();
         let items = names(&["Open…", "Close", "Close"]);
-        let find = |name| only(items.clone(), name, |it| Some(it.clone()));
+        let title = |it: &String| Some(it.clone());
+        let find = |name| only(items.clone(), name, title, |_| Trouble::Gone);
         assert_eq!(find("open"), Ok("Open…".into()));
         assert_eq!(find("Close"), Err(Trouble::Several));
         assert_eq!(find("Quit"), Err(Trouble::Gone));
