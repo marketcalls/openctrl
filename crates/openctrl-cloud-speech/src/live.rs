@@ -98,6 +98,16 @@ pub(crate) struct Own {
 
 type End = Result<Sentence, Lost>;
 
+/// What came of both.
+#[derive(Default)]
+struct All {
+    words: String,
+    /// What they mean in English, if they are in another language.
+    english: Option<String>,
+    /// If the words are only a translation, the language that was spoken.
+    translated_from: Option<String>,
+}
+
 /// Passes on what both connections say, as if there were only one.
 pub(crate) struct Both {
     /// Nothing once the recording is over.
@@ -173,19 +183,21 @@ impl Both {
         }
         let end = self.end();
         match end {
-            Ok((words, english)) => {
-                if let Some(english) = english {
+            Ok(all) => {
+                if let Some(english) = all.english {
                     self.say(Heard::English(english));
                 }
-                self.say(Heard::Final(words));
+                if let Some(language) = all.translated_from {
+                    self.say(Heard::Translated(language));
+                }
+                self.say(Heard::Final(all.words));
             }
             Err(why) => self.say(Heard::Lost(why)),
         }
         self.tell = None;
     }
 
-    /// The words, and what they mean in English if they are in another language.
-    fn end(&mut self) -> Result<(String, Option<String>), Lost> {
+    fn end(&mut self) -> Result<All, Lost> {
         let first = self.first_end.take().unwrap_or(Err(Lost::Crashed));
         let own = self.own_end.take().and_then(Result::ok);
         let own = own.filter(|own| !own.words.is_empty());
@@ -199,18 +211,22 @@ impl Both {
         {
             before.heard(sure);
         }
-        let (first, own) = match (first, own) {
-            (Ok(first), Some(own)) if !first.words.is_empty() => (first, own.words),
-            (Err(why), None) => return Err(why),
-            // One of them is better than nothing.
-            (Ok(Sentence { words, .. }), None) | (_, Some(Sentence { words, .. })) => {
-                return Ok((words, None));
-            }
-        };
         let how = self.own.take().unwrap_or(Own {
             language: None,
             translated: false,
         });
+        let (first, own) = match (first, own) {
+            (Ok(first), Some(own)) if !first.words.is_empty() => (first, own.words),
+            (Err(why), None) => return Err(why),
+            // One of them is better than nothing.
+            (Ok(first), None) => return Ok(self.alone(first, &how)),
+            (_, Some(Sentence { words, .. })) => {
+                return Ok(All {
+                    words,
+                    ..All::default()
+                });
+            }
+        };
         let sure = first.language.as_deref();
         let is_english = match sure {
             Some(sure) => sure == ENGLISH,
@@ -226,11 +242,37 @@ impl Both {
         }
         // It listened for another language than this one, and writes nonsense then.
         let wrong = sure.is_some() && how.language.is_some() && sure != how.language.as_deref();
-        Ok(match how.translated {
-            _ if wrong || !how.translated && sure.is_some() => (first.words, None),
-            true if !is_english => (own, Some(first.words)),
-            _ => (own, None),
+        if wrong || !how.translated && sure.is_some() {
+            return Ok(self.alone(first, &how));
+        }
+        Ok(All {
+            words: own,
+            english: (how.translated && !is_english).then_some(first.words),
+            translated_from: None,
         })
+    }
+
+    /// If the first connection translated, nobody has the words of the person then.
+    fn alone(&self, first: Sentence, how: &Own) -> All {
+        let Sentence { words, language } = first;
+        let is_english = match &language {
+            Some(sure) => sure == ENGLISH,
+            // It writes the words so far as they were spoken.
+            None => begins_with(&words, &self.latin) || is_english(&self.latin),
+        };
+        // Without `before`, the person chose the language.
+        let chosen = how.language.as_ref().filter(|_| self.before.is_none());
+        let from = || {
+            let spoken = language.as_ref().or(chosen);
+            let mut known = LANGUAGES.iter();
+            let name = known.find(|(code, _)| spoken.is_some_and(|it| it == code));
+            name.map_or("another language", |(_, name)| name).into()
+        };
+        All {
+            translated_from: (how.translated && !words.is_empty() && !is_english).then(from),
+            words,
+            english: None,
+        }
     }
 
     fn show(&mut self) {
@@ -266,6 +308,12 @@ fn words(text: &str) -> impl Iterator<Item = String> {
 
 fn means_the_same(one: &str, other: &str) -> bool {
     words(one).eq(words(other))
+}
+
+fn begins_with(text: &str, begin: &str) -> bool {
+    let mut text = words(text);
+    let mut begin = words(begin).peekable();
+    begin.peek().is_some() && begin.all(|word| text.next() == Some(word))
 }
 
 /// Written in Latin letters, Indian languages have none of these. English words such as "open" are in all of them.
@@ -304,6 +352,10 @@ mod tests {
 
     fn shows(words: &str) -> Heard {
         Heard::SoFar(words.into())
+    }
+
+    fn translated(from: &str) -> Heard {
+        Heard::Translated(from.into())
     }
 
     fn told(own: Option<Own>, before: &Before, all: impl IntoIterator<Item = From>) -> Vec<Heard> {
@@ -385,6 +437,7 @@ mod tests {
         let expected = [
             shows("மேப்"),
             shows("mappai thira"),
+            translated("another language"),
             Heard::Final("Open the map.".into()),
         ];
         assert_eq!(live(breaks), expected);
@@ -408,7 +461,9 @@ mod tests {
             if swapped {
                 all.reverse();
             }
-            match &told(own(), &Before::default(), all)[..] {
+            let mut told = told(own(), &Before::default(), all);
+            told.retain(|heard| !matches!(heard, Heard::Translated(_)));
+            match &told[..] {
                 [Heard::Final(words)] => (words.clone(), String::new()),
                 [Heard::English(english), Heard::Final(words)] => (words.clone(), english.clone()),
                 other => panic!("{other:?}"),
@@ -453,6 +508,46 @@ mod tests {
             ends(tamil, ("What is the time?", ""), "What's the time?"),
             pair("What's the time?", "")
         );
+    }
+
+    /// Or a message to somebody else is written in English, though the person spoke Hindi.
+    #[test]
+    fn it_says_when_only_a_translation_is_left() {
+        let tell = "Write to Sam that I will come tomorrow.";
+        let is_final = |words: &str| Heard::Final(words.into());
+        let lost = || Second(Now::Lost(Lost::Offline));
+        let hindi = [First(over(tell, "hi-IN")), Second(over("சாம் கோ லிகோ", ""))];
+        assert_eq!(live(hindi), [translated("Hindi"), is_final(tell)]);
+        let tamil = [First(over(tell, "ta-IN")), lost()];
+        assert_eq!(live(tamil), [translated("Tamil"), is_final(tell)]);
+        let silent = [First(over(tell, "ta-IN")), Second(over("", ""))];
+        assert_eq!(live(silent), [translated("Tamil"), is_final(tell)]);
+        // Of a short sentence the service never says the language. Its Latin letters show whether it was English.
+        let short = |so_far_heard: &str| {
+            let all = [
+                First(so_far(so_far_heard)),
+                lost(),
+                First(over("Type hello.", "")),
+            ];
+            live(all).contains(&translated("another language"))
+        };
+        assert!(short("vanakkam type pannu"));
+        assert!(!short("Type hello"));
+        assert!(!short("type"), "the rest came with the end");
+
+        let (send, heard) = channel();
+        let mut chosen = Both::new(move |now| send.send(now).unwrap(), None, command("ta-IN"));
+        chosen.own_says(Now::Lost(Lost::Offline));
+        chosen.first_says(over(tell, ""));
+        let heard: Vec<_> = heard.try_iter().collect();
+        assert_eq!(heard, [translated("Tamil"), is_final(tell)]);
+
+        let english = [First(over(tell, "en-IN")), Second(over("ரைட் டு சாம்", ""))];
+        assert_eq!(live(english), [is_final(tell)]);
+        // Then the first connection writes what was spoken.
+        let all = [First(over("कल मिलते हैं।", "hi-IN")), lost()];
+        let dictated = told(dictation("ta-IN"), &Before::default(), all);
+        assert_eq!(dictated, [is_final("कल मिलते हैं।")]);
     }
 
     #[test]

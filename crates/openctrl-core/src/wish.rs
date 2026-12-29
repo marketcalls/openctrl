@@ -12,6 +12,8 @@ pub struct Wish {
     pub english: Option<String>,
     /// They said it aloud, so some of the words may have been heard wrong.
     pub spoken: bool,
+    /// The words are only a translation into English from this language, because the person's own ones got lost.
+    pub translated_from: Option<String>,
 }
 
 impl Wish {
@@ -21,6 +23,14 @@ impl Wish {
             words: written(words),
             english: english.map(written),
             spoken: true,
+            translated_from: None,
+        }
+    }
+
+    pub fn translated_from(self, language: Option<String>) -> Wish {
+        Wish {
+            translated_from: language,
+            ..self
         }
     }
 
@@ -31,6 +41,9 @@ impl Wish {
         }
         self.words = format!("{}\n{}", self.words, more.words);
         self.spoken |= more.spoken;
+        if self.translated_from.is_none() {
+            self.translated_from.clone_from(&more.translated_from);
+        }
     }
 
     pub fn in_english(&self) -> &str {
@@ -58,6 +71,7 @@ impl<T: Into<String>> From<T> for Wish {
             words: words.into(),
             english: None,
             spoken: false,
+            translated_from: None,
         }
     }
 }
@@ -106,6 +120,17 @@ mod tests {
         assert!(!wish.spoken);
         wish.add(&Wish::spoken("very quietly", None));
         assert!(wish.spoken, "a part of it may have been heard wrong");
+    }
+
+    #[test]
+    fn a_translation_stays_one_with_what_is_said_later() {
+        let hindi = || Some("Hindi".to_string());
+        let mut wish = Wish::spoken("Write to Sam", None).translated_from(hindi());
+        wish.add(&Wish::spoken("कल", None));
+        assert_eq!(wish.translated_from, hindi());
+        let mut wish = Wish::spoken("Sam को लिखो", None);
+        wish.add(&Wish::spoken("tomorrow", None).translated_from(hindi()));
+        assert_eq!(wish.translated_from, hindi());
     }
 
     #[test]

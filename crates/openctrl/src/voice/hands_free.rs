@@ -334,6 +334,7 @@ struct Sentence {
     heard: Receiver<Heard>,
     now: Listening,
     english: Option<String>,
+    translated_from: Option<String>,
     /// Nothing before the first word. A running task stops for words, but not for a door.
     shown: Option<Listening>,
     length: usize,
@@ -358,6 +359,7 @@ impl Sentence {
             heard,
             now: Listening::default(),
             english: None,
+            translated_from: None,
             shown: None,
             length: 0,
             besides: None,
@@ -390,8 +392,7 @@ impl Sentence {
         if matches!(self.end(changes)?, Caught::Lost(_)) {
             return Some(false);
         }
-        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
-        let aside = besides.counts(&wish);
+        let aside = besides.counts(&self.wish());
         let counts = aside.is_some();
         if let Some(aside) = aside {
             show(Moment::Aside(aside));
@@ -406,6 +407,7 @@ impl Sentence {
             match heard {
                 Heard::Ready => {}
                 Heard::English(text) => self.english = Some(text),
+                Heard::Translated(language) => self.translated_from = Some(language),
                 Heard::SoFar(words) | Heard::Final(words) => {
                     self.now.words = words;
                     caught = Caught::Words;
@@ -445,6 +447,7 @@ impl Sentence {
                 }
                 Ok(Heard::SoFar(words)) => self.now.words = words,
                 Ok(Heard::English(text)) => self.english = Some(text),
+                Ok(Heard::Translated(language)) => self.translated_from = Some(language),
                 Ok(Heard::Ready) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Heard::Lost(why)) => return Some(Caught::Lost(why)),
                 Err(RecvTimeoutError::Disconnected) => return Some(Caught::Lost(Lost::Crashed)),
@@ -453,7 +456,7 @@ impl Sentence {
     }
 
     fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
-        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
+        let wish = self.wish();
         self.now.words.clone_from(&wish.words);
         self.show(show);
         if self.shown.is_some() {
@@ -469,6 +472,11 @@ impl Sentence {
         let may_pass = matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed);
         let passes = may_pass && in_a_row < MOST_LOST;
         (!passes).then(|| reason(lost(why)).unwrap_or_default())
+    }
+
+    fn wish(&self) -> Wish {
+        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
+        wish.translated_from(self.translated_from.clone())
     }
 
     fn has_words(&self) -> bool {
@@ -620,6 +628,16 @@ mod tests {
         let (shown, _) = run(world);
         let wish = Moment::Over(Wish::spoken("Map திற.", Some("Open the map.")));
         assert_eq!(shown.iter().filter(|it| **it == wish).count(), 2);
+    }
+
+    #[test]
+    fn a_sentence_of_which_only_a_translation_is_left_says_so() {
+        let mut world = world(sentence("likho").chain([STOP]));
+        world.final_words = "Write to Sam.";
+        world.translated_from = Some("Hindi");
+        let (shown, _) = run(world);
+        let wish = Wish::spoken("Write to Sam.", None).translated_from(Some("Hindi".into()));
+        assert!(shown.contains(&Moment::Over(wish)), "{shown:?}");
     }
 
     #[test]

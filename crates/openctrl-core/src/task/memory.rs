@@ -131,8 +131,11 @@ impl Rest {
     }
 
     pub fn new(told: Told) -> Rest {
+        // The same words from somebody who speaks English can be another request.
+        let own = told.words.as_deref();
+        let own = own.filter(|_| told.translated_from.is_none());
         Rest {
-            record: Record::new(told.words.as_deref()),
+            record: Record::new(own),
             masker: Masker::new(told.words.as_deref()),
             progress: Progress {
                 title: told.words.as_deref().map(title).unwrap_or_default(),

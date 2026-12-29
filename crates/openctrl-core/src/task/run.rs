@@ -103,10 +103,22 @@ impl Waits {
 }
 
 /// For the AI. The rules tell it what each of them is for.
-fn with_remarks(words: &str, english: Option<&str>, spoken: bool) -> String {
+fn with_remarks(
+    words: &str,
+    english: Option<&str>,
+    translated_from: Option<&str>,
+    spoken: bool,
+) -> String {
     let english = english.map(|it| format!("\n(In English: {it})"));
+    let translated = translated_from.map(|language| {
+        format!(
+            "\n(This is only a translation from {language}, because my own words got lost. Write texts for others in that \
+             language, and ask me which one it is if you do not know.)"
+        )
+    });
     let aloud = if spoken { "\n(I said this aloud.)" } else { "" };
-    format!("{words}{}{aloud}", english.unwrap_or_default())
+    let [english, translated] = [english, translated].map(Option::unwrap_or_default);
+    format!("{words}{english}{translated}{aloud}")
 }
 
 impl<'w, 'a> Run<'w, 'a> {
@@ -115,7 +127,8 @@ impl<'w, 'a> Run<'w, 'a> {
             && let Some(words) = &memory.told.words
         {
             let told = &memory.told;
-            let words = with_remarks(words, told.english.as_deref(), told.spoken);
+            let (english, from) = (told.english.as_deref(), told.translated_from.as_deref());
+            let words = with_remarks(words, english, from, told.spoken);
             let words = earlier::with(&memory.earlier, words);
             let words = memory.masker.mask(&words);
             memory.talk.push(Turn::Person(words));
@@ -262,10 +275,12 @@ impl<'w, 'a> Run<'w, 'a> {
                 words,
                 english,
                 spoken,
+                translated_from,
             } = wish;
             let mut masked = memory.masker.person_said(words);
             if english.is_some() || *spoken {
-                let words = with_remarks(words, english.as_deref(), *spoken);
+                let from = translated_from.as_deref();
+                let words = with_remarks(words, english.as_deref(), from, *spoken);
                 masked = memory.masker.mask(&words);
             }
             turns.push(Turn::Person(masked));
@@ -503,7 +518,8 @@ impl<'w, 'a> Run<'w, 'a> {
                 // What is private in one language is private in the other.
                 let english = answer.english.as_deref();
                 let english = english.filter(|_| known.as_str() == answer.words);
-                let text = with_remarks(known.as_str(), english, answer.spoken);
+                let from = answer.translated_from.as_deref();
+                let text = with_remarks(known.as_str(), english, from, answer.spoken);
                 let text = format!("My answer to your question: {text}");
                 self.reply.answers.push(Turn::Person(masker.mask(&text)));
                 self.memory.learned = true;

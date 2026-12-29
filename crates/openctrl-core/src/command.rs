@@ -34,6 +34,8 @@ pub enum Meaning {
 pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
     match understand(wish.in_english(), apps) {
         Meaning::Unknown if wish.english.is_some() => understand(&wish.words, apps),
+        // These are not the words of the person, and only the AI can write them in the right language.
+        Meaning::Touch(Touch::Type(..)) if wish.translated_from.is_some() => Meaning::Unknown,
         // Whoever dictates in Tamil does not want to read it in English.
         Meaning::Touch(Touch::Type(..)) if wish.english.is_some() => {
             match understand(&wish.words, apps) {
@@ -639,6 +641,24 @@ mod tests {
         assert!(matches!(understand("mute", &apps), Meaning::Do(_)));
         assert!(matches!(understand("open mute", &apps), Meaning::Open(_)));
         assert_eq!(understood("switch to dark mode"), "Dark mode is on");
+    }
+
+    /// Whoever says in Hindi what to type does not want it in English.
+    #[test]
+    fn a_text_that_is_only_a_translation_is_not_typed() {
+        let hindi = |words| {
+            let wish = Wish::spoken(words, None).translated_from(Some("Hindi".into()));
+            meant(&wish, &apps())
+        };
+        assert_eq!(hindi("Type hello."), Meaning::Unknown);
+        assert_eq!(hindi("Type hello in the search field"), Meaning::Unknown);
+        assert_eq!(
+            hindi("Open the calculator."),
+            Meaning::Open(apps()[0].clone())
+        );
+        assert_eq!(hindi("Scroll down"), understand("scroll down", &apps()));
+        let own = Wish::spoken("Type hello.", None);
+        assert!(matches!(meant(&own, &apps()), Meaning::Touch(_)));
     }
 
     #[test]

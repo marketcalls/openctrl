@@ -23,6 +23,9 @@ pub enum Heard {
     SoFar(String),
     /// What the whole text means in English, directly before it. Only a service says this, and only of another language.
     English(String),
+    /// Directly before the text as well: it is only a translation into English, because the words themselves got lost. With the
+    /// language that was spoken, as in "Hindi" or "another language".
+    Translated(String),
     /// The whole text in one line, and the last message. Empty if nobody spoke.
     Final(String),
     /// The last message too. The words so far are all there is.
@@ -52,6 +55,7 @@ impl fmt::Debug for Heard {
             Heard::Ready => write!(f, "Ready"),
             Heard::SoFar(text) => write!(f, "SoFar({} bytes)", text.len()),
             Heard::English(text) => write!(f, "English({} bytes)", text.len()),
+            Heard::Translated(language) => write!(f, "Translated({language})"),
             Heard::Final(text) => write!(f, "Final({} bytes)", text.len()),
             Heard::Lost(why) => write!(f, "Lost({why:?})"),
         }

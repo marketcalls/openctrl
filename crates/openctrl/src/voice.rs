@@ -122,7 +122,7 @@ fn attend<B: Body>(
         match heard.try_recv() {
             Ok(Heard::Ready) => now.loading = false,
             Ok(Heard::SoFar(words)) => now.words = words,
-            Ok(Heard::English(_)) => {}
+            Ok(Heard::English(_) | Heard::Translated(_)) => {}
             Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
             Err(_) => {}
@@ -161,19 +161,20 @@ fn attend<B: Body>(
         words: now.words.clone(),
     });
     // The recognizer has its own limits, so an answer always comes.
-    let mut english = None;
+    let (mut english, mut translated_from) = (None, None);
     let words = loop {
         match heard.recv() {
             Ok(Heard::Final(words)) => break words,
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
             Ok(Heard::SoFar(words)) => now.words = words,
             Ok(Heard::English(text)) => english = Some(text),
+            Ok(Heard::Translated(language)) => translated_from = Some(language),
             Ok(Heard::Ready) => {}
             Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
         }
     };
     let wish = match aim {
-        Aim::Bar => Wish::spoken(&words, english.as_deref()),
+        Aim::Bar => Wish::spoken(&words, english.as_deref()).translated_from(translated_from),
         Aim::Field => words.into(),
     };
     let why = match end {
@@ -342,6 +343,7 @@ pub mod tests {
         ending: Ending,
         pub final_words: &'static str,
         pub final_english: Option<&'static str>,
+        pub translated_from: Option<&'static str>,
         /// How many samples come at once.
         pub piece: usize,
     }
@@ -365,6 +367,7 @@ pub mod tests {
                 ending: Ending::Typed,
                 final_words: "see you at five",
                 final_english: None,
+                translated_from: None,
                 piece: 160,
             }
         }
@@ -422,6 +425,7 @@ pub mod tests {
         tell: Tell,
         last: &'static str,
         english: Option<&'static str>,
+        translated_from: Option<&'static str>,
     }
 
     impl Body for World {
@@ -475,6 +479,7 @@ pub mod tests {
                 tell: self.tell.clone(),
                 last: self.final_words,
                 english: self.final_english,
+                translated_from: self.translated_from,
             }))
         }
 
@@ -571,6 +576,9 @@ pub mod tests {
             if let Some(english) = self.english {
                 tell(Heard::English(english.into()));
             }
+            if let Some(language) = self.translated_from {
+                tell(Heard::Translated(language.into()));
+            }
             tell(Heard::Final(self.last.into()));
         }
     }
@@ -662,7 +670,17 @@ pub mod tests {
             words: "example.com திற".into(),
             english: Some("Open example.com.".into()),
             spoken: true,
+            translated_from: None,
         };
+        assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
+    }
+
+    #[test]
+    fn a_command_of_which_only_a_translation_is_left_says_so() {
+        let mut world = World::new([Next::Sound, RELEASED]);
+        world.final_words = "Write to Sam.";
+        world.translated_from = Some("Hindi");
+        let expected = Wish::spoken("Write to Sam.", None).translated_from(Some("Hindi".into()));
         assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
     }
 

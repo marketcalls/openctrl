@@ -1720,6 +1720,34 @@ fn the_ai_gets_the_own_words_and_what_they_mean() {
     contains_not(&stage.told_ai(1), "4111 1111");
 }
 
+/// Or a message to somebody else is written in a language that the person did not speak.
+#[test]
+fn the_ai_knows_which_words_are_only_a_translation() {
+    let replies = [
+        says([press("Light"), press("Missing")]),
+        says([press("Light"), done("Attic.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    let hindi = || Some("Hindi".to_string());
+    let added = Wish::spoken("No, write tomorrow", None).translated_from(hindi());
+    stage.person.adds = [vec![], vec![added]].into();
+    let words = "Write to Sam that I will come";
+    let told = Told {
+        words: Some(words.into()),
+        translated_from: hindi(),
+        ..Told::default()
+    };
+    stage.world.borrow_mut().words = words.into();
+    let report = stage.with(|worker| worker.work(told));
+    for turn in [0, 1] {
+        contains(&stage.told_ai(turn), "only a translation from Hindi");
+    }
+    // The same words from somebody who speaks English are another request.
+    let mut memory = crate::learned::Memory::default();
+    memory.learn(&report, std::time::SystemTime::now());
+    assert!(memory.find(words).is_none());
+}
+
 /// Otherwise it takes a name that was heard wrong for a real one, and asks.
 #[test]
 fn the_ai_knows_which_words_were_spoken() {

@@ -159,6 +159,8 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
         };
         let english = wish.english.as_deref();
         let english = english.map(|it| format!(" (in English: {})", quoted(it)));
+        let from = wish.translated_from.as_ref();
+        let english = english.or_else(|| from.map(|it| format!(" (translated from {it})")));
         let english = english.unwrap_or_default();
         let ago = match ago.as_secs() / 60 {
             0 => String::new(),

@@ -147,7 +147,9 @@ A person can choose Sarvam instead of the model on this computer, under Settings
 - **That needs the sound twice,** once for each, so it costs double, and Settings says so. The own words come in the language of the
   sentence before. Without it, the service writes Latin letters. Whoever says ten sentences in a row in English, or chooses it, pays
   once. So does dictating a text, unless the language was only noticed.
-- **If one of both fails,** the other one is used alone. Nobody waits more than 1.5 s for the own words.
+- **If one of both fails,** the other one is used alone. Nobody waits more than 1.5 s for the own words. If only the English is
+  left, as also in the first sentence after a change of the language, commands work as before. openctrl types no text from it, and
+  the AI hears which language was spoken, so that it writes to others in that one.
 - **Tried** on 2026-12-29 with computer voices: the text was there 0.11 to 0.14 s after the last sound, and the English at the same
   moment. In 14 of 14 sentences in Tamil, Hindi, Telugu, Kannada, Bengali and English, both were right. The word for "stop" was
   understood in five languages, 11 of 11. **No real person has been measured yet.**

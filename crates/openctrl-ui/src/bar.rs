@@ -101,6 +101,8 @@ pub struct Bar {
     wrote: String,
     /// What those words mean, if they were spoken in another language.
     english: Option<String>,
+    /// The language, if the words are only a translation of what was spoken.
+    translated_from: Option<String>,
     /// Whether they were spoken, in any language.
     spoken: bool,
     /// Why the words may not be all.
@@ -244,6 +246,7 @@ impl Bar {
             open: None,
             wrote: String::new(),
             english: None,
+            translated_from: None,
             spoken: false,
             about_words: None,
             needs_settings: false,
@@ -327,7 +330,7 @@ impl Bar {
             To::Bar | To::Question => {}
         }
         let is_all = matches!(moment, Moment::Over(_));
-        let mut english = None;
+        let (mut english, mut translated_from) = (None, None);
         let is_kept = matches!(moment, Moment::Kept { .. });
         let words = match moment {
             Moment::Starting => {
@@ -348,7 +351,7 @@ impl Bar {
             }
             Moment::Over(wish) => {
                 self.done_listening(cx);
-                english = wish.english;
+                (english, translated_from) = (wish.english, wish.translated_from);
                 wish.words
             }
             Moment::Kept { words, why } => {
@@ -372,6 +375,7 @@ impl Bar {
             self.write(&words, cx);
             self.english = english;
         }
+        self.translated_from = translated_from;
         self.spoken = (is_all || is_kept) && !words.is_empty();
         let at_once = self.preferences.read(cx).settings().speech.start_at_once;
         if is_all && (at_once || self.open.is_some()) {
@@ -700,6 +704,7 @@ impl Bar {
     pub fn write(&mut self, words: &str, cx: &mut Context<Self>) {
         self.wrote = words.into();
         self.english = None;
+        self.translated_from = None;
         self.spoken = false;
         self.input.update(cx, |input, cx| input.set_text(words, cx));
     }
@@ -797,6 +802,7 @@ impl Bar {
             words: text.into(),
             english: self.english.clone().filter(|_| text == self.wrote),
             spoken: self.spoken && text == self.wrote,
+            translated_from: self.translated_from.clone().filter(|_| text == self.wrote),
         }
     }
 
@@ -1471,6 +1477,7 @@ pub mod tests {
         /// What the last words mean.
         pub english: RefCell<Option<String>>,
         pub spoken: std::cell::Cell<bool>,
+        pub translated_from: RefCell<Option<String>>,
         pub waits: std::cell::Cell<bool>,
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
@@ -1502,6 +1509,7 @@ pub mod tests {
             self.submitted.borrow_mut().push(wish.words.clone());
             *self.english.borrow_mut() = wish.english.clone();
             self.spoken.set(wish.spoken);
+            *self.translated_from.borrow_mut() = wish.translated_from.clone();
             *self.show.borrow_mut() = Some(show);
         }
 
@@ -1751,6 +1759,28 @@ pub mod tests {
             desk.engine.english.borrow().as_deref(),
             Some("open the attic")
         );
+    }
+
+    #[gpui::test]
+    fn a_translation_is_known_as_one_until_someone_changes_it(cx: &mut TestAppContext) {
+        for (key, from) in [("enter", Some("Hindi")), ("backspace enter", None)] {
+            let desk = Desk::new(cx);
+            let wait = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.preferences.update(cx, |preferences, cx| {
+                    preferences.change(|settings| settings.speech.start_at_once = false, cx);
+                });
+            };
+            desk.window.update(cx, wait).unwrap();
+            let wish = Wish::spoken("Write to Sam", None).translated_from(Some("Hindi".into()));
+            let all = [Moment::Starting, says("Write to Sam"), Moment::Over(wish)];
+            hear(&desk, all, cx);
+            desk.keys(key, cx);
+            assert_eq!(
+                desk.engine.translated_from.borrow().as_deref(),
+                from,
+                "{key}"
+            );
+        }
     }
 
     /// A new command would end the task that asks.

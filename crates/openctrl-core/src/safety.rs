@@ -75,6 +75,8 @@ pub struct Told {
     pub english: Option<String>,
     /// They said it aloud. It is for the AI, and no rule becomes milder by it.
     pub spoken: bool,
+    /// The words are only a translation from this language, because the person's own ones got lost. It is for the AI.
+    pub translated_from: Option<String>,
     /// They want a drawing or a game, where that is known without their words.
     pub canvas: Option<Canvas>,
     /// Where they let openctrl draw, play or click on what an app paints itself, with the last few commands.

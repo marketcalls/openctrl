@@ -89,6 +89,8 @@ pub struct Job {
     rest: Rest,
     /// The person's words, as long as nothing was done yet.
     fresh: Option<String>,
+    /// Of the person's words only a translation is left.
+    is_translated: bool,
     /// Comes before the AI, or instead of it. With the person's words.
     local: Option<(AtOnce, Told)>,
     /// Dollars of this task that were already added to the day.
@@ -110,6 +112,7 @@ impl Job {
         let wish = wish.into();
         Job {
             rest: Rest::new(told(&wish)),
+            is_translated: wish.translated_from.is_some(),
             fresh: Some(wish.words),
             local: None,
             counted: 0.0,
@@ -197,6 +200,8 @@ impl Job {
             self.local = None; // from here on, it is a task like any other
         }
         let known = self.fresh.as_ref();
+        // The person did not say these words themselves, and in English they may have meant something else.
+        let known = known.filter(|_| !self.is_translated);
         let known = known.and_then(|words| tools.learned(words));
         let ai = || tools.ai()?.ok_or_else(no_ai);
         // Without one, only what is known already can be done.
@@ -262,6 +267,7 @@ impl Job {
         let job = report.rest.map(|rest| Job {
             rest,
             fresh: None,
+            is_translated: false,
             local: None,
             counted: meter.counted.get(),
             more: match report.outcome {
@@ -409,6 +415,7 @@ fn told(wish: &Wish) -> Told {
         words: Some(wish.words.clone()),
         english: wish.english.clone(),
         spoken: wish.spoken,
+        translated_from: wish.translated_from.clone(),
         ..Told::default()
     }
 }
