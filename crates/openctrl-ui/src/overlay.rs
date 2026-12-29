@@ -215,10 +215,16 @@ impl Overlay {
             Moment::Open(_) => self.wanted != State::Hidden,
             _ => self.wanted != State::Hidden,
         };
+        // As with `Closed`: these words are over, and by now the keys may be held for the next ones.
+        let is_over = matches!(
+            moment,
+            Moment::Over(_) | Moment::Kept { .. } | Moment::Problem { .. }
+        );
         let hears = |bar: &mut Bar, window: &mut Window, cx: &mut Context<Bar>| {
             bar.hear(moment, window, cx);
         };
-        is_visible && window.update(cx, hears).is_ok()
+        let is_seen = is_visible && window.update(cx, hears).is_ok();
+        is_seen || is_over
     }
 
     /// The person sees it when the bar opens the next time.
@@ -851,6 +857,39 @@ mod tests {
             );
             desk.show(done(), cx);
             desk.press(2, cx);
+        }
+    }
+
+    /// The last words are over only now, and whoever is not seen gets the microphone taken away.
+    #[gpui::test]
+    fn the_end_of_the_last_words_leaves_the_next_ones_alone(cx: &mut TestAppContext) {
+        let kept = Moment::Kept {
+            words: "open".into(),
+            why: "It broke off.".into(),
+        };
+        let problem = Moment::Problem {
+            title: "I could not understand you".into(),
+            text: String::new(),
+            fix: None,
+        };
+        for last in [Moment::Over("open mail".into()), kept, problem] {
+            let desk = Desk::new(Ok(()), cx);
+            desk.press(1, cx);
+            assert!(hear(&desk, Moment::Starting, cx));
+            desk.press(1, cx); // they hold the same keys again, and that closes the bar
+            assert_eq!(desk.state(cx), State::Hidden);
+            assert!(hear(&desk, last, cx));
+            assert_eq!(desk.state(cx), State::Hidden);
+            assert!(desk.engine.submitted.borrow().is_empty());
+            assert!(hear(&desk, Moment::Starting, cx));
+            assert_eq!(desk.state(cx), State::Typing);
+            cx.update(|cx| {
+                let all = cx.windows().into_iter();
+                all.for_each(|it| {
+                    it.update(cx, |_, window, _| window.remove_window())
+                        .unwrap()
+                });
+            });
         }
     }
 

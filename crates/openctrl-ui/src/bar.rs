@@ -2260,6 +2260,17 @@ pub mod tests {
         let desk = at_work(cx);
         hear(&desk, [open(), closed("")], cx);
         assert!(!shows(&desk, "why it does not listen", cx));
+        // In the middle of a sentence the task waits, and they have to know how to go on.
+        let desk = at_work(cx);
+        hear(&desk, [open(), says("no, the")], cx);
+        desk.show(Scene::Paused(Progress::default()), cx);
+        let kept = Moment::Kept {
+            words: "no, the".into(),
+            why: "The microphone was disconnected while you spoke.".into(),
+        };
+        hear(&desk, [kept, closed("No microphone is connected.")], cx);
+        assert!(shows(&desk, "why it does not listen", cx));
+        assert!(shows(&desk, "microphone", cx) && shows(&desk, "Resume", cx));
     }
 
     #[gpui::test]

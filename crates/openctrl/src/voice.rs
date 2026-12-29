@@ -268,7 +268,13 @@ pub fn no_sound(trouble: &Trouble) -> Moment {
     }
 }
 
-fn password() -> Moment {
+/// For whoever held the key while the words from before were still on their way.
+pub fn missed() -> Moment {
+    let text = "I was still busy with your last words, so I did not hear you.";
+    problem("Please say that again", text, None)
+}
+
+pub fn password() -> Moment {
     never("A password is being typed somewhere.")
 }
 

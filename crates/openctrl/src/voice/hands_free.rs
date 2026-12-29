@@ -26,22 +26,30 @@ const QUIET: usize = 60 * SAMPLES_A_SECOND;
 /// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
 /// to find it open, and music can play for hours.
 const LEFT: usize = 5 * QUIET;
-const LOCKED: &str = "The computer is locked.";
+/// Windows gives the same answer while it asks whether a program may change the computer.
+const LOCKED: &str = if cfg!(target_os = "windows") {
+    "Windows is locked or asks you something."
+} else {
+    "The computer is locked."
+};
 const TOO_LONG: &str = "Two minutes are the most for one time.";
 
 /// From opening the bar until it is closed. `changes` tells when nobody wants to be heard any more. Whoever presses the keys may
-/// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over.
+/// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over. Returns
+/// whether only the lock has ended it.
 pub fn listen_on<B: Body>(
     body: &mut B,
     changes: &Receiver<Change>,
     wait: Duration,
     show: &mut dyn FnMut(Moment),
-) {
+) -> bool {
     let why = match changes.recv_timeout(wait) {
         Err(RecvTimeoutError::Timeout) => attend(body, changes, show).unwrap_or_default(),
         _ => String::new(),
     };
+    let is_locked = why == LOCKED;
     show(Moment::Closed { why });
+    is_locked
 }
 
 /// Why it ended, if the person has to know that.
@@ -99,7 +107,7 @@ fn attend<B: Body>(
                     words,
                     "The microphone was disconnected while you spoke.",
                 ));
-                return None;
+                return why;
             }
             None => {
                 let passed = STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
@@ -212,7 +220,7 @@ fn attend<B: Body>(
             } else if is_too_long {
                 let words = std::mem::take(&mut sentence.now.words);
                 show(kept(words, TOO_LONG));
-                return None;
+                return Some(TOO_LONG.into());
             } else {
                 sentence.show(show);
             }
@@ -963,13 +971,13 @@ mod tests {
         let (shown, did) = run(world(next.chain(room(20)).chain([STOP])));
         // Without words, so that a task that has paused for them goes on.
         assert_eq!(commands(&shown), [""]);
-        assert_eq!(shown.last(), Some(&closed("The computer is locked.")));
+        assert_eq!(shown.last(), Some(&closed(LOCKED)));
         assert_eq!(did.last().unwrap(), "microphone off");
 
         let world = world([Next::Room, STOP]);
         *world.locked.borrow_mut() = true;
         let (shown, did) = run(world);
-        assert_eq!(shown, [closed("The computer is locked.")]);
+        assert_eq!(shown, [closed(LOCKED)]);
         assert_eq!(did, [""; 0]);
     }
 
@@ -1106,6 +1114,21 @@ mod tests {
         }
         let (shown, _) = run(world([Next::Room, Next::Unplugged]));
         assert_eq!(shown.last(), Some(&closed("No microphone is connected.")));
+    }
+
+    /// The words went nowhere, and a task waits for them. Without the reason nobody would know that they are not heard.
+    #[test]
+    fn whoever_is_cut_off_learns_that_nobody_listens_any_more() {
+        let unplugged = voice(5).chain([so_far("no, the")]).chain([Next::Unplugged]);
+        let too_long = voice(5).chain([so_far("and then")]).chain(voice(2000));
+        for (next, why) in [
+            (unplugged.collect::<Vec<_>>(), "No microphone is connected."),
+            (too_long.collect(), "Two minutes are the most for one time."),
+        ] {
+            let (shown, _) = run(world(next));
+            assert!(matches!(&shown[shown.len() - 2], Moment::Kept { .. }));
+            assert_eq!(shown.last(), Some(&closed(why)));
+        }
     }
 
     #[test]

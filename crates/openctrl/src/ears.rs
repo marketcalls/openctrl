@@ -6,7 +6,9 @@ use crate::models::{Models, language};
 use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
-use crate::voice::{Body, Microphone, Recognizer, listen, listen_on, no_sound, problem};
+use crate::voice::{
+    Body, Microphone, Recognizer, listen, listen_on, missed, no_sound, password, problem,
+};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_cloud_speech::{Before, Service};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
@@ -30,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Whoever pressed the key so long ago is not listened to any more.
+/// Whoever pressed the key so long ago may have let go of it.
 const STALE: Duration = Duration::from_secs(1);
 /// A key that is still down after this is being held. That takes a quarter of a second to notice.
 const TAP: Duration = Duration::from_millis(300);
@@ -40,6 +42,8 @@ const TRY_AGAIN: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// How often to ask whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_millis(250);
+/// The same behind the lock, which can take all night.
+const UNLOCKED: Duration = Duration::from_secs(1);
 
 pub struct RealEars {
     router: Router,
@@ -170,15 +174,23 @@ impl Listener {
                 LOOK_AGAIN
             };
             match orders.recv_timeout(limit) {
-                Ok(Order::Begin { since, .. }) if since.elapsed() > STALE => {}
-                Ok(Order::Begin { key, changes, .. }) => self.listen(Some(key), &changes),
+                Ok(Order::Begin {
+                    key,
+                    changes,
+                    since,
+                }) => {
+                    if since.elapsed() <= STALE || self.is_still_held(key, &changes) {
+                        self.listen(Some(key), &changes);
+                    }
+                }
                 Ok(Order::HandsFree {
                     asked,
                     changes,
                     number,
                 }) => {
                     if asked || self.understands() {
-                        self.listen(None, &changes);
+                        let listen = || self.listen(None, &changes);
+                        listen_between_locks(&changes, UNLOCKED, listen, session::is_locked);
                     }
                     self.router.is_done(number);
                 }
@@ -223,18 +235,32 @@ impl Listener {
         self.watch = HoldWatch::start(&self.keys, tell).ok();
     }
 
-    /// Without a key it is hands-free.
-    fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) {
+    /// The thread was busy with the words from before. Whoever has let go meanwhile spoke to nobody, and has to know that.
+    fn is_still_held(&self, key: HoldKey, changes: &Receiver<Change>) -> bool {
+        let ends = |change: &Change| matches!(change, Change::End(_) | Change::Cancel(_));
+        let Some(end) = changes.try_iter().find(ends) else {
+            return true;
+        };
+        let moments = match end {
+            Change::Cancel(Cancel::OtherKey) => vec![], // it was only a shortcut
+            Change::Cancel(Cancel::Password) => vec![password()],
+            _ => vec![Moment::Starting, missed()], // the first one brings the bar
+        };
+        let settings = home::look(&self.folder);
+        let aim = aim(Some(key), settings.as_ref());
+        for moment in moments {
+            let _ = self.show.unbounded_send((aim, moment)); // the app is about to end
+        }
+        false
+    }
+
+    /// Without a key it is hands-free. Returns whether only the lock has ended that.
+    fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> bool {
         if self.speech.is_none() {
             self.speech = Speech::new().ok();
         }
         let settings = home::look(&self.folder);
-        let shortcut = settings.as_ref().map(|settings| settings.shortcut);
-        let aim = match key {
-            Some(HoldKey::Shortcut(keys)) if Some(keys) == shortcut => Aim::Bar,
-            Some(_) => Aim::Field,
-            None => Aim::Bar,
-        };
+        let aim = aim(key, settings.as_ref());
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
         let service = set.and_then(|set| speech_service::chosen(set, &Store));
@@ -258,11 +284,45 @@ impl Listener {
         let mut show = |moment| {
             let _ = show.unbounded_send((aim, moment)); // the app is about to end
         };
-        match key {
-            Some(_) => listen(&mut body, aim, changes, &mut show),
+        let is_locked = match key {
+            Some(_) => {
+                listen(&mut body, aim, changes, &mut show);
+                false
+            }
             None => listen_on(&mut body, changes, TAP, &mut show),
-        }
+        };
         speech_service::keep_language(&self.folder, &self.before, &mut self.known_language);
+        is_locked
+    }
+}
+
+/// Where the words go. Without a key it is hands-free, and that is only for the bar.
+fn aim(key: Option<HoldKey>, settings: Option<&Settings>) -> Aim {
+    let shortcut = settings.map(|settings| settings.shortcut);
+    match key {
+        Some(HoldKey::Shortcut(keys)) if Some(keys) == shortcut => Aim::Bar,
+        Some(_) => Aim::Field,
+        None => Aim::Bar,
+    }
+}
+
+/// Listens once more after each time that the computer was locked, because a task goes on then as well, and has to hear "stop".
+/// Ends when nobody wants to be heard any more. `listen` returns whether only the lock has ended it.
+fn listen_between_locks(
+    changes: &Receiver<Change>,
+    every: Duration,
+    mut listen: impl FnMut() -> bool,
+    mut is_locked: impl FnMut() -> bool,
+) {
+    // The microphone may also go away together with the screen.
+    while listen() || is_locked() {
+        loop {
+            match changes.recv_timeout(every) {
+                Err(RecvTimeoutError::Timeout) if is_locked() => {}
+                Err(RecvTimeoutError::Timeout) => break,
+                _ => return, // the bar is closed, or somebody holds a key
+            }
+        }
     }
 }
 
@@ -699,10 +759,7 @@ mod tests {
     /// Many people only type. They must not read about speech each time that the bar opens.
     #[test]
     fn a_bar_that_opens_does_not_complain_that_speech_is_not_set_up() {
-        let folder =
-            std::env::temp_dir().join(format!("openctrl-test-{}-ears", std::process::id()));
-        let store = openctrl_speech::Store::new(folder.join("speech"), "http://127.0.0.1:9");
-        let (ears, _orders) = RealEars::start(folder, Models::new(store));
+        let (ears, _orders) = ears("ears");
         let mut moments = ears.moments().unwrap();
         ears.listen(false);
         thread::sleep(2 * TAP);
@@ -741,6 +798,101 @@ mod tests {
         router.rest();
         assert_eq!(second.iter().collect::<Vec<_>>(), [CLOSE]);
         drop(begin(&router));
+    }
+
+    /// A task goes on after it as well, and nobody could stop it by voice.
+    #[test]
+    fn after_the_lock_it_listens_again() {
+        let every = Duration::from_millis(5);
+        // Whether each time of listening ended because of the lock, what the system says after it, and the times of listening.
+        for (ends, locked, times) in [
+            (vec![true, false], vec![true, true, true, false, false], 2),
+            (vec![true, true, false], vec![true, false, true, false], 3),
+            // It was open again before anybody asked.
+            (vec![true, false], vec![false], 2),
+            // The microphone went away with the screen.
+            (vec![false, false], vec![true, true, false, false], 2),
+            (vec![false], vec![false], 1),
+        ] {
+            let (_wants, changes) = channel();
+            let (mut ends, mut locked) = (ends.into_iter(), locked.into_iter());
+            let mut listened = 0;
+            let listen = || {
+                listened += 1;
+                ends.next().unwrap()
+            };
+            let is_locked = || locked.next().unwrap_or(false);
+            listen_between_locks(&changes, every, listen, is_locked);
+            assert_eq!(listened, times);
+        }
+    }
+
+    #[test]
+    fn whoever_closes_the_bar_behind_the_lock_is_not_heard_after_it() {
+        let router = Router::default();
+        let Some(Order::HandsFree { changes, .. }) = router.hands_free(false) else {
+            panic!("nothing begins")
+        };
+        let (mut listened, mut looks) = (0, 0);
+        let is_locked = || {
+            looks += 1;
+            if looks == 3 {
+                router.rest();
+            }
+            assert!(looks < 9, "nobody can end it");
+            true
+        };
+        let listen = || {
+            listened += 1;
+            true
+        };
+        listen_between_locks(&changes, Duration::from_millis(5), listen, is_locked);
+        assert_eq!(listened, 1);
+    }
+
+    fn ears(name: &str) -> (RealEars, Orders) {
+        let folder =
+            std::env::temp_dir().join(format!("openctrl-test-{}-{name}", std::process::id()));
+        let store = openctrl_speech::Store::new(folder.join("speech"), "http://127.0.0.1:9");
+        RealEars::start(folder, Models::new(store))
+    }
+
+    /// The thread was still writing the words from before.
+    #[test]
+    fn whoever_held_the_key_again_too_soon_learns_that_nobody_heard_it() {
+        let (ears, orders) = ears("late");
+        let mut moments = ears.moments().unwrap();
+        let mut told = |change: Option<Change>| {
+            let (_held, changes) = channel();
+            for change in [Change::SoonOver].into_iter().chain(change) {
+                _held.send(change).unwrap();
+            }
+            let since = Instant::now().checked_sub(2 * STALE).unwrap();
+            let key = CHOICES[0];
+            let begin = Order::Begin {
+                key,
+                changes,
+                since,
+            };
+            orders.0.send(begin).unwrap();
+            orders.let_go(); // by then it has done it
+            let mut titles = Vec::new();
+            while let Ok((aim, moment)) = moments.try_recv() {
+                assert_eq!(aim, Aim::Field);
+                if let Moment::Problem { title, .. } = moment {
+                    titles.push(title);
+                }
+            }
+            titles
+        };
+        let released = Change::End(End::Released);
+        assert_eq!(told(Some(released)), ["Please say that again"]);
+        let password = Change::Cancel(Cancel::Password);
+        assert_eq!(told(Some(password)), ["I don’t listen here"]);
+        // It was only a shortcut.
+        assert_eq!(told(Some(CLOSE)), [""; 0]);
+        // The key is still down. Here is no model, so all that it can do is to say so.
+        assert_eq!(told(None), ["I can’t understand speech yet"]);
     }
 
     /// The thread ends the first one while the order for the second one already waits.
