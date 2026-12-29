@@ -58,7 +58,8 @@ move some, select them, copy them with `main+c`, open the other folder and press
 - In browsers: `main+t` new tab, `main+l` address field, `main+r` load again, `main+left` back where no \
 text has the caret, `main+shift+t` the closed tab again.
 - In a text: `main+left` and `main+right` go to the start and the end of the line, `main+up` and `main+down` to those of the text, \
-`alt+left` one word back. With shift they select.
+`alt+left` one word back. With shift they select. A text that was only opened has its caret at the start, so go to its end \
+before you add something there.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is saved, `main+shift+g` chooses the \
 folder by its path.
 - Closing the last window does not end an app. To open the app again brings a window back.
@@ -83,7 +84,8 @@ close the window, `main+z` undo, `main+y` do again, `main+f` find, `main+a` sele
 `main+p` print.
 - In browsers: `main+t` new tab, `main+l` address field, `f5` load again, `alt+left` back, `main+shift+t` the closed tab again.
 - In a text: `home` and `end` go to the start and the end of the line, `main+home` and `main+end` to those of the text, `main+left` \
-one word back. With shift they select.
+one word back. With shift they select. A text that was only opened has its caret at the start, so go to its end before you add \
+something there.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is opened or saved, the field for its \
 name also takes a whole path.
 - openctrl cannot type into the cells of a spreadsheet app here yet. If there is no field above the sheet that takes the value, say so.

@@ -403,6 +403,10 @@ impl Touch {
                 if let Err(end) = typed::write(&pieces, "", place, before.as_ref(), by, hands) {
                     return Touched::Over(end);
                 }
+                let pieces = match typed::with_all_digits(pieces, place, told, hands) {
+                    Ok(pieces) => pieces,
+                    Err(end) => return Touched::Over(end),
+                };
                 *last = Typed::of(&pieces, &look, field, told, before);
                 return Touched::Over(typed_it());
             }

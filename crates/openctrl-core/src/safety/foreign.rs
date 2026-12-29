@@ -142,7 +142,25 @@ impl Entry {
             false => words <= own_words + 1,
         }
     }
+
+    /// "Supprimer cette adresse", and not a question such as "Comment supprimer mon compte". A long one is a headline.
+    pub fn is_an_order(&self, name: &str) -> bool {
+        const LONGEST: usize = 5;
+        static ASKS: OnceLock<Vec<String>> = OnceLock::new();
+        let asks = ASKS.get_or_init(|| names::read(QUESTIONS).words);
+        let words: Vec<_> = names::read(name).words.iter().map(|it| plain(it)).collect();
+        words.len() <= LONGEST
+            && (words.starts_with(&self.words) || words.ends_with(&self.words))
+            && !words.iter().any(|word| asks.contains(word))
+    }
 }
+
+/// How, why, when, where, who, which.
+const QUESTIONS: &str = "wie warum weshalb wann wo wer welche welches comment pourquoi quand qui quel quelle como cómo cuando cuándo \
+                         donde dónde quien quién cual cuál quando onde quem qual come perché dove chi quale hoe waarom wanneer waar \
+                         wie welke jak dlaczego kiedy gdzie kto nasıl neden kim hur varför när var vem bagaimana mengapa как почему \
+                         когда где кто какой كيف لماذا متى أين من कैसे क्यों कब कहाँ कौन क्या எப்படி ஏன் எப்போது எங்கே யார் কীভাবে কেন કેવી \
+                         કેમ ఎలా ఎందుకు ಹೇಗೆ ಏಕೆ എങ്ങനെ എന്തുകൊണ്ട्";
 
 fn size(text: &str) -> (usize, usize) {
     let letters = text.chars().filter(|it| it.is_alphanumeric());

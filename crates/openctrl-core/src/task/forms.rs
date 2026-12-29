@@ -4,6 +4,7 @@
 use super::Outcome;
 use super::fake::*;
 use super::stage::{Stage, stage};
+use crate::action::Action;
 use crate::ai::Step;
 use crate::screen::Role;
 
@@ -161,7 +162,24 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         );
         form.play("fill it in and go on").turns
     };
-    let same: [(&str, Takes); 6] = [
+    let same: [(&str, Takes); 23] = [
+        ("03/05/95", |_| "03/05/1995".into()),
+        ("5/5/2027", |_| "May 5, 2027".into()),
+        ("14:00", |_| "2027-01-15 14:00".into()),
+        ("2027-01-15", |_| "Jan 15, 2027 at 2:00 PM".into()),
+        ("2027-01-15 2pm", |_| "2027-01-15 14:00".into()),
+        ("9:30", |_| "09:30".into()),
+        ("9:30", |_| "9:30 AM".into()),
+        ("2pm", |_| "2:00 PM".into()),
+        ("2:15 p.m.", |_| "14:15".into()),
+        ("12am", |_| "00:00".into()),
+        ("3/5/2027", |_| "03/05/2027".into()),
+        ("3/5/27", |_| "03.05.2027".into()),
+        ("25/03/2027", |_| "25 Mar 2027".into()),
+        ("2027-03-12", |_| "Fri, March 12, 2027".into()),
+        ("12 March 2027", |_| "2027-03-12".into()),
+        ("5550102030", |_| "+1 555 010 2030".into()),
+        ("95-01-31", |_| "95-1-31".into()),
         ("5", |_| "5.00".into()),
         ("5", |_| "$ 5,00".into()),
         ("1000", |_| "1,000.00".into()),
@@ -173,7 +191,23 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         assert_eq!(turns(wrote, takes, fill), 1, "{wrote}");
         assert_eq!(turns(wrote, takes, types), 1, "typed: {wrote}");
     }
-    let other: [(&str, Takes); 4] = [
+    let other: [(&str, Takes); 20] = [
+        ("2030", |_| "+1 2030".into()),
+        ("5550102030", |_| "+1234 555 010 2030".into()),
+        ("14:00", |_| "2027-01-15 13:00".into()),
+        ("2027-01-15 14:00", |_| "2027-01-16 14:00".into()),
+        ("2027-01-15 14:00", |_| "2027-01-15 04:00".into()),
+        ("10.5", |_| "10.05".into()),
+        ("2pm", |_| "2:00 AM".into()),
+        ("9:30", |_| "9:03".into()),
+        ("9:30", |_| "19:30".into()),
+        ("12/03/2027", |_| "03 Dec 2027".into()),
+        ("25/03/2027", |_| "25 May 2027".into()),
+        ("3/5/24", |_| "03/05/1924".into()),
+        ("2027-03-12", |_| "Dec 3, 2027".into()),
+        ("5550102030", |_| "+1 555 010 203".into()),
+        ("5550102030", |_| "15550102030".into()),
+        ("12 March 2027", |_| "12/03/2028".into()),
         ("100", |_| "1.00".into()),
         ("10.50", |_| "1050".into()),
         ("01234", |_| "1234".into()),
@@ -183,6 +217,232 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         assert_eq!(turns(wrote, takes, fill), 2, "{wrote}");
         assert_eq!(turns(wrote, takes, types), 2, "typed: {wrote}");
     }
+}
+
+/// The page reads the day the other way round, and shows that only once something else has the focus.
+#[test]
+fn a_field_that_changes_when_it_is_left_is_looked_at_before_the_next_step() {
+    let turned = |text: &str| match text {
+        "12/03/2027" => "03 Dec 2027".into(),
+        "2027-03-12" => "Mar 12, 2027".into(),
+        other => other.to_owned(),
+    };
+    let page = |replies: [Says; 2]| {
+        let stage = form(field("Date", ""), str::to_owned, replies);
+        let mut world = stage.world.borrow_mut();
+        world.front_mut().things.push(field("Name", ""));
+        world.leaves = Some(turned);
+        drop(world);
+        stage
+    };
+    let fills = |date: &'static str| {
+        let steps = [fill("Date", date), fill("Name", "Kim"), press("Next")];
+        let [date, name, next] = steps;
+        says([date, name, next, done("Page two is open.")])
+    };
+    let again = || {
+        says([
+            fill("Date", "2027-03-12"),
+            press("Next"),
+            done("Page two is open."),
+        ])
+    };
+    let mut stage = page([fills("12/03/2027"), again()]);
+    let report = stage.play("travel on 12 March 2027, name Kim, and go on");
+    assert_eq!(report.outcome, done_with("Page two is open."));
+    let inputs = ["Fill Date in Sign up", "Fill Name in Sign up"];
+    assert_eq!(stage.inputs()[..2], inputs);
+    assert_eq!(stage.inputs().len(), 4, "{:?}", stage.inputs());
+    let told = stage.told_ai(1);
+    contains(&told, "the field \"Date\" now holds \"03 Dec 2027\"");
+    contains(&told, "Nothing after that step was carried out");
+
+    // The same day in other words.
+    let mut stage = page([fills("2027-03-12"), nothing_more()]);
+    assert_eq!(stage.play("travel on 12 March 2027, name Kim").turns, 1);
+
+    // The last field before the button. Whatever comes after that has to wait for a look, if the page is still there.
+    let things = |next: Effect| {
+        let date = field("Date", "");
+        vec![pane(
+            2,
+            "Notes",
+            "Sign up",
+            vec![date, button("Next", next)],
+        )]
+    };
+    let reply = || says([fill("Date", "12/03/2027"), press("Next"), done("Page two.")]);
+    for (next, turns) in [
+        (Effect::Nothing, 2),
+        (Effect::Open(Box::new(second_page())), 1),
+    ] {
+        let mut stage = self::stage(things(next), [reply(), says([say("It is in December.")])]);
+        stage.world.borrow_mut().leaves = Some(turned);
+        assert_eq!(stage.play("travel on 12 March 2027").turns, turns);
+    }
+}
+
+/// Fills the first field and then the second one, where the first one changes as soon as the second one is used.
+fn leaves(first: &'static str, text: &'static str, becomes: Takes, then: Says) -> Stage {
+    let fields = [first, "City", "Street"].map(|name| field(name, ""));
+    let steps = [
+        fill(first, text),
+        fill("City", "Pune"),
+        done("Both are there."),
+    ];
+    let stage = stage(
+        vec![pane(2, "Notes", "Sign up", fields.into())],
+        [says(steps), then],
+    );
+    stage.world.borrow_mut().leaves = Some(becomes);
+    stage
+}
+
+#[test]
+fn a_change_is_told_once() {
+    let then = says([fill("Street", "Station Road"), done("All three are there.")]);
+    let mut stage = leaves("Name", "Kim Lee", |it| it.replace(" Lee", ""), then);
+    let report = stage.play("fill in Kim Lee, Pune, Station Road");
+    assert_eq!(
+        (report.outcome, report.turns),
+        (done_with("All three are there."), 2)
+    );
+    contains(&stage.told_ai(1), "the field \"Name\" now holds \"Kim\"");
+}
+
+/// Half of a card number is still a part of it, and looks like no card any more.
+#[test]
+fn a_hidden_number_that_is_cut_later_stays_hidden() {
+    let cut: Takes = |text| text.replace(' ', "").chars().take(12).collect();
+    let mut stage = leaves("Card", "HIDDEN_CARD_1", cut, nothing_more());
+    stage.play("my card is 5500 0000 0000 0004, and the city is Pune");
+    assert_eq!(stage.value("Card"), "550000000000");
+    let told = stage.told_ai(1);
+    contains(&told, "the field \"Card\" does not hold all of it any more");
+    assert!(!told.contains("55000000"), "{told}");
+}
+
+/// The next page in the same window asks for another person, in a field with the same name at the same place.
+#[test]
+fn a_field_on_another_page_is_another_field() {
+    let play = |goes_on: bool| {
+        let things = vec![field("Name", ""), button("Details", Effect::Nothing)];
+        let mut page = pane(2, "Browser", "People", things);
+        page.window.address = Some(Ok("https://example.com/1".into()));
+        let steps = [
+            fill("Name", "Kim 4"),
+            press("Details"),
+            done("The details are open."),
+        ];
+        let mut stage = stage(vec![page], [says(steps), nothing_more()]);
+        stage.after(1, Moment::Settle, move |world| {
+            let page = world.front_mut();
+            if goes_on {
+                page.window.address = Some(Ok("https://example.com/2".into()));
+            }
+            page.things[0].control.value = Some("Sam 5".into());
+        });
+        stage.play("write Kim 4 and open the details").turns
+    };
+    assert_eq!((play(true), play(false)), (1, 2));
+}
+
+fn nothing_more() -> Says {
+    says([say("There is nothing more to do.")])
+}
+
+/// A name from a list that opened below the field.
+#[test]
+fn what_was_chosen_for_a_field_is_no_other_text() {
+    let mut one = thing(Role::Row, "Munich, Germany", Effect::Nothing);
+    one.control.in_list = true;
+    let things = vec![field("City", ""), one, button("Next", Effect::Nothing)];
+    let reply = says([
+        fill("City", "Muenchen"),
+        press("Munich, Germany"),
+        done("The city is there."),
+    ]);
+    let mut stage = stage(
+        vec![pane(2, "Notes", "Trip", things)],
+        [reply, nothing_more()],
+    );
+    stage.world.borrow_mut().leaves = Some(|_| "Munich, Germany".into());
+    assert_eq!(stage.play("put Munich there").turns, 1);
+}
+
+/// The list shows a text in one line. Whoever writes it back like that makes one line of a shopping list.
+#[test]
+fn a_text_does_not_lose_its_lines_by_accident() {
+    const PLAN: &str = "Monday: paint the door\nThe key is back on Monday.\nWednesday: rest";
+    let play = |cue: &dyn Fn() -> Cue, again: &dyn Fn() -> Cue| {
+        let mut text = thing(Role::TextArea, "Plan", Effect::Nothing);
+        text.control.value = Some(PLAN.into());
+        let replies = [
+            says([cue(), done("Saved.")]),
+            says([again(), done("Saved.")]),
+        ];
+        let mut stage = stage(vec![pane(2, "Notes", "Plan", vec![text])], replies);
+        let report = stage.play("write Tuesday instead of Monday");
+        assert_eq!(report.outcome, done_with("Saved."));
+        (report.turns, stage.value("Plan"), stage)
+    };
+    let one = || {
+        fill(
+            "Plan",
+            "Tuesday: paint the door The key is back on Tuesday. Wednesday: rest",
+        )
+    };
+    let lines = || {
+        fill(
+            "Plan",
+            "Tuesday: paint the door\nThe key is back on Tuesday.\nWednesday: rest",
+        )
+    };
+    let (turns, value, stage) = play(&one, &lines);
+    assert_eq!((turns, value.lines().count()), (2, 3));
+    assert_eq!(stage.inputs().len(), 1);
+    contains(&stage.told_ai(1), "it would lose its lines");
+    contains(&stage.told_ai(1), "Nothing after that step was carried out");
+    // Whoever means it sends it again.
+    let (turns, value, _) = play(&one, &one);
+    assert_eq!((turns, value.lines().count()), (2, 1));
+    // Two of them belong together now.
+    let two = || {
+        fill(
+            "Plan",
+            "Tuesday: paint the door\nThe key is back on Tuesday. Wednesday: rest",
+        )
+    };
+    assert_eq!(play(&two, &lines).0, 1);
+    // Another text, and one with its lines.
+    assert_eq!(play(&lines, &lines).0, 1);
+    assert_eq!(play(&|| fill("Plan", "Buy milk"), &lines).0, 1);
+
+    let words = |old: &'static str, new: &'static str| {
+        on("Plan", move |control| Action::Replace {
+            control,
+            old: old.into(),
+            new: new.into(),
+        })
+    };
+    let across = || {
+        words(
+            "paint the door The key is back on Monday.",
+            "paint the door The key is back on Tuesday.",
+        )
+    };
+    assert_eq!(play(&across, &lines).0, 2);
+    let whole = || {
+        words(
+            "paint the door The key is back on Monday.",
+            "paint the door\nThe key is back on Tuesday.",
+        )
+    };
+    assert_eq!(play(&whole, &lines).0, 1);
+    assert_eq!(
+        play(&|| words("Monday: paint", "Tuesday: paint"), &lines).0,
+        1
+    );
 }
 
 /// "5" behind a 0 that did not go away is fifty.

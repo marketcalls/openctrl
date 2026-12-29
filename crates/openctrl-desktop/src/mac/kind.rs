@@ -30,7 +30,9 @@ pub fn kind(role: &str, subrole: &str, inside: &str) -> (Role, Part) {
         ("AXRadioButton", _) => Role::RadioButton,
         ("AXPopUpButton" | "AXMenuButton", _) => Role::PopUpButton,
         ("AXSlider" | "AXIncrementor", _) => Role::Slider,
-        ("AXTextField" | "AXComboBox" | "AXDateField" | "AXTimeField", _) => Role::TextField,
+        ("AXTextField" | "AXComboBox" | "AXDateField" | "AXTimeField" | "AXDateTimeArea", _) => {
+            Role::TextField
+        }
         ("AXTextArea", _) => Role::TextArea,
         ("AXList" | "AXOutline", _) => Role::List,
         ("AXTable" | "AXGrid", _) => Role::Table,

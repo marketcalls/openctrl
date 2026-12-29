@@ -19,6 +19,8 @@ pub struct Setup {
     pub version: String,
     /// On the disk.
     pub app_mb: f64,
+    /// Whether openctrl asked before it sent, deleted or paid. A person can switch that off.
+    pub asks: bool,
     pub rest: Option<Rest>,
     pub runs_per_task: u32,
     pub planned_runs: usize,
@@ -159,9 +161,13 @@ fn about(setup: &Setup, runs: &[Run]) -> String {
             rest.most_memory_mb, rest.cpu_percent, rest.minutes
         )
     });
+    let questions = match setup.asks {
+        true => "on: it asks before it sends, deletes or pays",
+        false => "off: it does what the request says without asking",
+    };
     format!(
         "| | |\n|---|---|\n| Computer | {} |\n| System | {} |\n| openctrl | {}, {:.1} MB on the disk |\n\
-         | AI model | {models} |\n\
+         | AI model | {models} |\n| Questions | {questions} |\n\
          | At rest | {rest} |\n| Runs | {} per task for the first time, and as many repeated |\n\n",
         setup.hardware, setup.system, setup.version, setup.app_mb, setup.runs_per_task
     )
@@ -443,6 +449,7 @@ mod tests {
             system: "macOS 26.6.2".into(),
             version: "0.1.0".into(),
             app_mb: 24.06,
+            asks: true,
             rest: Some(Rest {
                 minutes: 5.0,
                 most_memory_mb: 23.24,
@@ -451,6 +458,20 @@ mod tests {
             runs_per_task: 5,
             planned_runs,
         }
+    }
+
+    #[test]
+    fn the_summary_says_whether_openctrl_asked() {
+        let said = |asks| {
+            let setup = Setup { asks, ..setup(0) };
+            summary(&setup, &[], &[])
+        };
+        assert!(said(true).contains("| Questions | on: "), "{}", said(true));
+        assert!(
+            said(false).contains("| Questions | off: "),
+            "{}",
+            said(false)
+        );
     }
 
     fn summary_of(runs: &[Run]) -> String {

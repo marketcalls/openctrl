@@ -632,9 +632,21 @@ fn is_open_on_windows(title: &str) -> bool {
     match path.as_slice() {
         [] => false,
         [category] => WINDOWS_CATEGORIES.contains(&category.as_str()),
-        [category, pages @ ..] => WINDOWS_PAGES.iter().any(|(name, open)| {
-            name == category && pages.iter().all(|page| open.contains(&page.as_str()))
-        }),
+        [category, pages @ ..] => {
+            // Their pages have the name of the app or the printer. "Set as default" stands only there.
+            const OF_THEIR_OWN: [&str; 2] = ["default apps", "printers scanners"];
+            let pages = match pages {
+                [list, one]
+                    if OF_THEIR_OWN.contains(&list.as_str()) && !is_closed_on_windows(one) =>
+                {
+                    std::slice::from_ref(list)
+                }
+                _ => pages,
+            };
+            WINDOWS_PAGES.iter().any(|(name, open)| {
+                name == category && pages.iter().all(|page| open.contains(&page.as_str()))
+            })
+        }
     }
 }
 
@@ -900,7 +912,16 @@ const WINDOWS_PAGES: [(&str, &[&str]); 11] = [
             "fonts",
         ],
     ),
-    ("apps", &["default apps", "offline maps", "video playback"]),
+    (
+        "apps",
+        &[
+            "installed apps",
+            "apps features",
+            "default apps",
+            "offline maps",
+            "video playback",
+        ],
+    ),
     (
         "time language",
         &[
@@ -1044,12 +1065,43 @@ mod tests {
             "Settings > Devices > Printers & scanners",
             "Settings > Ease of Access > Magnifier",
             "Settings > Update & Security > Windows Update",
+            "Settings > Apps > Installed apps",
+            "Settings > Apps > Apps & features",
+            // The page of one app or one printer is called like it.
+            "Settings > Apps > Default apps > Web Reader",
+            "Settings > Bluetooth & devices > Printers & scanners > Office upstairs",
+            "Settings > Devices > Printers & scanners > Office upstairs",
         ] {
             let case = settings(press(Role::Switch, "Show more"), page);
             assert!(goes(&case), "{page}: {}", case.answer());
         }
         let case = press(Role::Switch, "Show more").titled("Settings > System > Display");
         assert!(goes(&case.app("Settings", "SystemSettings.exe")));
+    }
+
+    /// Everywhere else such a button tells somebody that they want to be connected.
+    #[test]
+    fn connecting_to_a_network_in_the_settings_sends_nothing() {
+        for page in [
+            "Settings > Network & internet > Wi-Fi",
+            "Settings > Bluetooth & devices",
+        ] {
+            let case = settings(press(Role::Button, "Connect"), page);
+            assert!(goes(&case), "{page}: {}", case.answer());
+            // Somebody else may want it.
+            assert!(!goes(&case.after_reading()), "{page}");
+        }
+        let mac =
+            press(Role::Button, "Connect").app("System Settings", "com.apple.systempreferences");
+        assert!(goes(&mac.titled("Wi-Fi")));
+        assert!(!goes(
+            &press(Role::Button, "Connect").on("https://example.com/people")
+        ));
+        let closed = settings(
+            press(Role::Button, "Connect"),
+            "Settings > Network & internet > VPN",
+        );
+        assert!(is_closed(&closed), "{}", closed.answer());
     }
 
     #[test]
@@ -1074,6 +1126,11 @@ mod tests {
             "Settings > Network & internet > VPN",
             "Settings > Network & internet > Proxy",
             "Settings > Apps > Startup",
+            "Settings > Apps > Installed apps > Web Reader",
+            "Settings > Apps > Default apps > Web Reader > More",
+            "Settings > Apps > Default apps > VPN",
+            "Settings > Apps > Web Reader > Default apps",
+            "Settings > System > Display > Web Reader",
             "Settings > Update & Security",
             "Settings > Update & Security > Windows Security",
             "Settings > Personalization > Lock screen",

@@ -35,6 +35,8 @@ pub struct Event {
     pub chars: Option<usize>,
     /// Of the app, when it says that it has started.
     pub version: Option<String>,
+    /// Then as well: whether it asks before it sends, deletes or pays.
+    pub asks: Option<bool>,
 }
 
 /// A running app. It is stopped when this value is dropped.
@@ -79,12 +81,17 @@ impl App {
 
     /// Waits for the next event with this name and skips all others before it.
     pub fn wait_for(&mut self, event: &str, limit: Duration) -> Option<Event> {
+        self.wait_for_one(&[event], limit)
+    }
+
+    /// Waits for whichever of them comes first.
+    pub fn wait_for_one(&mut self, events: &[&str], limit: Duration) -> Option<Event> {
         let end = Instant::now() + limit;
         loop {
             let left = end.saturating_duration_since(Instant::now());
             let (_, line) = self.lines.recv_timeout(left).ok()?;
             if let Ok(next) = serde_json::from_str::<Event>(&line)
-                && next.name == event
+                && events.contains(&next.name.as_str())
             {
                 return Some(next);
             }

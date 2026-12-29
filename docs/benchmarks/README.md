@@ -41,19 +41,21 @@ own account on the Mac, away from your files. Do not use that account for anythi
        target/release/openctrl --permissions
 
 5. Set up the AI: start `target/release/openctrl` once without anything behind it, choose the AI in its settings, and quit it. Use
-   this same program, because the key store may not give the key to another one.
+   this same program, because the key store may not give the key to another one. openctrl asks before it sends, deletes or pays.
+   To measure it without these questions, turn them off there under Safety. The summary says which of the two it was.
 6. Start the benchmark:
 
        cargo run --release -p openctrl-bench -- run target/release/openctrl
 
 7. Do not touch the keyboard or the mouse until it is over. If something comes in between three times in a row, it stops.
 
-For a first try, `--task rename-file --runs 1 --without-rest` runs a single task.
+For a first try, `--task rename-file --runs 1 --without-rest` runs a single task. If openctrl is already running in this account,
+quit it first, because only one program can have the shortcut. The benchmark always uses Option + Space, whatever the settings say.
 
 ### The benchmark build
 
 It is openctrl with one difference: when it is started with `--benchmark`, a program may answer its questions. The safety rules
-are the same, and they ask as often as always. **Do not use it for anything else, and do not pass it on.** In normal use only a
+are the same, and they ask as the settings say. **Do not use it for anything else, and do not pass it on.** In normal use only a
 person may answer. So no package is built like this, and every other build refuses the word `--benchmark`.
 
 - It says in short lines what it does: that it acted, that it asked, what a call to the AI cost, how the task ended. They hold no

@@ -116,3 +116,88 @@ fn only_things_in_a_list_can_be_added() {
     }
     assert!(desk.sent().is_empty());
 }
+
+/// What the list shows in the field for the start.
+fn now(desk: &mut Desk) -> String {
+    let look = desk.look();
+    let starts = id(&look, "starts");
+    let field = look.controls.iter().find(|it| it.id == starts).unwrap();
+    assert_eq!(field.role, Role::TextField);
+    field.value.clone().unwrap()
+}
+
+/// The system's own field for a date and a time is no field for text: it takes a moment, and says nothing if it does not.
+#[test]
+fn a_date_is_shown_and_set_as_a_date() {
+    let (mut desk, all) = Desk::new("AXDateTimeArea starts\nAXDateTimeArea\nAXButton Save");
+    let starts = &all[0];
+    let shows = |words: &str| fake::set(starts, "AXValue", dates::read(words, 0.0).unwrap());
+    shows("2027-01-15 13:00");
+    assert_eq!(now(&mut desk), "2027-01-15 13:00");
+
+    type Way = fn(ControlId, &str) -> Action;
+    let ways: [Way; 2] = [
+        |field, text| Action::SetValue(field, text.into()),
+        |field, text| Action::Type(field, text.into()),
+    ];
+    for way in ways {
+        for (wanted, becomes) in [
+            ("14:00", "2027-01-15 14:00"),
+            ("2 pm", "2027-01-15 14:00"),
+            ("2027-02-03", "2027-02-03 13:00"),
+            ("Feb 3, 2027 at 9:30", "2027-02-03 09:30"),
+            ("2027-01-15 13:00", "2027-01-15 13:00"),
+        ] {
+            shows("2027-01-15 13:00");
+            let look = desk.look();
+            let before = desk.sent().len();
+            let done = desk.run(&look, way(id(&look, "starts"), wanted));
+            // An app hears of every date that is set, also if it is the same.
+            let times = usize::from(becomes != "2027-01-15 13:00");
+            assert_eq!(desk.sent().len() - before, times, "{wanted}");
+            assert_eq!(
+                (done, now(&mut desk)),
+                (Ok(None), becomes.into()),
+                "{wanted}"
+            );
+        }
+        for wanted in ["tomorrow", "", "14", "2027-02-30", "14:00\n"] {
+            shows("2027-01-15 13:00");
+            let look = desk.look();
+            let done = desk.run(&look, way(id(&look, "starts"), wanted));
+            let Err(Trouble::Failed(why)) = done else {
+                panic!("{wanted}: {done:?}")
+            };
+            assert!(why.contains("2027-01-15 14:00"), "{why}");
+            assert_eq!(now(&mut desk), "2027-01-15 13:00", "{wanted}");
+        }
+    }
+    assert!(
+        desk.sent().iter().all(|it| it == "set AXValue"),
+        "{:?}",
+        desk.sent()
+    );
+}
+
+#[test]
+fn a_part_of_a_date_is_replaced_and_a_date_that_stays_is_reported() {
+    let (mut desk, all) = Desk::new("AXDateTimeArea starts");
+    let before = dates::read("2027-01-15 13:00", 0.0).unwrap();
+    fake::set(&all[0], "AXValue", before.clone());
+    let look = desk.look();
+    let later = Action::Replace {
+        control: id(&look, "starts"),
+        old: "13:00".into(),
+        new: "15:30".into(),
+    };
+    assert_eq!(desk.run(&look, later), Ok(None));
+    assert_eq!(now(&mut desk), "2027-01-15 15:30");
+
+    let look = desk.look();
+    fake::takes_quietly(&all[0]);
+    let done = desk.run(&look, Action::SetValue(id(&look, "starts"), "8:00".into()));
+    assert!(
+        matches!(&done, Err(Trouble::Failed(why)) if why.contains("another")),
+        "{done:?}"
+    );
+}

@@ -74,6 +74,8 @@ struct Desk {
     /// What something else lies over.
     hidden: Vec<ControlId>,
     asked_about: usize,
+    /// What a field makes of what is written in it.
+    takes: Option<fn(&str) -> String>,
 }
 
 impl Desk {
@@ -216,10 +218,15 @@ impl Desktop for Desk {
                 let at = self.caret.unwrap_or(value.len());
                 value.insert_str(at, new);
                 self.caret = self.caret.map(|at| at + new.len());
+                *value = self.takes.map_or(value.clone(), |takes| takes(value));
             }
             for control in &mut self.controls {
                 control.focused = control.id == *id;
             }
+        }
+        if let (Action::SetValue(id, new), Some(takes)) = (&action, self.takes) {
+            let field = self.controls.iter_mut().find(|it| it.id == *id);
+            field.unwrap().value = Some(takes(new));
         }
         let begins_a_line = |keys: &Keys| keys.key == "return" && keys.shift;
         if let Action::Key(id, keys) = &action
@@ -997,6 +1004,59 @@ fn writing(value: &str) -> Desk {
     desk.controls[0].focused = true;
     desk.controls[0].value = Some(value.into());
     desk
+}
+
+/// Many fields have room for the digits of a number and for nothing else, and what comes too late is gone without a word.
+#[test]
+fn a_spoken_number_is_there_in_full_or_openctrl_says_so() {
+    let number = |value: &str, takes: fn(&str) -> String| {
+        let mut desk = writing(value);
+        desk.controls[0].role = Role::TextField;
+        desk.takes = Some(takes);
+        desk
+    };
+    let twelve = |text: &str| text.chars().take(12).collect();
+    let missing = || Touched::Over(Outcome::Said("This field did not take all of it.".into()));
+
+    let mut desk = number("", twelve);
+    assert_eq!(says("type 1234 5678 9012", &mut desk), done("Typed it"));
+    assert_eq!(desk.controls[0].value.as_deref(), Some("123456789012"));
+    // What comes next belongs behind the number that is there now.
+    desk.takes = None;
+    assert_eq!(says("type 34", &mut desk), done("Typed it"));
+    let value = desk.controls[0].value.clone().unwrap();
+    assert!(value.starts_with("123456789012"), "{value}");
+
+    // Not even without the gaps, and nothing that stood there is lost.
+    let ten = |text: &str| text.chars().take(10).collect();
+    assert_eq!(says("type 1234 5678 9012", &mut number("", ten)), missing());
+    let mut other = number("No. ", twelve);
+    assert_eq!(says("type 1234 5678 9012", &mut other), missing());
+    let value = other.controls[0].value.as_deref();
+    assert!(value.is_some_and(|it| it.starts_with("No. ")), "{value:?}");
+
+    // A field that cannot be set is no other trouble for the person: a part of the number is there.
+    let mut locked = number("", twelve);
+    locked.after_the_first = Some(|desk| desk.fails = Some(Trouble::Failed("No value.".into())));
+    assert_eq!(says("type 1234 5678 9012", &mut locked), missing());
+
+    // One step is enough if it is all there, however the field writes it, or if the field says nothing about itself.
+    for takes in [
+        |text: &str| text.to_owned(),
+        |text: &str| text.replace(' ', "-"),
+        |_: &str| String::new(),
+    ] {
+        let mut desk = number("", takes);
+        assert_eq!(says("type 1234 5678 9012", &mut desk), done("Typed it"));
+        assert_eq!(desk.did.len(), 1);
+    }
+    // Words are read by whoever said them.
+    let mut words = number("", twelve);
+    assert_eq!(
+        says("type the key is under the mat", &mut words),
+        done("Typed it")
+    );
+    assert_eq!(words.did.len(), 1);
 }
 
 fn change(old: &str, new: &str) -> Action {

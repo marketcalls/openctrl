@@ -15,7 +15,9 @@ use objc2_core_audio::{
     kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyElementMain,
     kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
 };
-use objc2_core_graphics::{CGEvent, CGEventField, CGEventTapLocation};
+use objc2_core_graphics::{
+    CGDisplayIsBuiltin, CGError, CGEvent, CGEventField, CGEventTapLocation, CGGetActiveDisplayList,
+};
 use objc2_foundation::{NSPoint, NSUserDefaults, ns_string};
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Place, Signal, Trouble};
@@ -68,6 +70,9 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
                 signal.check()?;
                 press(key)?;
             }
+            if let Some(why) = not_seen(dial, speaker_follows(), has_own_display()) {
+                return Err(Trouble::Failed(why.into()));
+            }
         }
         How::Mute(off) => mute(off)?,
         How::Volume(percent) => volume(percent)?,
@@ -79,6 +84,22 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
         How::Screenshot => return take_picture().map(Some),
     }
     Ok(None)
+}
+
+/// What to say if nobody can tell whether the key did anything. It is pressed all the same, because some displays follow it, and
+/// some people have a tool that listens to it.
+fn not_seen(dial: Dial, speaker_follows: bool, has_own_display: bool) -> Option<&'static str> {
+    match dial {
+        Dial::Louder | Dial::Quieter if !speaker_follows => Some(
+            "I pressed the key for the volume, but this speaker does not say whether it follows. If nothing changed, use the \
+             buttons of the speaker or the display.",
+        ),
+        Dial::Brighter | Dial::Darker if !has_own_display => Some(
+            "I pressed the key for the brightness, but not every display follows it. If nothing changed, use the buttons of the \
+             display.",
+        ),
+        _ => None,
+    }
 }
 
 /// Of every display, into the folder where the system itself puts them.
@@ -240,18 +261,42 @@ fn volume(percent: u8) -> Result<(), Trouble> {
         .ok_or_else(|| Trouble::Failed(why.into()))
 }
 
-/// Whether the speaker took it. Only for what is one number of four bytes, whole or not.
-fn set<T: Copy>(speaker: AudioObjectID, what: AudioObjectPropertySelector, value: T) -> bool {
+/// Whether the volume keys can do anything for the speaker that is used now.
+fn speaker_follows() -> bool {
+    speaker().is_some_and(|speaker| can_set(speaker, COMMON_VOLUME))
+}
+
+fn can_set(speaker: AudioObjectID, what: AudioObjectPropertySelector) -> bool {
     let what = address(what, kAudioObjectPropertyScopeOutput);
     let mut can_be_set = 0;
-    // SAFETY: all pointers are to values that live longer than the calls, and the size is that of `value`.
-    unsafe {
+    // SAFETY: both pointers are to values that live longer than the call.
+    let error = unsafe {
         AudioObjectIsPropertySettable(
             speaker,
             NonNull::from(&what),
             NonNull::from(&mut can_be_set),
-        ) == 0
-            && can_be_set != 0
+        )
+    };
+    error == 0 && can_be_set != 0
+}
+
+/// Whether the display of this Mac itself is on, and not only one that is connected to it.
+fn has_own_display() -> bool {
+    const MOST: u32 = 16;
+    let (mut displays, mut count) = ([0; MOST as usize], 0);
+    // SAFETY: the system writes at most `MOST` numbers, and how many there are.
+    let error = unsafe { CGGetActiveDisplayList(MOST, displays.as_mut_ptr(), &raw mut count) };
+    let displays = displays.iter().take(count as usize);
+    error == CGError::Success && displays.copied().any(CGDisplayIsBuiltin)
+}
+
+/// Whether the speaker took it. Only for what is one number of four bytes, whole or not.
+fn set<T: Copy>(speaker: AudioObjectID, what: AudioObjectPropertySelector, value: T) -> bool {
+    let can_be_set = can_set(speaker, what);
+    let what = address(what, kAudioObjectPropertyScopeOutput);
+    // SAFETY: all pointers are to values that live longer than the call, and the size is that of `value`.
+    unsafe {
+        can_be_set
             && AudioObjectSetPropertyData(
                 speaker,
                 NonNull::from(&what),
@@ -348,6 +393,29 @@ fn function(name: &std::ffi::CStr) -> Option<NonNull<c_void>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key does nothing for the speaker in a television, or for most displays of other makers, and nobody hears of it.
+    #[test]
+    fn a_key_that_may_have_done_nothing_is_not_called_done() {
+        use Dial::{Brighter, Darker, Louder, NextTrack, PlayOrPause, Quieter};
+        for dial in [Louder, Quieter] {
+            for has_own_display in [true, false] {
+                assert_eq!(not_seen(dial, true, has_own_display), None, "{dial:?}");
+                let why = not_seen(dial, false, has_own_display).unwrap();
+                assert!(why.contains("speaker"), "{why}");
+            }
+        }
+        for dial in [Brighter, Darker] {
+            for speaker_follows in [true, false] {
+                assert_eq!(not_seen(dial, speaker_follows, true), None, "{dial:?}");
+                let why = not_seen(dial, speaker_follows, false).unwrap();
+                assert!(why.contains("display"), "{why}");
+            }
+        }
+        for dial in [PlayOrPause, NextTrack] {
+            assert_eq!(not_seen(dial, false, false), None, "{dial:?}");
+        }
+    }
 
     #[test]
     fn what_has_two_states_is_set_and_not_switched() {

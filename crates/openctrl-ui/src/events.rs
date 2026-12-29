@@ -13,12 +13,9 @@ impl Events {
         Events { enabled }
     }
 
-    /// With the version, so that every report can say what was measured.
-    pub fn started(self) {
-        self.send_more(
-            "started",
-            concat!(r#""version":""#, env!("CARGO_PKG_VERSION"), '"'),
-        );
+    /// With the version and whether it asks before risky steps, so that every report can say what was measured.
+    pub fn started(self, asks: bool) {
+        self.send_more("started", &about(asks));
     }
 
     pub fn send(self, event: &str) {
@@ -58,6 +55,11 @@ fn ticks() -> u64 {
     ticks as u64
 }
 
+fn about(asks: bool) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!(r#""version":"{version}","asks":{asks}"#)
+}
+
 fn line(event: &str, ticks: u64, more: &str) -> String {
     let comma = if more.is_empty() { "" } else { "," };
     format!(r#"{{"event":"{event}","ticks":{ticks}{comma}{more}}}"#)
@@ -74,5 +76,8 @@ mod tests {
             line("submitted", 42, r#""chars":5"#),
             r#"{"event":"submitted","ticks":42,"chars":5}"#
         );
+        let started = line("started", 42, &about(false));
+        assert!(started.ends_with(r#"","asks":false}"#), "{started}");
+        assert!(started.starts_with(r#"{"event":"started","ticks":42,"version":""#));
     }
 }

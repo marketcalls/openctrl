@@ -11,6 +11,7 @@ mod rules;
 mod run;
 mod same;
 mod step;
+pub(crate) mod taken;
 mod visit;
 mod words;
 

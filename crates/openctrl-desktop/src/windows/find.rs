@@ -695,6 +695,7 @@ impl Desk {
         found.target.around = near.said.iter().map(|it| it.text.clone()).collect();
         found.target.fields = near.fields;
         found.target.unticked = near.unticked;
+        found.target.chosen = near.chosen;
         found.target.complete = near.complete;
         found.target.certain = near.certain;
         found.said = near.said;

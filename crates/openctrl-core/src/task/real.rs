@@ -565,6 +565,37 @@ fn a_card_number_goes_without_spaces_into_a_field_that_cuts_it() {
     assert!(last[at..].contains("Tell the person"), "{last}");
 }
 
+/// People say them in groups, and a page wants them in one piece. The AI cannot write them another way.
+#[test]
+fn an_id_goes_without_spaces_into_a_field_of_its_own() {
+    let page = vec![field("Number", ""), text("Your papers")];
+    let panes = vec![site("https://visa.example.org/", page)];
+    let fills = says([fill("Number", "HIDDEN_ID"), done("Filled in.")]);
+    let mut stage = real(panes, [fills]);
+    stage.person.wants_no_questions = true;
+    stage.play("put my passport number K 1234567 there");
+    assert_eq!(stage.value("Number"), "K1234567");
+}
+
+/// Typed once more, it would stand behind the part that is there.
+#[test]
+fn the_second_try_writes_over_the_first_one() {
+    let words = "enter my card number 4111 1111 1111 1111";
+    let types = || says([types("Number", "HIDDEN_CARD_1"), done("Filled in.")]);
+    let things = |holds| vec![field("Number", holds), text("Blue mug")];
+    let play = |holds| {
+        let panes = vec![site("https://shop.example.com/pay", things(holds))];
+        let mut stage = real(panes, [types(), types(), says([done("It is too short.")])]);
+        stage.world.borrow_mut().takes = Some(|text| text.chars().take(16).collect());
+        stage.person.wants_no_questions = true;
+        stage.play(words);
+        stage.value("Number")
+    };
+    assert_eq!(play(""), "4111111111111111");
+    // What was there before is not for the second try to take away.
+    assert!(play("No. ").starts_with("No. "));
+}
+
 /// openctrl asked for the code itself, and then it must not refuse to type it.
 #[test]
 fn a_code_that_openctrl_asked_for_is_filled_in() {

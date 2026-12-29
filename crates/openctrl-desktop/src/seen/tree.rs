@@ -472,6 +472,7 @@ pub mod tests {
                 "button" => (Role::Button, Part::Plain),
                 "link" => (Role::Link, Part::Plain),
                 "check" => (Role::CheckBox, Part::Plain),
+                "radio" => (Role::RadioButton, Part::Plain),
                 "popup" => (Role::PopUpButton, Part::Plain),
                 "field" => (Role::TextField, Part::Plain),
                 "search" => (Role::TextField, Part::Search),

@@ -50,6 +50,50 @@ fn only_placeholder(masked: &Masked) -> String {
     found[0].clone()
 }
 
+/// In a field of its own a number needs no spaces, and some pages cut it because of them. In a sentence it stays readable.
+#[test]
+fn a_number_gets_shorter_only_where_that_changes_nothing() {
+    let iban = "DE89 3704 0044 0532 0130 00";
+    for (words, value, own, shorter) in [
+        (
+            "my passport number is K 1234567",
+            "K 1234567",
+            "K1234567",
+            "K1234567",
+        ),
+        (
+            "my IBAN is",
+            iban,
+            "DE89370400440532013000",
+            "DE89370400440532013000",
+        ),
+        (
+            "my card is",
+            "4111-1111-1111-1111",
+            "4111-1111-1111-1111",
+            "4111111111111111",
+        ),
+        (
+            "my password is",
+            "blue-Kite-42!",
+            "blue-Kite-42!",
+            "blue-Kite-42!",
+        ),
+    ] {
+        let words = match words.contains(value) {
+            true => words.to_owned(),
+            false => format!("{words} {value}"),
+        };
+        let words = words.as_str();
+        let mut masker = Masker::new(Some(words));
+        let hidden = only_placeholder(&masker.mask(words));
+        assert_eq!(masker.fill_in(&hidden).as_deref(), Some(own));
+        assert_eq!(masker.fill_in_shorter(&hidden).as_deref(), Some(shorter));
+        let sentence = masker.fill_in(&format!("It is {hidden}."));
+        assert_eq!(sentence, Some(format!("It is {value}.")));
+    }
+}
+
 #[test]
 fn everything_private_is_hidden_and_nothing_around_it() {
     let mut wrong = Vec::new();
@@ -261,6 +305,11 @@ fn a_value_from_the_screen_that_also_stands_in_the_persons_words_comes_back() {
 /// The question holds the word that tells what the answer is.
 #[test]
 fn an_answer_to_a_question_about_a_secret_is_hidden_and_can_be_typed() {
+    // Typed, the number of an account has no spaces.
+    let written = |answer: &str| match answer {
+        "5010 0123 4567" => "501001234567".to_owned(),
+        other => other.trim().into(),
+    };
     for (question, answer) in [
         ("What is the password for the shop?", "sunshine"),
         ("Which password should I use?", " hunter2\n"),
@@ -278,7 +327,7 @@ fn an_answer_to_a_question_about_a_secret_is_hidden_and_can_be_typed() {
         let masked = masker.person_answered(question, answer);
         let placeholder = only_placeholder(&masked);
         assert_eq!(masked.as_str(), placeholder, "{question}");
-        assert_eq!(masker.fill_in(&placeholder).as_deref(), Some(answer.trim()));
+        assert_eq!(masker.fill_in(&placeholder), Some(written(answer)));
     }
 }
 

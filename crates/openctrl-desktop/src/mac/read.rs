@@ -404,7 +404,7 @@ fn said(role: Role, value: Value) -> Option<String> {
         Role::CheckBox | Role::RadioButton | Role::Switch | Role::Tab
     );
     match value {
-        Value::Text(text) => Some(text),
+        text @ (Value::Text(_) | Value::Date(_)) => text.text(),
         Value::Flag(_) | Value::Number(_) if is_switch => Some(
             match value.number()? {
                 0.0 => "off",

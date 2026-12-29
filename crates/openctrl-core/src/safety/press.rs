@@ -49,6 +49,10 @@ impl Judge<'_> {
         if is_a_shape(control) && self.labels_a_box(&control.name) {
             return Decision::Go;
         }
+        // To a network or a pair of headphones. Everywhere else it can be a person who hears of it.
+        if self.in_settings() && control.role == Role::Button && name.words == ["connect"] {
+            return self.setting(control);
+        }
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
             let does = self.does(risk.kind, Some(control));

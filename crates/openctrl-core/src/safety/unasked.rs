@@ -123,6 +123,17 @@ const CALLED: &[(&str, &str)] = &[
         "cancel meeting, cancel appointment, cancel event, call off",
     ),
     (MOVED, "reschedule, postpone"),
+    (
+        "send the response now, send response now, send response",
+        "accept invitation, accept invite, accept meeting, accept event, accept appointment, decline invitation, \
+         decline invite, decline meeting, decline event, decline appointment, reject invitation, reject invite, \
+         reject meeting, reject event, reject appointment",
+    ),
+    (
+        "delete and notify, delete and notify guests, delete and notify organizer",
+        "cancel meeting, cancel appointment, cancel event, call off, decline invitation, decline invite, decline meeting, \
+         decline event, decline appointment",
+    ),
     // Not "Replace" alone: in "Budget is there already", that overwrites a file.
     (
         "replace all, replace all occurrences",
@@ -173,7 +184,11 @@ const MORE_THAN_ONE_THING: &[(&str, &str)] = &[
     ),
     (
         "all everything entire whole empty",
-        "all everything entire whole empty every them both clear wipe trash bin",
+        "all everything entire whole empty every them both clear wipe trash bin series",
+    ),
+    (
+        "following future",
+        "following future series all every everything whole entire",
     ),
 ];
 
@@ -331,7 +346,7 @@ impl Act {
         let moves = || {
             let is_last = |name: &String| has(MOVED, name);
             name.as_ref().filter(|name| is_last(name))?;
-            request.moves_a_meeting()
+            request.moves_a_meeting().max(request.changes_a_time())
         };
         others.filter_map(says).chain(own).chain(moves()).max()
     }
@@ -354,15 +369,12 @@ impl Act {
         let Some(name) = self.name() else {
             return false;
         };
-        let words = names::read(name).words;
-        let has = |list: &str| words.iter().any(|word| is_in(list, word));
         match self.kind {
-            // "Delete all 3 files" says itself how many there are.
-            Kind::Delete | Kind::Final if !name.contains(char::is_numeric) => {
-                let mut large = MORE_THAN_ONE_THING.iter();
-                large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
+            Kind::Delete | Kind::Final => names_more_than(name, request),
+            Kind::Send | Kind::Share => {
+                let words = names::read(name).words;
+                words.iter().any(|word| is_in(EVERYBODY, word)) && request.spares(EVERYBODY)
             }
-            Kind::Send | Kind::Share => has(EVERYBODY) && request.spares(EVERYBODY),
             _ => false,
         }
     }
@@ -399,6 +411,16 @@ impl Act {
             _ => format!("click {name}"),
         }
     }
+}
+
+/// Whether this is about more than they spoke of.
+fn names_more_than(name: &str, request: &Request) -> bool {
+    let words = names::read(name).words;
+    let has = |list: &str| words.iter().any(|word| is_in(list, word));
+    let mut large = MORE_THAN_ONE_THING.iter();
+    // "Delete all 3 files" says itself how many there are.
+    !name.contains(char::is_numeric)
+        && large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
 }
 
 /// "Open the invoice" is no order to start "Invoice.pdf.exe". "Open Example" is one to start "Example.exe".
@@ -476,11 +498,21 @@ impl Question {
         let is_missing = |act: &&Act| !act.is_ordered(&request, told, needs.is_message);
         let missing = needs.acts.iter().find(is_missing);
         if let Some(act) = missing {
-            let advice = format!(
-                "Say \u{201c}{}\u{201d}, and openctrl does it.",
-                act.advice()
-            );
+            let order = match act.name() {
+                // "Send it" is no order to delete as well.
+                Some(name) if needs.acts.len() > 1 => format!("click {}", shown(name, 60)),
+                _ => act.advice(),
+            };
+            let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
             return Some(left_out("you did not ask for it", &advice));
+        }
+        if let Some(choice) = self.chosen_too_much(&request) {
+            let choice = shown(choice, 60).to_lowercase();
+            let advice = format!("Say \u{201c}delete {choice}\u{201d}, and openctrl does it.");
+            return Some(left_out(
+                &format!("you did not ask for \u{201c}{choice}\u{201d}"),
+                &advice,
+            ));
         }
         let act = needs.acts.iter().find(|act| act.can_have_exceptions());
         if let Some(act) = act.filter(|_| self.is_excepted(&request)) {
@@ -558,6 +590,20 @@ impl Question {
             "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
              {name}\u{201d}."
         )))
+    }
+
+    /// "All events" above a button that is only called "OK" or "Delete".
+    fn chosen_too_much(&self, request: &Request) -> Option<&str> {
+        let target = &self.pending.target;
+        let is_dialog = target.window.as_ref().is_some_and(|it| it.dialog) || target.certain;
+        let has_row = target.control.as_ref().is_some_and(|it| it.row.is_some());
+        let deletes = self.needs.acts.iter().any(|act| {
+            let is_near = matches!(act.by, By::Dialog(_)) || is_dialog && !has_row;
+            matches!(act.kind, Kind::Delete | Kind::Final) && is_near
+        });
+        let mut chosen = target.chosen.iter().filter(|_| deletes);
+        let choice = chosen.find(|it| names_more_than(it, request))?;
+        Some(choice)
     }
 
     /// Whether it is about the invoice in "delete the old mails, but not the invoice".

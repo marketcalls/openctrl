@@ -248,7 +248,7 @@ fn written(seen: &Seen, quote: &mut Quote) -> String {
             if !look.controls.is_empty() {
                 lines.push(WAYS_OUT.into());
             }
-            lines.extend(all_lines(&look.controls, quote));
+            lines.extend(all_lines(&look.controls, false, quote));
         }
         Some(Hidden::Asks(_)) => lines.push(ASKS.into()),
         Some(Hidden::Unreadable(_)) => lines.push(UNREADABLE.into()),
@@ -314,7 +314,8 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
         false => "Controls:".into(),
     });
     let shown = for_ai(&look.controls);
-    lines.extend(all_lines(shown, quote));
+    let at_start = look.before_caret.as_deref() == Some("") && look.selection.is_none();
+    lines.extend(all_lines(shown, at_start, quote));
     if shown.len() > CONTROLS {
         lines.push(ONLY_THE_MENU.into());
     } else if look.cut || look.controls.len() > shown.len() {
@@ -323,11 +324,11 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
 }
 
 /// If nothing tells two of them apart, the AI has to know that it cannot tell either.
-fn all_lines(controls: &[Control], quote: &mut Quote) -> Vec<String> {
+fn all_lines(controls: &[Control], at_start: bool, quote: &mut Quote) -> Vec<String> {
     let mut seen = HashMap::new();
     let mut lines = Vec::with_capacity(controls.len());
     for control in controls {
-        let mut line = line(control, quote);
+        let mut line = line(control, at_start, quote);
         let is_worked = matches!(
             control.role,
             Role::Button
@@ -352,7 +353,8 @@ fn all_lines(controls: &[Control], quote: &mut Quote) -> Vec<String> {
     lines
 }
 
-fn line(control: &Control, quote: &mut Quote) -> String {
+/// `at_start` if the caret is known to be at the start of the text that has the focus.
+fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
     let mut line = format!("[{}] {}", control.id.0, role(control.role));
     match control.name.trim() {
         "" => line += " without a name",
@@ -362,6 +364,9 @@ fn line(control: &Control, quote: &mut Quote) -> String {
     let secret = control.role == Role::PasswordField;
     if let Some(value) = control.value.as_ref().filter(|_| !secret) {
         line += &format!(" = {}", quote(value, VALUE));
+        if value.trim().contains('\n') {
+            line += ", several lines, shown here as one: read_text gives them";
+        }
     }
     if let Some(row) = control.row.as_ref().filter(|row| **row != control.name) {
         line += &format!(" in row {}", quote(row, NAME));
@@ -387,6 +392,10 @@ fn line(control: &Control, quote: &mut Quote) -> String {
     };
     if control.focused {
         line += ", has the focus";
+        let is_text = matches!(control.role, Role::TextField | Role::TextArea);
+        if at_start && is_text && control.value.as_deref().is_some_and(|it| !it.is_empty()) {
+            line += ", with the caret at the start of its text";
+        }
     }
     if !control.enabled {
         line += ", cannot be used now";
@@ -617,12 +626,31 @@ mod tests {
             "Window: \"Plans\"",
             "Controls:",
             "[] button without a name",
-            "[] text area \"Message\" = \"Hello Sam\", has the focus",
+            "[] text area \"Message\" = \"Hello Sam\", several lines, shown here as one: read_text gives them, has the focus",
             "[] button \"Delete\" in row \"Shopping list\", cannot be used now",
             "Other windows:",
             "[window ] \"Sam\" of \"Chat\"",
         ];
         assert_eq!(lines, expected);
+    }
+
+    /// Whoever types "at the end" of a text that was only opened types in front of it.
+    #[test]
+    fn the_ai_hears_that_the_caret_is_at_the_start() {
+        const START: &str = "has the focus, with the caret at the start of its text";
+        let said = |value: &str, before: Option<&str>, selection: Option<&str>| {
+            let mut text = control(2, Role::TextArea, "Letter");
+            (text.value, text.focused) = (Some(value.into()), true);
+            let mut seen = seen(vec![control(1, Role::TextField, "Title"), text]);
+            seen.look.before_caret = before.map(String::from);
+            seen.look.selection = selection.map(String::from);
+            told(&seen).matches(START).count()
+        };
+        assert_eq!(said("Dear Sam", Some(""), None), 1);
+        assert_eq!(said("Dear Sam", Some("m"), None), 0);
+        assert_eq!(said("Dear Sam", None, None), 0);
+        assert_eq!(said("Dear Sam", Some(""), Some("Dear")), 0);
+        assert_eq!(said("", Some(""), None), 0);
     }
 
     #[test]

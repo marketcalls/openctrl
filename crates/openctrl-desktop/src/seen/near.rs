@@ -13,6 +13,7 @@ pub struct Near {
     pub said: Vec<Said>,
     pub fields: Vec<Field>,
     pub unticked: Vec<String>,
+    pub chosen: Vec<String>,
     /// No text is missing, neither here nor in the rest of the window that can be seen.
     pub complete: bool,
     pub certain: bool,
@@ -39,6 +40,7 @@ pub fn near<E, F: Into<Trouble>>(
             said: Vec::new(),
             fields: Vec::new(),
             unticked: Vec::new(),
+            chosen: Vec::new(),
             complete: seen.complete,
             certain: false,
         });
@@ -65,6 +67,7 @@ pub fn near<E, F: Into<Trouble>>(
         said,
         fields: around::fields(nodes_around, root),
         unticked: around::unticked(nodes_around, root),
+        chosen: around::chosen(nodes_around, root),
         complete: seen.complete && whole.complete,
         certain,
     })
@@ -115,6 +118,17 @@ mod tests {
         let seen = around_ok(reading(QUESTION), half).unwrap();
         assert!(!seen.complete);
         assert_eq!(seen.said[0].text, "Delete 3 files?");
+    }
+
+    /// "Delete recurring event" with the button "OK": only the choice above it says how much that is.
+    #[test]
+    fn the_choice_that_is_on_is_named() {
+        let window = "dialog\n  radio This event=off\n  radio All events=on\n  radio =on\n  radio Some\n  \
+                      check Notify=on\n  button OK";
+        let near = near(&reading(window), 6, true, |_| {
+            Ok::<_, Trouble>(reading(window))
+        });
+        assert_eq!(near.unwrap().chosen, ["All events"]);
     }
 
     /// What somebody does not want to lose stands there, too, and its box is empty.

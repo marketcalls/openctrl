@@ -67,7 +67,7 @@ mod mac {
     use openctrl_bench::options::{Options, is_made_for_it, keeps_windows_in, may_run_in};
     use openctrl_bench::report::{Setup, date, summary};
     use openctrl_bench::results::Results;
-    use openctrl_bench::runner::{End, Limits, Runner, plan};
+    use openctrl_bench::runner::{End, Limits, Runner, Subject, plan};
     use openctrl_bench::step1::{HEADER, measure};
     use openctrl_bench::world::World;
     use std::path::Path;
@@ -111,6 +111,7 @@ mod mac {
             system: system(),
             version: version.map_or("version not reported".into(), |name| private.check(&name)),
             app_mb: app.size_mb()?,
+            asks: app.asks(),
             rest,
             runs_per_task: options.runs,
             planned_runs: plan(&options.tasks, options.runs).len(),

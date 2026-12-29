@@ -54,9 +54,12 @@ pub struct Rest {
     /// The last step should have finished something, but there is a sign that it did not. The AI has not seen the screen since.
     pub(super) unfinished: Option<&'static str>,
     /// The fields that this task wrote into.
-    pub(super) filled: Vec<Key>,
-    /// Those that did not take all of a private value. The AI only knows a word for it and cannot write it in another way.
-    pub(super) cut: Vec<Key>,
+    pub(super) filled: Vec<Filled>,
+    /// Those that did not take all of a private value, and whether they were empty before. The AI only knows a word for it and
+    /// cannot write it in another way.
+    pub(super) cut: Vec<(Key, bool)>,
+    /// Those whose text would have lost its lines. The AI has heard that, so the next time it means it.
+    pub(super) one_line: Vec<Key>,
     /// The person added something while steps were running, and the AI has not been asked yet whether the rest is missing.
     pub(super) added_between: bool,
     /// Turns in a row that changed nothing.
@@ -95,6 +98,19 @@ pub struct Rest {
     pub(super) today: String,
     /// What was done, so that it can be done again without the AI.
     pub(super) record: Record,
+}
+
+/// A field that this task wrote into, and what stood there afterwards.
+pub(super) struct Filled {
+    pub(super) field: Key,
+    /// To tell it from others that are called the same.
+    pub(super) place: Place,
+    /// Of the page. On another one, a field with this name is another field.
+    pub(super) address: Option<String>,
+    /// The words of the AI and the text itself, if the field is to hold just that.
+    pub(super) wanted: Option<(String, String)>,
+    pub(super) is_whole: bool,
+    pub(super) value: String,
 }
 
 /// Letters of what came of one step, once the talk has become too long.
@@ -205,6 +221,7 @@ impl Rest {
             unfinished: None,
             filled: Vec::new(),
             cut: Vec::new(),
+            one_line: Vec::new(),
             added_between: false,
             idle: 0,
             useless: 0,

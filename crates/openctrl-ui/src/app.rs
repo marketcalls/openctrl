@@ -45,9 +45,14 @@ pub fn run(
         cx.set_activation_policy(ActivationPolicy::Accessory); // no Dock icon
         let (shortcut, mut presses) = Shortcut::new();
         let preferences = cx.new(|_| Preferences::new(Rc::new(home), Box::new(shortcut)));
-        let works = preferences.update(cx, |preferences, _| preferences.use_shortcut());
-        if works.is_ok() {
-            Events::new(options.events).started();
+        let works = preferences.update(cx, |preferences, _| match options.events {
+            true => preferences.use_usual_shortcut(), // whoever measures presses that
+            false => preferences.use_shortcut(),
+        });
+        let events = Events::new(options.events);
+        match works {
+            Ok(()) => events.started(preferences.read(cx).settings().asks),
+            Err(_) => events.send("no_shortcut"),
         }
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));

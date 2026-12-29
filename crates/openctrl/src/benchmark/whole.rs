@@ -64,6 +64,10 @@ impl Subject for WithoutKeys {
         Ok(())
     }
 
+    fn asks(&self) -> bool {
+        true
+    }
+
     fn pid(&self) -> Option<u32> {
         self.app.pid()
     }
@@ -219,7 +223,7 @@ fn the_program_that_the_runner_starts() {
         BufReader::new(stdin()),
     );
     println!(); // or the first event would stand behind the name of this test
-    events.started();
+    events.started(true);
     let mut request = String::new();
     keyboard.read_line(&mut request).unwrap();
     let request = request.trim_end();

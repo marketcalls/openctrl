@@ -49,10 +49,16 @@ fn split(controls: &[Control], first: ControlId, text: &str) -> Vec<(ControlId, 
     };
     let mut line: Vec<_> = controls.iter().filter(is_beside).collect();
     line.sort_by(|one, other| one.place.x.total_cmp(&other.place.x));
-    // The margins of a page are four fields in a line too, but wider.
+    // "Digit 1" and "Digit 2", but not "Name" and "Date of birth".
+    let letters = |it: &&Control| -> String {
+        let letters = it.name.chars().filter(|it| it.is_alphabetic());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let are_alike = || line.iter().all(|it| letters(it) == letters(&line[0]));
+    // The margins of a page are four fields in a line too, but wider. Two groups of four are a day, or a phone number.
     let (size, widest) = match line.len() {
         count if count == digits.len() => (1, 1.5),
-        count if count > 1 && count * GROUP == digits.len() => (GROUP, 6.0),
+        count if count > 2 && count * GROUP == digits.len() && are_alike() => (GROUP, 6.0),
         _ => return Vec::new(),
     };
     let fits = |it: &&Control| {
@@ -163,6 +169,30 @@ pub(crate) mod tests {
         // The four margins of a page, and fields of a form.
         whole(&boxes(4, 1, (60.0, 24.0)), "1200");
         whole(&boxes(4, 1, (400.0, 40.0)), "4111 1111 2222 3333");
+        // A stay from one day to another, and three things that have nothing to do with each other.
+        let named = |names: &[&str]| {
+            let mut fields = boxes(names.len() as u32, 1, (180.0, 40.0));
+            for (field, name) in fields.iter_mut().zip(names) {
+                field.name = (*name).into();
+            }
+            fields
+        };
+        for text in ["15-03-2027", "2027-03-15", "15 03 2027", "98765432"] {
+            whole(&named(&["Check-in", "Check-out"]), text);
+            whole(&named(&["", ""]), text);
+        }
+        whole(
+            &named(&["Aadhaar", "Name", "Date of birth"]),
+            "1234 5678 9012",
+        );
+        for alike in [
+            ["", "", ""],
+            ["Card", "Card", "Card"],
+            ["Part 1", "Part 2", "Part 3"],
+        ] {
+            let groups = ["1 1234", "2 5678", "3 9012"];
+            assert_eq!(parts(&named(&alike), "1234 5678 9012"), groups, "{alike:?}");
+        }
         let changed = |change: fn(&mut Control)| {
             let mut boxes = six();
             change(&mut boxes[3]);

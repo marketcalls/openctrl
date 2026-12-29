@@ -113,7 +113,7 @@ pub fn as_text(request: &Request) -> String {
 
 /// A real AI copies the whole placeholder. A prepared reply only knows how it begins.
 fn with_placeholder(mut step: Step, request: &str) -> Step {
-    if let Step::Do(Action::SetValue(_, text)) = &mut step
+    if let Step::Do(Action::SetValue(_, text) | Action::Type(_, text)) = &mut step
         && text.starts_with("HIDDEN_")
     {
         let words = request.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));

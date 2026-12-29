@@ -35,6 +35,7 @@ pub struct FakeApp {
     pub answered: Vec<(u64, bool)>,
     /// Whether it was still working at each end.
     pub stopped: Vec<bool>,
+    pub asks: bool,
 }
 
 impl FakeApp {
@@ -52,6 +53,7 @@ impl FakeApp {
             forgot: Vec::new(),
             answered: Vec::new(),
             stopped: Vec::new(),
+            asks: true,
         }
     }
 }
@@ -92,6 +94,10 @@ impl Subject for FakeApp {
 
     fn pid(&self) -> Option<u32> {
         None
+    }
+
+    fn asks(&self) -> bool {
+        self.asks
     }
 
     fn ask(&mut self, request: &str) -> Result<Instant, Fault> {

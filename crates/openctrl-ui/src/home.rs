@@ -313,6 +313,11 @@ impl Preferences {
         self.shortcuts.choose(self.settings.shortcut)
     }
 
+    /// The one that openctrl has at first, whatever the person chose. It is not saved.
+    pub fn use_usual_shortcut(&mut self) -> Result<(), ShortcutError> {
+        self.shortcuts.choose(Keys::default())
+    }
+
     pub fn choose_shortcut(&mut self, keys: Keys, cx: &mut Context<Self>) {
         let before = self.settings.shortcut;
         match self.shortcuts.choose(keys) {
@@ -687,6 +692,20 @@ pub mod tests {
             preferences.choose_shortcut(Keys::ShiftAltSpace, cx);
             assert_eq!(preferences.settings().shortcut, Keys::AltSpace);
             assert_eq!(preferences.problem(), Some("The disk is full."));
+        });
+        assert_eq!(now.get(), Some(Keys::AltSpace));
+    }
+
+    #[gpui::test]
+    fn whoever_measures_gets_the_usual_keys_and_the_settings_stay(cx: &mut TestAppContext) {
+        let shortcuts = FakeShortcuts::default();
+        let now = shortcuts.now.clone();
+        let home = Rc::new(FakeHome::default());
+        let preferences = cx.new(|_| Preferences::new(home, Box::new(shortcuts)));
+        preferences.update(cx, |preferences, cx| {
+            preferences.choose_shortcut(Keys::ShiftAltSpace, cx);
+            assert!(preferences.use_usual_shortcut().is_ok());
+            assert_eq!(preferences.settings().shortcut, Keys::ShiftAltSpace);
         });
         assert_eq!(now.get(), Some(Keys::AltSpace));
     }

@@ -14,6 +14,7 @@ pub mod hold;
 pub mod indian;
 pub mod learned;
 pub mod local;
+pub mod moment;
 pub mod passage;
 mod pixels;
 pub mod privacy;

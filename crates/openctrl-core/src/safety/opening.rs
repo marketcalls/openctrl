@@ -50,7 +50,8 @@ const ONLY_ABOUT_IT_ELSEWHERE: &str = "kopieren, ausschneiden, umbenennen, dupli
     نسخ, قص, إعادة تسمية, ضغط, خصائص, कॉपी करें, कट करें, नाम बदलें, डुप्लिकेट करें, संपीड़ित करें, गुण, நகலெடு, வெட்டு, மறுபெயரிடு, பண்புகள், \
     コピー, 切り取り, カット, 名前を変更, 名前の変更, 複製, 圧縮, エイリアスを作成, ショートカットの作成, 情報を見る, プロパティ, \
     复制, 拷贝, 剪切, 重命名, 重新命名, 压缩, 制作替身, 创建快捷方式, 显示简介, 属性, 複製, 剪下, 壓縮, 內容, \
-    복사, 잘라내기, 오려두기, 이름 변경, 이름 바꾸기, 복제, 압축, 속성";
+    복사, 잘라내기, 오려두기, 이름 변경, 이름 바꾸기, 복제, 압축, 속성, \
+    in zip datei komprimieren, in zip-datei komprimieren, zu zip-datei komprimieren, als pfad kopieren";
 
 const TITLE: usize = 40;
 /// Longer than the names that the desktop gives.
@@ -121,11 +122,7 @@ impl Judge<'_> {
         }
         let unknown = meaning::of(&name) == Meaning::Unknown;
         // It may be the name of an app in the menu "Open With".
-        if control.role == Role::MenuItem
-            && self.in_files()
-            && unknown
-            && !says(&name.words, &ONLY_ABOUT_IT)
-        {
+        if control.role == Role::MenuItem && self.in_files() && self.may_open(&control.name) {
             return self.ask_to_open(&self.programs(Some(control)), &[]);
         }
         // The entry in the list of downloads, or a file in a message.

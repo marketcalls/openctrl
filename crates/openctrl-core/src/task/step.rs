@@ -1,22 +1,24 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
-use super::memory::{Key, Last, Whose, control, controls_of, found_again};
+use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::no_questions;
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
+use super::taken::took_all;
 use super::visit::Limit;
 use super::words;
 use super::{Consent, ForGood, Outcome};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::boxes;
-use crate::safety::typing::selects_much;
+use crate::passage;
+use crate::safety::typing::{is_correction, selects_much};
 use crate::safety::{
     Boxes, Painted, Question, Told, Unasked, Verdict, is_painted, only_shows, place_of,
 };
 use crate::scene::{State, Step};
-use crate::screen::{Control, Look, Role, Settled, Target, Trouble, visible};
+use crate::screen::{Control, Look, Place, Role, Settled, Target, Trouble, visible};
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
@@ -158,10 +160,21 @@ impl Run<'_, '_> {
         let field = controls_of(action).next();
         let field = field.map(|id| Key::of(&Action::ReadText(id), &self.shown.look));
         if self.memory.told.fills_in_secret
-            && field.is_some_and(|field| self.memory.cut.contains(&field))
-            && let Some(shorter) = filled(&real, |text| Some(without_gaps(text)))
+            && let Some((_, may_replace)) =
+                (self.memory.cut.iter()).find(|(cut, _)| field.as_ref() == Some(cut))
+            && let Some(shorter) = filled(action, |text| self.memory.masker.fill_in_shorter(text))
         {
-            real = shorter;
+            // Typed once more, it would stand behind the part that is there.
+            real = match shorter {
+                Action::Type(id, text) if *may_replace => Action::SetValue(id, text),
+                shorter => shorter,
+            };
+        }
+        if let Some(field) = field.filter(|it| !self.memory.one_line.contains(it))
+            && loses_lines(&real, &self.shown.look)
+        {
+            self.memory.one_line.push(field);
+            return Ok(not(Trouble::Failed(LOSES_LINES.into())));
         }
         let boxes = boxes::steps(&self.shown.look.controls, &real);
         let fate = match &real {
@@ -601,13 +614,9 @@ impl Run<'_, '_> {
                 _ => None,
             };
         }
-        if let Action::Type(id, _) | Action::SetValue(id, _) | Action::Replace { control: id, .. } =
-            action
-        {
-            let field = Key::of(&Action::ReadText(*id), &self.shown.look);
-            self.memory.filled.push(field);
-        }
         let differs = self.differs(action, &seen.look);
+        let others = self.others_differ(action, &seen.look);
+        self.remember_filled(action, &seen.look);
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
@@ -642,9 +651,98 @@ impl Run<'_, '_> {
         if settled == Settled::StillMoving {
             result += " Something on the screen is still moving.";
         }
-        let is_different = differs.is_some();
-        self.tell_step(known, &differs.unwrap_or(result));
+        let is_different = differs.is_some() || others.is_some();
+        let result = differs.unwrap_or(result) + &others.unwrap_or_default();
+        self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// Many fields rewrite a day or a number only once something else has the focus, or when a button is pressed. Each change is
+    /// told once.
+    fn others_differ(&mut self, action: &Action, now: &Look) -> Option<String> {
+        let look = &self.shown.look;
+        let own = controls_of(action).filter_map(|id| control(look, id));
+        let own: Vec<_> = own.collect();
+        // A name from the list that opened below the field.
+        let chose = matches!(action, Action::Press(_))
+            && own.iter().any(|it| {
+                it.in_list
+                    || it.in_menu
+                    || matches!(it.role, Role::Row | Role::Cell | Role::MenuItem)
+            });
+        // A form that was sent may show something new in the same field, such as the next guest.
+        let sent = finishes(action, look, false) || goes_on(action, look);
+        let has_number = |text: &str| text.contains(char::is_numeric);
+        let address = address_of(now);
+        let mut different = None;
+        for it in &mut self.memory.filled {
+            let there = the_same(&it.field, it.place, now);
+            let Some(there) = there.filter(|_| it.address == address) else {
+                continue;
+            };
+            let value = there.value.clone().unwrap_or_default();
+            if value == it.value {
+                continue;
+            }
+            it.value = value.clone();
+            if chose || own.iter().any(|own| own.place == it.place) {
+                it.wanted = None;
+            }
+            let wanted = it.wanted.as_ref();
+            let wanted = wanted.filter(|it| !sent || has_number(&it.1) && has_number(&value));
+            if let Some((word, _)) = wanted.filter(|(_, text)| !took_all(&value, text, it.is_whole))
+            {
+                different = Some((there.name.clone(), word.clone(), wanted.cloned()?.1, value));
+            }
+        }
+        let (name, word, text, value) = different?;
+        self.memory.record.spoil();
+        let name = page::quote(&name, WHY, &mut self.memory.masker);
+        if word != text {
+            self.memory.masker.came_out_as(&word, &value);
+            return Some(format!(
+                " But meanwhile the field {name} does not hold all of it any more. Tell the person which field it is."
+            ));
+        }
+        let value = page::quote(&value, WHY, &mut self.memory.masker);
+        Some(format!(
+            " But the field {name} now holds {value}. {DIFFERS}"
+        ))
+    }
+
+    fn remember_filled(&mut self, action: &Action, now: &Look) {
+        let look = &self.shown.look;
+        let (id, word) = match action {
+            Action::Type(id, text) | Action::SetValue(id, text) => (*id, Some(text)),
+            Action::Replace { control, .. } => (*control, None),
+            _ => return,
+        };
+        let Some(before) = control(look, id) else {
+            return;
+        };
+        let real = filled(action, |text| self.memory.masker.fill_in(text));
+        let is_one = before.role == Role::TextField
+            && (real.as_ref()).is_some_and(|it| boxes::steps(&look.controls, it).is_empty());
+        let wanted = match (word, real) {
+            (Some(word), Some(Action::Type(_, text) | Action::SetValue(_, text))) if is_one => {
+                Some((word.clone(), text))
+            }
+            _ => None,
+        };
+        let field = Key::of(&Action::ReadText(id), look);
+        let place = before.place;
+        let there = the_same(&field, place, now).and_then(|it| it.value.clone());
+        let is_whole = is_empty(before) || matches!(action, Action::SetValue(..));
+        let is_this = |it: &Filled| it.field == field && it.place == place;
+        self.memory.filled.retain(|it| !is_this(it));
+        self.memory.filled.push(Filled {
+            address: address_of(now),
+            value: there.unwrap_or_default(),
+            field,
+            place,
+            wanted,
+            is_whole,
+        });
     }
 
     /// What the AI hears if a field did not take the text as it is. A phone number that a page cuts is the one of somebody else.
@@ -662,12 +760,7 @@ impl Run<'_, '_> {
         let boxes = boxes::steps(&look.controls, &real);
         let value = match boxes.is_empty() {
             true => {
-                let is_it = |it: &&Control| Key::of(&Action::ReadText(it.id), now) == field;
-                let same: Vec<_> = now.controls.iter().filter(is_it).collect();
-                let there = match same[..] {
-                    [only] => only,
-                    _ => same.into_iter().find(|it| it.place == before.place)?,
-                };
+                let there = the_same(&field, before.place, now)?;
                 there.value.clone().unwrap_or_default()
             }
             // Each of them holds its own part.
@@ -682,24 +775,23 @@ impl Run<'_, '_> {
                 values.collect::<Option<String>>()?
             }
         };
-        let was_empty = before
-            .value
-            .as_deref()
-            .is_none_or(|it| it.trim().is_empty());
-        let is_whole = was_empty || matches!(real, Action::SetValue(..));
+        let is_whole = is_empty(before) || matches!(real, Action::SetValue(..));
         if took_all(&value, text, is_whole) {
             return None;
         }
         self.memory.record.spoil();
         // Nobody recognizes half a card number, so nothing would hide it.
         if real != *action {
-            let has_gaps = without_gaps(text) != *text;
-            let is_new = !self.memory.cut.contains(&field);
-            self.memory.cut.push(field);
+            let shorter = filled(action, |text| self.memory.masker.fill_in_shorter(text));
+            let is_new = !self.memory.cut.iter().any(|(cut, _)| *cut == field);
+            let may_help = is_new && is_whole && shorter.as_ref() != Some(&real);
+            if is_new {
+                self.memory.cut.push((field, is_whole));
+            }
             if let Action::Type(_, word) | Action::SetValue(_, word) = action {
                 self.memory.masker.came_out_as(word, &value);
             }
-            return Some(if has_gaps && is_new { WITH_GAPS } else { CUT }.into());
+            return Some(if may_help { WITH_GAPS } else { CUT }.into());
         }
         let value = page::quote(&value, WHY, &mut self.memory.masker);
         Some(format!("done, but the field now holds {value}. {DIFFERS}"))
@@ -713,8 +805,8 @@ impl Run<'_, '_> {
             found_again(&key, now).is_some_and(|control| control.enabled)
         };
         controls_of(action).all(is_there)
-            && self.memory.filled.iter().any(|field| {
-                let value = |look| found_again(field, look)?.value.as_deref();
+            && self.memory.filled.iter().any(|it| {
+                let value = |look| found_again(&it.field, look)?.value.as_deref();
                 value(now).is_some_and(|now| Some(now) == value(before))
             })
     }
@@ -873,6 +965,9 @@ pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private val
 
 const DIFFERS: &str =
     "Go on if that means the same. If not, see what the field wants, and write it that way.";
+const LOSES_LINES: &str = "The text there has several lines. With this step it would lose its lines, because the list shows it in \
+    one. read_text gives them. Write it with its lines, or replace only the words that have to change. If it is meant to have \
+    fewer lines, send the same step once more.";
 const WITH_GAPS: &str = "done, but the field did not take all of it. Send the same step once more, and openctrl writes it without \
     spaces.";
 const CUT: &str = "done, but the field did not take all of it. Tell the person which field it is.";
@@ -964,49 +1059,45 @@ fn goes_on(action: &Action, look: &Look) -> bool {
     name.split_whitespace().next() == Some("next") || ["go on", "forward"].contains(&name.trim())
 }
 
-/// Whether a field holds what was written into it, all of it if it `is_whole`. It may write a number its own way, complete a name,
-/// or be empty again, because a message was sent. Signs alone say nothing.
-fn took_all(value: &str, text: &str, is_whole: bool) -> bool {
-    let plain = |text: &str| -> String {
-        let letters = text.chars().filter(|it| it.is_alphanumeric());
-        letters.flat_map(char::to_lowercase).collect()
+/// The AI gets a text in one line, and a clumsy one writes it back like that.
+fn loses_lines(action: &Action, look: &Look) -> bool {
+    let breaks = |text: &str| text.trim().matches('\n').count();
+    let value = |id| control(look, id)?.value.as_deref();
+    let (old, new) = match action {
+        Action::SetValue(id, new) => match value(*id) {
+            Some(old) if is_correction(old, new) => (old, new),
+            _ => return false,
+        },
+        Action::Replace { control, old, new } if !new.trim().is_empty() => {
+            let value = value(*control).unwrap_or_default();
+            match passage::only_place(value, old) {
+                Ok(place) => (&value[place], new),
+                Err(_) => return false,
+            }
+        }
+        _ => return false,
     };
-    // Several fields can get such a text, and the list shows only the beginning of a long one.
-    if text.contains(['\n', '\r', '\t']) || value.ends_with('\u{2026}') || value.trim().is_empty() {
-        return true;
-    }
-    let text = text.trim_start_matches("https://");
-    let text = text.trim_start_matches("http://");
-    if is_whole && text.contains(char::is_numeric) && !text.contains(char::is_alphabetic) {
-        return amount(value) == amount(text);
-    }
-    plain(value).contains(&plain(text))
+    breaks(new) * 2 < breaks(old)
 }
 
-/// The digits before and after the point, so that "5" is "5.00", and "100" is not "1.00".
-fn amount(text: &str) -> (String, String) {
-    let text = text.trim_matches(|it: char| !it.is_numeric());
-    let digits = |text: &str| text.chars().filter(|it| it.is_numeric()).collect();
-    let point = text.rfind(['.', ',']).filter(|&at| {
-        let is_alone = text.matches(&text[at..=at]).count() == 1;
-        is_alone && matches!(text.len() - at - 1, 1 | 2)
-    });
-    match point {
-        Some(at) => (
-            digits(&text[..at]),
-            digits(text[at..].trim_end_matches('0')),
-        ),
-        None => (digits(text), String::new()),
+/// The field with this name, and the one at this place if there are several.
+fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control> {
+    let is_it = |it: &&Control| Key::of(&Action::ReadText(it.id), now) == *field;
+    let same: Vec<_> = now.controls.iter().filter(is_it).collect();
+    match same[..] {
+        [only] => Some(only),
+        _ => same.into_iter().find(|it| it.place == place),
     }
 }
 
-/// "4111 1111" as "41111111". Whatever has a letter in it can be a password, and stays as it is.
-fn without_gaps(text: &str) -> String {
-    let is_gap = |it: char| it.is_whitespace() || it == '-';
-    match text.contains(char::is_alphabetic) {
-        true => text.into(),
-        false => text.replace(is_gap, ""),
-    }
+fn is_empty(field: &Control) -> bool {
+    let value = field.value.as_deref();
+    value.is_none_or(|it| it.trim().is_empty())
+}
+
+fn address_of(look: &Look) -> Option<String> {
+    let address = look.window.as_ref()?.address.as_ref()?;
+    address.as_ref().ok().cloned()
 }
 
 /// Whether nothing is different after it, so that nothing is missing if it did not work.

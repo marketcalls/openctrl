@@ -1,6 +1,7 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
+use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
@@ -10,6 +11,7 @@ use super::page::overlap;
 use super::pixels::same_around;
 use super::pointer::{drag, drag_between, draw, hover, middle, send_mouse, spot_on};
 use super::read::{Limits, place, read};
+use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::takes_text;
 use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
@@ -318,6 +320,7 @@ impl Found {
         let nowhere = |focus: &Element| Some(focus) == self.window.as_ref();
         match self.app.get("AXFocusedUIElement") {
             Ok(Value::One(focus)) if is_inside(&focus, element) => Ok(()),
+            Ok(Value::One(focus)) if self.is_chosen_in(&focus) => Ok(()),
             Ok(Value::One(focus)) if !nowhere(&focus) => {
                 let name = focus.text("AXTitle").filter(|it| !it.is_empty());
                 let name = name.or_else(|| focus.text("AXDescription"));
@@ -327,6 +330,22 @@ impl Found {
             Ok(_) | Err(Failed::Unknown) if anywhere => Ok(()),
             _ => Err(Trouble::LostFocus(String::new())),
         }
+    }
+
+    /// The list around the control, if it is an entry of it, such as a file, and not a button beside the name of one.
+    fn list_of_entry(&self) -> Option<(Element, Element)> {
+        let control = self.control().ok()?;
+        let is_entry = control.role == Role::Row || control.in_list;
+        in_list(self.element().ok().filter(|_| is_entry)?).ok()?
+    }
+
+    /// Whether this is the list with the keyboard, and the control one of the entries that are selected there. No entry can have
+    /// the keyboard itself.
+    fn is_chosen_in(&self, focus: &Element) -> bool {
+        self.list_of_entry().is_some_and(|(list, entry)| {
+            let rows = selected_in(&list).unwrap_or_default();
+            list == *focus && rows.iter().any(|it| is_inside(it, &entry))
+        })
     }
 
     /// Puts the focus into the control. Gives back whether it was somewhere else before.
@@ -346,6 +365,12 @@ impl Found {
             if wait_until(SIGN / 2, || self.has_keys(false).is_ok()) {
                 return Ok(true);
             }
+        }
+        if let Some((list, _)) = self.list_of_entry()
+            && list.set("AXFocused", &Value::Flag(true)).is_ok()
+            && wait_until(SIGN / 2, || self.has_keys(false).is_ok())
+        {
+            return Ok(true);
         }
         match self.has_keys(false) {
             // Nothing came to the front, and whoever hears that tries the same control again.
@@ -810,7 +835,10 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
         return Err(switched_off());
     }
     match control.role {
-        Role::TextField | Role::TextArea => replace_text(found, wanted, watch, signal),
+        Role::TextField | Role::TextArea => match date(element)? {
+            Some(now) => set_date(found, wanted, now, signal),
+            None => replace_text(found, wanted, watch, signal),
+        },
         Role::Slider => {
             let number = number_in(wanted)?;
             let end = |name| {
@@ -889,6 +917,39 @@ fn own_text(field: &Element) -> Result<String, Failed> {
     let content = content(field)?.unwrap_or_default();
     let is_own = field.text("AXPlaceholderValue").as_ref() != Some(&content);
     Ok(if is_own { content } else { String::new() })
+}
+
+/// What a field holds that takes a moment and no text.
+fn date(field: &Element) -> Result<Option<f64>, Failed> {
+    Ok(match sure(field.get("AXValue"))? {
+        Some(Value::Date(now)) => Some(now),
+        _ => None,
+    })
+}
+
+/// Only what the words name is changed. A field with a first and a last day goes no further than that and says nothing.
+fn set_date(found: &Found, wanted: &str, now: f64, signal: &Signal) -> Done {
+    let element = found.element()?;
+    let new = dates::read(wanted, now).ok_or_else(|| {
+        Trouble::Failed(
+            "This field holds a date or a time. Write it like \u{201c}2027-01-15 14:00\u{201d}, or only the day or only the time."
+                .into(),
+        )
+    })?;
+    let words = new.clone().text();
+    let is_there = || content(element).ok().flatten() == words;
+    if is_there() {
+        return Ok(None);
+    }
+    found.ready(signal)?;
+    after_sending(element.set("AXValue", &new), &found.owner())?;
+    match wait_until(SIGN, is_there) {
+        true => Ok(None),
+        false => Err(Trouble::Failed(
+            "The field did not take this date. It holds another one now, or still the old one."
+                .into(),
+        )),
+    }
 }
 
 fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal) -> Done {
@@ -1040,6 +1101,11 @@ fn replace_words(
     watch: Option<&Watch>,
     signal: &Signal,
 ) -> Done {
+    if let Some(now) = date(found.element()?)? {
+        let mut words = content(found.element()?)?.unwrap_or_default();
+        words.replace_range(only_place(&words, old)?, new);
+        return set_date(found, &words, now, signal);
+    }
     let chosen = Chosen::new(found, old, signal)?;
     let (text, place) = (&chosen.text, chosen.place.clone());
     if text[place.clone()] == *new {
@@ -1087,6 +1153,12 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
     let element = found.element()?;
     if !takes_text(found.control()?.role) && !found.in_sheet {
         return Err(Trouble::Failed("This control takes no text.".into()));
+    }
+    // The content of a password field is never read, not even what kind it is.
+    if found.control()?.role == Role::TextField
+        && let Some(now) = date(element)?
+    {
+        return set_date(found, text, now, signal);
     }
     let pieces = pieces(text);
     if pieces.is_empty() {

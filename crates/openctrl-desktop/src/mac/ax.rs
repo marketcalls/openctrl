@@ -1,11 +1,12 @@
 //! The accessibility interface of macOS, wrapped so that nothing else here needs unsafe code for it.
 
+use super::dates;
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    CFArray, CFAttributedString, CFBoolean, CFDate, CFDateFormatter, CFDateFormatterStyle, CFNull,
-    CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGSize, Type,
+    CFArray, CFAttributedString, CFBoolean, CFDate, CFNull, CFNumber, CFRange, CFRetained,
+    CFString, CFType, CFURL, CGPoint, CGSize, Type,
 };
 use openctrl_core::screen::Trouble;
 use std::ffi::c_void;
@@ -29,6 +30,8 @@ pub enum Value {
     Size(f64, f64),
     /// Start and length, in UTF-16 units.
     Range(usize, usize),
+    /// Seconds since the beginning of 2001.
+    Date(f64),
     One(Element),
     Many(Vec<Element>),
 }
@@ -321,6 +324,7 @@ impl Value {
     pub fn text(self) -> Option<String> {
         match self {
             Value::Text(text) => Some(text),
+            Value::Date(at) => dates::in_words(at),
             _ => None,
         }
     }
@@ -387,7 +391,7 @@ fn read_value(value: &CFType) -> Option<Value> {
         return Some(Value::Text(text.string()?.to_string()));
     }
     if let Some(date) = value.downcast_ref::<CFDate>() {
-        return in_words(date).map(Value::Text);
+        return Some(Value::Date(date.absolute_time()));
     }
     if let Some(flag) = value.downcast_ref::<CFBoolean>() {
         return Some(Value::Flag(flag.as_bool()));
@@ -431,19 +435,6 @@ fn read_measure(value: &AXValue) -> Option<Value> {
     }
 }
 
-/// As the person's own system writes it.
-fn in_words(date: &CFDate) -> Option<String> {
-    let (day, time) = (
-        CFDateFormatterStyle::MediumStyle,
-        CFDateFormatterStyle::ShortStyle,
-    );
-    // SAFETY: documented to take nothing for the allocator, and nothing for the locale, which is the person's own then.
-    let format = unsafe { CFDateFormatter::new(None, None, day, time) }?;
-    // SAFETY: as above for the allocator. The other two are there.
-    let text = unsafe { CFDateFormatter::new_string_with_date(None, Some(&format), Some(date)) }?;
-    Some(text.to_string())
-}
-
 fn unpack<T: Copy>(value: &AXValue, kind: AXValueType, mut empty: T) -> Option<T> {
     // SAFETY: every caller passes a place of the type that belongs to the kind.
     let done = unsafe { value.value(kind, NonNull::from(&mut empty).cast::<c_void>()) };
@@ -459,6 +450,7 @@ fn write(value: &Value) -> Option<CFRetained<CFType>> {
         Value::Text(text) => Some(any(&*CFString::from_str(text))),
         Value::Number(number) => Some(any(&*CFNumber::new_f64(*number))),
         Value::Flag(flag) => Some(any(CFBoolean::new(*flag))),
+        Value::Date(at) => Some(any(&*CFDate::new(None, *at)?)),
         Value::One(element) => Some(any(&*element.0)),
         Value::Range(start, length) => {
             let mut range = CFRange {
@@ -532,10 +524,9 @@ mod tests {
     #[test]
     fn a_date_and_a_text_with_a_look_of_its_own_are_read_as_text() {
         let date = CFDate::new(None, 0.0).unwrap();
-        let Ok(Value::Text(date)) = read(date.as_ref()) else {
-            panic!("no text")
-        };
-        assert!(!date.is_empty());
+        let date = read(date.as_ref()).unwrap();
+        assert_eq!(date, Value::Date(0.0));
+        assert!(date.text().unwrap().starts_with("200"));
         let text = CFString::from_str("Dear Sam");
         // SAFETY: a text without any attributes.
         let text = unsafe { CFAttributedString::new(None, Some(&text), None) };

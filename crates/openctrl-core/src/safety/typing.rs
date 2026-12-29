@@ -235,13 +235,19 @@ impl Judge<'_> {
             Action::Type(_, text) | Action::SetValue(_, text) => Some(self.all_boxes(text)),
             _ => None,
         };
+        let gave_it = |place: &str| value.is_some_and(|value| self.told.gave_it_here(place, value));
         let is_here = |place: &str| {
             self.told.writes_into(place, page)
                 || self.told.fills_in_the_form(place)
-                || value.is_some_and(|value| self.told.gave_it_here(place, value))
+                || gave_it(place)
         };
         let named = named || self.reaches_only(is_here);
-        if !self.told.fills_in_secret || (named && !self.told.doubts()) || self.is_in_next_box() {
+        // Whoever gave it for this page did not doubt it, whatever the rest of the request says.
+        if !self.told.fills_in_secret
+            || (named && !self.told.doubts())
+            || self.reaches_only(gave_it)
+            || self.is_in_next_box()
+        {
             return Decision::Go;
         }
         let place = foreign.map_or(shown(&self.target.app.name, 40), |host| shown(host, 60));
@@ -1036,7 +1042,7 @@ fn is_cut(text: &str) -> bool {
 }
 
 /// Whether nearly all of the old text is still there, as after changing a word. Anything else would lose what somebody wrote.
-fn is_correction(old: &str, new: &str) -> bool {
+pub(crate) fn is_correction(old: &str, new: &str) -> bool {
     const CHANGED: usize = 5;
     let words = |text: &str| -> Vec<String> {
         let words = text.split(|c: char| !c.is_alphanumeric());

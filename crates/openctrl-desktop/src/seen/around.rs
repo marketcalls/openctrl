@@ -149,6 +149,14 @@ pub fn unticked(nodes: &[Node], root: usize) -> Vec<String> {
     names.filter(|it| !it.is_empty()).collect()
 }
 
+/// The names of the choices there that are on.
+pub fn chosen(nodes: &[Node], root: usize) -> Vec<String> {
+    let is_on = |it: &&Node| it.role == Role::RadioButton && it.value.as_deref() == Some("on");
+    let on = nodes[root..nodes[root].end].iter().filter(is_on);
+    let names = on.map(|it| it.name.trim().to_owned());
+    names.filter(|it| !it.is_empty()).collect()
+}
+
 /// With the names of what stands in the field beside the text, such as the people who get a message.
 fn content(nodes: &[Node], index: usize) -> String {
     let text = nodes[index].value.as_deref().unwrap_or_default();

@@ -30,7 +30,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus; select several files or rows (built) | 1 |
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
-| Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, and fills in codes with one box for each digit (built with a fake desktop, never tried on a real page) | 1 |
+| Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, also later, and fills in codes with one box for each digit. Sets the date and time fields of a Mac (built with a fake desktop, never tried on a real page) | 1 |
 | List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings. The volume also takes a number, the brightness only on Windows (built) | 1 |
 | Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |

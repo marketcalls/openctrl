@@ -14,12 +14,17 @@ use std::time::{Duration, Instant};
 pub struct Openctrl {
     program: PathBuf,
     app: Option<App>,
+    asks: bool,
 }
 
 /// The first one reports what happens. Only a benchmark build knows the others. It takes answers from a program, and keeps its
 /// saved tasks apart from those of the person, so that forgetting them costs nobody anything.
 const ALWAYS: [&str; 2] = ["--events", "--benchmark"];
 const FORGET: &str = "--forget-tasks";
+
+const NO_SHORTCUT: &str = "no_shortcut";
+const IS_TAKEN: &str =
+    "Another app has the shortcut Option + Space. If openctrl is already running, quit it first.";
 
 /// The first start of a new program can take a while, because the system looks at it first. No number contains it.
 const TO_START: Duration = Duration::from_secs(20);
@@ -32,6 +37,7 @@ impl Openctrl {
         Openctrl {
             program: program.into(),
             app: None,
+            asks: true,
         }
     }
 
@@ -41,10 +47,17 @@ impl Openctrl {
         let words: Vec<_> = words.collect();
         let missing = |_| Fault::App("openctrl did not start".into());
         let app = App::start_with_answers(&self.program, &words).map_err(missing)?;
-        let started = self.app.insert(app).wait_for("started", TO_START);
-        started
-            .map(|event| event.version)
-            .ok_or_else(|| Fault::App("openctrl did not start as a benchmark build".into()))
+        let app = self.app.insert(app);
+        match app.wait_for_one(&["started", NO_SHORTCUT], TO_START) {
+            Some(event) if event.name == NO_SHORTCUT => Err(Fault::App(IS_TAKEN.into())),
+            Some(event) => {
+                self.asks = event.asks.unwrap_or(true);
+                Ok(event.version)
+            }
+            None => Err(Fault::App(
+                "openctrl did not start as a benchmark build".into(),
+            )),
+        }
     }
 
     /// Starts it once and opens its bar, before anything counts. Returns its version, if it names one.
@@ -101,6 +114,10 @@ impl Subject for Openctrl {
 
     fn pid(&self) -> Option<u32> {
         self.app.as_ref().map(App::pid)
+    }
+
+    fn asks(&self) -> bool {
+        self.asks
     }
 
     fn ask(&mut self, request: &str) -> Result<Instant, Fault> {
@@ -199,6 +216,33 @@ mod tests {
             app.end(false);
             assert_eq!((app.pid(), app.hear(Duration::ZERO)), (None, Heard::Ended));
         }
+    }
+
+    #[test]
+    fn it_says_whether_it_asks_before_risky_steps() {
+        for (more, asks) in [
+            (r#","asks":false"#, false),
+            (r#","asks":true"#, true),
+            ("", true),
+        ] {
+            let script = Script::write(&format!(
+                r#"echo '{{"event":"started","ticks":1,"version":"0.1.0"{more}}}'; read -r wait"#
+            ));
+            let mut app = Openctrl::new(&script.0);
+            app.start(false).unwrap();
+            assert_eq!(app.asks(), asks, "{more}");
+        }
+    }
+
+    /// Only one program gets the keys, and the person may use openctrl themselves.
+    #[test]
+    fn an_app_without_its_shortcut_is_not_measured_and_says_why() {
+        let script = Script::write(r#"echo '{"event":"no_shortcut","ticks":1}'; read -r wait"#);
+        let began = Instant::now();
+        let refused = Openctrl::new(&script.0).start(false);
+        let why = "Another app has the shortcut Option + Space. If openctrl is already running, quit it first.";
+        assert_eq!(refused, Err(Fault::App(why.into())));
+        assert!(began.elapsed() < TO_START / 2);
     }
 
     /// As every released version does, because it does not know the words.

@@ -3,7 +3,7 @@
 use super::Canvas;
 use super::decision::{self, Decision, ask, ask_by_name, deletes};
 use super::judge::{Judge, says};
-use super::meaning::{self, Kind, is_only_price};
+use super::meaning::{self, Kind, Shape, is_only_price};
 use super::names::{self, capital, read, shown};
 use super::said::{doubtful, is_furniture};
 use super::unasked::Act;
@@ -13,6 +13,16 @@ use crate::screen::{Control, Role};
 impl Judge<'_> {
     /// Something from the list of what needs a yes, unless the person already gave it.
     pub fn does(&self, kind: Kind, control: Option<&Control>) -> Decision {
+        let does = self.does_one_thing(kind, control);
+        // "Delete and notify"
+        let name = control.map(|control| control.name.as_str());
+        match name.filter(|name| kind == Kind::Delete && tells_somebody(name)) {
+            Some(name) => decision::does(Act::named(Kind::Send, Some(name)), does),
+            None => does,
+        }
+    }
+
+    fn does_one_thing(&self, kind: Kind, control: Option<&Control>) -> Decision {
         let name = control.map(|control| control.name.as_str());
         if kind == Kind::Send {
             return self.send(name, None);
@@ -387,12 +397,20 @@ impl Judge<'_> {
         let button = self.target.control.as_ref();
         let around = button.map(|button| self.texts_around(button));
         let warned = self.if_warned(around.unwrap_or_default(), asked);
-        let may_be_a_title = button.is_some_and(|it| {
-            use Role::{Cell, Heading, Link, List, Row, Tab, Table, Text};
-            let titles = [Link, Row, Cell, Text, Heading, List, Table, Tab];
-            it.name == name && titles.contains(&it.role)
-        });
-        match meaning::kind_in_other_words(name, may_be_a_title) {
+        let shape = match button.filter(|it| it.name == name).map(|it| it.role) {
+            Some(Role::Link) => Shape::Link,
+            Some(
+                Role::Row
+                | Role::Cell
+                | Role::Text
+                | Role::Heading
+                | Role::List
+                | Role::Table
+                | Role::Tab,
+            ) => Shape::Title,
+            _ => Shape::Button,
+        };
+        match meaning::kind_in_other_words(name, shape) {
             Some(kind) => decision::does(Act::of(kind), warned),
             None => warned,
         }
@@ -549,6 +567,18 @@ pub(super) fn has_ending(text: &str) -> bool {
         !name.is_empty()
             && (2..=5).contains(&ending.len())
             && ending.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// "Delete and notify", but neither "Delete and don't notify" nor "Delete mail"
+fn tells_somebody(name: &str) -> bool {
+    const TELLS: [&str; 6] = ["notify", "send", "email", "mail", "tell", "inform"];
+    const NOT: [&str; 5] = ["dont", "not", "without", "never", "no"];
+    let words = read(name).words;
+    let before = |at: usize| at.checked_sub(1).map_or("", |at| words[at].as_str());
+    words.iter().enumerate().any(|(at, word)| {
+        let is_second = before(at) == "and" || word == "notify" && at > 0;
+        TELLS.contains(&word.as_str()) && is_second && !NOT.contains(&before(at))
     })
 }
 

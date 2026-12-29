@@ -189,7 +189,7 @@ const WORDS: &[(Kind, &str)] = &[
 
 /// They begin like something from the list above, and are harmless.
 const HARMLESS_ANYWAY: &str = "\
-     clear search, submit search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
+     before sending, clear search, submit search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
      send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
@@ -699,10 +699,30 @@ pub(super) fn of(name: &Name) -> Meaning {
 
 /// What a button in another language does, as far as openctrl knows the word. A title may hold the word too, and then it only
 /// opens something, unless the word is nearly all of it or a price stands there.
-pub(super) fn kind_in_other_words(name: &str, may_be_a_title: bool) -> Option<Kind> {
+pub(super) fn kind_in_other_words(name: &str, from: Shape) -> Option<Kind> {
+    use Kind::{Buy, Cancel, Delete, Pay, Send, Uninstall};
     let entry = foreign::find(&read(name))?;
-    let is_button = !may_be_a_title || entry.is_most_of(name) || costs(name);
-    entry.kind.filter(|_| is_button)
+    let kind = entry.kind?;
+    let is_button = match from {
+        Shape::Button => true,
+        _ if entry.is_most_of(name) || costs(name) => true,
+        // Pages give a link the look of a button. The other kinds are ordinary words of headlines, such as "permission".
+        Shape::Link => {
+            matches!(kind, Buy | Pay | Delete | Cancel | Uninstall | Send)
+                && entry.is_an_order(name)
+        }
+        Shape::Title => false,
+    };
+    is_button.then_some(kind)
+}
+
+/// What shows a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shape {
+    Button,
+    Link,
+    /// A row, a heading and the like. They show the subject of a mail or the name of a song.
+    Title,
 }
 
 /// "Cancel" itself, and "Cancel upload": nothing is lost that was there before.

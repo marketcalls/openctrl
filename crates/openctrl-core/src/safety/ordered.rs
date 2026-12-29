@@ -1,6 +1,7 @@
 //! What a request orders. "Send it" does, "read the mail before you send it", "where is my order?" and "tell Sam to pay" do not.
 //! Whoever wants no questions has nothing but these words between the AI and a button, so a word that is only there does not count.
 
+use super::known;
 use super::names::read;
 use crate::address::Address;
 
@@ -184,6 +185,10 @@ pub(super) enum About {
 pub(super) struct Request {
     words: Vec<Word>,
 }
+
+/// What can be moved and changed as well, and is in no calendar.
+const OTHERS: &str = "mail mails email emails message messages file files folder note notes document documents photo link title \
+                      name color text list";
 
 impl Request {
     pub(super) fn of(text: &str) -> Request {
@@ -464,12 +469,51 @@ impl Request {
         both.any(|words| self.says_to(&words) == Some(true))
     }
 
+    /// "Move it to two" and "make it every week", but not "move it to the archive". Nothing if it is about neither.
+    pub(super) fn changes_a_time(&self) -> Option<bool> {
+        const MOVES: &str = "move push shift change put";
+        /// "By an hour" and "to the next Friday"
+        const BETWEEN: &str = "the a an this next about around half early late";
+        const TIMES: &str = "tomorrow today tonight noon midnight morning afternoon evening minutes hour hours day days week \
+                             weeks weekend month one two three four five six seven eight nine ten eleven twelve quarter";
+        const THINGS: &str = "it this that meeting appointment event booking reservation";
+        const HOW: &str = "every daily weekly monthly yearly longer shorter earlier later";
+        let is_time = |word: &str| {
+            let first = word.chars().next();
+            is_in(TIMES, word)
+                || known::is_name(word)
+                || first.is_some_and(|it| it.is_ascii_digit())
+        };
+        let new_time = |at: usize| {
+            let mut next =
+                (at + 1..self.words.len()).take_while(|&next| self.is_together(at, next));
+            let to = next
+                .find(|&next| is_in("to by", self.text(next)) || is_in(OTHERS, self.text(next)));
+            let to = to.filter(|&to| is_in("to by", self.text(to)))?;
+            let time = next.find(|&next| !is_in(BETWEEN, self.text(next)))?;
+            is_time(self.text(time)).then(|| self.text(to))
+        };
+        let how = |at: usize| {
+            let is_one = self.text(at) == "make" && is_in(THINGS, self.after(at));
+            let mut next =
+                (at + 1..self.words.len()).take_while(|&next| self.is_together(at, next));
+            next.find(|&next| is_one && is_in(HOW, self.text(next)))
+                .map(|next| self.text(next))
+        };
+        let moves = |at: usize| {
+            let verb = MOVES.split(' ').find(|verb| self.is_verb(at, verb));
+            verb.and_then(|verb| Some([verb, new_time(at)?]))
+        };
+        let all = 0..self.words.len();
+        all.filter_map(|at| moves(at).or_else(|| Some(["make", how(at)?])))
+            .filter_map(|words| self.says_to(&words))
+            .max()
+    }
+
     /// "Move my three o'clock meeting to Friday", but not "move the mail about the meeting". Nothing if it is about neither.
     pub(super) fn moves_a_meeting(&self) -> Option<bool> {
         const VERBS: &str = "move push shift change put";
         const MEETINGS: &str = "meeting appointment event booking reservation";
-        const OTHERS: &str = "mail mails email emails message messages file files folder note notes document documents photo \
-                              link title name color text list";
         let is_moved = |verb: &str, meeting: &str| {
             (0..self.words.len()).any(|at| {
                 let mut next = (at + 1..self.words.len())
@@ -923,9 +967,16 @@ impl Request {
             return Some(at);
         }
         let word = self.text(at);
+        // "Make the mail friendlier"
+        const DIFFERENT: &str = "a bit much even little more less sound look feel read shorter longer bigger smaller larger \
+                                 clearer nicer kinder warmer softer friendlier politer simpler easier better stronger \
+                                 funnier lighter darker brighter bolder bold italic formal casual polite friendly short \
+                                 long clear simple big small nice perfect black white red green blue grey yellow orange";
+        let is_changed = is_in(DIFFERENT, self.after(at));
         let (_, made_by) = THINGS.iter().find(|(things, _)| is_in(things, word))?;
         let makes = |at: &usize| {
             is_in(made_by, self.text(*at))
+                && !(is_changed && self.text(*at) == "make")
                 && !is_in("me us", self.after(*at))
                 && !self.is_a_thing(*at)
         };

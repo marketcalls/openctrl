@@ -179,7 +179,7 @@ pub struct Look {
     pub menu: Vec<MenuItem>,
     pub selection: Option<String>,
     /// The letter before the caret, or before what is selected, in the field with the focus. Empty at the beginning of the text,
-    /// and nothing if nobody can tell. No AI needs it.
+    /// and nothing if nobody can tell. An AI hears only that it is the beginning.
     pub before_caret: Option<String>,
     pub picture: Option<Picture>,
 }
@@ -237,6 +237,8 @@ pub struct Target {
     pub around: Vec<String>,
     /// The names of the boxes and switches among them that are off.
     pub unticked: Vec<String>,
+    /// The names of the choices among them that are on, where only one of several can be.
+    pub chosen: Vec<String>,
     /// The texts around were read to the end. Without that, nothing is sent without a question.
     pub complete: bool,
     /// The app itself says that the texts around belong to a dialog or a form. Otherwise it only looks like one.

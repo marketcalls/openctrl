@@ -726,6 +726,7 @@ impl Found {
         self.target.around = near.said.iter().map(|it| it.text.clone()).collect();
         self.target.fields = near.fields;
         self.target.unticked = near.unticked;
+        self.target.chosen = near.chosen;
         self.target.complete = near.complete;
         self.target.certain = near.certain;
         self.said = near.said;

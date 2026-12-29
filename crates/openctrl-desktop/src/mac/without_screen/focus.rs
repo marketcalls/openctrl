@@ -22,6 +22,69 @@ fn a_button_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
     assert_eq!(desk.sent(), [""; 0]);
 }
 
+/// The file is what a person means. The keyboard belongs to the list around it, and no row can have it.
+#[test]
+fn a_key_for_a_selected_file_goes_to_its_list() {
+    const LIST: &str = "
+AXOutline Files
+  AXRow
+    AXStaticText =Letter
+  AXRow
+    AXStaticText =Photo
+    AXButton Delete
+  AXRow
+    AXStaticText =Song
+AXTextField Search=";
+    let play = |selected: &[usize], focus: usize, name: &str| {
+        let (mut desk, all) = Desk::new(LIST);
+        for row in [1, 3, 5, 6] {
+            fake::never_has_the_focus(&all[row]);
+        }
+        let rows = selected.iter().map(|&it| all[it].clone()).collect();
+        fake::set(&all[0], "AXSelectedRows", Value::Many(rows));
+        desk.app.focus(&all[focus]);
+        let look = desk.look();
+        let copy = Action::Key(id(&look, name), keys("c", true));
+        let done = desk.run(&look, copy);
+        let sent = desk.sent().iter().any(|it| it.starts_with("key"));
+        // Anywhere else it would do something to another thing.
+        let keyboard = desk.app.app.one("AXFocusedUIElement");
+        assert!(!sent || keyboard.as_ref() == Some(&all[0]));
+        (done, sent)
+    };
+    let (list, letter, photo, search) = (0, 1, 3, 8);
+    assert_eq!(play(&[letter], list, "Letter"), (Ok(None), true));
+    // All that are selected are copied, whichever of them it names.
+    assert_eq!(play(&[letter, photo], list, "Photo"), (Ok(None), true));
+    // After the search, the keyboard is still in its field.
+    assert_eq!(play(&[letter], search, "Letter"), (Ok(None), true));
+
+    // It would copy another file, or none.
+    for selected in [&[photo][..], &[]] {
+        for focus in [list, search] {
+            let (done, sent) = play(selected, focus, "Letter");
+            assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+            assert!(!sent, "{selected:?} {focus}");
+        }
+    }
+    // A key for a button is one for the button.
+    let (done, sent) = play(&[photo], list, "Delete");
+    assert!(matches!(done, Err(Trouble::Failed(_))) && !sent, "{done:?}");
+}
+
+/// The same where the files are pictures beside each other.
+#[test]
+fn a_key_for_a_selected_picture_of_a_file_goes_to_its_list() {
+    let (mut desk, all) = Desk::new("AXList Files\n  AXImage letter.txt\n  AXImage photo.png");
+    fake::never_has_the_focus(&all[1]);
+    let chosen = Value::Many(vec![all[1].clone()]);
+    fake::set(&all[0], "AXSelectedChildren", chosen);
+    desk.app.focus(&all[0]);
+    let look = desk.look();
+    let copy = Action::Key(id(&look, "letter.txt"), keys("c", true));
+    assert_eq!(desk.run(&look, copy), Ok(None));
+}
+
 #[test]
 fn what_is_in_a_field_is_not_told_as_its_name() {
     let (mut desk, drawn) = Desk::new("AXTextArea =Dear Sam\nAXButton Cancel");

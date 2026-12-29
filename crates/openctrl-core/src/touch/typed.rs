@@ -14,6 +14,7 @@ use crate::safety::{Boxes, Told};
 use crate::screen::{Control, Look, Role, Trouble, WindowId};
 use crate::short::Short;
 use crate::spoken::plain_words;
+use crate::task::taken::took_all;
 use crate::task::{Hands, Outcome, System};
 use std::time::{Duration, SystemTime};
 
@@ -499,6 +500,53 @@ pub(super) fn write(
         local::step(&action, look, told, hands)?;
     }
     Ok(())
+}
+
+/// What stands in the field now, if a number was written into it. One that was cut is written once more without its gaps, if
+/// nothing else stood there. The person looks at the words themselves, but hardly at the last digit of a long number.
+pub(super) fn with_all_digits(
+    pieces: Vec<Piece>,
+    (look, field): (&Look, &Control),
+    told: &Told,
+    hands: &mut Hands,
+) -> Result<Vec<Piece>, Outcome> {
+    const NOT_ALL: &str = "This field did not take all of it.";
+    let is_gap = |it: char| it == ' ' || it == '-';
+    let [Piece::Text(text)] = &pieces[..] else {
+        return Ok(pieces);
+    };
+    let is_number = text.contains(|it: char| it.is_ascii_digit())
+        && text.chars().all(|it| it.is_ascii_digit() || is_gap(it));
+    let is_spread =
+        || !boxes::steps(&look.controls, &Action::Type(field.id, text.clone())).is_empty();
+    if !is_number || field.role != Role::TextField || is_spread() {
+        return Ok(pieces);
+    }
+    let was_empty = content(field).is_some_and(|it| it.trim().is_empty());
+    let has_all = |now: &Look, pieces: &[Piece], text: &str| {
+        let there = still_there(field, look, now, pieces).and_then(content);
+        there.is_none_or(|value| took_all(value, text, was_empty))
+    };
+    let now = hands.desktop.look_at_front(false).map_err(local::stuck)?;
+    if has_all(&now, &pieces, text) {
+        return Ok(pieces);
+    }
+    let shorter = text.replace(is_gap, "");
+    let same = still_there(field, look, &now, &pieces).filter(|_| was_empty && shorter != *text);
+    let not_all = || Outcome::Said(NOT_ALL.into());
+    let same = same.ok_or_else(not_all)?;
+    let again = Action::SetValue(same.id, shorter.clone());
+    local::step(&again, &now, told, hands).map_err(|end| match end {
+        // Whatever is wrong with the second try, a part of the number is what stands there.
+        Outcome::Said(_) | Outcome::Stuck(Trouble::Failed(_)) => not_all(),
+        end => end,
+    })?;
+    let now = hands.desktop.look_at_front(false).map_err(local::stuck)?;
+    let shorter = vec![Piece::Text(shorter)];
+    match has_all(&now, &shorter, shorter[0].text()) {
+        true => Ok(shorter),
+        false => Err(not_all()),
+    }
 }
 
 /// The field with the caret, if it is the one from before. Some lose their name as soon as something is written in them.

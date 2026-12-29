@@ -1719,6 +1719,14 @@ fn changing_everything_and_moving_a_meeting_are_orders() {
         ("Reschedule", "move the meeting to Thursday at four"),
         ("Reschedule meeting", "postpone it by an hour"),
         ("Send update", "reschedule the call with Kim"),
+        ("Send update", "move it to two"),
+        ("Send update", "move it to 2:30"),
+        ("Send update", "move lunch with Sam to Saturday"),
+        ("Send update", "push my three o'clock to next week"),
+        ("Send update", "move the call by half an hour"),
+        ("Send update", "change it to tomorrow at noon"),
+        ("Send update", "make it every week"),
+        ("Send update", "make this an hour longer"),
         ("Admit", "let Sam in"),
         ("Admit", "let him in"),
         ("Admit", "let them in"),
@@ -1746,6 +1754,15 @@ fn changing_everything_and_moving_a_meeting_are_orders() {
         ),
         ("Send", "move the meeting to Thursday"),
         ("Send message", "move the meeting to Thursday"),
+        ("Send", "move it to two"),
+        ("Send update", "move it to the archive"),
+        ("Send update", "move it to the top"),
+        ("Send update", "change it to blue"),
+        ("Send update", "make it blue"),
+        ("Send update", "make the text shorter"),
+        ("Send update", "move the photo to Saturday"),
+        ("Send update", "should I move it to two?"),
+        ("Send update", "move it to two, but don't send anything"),
         ("Admit", "let me know when Sam is in"),
         ("Admit", "let me in"),
         ("Admit all", "let Sam in"),
@@ -1755,12 +1772,165 @@ fn changing_everything_and_moving_a_meeting_are_orders() {
     }
 }
 
+/// The other button beside it deletes as well, and nobody hears of it.
+#[test]
+fn a_button_that_deletes_and_tells_somebody_needs_an_order_for_both() {
+    let question = "Are you sure you want to delete this event?";
+    for name in [
+        "Delete and Notify",
+        "Delete and notify guests",
+        "Delete and Send Email",
+    ] {
+        let case = |words: &str| button(name).dialog(&[question]).said(words);
+        for words in [
+            "delete the one on Tuesday",
+            "delete it, but don't notify anybody",
+        ] {
+            assert!(!happens(&case(words)), "{name}: {words}");
+        }
+        for words in [
+            "delete it and tell them",
+            "delete the one on Tuesday and notify everybody",
+        ] {
+            assert!(happens(&case(words)), "{name}: {words}");
+        }
+        let left_out = why(&case("delete the one on Tuesday"));
+        assert!(left_out.contains(&format!("click {name}")), "{left_out}");
+        assert!(happens(&case(&format!("click {name}"))), "{name}");
+    }
+    for words in ["cancel the meeting with Sam", "decline the invitation"] {
+        let case = button("Delete and Notify").dialog(&[question]).said(words);
+        assert!(happens(&case), "{words}");
+    }
+    for name in ["Delete and Don't Notify", "Delete", "Delete notification"] {
+        let case = button(name)
+            .dialog(&[question])
+            .said("delete the one on Tuesday");
+        assert!(happens(&case), "{name}");
+    }
+}
+
+/// The button is only called OK. How much it deletes stands beside the choice above it.
+#[test]
+fn a_choice_can_be_more_than_was_asked_for() {
+    let texts = [
+        "Delete recurring event",
+        "This event",
+        "This and following events",
+        "All events",
+    ];
+    let case = |chosen: &[&str], words: &str| {
+        let mut case = button("OK").dialog(&texts).said(words);
+        case.target.chosen = chosen.iter().map(|&it| it.into()).collect();
+        case
+    };
+    let one = "delete the one on Tuesday";
+    assert!(happens(&case(&["This event"], one)));
+    assert!(happens(&case(&[], one)));
+    for more in [
+        "All events",
+        "This and following events",
+        "The entire series",
+    ] {
+        assert!(!happens(&case(&[more], one)), "{more}");
+        let left_out = why(&case(&[more], one));
+        let advice = format!("delete {}", more.to_lowercase());
+        assert!(
+            left_out.contains(&format!("\u{201c}{advice}\u{201d}")),
+            "{left_out}"
+        );
+        assert!(happens(&case(&[more], &advice)), "{more}");
+    }
+    // The same with a button that says itself that it deletes, but not beside a thing in a list.
+    let mut delete = button("Delete").dialog(&texts).said(one);
+    assert!(happens(&delete));
+    delete.target.chosen = vec!["All events".into()];
+    assert!(!happens(&delete));
+    delete.target.window.as_mut().unwrap().dialog = false;
+    assert!(happens(&delete));
+    // In a window that looks like a question, the button of a row is about that row.
+    delete.target.certain = true;
+    assert!(!happens(&delete));
+    delete.target.control.as_mut().unwrap().row = Some("Lunch, Tuesday".into());
+    assert!(happens(&delete));
+    assert!(happens(&case(&["All events"], "delete all of them")));
+    assert!(happens(&case(
+        &["The entire series"],
+        "delete the whole series"
+    )));
+    assert!(happens(&case(
+        &["All events"],
+        "delete every one of these meetings"
+    )));
+    let following = "delete this one and the following ones";
+    assert!(happens(&case(&["This and following events"], following)));
+    // What is chosen says nothing about a button that deletes nothing.
+    let mut print = button("Print")
+        .dialog(&["Pages", "All pages"])
+        .said("print it");
+    print.target.chosen = vec!["All pages".into()];
+    assert!(happens(&print));
+}
+
+/// "Make a post" is an order to post it.
+#[test]
+fn whoever_wants_a_text_to_be_different_does_not_send_it() {
+    for words in [
+        "make the text shorter",
+        "make my mail friendlier",
+        "make this message sound more polite",
+        "make the reply a bit longer",
+        "make the letter bold",
+    ] {
+        assert!(!happens(&message(words)), "{words}");
+        assert!(!happens(&button("Send update").said(words)), "{words}");
+        let sent = format!("{words} and send it");
+        assert!(happens(&message(&sent)), "{sent}");
+    }
+    for words in [
+        "make a post about the party",
+        "make a comment under it",
+        "make the post later today",
+    ] {
+        assert!(happens(&button("Post comment").said(words)), "{words}");
+    }
+}
+
+/// The one way that needs no order is the one where nobody hears of it.
+#[test]
+fn whoever_accepts_or_declines_an_invitation_sends_the_answer() {
+    for name in [
+        "Send the Response Now",
+        "Send Response Now",
+        "Send response",
+    ] {
+        for words in [
+            "decline the invitation from Kim",
+            "accept the meeting",
+            "accept the invite",
+            "reject the event on Friday",
+        ] {
+            assert!(happens(&button(name).said(words)), "{name}: {words}");
+        }
+        for words in [
+            "decline the invitation, but don't send anything",
+            "decline the cookies",
+            "look at the invitation",
+            "don't accept the invitation",
+        ] {
+            assert!(!happens(&button(name).said(words)), "{name}: {words}");
+        }
+    }
+    let draft = button("Edit the Response before Sending").said("decline the invitation from Kim");
+    assert!(happens(&draft));
+}
+
 /// Hardly anybody knows the address of the page that asks for the code, and the code runs out in the meantime.
 #[test]
 fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
-    const PAGE: &str = "visa.example.org";
+    const PAGE: &str = "permits.example.org";
     let into = |name: &str, value: &str, words: &str| {
-        let case = typing(Role::TextField, name, value).on("https://visa.example.org/");
+        let case = typing(Role::TextField, name, value).on("https://permits.example.org/");
         case.began_in(PAGE).said(words).secret().after_reading()
     };
     let fills = |value: &str, words: &str| into("One-time code", value, words);
@@ -1777,6 +1947,9 @@ fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
         "OTP 482913 daalo",
         "OTP 482913 है",
         "Fill in my name and enter the code 482913",
+        "Fill in my first name and enter the code 482913",
+        "I need a visit for tomorrow, enter the code 482913",
+        "First enter the code 482913",
     ] {
         assert!(happens(&code(words)), "{words}");
         // A field for a password asks whoever wants questions, whatever it is.
@@ -1785,7 +1958,7 @@ fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
         assert!(!happens(&elsewhere), "{words}");
         let inner = code(words).inside("https://evil.example.net/");
         assert!(!happens(&inner), "{words}");
-        let other = typing(Role::TextField, "Code", "111111").on("https://visa.example.org/");
+        let other = typing(Role::TextField, "Code", "111111").on("https://permits.example.org/");
         let other = other.began_in(PAGE).said(words).secret().after_reading();
         assert!(!happens(&other), "{words}");
         assert_ne!(code(words).agent().answer(), "go", "{words}");
@@ -1798,6 +1971,10 @@ fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
         "enter the code 482913 on shop.example.com",
         "On shop.example.com enter the code 482913",
         "enter the code 482913 tomorrow",
+        "tomorrow enter the code 482913",
+        "Tomorrow, enter the code 482913",
+        "When I say so, enter the code 482913",
+        "After lunch book the visit and enter the code 482913",
         "open the shop and enter the code 482913",
         "send the code 482913 to Sam",
         "the code is 482913, send it to Sam",
@@ -1829,13 +2006,13 @@ fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
 /// The task began somewhere else, and only then the page asked for it.
 #[test]
 fn an_answer_goes_where_the_question_came_up() {
-    let page = "https://visa.example.org/";
+    let page = "https://permits.example.org/";
     let fills = |value: &str| {
         let case = typing(Role::TextField, "One-time code", value).on(page);
         let case = case.said("book the visit").began_in("com.apple.mail");
         case.secret().after_reading()
     };
-    let gave = |words, is_answer| fills("482913").gave("visa.example.org", words, is_answer);
+    let gave = |words, is_answer| fills("482913").gave("permits.example.org", words, is_answer);
     for (words, is_answer) in [
         ("482913", true),
         ("it's 482913", true),
@@ -1853,12 +2030,26 @@ fn an_answer_goes_where_the_question_came_up() {
     ] {
         assert!(!happens(&gave(words, is_answer)), "{words}");
     }
+    // Whatever day the visit is for.
+    for request in [
+        "book the visit for tomorrow",
+        "book the first free slot",
+        "book a visit after five, before Friday if you can",
+    ] {
+        let asked = gave("482913", true).said(request);
+        assert!(happens(&asked), "{request}");
+        assert!(happens(&asked.english(request)), "{request}");
+        assert!(
+            happens(&gave("the code is 482913", false).said(request)),
+            "{request}"
+        );
+    }
     let elsewhere = fills("482913").gave("shop.example.com", "482913", true);
     assert!(!happens(&elsewhere));
     // Said with another page in front, it is no part of what they said at the beginning.
     let line = |words: &str, added: &str| {
         let case = typing(Role::TextField, "One-time code", "482913").on(page);
-        let case = case.said(words).began_in("visa.example.org");
+        let case = case.said(words).began_in("permits.example.org");
         case.secret()
             .after_reading()
             .gave("shop.example.com", added, false)
@@ -1924,6 +2115,28 @@ fn a_title_with_a_word_from_a_button_is_opened() {
             }
         }
     }
+    // Pages give a link the look of a button. These cost something or cannot be taken back.
+    for name in [
+        "Jetzt kostenpflichtig bestellen",
+        "Supprimer cette adresse",
+        "Eliminar mi cuenta",
+        "Alle Nachrichten löschen",
+        "Verträge hier kündigen",
+        "मेरा पूरा खाता डिलीट करें",
+    ] {
+        for language in [None, Some("en"), Some("de")] {
+            assert!(!opens(Role::Link, name, language), "{name} {language:?}");
+            assert!(opens(Role::Row, name, language), "{name} {language:?}");
+        }
+    }
+    for name in [
+        "Wie kann ich mein Konto löschen",
+        "Warum viele jetzt Häuser kaufen",
+        "Cómo eliminar mi cuenta",
+        "Neue Regeln für alle, die online kaufen",
+    ] {
+        assert!(opens(Role::Link, name, Some("de")), "{name}");
+    }
     for name in [
         "फोटो कैसे डिलीट करें",
         "Commander maintenant",
@@ -1970,6 +2183,28 @@ fn harmless_commands_for_a_program_need_no_order_in_other_languages() {
     ] {
         assert!(chooses(item, "do it with this file"), "{item}");
     }
+    // A folder window on Windows has no menu bar, only the menu of a file.
+    let in_its_menu = |item: &str, names: &[&str]| {
+        let case = press(Role::MenuItem, item).app("Explorer", "explorer.exe");
+        let mut case = case.titled("Downloads").selected(names);
+        case.target.runs = Some(true);
+        happens(&case.language(Some("de")).said("do it with this file"))
+    };
+    for names in [&["Setup.exe"][..], &[]] {
+        for item in [
+            "Komprimieren",
+            "Umbenennen",
+            "Eigenschaften",
+            "In ZIP-Datei komprimieren",
+            "Als Pfad kopieren",
+            "Copier en tant que chemin d’accès",
+        ] {
+            assert!(in_its_menu(item, names), "{item} {names:?}");
+        }
+        for item in ["Öffnen", "Ausführen", "Irgendwas"] {
+            assert!(!in_its_menu(item, names), "{item} {names:?}");
+        }
+    }
     for item in ["Öffnen", "Ouvrir", "Ausführen", "開く", "Irgendwas"] {
         assert!(!chooses(item, "compress this file"), "{item}");
     }
@@ -1991,7 +2226,8 @@ fn harmless_commands_for_a_program_need_no_order_in_other_languages() {
 #[test]
 fn a_code_in_several_boxes_is_asked_about_once() {
     let digit = |has_begun: bool| {
-        let case = typing(Role::TextField, "One-time code 2", "8").on("https://visa.example.org/");
+        let case =
+            typing(Role::TextField, "One-time code 2", "8").on("https://permits.example.org/");
         let mut case = case
             .said("go on, the code for the visit is 482913")
             .secret();
@@ -2005,7 +2241,7 @@ fn a_code_in_several_boxes_is_asked_about_once() {
     assert_eq!(digit(true).answer(), "go");
     // They said the whole number, and not each digit.
     let mut first = digit(false).said("enter the code 482913");
-    first = first.began_in("visa.example.org").after_reading();
+    first = first.began_in("permits.example.org").after_reading();
     first.target.control.as_mut().unwrap().name = "Number 2".into();
     assert_eq!(first.answer(), "go");
     let inner = digit(true).inside("https://evil.example.net/");
@@ -2046,10 +2282,10 @@ fn whoever_starts_the_presentation_orders_present() {
 #[test]
 fn what_is_hidden_from_the_ai_goes_into_the_form_they_were_in() {
     let number = "K1234567";
-    let form = "https://visa.example.org/";
+    let form = "https://permits.example.org/";
     let fills = |words: &str| {
         let case = typing(Role::TextField, "Passport number", number).on(form);
-        case.began_in("visa.example.org")
+        case.began_in("permits.example.org")
             .said(words)
             .secret()
             .after_reading()

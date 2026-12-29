@@ -186,6 +186,8 @@ pub struct World {
     pub selection: Option<String>,
     /// What the fields of this page make of what is written into them.
     pub takes: Option<fn(&str) -> String>,
+    /// What a field makes of its text once something else gets the focus.
+    pub leaves: Option<fn(&str) -> String>,
     /// The stand-ins for the rules let everything pass.
     pub lax: bool,
     /// The rules heard that openctrl read a text from somebody else.
@@ -232,6 +234,7 @@ impl World {
             rules: None,
             signal: Signal::default(),
             takes: None,
+            leaves: None,
             sent: Vec::new(),
             inputs: Vec::new(),
             reports: Vec::new(),
@@ -720,6 +723,7 @@ impl World {
 
     fn write(&mut self, control: &Control, before: String, text: &str) {
         if let Ok(line) = self.line(control) {
+            self.leave_others(line);
             let text = before + text;
             let value = self
                 .takes
@@ -728,8 +732,21 @@ impl World {
         }
     }
 
+    fn leave_others(&mut self, line: usize) {
+        let Some(leaves) = self.leaves else {
+            return;
+        };
+        for (at, thing) in self.front_mut().things.iter_mut().enumerate() {
+            let value = &mut thing.control.value;
+            if at != line && thing.control.role == Role::TextField && value.is_some() {
+                *value = value.as_deref().filter(|it| !it.is_empty()).map(leaves);
+            }
+        }
+    }
+
     fn press(&mut self, control: &Control) -> Result<(), Trouble> {
         let line = self.line(control)?;
+        self.leave_others(line);
         match self.front().things[line].effect.clone() {
             Effect::Nothing => {}
             Effect::Send(field) => {

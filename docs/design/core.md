@@ -303,8 +303,10 @@ changed nothing, a dialog came up, the page was still loading after a button tha
 with what was written into it. Without such a sign, "done" counts at once, because a second look costs another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
-something else than what was written, the reply ends there, and the AI hears what the field holds now. An amount counts as the same
-only with its point at the same place. A code with one box for each digit, or a card number in boxes of four, is written part by
+something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
+only when something else is used, so openctrl looks at all fields that it filled after every later step, and tells each change
+once. An amount counts as the same only with its point at the same place, and a time or a day in any way of writing it. A step that
+would turn a text of several lines into one is not done the first time: the AI hears why, and can send it again. A code with one box for each digit, or a card number in boxes of four, is written part by
 part, and every part goes through the safety rules. The AI also hears the hint in a field, such as "MM/DD/YYYY", and under which
 heading each of several equal buttons stands.
 
@@ -398,7 +400,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
-    subscription, an account or "all" needs a word of its own.
+    subscription, an account or "all" needs a word of its own. So does a button that does two things, such as "Delete and notify",
+    and a choice above the button that means more than one thing, such as "All events" of a series.
   - What the person chose by its number, by its key or by its whole name is done, whatever it does.
   - A file that the browser warns about is kept only if they said so. Refusing a site that wants to show notifications, or to use
     the camera or the location, needs no order.
