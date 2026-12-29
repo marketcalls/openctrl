@@ -564,7 +564,12 @@ const IN_PART: &str = "There is more here than I can list.\nScroll a little, and
 /// What helps a person who has no AI.
 fn not_here(touch: &Touch) -> Option<String> {
     match touch {
-        Touch::Named(name, _) | Touch::Chosen { name, .. } => Some(format!(
+        // A click also finds what openctrl does not take for something to choose.
+        Touch::Chosen { name, .. } => Some(format!(
+            "I see nothing called \u{201c}{name}\u{201d} here to choose.\nSay \u{201c}click {name}\u{201d}, or \u{201c}show \
+             numbers\u{201d}."
+        )),
+        Touch::Named(name, _) => Some(format!(
             "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
              number."
         )),

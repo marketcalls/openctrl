@@ -287,6 +287,7 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         free: free(nodes, index),
         beyond: node.beyond,
         frame: is_frame(node),
+        in_list: node.part == Part::Row,
     }
 }
 
@@ -578,6 +579,25 @@ group Shop
         sorted.sort_unstable();
         let expected = ["Contact", "Delete", "Formatting", "Letter", "More", "Shop"];
         assert_eq!(sorted, expected);
+    }
+
+    #[test]
+    fn an_entry_that_stands_directly_in_a_list_says_so() {
+        let nodes = tree(
+            "
+group Shop
+  text Country
+  list Countries
+    entry India
+    row Indonesia
+      cell
+        text Asia
+      button Remove",
+        );
+        let all = choose(&nodes, 150).0;
+        let entries = all.iter().filter(|(_, it)| it.in_list);
+        let entries: Vec<_> = entries.map(|(_, it)| it.name.as_str()).collect();
+        assert_eq!(entries, ["Indonesia", "India"]);
     }
 
     #[test]

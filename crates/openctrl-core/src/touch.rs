@@ -614,15 +614,18 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
 fn numbered(look: &Look) -> Vec<Control> {
     let is_for_pressing = |control: &&Control| {
         let area = look.window.as_ref().map(|window| window.place);
-        names::can_be_pressed(control.role)
-            && control.enabled
+        names::is_for_pressing(control)
             && area.is_none_or(|area| area.holds_middle_of(control.place))
     };
     let mut found: Vec<&Control> = Vec::new();
     for control in look.controls.iter().filter(is_for_pressing) {
-        // A row and the only link in it, for example.
-        let is_same_place = |other: &&Control| other.place.is_nearly(control.place);
-        if found.len() < MOST_NUMBERS && !found.iter().any(is_same_place) {
+        // A row and the only link in it, for example. The box around an entry can be wider than its link.
+        let is_known = |other: &&Control| {
+            let is_box = !names::can_be_pressed(control.role) && other.name == control.name;
+            other.place.is_nearly(control.place)
+                || is_box && control.place.holds_middle_of(other.place)
+        };
+        if found.len() < MOST_NUMBERS && !found.iter().any(is_known) {
             found.push(control);
         }
     }

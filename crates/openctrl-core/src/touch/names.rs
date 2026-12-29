@@ -61,6 +61,13 @@ pub(super) fn can_be_pressed(role: Role) -> bool {
     )
 }
 
+/// Whether a click does something with it now.
+pub(super) fn is_for_pressing(control: &Control) -> bool {
+    let is_entry = control.in_list && control.role.can_be_selected();
+    let is_named = !control.name.trim().is_empty();
+    control.enabled && (can_be_pressed(control.role) || is_entry && is_named)
+}
+
 /// All that fit equally well. The whole name counts more than its beginning, and that more than words in the middle of it.
 pub(super) fn called<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control> {
     let words = heard(name);
@@ -113,8 +120,8 @@ pub(super) fn chosen<'a>(
     tick: Option<bool>,
     controls: &'a [Control],
 ) -> Option<(&'a Control, Action)> {
-    let usable = |it: &&Control| it.enabled && can_be_pressed(it.role);
-    let usable: Vec<_> = controls.iter().filter(usable).cloned().collect();
+    let usable = controls.iter().filter(|it| is_for_pressing(it));
+    let usable: Vec<_> = usable.cloned().collect();
     let place = |found: &Control| controls.iter().find(|it| it.id == found.id);
     if let Some(button) = named(said, &usable).ok()? {
         return Some((place(button)?, Action::Press(button.id)));

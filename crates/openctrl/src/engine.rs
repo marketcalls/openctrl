@@ -1774,6 +1774,7 @@ pub mod tests {
         *tools.0.no_ai.lock().unwrap() = true;
         for (words, help) in [
             ("click pink elephant", "pink elephant"),
+            ("select pink elephant", "to choose"),
             ("replace five with six", "where the caret is"),
         ] {
             *tools.0.text.lock().unwrap() = Some("Hi Sam".into());

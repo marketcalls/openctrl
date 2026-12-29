@@ -2,6 +2,7 @@ mod asks;
 mod cut;
 mod files;
 mod grid;
+mod lists;
 mod menus;
 mod more;
 mod strokes;

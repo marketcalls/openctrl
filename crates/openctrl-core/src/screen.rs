@@ -118,6 +118,8 @@ pub struct Control {
     pub place: Place,
     /// The text of the row it belongs to, in a list, a table or a repeated group.
     pub row: Option<String>,
+    /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
+    pub in_list: bool,
     /// Only for a large area in which nothing can be read or pressed: the part of it that nothing covers. One can draw there.
     pub free: Option<Place>,
     /// Only for a web page: where it goes on out of view.

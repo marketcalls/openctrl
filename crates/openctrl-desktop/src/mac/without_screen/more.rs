@@ -55,6 +55,17 @@ fn a_second_file_is_added_and_a_question_about_deleting_names_both() {
     );
 }
 
+/// An icon is only a picture for the system. Without this, nobody could give it a number.
+#[test]
+fn an_icon_is_known_as_an_entry_of_its_list() {
+    let (mut desk, _) = Desk::new(ICONS);
+    let look = desk.look();
+    let entries = look.controls.iter().filter(|it| it.in_list);
+    let entries: Vec<_> = entries.map(|it| (it.role, it.name.as_str())).collect();
+    let icons = ["letter.txt", "photo.png", "invoice.pdf"];
+    assert_eq!(entries, icons.map(|it| (Role::Image, it)));
+}
+
 /// Icons are in no rows. There it is a click with Command held.
 #[test]
 fn a_second_icon_is_added_with_a_click() {

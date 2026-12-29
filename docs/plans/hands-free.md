@@ -11,7 +11,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 |---|---|
 | "click Save", "right click the report", "double click notes" | Presses what has this name in the window in front |
 | "select India", "choose file", "tick I agree", "uncheck newsletter" | The same, but only if exactly that is there. Otherwise the AI gets the words |
-| "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
+| "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number, also what stands in an open list, and files that are shown as icons |
 | "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
 | "full screen", "leave full screen" | Gives this window the whole display and takes it back. On Windows only for browsers and folders; for others openctrl says which key to name |
 | "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on |
