@@ -1,6 +1,6 @@
 //! What the words after `openctrl` mean.
 
-use crate::update::FAILED;
+use crate::update::{Before, FAILED, LISTENS};
 use openctrl_ui::Options;
 use openctrl_update::UPDATED;
 use std::path::PathBuf;
@@ -13,9 +13,9 @@ Use: openctrl [--events]
 pub enum Start {
     App(Options),
     /// By the old version, which waits for signs in this folder.
-    Updated(Options, PathBuf),
+    Updated(Options, Before, PathBuf),
     /// By itself, after a new version did not run.
-    UpdateFailed(Options),
+    UpdateFailed(Options, Before),
     Permissions {
         watch: bool,
     },
@@ -32,7 +32,7 @@ impl Start {
     pub fn read(words: impl Iterator<Item = String>) -> Result<Start, String> {
         let mut options = Options { events: false };
         let (mut permissions, mut watch) = (false, false);
-        let (mut updated, mut failed) = (None, false);
+        let (mut updated, mut before) = (None, Before::default());
         #[cfg(feature = "benchmark")]
         let (mut benchmark, mut forget) = (false, false);
         let mut words = words;
@@ -45,7 +45,8 @@ impl Start {
                     let folder = words.next();
                     updated = Some(folder.ok_or_else(|| format!("{UPDATED} needs a folder"))?);
                 }
-                FAILED => failed = true,
+                FAILED => before.failed = true,
+                LISTENS => before.listened = true,
                 #[cfg(feature = "benchmark")]
                 "--benchmark" => benchmark = true,
                 #[cfg(feature = "benchmark")]
@@ -63,9 +64,11 @@ impl Start {
         Ok(if permissions {
             Start::Permissions { watch }
         } else if let Some(folder) = updated {
-            Start::Updated(options, folder.into())
-        } else if failed {
-            Start::UpdateFailed(options)
+            Start::Updated(options, before, folder.into())
+        } else if before.failed {
+            Start::UpdateFailed(options, before)
+        } else if before.listened {
+            return Err(format!("{LISTENS} is only for an update"));
         } else {
             Start::App(options)
         })
@@ -103,11 +106,20 @@ mod tests {
     #[test]
     fn a_new_version_knows_who_started_it() {
         let options = || Options { events: false };
-        let folder = PathBuf::from("/Applications/.openctrl-update");
-        let updated = read("--updated /Applications/.openctrl-update");
-        assert_eq!(updated, Ok(Start::Updated(options(), folder)));
+        for (more, listened) in [("", false), (" --listens", true)] {
+            let folder = PathBuf::from("/Applications/.openctrl-update");
+            let before = |failed| Before { failed, listened };
+            assert_eq!(
+                read(&format!("--updated /Applications/.openctrl-update{more}")),
+                Ok(Start::Updated(options(), before(false), folder))
+            );
+            assert_eq!(
+                read(&format!("--update-failed{more}")),
+                Ok(Start::UpdateFailed(options(), before(true)))
+            );
+        }
         assert!(read("--updated").is_err());
-        assert_eq!(read("--update-failed"), Ok(Start::UpdateFailed(options())));
+        assert!(read("--listens").is_err(), "nobody was heard before");
     }
 
     /// Or any program could say yes for the person.

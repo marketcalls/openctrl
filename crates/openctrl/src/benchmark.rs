@@ -286,6 +286,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.answer(wish);
     }
 
+    fn is_used(&self, used: bool) {
+        self.engine.is_used(used);
+    }
+
     fn is_unfinished(&self) -> bool {
         self.engine.is_unfinished()
     }

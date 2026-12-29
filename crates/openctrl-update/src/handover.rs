@@ -37,13 +37,19 @@ impl Signs {
 }
 
 /// Starts the new version and waits until it runs. Afterwards this process can end: after an error, the old version is back in
-/// its place, and has to be started from there.
-pub fn hand_over(installed: &Installed, previous: Previous) -> Result<(), Trouble> {
-    let start = |signs: &Path| {
-        let options = [UPDATED.as_ref(), signs.as_os_str()];
-        command(installed.place(), &options, true).spawn()
-    };
+/// its place, and has to be started from there. `more` are options that only the app itself understands.
+pub fn hand_over(
+    installed: &Installed,
+    previous: Previous,
+    more: &[&OsStr],
+) -> Result<(), Trouble> {
+    let start = |signs: &Path| next(installed.place(), signs, more).spawn();
     hand_over_with(previous, start, LIMIT)
+}
+
+fn next(place: &Path, signs: &Path, more: &[&OsStr]) -> Command {
+    let options = [&[UPDATED.as_ref(), signs.as_os_str()], more].concat();
+    command(place, &options, true)
 }
 
 fn hand_over_with(
@@ -191,6 +197,17 @@ mod tests {
         let result = hand_over_with(previous, start, LONG);
         assert_eq!(result, Err(Trouble::DidNotStart));
         assert_eq!(running(&installed), "old");
+    }
+
+    #[test]
+    fn the_new_version_gets_the_folder_for_its_signs_and_what_the_app_says() {
+        let next = next(
+            Path::new("/apps/openctrl"),
+            Path::new("/signs"),
+            &["--more".as_ref()],
+        );
+        let options: Vec<_> = next.get_args().collect();
+        assert!(options.ends_with(&[UPDATED.as_ref(), "/signs".as_ref(), "--more".as_ref()]));
     }
 
     #[test]

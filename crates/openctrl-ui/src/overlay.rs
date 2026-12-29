@@ -89,6 +89,15 @@ pub struct Overlay {
     asked_for_settings: bool,
     /// For a bar that is not there yet.
     news: Option<News>,
+    /// The microphone was on for the bar, and nobody has turned it off.
+    listened: bool,
+    comes_back: Option<Back>,
+}
+
+/// How the bar comes back after an update.
+struct Back {
+    /// Nothing if it could not be installed. The news say that.
+    version: Option<String>,
 }
 
 /// The person wants to change something, perhaps something certain. Whoever shows it calls `settings_are_in_front` then.
@@ -142,8 +151,12 @@ impl Overlay {
             first_words: None,
             asked_for_settings: false,
             news: None,
+            listened: false,
+            comes_back: None,
         };
         overlay.follow(cx);
+        cx.subscribe_self(|this, wish: &Listens, _| this.listened &= *wish != Listens::Not)
+            .detach();
         cx.subscribe(&overlay.numbers, |this, _, _: &numbers::Left, cx| {
             this.numbers_left(cx);
         })
@@ -192,6 +205,17 @@ impl Overlay {
         }
     }
 
+    /// Whether the person speaks to the bar without a key, also if a minute of silence has ended that by itself.
+    pub fn listened(&self) -> bool {
+        self.listened
+    }
+
+    /// Call it before the window is there, after an update that has ended the listening. The keyboard stays where it is: loading
+    /// took a while, and the person may be writing somewhere else by now.
+    pub fn come_back(&mut self, version: Option<String>) {
+        self.comes_back = Some(Back { version });
+    }
+
     /// The person speaks to the bar. Returns whether they can see that.
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
         if matches!(moment, Moment::Starting) {
@@ -212,7 +236,10 @@ impl Overlay {
                 let is_new = |bar: &Bar| bar.shown_for(cx) < STILL_READS;
                 return self.is_working() || window.read(cx).is_ok_and(is_new);
             }
-            Moment::Open(_) => self.wanted != State::Hidden,
+            Moment::Open(_) => {
+                self.listened |= self.wanted != State::Hidden;
+                self.wanted != State::Hidden
+            }
             _ => self.wanted != State::Hidden,
         };
         // As with `Closed`: these words are over, and by now the keys may be held for the next ones.
@@ -587,6 +614,15 @@ impl Overlay {
                 if let Ok(bar) = window.entity(cx) {
                     cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
+                }
+                if let Some(back) = self.comes_back.take() {
+                    self.want(State::Watching, cx);
+                    let _ = window.update(cx, |bar, window, cx| {
+                        if let Some(version) = back.version {
+                            bar.says(format!("openctrl was updated to {version}"), window, cx);
+                        }
+                    });
+                    cx.emit(Listens::WithTheBar);
                 }
             }
             Err(error) => {
@@ -1364,6 +1400,80 @@ mod tests {
             State::Hidden,
             "nobody is interrupted for it"
         );
+    }
+
+    /// They may have no hand to open it with.
+    #[gpui::test]
+    fn after_an_update_the_bar_comes_back_to_whoever_spoke_to_it(cx: &mut TestAppContext) {
+        for version in [Some("0.1.1"), None] {
+            let desk = Desk::with(by_click(), Ok(()), cx);
+            let wanted = wishes(&desk, cx);
+            let news = Some(News::Failed("It did not start.".into()));
+            desk.overlay.update(cx, |overlay, cx| {
+                overlay.come_back(version.map(String::from));
+                overlay.tell(news.clone().filter(|_| version.is_none()), cx);
+            });
+            assert!(
+                wanted.borrow().is_empty(),
+                "nobody could see yet that it listens"
+            );
+            cx.run_until_parked();
+            assert_eq!(
+                desk.state(cx),
+                State::Watching,
+                "they may be writing elsewhere"
+            );
+            assert_eq!(*wanted.borrow(), [ON]);
+            let bar = desk.window(cx);
+            let (scene, card) = bar
+                .read_with(cx, |bar, _| (bar.scene().cloned(), bar.news().cloned()))
+                .unwrap();
+            match version {
+                Some(version) => assert!(
+                    matches!(&scene, Some(Scene::Done { text, .. }) if text.contains(version)),
+                    "{scene:?}"
+                ),
+                None => assert_eq!((scene, card), (None, news)),
+            }
+            // It waits for the next words as before.
+            assert!(hear(&desk, open(), cx));
+            cx.executor().advance_clock(Duration::from_secs(30));
+            cx.run_until_parked();
+            assert_eq!(desk.state(cx), State::Watching);
+            assert!(hear(&desk, says("open"), cx));
+            assert!(hear(&desk, Moment::Over("open mail".into()), cx));
+            assert_eq!(*desk.engine.submitted.borrow(), ["open mail"]);
+            cx.update(|cx| {
+                let all = cx.windows().into_iter();
+                all.for_each(|it| {
+                    it.update(cx, |_, window, _| window.remove_window())
+                        .unwrap()
+                });
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn it_is_known_whether_the_person_speaks_to_the_bar(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let listened = |cx: &mut TestAppContext| {
+            let read = |overlay: &Overlay, _: &App| overlay.listened();
+            desk.overlay.read_with(cx, read)
+        };
+        desk.press(1, cx);
+        assert!(!listened(cx), "speech may not be set up");
+        hear(&desk, open(), cx);
+        assert!(listened(cx));
+        // Nothing was said for a minute, because a new version is loading.
+        let why = String::new();
+        hear(&desk, Moment::Closed { why }, cx);
+        assert!(listened(cx));
+        desk.keys("x", cx);
+        assert!(!listened(cx), "now they type");
+        hear(&desk, open(), cx);
+        assert!(listened(cx));
+        desk.press(1, cx);
+        assert!(!listened(cx), "they have closed the bar");
     }
 
     #[gpui::test]

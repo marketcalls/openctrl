@@ -26,8 +26,14 @@ pub trait Updater {
     /// Loads the version that was found and puts it in the place of this one. Tells how many percent are here.
     fn install(&self, so_far: Box<dyn Fn(u8) + Send>) -> Job<Result<(), String>>;
 
-    /// Starts what is in this place now, and waits until it runs. Afterwards this process has to end.
-    fn hand_over(&self) -> Job<()>;
+    /// Starts what is in this place now, and waits until it runs. Afterwards this process has to end. `listens` says that the
+    /// person speaks to the bar without a key, so the next one has to bring it back.
+    fn hand_over(&self, listens: bool) -> Job<()>;
+
+    /// An update a moment ago ended the listening, and nobody may be able to press a key.
+    fn comes_back(&self) -> bool {
+        false
+    }
 
     fn open_download_page(&self);
 }
@@ -71,6 +77,8 @@ pub struct Updates {
     not_installed: bool,
     /// Whether a task runs now.
     busy: Box<dyn Fn(&App) -> bool>,
+    /// Whether the person speaks to the bar without a key.
+    listens: Box<dyn Fn(&App) -> bool>,
     work: Task<()>,
     _daily: Task<()>,
 }
@@ -87,6 +95,7 @@ impl Updates {
         updater: Rc<dyn Updater>,
         preferences: Entity<Preferences>,
         busy: impl Fn(&App) -> bool + 'static,
+        listens: impl Fn(&App) -> bool + 'static,
         cx: &mut Context<Self>,
     ) -> Updates {
         let failed = updater.failed();
@@ -97,6 +106,7 @@ impl Updates {
             known,
             not_installed,
             busy: Box::new(busy),
+            listens: Box::new(listens),
             work: Task::ready(()),
             _daily: Self::daily(preferences, cx),
         }
@@ -197,8 +207,9 @@ impl Updates {
                 cx.background_executor().timer(TASK_ENDED).await;
             }
             let hand_over = this.update(cx, |this, cx| {
+                let listens = (this.listens)(cx);
                 cx.emit(Leaving);
-                this.updater.hand_over()
+                this.updater.hand_over(listens)
             });
             if let Ok(hand_over) = hand_over {
                 cx.background_spawn(async move { hand_over() }).await;
@@ -281,9 +292,13 @@ pub mod tests {
             })
         }
 
-        fn hand_over(&self) -> Job<()> {
+        fn hand_over(&self, listens: bool) -> Job<()> {
             let did = self.did.clone();
-            Box::new(move || did.lock().unwrap().push("hand over"))
+            let what = match listens {
+                true => "hand over and listen",
+                false => "hand over",
+            };
+            Box::new(move || did.lock().unwrap().push(what))
         }
 
         fn open_download_page(&self) {
@@ -304,13 +319,14 @@ pub mod tests {
         preferences: &Entity<Preferences>,
         cx: &mut App,
     ) -> Entity<Updates> {
-        cx.new(|cx| Updates::new(updater, preferences.clone(), |_| false, cx))
+        cx.new(|cx| Updates::new(updater, preferences.clone(), |_| false, |_| false, cx))
     }
 
     struct Desk {
         updates: Entity<Updates>,
         updater: Rc<FakeUpdater>,
         busy: Rc<Cell<bool>>,
+        listens: Rc<Cell<bool>>,
         left: Rc<Cell<usize>>,
     }
 
@@ -318,15 +334,19 @@ pub mod tests {
         fn new(updater: FakeUpdater, settings: Settings, cx: &mut TestAppContext) -> Desk {
             let updater = Rc::new(updater);
             let busy = Rc::new(Cell::new(false));
+            let listens = Rc::new(Cell::new(false));
             let left = Rc::new(Cell::new(0));
             let (for_updates, is_busy) = (updater.clone(), busy.clone());
+            let is_heard = listens.clone();
             let updates = cx.update(|cx| {
                 let home = FakeHome {
                     first: settings,
                     ..FakeHome::default()
                 };
                 let preferences = preferences(Rc::new(home), cx);
-                cx.new(|cx| Updates::new(for_updates, preferences, move |_| is_busy.get(), cx))
+                let busy = move |_: &App| is_busy.get();
+                let listens = move |_: &App| is_heard.get();
+                cx.new(|cx| Updates::new(for_updates, preferences, busy, listens, cx))
             });
             let count = left.clone();
             cx.update(|cx| {
@@ -339,6 +359,7 @@ pub mod tests {
                 updates,
                 updater,
                 busy,
+                listens,
                 left,
             }
         }
@@ -481,6 +502,19 @@ pub mod tests {
         desk.install(cx);
         assert_eq!(desk.did(), ["look", "install", "hand over"]);
         assert_eq!(desk.left.get(), 1);
+    }
+
+    /// Loading can take minutes, so only the last moment counts.
+    #[gpui::test]
+    fn the_new_version_hears_that_the_person_speaks_to_the_bar(cx: &mut TestAppContext) {
+        let desk = Desk::new(with_new_version(), Settings::default(), cx);
+        desk.look(cx);
+        desk.busy.set(true);
+        desk.install(cx);
+        desk.listens.set(true);
+        desk.busy.set(false);
+        desk.wait(TASK_ENDED, cx);
+        assert_eq!(desk.did(), ["look", "install", "hand over and listen"]);
     }
 
     #[gpui::test]

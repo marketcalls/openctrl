@@ -51,11 +51,16 @@ pub fn run(
         let (menu, mut choices) = MenuBar::new(keys);
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
+        if updater.comes_back() {
+            let version = updater.failed().is_none().then(|| updater.version());
+            overlay.update(cx, |overlay, _| overlay.come_back(version));
+        }
         let (from_menu, from_start) = (overlay.clone(), overlay.clone());
-        let (for_updates, bar) = (preferences.clone(), overlay.clone());
+        let (for_updates, bar, ear) = (preferences.clone(), overlay.clone(), overlay.clone());
         let updates = cx.new(|cx| {
             let busy = move |cx: &App| bar.read(cx).is_working();
-            Updates::new(Rc::new(updater), for_updates, busy, cx)
+            let listens = move |cx: &App| ear.read(cx).listened();
+            Updates::new(Rc::new(updater), for_updates, busy, listens, cx)
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
         listen(Rc::new(ears), &preferences, &overlay, cx);
@@ -193,6 +198,8 @@ impl Windows {
         // Two icons, or keys that belong to a version that is about to end, would only confuse.
         cx.subscribe(&updates, |this, _, _: &Leaving, cx| {
             this.menu = None;
+            // Or both would hear the next command and carry it out.
+            this.overlay.update(cx, |_, cx| cx.emit(Listens::Not));
             this.preferences
                 .update(cx, |preferences, _| preferences.let_go_of_shortcut());
         })

@@ -60,7 +60,7 @@ impl Updater for ThisVersion {
         Box::new(|| Err("A build for the benchmark is never updated.".into()))
     }
 
-    fn hand_over(&self) -> Job<()> {
+    fn hand_over(&self, _: bool) -> Job<()> {
         Box::new(|| {})
     }
 

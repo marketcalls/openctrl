@@ -62,19 +62,20 @@ fn main() -> std::process::ExitCode {
         openctrl_speech::helper_main();
         return std::process::ExitCode::SUCCESS;
     }
+    let no_update = update::Before::default();
     match Start::read(std::env::args().skip(1)) {
         // This is how tests start it, next to the openctrl that the person uses.
-        Ok(Start::App(options)) if options.events => run(options, None, false, || {}),
+        Ok(Start::App(options)) if options.events => run(options, None, no_update, || {}),
         Ok(Start::App(options)) => match Place::usual().map(|place| running::begin(&place)) {
             Ok(Begin::Shown) => {}
-            Ok(Begin::Alone(line)) => run(options, Some(line), false, || {}),
-            Ok(Begin::Unknown) | Err(_) => run(options, None, false, || {}),
+            Ok(Begin::Alone(line)) => run(options, Some(line), no_update, || {}),
+            Ok(Begin::Unknown) | Err(_) => run(options, None, no_update, || {}),
         },
-        Ok(Start::UpdateFailed(options)) => run(options, None, true, || {}),
-        Ok(Start::Updated(options, folder)) => {
+        Ok(Start::UpdateFailed(options, before)) => run(options, None, before, || {}),
+        Ok(Start::Updated(options, before, folder)) => {
             // Without its sign, the old version takes its place again. So this is not worth more than a line in the log.
             let signs = openctrl_update::Signs::begin(&folder);
-            run(options, None, false, || {
+            run(options, None, before, || {
                 if let Err(error) = signs.and_then(openctrl_update::Signs::ready) {
                     eprintln!("openctrl could not tell the old version that it runs: {error}");
                 }
@@ -98,13 +99,13 @@ fn main() -> std::process::ExitCode {
 fn run(
     options: openctrl_ui::Options,
     line: Option<Listener>,
-    update_failed: bool,
+    before: update::Before,
     ready: impl FnOnce() + 'static,
 ) {
     let folder = system::settings_folder();
     let engine =
         engine::LocalEngine::new(system::ThisComputer, tools::RealTools::new(folder.clone()));
-    let updater = update::Releases::new(&folder, update_failed);
+    let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
     let (home, ears) = home_and_ears(folder, last_agent.clone());
     let (start_again, started_again) = futures::channel::mpsc::unbounded();

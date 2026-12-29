@@ -26,7 +26,7 @@ use gpui::{
     Pixels, Render, SharedString, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use openctrl_core::short::Short;
-use openctrl_core::{Action, Fix, Part, Scene, Way, Weight, Wish};
+use openctrl_core::{Action, Fix, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -586,6 +586,18 @@ impl Bar {
     #[cfg(test)]
     pub fn news(&self) -> Option<&News> {
         self.news.as_ref()
+    }
+
+    /// Something short that nobody asked for. It does not take the place of anything.
+    pub fn says(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scene.is_none() {
+            let done = Scene::Done {
+                progress: Progress::default(),
+                text,
+                undo: None,
+            };
+            self.show(done, window, cx);
+        }
     }
 
     pub fn scene(&self) -> Option<&Scene> {
@@ -1446,7 +1458,7 @@ pub mod tests {
     use crate::home::tests::preferences;
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle};
     use openctrl_core::answer::ByVoice;
-    use openctrl_core::{Choice, Progress, State, Step};
+    use openctrl_core::{Choice, State, Step};
     use std::cell::RefCell;
 
     /// Knows two apps, and keeps what the bar told it.

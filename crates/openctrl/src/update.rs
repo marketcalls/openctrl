@@ -12,6 +12,8 @@ use std::{fs, io};
 
 /// With this option the old version starts itself again after a new one did not run.
 pub const FAILED: &str = "--update-failed";
+/// Comes after one of the options for an update. The old version writes it and the new one reads it, so no version may drop it.
+pub const LISTENS: &str = "--listens";
 const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
 /// A little less than a day, or it would be a bit later every day.
 const DAY: Duration = Duration::from_secs(23 * 60 * 60);
@@ -21,20 +23,29 @@ const KEY: Option<&str> = None;
 /// Only set while building, to try an update from one version to the next on one's own computer.
 const TRY_KEY: Option<&str> = option_env!("OPENCTRL_TRY_KEY");
 
+/// What an update a moment ago left for this start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Before {
+    /// The new version did not run, so this is the old one again.
+    pub failed: bool,
+    /// The person spoke to the bar without a key.
+    pub listened: bool,
+}
+
 pub struct Releases {
     /// Empty. It only says when openctrl looked last.
     looked: PathBuf,
-    failed: bool,
+    before: Before,
     found: Arc<Mutex<Option<News>>>,
     /// What was replaced a moment ago.
     replaced: Arc<Mutex<Option<(Installed, Previous)>>>,
 }
 
 impl Releases {
-    pub fn new(folder: &Path, failed: bool) -> Releases {
+    pub fn new(folder: &Path, before: Before) -> Releases {
         Releases {
             looked: folder.join("looked-for-updates"),
-            failed,
+            before,
             found: Arc::default(),
             replaced: Arc::default(),
         }
@@ -47,7 +58,7 @@ impl Updater for Releases {
     }
 
     fn failed(&self) -> Option<String> {
-        self.failed.then(|| words(Trouble::DidNotStart))
+        self.before.failed.then(|| words(Trouble::DidNotStart))
     }
 
     fn looked_today(&self) -> bool {
@@ -79,14 +90,20 @@ impl Updater for Releases {
         })
     }
 
-    fn hand_over(&self) -> Job<()> {
+    fn comes_back(&self) -> bool {
+        self.before.listened
+    }
+
+    fn hand_over(&self, listens: bool) -> Job<()> {
         let replaced = self.replaced.clone();
         Box::new(move || {
             let Some((installed, previous)) = lock(&replaced).take() else {
                 return;
             };
-            if hand_over(&installed, previous).is_err()
-                && let Err(error) = start(installed.place(), &[OsStr::new(FAILED)])
+            let more: &[&OsStr] = if listens { &[LISTENS.as_ref()] } else { &[] };
+            let again = [&[FAILED.as_ref()], more].concat();
+            if hand_over(&installed, previous, more).is_err()
+                && let Err(error) = start(installed.place(), &again)
             {
                 eprintln!("openctrl could not start itself again: {error}");
             }
