@@ -17,6 +17,8 @@ pub const LONGEST: usize = 4 * SAMPLES_A_SECOND;
 /// Samples in silence between two looks, so that the bar tells soon why it does not listen.
 const LOOK_AT_REST: usize = 2 * SAMPLES_A_SECOND;
 
+const SILENCE: usize = 5 * SAMPLES_A_SECOND;
+
 /// Why what is heard may not be for openctrl.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Besides {
@@ -44,11 +46,19 @@ pub struct Around {
     /// Samples since the last look.
     since: usize,
     pub besides: Option<Besides>,
+    /// Samples since a look has found that something plays.
+    silent: usize,
 }
 
 impl Around {
     pub fn hear(&mut self, samples: &[f32]) {
         self.since += samples.len();
+        self.silent += samples.len();
+    }
+
+    /// Whether nothing has played for longer than a film is quiet.
+    pub fn was_silent(&self) -> bool {
+        self.silent >= SILENCE
     }
 
     pub fn is_due(&self, speaks: bool, open: &Open) -> bool {
@@ -64,6 +74,9 @@ impl Around {
             body.plays().then_some(Besides::Plays)
         };
         open.plays = self.besides == Some(Besides::Plays);
+        if open.plays {
+            self.silent = 0;
+        }
         open.taken = self.besides == Some(Besides::Call);
     }
 }

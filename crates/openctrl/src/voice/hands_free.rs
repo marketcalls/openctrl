@@ -21,6 +21,8 @@ const PAUSE: Duration = Duration::from_millis(900);
 const BREATH: Duration = Duration::from_secs(2);
 /// So many in a row, and the next one would be lost as well.
 const MOST_LOST: u32 = 3;
+/// Samples. What still plays after that is a film, also if it was quiet in between.
+const SHORT_SOUND: usize = 2 * SAMPLES_A_SECOND;
 /// Samples without a word, until it asks whether anybody is still there.
 const QUIET: usize = 60 * SAMPLES_A_SECOND;
 /// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
@@ -125,6 +127,7 @@ fn attend<B: Body>(
         if begins || around.is_due(sentences.speaks(), &open) {
             around.look(body, &mut open);
             if let Some(besides) = around.besides
+                && !now.goes_on_beside(besides)
                 && now.is_beside(besides, body, show)
             {
                 shown = None;
@@ -140,8 +143,9 @@ fn attend<B: Body>(
                     now = Now::Beside(sound, besides);
                 }
                 (Part::Begins(sound), Now::Nothing) => match Sentence::begin(body) {
-                    Ok(sentence) => {
+                    Ok(mut sentence) => {
                         sentence.recognizer.hear(&sound);
+                        sentence.began_in_silence = around.was_silent();
                         now = Now::Sentence(sentence);
                     }
                     Err(why) => return reason(lost(why)),
@@ -283,6 +287,19 @@ impl Now {
         }
     }
 
+    /// Whether this may only be a short sound, such as that of a new message, and the person goes on speaking.
+    fn goes_on_beside(&mut self, besides: Besides) -> bool {
+        match self {
+            Now::Sentence(sentence) if besides == Besides::Plays && sentence.besides.is_none() => {
+                // What plays from the first word on is most likely what is heard.
+                sentence.began_in_silence &= sentence.length >= SAMPLES_A_SECOND;
+                let first = *sentence.first_sound.get_or_insert(sentence.length);
+                sentence.began_in_silence && sentence.length - first < SHORT_SOUND
+            }
+            _ => false,
+        }
+    }
+
     /// A film or a call has begun, or goes on. Whether words were on the screen that are gone now.
     fn is_beside(
         &mut self,
@@ -338,6 +355,10 @@ struct Sentence {
     /// Nothing before the first word. A running task stops for words, but not for a door.
     shown: Option<Listening>,
     length: usize,
+    /// Nothing had played for a while, nor in the first moment.
+    began_in_silence: bool,
+    /// The length it had when something was first found to play.
+    first_sound: Option<usize>,
     /// Since it began, a film or a call has begun too.
     besides: Option<Besides>,
 }
@@ -362,6 +383,8 @@ impl Sentence {
             translated_from: None,
             shown: None,
             length: 0,
+            began_in_silence: false,
+            first_sound: None,
             besides: None,
         })
     }
@@ -713,6 +736,55 @@ mod tests {
             .chain([Next::Plays(false)]);
         let next = next.chain(room(5)).chain(sentence("see you")).chain([STOP]);
         assert_eq!(commands(&run(world(next)).0), ["see you at five"]);
+    }
+
+    /// A message comes in while the person speaks. Without this, all of the sentence would be gone.
+    #[test]
+    fn a_short_sound_does_not_take_a_sentence_away() {
+        let words = || [so_far("see you")].into_iter();
+        let plays = |on| [Next::Plays(on)].into_iter();
+        let begin = || room(60).chain(voice(12)).chain(words());
+        let ping = begin()
+            .chain(plays(true))
+            .chain(voice(8))
+            .chain(plays(false));
+        let ping = ping.chain(voice(30)).chain(room(13));
+        let at_the_end = begin()
+            .chain(plays(true))
+            .chain(room(13))
+            .chain(plays(false));
+        for next in [ping.collect::<Vec<_>>(), at_the_end.collect()] {
+            let (shown, _) = run(world(next.into_iter().chain([STOP])));
+            assert_eq!(commands(&shown), ["see you at five"], "{shown:?}");
+        }
+        // A film goes on, and says something of its own.
+        let film = begin().chain(plays(true)).chain(voice(20)).chain(room(13));
+        // Its quiet moments look as if nothing plays.
+        let moments = (0..8).flat_map(|it| [Next::Plays(it % 2 == 0)].into_iter().chain(voice(5)));
+        let film_with_pauses = begin().chain(moments).chain(room(13));
+        // It played a moment ago.
+        let still_the_film = plays(true)
+            .chain(room(30))
+            .chain(plays(false))
+            .chain(room(20));
+        let still_the_film = still_the_film.chain(voice(12)).chain(words());
+        let still_the_film = still_the_film.chain(plays(true)).chain(room(13));
+        // A quiet moment of it was looked at first.
+        let only_the_film = room(60).chain(voice(5)).chain(words());
+        let only_the_film = only_the_film.chain(plays(true)).chain(room(13));
+        // Who gets a call speaks to somebody else.
+        let call = begin().chain([Next::Call(true)]).chain(room(13));
+        for (what, next) in [
+            ("film", film.collect::<Vec<_>>()),
+            ("film with pauses", film_with_pauses.collect()),
+            ("still the film", still_the_film.collect()),
+            ("only the film", only_the_film.collect()),
+            ("call", call.collect()),
+        ] {
+            let (shown, _) = run(world(next.into_iter().chain([STOP])));
+            let counted = commands(&shown);
+            assert!(counted.iter().all(|it| it.is_empty()), "{what}: {shown:?}");
+        }
     }
 
     /// They say it to the others, and those may be silent for long.

@@ -51,6 +51,7 @@ Each part is useful without the next one, and goes to the owner to try.
      "stop the music", "pause the video" and "गाना बंद करो". None of
      them does harm if the video said it. The bar tells which ones count now, and the keys that are held always work.
    - After such a "wait" the task goes on with a click on Resume, or with "go on" once it is quiet. A video could say that, too.
+   - A short sound, such as that of a new message, takes no sentence away that the person has already begun.
    - Only what is over within four seconds is recognized then, so a song or a film that talks on costs nothing.
    - While another app uses a microphone, such as for a call, the person talks to somebody else. Then only "stop" counts, and only
      if a task runs or asks. Otherwise nothing is even recognized. The bar says so. A Mac tells which app records since macOS 14.2.
