@@ -1,5 +1,6 @@
 //! "Type hello world" writes just that. "Type a reply to Sam" is for the AI, which has to think of one first.
 
+use crate::address::is_site_ending;
 use crate::spoken::plain_words;
 
 /// What to write, and the name of the field if the person said one.
@@ -131,12 +132,55 @@ fn goes_on(text: &str) -> bool {
 
 /// "Hello in the search field".
 fn in_field(text: &str) -> Option<(&str, String)> {
+    let (text, name) = place(text, &[" into the ", " in the ", " on the "])?;
+    let kinds = ["field", "box", "bar", "area", "line"];
+    let is_field = kinds.contains(&name.split(' ').next_back()?);
+    is_field.then_some((text, name))
+}
+
+/// "Hello in the subject". Whether something is called so shows only on the screen.
+pub(super) fn perhaps_in_field(text: &str) -> Option<(&str, String)> {
+    let (text, name) = place(text, &[" into the ", " in the "])?;
+    Some((without_quotes(text), name))
+}
+
+/// The text, and what stands behind the last one of these.
+fn place<'a>(text: &'a str, ways: &[&str]) -> Option<(&'a str, String)> {
     let lower = text.to_ascii_lowercase();
-    let ways = [" into the ", " in the "].map(|way| Some((lower.rfind(way)?, way.len())));
-    let (at, length) = ways.into_iter().flatten().max()?;
-    let name = plain_words(&text[at + length..]);
-    let is_field = matches!(name.last()?.as_str(), "field" | "box" | "bar" | "area");
-    (is_field && name.len() <= 5).then(|| (text[..at].trim_end(), name.join(" ")))
+    let ways = ways
+        .iter()
+        .filter_map(|way| Some((lower.rfind(way)?, way.len())));
+    let (at, length) = ways.max()?;
+    let mut name = plain_words(&text[at + length..]);
+    name.pop_if(|word| word == "please");
+    let text = text[..at].trim_end();
+    ((1..=5).contains(&name.len()) && !text.is_empty()).then(|| (text, name.join(" ")))
+}
+
+/// Many windows have such a field, and not all of them tell its name.
+pub(super) fn is_often_a_field(name: &str) -> bool {
+    ["subject", "title", "message", "chat"].contains(&name)
+}
+
+/// For a field that takes mail addresses: "sam at example.com" with its sign, and any other text as it is. Nothing if there is
+/// an address in it, but nobody can say where it begins.
+pub(super) fn with_address(text: &str) -> Option<String> {
+    let is_name = |word: &str| {
+        word.chars()
+            .all(|c| c.is_alphanumeric() || "._-+".contains(c))
+    };
+    let is_site = |word: &str| {
+        let ending = word.rsplit_once('.').map(|(_, ending)| ending);
+        is_name(word) && ending.is_some_and(is_site_ending)
+    };
+    let words: Vec<_> = text.trim_end_matches('.').split_whitespace().collect();
+    match words[..] {
+        [name, at, site] if at.eq_ignore_ascii_case("at") && is_name(name) && is_site(site) => {
+            Some(format!("{name}@{site}").to_lowercase())
+        }
+        [.., _, at, site] if at.eq_ignore_ascii_case("at") && is_site(site) => None,
+        _ => Some(text.into()),
+    }
 }
 
 /// The model that hears ends every sentence with one, and most people want a word in a field without it.
@@ -144,7 +188,9 @@ fn without_the_dot(text: &str) -> &str {
     let Some(text_before) = text.strip_suffix(['.', '\u{964}']) else {
         return text;
     };
-    let has_sentences = text_before.contains([',', '.', '!', '?', ';', ':', '\u{964}']);
+    // Not the dot of an address or a price.
+    let has_sentences =
+        text_before.contains([',', '!', '?', ';', ':', '\u{964}']) || text_before.contains(". ");
     if has_sentences { text } else { text_before }
 }
 
@@ -182,6 +228,8 @@ mod tests {
             ("type type", "type"),
             ("okay, type press enter", "press enter"),
             ("type I want to go", "I want to go"),
+            ("Type example.com.", "example.com"),
+            ("type 1.50.", "1.50"),
             (
                 "type \u{1f600} İstanbul in the end",
                 "\u{1f600} İstanbul in the end",
@@ -201,6 +249,12 @@ mod tests {
                 "milk in the tea",
                 "title field",
             ),
+            (
+                "Type Invoice for May in the subject line.",
+                "Invoice for May",
+                "subject line",
+            ),
+            ("type shoes on the search bar", "shoes", "search bar"),
         ] {
             assert_eq!(
                 read(said),

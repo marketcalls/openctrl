@@ -13,13 +13,15 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in", "go to top" | Presses the shortcut of this system |
-| "type hello world", "type shoes in the search field" | Writes just that |
+| "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.
+- **"In the subject" at the end** names the field if one on the screen is called exactly that. If one is only called something like
+  it, the AI decides. In a field for mail addresses, "sam at example dot com" gets its sign.
 - **Keys for pages** ("go back", "new tab") work only where a page or a folder is in front. Elsewhere the AI decides.
 
 ## Next parts

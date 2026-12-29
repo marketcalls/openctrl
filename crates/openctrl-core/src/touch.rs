@@ -124,14 +124,10 @@ impl Touch {
             Touch::Type(text, field) => {
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
                 let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
-                let found = match field {
-                    Some(name) => names::called(name, &fields),
-                    None => fields.iter().filter(|it| it.focused).collect(),
-                };
-                let [field] = found[..] else {
+                let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
                     return Touched::Nothing;
                 };
-                (Action::Type(field.id, text.clone()), "Typed it".into())
+                (Action::Type(field.id, text), "Typed it".into())
             }
             Touch::Named(name, how) => {
                 let found = names::called(name, &look.controls);
@@ -157,6 +153,31 @@ impl Touch {
         let pressed = local::step(&action, &look, told, hands);
         Touched::Over(pressed.map_or_else(|end| end, |_| Outcome::Done(done)))
     }
+}
+
+/// The field that is meant, and what belongs into it. Nothing if that is not certain.
+fn into_field<'a>(
+    text: &str,
+    field: Option<&str>,
+    fields: &'a [Control],
+) -> Option<(&'a Control, String)> {
+    let only = |found: Vec<&'a Control>| match found[..] {
+        [field] => Some(field),
+        _ => None,
+    };
+    let (field, text) = match (field, text::perhaps_in_field(text)) {
+        (Some(name), _) => (only(names::called(name, fields))?, text),
+        (None, Some((before, name))) if let Some(field) = names::named(&name, fields).ok()? => {
+            (field, before)
+        }
+        (None, Some((_, name))) if text::is_often_a_field(&name) => return None,
+        (None, _) => (only(fields.iter().filter(|it| it.focused).collect())?, text),
+    };
+    let text = match names::takes_addresses(&field.name) {
+        true => text::with_address(text)?,
+        false => text.into(),
+    };
+    Some((field, text))
 }
 
 impl How {

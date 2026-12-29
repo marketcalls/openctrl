@@ -236,6 +236,124 @@ fn text_goes_where_the_caret_is_or_into_the_named_field() {
     assert_eq!(typed("type Hello", off), nothing);
 }
 
+/// What was typed, into which field. Nothing if the AI gets the words.
+fn types(text: &str, fields: &[&str], focused: usize) -> Option<(String, String)> {
+    let fields: Vec<_> = fields.iter().map(|it| (Role::TextField, *it)).collect();
+    let mut controls = controls(&fields);
+    controls[focused].focused = true;
+    let mut desk = Desk::new(controls);
+    let wish = crate::Wish::spoken(text, None);
+    let end = says(&wish.words, &mut desk);
+    let Some(Action::Type(id, text)) = desk.did.pop() else {
+        assert_eq!(end, Touched::Nothing, "{text}");
+        return None;
+    };
+    assert_eq!(end, done("Typed it"));
+    let field = desk.controls.iter().find(|it| it.id == id).unwrap();
+    Some((field.name.clone(), text))
+}
+
+/// The caret is in "To", and the subject would stand there with "in the subject line" behind it.
+#[test]
+fn where_the_text_belongs_is_no_part_of_it() {
+    const MAIL: [&str; 5] = ["To", "Subject", "Message body", "Find", "Tea"];
+    for (said, field, text) in [
+        (
+            "Type Invoice for May in the subject line.",
+            "Subject",
+            "Invoice for May",
+        ),
+        (
+            "Type Invoice for May in the subject.",
+            "Subject",
+            "Invoice for May",
+        ),
+        ("type \u{201c}Hi\u{201d} into the subject", "Subject", "Hi"),
+        (
+            "type a cup in the pot in the subject",
+            "Subject",
+            "a cup in the pot",
+        ),
+        (
+            "type hello into the message field please",
+            "Message body",
+            "hello",
+        ),
+        // Nothing here is called like that, so it belongs to the text.
+        ("type we met in the park", "To", "we met in the park"),
+        (
+            "type all is well in the end",
+            "To",
+            "all is well in the end",
+        ),
+    ] {
+        assert_eq!(
+            types(said, &MAIL, 0),
+            Some((field.into(), text.into())),
+            "{said}"
+        );
+    }
+    for said in [
+        "Type hello in the message",
+        "Type Hi Sam in the chat",
+        "type Plan in the title",
+        "type hello in the front line",
+    ] {
+        assert_eq!(types(said, &MAIL, 0), None, "only the AI can tell: {said}");
+    }
+    let two = ["To", "Subject", "Subject"];
+    assert_eq!(types("type hello in the subject", &two, 0), None);
+}
+
+/// "Sam at example.com" is no address.
+#[test]
+fn an_address_in_a_field_for_addresses_is_written_with_its_sign() {
+    let fields = [
+        "To",
+        "Message",
+        "Your e-mail",
+        "Work email",
+        "Email subject",
+        "To do",
+    ];
+    let is_typed = |said: &str, focused: usize, field: &str, text: &str| {
+        let expected = Some((field.to_string(), text.to_string()));
+        assert_eq!(types(said, &fields, focused), expected, "{said}");
+    };
+    let address = |name: &str, site: &str| format!("{name}@{site}");
+    let sam = &address("sam", "example.com");
+    is_typed("Type Sam at example dot com.", 0, "To", sam);
+    is_typed(
+        "type sam at example dot com in the work email field",
+        0,
+        "Work email",
+        sam,
+    );
+    is_typed("type sam at example dot com", 2, "Your e-mail", sam);
+    is_typed(
+        "type sam.miller at mail.example.com",
+        0,
+        "To",
+        &address("sam.miller", "mail.example.com"),
+    );
+    is_typed("type Sam Miller", 0, "To", "Sam Miller");
+    is_typed("type at noon", 0, "To", "at noon");
+    // Elsewhere it may be a sentence.
+    for (focused, field) in [(1, "Message"), (4, "Email subject"), (5, "To do")] {
+        is_typed(
+            "type Sam at example dot com",
+            focused,
+            field,
+            "Sam at example.com",
+        );
+    }
+    // The person means an address, and nobody here can say where it begins.
+    assert_eq!(
+        types("type sam miller at example dot com", &fields, 0),
+        None
+    );
+}
+
 #[test]
 fn what_only_sounds_like_it_is_left_to_the_ai() {
     for text in [

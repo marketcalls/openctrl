@@ -4,11 +4,12 @@ use crate::screen::{Control, Role};
 use crate::spoken::plain_words;
 
 /// What a person calls these kinds of things, after or before the name.
-const KINDS: [(&str, &[Role]); 14] = [
+const KINDS: [(&str, &[Role]); 15] = [
     ("button", &[Role::Button, Role::PopUpButton]),
     ("link", &[Role::Link]),
     ("tab", &[Role::Tab]),
     ("field", &FIELDS),
+    ("line", &FIELDS),
     ("box", &[Role::TextField, Role::TextArea, Role::CheckBox]),
     ("checkbox", &[Role::CheckBox, Role::Switch]),
     ("switch", &[Role::Switch, Role::CheckBox]),
@@ -24,6 +25,19 @@ const FIELDS: [Role; 3] = [Role::TextField, Role::TextArea, Role::PasswordField]
 
 pub(super) fn takes_text(role: Role) -> bool {
     FIELDS.contains(&role)
+}
+
+/// Whether mail addresses belong into the field with this name.
+pub(super) fn takes_addresses(name: &str) -> bool {
+    let words = heard(name);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_mail = words.contains(&"email") || words.windows(2).any(|two| two == ["e", "mail"]);
+    let has_text = ["subject", "message", "body", "text", "search"];
+    matches!(
+        words[..],
+        ["to" | "cc" | "bcc" | "recipients" | "recipient"]
+    ) || matches!(words[..], ["to" | "cc" | "bcc", "recipients"])
+        || is_mail && !words.iter().any(|word| has_text.contains(word))
 }
 
 pub(super) fn can_be_pressed(role: Role) -> bool {
@@ -59,6 +73,15 @@ pub(super) fn called<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control
         }
     }
     whole.into_iter().map(|(_, control)| control).collect()
+}
+
+/// The only one with exactly this name. An error if something else fits, too, so that nobody can tell.
+pub(super) fn named<'a>(name: &str, controls: &'a [Control]) -> Result<Option<&'a Control>, ()> {
+    match best(&heard(name), controls, None)[..] {
+        [] => Ok(None),
+        [(fit, control)] if fit < CLASSES => Ok(Some(control)),
+        _ => Err(()),
+    }
 }
 
 fn without_kind(words: &[String]) -> Option<(Vec<String>, &'static [Role])> {
