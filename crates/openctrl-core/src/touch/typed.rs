@@ -6,10 +6,11 @@ use super::signs::{self, Piece};
 use super::{Edit, Touch, edit, names, text};
 use crate::Wish;
 use crate::action::Action;
+use crate::boxes;
 use crate::dictation::behind;
 use crate::local;
 use crate::passage::replaced;
-use crate::safety::Told;
+use crate::safety::{Boxes, Told};
 use crate::screen::{Control, Look, Role, Trouble, WindowId};
 use crate::short::Short;
 use crate::spoken::plain_words;
@@ -483,6 +484,18 @@ pub(super) fn write(
                 Action::Key(field.id, keys.ok_or(Outcome::Stuck(Trouble::Gone))?)
             }
         };
+        let boxes = boxes::steps(&look.controls, &action);
+        if let (Action::Type(_, whole), false) = (&action, boxes.is_empty()) {
+            let mut told = told.clone();
+            for (at, step) in boxes.iter().enumerate() {
+                told.boxes = Some(Boxes {
+                    whole: whole.clone(),
+                    has_begun: at > 0,
+                });
+                local::step(step, look, &told, hands)?;
+            }
+            continue;
+        }
         local::step(&action, look, told, hands)?;
     }
     Ok(())

@@ -1,6 +1,6 @@
 //! One situation for the tests, written down in a line.
 
-use super::{Canvas, Painted, Rules, Told, Verdict};
+use super::{Canvas, Gave, Painted, Rules, Told, Verdict};
 use crate::action::{Action, Click, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::drawing::Drawing;
@@ -462,6 +462,16 @@ impl Case {
     /// The person was in this place when the request came, by host or app id.
     pub fn began_in(mut self, place: &str) -> Case {
         self.told.began_in = Some(place.into());
+        self
+    }
+
+    /// The person said this during the task, with this place in front.
+    pub fn gave(mut self, place: &str, words: &str, is_answer: bool) -> Case {
+        self.told.gave.push(Gave {
+            place: place.into(),
+            words: words.into(),
+            is_answer,
+        });
         self
     }
 

@@ -14,7 +14,7 @@ use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
-use crate::safety::{Verdict, asks_for_the_system, place_of};
+use crate::safety::{Gave, Verdict, asks_for_the_system, place_of};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
@@ -367,6 +367,7 @@ impl<'w, 'a> Run<'w, 'a> {
     /// For the talk with the AI.
     pub(super) fn take_added(&mut self) -> Vec<Turn> {
         let added = self.worker.person.added();
+        let place = self.memory.place();
         let memory = &mut self.memory;
         memory.added_between |= !added.is_empty() && memory.last != Last::Nothing;
         let mut turns = Vec::new();
@@ -384,6 +385,11 @@ impl<'w, 'a> Run<'w, 'a> {
                 masked = memory.masker.mask(&words);
             }
             turns.push(Turn::Person(masked));
+            memory.told.gave.push(Gave {
+                place: place.clone(),
+                words: words.clone(),
+                is_answer: false,
+            });
             let told = &mut memory.told;
             if let Some(known) = &mut told.words {
                 // All of it, or the rules would only see one half of the request.
@@ -631,6 +637,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
         // It belongs to the question, and whoever has seen it there does not need it at the end.
         let about = std::mem::take(&mut self.reply.said).join("\n");
+        let place = self.memory.place();
         let person = &mut self.worker.person;
         let answer = person.answers(&question, &about, &choices, self.worker.signal);
         // The question is over, and whatever is said from now on is no answer to it.
@@ -638,6 +645,11 @@ impl<'w, 'a> Run<'w, 'a> {
         self.settle()?;
         match answer {
             Some(answer) => {
+                self.memory.told.gave.push(Gave {
+                    place,
+                    words: answer.words.clone(),
+                    is_answer: true,
+                });
                 let masker = &mut self.memory.masker;
                 let known = masker.person_answered(&question, &answer.words);
                 // What is private in one language is private in the other.

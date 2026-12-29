@@ -102,6 +102,12 @@ const CALLED: &[(&str, &str)] = &[
         "turn on camera, switch on camera, start camera, turn on video, switch on video, start video, turn on webcam",
     ),
     ("start recording", "record"),
+    // "Present now" is missing, because in a call it shows the screen to everybody.
+    (
+        "present",
+        "start presentation, start slideshow, start slide show, start slides, show presentation, show slides, play slides, \
+         begin presentation, presentation mode",
+    ),
     (
         "report spam, report junk, report as spam, report as junk",
         "mark as spam, mark as junk, move to spam, move to junk, report as spam",
@@ -509,6 +515,9 @@ impl Question {
                         "Say \u{201c}open {}\u{201d}, and then what to look for there.",
                         shown(host, 60)
                     ),
+                    None if told.fills_in_secret => {
+                        "Click the field, then say \u{201c}type\u{201d} and the code or number.".into()
+                    }
                     None => "Say it yourself, with the name of the site or the app, and openctrl does it.".into(),
                 };
                 left_out(LED, &advice)

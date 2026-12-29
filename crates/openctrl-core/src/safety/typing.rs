@@ -231,14 +231,31 @@ impl Judge<'_> {
             false => foreign.is_none(),
         };
         let page = !hosts.is_empty();
-        let is_here =
-            |place: &str| self.told.writes_into(place, page) || self.told.fills_in_the_form(place);
+        let value = match self.action {
+            Action::Type(_, text) | Action::SetValue(_, text) => Some(self.all_boxes(text)),
+            _ => None,
+        };
+        let is_here = |place: &str| {
+            self.told.writes_into(place, page)
+                || self.told.fills_in_the_form(place)
+                || value.is_some_and(|value| self.told.gave_it_here(place, value))
+        };
         let named = named || self.reaches_only(is_here);
-        if !self.told.fills_in_secret || (named && !self.told.doubts()) {
+        if !self.told.fills_in_secret || (named && !self.told.doubts()) || self.is_in_next_box() {
             return Decision::Go;
         }
         let place = foreign.map_or(shown(&self.target.app.name, 40), |host| shown(host, 60));
         self.fill_in_at(place, "")
+    }
+
+    /// With one box for each digit, the whole number is what the person said.
+    fn all_boxes<'b>(&'b self, text: &'b str) -> &'b str {
+        self.told.boxes.as_ref().map_or(text, |it| &it.whole)
+    }
+
+    /// Whether the box before this one got its part of the same number, and no other site is in this one.
+    fn is_in_next_box(&self) -> bool {
+        self.told.boxes.as_ref().is_some_and(|it| it.has_begun) && self.hosts().len() <= 1
     }
 
     pub fn fill_in_at(&self, place: String, address: &str) -> Decision {
@@ -265,7 +282,7 @@ impl Judge<'_> {
                 None => self.pass_on(None, None),
             };
         };
-        if is_secret(control) {
+        if is_secret(control) && !self.is_in_next_box() {
             let title = "Type into a password field?".into();
             return ask(title, self.place(&shown(&control.name, 60)), "Type", false);
         }
@@ -654,6 +671,7 @@ impl Judge<'_> {
 
     /// After a text from outside was read, it may want to be passed on.
     fn pass_on(&self, control: Option<&Control>, text: Option<&str>) -> Decision {
+        let text = text.map(|text| self.all_boxes(text));
         let hosts = self.hosts();
         let named = match hosts.is_empty() {
             true => {
@@ -668,6 +686,10 @@ impl Judge<'_> {
         let named = named || self.reaches_only(|place| self.told.writes_into(place, page));
         let own_words =
             text.is_some_and(|text| text.trim().is_empty() || self.told.has_words(text));
+        // Perhaps with a space in the middle.
+        let own_words = own_words
+            || text
+                .is_some_and(|text| self.reaches_only(|place| self.told.gave_it_here(place, text)));
         // What was read there is no secret there.
         let known = self.reaches_only(|place| !self.told.read_elsewhere(place));
         // The name of a file goes nowhere.

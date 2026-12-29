@@ -524,6 +524,117 @@ fn a_card_is_filled_in_only_where_the_person_wanted_it() {
     assert_eq!(elsewhere.value("Comment"), "");
 }
 
+/// The AI only knows a word for the number, so it cannot write it without the spaces.
+#[test]
+fn a_card_number_goes_without_spaces_into_a_field_that_cuts_it() {
+    let words = "buy the blue mug on shop.example.com with my card 4111 1111 1111 1111";
+    let reply = || {
+        says([
+            fill("Comment", "HIDDEN_CARD_1"),
+            press("Next"),
+            done("Filled in."),
+        ])
+    };
+    let things = vec![
+        field("Comment", ""),
+        button("Next", Effect::Nothing),
+        text("Blue mug"),
+    ];
+    let panes = vec![site("https://shop.example.com/pay", things)];
+    let mut stage = real(panes, [reply(), reply()]);
+    stage.world.borrow_mut().takes = Some(|text| text.chars().take(16).collect());
+    stage.person.wants_no_questions = true;
+    stage.play(words);
+    assert_eq!(stage.value("Comment"), "4111111111111111");
+    let told = stage.told_ai(1);
+    assert!(told.contains("did not take all of it"), "{told}");
+    // Half a card number looks like no card number, so nothing would hide it.
+    assert!(!told.contains("4111"), "{told}");
+    assert_eq!(stage.inputs().len(), 3, "{:?}", stage.inputs());
+
+    // Without the spaces it is still too long, and a third time would not change that.
+    let things = vec![field("Comment", ""), text("Blue mug")];
+    let panes = vec![site("https://shop.example.com/pay", things)];
+    let fills = || says([fill("Comment", "HIDDEN_CARD_1"), done("Filled in.")]);
+    let mut stage = real(panes, [fills(), fills(), says([done("It is too short.")])]);
+    stage.world.borrow_mut().takes = Some(|text| text.chars().take(10).collect());
+    stage.person.wants_no_questions = true;
+    stage.play(words);
+    let last = stage.told_ai(2);
+    let at = last.rfind("did not take all of it").unwrap();
+    assert!(last[at..].contains("Tell the person"), "{last}");
+}
+
+/// openctrl asked for the code itself, and then it must not refuse to type it.
+#[test]
+fn a_code_that_openctrl_asked_for_is_filled_in() {
+    let page = || {
+        let things = vec![
+            field("One-time code", ""),
+            text("We have sent a code to your phone"),
+        ];
+        vec![site("https://visa.example.org/", things)]
+    };
+    let fills = || fill("One-time code", "HIDDEN_CODE");
+    let asks = step(Step::Ask("What is the code?".into(), vec![]));
+    let mut asked = real(page(), [says([asks]), says([fills(), done("Filled in.")])]);
+    asked.person.answers = ["482913".into()].into();
+    asked.person.wants_no_questions = true;
+    asked.play("book the visit");
+    assert_eq!(asked.value("One-time code"), "482913");
+
+    let mut added = real(
+        page(),
+        [says([]), says([fills(), done("Filled in.")]), nothing()],
+    );
+    added.person.adds = [vec![], vec!["the code is 482913".into()]].into();
+    added.person.wants_no_questions = true;
+    added.play("book the visit");
+    assert_eq!(added.value("One-time code"), "482913");
+}
+
+/// The AI only has a word for the code, so it cannot write one digit into each box.
+#[test]
+fn a_hidden_code_goes_into_its_boxes() {
+    let play = |words: &str, wants_none: bool, yes: usize| {
+        let mut things: Vec<_> = crate::boxes::tests::boxes(6, 1, (40.0, 48.0))
+            .into_iter()
+            .map(|it| {
+                let mut one = field(&it.name, "");
+                one.control.place = it.place;
+                one
+            })
+            .collect();
+        things.push(field("Number", ""));
+        things.push(text("We have sent a code to your phone"));
+        let reply = says([
+            fill("Digit 1", "HIDDEN_CODE"),
+            fill("Number", "HIDDEN_CODE"),
+            done("Filled in."),
+        ]);
+        let panes = vec![site("https://visa.example.org/", things)];
+        let mut stage = real(panes, [reply, nothing(), nothing()]);
+        stage.world.borrow_mut().takes = Some(|text| text.chars().take(1).collect());
+        stage.person.wants_no_questions = wants_none;
+        stage.person.yes = vec![true; yes].into();
+        stage.play(words);
+        let value = |at| stage.value(&format!("Digit {at}"));
+        let boxes = (1..=6).map(value).collect::<Vec<_>>().join(" ");
+        assert!(!stage.told_ai(0).contains("482913"));
+        (boxes, stage.person.questions.len())
+    };
+    let filled = || String::from("4 8 2 9 1 3");
+    for wants_none in [true, false] {
+        assert_eq!(play("enter the code 482913", wants_none, 0), (filled(), 0));
+    }
+    // Nobody wants to be asked for every digit.
+    let elsewhere = "go on, the code for the visit is 482913";
+    // The other field is no box of it and asks for itself.
+    assert_eq!(play(elsewhere, false, 2), (filled(), 2));
+    let (boxes, _) = play(elsewhere, true, 0);
+    assert_eq!(boxes.trim(), "");
+}
+
 fn opens_page(address: &str) -> Cue {
     let address = Address::read(address).unwrap().unwrap();
     step(Step::Do(Action::OpenUrl(address)))

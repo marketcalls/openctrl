@@ -3,6 +3,7 @@
 use super::drawing::{self, free};
 use super::words::{self, Part, cut, tidy};
 use openctrl_core::screen::{Beyond, Control, ControlId, Place, Role};
+use std::collections::HashMap;
 
 /// One thing in a window. A list of them is in reading order: what is inside something comes directly after it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -31,6 +32,7 @@ pub struct Node {
 
 const LONGEST_NAME: usize = 200;
 const LONGEST_VALUE: usize = 2000;
+const LONGEST_HINT: usize = 100;
 /// A longer one is only shown in part. If the app does not call it a row, it is none, but half of the page.
 const LONGEST_ROW: usize = 500;
 
@@ -206,7 +208,59 @@ pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
     let cut = found.len() > most;
     let chosen = found.into_iter().take(most).zip(1..);
     let chosen = chosen.map(|((_, _, index), id)| (index, control(nodes, index, ControlId(id))));
-    (chosen.collect(), cut)
+    let mut chosen: Vec<_> = chosen.collect();
+    tell_apart(nodes, &mut chosen);
+    (chosen, cut)
+}
+
+/// Two with the same name in the same row, such as the free slots at half past ten: each gets the day that stands above it.
+fn tell_apart(nodes: &[Node], shown: &mut [(usize, Control)]) {
+    let mut alike: HashMap<_, Vec<usize>> = HashMap::new();
+    for (at, (_, it)) in shown.iter().enumerate() {
+        if is_usable(it.role) && !it.name.is_empty() {
+            let key = (it.role, it.name.clone(), it.row.clone());
+            alike.entry(key).or_default().push(at);
+        }
+    }
+    for alike in alike.into_values().filter(|it| it.len() > 1) {
+        for heading in [column, heading] {
+            let found = alike.iter().map(|at| heading(nodes, shown[*at].0));
+            let found: Vec<_> = found.collect();
+            if found.iter().any(|it| *it != found[0]) {
+                for (at, found) in alike.iter().zip(found) {
+                    shown[*at].1.under = found;
+                }
+                break;
+            }
+        }
+    }
+}
+
+/// What stands above it in the first row of its table.
+fn column(nodes: &[Node], index: usize) -> Option<String> {
+    let row = above(nodes, index)
+        .filter(|&it| nodes[it].part == Part::Row)
+        .last()?;
+    let table = above(nodes, row).find(|&it| nodes[it].role == Role::Table);
+    let table = table.or(nodes[row].parent)?;
+    let first = (table + 1..row).find(|&it| nodes[it].part == Part::Row)?;
+    let place = nodes[index].place;
+    let middle = place.x + place.width / 2.0;
+    let is_above = |&it: &usize| {
+        let place = nodes[it].place;
+        nodes[it].parent == Some(first) && (place.x..place.x + place.width).contains(&middle)
+    };
+    let cell = (first + 1..nodes[first].end).find(is_above)?;
+    let text = tidy(&nodes[cell].name, LONGEST_HINT);
+    (!text.is_empty()).then_some(text)
+}
+
+/// The first line of the largest thing around it that holds no other one of this name, such as the month above its days.
+fn heading(nodes: &[Node], index: usize) -> Option<String> {
+    let is_text = |it: &&Node| matches!(it.role, Role::Heading | Role::Text);
+    let mut texts = nodes[alone_in(nodes, index)?..index].iter().filter(is_text);
+    let text = texts.find(|it| !it.name.is_empty())?;
+    Some(tidy(&text.name, LONGEST_HINT))
 }
 
 /// The smaller, the more useful. Nothing if it is not worth showing.
@@ -295,6 +349,8 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         role: node.role,
         name: tidy(&node.name, LONGEST_NAME),
         value: value.filter(|_| node.role != Role::PasswordField),
+        hint: hint(node),
+        under: None,
         enabled: !node.disabled,
         focused: node.focused,
         place: node.place,
@@ -306,6 +362,17 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         in_list: node.part == Part::Row,
         in_menu: is_in_menu(nodes, index),
     }
+}
+
+/// "MM/DD/YYYY", or "10 digits, without +91". What a button does is no help to fill it in.
+fn hint(node: &Node) -> Option<String> {
+    let is_filled_in = matches!(
+        node.role,
+        Role::TextField | Role::TextArea | Role::PopUpButton
+    );
+    let hint = tidy(&node.hint, LONGEST_HINT);
+    let is_new = !hint.is_empty() && hint.to_lowercase() != node.name.trim().to_lowercase();
+    (is_filled_in && is_new).then_some(hint)
 }
 
 /// Not for a menu that a web page draws. That one stays inside of the page, and what is scrolled out of view in it has a place
@@ -329,17 +396,19 @@ pub fn is_frame(node: &Node) -> bool {
 fn row(nodes: &[Node], index: usize) -> Option<String> {
     let text = |row: usize| tidy(&texts(nodes, row, Some(index)), usize::MAX);
     let is_short = |text: &String| text.chars().count() <= LONGEST_ROW;
+    // In a list of buttons, each is alone in its entry, and nothing beside it says which one it is.
+    let says_something = |text: &String| !text.is_empty();
     if nodes[index].role == Role::Row {
         return None;
     }
     let rows = above(nodes, index).filter(|&it| nodes[it].part == Part::Row);
-    let mut rows: Vec<_> = rows.map(text).collect();
+    let mut rows: Vec<_> = rows.map(text).filter(says_something).collect();
     let longest = rows.last().map(|it| cut(it, LONGEST_ROW));
     rows.retain(is_short);
     // The outermost, because the one inside may look the same in two of them.
     let named = rows.pop().or(longest);
     let found = named.or_else(|| Some(text(alone_in(nodes, index)?)).filter(is_short));
-    found.filter(|text| !text.is_empty())
+    found.filter(says_something)
 }
 
 /// The largest thing around this control that holds no other one of the same kind and name. Nothing if there is no other one.
@@ -817,6 +886,146 @@ list Files
     fn a_menu_entry_that_is_alone_in_its_row_has_no_row_text() {
         let nodes = tree("list\n  entry\n    link Home\n  entry\n    link News");
         assert_eq!(row_of(&nodes, at(&nodes, "News")), None);
+    }
+
+    /// Many pages show each day as a list of buttons.
+    #[test]
+    fn a_button_that_is_alone_in_its_row_says_what_stands_above_the_list() {
+        let nodes = tree(
+            "
+page
+  group
+    text Thu 14
+    list
+      entry
+        button 10:30
+      entry
+        button 11:00
+  group
+    text Fri 15
+    list
+      entry
+        button 10:30",
+        );
+        let rows: Vec<_> = (0..nodes.len())
+            .filter(|&index| nodes[index].name == "10:30")
+            .map(|index| row_of(&nodes, index))
+            .collect();
+        assert_eq!(rows, [Some("Thu 14".into()), Some("Fri 15".into())]);
+    }
+
+    /// What stands in a row stands side by side.
+    fn in_columns(drawing: &str) -> Vec<Node> {
+        let mut nodes = tree(drawing);
+        for index in 0..nodes.len() {
+            let row = nodes[index].parent;
+            if row.is_some_and(|it| nodes[it].part == Part::Row) {
+                let before = (0..index).filter(|it| nodes[*it].parent == row).count();
+                nodes[index].place.x = 100.0 * before as f32;
+            }
+        }
+        nodes
+    }
+
+    /// The row of everything with this name, and what it stands under.
+    fn under(nodes: &[Node], name: &str) -> Vec<(Option<String>, Option<String>)> {
+        let mut all = choose(nodes, 150).0;
+        all.sort_by_key(|(index, _)| *index);
+        let all = all.into_iter().map(|(_, it)| it);
+        let all = all.filter(|it| it.name == name);
+        all.map(|it| (it.row, it.under)).collect()
+    }
+
+    #[test]
+    fn two_free_slots_at_the_same_time_say_their_day() {
+        let week = in_columns(
+            "
+group
+  row
+    cell Time
+    cell Tue 12
+    cell
+      text Thu 14
+  row
+    cell 10:30
+    button Available
+    button Available
+  row
+    cell 11:00
+    button Available
+    cell Taken",
+        );
+        let some = |text: &str| Some(text.to_string());
+        assert_eq!(
+            under(&week, "Available"),
+            [
+                (some("10:30"), some("Tue 12")),
+                (some("10:30"), some("Thu 14")),
+                (some("11:00 Taken"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_same_day_of_two_months_says_its_month() {
+        let months = in_columns(
+            "
+group
+  group
+    text March 2024
+    group
+      row
+        cell We
+        cell Th
+      row
+        link 13
+        link 14
+  group
+    text April 2024
+    group
+      row
+        cell We
+        cell Th
+      row
+        link 13
+        link 14",
+        );
+        let under = |nodes: &[Node], name| -> Vec<Option<String>> {
+            under(nodes, name).into_iter().map(|it| it.1).collect()
+        };
+        for day in ["13", "14"] {
+            let both = ["March 2024", "April 2024"].map(|it| Some(it.to_string()));
+            assert_eq!(under(&months, day), both, "{day}");
+        }
+        // Nothing tells these apart, and a wrong hint would be worse than none.
+        let same = tree("group\n  button Remove\n  button Remove");
+        assert_eq!(under(&same, "Remove"), [None, None]);
+        // Nobody can ask for one that has no name.
+        let nameless =
+            in_columns("group\n  row\n    cell A\n    cell B\n  row\n    button\n    button");
+        assert_eq!(under(&nameless, ""), [None, None]);
+    }
+
+    #[test]
+    fn a_field_says_what_it_wants() {
+        let hint = |role, name: &str, hint: &str| {
+            let mut nodes = tree("group\n  group");
+            nodes[1].role = role;
+            nodes[1].name = name.into();
+            nodes[1].hint = hint.into();
+            choose(&nodes, 10).0.pop().and_then(|(_, it)| it.hint)
+        };
+        let wants = Some("MM/DD/YYYY".to_string());
+        assert_eq!(hint(Role::TextField, "Born", " MM/DD/YYYY\n"), wants);
+        assert_eq!(hint(Role::PopUpButton, "Born", "MM/DD/YYYY"), wants);
+        assert_eq!(hint(Role::TextArea, "Born", "MM/DD/YYYY"), wants);
+        // Its name says it already, and what a button does is no help to write.
+        assert_eq!(hint(Role::TextField, "Search", "search "), None);
+        assert_eq!(hint(Role::TextField, "Born", ""), None);
+        assert_eq!(hint(Role::Button, "Save", "Saves the file"), None);
+        assert_eq!(hint(Role::PasswordField, "Password", "8 letters"), None);
+        let long = hint(Role::TextField, "Born", &"as on your passport ".repeat(20));
+        assert_eq!(long.unwrap().chars().count(), LONGEST_HINT + 1, "with a …");
     }
 
     #[test]

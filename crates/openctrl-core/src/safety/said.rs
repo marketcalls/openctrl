@@ -37,7 +37,7 @@ impl Told {
     }
 
     /// Whether something in the request turns its meaning around.
-    fn refuses(&self) -> bool {
+    pub(super) fn refuses(&self) -> bool {
         let mut texts = [&self.words, &self.english].into_iter().flatten();
         texts.any(|text| !Parts::of(text).refuse_nothing())
     }
@@ -190,7 +190,7 @@ impl Told {
     }
 }
 
-fn sites_in(text: &str) -> impl Iterator<Item = Address> {
+pub(super) fn sites_in(text: &str) -> impl Iterator<Item = Address> {
     text.split_whitespace().filter_map(|word| {
         let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
         Address::read(word)?.ok()

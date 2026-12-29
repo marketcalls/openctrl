@@ -184,6 +184,8 @@ pub struct World {
     /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
     pub touched: Vec<(String, Option<String>)>,
     pub selection: Option<String>,
+    /// What the fields of this page make of what is written into them.
+    pub takes: Option<fn(&str) -> String>,
     /// The stand-ins for the rules let everything pass.
     pub lax: bool,
     /// The rules heard that openctrl read a text from somebody else.
@@ -229,6 +231,7 @@ impl World {
             apps: Vec::new(),
             rules: None,
             signal: Signal::default(),
+            takes: None,
             sent: Vec::new(),
             inputs: Vec::new(),
             reports: Vec::new(),
@@ -717,7 +720,11 @@ impl World {
 
     fn write(&mut self, control: &Control, before: String, text: &str) {
         if let Ok(line) = self.line(control) {
-            self.front_mut().things[line].control.value = Some(before + text);
+            let text = before + text;
+            let value = self
+                .takes
+                .map_or_else(|| text.clone(), |takes| takes(&text));
+            self.front_mut().things[line].control.value = Some(value);
         }
     }
 

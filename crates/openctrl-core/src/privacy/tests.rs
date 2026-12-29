@@ -201,6 +201,36 @@ fn a_value_that_the_person_wrote_across_two_lines_comes_back_without_the_line_br
 }
 
 #[test]
+fn what_a_field_made_of_a_private_value_is_private_too() {
+    let mut masker = Masker::new(Some("pay with 4111 1111 1111 1111"));
+    let card = masker.mask("pay with 4111 1111 1111 1111");
+    let card = card.as_str().strip_prefix("pay with ").unwrap().to_owned();
+    let cut = "Card = 4111 1111 1111 1";
+    assert_eq!(masker.mask(cut).as_str(), cut, "nobody can know it");
+    masker.came_out_as(&card, "4111 1111 1111 1");
+    let hidden = masker.mask(cut);
+    assert!(
+        hidden.as_str().starts_with("Card = HIDDEN_CARD_"),
+        "{hidden:?}"
+    );
+    assert!(!masker.mask("4111111111111").as_str().contains("4111"));
+    // It is not what the person wrote, so nobody types it.
+    let word = hidden.as_str().strip_prefix("Card = ").unwrap();
+    assert_eq!(masker.fill_in(word), None);
+    assert_eq!(
+        masker.fill_in(&card).as_deref(),
+        Some("4111 1111 1111 1111")
+    );
+    // A short number is private too, once it is known what it is.
+    assert!(masker.mask("Box 4111").as_str().contains("4111"));
+    masker.came_out_as(&card, "4111");
+    assert!(!masker.mask("Box 4111").as_str().contains("4111"));
+    // Without a word for something private there is nothing to hide.
+    masker.came_out_as("hello", "9876543210");
+    assert_eq!(masker.mask("987 654 3210").as_str(), "987 654 3210");
+}
+
+#[test]
 fn a_value_that_came_only_from_the_screen_never_comes_back() {
     let words = "pay with 4111 1111 1111 1111";
     let mut masker = Masker::new(Some(words));

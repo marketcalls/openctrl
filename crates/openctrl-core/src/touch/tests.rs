@@ -13,13 +13,15 @@ mod strokes;
 
 use super::keys::Wanted;
 use super::*;
-use crate::safety::{Approved, Question, Rules, Verdict, fake};
+use crate::safety::{Approved, Boxes, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
 use crate::screen::{
     ControlId, Desktop, InFront, Picture, Role, Running, Settled, Signal, Target, Trouble, Window,
     WindowId, Word,
 };
 use crate::task::{Consent, End, Person};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A window with some controls, and what happened to them.
@@ -1003,6 +1005,37 @@ fn change(old: &str, new: &str) -> Action {
         old: old.into(),
         new: new.into(),
     }
+}
+
+/// The first box would keep one digit, and the others would stay empty.
+#[test]
+fn a_spoken_code_goes_into_its_boxes() {
+    let mut desk = Desk::new(crate::boxes::tests::boxes(6, 1, (40.0, 48.0)));
+    desk.controls[0].focused = true;
+    let judged = Rc::new(RefCell::new(Vec::new()));
+    let seen = judged.clone();
+    let go = move |action: &Action, target: &Target, told: &Told| {
+        seen.borrow_mut().push(told.boxes.clone());
+        fake::go(action, target)
+    };
+    let touch = read("type 482913").unwrap();
+    let end = carry_out(&touch, &mut desk, Some(System::Mac), &go);
+    assert_eq!(end, done("Typed it"));
+    let part = |at: u32, digit: &str| Action::Type(ControlId(at), digit.into());
+    let parts = ["4", "8", "2", "9", "1", "3"];
+    let parts: Vec<_> = (1..).zip(parts).map(|(at, it)| part(at, it)).collect();
+    assert_eq!(desk.did, parts);
+    let first = Boxes {
+        whole: "482913".into(),
+        has_begun: false,
+    };
+    let after = Boxes {
+        has_begun: true,
+        ..first.clone()
+    };
+    let judged: Vec<_> = judged.take().into_iter().flatten().collect();
+    assert_eq!(judged[0], first);
+    assert!(judged[1..].iter().all(|it| *it == after) && judged.len() == 6);
 }
 
 #[test]

@@ -13,6 +13,7 @@ use crate::privacy::{Masked, Masker};
 use crate::safety::is_painted;
 use crate::screen::{Beyond, Control, Look, Place, Role, Target, Trouble, visible};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// So many controls get to the AI.
@@ -247,7 +248,7 @@ fn written(seen: &Seen, quote: &mut Quote) -> String {
             if !look.controls.is_empty() {
                 lines.push(WAYS_OUT.into());
             }
-            lines.extend(look.controls.iter().map(|control| line(control, quote)));
+            lines.extend(all_lines(&look.controls, quote));
         }
         Some(Hidden::Asks(_)) => lines.push(ASKS.into()),
         Some(Hidden::Unreadable(_)) => lines.push(UNREADABLE.into()),
@@ -313,12 +314,42 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
         false => "Controls:".into(),
     });
     let shown = for_ai(&look.controls);
-    lines.extend(shown.iter().map(|control| line(control, quote)));
+    lines.extend(all_lines(shown, quote));
     if shown.len() > CONTROLS {
         lines.push(ONLY_THE_MENU.into());
     } else if look.cut || look.controls.len() > shown.len() {
         lines.push(CUT.into());
     }
+}
+
+/// If nothing tells two of them apart, the AI has to know that it cannot tell either.
+fn all_lines(controls: &[Control], quote: &mut Quote) -> Vec<String> {
+    let mut seen = HashMap::new();
+    let mut lines = Vec::with_capacity(controls.len());
+    for control in controls {
+        let mut line = line(control, quote);
+        let is_worked = matches!(
+            control.role,
+            Role::Button
+                | Role::Link
+                | Role::MenuItem
+                | Role::CheckBox
+                | Role::RadioButton
+                | Role::Switch
+                | Role::PopUpButton
+                | Role::TextField
+                | Role::TextArea
+        );
+        if is_worked && !control.name.trim().is_empty() {
+            let looks = (control.role, &control.name, &control.row, &control.under);
+            let first = *seen.entry(looks).or_insert(control.id);
+            if first != control.id {
+                line += &format!(", looks the same as [{}]", first.0);
+            }
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 fn line(control: &Control, quote: &mut Quote) -> String {
@@ -334,6 +365,12 @@ fn line(control: &Control, quote: &mut Quote) -> String {
     }
     if let Some(row) = control.row.as_ref().filter(|row| **row != control.name) {
         line += &format!(" in row {}", quote(row, NAME));
+    }
+    if let Some(under) = &control.under {
+        line += &format!(" under {}", quote(under, NAME));
+    }
+    if let Some(hint) = &control.hint {
+        line += &format!(", hint {}", quote(hint, NAME));
     }
     if let Some(free) = control.free {
         let (width, height) = (free.width.floor(), free.height.floor());

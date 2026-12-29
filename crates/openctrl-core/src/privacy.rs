@@ -204,6 +204,20 @@ impl Masker {
         (!placeholder::is_broken(Plain::new(&others).text(), &self.mark)).then_some(filled)
     }
 
+    /// `value` is what a field made of `text`, which holds a placeholder. Half a card number looks like none.
+    pub fn came_out_as(&mut self, text: &str, value: &str) {
+        let found = placeholder::all(text, &self.mark).into_iter();
+        let kind = found
+            .filter_map(|it| it.number)
+            .map(|(kind, _)| kind)
+            .next();
+        if let Some(kind) = kind {
+            self.known
+                .learn(kind, Plain::new(value.trim()).text(), true);
+            self.known.get_ready();
+        }
+    }
+
     /// The value as the person wrote it. Perhaps only the screen showed that these words of theirs are private.
     fn own(&self, hidden: &Hidden) -> Option<String> {
         if hidden.own.is_some() {

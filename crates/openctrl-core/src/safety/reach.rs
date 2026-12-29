@@ -519,15 +519,21 @@ impl Judge<'_> {
         if only_known {
             return !names_any(&words, SEARCHES);
         }
-        if !is_address && !(is_unknown && names_any(&words, ADDRESSES)) {
+        let is_foreign = is_unknown && names_any(&words, ADDRESSES);
+        if !is_address && (!is_foreign || names_any(&words, OTHER_ADDRESSES)) {
             return false;
         }
+        let around = self.target.around.iter();
+        let around: Vec<_> = around.map(|text| names::read(text).words).collect();
+        let is_one_of = |list: &str| {
+            let mut names = list.split(", ").map(|name| names::read(name).words);
+            names.any(|name| around.contains(&name))
+        };
         let chooses_a_file = self.in_dialog()
-            && self.target.around.iter().any(|text| {
-                let words = names::read(text).words;
-                says(&words, &["file name", "folder"])
-                    || (is_unknown && names_any(&words, FILE_NAMES))
-            });
+            && (around.iter().any(|words| {
+                says(words, &["file name", "folder"])
+                    || (is_unknown && names_any(words, FILE_NAMES))
+            }) || (is_unknown && is_one_of(NAMES) && is_one_of(KINDS_OF_FILES)));
         is_folder || chooses_a_file
     }
 
@@ -796,9 +802,20 @@ const SEARCHES: &str = "search, suchen, durchsuchen, suche, rechercher, recherch
     procurar, cerca, zoeken, wyszukaj, przeszukaj, szukaj, ara, sök, søg, søk, поиск, بحث, खोजें, खोज, தேடு, தேடல், 検索, \
     搜索, 搜尋, 검색";
 
-const FILE_NAMES: &str = "dateiname, ordner, nom du fichier, nom de fichier, dossier, nombre de archivo, nombre, carpeta, \
-    nome do arquivo, nome do ficheiro, nome, pasta, nome file, cartella, bestandsnaam, map, nazwa pliku, dosya adı, filnamn, \
-    имя файла, папка, اسم الملف, फ़ाइल नाम, फ़ाइल का नाम, கோப்பின் பெயர், கோப்புப் பெயர், ファイル名, フォルダー, 文件名, 檔案名稱, 파일 이름";
+const FILE_NAMES: &str = "dateiname, nom du fichier, nom de fichier, nombre de archivo, nome do arquivo, nome do ficheiro, \
+    nome file, bestandsnaam, nazwa pliku, dosya adı, filnamn, имя файла, اسم الملف, फ़ाइल नाम, फ़ाइल का नाम, கோப்பின் பெயர், \
+    கோப்புப் பெயர், ファイル名, 文件名, 檔案名稱, 파일 이름";
+
+/// These also stand beside the name of a person. They count only as the whole text, and only together with the kind of a file.
+const NAMES: &str =
+    "nombre, nome, nom, name, ordner, dossier, carpeta, pasta, cartella, map, папка, フォルダー";
+
+const KINDS_OF_FILES: &str = "tipo, dateityp, type, typ, bestandstype, opslaan als, guardar como tipo, tipo de archivo, \
+    tipo de arquivo, tipo do arquivo, salva come, zapisz jako typ, filformat, kayıt türü, тип файла, نوع الملف, फ़ाइल का प्रकार, \
+    ファイルの種類, 文件类型, 保存类型, 存檔類型, 파일 형식";
+
+/// An address of the mail or of the net is no folder.
+const OTHER_ADDRESSES: &str = "correo, email, e mail, mail, posta, ip, web, почты, почта, メール, 邮件, 電子郵件, 이메일, ईमेल, மின்னஞ்சல்";
 
 /// The categories on the left in the settings of Windows 10 and 11, without the ones about accounts and privacy.
 const WINDOWS_CATEGORIES: [&str; 11] = [
@@ -1229,6 +1246,33 @@ mod tests {
             .titled("Speichern unter");
         let speichern = speichern.dialog(&[]).fields(&[("Dateiname:", "Brief.txt")]);
         assert!(is_closed(&speichern.language(None)));
+
+        // "Nombre" also stands beside the name of a person.
+        let dialog = |field: &str, around: &[(&str, &str)]| {
+            let case = typing(Role::TextField, field, "ana").app("Correo", "correo.exe");
+            is_closed(&case.dialog(&[]).fields(around).language(None))
+        };
+        for (field, around) in [
+            ("Dirección de correo electrónico", &[("Nombre", "Ana")][..]),
+            (
+                "Indirizzo e-mail",
+                &[("Nome:", "Ana"), ("Tipo:", "Privato")],
+            ),
+            ("Dirección", &[("Su nombre", "Ana")]),
+            ("Dirección", &[("Nombre", "Ana"), ("Teléfono", "")]),
+            ("Endereço", &[("Nome de usuário", ""), ("Tipo:", "")]),
+            ("Adres", &[("Map", ""), ("Telefoon", "")]),
+        ] {
+            assert!(!dialog(field, around), "{field} {around:?}");
+        }
+        for (field, around) in [
+            ("Dirección", &[("Nombre:", "a.txt"), ("Tipo:", "Texto")][..]),
+            ("Endereço", &[("Nome:", "a.txt"), ("Tipo:", "Texto")]),
+            ("Dirección", &[("Nombre de archivo:", "a.txt")]),
+            ("Adresse", &[("Ordner:", "a"), ("Dateityp:", "Text")]),
+        ] {
+            assert!(dialog(field, around), "{field} {around:?}");
+        }
 
         let saving = |case: Case| {
             let case = case.app("Notepad", "notepad.exe").titled("Save as");

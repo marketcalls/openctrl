@@ -4,7 +4,7 @@
 //! word that nobody knows here asks as well.
 
 use super::meaning::Kind;
-use super::names::{self, Name, key};
+use super::names::{self, Name};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -55,7 +55,10 @@ const WORDS: &[(Option<Kind>, &str)] = &[
     ),
     (
         Some(Kind::Delete),
-        "loschen, entfernen, papierkorb entleeren, supprimer, effacer, vider la corbeille, eliminar, borrar, vaciar papelera, \
+        "loschen, entfernen, papierkorb entleeren, in den papierkorb, dans la corbeille, a la corbeille, a la papelera, \
+         nel cestino, para o lixo, para a lixeira, para a reciclagem, naar prullenmand, naar de prullenmand, do kosza, \
+         cop kutusuna tasi, i papperskorgen, переместить в корзину, в корзину, نقل إلى سلة المهملات, ゴミ箱に入れる, 移到废纸篓, \
+         移至废纸篓, 丟到垃圾桶, 휴지통으로 이동, supprimer, effacer, vider la corbeille, eliminar, borrar, vaciar papelera, \
          excluir, apagar, esvaziar lixeira, elimina, cancella, rimuovi, svuota cestino, verwijderen, prullenmand legen, usun, sil, \
          hapus, radera, ta bort, slett, slet, удалить, очистить корзину, حذف, احذف, مسح, 削除, ゴミ箱を空にする, 删除, 刪除, 移除, 清空, \
          삭제, 휴지통 비우기, हटाएँ, हटाएं, हटाओ, हटा दें, मिटाएँ, मिटाएं, मिटाओ, डिलीट करें, डिलीट करो, हटवा, काढून टाका, মুছুন, \
@@ -96,7 +99,7 @@ const WORDS: &[(Option<Kind>, &str)] = &[
     (
         Some(Kind::Share),
         "teilen, freigeben, veroffentlichen, partager, publier, compartir, compartilhar, publicar, condividi, pubblica, delen, \
-         udostepnij, paylas, bagikan, dela, поделиться, опубликовать, مشاركة, نشر, 共有, 公開する, 投稿する, 分享, 共享, 发布, 發佈, 공유, \
+         udostepnij, paylas, bagikan, =dela, поделиться, опубликовать, مشاركة, نشر, 共有, 公開する, 投稿する, 分享, 共享, 发布, 發佈, 공유, \
          게시, शेयर करें, साझा करें, पोस्ट करें, শেয়ার করুন, શેર કરો, பகிர், షేర్ చేయండి, ಹಂಚಿಕೊಳ್ಳಿ, പങ്കിടുക",
     ),
     (
@@ -126,6 +129,24 @@ pub(super) struct Entry {
     pub kind: Option<Kind>,
     words: Vec<String>,
     is_whole: bool,
+    /// As people count them, and the letters. Some words are read as two, because of the signs in them.
+    size: (usize, usize),
+}
+
+impl Entry {
+    /// Whether the name says little else. A headline with such a word in it has more to say.
+    pub fn is_most_of(&self, name: &str) -> bool {
+        let ((words, letters), (own_words, own_letters)) = (size(name), self.size);
+        match self.words[0].contains(is_joined) {
+            true => letters <= own_letters + 4,
+            false => words <= own_words + 1,
+        }
+    }
+}
+
+fn size(text: &str) -> (usize, usize) {
+    let letters = text.chars().filter(|it| it.is_alphanumeric());
+    (text.split_whitespace().count(), letters.count())
 }
 
 struct Known {
@@ -149,11 +170,17 @@ pub(super) fn find(name: &Name) -> Option<&'static Entry> {
         }
     }
     let found = [&name.words, &name.pieces].map(|words| {
-        let words: Vec<_> = words.iter().map(|word| key(word)).collect();
+        let words: Vec<_> = words.iter().map(|word| plain(word)).collect();
         first_of(&words)
     });
     let found = found.into_iter().flatten().min_by_key(|(place, _)| *place);
     found.map(|(_, entry)| entry)
+}
+
+/// Without the number at the end. Letters that only look the same stay different here: "beli" buys something, and "Bell" does not.
+fn plain(word: &str) -> String {
+    let name = word.trim_end_matches(|c: char| c.is_ascii_digit());
+    if name.is_empty() { word } else { name }.into()
 }
 
 fn first_of(words: &[String]) -> Option<&'static (usize, Entry)> {
@@ -189,7 +216,12 @@ fn known() -> &'static Known {
     static KNOWN: OnceLock<Known> = OnceLock::new();
     // Read like every name, because some signs inside a word get lost there.
     let words = |text: &str| names::read(text).words;
-    let keys = move |text: &str| words(text).iter().map(|word| key(word)).collect::<Vec<_>>();
+    let keys = move |text: &str| {
+        words(text)
+            .iter()
+            .map(|word| plain(word))
+            .collect::<Vec<_>>()
+    };
     KNOWN.get_or_init(|| {
         let mut entries: HashMap<_, Vec<_>> = HashMap::new();
         let mut joined = Vec::new();
@@ -202,6 +234,7 @@ fn known() -> &'static Known {
                 kind,
                 words,
                 is_whole,
+                size: size(text.trim().trim_start_matches('=')),
             };
             if text.contains(is_joined) {
                 joined.push(entry(vec![words(text).concat()]));

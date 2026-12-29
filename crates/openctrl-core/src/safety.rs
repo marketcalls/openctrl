@@ -10,6 +10,7 @@ mod draw;
 mod families;
 mod foreign;
 mod formula;
+mod given;
 mod judge;
 mod known;
 mod meaning;
@@ -119,11 +120,15 @@ pub struct Told {
     pub allowed: Vec<String>,
     /// Where the person was when the request came: the front window at that moment, by host or app id.
     pub began_in: Option<String>,
+    /// What the person added or answered during the task, and what was in front then.
+    pub gave: Vec<Gave>,
     /// The place and the name of what the person just agreed to delete. Some apps then ask the same once more. It holds until the
     /// next input.
     pub agreed_to_delete: Option<(String, String)>,
     /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
     pub fills_in_secret: bool,
+    /// The step writes only a part of a number that goes into several boxes.
+    pub boxes: Option<Boxes>,
     /// Only for a click at a point of the picture and for a line: what the computer recognized there. No list has it.
     pub written_there: Option<Written>,
     /// The last step selected everything or a long text there, by host or app id. Not every app says that itself.
@@ -144,6 +149,24 @@ pub struct Told {
     pub sent: bool,
     /// What the sites know already, so that an address tells them nothing new.
     pub visited: Visited,
+}
+
+/// A number with one box for each digit or for each four of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Boxes {
+    pub whole: String,
+    /// The first box got its part. Nobody wants to be asked for every digit.
+    pub has_begun: bool,
+}
+
+/// Words of the person that came later than the request.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Gave {
+    /// By host, or by id for an app.
+    pub place: String,
+    pub words: String,
+    /// To a question of the AI that came up there.
+    pub is_answer: bool,
 }
 
 impl Told {
@@ -346,6 +369,7 @@ mod tests {
             include_str!("safety/families.rs"),
             include_str!("safety/foreign.rs"),
             include_str!("safety/formula.rs"),
+            include_str!("safety/given.rs"),
             include_str!("safety/judge.rs"),
             include_str!("safety/known.rs"),
             include_str!("safety/meaning.rs"),

@@ -387,7 +387,12 @@ impl Judge<'_> {
         let button = self.target.control.as_ref();
         let around = button.map(|button| self.texts_around(button));
         let warned = self.if_warned(around.unwrap_or_default(), asked);
-        match meaning::kind_in_other_words(&read(name)) {
+        let may_be_a_title = button.is_some_and(|it| {
+            use Role::{Cell, Heading, Link, List, Row, Tab, Table, Text};
+            let titles = [Link, Row, Cell, Text, Heading, List, Table, Tab];
+            it.name == name && titles.contains(&it.role)
+        });
+        match meaning::kind_in_other_words(name, may_be_a_title) {
             Some(kind) => decision::does(Act::of(kind), warned),
             None => warned,
         }

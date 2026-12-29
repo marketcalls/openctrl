@@ -35,6 +35,23 @@ const ONLY_ABOUT_IT: [&str; 9] = [
     "copy as",
 ];
 
+/// The same in other languages: copying, cutting, a new name, a second one, compressing, a shortcut and what is known about it.
+/// No word for "open" may stand here.
+const ONLY_ABOUT_IT_ELSEWHERE: &str = "kopieren, ausschneiden, umbenennen, duplizieren, komprimieren, alias erzeugen, \
+    verknüpfung erstellen, informationen, eigenschaften, übersicht, copier, couper, renommer, dupliquer, comprimer, \
+    compresser, créer un alias, créer un raccourci, lire les informations, propriétés, coup d\u{2019}œil, copiar, cortar, \
+    cambiar nombre, cambiar el nombre, renombrar, duplicar, comprimir, crear alias, crear acceso directo, \
+    obtener información, mostrar información, propiedades, vista rápida, renomear, mudar o nome, compactar, criar atalho, \
+    obter informações, propriedades, copia, taglia, rinomina, duplica, comprimi, crea alias, crea collegamento, \
+    ottieni informazioni, proprietà, visualizzazione rapida, kopiëren, knippen, naam wijzigen, dupliceren, comprimeren, \
+    maak alias, snelkoppeling maken, toon info, eigenschappen, kopiuj, wytnij, zmień nazwę, duplikuj, kompresuj, \
+    utwórz skrót, właściwości, kopyala, kes, yeniden adlandır, sıkıştır, özellikler, kopiera, klipp ut, byt namn, \
+    duplicera, komprimera, egenskaper, копировать, вырезать, переименовать, дублировать, сжать, создать ярлык, свойства, \
+    نسخ, قص, إعادة تسمية, ضغط, خصائص, कॉपी करें, कट करें, नाम बदलें, डुप्लिकेट करें, संपीड़ित करें, गुण, நகலெடு, வெட்டு, மறுபெயரிடு, பண்புகள், \
+    コピー, 切り取り, カット, 名前を変更, 名前の変更, 複製, 圧縮, エイリアスを作成, ショートカットの作成, 情報を見る, プロパティ, \
+    复制, 拷贝, 剪切, 重命名, 重新命名, 压缩, 制作替身, 创建快捷方式, 显示简介, 属性, 複製, 剪下, 壓縮, 內容, \
+    복사, 잘라내기, 오려두기, 이름 변경, 이름 바꾸기, 복제, 압축, 속성";
+
 const TITLE: usize = 40;
 /// Longer than the names that the desktop gives.
 const NAME: usize = 300;
@@ -144,7 +161,11 @@ impl Judge<'_> {
     /// Nobody knows what it is called in every language.
     fn may_open(&self, command: &str) -> bool {
         let name = names::read(command);
-        meaning::of(&name) == Meaning::Unknown && !says(&name.words, &ONLY_ABOUT_IT)
+        // "Komprimieren „Setup.dmg“" names the file as well.
+        let mut elsewhere = ONLY_ABOUT_IT_ELSEWHERE.split(", ");
+        let is_about_it = says(&name.words, &ONLY_ABOUT_IT)
+            || elsewhere.any(|it| name.words.starts_with(&names::read(it).words));
+        meaning::of(&name) == Meaning::Unknown && !is_about_it
     }
 
     /// Everything that would be opened and starts something for certain.

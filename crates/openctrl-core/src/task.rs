@@ -19,6 +19,8 @@ mod around;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
+mod forms;
+#[cfg(test)]
 mod mistaken;
 #[cfg(test)]
 mod patience;

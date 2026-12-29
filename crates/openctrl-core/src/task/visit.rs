@@ -681,6 +681,20 @@ mod tests {
         assert_eq!(agent.stage.inputs().len(), 0);
     }
 
+    /// Its next steps were planned for the whole number.
+    #[test]
+    fn it_hears_that_a_field_cut_the_text() {
+        let mut agent = Agent::new(page());
+        agent.stage.world.borrow_mut().takes = Some(|text| text.chars().take(4).collect());
+        let name = Action::SetValue(agent.number("Name"), "9876543210".into());
+        let heard = agent.asks(vec![name, agent.press("Light")]);
+        assert_eq!(agent.stage.inputs(), ["Fill Name in First"]);
+        assert!(!heard.over);
+        let told = &agent.screen;
+        assert!(told.contains("now holds \"9876\""), "{told}");
+        assert!(told.contains("Nothing after that step"), "{told}");
+    }
+
     #[test]
     fn a_private_value_is_hidden_from_it() {
         let things = vec![field("One-time code", "483920"), field("Name", "")];

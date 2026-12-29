@@ -302,6 +302,12 @@ control has not appeared by then fails.
 changed nothing, a dialog came up, the page was still loading after a button that finishes something, or the form is still there
 with what was written into it. Without such a sign, "done" counts at once, because a second look costs another AI call.
 
+**A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
+something else than what was written, the reply ends there, and the AI hears what the field holds now. An amount counts as the same
+only with its point at the same place. A code with one box for each digit, or a card number in boxes of four, is written part by
+part, and every part goes through the safety rules. The AI also hears the hint in a field, such as "MM/DD/YYYY", and under which
+heading each of several equal buttons stands.
+
 ### Learned tasks
 
 This is what makes repeats fast: no AI call is needed. [Call]
@@ -363,7 +369,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   one widely used browser, counts as English only if enough of its small words are, such as "the" and "your".
   - With questions off, a list says what common buttons do in about 25 other languages: send, buy, pay, delete, "don't save",
     replace, allow, install and the like. They need an order like the English ones. A word that is not in the list is pressed.
-    Native speakers have not checked the list yet.
+    A headline or the subject of a mail that only contains such a word is opened. Native speakers have not checked the list yet.
   - On a Windows in another language nothing is typed into a field of a folder window that is not known to be the search or the
     name of a file, because the address field starts programs. Pages of the old control panel are known in 15 languages, by
     the whole way that leads to them, such as "User Accounts > Manage Accounts".
@@ -425,7 +431,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.
 - **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
-  task with anything masked in it is never saved.
+  task with anything masked in it is never saved. It goes into the site that the request names, or into the page that was in front
+  when they gave it: as an order to write it ("enter the code 482913"), as nothing but "the code is 482913", or as the answer to a
+  question. If a field cuts it, what is left is masked as well.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that

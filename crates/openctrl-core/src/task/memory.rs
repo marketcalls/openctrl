@@ -55,6 +55,8 @@ pub struct Rest {
     pub(super) unfinished: Option<&'static str>,
     /// The fields that this task wrote into.
     pub(super) filled: Vec<Key>,
+    /// Those that did not take all of a private value. The AI only knows a word for it and cannot write it in another way.
+    pub(super) cut: Vec<Key>,
     /// The person added something while steps were running, and the AI has not been asked yet whether the rest is missing.
     pub(super) added_between: bool,
     /// Turns in a row that changed nothing.
@@ -128,6 +130,12 @@ impl Rest {
         self.is_shown(seen);
     }
 
+    /// What was in front at the newest look, as the rules name it.
+    pub(super) fn place(&self) -> String {
+        let look = &self.newest.look;
+        place_of(&look.front, look.window.as_ref()).unwrap_or_default()
+    }
+
     /// The same, for a look that is no step of its own.
     pub(super) fn is_shown(&mut self, seen: Seen) {
         if seen.hidden.is_none() {
@@ -196,6 +204,7 @@ impl Rest {
             doubted: false,
             unfinished: None,
             filled: Vec::new(),
+            cut: Vec::new(),
             added_between: false,
             idle: 0,
             useless: 0,

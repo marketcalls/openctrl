@@ -697,9 +697,12 @@ pub(super) fn of(name: &Name) -> Meaning {
     }
 }
 
-/// What a button in another language does, as far as openctrl knows the word.
-pub(super) fn kind_in_other_words(name: &Name) -> Option<Kind> {
-    foreign::find(name)?.kind
+/// What a button in another language does, as far as openctrl knows the word. A title may hold the word too, and then it only
+/// opens something, unless the word is nearly all of it or a price stands there.
+pub(super) fn kind_in_other_words(name: &str, may_be_a_title: bool) -> Option<Kind> {
+    let entry = foreign::find(&read(name))?;
+    let is_button = !may_be_a_title || entry.is_most_of(name) || costs(name);
+    entry.kind.filter(|_| is_button)
 }
 
 /// "Cancel" itself, and "Cancel upload": nothing is lost that was there before.

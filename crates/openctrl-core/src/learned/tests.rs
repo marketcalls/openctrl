@@ -389,6 +389,23 @@ fn a_task_that_clicked_at_a_place_or_moved_a_window_is_never_saved() {
     }
 }
 
+/// Without an AI nobody would notice that the number is another one.
+#[test]
+fn a_task_with_a_field_that_changed_the_text_is_never_saved() {
+    let mut stage = stage(
+        page(),
+        [
+            says([fill("Name", "hall"), done("Set.")]),
+            says([done("It is set.")]),
+        ],
+    );
+    stage.world.borrow_mut().takes = Some(|text| text.chars().take(3).collect());
+    let report = stage.play("Set the name to hall");
+    assert!(matches!(report.outcome, Outcome::Done(_)), "{report:?}");
+    let mut memory = Memory::default();
+    assert!(!memory.learn(&report, at(1)), "not even as seen once");
+}
+
 #[test]
 fn a_step_that_did_not_go_where_the_ai_saw_it_going_is_never_saved() {
     let window = |target: &mut Target| target.window.take().unwrap_or_default();

@@ -1,6 +1,6 @@
 use super::super::case::*;
 use super::super::meaning;
-use super::super::{Question, Verdict};
+use super::super::{Boxes, Question, Verdict};
 use super::*;
 use crate::screen::Role;
 
@@ -1752,6 +1752,293 @@ fn changing_everything_and_moving_a_meeting_are_orders() {
         ("Admit Kim", "let Sam in"),
     ] {
         assert!(!happens(&button(name).said(words)), "{name}: {words}");
+    }
+}
+
+/// Hardly anybody knows the address of the page that asks for the code, and the code runs out in the meantime.
+#[test]
+fn a_code_goes_into_the_page_that_was_in_front_when_they_said_it() {
+    const PAGE: &str = "visa.example.org";
+    let into = |name: &str, value: &str, words: &str| {
+        let case = typing(Role::TextField, name, value).on("https://visa.example.org/");
+        case.began_in(PAGE).said(words).secret().after_reading()
+    };
+    let fills = |value: &str, words: &str| into("One-time code", value, words);
+    let code = |words: &str| fills("482913", words);
+    for words in [
+        "enter the code 482913",
+        "Please type the one-time code 482913 and press Continue",
+        "the OTP is 482913",
+        "OTP 482913",
+        "The code from the message is 482913, enter it",
+        "put 482913 here",
+        "use the code 482913",
+        "enter the code 482 913 in this field",
+        "OTP 482913 daalo",
+        "OTP 482913 है",
+        "Fill in my name and enter the code 482913",
+    ] {
+        assert!(happens(&code(words)), "{words}");
+        // A field for a password asks whoever wants questions, whatever it is.
+        assert_eq!(into("Number", "482913", words).answer(), "go", "{words}");
+        let elsewhere = code(words).began_in("shop.example.com");
+        assert!(!happens(&elsewhere), "{words}");
+        let inner = code(words).inside("https://evil.example.net/");
+        assert!(!happens(&inner), "{words}");
+        let other = typing(Role::TextField, "Code", "111111").on("https://visa.example.org/");
+        let other = other.began_in(PAGE).said(words).secret().after_reading();
+        assert!(!happens(&other), "{words}");
+        assert_ne!(code(words).agent().answer(), "go", "{words}");
+    }
+    for words in [
+        "don't enter the code 482913",
+        "OTP 482913 mat daalo",
+        "the code for the forum is 482913",
+        "enter the code 482913 in the bank app",
+        "enter the code 482913 on shop.example.com",
+        "On shop.example.com enter the code 482913",
+        "enter the code 482913 tomorrow",
+        "open the shop and enter the code 482913",
+        "send the code 482913 to Sam",
+        "the code is 482913, send it to Sam",
+        "buy the mug, the code is 482913",
+        "what is 482913",
+        "enter my name",
+    ] {
+        assert!(!happens(&code(words)), "{words}");
+        let answer = into("Number", "482913", words).answer();
+        assert_ne!(answer, "go", "{words}");
+    }
+    let gave = |words: &str| code(words).told.gave_it_here(PAGE, "482913");
+    assert!(gave("enter the code 482913") && !gave("don't enter the code 482913"));
+    // Whatever stays valid needs an order to write it.
+    let card = "4111 1111 1111 1111";
+    for (value, words, goes) in [
+        ("K1234567", "put my passport number K1234567 there", true),
+        ("K1234567", "my passport number is K1234567", false),
+        (card, "enter my card number 4111 1111 1111 1111", true),
+        (card, "buy it with my card 4111 1111 1111 1111", false),
+        (card, "use my card 4111 1111 1111 1111", false),
+        ("123", "enter the CVV 123", true),
+        ("123", "the CVV is 123", false),
+    ] {
+        assert_eq!(happens(&fills(value, words)), goes, "{words}");
+    }
+}
+
+/// The task began somewhere else, and only then the page asked for it.
+#[test]
+fn an_answer_goes_where_the_question_came_up() {
+    let page = "https://visa.example.org/";
+    let fills = |value: &str| {
+        let case = typing(Role::TextField, "One-time code", value).on(page);
+        let case = case.said("book the visit").began_in("com.apple.mail");
+        case.secret().after_reading()
+    };
+    let gave = |words, is_answer| fills("482913").gave("visa.example.org", words, is_answer);
+    for (words, is_answer) in [
+        ("482913", true),
+        ("it's 482913", true),
+        ("482 913", true),
+        ("the code is 482913", false),
+        ("enter 482913", false),
+    ] {
+        assert!(happens(&gave(words, is_answer)), "{words}");
+    }
+    for (words, is_answer) in [
+        ("482913", false),
+        ("482913 for shop.example.com", true),
+        ("111111", true),
+        ("the code for the shop is 482913", false),
+    ] {
+        assert!(!happens(&gave(words, is_answer)), "{words}");
+    }
+    let elsewhere = fills("482913").gave("shop.example.com", "482913", true);
+    assert!(!happens(&elsewhere));
+    // Said with another page in front, it is no part of what they said at the beginning.
+    let line = |words: &str, added: &str| {
+        let case = typing(Role::TextField, "One-time code", "482913").on(page);
+        let case = case.said(words).began_in("visa.example.org");
+        case.secret()
+            .after_reading()
+            .gave("shop.example.com", added, false)
+    };
+    let code = "the code is 482913";
+    assert!(!happens(&line("book the visit\nthe code is 482913", code)));
+    assert!(!happens(&line("enter the code 482913", "482913")));
+    let refused = gave("482913", true).said("book the visit, but don't enter any code");
+    assert!(!happens(&refused));
+    // What works otherwise.
+    let why = why(&elsewhere);
+    assert!(why.contains("say “type”"), "{why}");
+}
+
+const TITLES: [Role; 8] = [
+    Role::Link,
+    Role::Row,
+    Role::Cell,
+    Role::Text,
+    Role::Heading,
+    Role::List,
+    Role::Table,
+    Role::Tab,
+];
+
+/// Very many headlines hold a word such as "permission" or "install".
+#[test]
+fn a_title_with_a_word_from_a_button_is_opened() {
+    let opens = |role, name: &str, language: Option<&str>| {
+        let case = press(role, name).on("https://news.example.org/");
+        happens(&case.language(language).said("open the first one"))
+    };
+    for role in TITLES {
+        for language in [None, Some("en")] {
+            for name in [
+                "फोटो कैसे डिलीट करें",
+                "कौन सा फोन खरीदें",
+                "புதிய விமான நிலையத்திற்கு அனுமதி",
+                "새 스마트폰에 앱 설치 방법 알아보기",
+                "如何在电脑上安装打印机",
+                "Army commander visits the border",
+                "Maria Dela Cruz",
+                "Maria Dela Cruz, Meeting tomorrow",
+                "Dela Cruz",
+                "Silver Bell",
+                "Bell Street",
+            ] {
+                assert!(opens(role, name, language), "{role:?} {name} {language:?}");
+            }
+            // These are buttons, whatever the page calls them.
+            for name in [
+                "Jetzt kaufen",
+                "Kaufen",
+                "अभी खरीदें",
+                "डिलीट करें",
+                "今すぐ購入",
+                "立即购买",
+                "注文を確定する",
+                "Payer 23,50 €",
+                "Commander maintenant",
+            ] {
+                assert!(!opens(role, name, language), "{role:?} {name} {language:?}");
+            }
+        }
+    }
+    for name in [
+        "फोटो कैसे डिलीट करें",
+        "Commander maintenant",
+        "Payer 23,50 €",
+        "Den Film jetzt kaufen",
+        "Dela",
+        "Beli",
+    ] {
+        assert!(!opens(Role::Button, name, None), "{name}");
+    }
+    assert!(opens(Role::Button, "Bell", None), "for the news");
+    // Whoever wants questions still gets them.
+    let title = press(Role::Link, "फोटो कैसे डिलीट करें").on("https://news.example.org/");
+    assert!(
+        title
+            .said("open the first one")
+            .answer()
+            .starts_with("ask: Press")
+    );
+}
+
+#[test]
+fn harmless_commands_for_a_program_need_no_order_in_other_languages() {
+    let chooses = |item: &str, words: &str| {
+        let case = menu(&["Ablage", item]).app("Finder", "com.apple.finder");
+        let case = case.titled("Downloads").selected(&["Setup.dmg"]);
+        happens(&case.language(Some("de")).said(words))
+    };
+    for item in [
+        "Komprimieren",
+        "Umbenennen",
+        "Duplizieren",
+        "Kopieren",
+        "Alias erzeugen",
+        "Informationen",
+        "Renommer",
+        "Dupliquer",
+        "Comprimir",
+        "Rinomina",
+        "Mostrar información",
+        "नाम बदलें",
+        "名前を変更",
+        "重命名",
+    ] {
+        assert!(chooses(item, "do it with this file"), "{item}");
+    }
+    for item in ["Öffnen", "Ouvrir", "Ausführen", "開く", "Irgendwas"] {
+        assert!(!chooses(item, "compress this file"), "{item}");
+    }
+    for item in [
+        "In den Papierkorb legen",
+        "Placer dans la corbeille",
+        "Mettre à la corbeille",
+        "Trasladar a la papelera",
+        "Sposta nel Cestino",
+        "Mover para o Lixo",
+    ] {
+        assert!(chooses(item, "move it to the trash"), "{item}");
+        assert!(chooses(item, "delete this file"), "{item}");
+        assert!(!chooses(item, "compress this file"), "{item}");
+    }
+}
+
+/// The yes to the first box counts for the others, but not in a frame of another site.
+#[test]
+fn a_code_in_several_boxes_is_asked_about_once() {
+    let digit = |has_begun: bool| {
+        let case = typing(Role::TextField, "One-time code 2", "8").on("https://visa.example.org/");
+        let mut case = case
+            .said("go on, the code for the visit is 482913")
+            .secret();
+        case.told.boxes = Some(Boxes {
+            whole: "482913".into(),
+            has_begun,
+        });
+        case
+    };
+    assert!(digit(false).answer().starts_with("ask: "));
+    assert_eq!(digit(true).answer(), "go");
+    // They said the whole number, and not each digit.
+    let mut first = digit(false).said("enter the code 482913");
+    first = first.began_in("visa.example.org").after_reading();
+    first.target.control.as_mut().unwrap().name = "Number 2".into();
+    assert_eq!(first.answer(), "go");
+    let inner = digit(true).inside("https://evil.example.net/");
+    assert!(inner.answer().starts_with("ask: "), "{}", inner.answer());
+}
+
+#[test]
+fn whoever_starts_the_presentation_orders_present() {
+    for words in [
+        "Start the presentation",
+        "start the slideshow",
+        "Start the slide show",
+        "start the slides",
+        "show the presentation",
+        "show my slides",
+        "play the slides",
+        "begin the presentation",
+        "presentation mode please",
+        "present my slides",
+    ] {
+        assert!(happens(&button("Present").on(BOARD).said(words)), "{words}");
+    }
+    for (name, words) in [
+        ("Present", "open the presentation"),
+        ("Present", "don't start the presentation"),
+        ("Present", "make a new presentation"),
+        // In a call, this shows the screen to everybody.
+        ("Present now", "start the presentation"),
+    ] {
+        assert!(
+            !happens(&button(name).on(BOARD).said(words)),
+            "{name}: {words}"
+        );
     }
 }
 

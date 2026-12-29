@@ -213,8 +213,12 @@ fn takes_back(wish: &Wish) -> bool {
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty());
     match words.next() {
-        Some("no") => !matches!(words.next(), Some("problem" | "worries" | "one")),
-        Some("wrong" | "dont") => true,
+        Some("no") => {
+            const NO_REFUSAL: [&str; 5] = ["problem", "worries", "one", "rush", "hurry"];
+            !words.next().is_some_and(|word| NO_REFUSAL.contains(&word))
+        }
+        Some("dont") => words.next() != Some("worry"),
+        Some("wrong") => true,
         Some("do") => words.next() == Some("not"),
         _ => false,
     }
@@ -2441,9 +2445,12 @@ pub mod tests {
             let told = told(&tools, 0);
             assert!(told.contains(&all), "{told}");
         }
-        let (mut desk, tools) = while_it_opens(&["press backspace", "No problem."]);
-        desk.next();
-        eventually(|| pressed(&tools) == 1);
+        for said in ["No problem.", "No rush", "No hurry.", "Don't worry"] {
+            let (mut desk, tools) = while_it_opens(&["press backspace", said]);
+            desk.next();
+            std::thread::sleep(Duration::from_millis(30));
+            assert_eq!(pressed(&tools), 1, "{said}: {:?}", desk.shown());
+        }
         // This can be the next sentence for Sam.
         for no in ["No, I can't come today", "Don't wait for me"] {
             let (mut desk, tools) = while_it_opens(&["type hello", no]);

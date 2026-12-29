@@ -118,11 +118,15 @@ pub struct Control {
     pub name: String,
     /// What is in it or how it is set. Never for a password field.
     pub value: Option<String>,
+    /// Only for what can be filled in or chosen from: what else the app says about it, such as "MM/DD/YYYY".
+    pub hint: Option<String>,
     pub enabled: bool,
     pub focused: bool,
     pub place: Place,
     /// The text of the row it belongs to, in a list, a table or a repeated group.
     pub row: Option<String>,
+    /// Only if something else has the same name in the same row: the heading above it. Nothing if that does not tell them apart.
+    pub under: Option<String>,
     /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
     pub in_list: bool,
     /// Stands in an open menu or list that can hang out over the edge of its window.
