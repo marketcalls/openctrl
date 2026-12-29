@@ -45,7 +45,7 @@ fn first_words(text: &str) -> Vec<&'static str> {
 }
 
 /// "Please type", "can you type".
-fn without_asking(mut text: &str) -> &str {
+pub(super) fn without_asking(mut text: &str) -> &str {
     const ASKING: [&str; 8] = [
         "please",
         "now",
@@ -122,7 +122,7 @@ fn is_to_be_written(text: &str) -> bool {
 }
 
 /// "… and press enter", "… and send it": there is more to do than writing.
-fn goes_on(text: &str) -> bool {
+pub(super) fn goes_on(text: &str) -> bool {
     const NEXT: [&str; 9] = [
         "press", "hit", "send", "click", "save", "search", "submit", "open", "go",
     ];

@@ -3,6 +3,7 @@
 mod site;
 
 use crate::indian;
+use std::ops::Range;
 
 /// Nobody ends a sentence with one of these. They take a breath.
 const UNFINISHED: [&str; 40] = [
@@ -98,13 +99,29 @@ fn is_name(word: &str) -> bool {
 
 /// Without signs and capital letters. What an apostrophe joins stays one word.
 pub(crate) fn plain_words(text: &str) -> Vec<String> {
-    let text = text.replace(['\'', '\u{2019}'], "").to_lowercase();
-    let is_sign =
-        |c: char| c.is_ascii_punctuation() || MARKS.contains(&c) || "“”‘…–—¿¡".contains(c);
-    text.split(|c: char| c.is_whitespace() || is_sign(c))
+    let text = text.replace(APOSTROPHES, "").to_lowercase();
+    text.split(is_between_words)
         .filter(|word| !word.is_empty())
         .map(Into::into)
         .collect()
+}
+
+/// The same words, with the place of each in the text.
+pub(crate) fn words_with_places(text: &str) -> Vec<(Range<usize>, String)> {
+    let ends = |c: char| !APOSTROPHES.contains(&c) && is_between_words(c);
+    let pieces = text.split(ends).filter_map(|piece| {
+        let word = piece.trim_matches(APOSTROPHES);
+        let start = word.as_ptr() as usize - text.as_ptr() as usize;
+        let plain = word.replace(APOSTROPHES, "").to_lowercase();
+        (!plain.is_empty()).then(|| (start..start + word.len(), plain))
+    });
+    pieces.collect()
+}
+
+const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
+
+fn is_between_words(c: char) -> bool {
+    c.is_whitespace() || c.is_ascii_punctuation() || MARKS.contains(&c) || "“”‘…–—¿¡".contains(c)
 }
 
 /// The last ones end a sentence in Hindi, Bengali and Urdu.

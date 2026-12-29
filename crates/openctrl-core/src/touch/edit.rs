@@ -1,0 +1,456 @@
+//! "Replace five with six", "delete the word maybe": changes what stands in the field with the caret, and nothing else.
+
+use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
+use super::typed::content;
+use super::{Stroke, Touched, Typed, keys::Wanted, names};
+use crate::action::Action;
+use crate::local;
+use crate::passage::NotOne;
+use crate::safety::Told;
+use crate::screen::{Control, Look, Trouble};
+use crate::spoken::{plain_words, words_with_places};
+use crate::task::{Hands, Outcome, System};
+use std::ops::Range;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// The words, and what comes in their place. Only the text itself tells where the first ones end: "replace come with me
+    /// with go with me".
+    Replace(Vec<(String, String)>),
+    /// The words, and what comes in front of them or behind them.
+    Insert(Vec<(String, String, Side)>),
+    Delete(String),
+    Select(String),
+    Capitalize(String),
+    /// What was typed for the person a moment ago.
+    DeleteTyped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Before,
+    Behind,
+}
+
+pub(super) fn read(text: &str) -> Option<Edit> {
+    let text = without_asking(text.trim()).trim_end_matches(['.', '\u{964}']);
+    if goes_on(text) {
+        return None;
+    }
+    let said = plain_words(text);
+    let said: Vec<_> = said.iter().map(String::as_str).collect();
+    if let ["scratch" | "delete" | "remove", "that"] = said[..] {
+        return Some(Edit::DeleteTyped);
+    }
+    let (verb, rest) = text.split_once(char::is_whitespace)?;
+    let rest = rest.trim();
+    // Otherwise it can be a file, a menu or a mail that is meant.
+    let word = without_the_word(rest);
+    let named = word.unwrap_or(rest);
+    let edit = match plain_words(verb).first()?.as_str() {
+        "replace" => Edit::Replace(ways(named, &[" with ", " by "])),
+        "change" => Edit::Replace(ways(word?, &[" to ", " into "])),
+        "insert" => {
+            let sides = [
+                (" before ", Side::Before),
+                (" after ", Side::Behind),
+                (" behind ", Side::Behind),
+            ];
+            let ways = sides.iter().flat_map(|(between, side)| {
+                let ways = ways(named, &[between]).into_iter();
+                ways.map(|(new, at)| (without_the_word(&at).unwrap_or(&at).into(), new, *side))
+            });
+            Edit::Insert(ways.collect())
+        }
+        "delete" | "remove" => Edit::Delete(word?.into()),
+        "select" => Edit::Select(word?.into()),
+        "capitalize" | "capitalise" => Edit::Capitalize(named.into()),
+        _ => return None,
+    };
+    let is_something = match &edit {
+        Edit::Replace(ways) => !ways.is_empty(),
+        Edit::Insert(ways) => !ways.is_empty(),
+        Edit::Capitalize(words) => !is_pointed_at(words),
+        _ => true,
+    };
+    is_something.then_some(edit)
+}
+
+/// "The word five", "the words at five".
+fn without_the_word(text: &str) -> Option<&str> {
+    let rest = ["the words ", "the word "].iter().find_map(|begin| {
+        let is_so = text.get(..begin.len())?.eq_ignore_ascii_case(begin);
+        is_so.then(|| text[begin.len()..].trim())
+    });
+    rest.filter(|it| !plain_words(it).is_empty())
+}
+
+/// Nobody can tell from the words alone what this is.
+fn is_pointed_at(words: &str) -> bool {
+    let words = plain_words(words);
+    matches!(
+        words.iter().map(String::as_str).collect::<Vec<_>>()[..],
+        [] | ["it" | "this" | "that" | "them" | "everything" | "all"]
+    )
+}
+
+/// Every way to split it at one of these.
+fn ways(text: &str, between: &[&str]) -> Vec<(String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let splits = between.iter().flat_map(|between| {
+        let places = lower.match_indices(between);
+        places.map(|(at, it)| (text[..at].trim(), text[at + it.len()..].trim()))
+    });
+    let is_clear =
+        |(old, new): &(&str, &str)| !is_pointed_at(old) && !new.is_empty() && !is_pointed_at(new);
+    let splits = splits.filter(is_clear);
+    splits.map(|(a, b)| (a.into(), b.into())).collect()
+}
+
+impl Edit {
+    pub(super) fn carry_out(
+        &self,
+        look: &Look,
+        told: &Told,
+        system: Option<System>,
+        hands: &mut Hands,
+        last: &mut Option<Typed>,
+    ) -> Touched {
+        let is_meant = |it: &&Control| it.focused && it.enabled && names::takes_text(it.role);
+        let mut fields = look.controls.iter().filter(is_meant);
+        let (Some(field), None) = (fields.next(), fields.next()) else {
+            return Touched::Nothing;
+        };
+        if self.names_a_field(&look.controls) {
+            return Touched::Nothing;
+        }
+        // A list shows only the beginning of a long text.
+        let text = match content(field) {
+            Some(text) => text.to_owned(),
+            None => match local::step(&Action::ReadText(field.id), look, told, hands) {
+                Ok(Some(text)) => text,
+                Ok(None) | Err(Outcome::Stuck(Trouble::Failed(_))) => return Touched::Nothing,
+                Err(end) => return Touched::Over(end),
+            },
+        };
+        let typed = last.as_ref().filter(|it| it.field(look).is_some());
+        let typed = typed.map(|it| it.text.as_str());
+        let (place, new) = match self.change(&text, typed) {
+            Ok(change) => change,
+            Err(NotOne::Nowhere) => return Touched::Nothing,
+            Err(NotOne::Several) => {
+                let why =
+                    "These words are there more than once.\nSay some of the words around them too.";
+                return Touched::Over(Outcome::Said(why.into()));
+            }
+        };
+        let old = text[place.clone()].to_owned();
+        let control = field.id;
+        let Some(new) = new else {
+            let selected = local::step(&Action::Select(control, old), look, told, hands);
+            super::leave(last);
+            let selected = selected.map(|_| Outcome::Done("Selected it".into()));
+            return Touched::Over(selected.unwrap_or_else(|end| end));
+        };
+        let (old, new) = (&old, &new);
+        let action = Action::Replace {
+            control,
+            old: old.clone(),
+            new: new.clone(),
+        };
+        if let Err(end) = local::step(&action, look, told, hands) {
+            super::leave(last);
+            return Touched::Over(end);
+        }
+        let rest = typed.and_then(|typed| rest(&text, typed, place, new));
+        let changed = last.take().zip(rest);
+        let changed = changed.and_then(|(last, rest)| last.changed(rest, old, new));
+        // The next words belong behind the text, and not where something was changed.
+        *last = changed.filter(|_| to_the_end(told, system, hands));
+        let done = match new.is_empty() {
+            true => "Took it out",
+            false => "Changed it",
+        };
+        Touched::Over(Outcome::Done(done.into()))
+    }
+
+    /// "Replace five with six in the subject".
+    fn names_a_field(&self, controls: &[Control]) -> bool {
+        let is_field = |text: &str| {
+            perhaps_in_field(text).is_some_and(|(_, name)| {
+                is_often_a_field(&name) || !matches!(names::named(&name, controls), Ok(None))
+            })
+        };
+        matches!(self, Edit::Replace(ways) if ways.iter().any(|(_, new)| is_field(new)))
+    }
+
+    /// The place of the words, and what comes there. Nothing if they are only to be selected.
+    fn change(
+        &self,
+        text: &str,
+        typed: Option<&str>,
+    ) -> Result<(Range<usize>, Option<String>), NotOne> {
+        match self {
+            Edit::Select(words) => Ok((heard_in(text, words)?, None)),
+            Edit::Delete(words) => Ok((with_gap(text, heard_in(text, words)?), Some("".into()))),
+            Edit::DeleteTyped => {
+                let typed = typed.ok_or(NotOne::Nowhere)?;
+                let place = match text.rfind(typed) {
+                    Some(at) => at..at + typed.len(),
+                    None => heard_in(text, typed)?,
+                };
+                Ok((with_gap(text, place), Some("".into())))
+            }
+            Edit::Capitalize(words) => {
+                let place = heard_in(text, words)?;
+                let new = capitalized(&text[place.clone()]);
+                Ok((place, Some(new)))
+            }
+            Edit::Replace(ways) => {
+                let ways = ways.iter().map(|(old, new)| (old, (old, new)));
+                let (place, (said, new)) = longest(text, ways)?;
+                let new = as_large(&text[place.clone()], said, new);
+                Ok((place, Some(new)))
+            }
+            Edit::Insert(ways) => {
+                let ways = ways.iter().map(|(at, new, side)| (at, (new, side)));
+                let (place, (new, side)) = longest(text, ways)?;
+                let there = &text[place.clone()];
+                let new = match side {
+                    Side::Before => format!("{new} {there}"),
+                    Side::Behind => format!("{there} {new}"),
+                };
+                Ok((place, Some(new)))
+            }
+        }
+    }
+}
+
+/// The only place where somebody would hear these words. Speech has no capital letters and few signs.
+fn heard_in(text: &str, words: &str) -> Result<Range<usize>, NotOne> {
+    let wanted = plain_words(words);
+    let there = words_with_places(text);
+    if wanted.is_empty() {
+        return Err(NotOne::Nowhere);
+    }
+    let mut found = there.windows(wanted.len()).filter(|there| {
+        let words = there.iter().map(|(_, word)| word);
+        words.eq(&wanted)
+    });
+    match (found.next(), found.next()) {
+        (Some(words), None) => Ok(words[0].0.start..words[words.len() - 1].0.end),
+        (None, _) => Err(NotOne::Nowhere),
+        _ => Err(NotOne::Several),
+    }
+}
+
+/// Of all ways to understand it, the one with the most words that are really there.
+fn longest<'a, T>(
+    text: &str,
+    ways: impl Iterator<Item = (&'a String, T)>,
+) -> Result<(Range<usize>, T), NotOne> {
+    let mut best: Result<(Range<usize>, T), NotOne> = Err(NotOne::Nowhere);
+    let mut most = 0;
+    for (words, way) in ways {
+        let found = heard_in(text, words);
+        if found != Err(NotOne::Nowhere) && plain_words(words).len() > most {
+            most = plain_words(words).len();
+            best = found.map(|place| (place, way));
+        }
+    }
+    best
+}
+
+/// With one of the spaces around it, and with one of two commas. Otherwise both would stay side by side.
+fn with_gap(text: &str, place: Range<usize>) -> Range<usize> {
+    let (before, after) = (&text[..place.start], &text[place.end..]);
+    let trimmed = before.trim_end_matches(' ');
+    if after.starts_with(',') && trimmed.ends_with(',') {
+        return trimmed.len() - 1..place.end;
+    }
+    if before.ends_with(' ') {
+        return place.start - 1..place.end;
+    }
+    place.start..place.end + usize::from(after.starts_with(' '))
+}
+
+/// "Maybe" at the beginning of a sentence becomes "Perhaps", also if only small letters were heard.
+fn as_large(there: &str, said: &str, new: &str) -> String {
+    let is_large = |text: &str| text.chars().next().is_some_and(char::is_uppercase);
+    match is_large(there) && !is_large(said) {
+        true => large(new),
+        false => new.into(),
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    text.split_inclusive(char::is_whitespace)
+        .map(large)
+        .collect()
+}
+
+fn large(word: &str) -> String {
+    let mut letters = word.chars();
+    let first = letters.next().map(|it| it.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+/// What has become of the text that was typed a moment ago. Nothing if there is more behind it.
+fn rest(text: &str, typed: &str, place: Range<usize>, new: &str) -> Option<String> {
+    let start = text.rfind(typed)?;
+    if !text[start + typed.len()..].trim().is_empty() {
+        return None;
+    }
+    if place.end <= start {
+        return Some(typed.into());
+    }
+    let start = start.min(place.start);
+    let rest = [&text[start..place.start], new, &text[place.end..]].concat();
+    Some(rest.trim().into())
+}
+
+/// Whether it worked.
+fn to_the_end(told: &Told, system: Option<System>, hands: &mut Hands) -> bool {
+    let Ok(look) = hands.desktop.look(false) else {
+        return false;
+    };
+    let field = look
+        .controls
+        .iter()
+        .find(|it| it.focused && names::takes_text(it.role));
+    let keys = Stroke::Wanted(Wanted::Bottom).keys(system);
+    let Some((field, keys)) = field.zip(keys) else {
+        return false;
+    };
+    local::step(&Action::Key(field.id, keys), &look, told, hands).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text after it. Nothing if the words are not there.
+    fn after(said: &str, text: &str) -> Option<String> {
+        let edit = read(said).unwrap_or_else(|| panic!("{said}"));
+        let (place, new) = edit.change(text, None).ok()?;
+        let new = new.unwrap_or_else(|| format!("[{}]", &text[place.clone()]));
+        Some([&text[..place.start], &new, &text[place.end..]].concat())
+    }
+
+    #[test]
+    fn a_text_is_changed_where_somebody_would_hear_the_words() {
+        const TEXT: &str = "Hi Kim, maybe we meet at five. Come with me, it\u{2019}s fun.";
+        for (said, there, wanted) in [
+            ("replace five with six", "at five.", "at six."),
+            ("Replace Five by six.", "at five.", "at six."),
+            (
+                "please replace the word five with half past six",
+                "at five.",
+                "at half past six.",
+            ),
+            ("Change the word five to six.", "at five.", "at six."),
+            (
+                "change the words we meet into I see you",
+                "we meet",
+                "I see you",
+            ),
+            ("replace kim with sam", "Hi Kim", "Hi Sam"),
+            ("replace Kim with sam", "Hi Kim", "Hi sam"),
+            (
+                "replace its fun with it is fun",
+                "it\u{2019}s fun",
+                "it is fun",
+            ),
+            (
+                "replace come with me with go with me",
+                "Come with me",
+                "Go with me",
+            ),
+            ("insert just before we meet", "we meet", "just we meet"),
+            (
+                "insert tomorrow after the word meet",
+                "meet at",
+                "meet tomorrow at",
+            ),
+            ("insert Miller behind Kim", "Kim,", "Kim Miller,"),
+            ("delete the word maybe", "maybe we", "we"),
+            ("Remove the words at five.", "meet at five.", "meet."),
+            ("delete the word hi", "Hi Kim", "Kim"),
+            ("select the words we meet", "we meet", "[we meet]"),
+            ("capitalize we meet", "we meet", "We Meet"),
+        ] {
+            assert!(TEXT.contains(there), "{there}");
+            assert_eq!(
+                after(said, TEXT),
+                Some(TEXT.replace(there, wanted)),
+                "{said}"
+            );
+        }
+        assert_eq!(
+            after(
+                "replace five with six",
+                "at \u{2018}five\u{2019} o\u{2019}clock"
+            ),
+            Some("at \u{2018}six\u{2019} o\u{2019}clock".into())
+        );
+        assert_eq!(
+            after("delete the word maybe", "yes, maybe, Kim"),
+            Some("yes, Kim".into())
+        );
+        assert_eq!(
+            after("delete the word maybe", "yes\nmaybe\nno"),
+            Some("yes\n\nno".into())
+        );
+        assert_eq!(
+            after(
+                "replace \u{b90}\u{ba8}\u{bcd}\u{ba4}\u{bc1} with six",
+                "\u{b90}\u{ba8}\u{bcd}\u{ba4}\u{bc1}!"
+            ),
+            Some("six!".into())
+        );
+    }
+
+    #[test]
+    fn words_that_are_not_there_or_more_than_once_change_nothing() {
+        let change = |said: &str, text: &str| read(said).unwrap().change(text, None).err();
+        assert_eq!(
+            change("replace five with six", "at fiveteen"),
+            Some(NotOne::Nowhere)
+        );
+        assert_eq!(change("replace five with six", ""), Some(NotOne::Nowhere));
+        assert_eq!(
+            change("replace five with six", "Five or five"),
+            Some(NotOne::Several)
+        );
+        assert_eq!(heard_in("Hi!", "!"), Err(NotOne::Nowhere));
+        assert_eq!(change("scratch that", "Hi Kim"), Some(NotOne::Nowhere));
+    }
+
+    #[test]
+    fn what_can_mean_something_else_is_left_to_the_ai() {
+        for said in [
+            "delete the old version",
+            "delete the file",
+            "delete it",
+            "delete the word",
+            "delete words",
+            "select all",
+            "select the second line",
+            "change the title to Report",
+            "change it to six",
+            "replace it with six",
+            "replace five",
+            "replace ! with ?",
+            "replace with six",
+            "replace five with it",
+            "replace five with six and send it",
+            "insert a picture",
+            "insert a table",
+            "capitalize it",
+            "capitalize",
+            "how do I replace five with six",
+        ] {
+            assert_eq!(read(said), None, "{said}");
+        }
+    }
+}

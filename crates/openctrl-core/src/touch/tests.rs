@@ -16,6 +16,8 @@ struct Desk {
     looked: usize,
     did: Vec<Action>,
     last: Option<Typed>,
+    /// All of a text of which the list shows only the beginning.
+    long: String,
 }
 
 impl Desk {
@@ -86,6 +88,8 @@ impl Desktop for Desk {
         let id = match action {
             Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
             Action::Key(id, _) | Action::Type(id, _) => *id,
+            Action::Replace { control: id, .. } | Action::Select(id, _) => *id,
+            Action::ReadText(id) => *id,
             other => panic!("{other:?}"),
         };
         Ok(Target {
@@ -100,8 +104,26 @@ impl Desktop for Desk {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
-        self.did.push(approved.action().clone());
-        Ok(None)
+        let action = approved.action().clone();
+        // As a field does it.
+        if let Action::Type(id, new) = &action {
+            let field = self.controls.iter_mut().find(|it| it.id == *id);
+            if let Some(value) = field.and_then(|it| it.value.as_mut()) {
+                *value += new;
+            }
+        }
+        if let Action::Replace { control, old, new } = &action {
+            let field = self.controls.iter_mut().find(|it| it.id == *control);
+            let field = field.unwrap();
+            let value = field.value.as_deref().unwrap();
+            field.value = crate::passage::replaced(value, old, new);
+        }
+        let text = matches!(action, Action::ReadText(_)).then(|| self.long.clone());
+        self.did.push(action);
+        match text {
+            Some(text) if text.is_empty() => Err(Trouble::Failed("It has no text.".into())),
+            text => Ok(text),
+        }
     }
 
     fn settle(&mut self, _: Duration) -> Settled {
@@ -379,6 +401,156 @@ fn after_a_key_no_space_is_added() {
         desk.did.last(),
         Some(&Action::Type(ControlId(1), "See you".into()))
     );
+}
+
+fn writing(value: &str) -> Desk {
+    let mut desk = Desk::new(controls(&[
+        (Role::TextArea, "Note"),
+        (Role::TextField, "Subject"),
+    ]));
+    desk.controls[0].focused = true;
+    desk.controls[0].value = Some(value.into());
+    desk
+}
+
+fn change(old: &str, new: &str) -> Action {
+    Action::Replace {
+        control: ControlId(1),
+        old: old.into(),
+        new: new.into(),
+    }
+}
+
+#[test]
+fn words_in_the_field_with_the_caret_are_changed_and_nothing_else() {
+    let mut desk = writing("See you at five, maybe");
+    assert_eq!(
+        says("Replace Five with six.", &mut desk),
+        done("Changed it")
+    );
+    assert_eq!(
+        says("delete the word maybe", &mut desk),
+        done("Took it out")
+    );
+    assert_eq!(says("select the word you", &mut desk), done("Selected it"));
+    let selected = Action::Select(ControlId(1), "you".into());
+    assert_eq!(
+        desk.did,
+        [change("five", "six"), change(" maybe", ""), selected]
+    );
+
+    // For the AI. It may be about something else, or about another field.
+    for said in [
+        "replace seven with six",
+        "replace six with five in the subject",
+        "insert Kim after you in the subject",
+        "scratch that",
+    ] {
+        assert_eq!(says(said, &mut desk), Touched::Nothing, "{said}");
+    }
+    assert_eq!(desk.did.len(), 3);
+    desk.controls[0].focused = false;
+    assert_eq!(says("replace six with five", &mut desk), Touched::Nothing);
+
+    let mut desk = writing("yes, yes");
+    match says("replace yes with no", &mut desk) {
+        Touched::Over(Outcome::Said(why)) => assert!(why.contains("more than once"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(desk.did.is_empty());
+}
+
+/// The list shows only the beginning of it.
+#[test]
+fn a_long_text_is_read_to_its_end_before_something_in_it_is_changed() {
+    let mut desk = writing("See you");
+    desk.controls[0].value = Some("See you\u{2026}".into());
+    desk.long = "See you at five".into();
+    says("select the word five", &mut desk);
+    let select = Action::Select(ControlId(1), "five".into());
+    assert_eq!(desk.did, [Action::ReadText(ControlId(1)), select]);
+}
+
+/// Whoever dictates has something changed, and then goes on.
+#[test]
+fn after_a_change_the_next_words_come_behind_the_text() {
+    let mut desk = writing("");
+    says("type See you at five", &mut desk);
+    says("type Bring the tickets", &mut desk);
+    says("replace tickets with drinks", &mut desk);
+    let end = Action::Key(
+        ControlId(1),
+        Keys {
+            key: "down".into(),
+            main: true,
+            ..Keys::default()
+        },
+    );
+    assert_eq!(desk.did[2..], [change("tickets", "drinks"), end.clone()]);
+    says("replace five with six", &mut desk);
+    assert_eq!(desk.did.last(), Some(&end));
+    says("type And Kim", &mut desk);
+    let value = |desk: &Desk| desk.controls[0].value.clone().unwrap();
+    assert_eq!(value(&desk), "See you at six Bring the drinks And Kim");
+    for left in ["See you at six Bring the drinks", "See you at six", ""] {
+        assert_eq!(says("scratch that", &mut desk), done("Took it out"));
+        assert_eq!(value(&desk), left);
+    }
+
+    // The next words belong above what stands below the text, and only the person sees where that is.
+    let mut desk = writing("");
+    says("type See you at five", &mut desk);
+    desk.controls[0].value = Some("See you at five\n\nSam Miller".into());
+    says("replace five with six", &mut desk);
+    assert_eq!(desk.did.len(), 2);
+    assert!(desk.last.is_none());
+}
+
+/// Otherwise "at five" becomes "at  six".
+#[test]
+fn what_is_typed_over_selected_words_gets_no_space() {
+    let mut desk = writing("");
+    says("type See you at five", &mut desk);
+    says("select the word five", &mut desk);
+    says("type six", &mut desk);
+    let six = Action::Type(ControlId(1), "six".into());
+    assert_eq!(desk.did.last(), Some(&six));
+}
+
+#[test]
+fn only_what_was_typed_by_voice_is_taken_back() {
+    let mut desk = writing("By hand.");
+    says("type Hi Sam", &mut desk);
+    assert_eq!(says("scratch that", &mut desk), done("Took it out"));
+    assert_eq!(says("scratch that", &mut desk), Touched::Nothing);
+    assert_eq!(desk.controls[0].value.as_deref(), Some("By hand."));
+
+    says("type Hi Sam", &mut desk);
+    desk.app = "com.example.other";
+    assert_eq!(says("scratch that", &mut desk), Touched::Nothing);
+}
+
+#[test]
+fn where_no_text_can_be_read_nothing_is_changed() {
+    let mut desk = writing("");
+    desk.controls[0].value = None;
+    assert_eq!(says("delete the word five", &mut desk), Touched::Nothing);
+    let mut desk = writing("Five");
+    desk.controls[0].role = Role::PopUpButton;
+    assert_eq!(says("delete the word five", &mut desk), Touched::Nothing);
+    assert!(desk.did.is_empty());
+}
+
+/// It may have ended in the middle, with something selected.
+#[test]
+fn after_a_change_that_did_not_work_nobody_knows_where_the_caret_is() {
+    let mut desk = writing("");
+    says("type Hi Sam", &mut desk);
+    let never = |_: &Action, _: &Target, _: &Told| Verdict::Never("No.".into());
+    let edit = read("replace Sam with Kim").unwrap();
+    let end = carry_out(&edit, &mut desk, Some(System::Mac), &never);
+    assert_eq!(end, Touched::Over(Outcome::Said("No.".into())));
+    assert!(desk.last.unwrap().is_left);
 }
 
 #[test]

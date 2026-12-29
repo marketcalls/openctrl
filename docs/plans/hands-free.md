@@ -14,6 +14,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in", "go to top" | Presses the shortcut of this system |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
+| "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
+| "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.
@@ -24,6 +26,10 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
   sentence as an order. Clear commands such as "press enter" and "send it" are done without that question. Between two texts there
   is a space.
+- **Changing a text** works if its words are there exactly once. If they are there more often, openctrl asks for some of the words
+  around them. If they are not there, they may be the next sentence of the text or something else on the screen, so it asks, or the
+  AI gets them. "Delete the file" is never taken for a word: only "delete the word …" is. Afterwards, what is typed next comes
+  behind the text again.
 - **"In the subject" at the end** names the field if one on the screen is called exactly that. If one is only called something like
   it, the AI decides. In a field for mail addresses, "sam at example dot com" gets its sign.
 - **Keys for pages** ("go back", "new tab") work only where a page or a folder is in front. Elsewhere the AI decides.

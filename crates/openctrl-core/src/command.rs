@@ -35,9 +35,11 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
     match understand(wish.in_english(), apps) {
         Meaning::Unknown if wish.english.is_some() => understand(&wish.words, apps),
         // These are not the words of the person, and only the AI can write them in the right language.
-        Meaning::Touch(Touch::Type(..)) if wish.translated_from.is_some() => Meaning::Unknown,
+        Meaning::Touch(Touch::Type(..) | Touch::Edit(..)) if wish.translated_from.is_some() => {
+            Meaning::Unknown
+        }
         // Whoever dictates in Tamil does not want to read it in English.
-        Meaning::Touch(Touch::Type(..)) if wish.english.is_some() => {
+        Meaning::Touch(Touch::Type(..) | Touch::Edit(..)) if wish.english.is_some() => {
             match understand(&wish.words, apps) {
                 Meaning::Touch(touch) => Meaning::Touch(touch),
                 _ => Meaning::Unknown,
@@ -56,7 +58,7 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
     let english = indian::in_english(text).map(with_the);
     let text = english.as_deref().unwrap_or(text);
     // In a text, the signs at the end are a part of it.
-    if let Some(touch @ Touch::Type(..)) = touch::read(text) {
+    if let Some(touch @ (Touch::Type(..) | Touch::Edit(..))) = touch::read(text) {
         return Meaning::Touch(touch);
     }
     // A question mark is none of the address before it.
@@ -546,6 +548,13 @@ mod tests {
         assert_eq!(typed("Type வணக்கம்", "Type hello."), "வணக்கம்");
         assert_eq!(typed("Type hello.", "Type hello."), "hello");
         assert_eq!(typed("வணக்கம் type பண்ணு", "Type hello."), "Unknown");
+        // Nor are the words in the text English.
+        let edited = |words, english| meant(&Wish::spoken(words, Some(english)), &apps());
+        let english = "Replace five with six.";
+        assert_eq!(edited("ஐந்தை ஆறு ஆக்கு", english), Meaning::Unknown);
+        let here = edited("replace ஐந்து with ஆறு", english);
+        assert_eq!(here, understand("replace ஐந்து with ஆறு", &apps()));
+        assert!(matches!(here, Meaning::Touch(Touch::Edit(_))), "{here:?}");
     }
 
     /// What a service for speech says in English is as certain as if the person had typed it.

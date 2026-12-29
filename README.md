@@ -14,7 +14,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 
 - **Work your apps for you:** open, click, type, fill in forms, move files, arrange windows
 - **Answer questions** about what is on your screen
-- **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello"
+- **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace five
+  with six"
 - **Remember tasks that worked,** so repeating them needs no AI either
 - **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service. Speech to text comes first
 - **Ask first** before it pays, deletes, or sends something it wrote

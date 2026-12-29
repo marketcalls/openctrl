@@ -5,6 +5,7 @@ use crate::Wish;
 use crate::action::Action;
 use crate::dictation::needs_space;
 use crate::local;
+use crate::passage::replaced;
 use crate::safety::Told;
 use crate::screen::{Control, Look, Role, WindowId};
 use crate::spoken::plain_words;
@@ -19,7 +20,9 @@ pub struct Typed {
     window: WindowId,
     role: Role,
     name: String,
-    text: String,
+    pub(super) text: String,
+    /// What was typed before it, right in front of it. Each with its dot.
+    earlier: Vec<(String, Option<char>)>,
     /// The dot at the end of what the person said, if it was left out.
     dot: Option<char>,
     since: Instant,
@@ -59,6 +62,7 @@ impl Typed {
             role: field.role,
             name: field.name.clone(),
             text: text.trim().into(),
+            earlier: Vec::new(),
             dot,
             since: Instant::now(),
             is_left: false,
@@ -98,6 +102,28 @@ impl Typed {
         format!("{}{next}", if is_apart { "" } else { " " })
     }
 
+    /// With what was typed before it.
+    pub(super) fn after(mut self, before: Typed) -> Typed {
+        self.earlier = before.earlier;
+        self.earlier.push((before.text, before.dot));
+        self
+    }
+
+    /// The person had something in it or before it changed, and the caret is behind it again. If nothing of it is left, the text
+    /// before it counts.
+    pub(super) fn changed(mut self, text: String, old: &str, new: &str) -> Option<Typed> {
+        if text.is_empty() {
+            (self.text, self.dot) = self.earlier.pop()?;
+        } else {
+            self.text = text;
+            for (earlier, _) in &mut self.earlier {
+                *earlier = replaced(earlier, old, new).unwrap_or_else(|| std::mem::take(earlier));
+            }
+        }
+        (self.since, self.is_left) = (Instant::now(), false);
+        Some(self)
+    }
+
     /// If one whole sentence follows another, the first one gets its dot back.
     fn missing_dot(&self, field: &Control, next: &str) -> Option<char> {
         let is_sentence = plain_words(&self.text).len() > 2;
@@ -129,14 +155,17 @@ impl Typed {
         let text = dot.unwrap_or_default() + &self.and(field, &words);
         let action = Action::Type(field.id, text);
         match local::step(&action, &look, told, hands) {
-            Ok(_) => (super::typed_it(), Typed::new(&look, field, &words, told)),
+            Ok(_) => {
+                let typed = Typed::new(&look, field, &words, told);
+                (super::typed_it(), typed.map(|it| it.after(self)))
+            }
             Err(end) => (end, Some(self)),
         }
     }
 }
 
 /// Nothing if the field does not tell, or not all.
-fn content(field: &Control) -> Option<&str> {
+pub(super) fn content(field: &Control) -> Option<&str> {
     let content = field.value.as_deref()?;
     (!content.ends_with('\u{2026}')).then_some(content)
 }

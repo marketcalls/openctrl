@@ -1559,6 +1559,54 @@ pub mod tests {
         is_done(&mut desk, Wish::spoken(NEXT, None));
     }
 
+    #[test]
+    fn a_dictated_text_is_corrected_by_voice() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        for (words, answer, now) in [
+            (
+                "Replace old with new.",
+                "Changed it",
+                "Hi Sam, the new contract is wrong.",
+            ),
+            (
+                "Delete the word new.",
+                "Took it out",
+                "Hi Sam, the contract is wrong.",
+            ),
+            (
+                "Type Call me.",
+                "Typed it",
+                "Hi Sam, the contract is wrong. Call me",
+            ),
+            (
+                "Scratch that.",
+                "Took it out",
+                "Hi Sam, the contract is wrong.",
+            ),
+        ] {
+            desk.hears(words);
+            assert_eq!(
+                (desk.answer().as_str(), text(&tools).as_str()),
+                (answer, now)
+            );
+        }
+        // The sentence that is the last one again gets its own dot back.
+        desk.hears("Start without me.");
+        desk.asks_about();
+        desk.engine.press(WRITE);
+        desk.answer();
+        let both = "Hi Sam, the contract is wrong. Start without me.";
+        assert_eq!(text(&tools), both);
+        // There is no battery in the text, so it can be the next sentence.
+        let next = "Replace the battery with a new one.";
+        desk.hears(next);
+        assert_eq!(desk.asks_about(), next);
+        desk.engine.press(WRITE);
+        desk.answer();
+        assert!(text(&tools).ends_with(next));
+        assert_eq!(asked(&tools), 0);
+    }
+
     /// The field can be gone when the answer comes, and then something else has the caret.
     #[test]
     fn a_text_that_was_agreed_to_goes_nowhere_else() {
@@ -1613,9 +1661,14 @@ pub mod tests {
     fn without_an_ai_it_says_what_helps() {
         let tools = FakeTools::default();
         *tools.0.no_ai.lock().unwrap() = true;
-        let mut desk = Desk::with(tools, "click pink elephant");
-        let said = desk.answer();
-        assert!(said.contains("pink elephant"), "{said}");
+        for (words, help) in [
+            ("click pink elephant", "pink elephant"),
+            ("replace five with six", "where the caret is"),
+        ] {
+            *tools.0.text.lock().unwrap() = Some("Hi Sam".into());
+            let said = Desk::with(tools.clone(), words).answer();
+            assert!(said.contains(help), "{said}");
+        }
         let numbers = Desk::with(FakeTools::default(), "show numbers").next();
         assert!(matches!(numbers, Scene::Numbers(places) if places.len() == 3));
     }

@@ -198,10 +198,11 @@ impl Job {
         {
             return Ok(ended);
         }
-        if let Some((AtOnce::Touch(Touch::Named(name, How::Press)), _)) = &self.local
+        if let Some((AtOnce::Touch(touch), _)) = &self.local
+            && let Some(why) = not_here(touch)
             && tools.ai()?.is_none()
         {
-            return Ok(not_here(name));
+            return Ok(self.over(Outcome::Said(why), tools));
         }
         self.local = None; // from here on, it is a task like any other
         let known = self.fresh.as_ref();
@@ -520,16 +521,17 @@ fn done_so_far(progress: &Progress) -> End {
     })
 }
 
-fn not_here(name: &str) -> Ended {
-    let text = format!(
-        "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
-         number."
-    );
-    Ended {
-        scene: ending::scene(Outcome::Said(text.clone()), None, Progress::default(), ""),
-        job: None,
-        end: End::Answered(text.into()),
-        numbered: Vec::new(),
+/// What helps a person who has no AI.
+fn not_here(touch: &Touch) -> Option<String> {
+    match touch {
+        Touch::Named(name, How::Press) => Some(format!(
+            "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
+             number."
+        )),
+        Touch::Edit(_) => Some(
+            "I do not find these words where the caret is.\nPut it into the text, and say them as they stand there.".into(),
+        ),
+        _ => None,
     }
 }
 
@@ -548,6 +550,7 @@ pub mod tests {
     use openctrl_core::action::Action;
     use openctrl_core::ai::Turn;
     use openctrl_core::learned::Memory;
+    use openctrl_core::passage;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
         Control, ControlId, Place, Role, Settled, Target, Trouble, Window, WindowId,
@@ -774,7 +777,8 @@ pub mod tests {
 
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
-                Action::Press(id) | Action::Type(id, _) => *id,
+                Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
+                Action::Replace { control, .. } => *control,
                 Action::Adjust(_) => return Ok(Target::default()),
                 Action::Arrange(..) => {
                     return Ok(Target {
@@ -797,6 +801,14 @@ pub mod tests {
 
         fn act(&mut self, it: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
+            if let Action::Replace { old, new, .. } = it.action() {
+                let mut text = self.0.text.lock().unwrap();
+                *text = passage::replaced(text.as_deref().unwrap_or_default(), old, new);
+                return Ok(None);
+            }
+            if let Action::Key(..) = it.action() {
+                return Ok(None);
+            }
             if let Action::Type(_, more) = it.action() {
                 self.0
                     .text

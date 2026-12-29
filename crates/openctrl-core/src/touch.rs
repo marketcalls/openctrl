@@ -1,11 +1,13 @@
 //! What a person does with the mouse and the keyboard, said in words: "click Save", "press enter", "go back", "show numbers".
 //! None of it needs an AI. If the words fit nothing on the screen, the AI gets them.
 
+mod edit;
 mod keys;
 mod names;
 mod text;
 mod typed;
 
+pub use edit::Edit;
 pub use keys::Stroke;
 pub use typed::{Typed, may_go_on};
 
@@ -27,6 +29,8 @@ pub enum Touch {
     Keys(Stroke, u8),
     /// Just these letters, into the field with the caret or into the one with this name.
     Type(String, Option<String>),
+    /// Changes the text in the field with the caret.
+    Edit(Edit),
     ShowNumbers,
 }
 
@@ -52,6 +56,9 @@ const MOST_NUMBERS: usize = 200;
 pub fn read(text: &str) -> Option<Touch> {
     if let Some((text, field)) = text::read(text) {
         return Some(Touch::Type(text, field));
+    }
+    if let Some(edit) = edit::read(text) {
+        return Some(Touch::Edit(edit));
     }
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
@@ -133,22 +140,27 @@ impl Touch {
                 }
                 return pressed;
             }
+            Touch::Edit(edit) => return edit.carry_out(&look, told, system, hands, last),
             Touch::Type(text, field) => {
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
                 let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
                 let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
                     return Touched::Nothing;
                 };
-                let before = last.take();
-                let is_same = |it: &&Typed| it.field(&look).is_some_and(|it| it.id == field.id);
-                let whole = match before.as_ref().filter(is_same) {
+                let is_same = |it: &Typed| it.field(&look).is_some_and(|it| it.id == field.id);
+                let before = last.take().filter(is_same);
+                let whole = match &before {
                     Some(before) => before.and(field, &text),
                     None => text.clone(),
                 };
                 if let Err(end) = local::step(&Action::Type(field.id, whole), &look, told, hands) {
                     return Touched::Over(end);
                 }
-                *last = Typed::new(&look, field, &text, told);
+                let typed = Typed::new(&look, field, &text, told);
+                *last = match before {
+                    Some(before) => typed.map(|it| it.after(before)),
+                    None => typed,
+                };
                 return Touched::Over(typed_it());
             }
             Touch::Named(name, how) => {
