@@ -818,7 +818,7 @@ pub mod tests {
     use super::ai::limits;
     use super::*;
     use crate::home::tests::{FakeHome, FakeShortcuts};
-    use crate::home::{OpenAgain, SpeechModel};
+    use crate::home::{Commands, OpenAgain, SpeechModel, Understands};
     use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -1338,6 +1338,26 @@ pub mod tests {
         look_again(cx);
         desk.click("Delete what was loaded", cx);
         assert_eq!(desk.home.about_speech.borrow().last(), Some(&"delete"));
+    }
+
+    /// Whoever loads the wrong one pays for it twice, and the first one hears only nonsense.
+    #[gpui::test]
+    fn it_is_known_what_language_is_loaded_before_that(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Speech", cx);
+        const ENGLISH: &str = "464 MB to load once, for English only. If you want to speak another language, choose it first.";
+        assert!(desk.shows(ENGLISH, cx));
+        let mut top = |name: &'static str| desk.view(cx).debug_bounds(name).expect(name).top();
+        assert!(top("What understands speech") < top("Language"));
+        assert!(top("Language") < top("Download"));
+        const HINDI: &str = "464 MB to load once, for Hindi and 27 other languages, English too.";
+        desk.home.speech.borrow_mut().understands = Some(Understands {
+            language: "Hindi".into(),
+            others: 27,
+            commands: Commands::Few,
+        });
+        look_again(cx);
+        assert!(desk.shows(HINDI, cx));
     }
 
     #[gpui::test]

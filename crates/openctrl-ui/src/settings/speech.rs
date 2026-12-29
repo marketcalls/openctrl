@@ -1,7 +1,7 @@
 //! Speaking to openctrl: what understands it, the keys, the microphone and the language.
 
 use super::*;
-use crate::home::{Choice, SpeechModel, SpeechNow};
+use crate::home::{Choice, Commands, SpeechModel, SpeechNow, Understands};
 use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{Speech, SpeechBy};
 
@@ -136,10 +136,19 @@ fn microphones(now: &SpeechNow, set: &Speech) -> Options<Option<String>> {
         .collect()
 }
 
-/// Nobody should find out from the bill.
-fn about_language(by: SpeechBy, set: &Speech) -> &'static str {
+/// Nobody should find out from the bill, or after a long download.
+fn about_language(by: SpeechBy, set: &Speech, here: Option<&Understands>) -> &'static str {
     match (by, &set.service_language) {
-        (SpeechBy::ThisComputer, _) => "",
+        (SpeechBy::ThisComputer, _) => match here.map(|it| it.commands) {
+            None | Some(Commands::All) => {
+                "For Tamil and other Indian languages choose Sarvam above."
+            }
+            Some(Commands::Few) => {
+                "Short commands without AI work in English only, except open, close and stop. For Tamil and other Indian \
+                 languages choose Sarvam above."
+            }
+            Some(Commands::Nothing) => "Short commands without AI work in English only.",
+        },
         (SpeechBy::Sarvam, None) => {
             "openctrl notices it, also when you mix it with English. What you say is sent twice, once for your own words and \
              once for what they mean in English. That costs double. If you speak only English, it soon stops doing that."
@@ -181,6 +190,17 @@ fn offer<T: PartialEq>(
 /// As people know it from other downloads.
 fn megabytes(bytes: u64) -> u64 {
     (bytes + 500_000) / 1_000_000
+}
+
+/// Goes on after "464 MB to load once".
+fn what_is_loaded(it: &Understands) -> String {
+    let language = &it.language;
+    match it.others {
+        0 => format!(
+            ", for {language} only. If you want to speak another language, choose it first."
+        ),
+        others => format!(", for {language} and {others} other languages, English too."),
+    }
 }
 
 impl SettingsWindow {
@@ -274,6 +294,17 @@ impl SettingsWindow {
             theme,
             self.speech.by.clone(),
         )];
+        // Before the download, because it depends on the language.
+        first.push(row(
+            "Language",
+            about_language(
+                by,
+                &self.preferences.read(cx).settings().speech,
+                now.understands.as_ref(),
+            ),
+            theme,
+            self.speech.language.clone(),
+        ));
         first.push(match by {
             SpeechBy::ThisComputer => self.speech_model(now, cx),
             SpeechBy::Sarvam => self.speech_key(now, cx),
@@ -341,12 +372,6 @@ impl SettingsWindow {
                 self.speech.key.clone(),
             ),
             row("Microphone", "", theme, self.speech.microphone.clone()),
-            row(
-                "Language",
-                about_language(by, &settings.speech),
-                theme,
-                self.speech.language.clone(),
-            ),
         ]);
         const WHEN: &str = "only while you hold the key or the bar shows that it listens";
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);
@@ -445,13 +470,17 @@ impl SettingsWindow {
         let (text, button) = match &now.model {
             SpeechModel::Never => ("This build of openctrl was made without it.".into(), None),
             SpeechModel::NoLanguage => (
-                "openctrl does not know the language of your system. Choose another one below."
+                "openctrl does not know the language of your system. Choose another one above."
                     .into(),
                 None,
             ),
             SpeechModel::Missing { size, here: 0 } => {
-                let size = megabytes(*size);
-                let text = format!("{size} MB to load once. Then it works without the internet.");
+                let what = now.understands.as_ref().map(what_is_loaded);
+                let text = format!(
+                    "{} MB to load once{}",
+                    megabytes(*size),
+                    what.unwrap_or(".".into())
+                );
                 (text, Some(load("Download", cx).main()))
             }
             SpeechModel::Missing { size, here } => {

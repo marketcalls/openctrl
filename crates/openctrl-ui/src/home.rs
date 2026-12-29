@@ -72,6 +72,8 @@ pub trait Home {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpeechNow {
     pub model: SpeechModel,
+    /// Nothing if openctrl does not know the language.
+    pub understands: Option<Understands>,
     /// Who made the model, and under which terms people may use it.
     pub license: String,
     pub microphone_allowed: bool,
@@ -91,6 +93,25 @@ pub struct SpeechNow {
 pub struct SpeechService {
     pub has_key: bool,
     pub languages: Vec<Choice>,
+}
+
+/// What is on this computer, or can be loaded, understands these languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Understands {
+    /// The one that counts now, such as "Hindi".
+    pub language: String,
+    /// How many others the same one knows.
+    pub others: usize,
+    pub commands: Commands,
+}
+
+/// What openctrl can do in a language without an AI. A service translates, so there it is always everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Commands {
+    All,
+    /// Open and close something, and the few words for a task, such as "stop".
+    Few,
+    Nothing,
 }
 
 /// What turns speech into text, for the chosen language.
@@ -411,6 +432,11 @@ pub mod tests {
                     size: 463_945_051,
                     here: 0,
                 },
+                understands: Some(Understands {
+                    language: "English".into(),
+                    others: 0,
+                    commands: Commands::All,
+                }),
                 license: "From a maker, under a license".into(),
                 microphone_allowed: true,
                 keys_allowed: true,

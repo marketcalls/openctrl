@@ -9,7 +9,8 @@ use openctrl_desktop::hold::CHOICES;
 use openctrl_desktop::microphone::{self, Microphone, Permission};
 use openctrl_desktop::{apps, language as system, permissions};
 use openctrl_speech::{LANGUAGES, Language, Model};
-use openctrl_ui::{Choice, SpeechModel, SpeechNow, SpeechService};
+use openctrl_ui::{Choice, Commands, SpeechModel, SpeechNow, SpeechService, Understands};
+use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct SpeechPage {
@@ -90,6 +91,25 @@ pub fn ask_for_microphone() {
     }
 }
 
+/// The part of the code or the name that is the same for English in India and in the United States.
+fn without_region<'a>(text: &'a str, begin: &str) -> &'a str {
+    text.split(begin).next().unwrap_or(text)
+}
+
+fn understands(language: &Language) -> Understands {
+    let all = Model::best_for(language).languages();
+    let all: HashSet<_> = all.map(|one| without_region(one.code, "-")).collect();
+    Understands {
+        language: without_region(language.name, " (").into(),
+        others: all.len() - 1,
+        commands: match without_region(language.code, "-") {
+            "en" => Commands::All,
+            "hi" => Commands::Few,
+            _ => Commands::Nothing,
+        },
+    }
+}
+
 fn about(
     model: SpeechModel,
     language: Option<&Language>,
@@ -113,6 +133,7 @@ fn about(
     });
     SpeechNow {
         model,
+        understands: language.map(understands),
         license: license.unwrap_or_default(),
         microphone_allowed: microphone == Permission::Allowed,
         keys_allowed,
@@ -127,6 +148,7 @@ fn about(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::{App, Meaning, Wish, understand};
     use openctrl_desktop::microphone::Kind;
     use openctrl_speech::MODELS;
 
@@ -154,6 +176,40 @@ mod tests {
         assert!(page("en-US").contains(MODELS[0].name));
         assert!(page("hi-IN").contains(MODELS[1].license));
         assert_eq!(page("ta-IN"), "", "nothing would be loaded");
+    }
+
+    #[test]
+    fn it_is_known_what_a_model_understands_before_it_is_loaded() {
+        let page = |language| page(language, "en-US", Permission::Allowed).understands;
+        for (code, language, others, commands) in [
+            ("en-US", "English", 0, Commands::All),
+            ("en-GB", "English", 0, Commands::All),
+            ("hi-IN", "Hindi", 27, Commands::Few),
+            ("fr-CA", "French", 27, Commands::Nothing),
+        ] {
+            let known = Understands {
+                language: language.into(),
+                others,
+                commands,
+            };
+            assert_eq!(page(code), Some(known));
+        }
+        assert_eq!(page("ta-IN"), None);
+    }
+
+    /// What the page says about commands without an AI.
+    #[test]
+    fn open_close_and_stop_work_in_hindi() {
+        let app = App {
+            name: "Calculator".into(),
+            path: "Calculator".into(),
+        };
+        let means = |words: &str| understand(words, std::slice::from_ref(&app));
+        assert_eq!(means("Calculator खोलो"), Meaning::Open(app.clone()));
+        assert!(matches!(means("Calculator बंद करो"), Meaning::Do(_)));
+        assert!(Wish::spoken("रुको", None).short().is_some());
+        assert_eq!(means("नीचे स्क्रॉल करो"), Meaning::Unknown);
+        assert_eq!(means("Öffne Calculator"), Meaning::Unknown);
     }
 
     #[test]

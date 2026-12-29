@@ -33,8 +33,8 @@ pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
 pub use events::Events;
 pub use home::{
-    Choice, Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected, Permission,
-    SavedTask, Service, ServiceAt, SpeechModel, SpeechNow, SpeechService,
+    Choice, Commands, Connected, Connecting, Home, KnownAgent, KnownApp, Model, NotConnected,
+    Permission, SavedTask, Service, ServiceAt, SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
 pub use updates::{Job, NewVersion, Updater};
