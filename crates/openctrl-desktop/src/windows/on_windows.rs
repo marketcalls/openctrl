@@ -399,9 +399,8 @@ fn a_folder_tells_what_is_in_it_and_what_is_selected() {
     assert_eq!(target.app.id, "explorer.exe");
     // The same for a button that does something with whatever is selected.
     let look = windows.look(false).unwrap();
-    let is_bin = |it: &&Control| it.role == Role::Button && it.name == "Delete";
-    let bin = look.controls.iter().find(is_bin).expect("no button").id;
-    let target = windows.find(&Action::Press(bin), &look).unwrap();
+    let button = button_for_files(&look, "Delete");
+    let target = windows.find(&Action::Press(button), &look).unwrap();
     assert_eq!(target.selected, ["letter-02"], "{target:?}");
 }
 
@@ -423,6 +422,16 @@ fn row(look: &Look, name: &str) -> ControlId {
     let is_it = |it: &&Control| it.role == Role::Row && it.name.contains(name);
     let row = look.controls.iter().find(is_it);
     row.unwrap_or_else(|| panic!("no {name} in {look:#?}")).id
+}
+
+/// Above the files, an older system shows only "Properties" as long as nobody opens the rest.
+fn button_for_files(look: &Look, name: &str) -> ControlId {
+    let called = |name: &str| {
+        let is_it = |it: &&Control| it.role == Role::Button && it.name == name;
+        look.controls.iter().find(is_it)
+    };
+    let button = called(name).or_else(|| called("Properties"));
+    button.expect("no button").id
 }
 
 fn key(key: &str, main: bool) -> Keys {
@@ -492,13 +501,7 @@ fn a_program_in_a_folder_is_known_although_windows_hides_its_ending() {
         });
         assert!(is_selected.is_some(), "{name} is not selected");
         let now = windows.look(false).unwrap();
-        // Older systems have no "Copy" above the list, but "Properties".
-        let called = |name: &str| {
-            let is_it = |it: &&Control| it.role == Role::Button && it.name == name;
-            now.controls.iter().find(is_it)
-        };
-        let button = called("Copy").or_else(|| called("Properties"));
-        let button = button.expect("no button").id;
+        let button = button_for_files(&now, "Copy");
         for (what, action) in [
             ("return", open),
             (

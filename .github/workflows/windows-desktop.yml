@@ -29,7 +29,12 @@ env:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second one has the windows, the folders and the settings of Windows 10.
+        system: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,8 +46,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: windows-desktop-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: windows-desktop-
+          key: desktop-${{ matrix.system }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: desktop-${{ matrix.system }}-
       # Other tests that are left out need a person, a microphone or a permission.
       - name: On the screen of Windows
         timeout-minutes: 20
