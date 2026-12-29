@@ -1748,6 +1748,73 @@ fn the_ai_knows_which_words_are_only_a_translation() {
     assert!(memory.find(words).is_none());
 }
 
+/// Neither the end of a long text nor a selection is in the list, so it would look as if nothing had happened.
+#[test]
+fn some_words_of_a_long_text_are_changed_and_selected() {
+    let change = |old: &'static str, new: &'static str| {
+        on("Body", move |control| Action::Replace {
+            control,
+            old: old.into(),
+            new: new.into(),
+        })
+    };
+    let select = |words: &'static str| on("Body", move |id| Action::Select(id, words.into()));
+    let replies = [
+        says([types("Body", "Dear Sam, we meet at five")]),
+        says([change("five", "six"), change(" at six", "")]),
+        says([select("Dear Sam")]),
+        says([done("Changed.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    assert_eq!(stage.play("write to Sam").outcome, done_with("Changed."));
+    assert_eq!(stage.value("Body"), "Dear Sam, we meet");
+    let told = stage.told_ai(2);
+    contains(&told, "\"Changing words in Body\": done.");
+    let told = stage.told_ai(3);
+    contains(
+        &told,
+        "\"Selecting words in Body\": done. The list of controls does not show what is selected.",
+    );
+    contains_not(&told, "nothing changed");
+
+    // They are not there a second time.
+    let replies = [
+        says([types("Body", "at five")]),
+        says([change("five", "six"), change("five", "six"), press("Light")]),
+        says([press("Light"), done("Changed.")]),
+    ];
+    let mut stage = self::stage(page(), replies);
+    assert_eq!(stage.play("write to Sam").outcome, done_with("Changed."));
+    contains(&stage.told_ai(2), "not done. \"These words are not there.");
+    assert_eq!(stage.value("Body"), "at six");
+}
+
+/// The list shows only the beginning of a long text. So openctrl would give up, as if nothing had come of all these steps.
+#[test]
+fn the_end_of_a_very_long_text_can_be_changed_again_and_again() {
+    let words = ["one", "two", "three", "four", "five", "six", "seven"];
+    let change = |old: &'static str| {
+        let new = old.to_uppercase();
+        says([on("Body", move |control| Action::Replace {
+            control,
+            old: old.into(),
+            new: new.clone(),
+        })])
+    };
+    let begin = "word ".repeat(500);
+    let long = begin.clone() + &words.join(" ");
+    let begins = says([on("Body", move |id| Action::Type(id, long.clone()))]);
+    let [a, b, c, d, e, f, g] = words.map(change);
+    let replies = [begins, a, b, c, d, e, f, g, says([done("Changed.")])];
+    let mut stage = stage(page(), replies);
+    assert_eq!(stage.play("write to Sam").outcome, done_with("Changed."));
+    assert_eq!(
+        stage.value("Body"),
+        begin + "ONE TWO THREE FOUR FIVE SIX SEVEN"
+    );
+    contains(&stage.told_ai(3), "\"Changing words in Body\": done.");
+}
+
 /// Otherwise it takes a name that was heard wrong for a real one, and asks.
 #[test]
 fn the_ai_knows_which_words_were_spoken() {

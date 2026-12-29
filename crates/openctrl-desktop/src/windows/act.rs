@@ -82,6 +82,8 @@ impl Desk {
             Action::Draw(_, drawing) => self.draw(found, drawing, signal),
             Action::SetValue(_, value) => self.set_value(found, value, signal),
             Action::Type(_, text) => self.type_text(found, text, signal),
+            Action::Replace { old, new, .. } => self.replace_words(found, old, new, signal),
+            Action::Select(_, words) => self.select_words(found, words, signal).map(|_| None),
             Action::Key(_, keys) => self.press_keys(found, keys, signal),
             Action::ReadText(_) => self.read_text(found).map(Some),
             Action::Scroll {

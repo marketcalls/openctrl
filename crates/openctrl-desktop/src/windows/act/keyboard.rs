@@ -14,12 +14,13 @@ use super::super::system;
 use super::super::tree::takes_text;
 use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
-use super::field::{Selected, content, is_at_end, is_whole, select};
+use super::field::{Selected, content, is_at_end, is_whole, select, select_words};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
-use crate::seen::typed::holds;
+use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::cell::Cell;
+use std::ops::Range;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
@@ -422,6 +423,51 @@ impl Desk {
             Ok(None)
         } else {
             Err(Trouble::Unclear)
+        }
+    }
+
+    /// Selects words that the field has only once. Gives back all of its text, and where they stand in it.
+    pub fn select_words(
+        &mut self,
+        found: &Found,
+        words: &str,
+        signal: &Signal,
+    ) -> Result<(String, Range<usize>), Trouble> {
+        let (element, role) = (found.element()?, found.control()?.role);
+        if !takes_text(role) {
+            return Err(Trouble::Failed(ONLY_IN_FIELDS.into()));
+        }
+        self.take_focus(found, false, signal)?;
+        self.has_keys(found, false)?;
+        signal.check()?;
+        if let Some(selected) = select_words(element, words)? {
+            return Ok(selected);
+        }
+        // Whatever is selected now, nothing may be typed over it later.
+        select(element, false);
+        Err(Trouble::Failed(NOT_SELECTED.into()))
+    }
+
+    pub fn replace_words(&mut self, found: &Found, old: &str, new: &str, signal: &Signal) -> Done {
+        let (text, place) = self.select_words(found, old, signal)?;
+        if text[place.clone()] == *new {
+            return Ok(None);
+        }
+        if !new.is_empty() {
+            return self.type_text(found, new, signal);
+        }
+        let left = [&text[..place.start], &text[place.end..]].concat();
+        let keyboard = self.keyboard(found, false, signal)?;
+        keyboard.send_key(&key(BACKSPACE), || Ok(()))?;
+        let element = found.element()?;
+        // A page may drop a space at the end.
+        let is_out = || {
+            let now = content(element).ok().flatten();
+            now.is_some_and(|it| is_same_text(it.trim_end(), left.trim_end()))
+        };
+        match wait_until(SIGN, is_out) {
+            true => Ok(None),
+            false => Err(Trouble::Unclear),
         }
     }
 

@@ -351,6 +351,47 @@ fn typing_adds_to_what_is_in_a_field() {
     }
 }
 
+#[test]
+#[ignore = "needs a screen"]
+fn some_words_of_a_text_are_changed_and_nothing_else() {
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let old = "Hi Kim,\r\nin the category cat we meet at five.\r\nBest, Sam";
+    let fill = Action::SetValue(message, old.into());
+    assert_eq!(bench.run(&look, fill), Ok(None));
+    let replace = |old: &str, new: &str| Action::Replace {
+        control: message,
+        old: old.into(),
+        new: new.into(),
+    };
+    for (old, new) in [
+        ("cat", "dog"),
+        (" at five", ""),
+        ("Kim, in", "Kim, today in"),
+    ] {
+        assert_eq!(bench.run(&look, replace(old, new)), Ok(None), "{old}");
+    }
+    let there = bench.run(&look, Action::ReadText(message)).unwrap();
+    let there = there.unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        there,
+        "Hi Kim, today in the category dog we meet.\nBest, Sam"
+    );
+    let twice = bench.run(&look, replace("m", "n"));
+    assert!(matches!(twice, Err(Trouble::Failed(_))), "{twice:?}");
+    assert_eq!(
+        bench.run(&look, Action::Select(message, "Best".into())),
+        Ok(None)
+    );
+    assert_eq!(
+        bench.run(&look, Action::Type(message, "Bye".into())),
+        Ok(None)
+    );
+    let there = bench.run(&look, Action::ReadText(message)).unwrap();
+    assert!(there.unwrap().ends_with("Bye, Sam"));
+}
+
 /// Windows gives only the first 4096 letters as the value of a classic field.
 #[test]
 #[ignore = "needs a screen"]

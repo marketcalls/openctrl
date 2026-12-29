@@ -13,6 +13,7 @@ pub mod hold;
 pub mod indian;
 pub mod learned;
 pub mod local;
+pub mod passage;
 mod pixels;
 pub mod privacy;
 pub mod safety;

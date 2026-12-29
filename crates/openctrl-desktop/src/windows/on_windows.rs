@@ -638,6 +638,38 @@ fn a_page_hears_of_a_message_that_was_changed() {
 
 #[test]
 #[ignore = "opens a browser"]
+fn a_page_hears_of_words_that_were_changed() {
+    let folder = Folder::new("words");
+    let page = folder.write("words.html", CHAT);
+    let (opened, _browser) = browse(&folder, &page);
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let is_message = |it: &&Control| it.name == "Message" && it.value.is_some();
+    let look = look_at_rest(&mut windows, |it| {
+        it.controls.iter().any(|it| is_message(&it))
+    });
+    let message = look.controls.iter().find(is_message).unwrap();
+    for (old, new, wanted) in [
+        ("five", "six", "I will come at six"),
+        ("will ", "", "I come at six"),
+    ] {
+        let change = Action::Replace {
+            control: message.id,
+            old: old.into(),
+            new: new.into(),
+        };
+        let target = windows.find(&change, &look).unwrap();
+        let changed = windows.act(approve(&change, &target), &Signal::default());
+        assert_eq!(changed, Ok(None), "{old}");
+        let heard = format!("Heard {wanted}");
+        look_until(&mut windows, |it| {
+            let mut headings = it.controls.iter().filter(|it| it.role == Role::Heading);
+            headings.any(|it| it.name.trim() == heard)
+        });
+    }
+}
+
+#[test]
+#[ignore = "opens a browser"]
 fn no_line_of_a_page_gets_lost_while_scrolling() {
     scroll_a_page("scroll", "");
 }

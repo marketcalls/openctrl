@@ -289,7 +289,13 @@ fn some_control(dice: &mut Dice) -> Control {
 
 fn action(dice: &mut Dice) -> Action {
     let text = String::from(dice.one_of(&TEXTS));
-    match dice.roll(19) {
+    match dice.roll(21) {
+        20 => Action::Select(ID, text),
+        19 => Action::Replace {
+            control: ID,
+            old: dice.one_of(&TEXTS).into(),
+            new: text,
+        },
         18 => Action::Photograph("Notes".into()),
         0 => Action::OpenApp("Notes".into()),
         1 => Action::CloseApp("Notes".into()),

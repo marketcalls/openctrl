@@ -18,6 +18,14 @@ pub enum Action {
     Hover(ControlId),
     /// Replaces what is in the field.
     SetValue(ControlId, String),
+    /// Puts `new` in the place of these words, which the field has only once. The rest of the text stays as it is.
+    Replace {
+        control: ControlId,
+        old: String,
+        new: String,
+    },
+    /// Selects these words, which the field has only once.
+    Select(ControlId, String),
     /// The names from the menu bar down, such as `["File", "Save"]`.
     Menu(Vec<String>),
     Drag {
@@ -54,6 +62,16 @@ pub enum Action {
     Photograph(String),
     /// Waits for a control or a text with these words.
     WaitFor(String, Duration),
+}
+
+impl Action {
+    /// The text that goes into a field letter by letter, so that a line break in it is the Return key.
+    pub fn typed(&self) -> Option<&str> {
+        match self {
+            Action::Type(_, text) | Action::Replace { new: text, .. } => Some(text),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

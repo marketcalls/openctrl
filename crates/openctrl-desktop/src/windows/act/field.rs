@@ -1,13 +1,17 @@
 //! What is in a field, what is selected there, and where the caret is. Never ask any of this of a password field.
 
+use super::super::habits::is_all;
 use super::super::system;
 use super::super::uia::{ANSWER, Element, Failed};
-use super::LONGEST_TEXT;
+use super::{LONGEST_TEXT, SIGN, wait_until};
+use openctrl_core::passage::only_place;
+use openctrl_core::screen::Trouble;
+use std::ops::Range;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW};
-use windows::core::Result as Answer;
+use windows::core::{BSTR, Result as Answer};
 
 /// No text is read further than this. Windows counts an emoji as two, and one more character shows that there is more.
 const MOST: usize = (LONGEST_TEXT + 1) * 2;
@@ -106,6 +110,52 @@ pub fn select(field: &Element, all: bool) -> bool {
     // SAFETY: the message carries two numbers.
     unsafe { SendMessageTimeoutW(classic, EM_SETSEL, from, to, how, limit, None) };
     true
+}
+
+/// Selects words that the field has only once. Gives back all of its text, and where they stand in it. Nothing if it did not work,
+/// and then something else can be selected.
+pub fn select_words(
+    field: &Element,
+    words: &str,
+) -> Result<Option<(String, Range<usize>)>, Trouble> {
+    let text = content(field)?.unwrap_or_default();
+    let place = only_place(&text, words)?;
+    let (before, words) = (&text[..place.start], &text[place.clone()]);
+    let Ok(pattern) = field.pattern::<IUIAutomationTextPattern>(UIA_TextPatternId) else {
+        return Ok(None);
+    };
+    let (start, end) = (TextPatternRangeEndpoint_Start, TextPatternRangeEndpoint_End);
+    // The same words can be a part of others before them.
+    let others = before.matches(words).count();
+    // SAFETY: only changes what is selected.
+    let by_words = || unsafe {
+        let range = pattern.DocumentRange()?;
+        let mut found = range.FindText(&BSTR::from(words), false, false)?;
+        for _ in 0..others {
+            range.MoveEndpointByRange(start, &found, end)?;
+            found = range.FindText(&BSTR::from(words), false, false)?;
+        }
+        found.Select()
+    };
+    // It does not find words on two lines everywhere.
+    let letters = |text: &str| text.replace("\r\n", "\n").chars().count() as i32;
+    let by_letters = || unsafe {
+        let (range, whole) = (pattern.DocumentRange()?, pattern.DocumentRange()?);
+        range.MoveEndpointByRange(end, &whole, start)?;
+        // The end first, because the start cannot be behind it.
+        range.MoveEndpointByUnit(end, TextUnit_Character, letters(before) + letters(words))?;
+        range.MoveEndpointByUnit(start, TextUnit_Character, letters(before))?;
+        range.Select()
+    };
+    let ways: [&dyn Fn() -> Answer<()>; 2] = [&by_words, &by_letters];
+    let is_selected = || {
+        Selected::of(field)
+            .is_some_and(|it| is_all(before, &it.before) && is_all(words, &it.selected))
+    };
+    let is_done = ways
+        .iter()
+        .any(|select| select().is_ok() && wait_until(SIGN / 2, is_selected));
+    Ok(is_done.then_some((text, place)))
 }
 
 /// Whether the caret is behind the text, with nothing selected.

@@ -8,8 +8,9 @@ use super::names::{self, capital, shown};
 use super::opening::types;
 use super::places;
 use super::question::has_ending;
-use crate::action::Keys;
+use crate::action::{Action, Keys};
 use crate::address::Address;
+use crate::passage::replaced;
 use crate::screen::{Control, Role};
 use std::collections::HashSet;
 
@@ -71,6 +72,39 @@ impl Judge<'_> {
         })
     }
 
+    /// Whoever names the words does not lose anything by mistake. But a text from elsewhere may have asked for it.
+    pub fn replace(&self, control: Option<&Control>, old: &str, new: &str) -> Decision {
+        // About a line. Not in words, because some languages write no spaces.
+        const LONG: usize = 60;
+        if control.is_some_and(is_secret) {
+            return never("openctrl does not read passwords.");
+        }
+        let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count();
+        let is_lost = letters(old) > LONG && letters(new) * 2 < letters(old);
+        let is_wanted = self.told.words.is_some() && !self.told.read_foreign_text;
+        self.type_into(control, Some(new)).and(|| {
+            if !is_lost || is_wanted {
+                return Decision::Go;
+            }
+            let (title, yes) = match letters(new) {
+                0 => ("Delete this text?", "Delete"),
+                _ => ("Replace this text?", "Replace"),
+            };
+            ask(title.into(), self.place(old), yes, true)
+        })
+    }
+
+    /// What the field holds afterwards, as far as anybody can tell.
+    pub fn whole(&self, control: &Control, text: &str) -> String {
+        let now = control.value.as_deref().unwrap_or_default();
+        let replaced = match self.action {
+            Action::SetValue(..) => Some(text.into()),
+            Action::Replace { old, new, .. } => replaced(now, old, new),
+            _ => None,
+        };
+        replaced.unwrap_or_else(|| format!("{now}{text}"))
+    }
+
     /// A planted text can ask the AI to put a card number somewhere else. So the place must be one that the person named.
     pub fn fill_in(&self) -> Decision {
         let control = self.target.control.as_ref();
@@ -121,8 +155,7 @@ impl Judge<'_> {
             let title = "Type into a password field?".into();
             return ask(title, self.place(&shown(&control.name, 60)), "Type", false);
         }
-        let old = control.value.as_deref().unwrap_or_default();
-        let whole = text.map(|text| format!("{old}{text}"));
+        let whole = text.map(|text| self.whole(control, text));
         let texts = [text, whole.as_deref()];
         let mut address = Decision::Go;
         for text in texts.into_iter().flatten().filter(|_| self.in_browser()) {
@@ -334,7 +367,7 @@ impl Judge<'_> {
         let words = names::read(&control.name).words;
         let button = self.target.pressed_by_key.is_some();
         if is_address_field(self, control) {
-            let typed = format!("{}{text}", control.value.as_deref().unwrap_or_default());
+            let typed = self.whole(control, text);
             let addresses = [text, typed.as_str()];
             let address = addresses
                 .into_iter()

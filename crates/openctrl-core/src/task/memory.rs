@@ -275,6 +275,8 @@ impl Key {
             | Action::SetValue(_, text)
             | Action::Type(_, text)
             | Action::WaitFor(text, _) => text.clone(),
+            Action::Replace { old, new, .. } => format!("{old:?} {new:?}"),
+            Action::Select(_, words) => words.clone(),
             Action::OpenUrl(address) => address.as_str().into(),
             Action::FocusWindow(id) => format!("{id:?}"),
             Action::Arrange(id, position) => format!("{id:?} {position:?}"),
@@ -331,6 +333,8 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::Hover(id)
         | Action::SetValue(id, _)
         | Action::Type(id, _)
+        | Action::Replace { control: id, .. }
+        | Action::Select(id, _)
         | Action::Key(id, _)
         | Action::Draw(id, _)
         | Action::ReadText(id) => (Some(*id), None),

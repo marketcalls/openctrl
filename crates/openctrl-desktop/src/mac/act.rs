@@ -12,7 +12,7 @@ use super::pointer::{drag, drag_between, draw, hover, middle, send_mouse, spot_o
 use super::read::{Limits, place, read};
 use super::system::{self, is_front, running};
 use super::tree::takes_text;
-use super::typed::holds;
+use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
 use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
@@ -24,7 +24,9 @@ use crate::seen::shown::{Wanted, settle, until_shown};
 use crate::stop::TypingSecret;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Spot;
+use openctrl_core::passage::only_place;
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -80,6 +82,10 @@ impl Mac {
             Action::RightClick(_) => right_click(found, signal),
             Action::SetValue(_, value) => set_value(found, value, self.watch.as_ref(), signal),
             Action::Type(_, text) => type_text(found, text, self.watch.as_ref(), signal),
+            Action::Replace { old, new, .. } => {
+                replace_words(found, old, new, self.watch.as_ref(), signal)
+            }
+            Action::Select(_, words) => select_words(found, words, signal).map(|_| None),
             Action::Key(_, keys) => press_keys(found, keys, self.watch.as_ref(), signal),
             Action::ReadText(_) => read_text(found).map(Some),
             Action::Scroll {
@@ -851,6 +857,67 @@ fn select_all(found: &Found, wanted: &str, signal: &Signal) -> Result<Option<Str
     Err(Trouble::Failed(
         "The old text could not be selected.".into(),
     ))
+}
+
+/// Selects words that the field has only once. Gives back all of its text, and where they stand in it.
+fn select_words(
+    found: &Found,
+    words: &str,
+    signal: &Signal,
+) -> Result<(String, Range<usize>), Trouble> {
+    let (element, role) = (found.element()?, found.control()?.role);
+    if !takes_text(role) {
+        return Err(Trouble::Failed(ONLY_IN_FIELDS.into()));
+    }
+    found.take_focus(false, signal)?;
+    // Some fields write their text in another way once they have the focus.
+    let text = own_text(element)?;
+    let place = only_place(&text, words)?;
+    let (before, words) = (&text[..place.start], &text[place.clone()]);
+    let range = Value::Range(length(before), length(words));
+    found.has_keys(false)?;
+    signal.check()?;
+    let set = element.set("AXSelectedTextRange", &range);
+    // Some apps count a picture or a line in another way, and then other words are selected.
+    let is_selected = || {
+        let selected = element.text("AXSelectedText");
+        element.get("AXSelectedTextRange").as_ref() == Ok(&range)
+            && selected.is_none_or(|it| is_same_text(&it, words))
+    };
+    if set.is_ok() && wait_until(SIGN / 2, is_selected) {
+        return Ok((text, place));
+    }
+    // Whatever is selected now, nothing may be typed over it later.
+    let _ = element.set("AXSelectedTextRange", &Value::Range(length(&text), 0));
+    Err(Trouble::Failed(NOT_SELECTED.into()))
+}
+
+fn replace_words(
+    found: &Found,
+    old: &str,
+    new: &str,
+    watch: Option<&Watch>,
+    signal: &Signal,
+) -> Done {
+    let (text, place) = select_words(found, old, signal)?;
+    if text[place.clone()] == *new {
+        return Ok(None);
+    }
+    if !new.is_empty() {
+        return type_text(found, new, watch, signal);
+    }
+    let left = [&text[..place.start], &text[place.end..]].concat();
+    let delete = key(BACKSPACE, input::Held::default(), None);
+    found.send_key(delete, false, watch, signal)?;
+    // A page may drop a space at the end.
+    let is_out = || {
+        let now = own_text(found.element()?)?;
+        Ok::<_, Trouble>(is_same_text(now.trim_end(), left.trim_end()))
+    };
+    match wait_until(SIGN, || is_out() == Ok(true)) {
+        true => Ok(None),
+        false => Err(Trouble::Unclear),
+    }
 }
 
 const BACKSPACE: u16 = 51;

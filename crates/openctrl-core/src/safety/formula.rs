@@ -3,7 +3,6 @@
 use super::decision::{Decision, ask};
 use super::judge::Judge;
 use super::names;
-use crate::action::Action;
 use crate::screen::Control;
 
 /// They load something, also from an address that stands in another cell. Some apps translate their names.
@@ -21,11 +20,7 @@ const PLAIN: &str = "\
 
 impl Judge<'_> {
     pub fn formula(&self, control: &Control, text: &str) -> Decision {
-        let old = control.value.as_deref().unwrap_or_default();
-        let whole = match self.action {
-            Action::SetValue(..) => text.to_owned(),
-            _ => format!("{old}{text}"),
-        };
+        let whole = self.whole(control, text);
         // Every tab and every new line leads to another cell.
         let cells = [text, &whole].map(|text| text.split(['\t', '\n', '\r']));
         let mut found: Vec<String> = Vec::new();

@@ -4,6 +4,7 @@
 use super::rules::judge;
 use crate::action::{Action, Direction};
 use crate::drawing::Spot;
+use crate::passage::replaced;
 use crate::safety::{Approved, Canvas, Rules, Told, Verdict, Written, fake, is_painted, place_of};
 use crate::screen::*;
 use std::cell::RefCell;
@@ -394,13 +395,20 @@ impl World {
 
     pub(super) fn look(&mut self) -> Look {
         self.newest.number += 1;
+        let mut controls = self.controls();
+        for value in controls.iter_mut().filter_map(|it| it.value.as_mut()) {
+            // As a real screen is read.
+            if let Some((end, _)) = value.char_indices().nth(2000) {
+                value.replace_range(end.., "\u{2026}");
+            }
+        }
         let others = &self.panes[..self.panes.len() - 1];
         self.newest = Look {
             number: self.newest.number,
             front: self.front().window.app.clone(),
             window: Some(self.front().window.clone()),
             others: others.iter().map(|p| p.window.clone()).collect(),
-            controls: self.controls(),
+            controls,
             selection: self.selection.clone(),
             ..Look::default()
         };
@@ -598,6 +606,14 @@ impl World {
                 self.still(target)?;
                 self.write(control, before + first, second);
             }
+            Action::Replace { old, new, .. } => {
+                self.arrived("Replace", &name);
+                let before = control.value.clone().unwrap_or_default();
+                let after = replaced(&before, old, new);
+                let after = after.ok_or(Trouble::Failed("These words are not there.".into()))?;
+                self.write(control, String::new(), &after);
+            }
+            Action::Select(..) => self.arrived("Select", &name),
             Action::ReadText(_) => {
                 return Ok(Some(control.value.clone().unwrap_or(name)));
             }
@@ -704,6 +720,8 @@ fn touch(action: &Action, target: &Target) -> String {
         Action::Press(_) => "Press".into(),
         Action::SetValue(_, text) => format!("Fill {text} into"),
         Action::Type(_, text) => format!("Type {text} into"),
+        Action::Replace { old, new, .. } => format!("Replace {old} by {new} in"),
+        Action::Select(_, words) => format!("Select {words} in"),
         Action::Key(_, keys) => format!("{keys:?} on"),
         other => format!("{other:?}"),
     };
@@ -727,6 +745,8 @@ fn control_of(action: &Action) -> Option<ControlId> {
         | Action::Hover(id)
         | Action::SetValue(id, _)
         | Action::Type(id, _)
+        | Action::Replace { control: id, .. }
+        | Action::Select(id, _)
         | Action::Key(id, _)
         | Action::ReadText(id) => Some(*id),
         Action::Drag { from, .. } | Action::Draw(from, _) => Some(*from),

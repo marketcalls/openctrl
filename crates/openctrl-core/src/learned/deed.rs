@@ -93,7 +93,10 @@ impl Deed {
                 text: text.clone(),
                 milliseconds: u64::try_from(limit.as_millis()).ok()?,
             },
-            Action::ReadText(_)
+            // Next time there are other words in it.
+            Action::Replace { .. }
+            | Action::Select(..)
+            | Action::ReadText(_)
             | Action::Photograph(_)
             | Action::Draw(..)
             | Action::ClickAt { .. }

@@ -434,6 +434,10 @@ pub fn get(element: &Element, name: &str) -> Option<Answer> {
         (trap.spring)();
     }
     arrive();
+    let is_selected = name == "AXSelectedText" && own(element, name).is_none();
+    if is_selected && own(element, "AXSelectedTextRange").is_some() {
+        return Some(Ok(text(&selected(element))));
+    }
     screen(|it| match it.things.get(element) {
         Some(known) => known.get(name).cloned().unwrap_or(Err(Failed::Unknown)),
         None => Err(Failed::Gone),
@@ -643,6 +647,16 @@ fn length(element: &Element) -> usize {
         .count()
 }
 
+/// The words that are selected in this field.
+pub fn selected(field: &Element) -> String {
+    let text = own_text(field, "AXValue").unwrap_or_default();
+    let text: Vec<u16> = text.encode_utf16().collect();
+    match own(field, "AXSelectedTextRange") {
+        Some(Value::Range(start, count)) => String::from_utf16_lossy(&text[start..start + count]),
+        _ => String::new(),
+    }
+}
+
 /// What the app itself knows, without anybody asking for it.
 fn own(element: &Element, name: &str) -> Option<Value> {
     screen(|it| it.things.get(element)?.get(name)?.clone().ok()).flatten()
@@ -714,7 +728,14 @@ fn take(event: &Event) -> Option<()> {
         } => "return".into(),
         Event::Key {
             code, down: true, ..
-        } => format!("key {code}"),
+        } => {
+            // Backspace takes out what is selected.
+            let field = focus.as_ref().filter(|it| !selected(it).is_empty());
+            if let (51, Some(field)) = (*code, field) {
+                insert(field, "");
+            }
+            format!("key {code}")
+        }
         Event::Mouse { x, y, down, .. } => {
             let way = if *down { "down" } else { "up" };
             format!("{way} {x} {y}")

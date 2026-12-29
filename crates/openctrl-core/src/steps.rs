@@ -27,7 +27,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 27] = [
+static OFFERS: [Offer; 29] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -47,6 +47,18 @@ static OFFERS: [Offer; 27] = [
     (
         "set_value",
         "Replaces everything in a field.",
+        &["control", "text"],
+    ),
+    (
+        "replace_text",
+        "Changes some words in a longer text. The rest stays as it is. In old, copy exactly what is there now, with enough of the \
+         words around it that the field has it only once. An empty text takes it out.",
+        &["control", "old", "text"],
+    ),
+    (
+        "select_text",
+        "Selects some words in a field, such as to make them bold or to copy them. Take enough words that the field has them \
+         only once.",
         &["control", "text"],
     ),
     ("menu", "Chooses from the menu bar.", &["path"]),
@@ -287,6 +299,13 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         "hover" => Action::Hover(parts.control("control")?),
         // Empty is fine here: it clears the field.
         "set_value" => Action::SetValue(parts.control("control")?, parts.text("text")?),
+        "replace_text" => Action::Replace {
+            control: parts.control("control")?,
+            // Not `words`: a space at the end belongs to it.
+            old: parts.text("old").filter(|old| !old.trim().is_empty())?,
+            new: parts.text("text")?,
+        },
+        "select_text" => Action::Select(parts.control("control")?, parts.words("text")?),
         "menu" => Action::Menu(parts.list("path")?),
         "drag" => Action::Drag {
             from: parts.control("from")?,
@@ -545,6 +564,18 @@ mod tests {
             (
                 r#"{"n":1,"do":"set_value","control":7,"text":""}"#,
                 Step::Do(Action::SetValue(seven, String::new())),
+            ),
+            (
+                r#"{"n":1,"do":"replace_text","control":7,"old":" at five","text":""}"#,
+                Step::Do(Action::Replace {
+                    control: seven,
+                    old: " at five".into(),
+                    new: String::new(),
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"select_text","control":7,"text":"Dear Sam"}"#,
+                Step::Do(Action::Select(seven, "Dear Sam".into())),
             ),
             (
                 r#"{"n":1,"do":"menu","path":["File","Save"]}"#,
@@ -817,6 +848,8 @@ mod tests {
             r#"{"n":1,"do":"key","control":7,"keys":"command+q"}"#,
             r#"{"n":1,"do":"menu","path":["File",3]}"#,
             // Empty.
+            r#"{"n":1,"do":"replace_text","control":7,"old":" ","text":"a"}"#,
+            r#"{"n":1,"do":"select_text","control":7,"text":""}"#,
             r#"{"n":1,"do":"open_app","app":" "}"#,
             r#"{"n":1,"do":"menu","path":[]}"#,
             r#"{"n":1,"do":"menu","path":["File",""]}"#,

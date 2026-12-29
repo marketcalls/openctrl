@@ -108,6 +108,8 @@ impl Mac {
             | Action::RightClick(id)
             | Action::SetValue(id, _)
             | Action::Type(id, _)
+            | Action::Replace { control: id, .. }
+            | Action::Select(id, _)
             | Action::Key(id, _)
             | Action::Draw(id, _)
             | Action::ReadText(id)
@@ -421,13 +423,13 @@ impl Mac {
         }
         let keys = match action {
             Action::Key(_, keys) => Some(keys.clone()),
-            Action::Type(_, text) if keys::pieces(text).contains(&keys::Piece::Return) => {
-                Some(Keys {
+            _ => {
+                let typed = action.typed().map(keys::pieces).unwrap_or_default();
+                typed.contains(&keys::Piece::Return).then(|| Keys {
                     key: "return".into(),
                     ..Keys::default()
                 })
             }
-            _ => None,
         };
         if let Some(keys) = keys {
             found.target.pressed_by_key = pressed(&keys, &read, index, element)?;

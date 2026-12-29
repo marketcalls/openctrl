@@ -139,7 +139,7 @@ impl Run<'_, '_> {
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
             Fate::Unclear => {
-                let in_part = matches!(action, Action::Type(..) | Action::Draw(..));
+                let in_part = action.typed().is_some() || matches!(action, Action::Draw(..));
                 self.ask_what_came_of_it(&doing, in_part, known, key)?;
             }
         }
@@ -250,7 +250,7 @@ impl Run<'_, '_> {
             let memory = &mut self.memory;
             let here = place_of(&approved.target().app, approved.target().window.as_ref());
             let foreign = match action {
-                Action::Type(..) | Action::SetValue(..) => {
+                Action::Type(..) | Action::SetValue(..) | Action::Replace { .. } => {
                     memory.told.read_elsewhere(&here.unwrap_or_default())
                 }
                 _ => memory.told.read_foreign_text,
@@ -370,6 +370,9 @@ impl Run<'_, '_> {
     ) -> Result<(), Outcome> {
         let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(_));
         let is_drawn = matches!(action, Action::Draw(..));
+        let is_selected = matches!(action, Action::Select(..));
+        // Of a long text, the list shows only the beginning.
+        let is_replaced = matches!(action, Action::Replace { .. });
         let (place, text, asks) = match action {
             _ if is_adjusted => (text, None, false),
             Action::CloseApp(_) => (None, None, text.is_some()),
@@ -391,8 +394,8 @@ impl Run<'_, '_> {
         let last = match seen.hidden {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
-            // No window shows how loud it is, and no control what is drawn. The system said that it worked.
-            _ if is_adjusted || is_drawn => Last::Changed,
+            // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
+            _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
             _ if seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
                 Last::Unchanged
             }
@@ -400,7 +403,7 @@ impl Run<'_, '_> {
         };
         self.memory.see(seen);
         // Without this, a drawing in many replies would look like a task that stands still.
-        self.memory.learned |= is_drawn;
+        self.memory.learned |= is_drawn || is_replaced;
         // To wait is not to do something, but it can show that the step before it worked after all.
         if !matches!(action, Action::WaitFor(..)) || last == Last::Changed {
             self.memory.last = last;
@@ -411,6 +414,7 @@ impl Run<'_, '_> {
             Last::Unseen => "done, but the screen could not be read afterwards.",
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
             _ if is_drawn => "done. The list of controls does not show what is drawn.",
+            _ if is_selected => "done. The list of controls does not show what is selected.",
             _ => "done.",
         }
         .to_owned();
@@ -587,6 +591,7 @@ fn can_commit(action: &Action) -> bool {
         | Action::Photograph(_)
         | Action::Hover(_)
         | Action::Scroll { .. }
+        | Action::Select(..)
         | Action::ReadText(_)
         | Action::WaitFor(..) => false,
         Action::CloseApp(_)
@@ -594,6 +599,7 @@ fn can_commit(action: &Action) -> bool {
         | Action::DoubleClick(_)
         | Action::RightClick(_)
         | Action::SetValue(..)
+        | Action::Replace { .. }
         | Action::Menu(_)
         | Action::Drag { .. }
         | Action::Draw(..)
@@ -652,7 +658,7 @@ fn commits_late(action: &Action) -> bool {
 fn site(action: &Action, target: &Target) -> Option<String> {
     match action {
         Action::OpenUrl(address) => Some(address.host().into()),
-        Action::Type(..) | Action::SetValue(..) | Action::Draw(..) => {
+        Action::Type(..) | Action::SetValue(..) | Action::Replace { .. } | Action::Draw(..) => {
             place_of(&target.app, target.window.as_ref())
         }
         Action::ClickAt { .. } if is_painted(target.control.as_ref()) => {
@@ -670,6 +676,12 @@ fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Acti
     Some(match action {
         Action::SetValue(id, text) => Action::SetValue(*id, fill(text)?),
         Action::Type(id, text) => Action::Type(*id, fill(text)?),
+        Action::Replace { control, old, new } => Action::Replace {
+            control: *control,
+            old: fill(old)?,
+            new: fill(new)?,
+        },
+        Action::Select(id, words) => Action::Select(*id, fill(words)?),
         Action::WaitFor(text, limit) => Action::WaitFor(fill(text)?, LONGEST_WAIT.min(*limit)),
         Action::OpenUrl(address) => {
             let text = fill(address.as_str())?;
@@ -753,6 +765,24 @@ mod tests {
         assert_eq!(filled(&fill, real), Some(filled_in));
         assert_eq!(filled(&fill, none), None);
         assert_eq!(filled(&Action::Type(id, "(card)".into()), none), None);
+        // The AI knows the old words only with the placeholder in them.
+        let replace = |old: &str, new: &str| Action::Replace {
+            control: id,
+            old: old.into(),
+            new: new.into(),
+        };
+        let wanted = replace("by the real one", "with the real one");
+        assert_eq!(
+            filled(&replace("by (card)", "with (card)"), real),
+            Some(wanted)
+        );
+        assert_eq!(filled(&replace("(card)", ""), none), None);
+        assert_eq!(filled(&replace("", "(card)"), none), None);
+        let select = Action::Select(id, "(card)".into());
+        assert_eq!(
+            filled(&select, real),
+            Some(Action::Select(id, "the real one".into()))
+        );
         assert_eq!(filled(&Action::Press(id), none), Some(Action::Press(id)));
     }
 

@@ -3,7 +3,11 @@
 
 use super::tree::{Node, name_by_content};
 use openctrl_core::action::Action;
+use openctrl_core::passage::replaced;
 use openctrl_core::screen::Role;
+
+pub const ONLY_IN_FIELDS: &str = "Only words in a field can be selected.";
+pub const NOT_SELECTED: &str = "These words could not be selected.";
 
 struct Typed<E> {
     element: E,
@@ -46,14 +50,23 @@ impl<E: Clone + PartialEq> History<E> {
         field: Option<(&E, Option<String>)>,
         look: u64,
     ) {
-        let (text, replaces) = match action {
-            Action::Type(_, text) => (text, false),
-            Action::SetValue(_, text) => (text, true),
-            _ => return,
-        };
         // A password is not kept anywhere.
-        if let (Some(Role::TextField | Role::TextArea), Some((element, before))) = (role, field) {
-            self.put(element.clone(), look, before, text, replaces);
+        let (Some(Role::TextField | Role::TextArea), Some((element, before))) = (role, field)
+        else {
+            return;
+        };
+        let (text, replaces) = match action {
+            Action::Type(_, text) => (Some(text.clone()), false),
+            Action::SetValue(_, text) => (Some(text.clone()), true),
+            // As if all of the new text had been filled in.
+            Action::Replace { old, new, .. } => {
+                let before = before.as_deref();
+                (before.and_then(|it| replaced(it, old, new)), true)
+            }
+            _ => (None, false),
+        };
+        if let Some(text) = text {
+            self.put(element.clone(), look, before, &text, replaces);
         }
     }
 
@@ -143,6 +156,24 @@ mod tests {
         assert_eq!(history.undone(&elements, &third, 3), None);
         history.forget(2);
         assert_eq!(history.undone(&elements, &third, 1), Some(row("a")));
+    }
+
+    /// Otherwise the next step for the same field finds another text in it than the AI has seen, and does not run.
+    #[test]
+    fn words_that_were_replaced_are_taken_back_too() {
+        let [first, second] = ["at five, Kim", "at six, Kim"].map(row);
+        let elements = elements(&first);
+        let mut history = History::default();
+        let replace = Action::Replace {
+            control: openctrl_core::screen::ControlId(1),
+            old: "five".into(),
+            new: "six".into(),
+        };
+        let field = (&elements[3], Some("at five, Kim".into()));
+        history.add(&replace, Some(Role::TextArea), Some(field), 1);
+        history.note(&elements, &second);
+        assert_eq!(history.undone(&elements, &second, 1), Some(first));
+        assert_eq!(history.undone(&elements, &row("at six"), 1), None);
     }
 
     #[test]

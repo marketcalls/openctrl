@@ -430,11 +430,23 @@ AXButton Send";
 fn the_button_that_return_presses_has_to_say_what_it_is() {
     let (mut desk, mail) = Desk::new(MAIL);
     let look = desk.look();
-    let send = Action::Key(id(&look, "Subject"), keys("return", false));
+    let subject = id(&look, "Subject");
+    let send = Action::Key(subject, keys("return", false));
     let window = desk.app.window.clone();
     fake::set(&window, "AXDefaultButton", Value::One(mail[4].clone()));
-    let target = desk.mac.find(&send, &look).unwrap();
-    assert_eq!(target.pressed_by_key.unwrap().name, "Send");
+    // A new line in a text is Return, too.
+    let typed = Action::Type(subject, "a\n".into());
+    for action in [&send, &typed, &replace(subject, "a", "b\n")] {
+        let target = desk.mac.find(action, &look).unwrap();
+        assert_eq!(target.pressed_by_key.unwrap().name, "Send", "{action:?}");
+    }
+    for action in [
+        Action::Type(subject, "a".into()),
+        replace(subject, "\n", "b"),
+    ] {
+        let target = desk.mac.find(&action, &look).unwrap();
+        assert_eq!(target.pressed_by_key, None, "{action:?}");
+    }
     fake::answer(&window, "AXDefaultButton", Err(Failed::NoAnswer));
     assert_eq!(desk.mac.find(&send, &look), Err(Trouble::NoAnswer));
 }
@@ -805,6 +817,76 @@ fn typing_adds_to_what_is_in_a_field_with_one_line() {
     let typed = desk.run(&look, Action::Type(field, " (new)".into()));
     assert_eq!(typed, Ok(None));
     assert_eq!(content(&mail[0]), "Offer for Riverside (new)");
+}
+
+fn replace(control: ControlId, old: &str, new: &str) -> Action {
+    let (old, new) = (old.into(), new.into());
+    Action::Replace { control, old, new }
+}
+
+#[test]
+fn some_words_of_a_text_are_changed_and_nothing_else() {
+    for role in ["AXTextArea", "AXTextField"] {
+        let (mut desk, mail) = Desk::new(&format!("{role} Body=\u{1f600} See you at five, Kim"));
+        let look = desk.look();
+        let body = id(&look, "Body");
+        for (old, new, wanted) in [
+            ("five", "six", "\u{1f600} See you at six, Kim"),
+            (" at six", "", "\u{1f600} See you, Kim"),
+            // It is like that already.
+            ("Kim", "Kim", "\u{1f600} See you, Kim"),
+        ] {
+            assert_eq!(desk.run(&look, replace(body, old, new)), Ok(None), "{old}");
+            assert_eq!(content(&mail[0]), wanted);
+        }
+        let select = Action::Select(body, "See you".into());
+        assert_eq!(desk.run(&look, select), Ok(None));
+        assert_eq!(fake::selected(&mail[0]), "See you");
+        // A shortcut after it is for these words.
+        let bold = Action::Key(body, keys("b", true));
+        assert_eq!(desk.run(&look, bold), Ok(None));
+        assert_eq!(fake::selected(&mail[0]), "See you");
+    }
+}
+
+#[test]
+fn words_that_moved_while_they_were_selected_do_not_count_as_taken_out() {
+    let (mut desk, mail) = Desk::new("AXTextArea Body=Hi Kim");
+    let look = desk.look();
+    let body = mail[0].clone();
+    fake::set(&body, "AXSelectedText", fake::text("Kim"));
+    let writes = move || fake::set(&body, "AXValue", fake::text("Oh, hi Kim"));
+    fake::when_asked(&mail[0], "AXSelectedText", writes);
+    let result = desk.run(&look, replace(id(&look, "Body"), "Kim", ""));
+    assert_eq!(result, Err(Trouble::Unclear));
+}
+
+#[test]
+fn words_that_are_not_there_only_once_are_left_alone() {
+    let (mut desk, mail) = Desk::new("AXTextArea Body=yes, Kim, yes\nAXButton Send");
+    let look = desk.look();
+    let (body, send) = (id(&look, "Body"), id(&look, "Send"));
+    for (on, old, why) in [
+        (body, "no", "These words are not in this field."),
+        (
+            body,
+            "yes",
+            "The field has these words more than once. Take some of the words around them too.",
+        ),
+        (send, "Send", "Only words in a field can be selected."),
+    ] {
+        let failed = Err(Trouble::Failed(why.into()));
+        assert_eq!(desk.run(&look, replace(on, old, "a")), failed);
+        assert_eq!(desk.run(&look, Action::Select(on, old.into())), failed);
+    }
+    assert!(desk.sent().is_empty(), "{:?}", desk.sent());
+    // An app that counts in its own way selects something else.
+    fake::set(&mail[0], "AXSelectedText", fake::text("es, K"));
+    let failed = Err(Trouble::Failed("These words could not be selected.".into()));
+    assert_eq!(desk.run(&look, replace(body, "Kim", "")), failed);
+    assert_eq!(desk.sent(), ["set AXSelectedTextRange"; 2]);
+    assert_eq!(mail[0].get("AXSelectedTextRange"), Ok(Value::Range(13, 0)));
+    assert_eq!(content(&mail[0]), "yes, Kim, yes");
 }
 
 #[test]

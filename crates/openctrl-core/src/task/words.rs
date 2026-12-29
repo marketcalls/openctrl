@@ -23,6 +23,8 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::Hover(_) => format!("Pointing at {control}"),
         Action::SetValue(..) => format!("Filling in {control}"),
         Action::Type(..) => format!("Typing in {control}"),
+        Action::Replace { .. } => format!("Changing words in {control}"),
+        Action::Select(..) => format!("Selecting words in {control}"),
         Action::ReadText(_) => format!("Reading {control}"),
         Action::Menu(names) => match &target.control {
             Some(item) => format!("Choosing {}", name(Some(item))),

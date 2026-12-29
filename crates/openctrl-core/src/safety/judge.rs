@@ -62,6 +62,14 @@ impl Judge<'_> {
                 _ => Decision::Go,
             },
             Action::SetValue(_, text) => self.fill_in().and(|| self.set(control, text)),
+            Action::Replace { old, new, .. } => {
+                self.fill_in().and(|| self.replace(control, old, new))
+            }
+            Action::Select(..) => match control {
+                Some(control) if is_secret(control) => never("openctrl does not read passwords."),
+                Some(_) => Decision::Go,
+                None => self.nameless("Select something here?"),
+            },
             Action::Type(_, text) => self.fill_in().and(|| self.type_into(control, Some(text))),
             Action::Key(_, keys) => self.key(control, keys),
         }

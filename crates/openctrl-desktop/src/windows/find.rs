@@ -160,6 +160,8 @@ impl Desk {
             | Action::Hover(id)
             | Action::SetValue(id, _)
             | Action::Type(id, _)
+            | Action::Replace { control: id, .. }
+            | Action::Select(id, _)
             | Action::Key(id, _)
             | Action::Draw(id, _)
             | Action::ReadText(id)
@@ -484,11 +486,13 @@ impl Desk {
         }
         let keys = match action {
             Action::Key(_, keys) => Some(keys.clone()),
-            Action::Type(_, text) if pieces(text).contains(&Piece::Return) => Some(Keys {
-                key: "return".into(),
-                ..Keys::default()
-            }),
-            _ => None,
+            _ => {
+                let typed = action.typed().map(pieces).unwrap_or_default();
+                typed.contains(&Piece::Return).then(|| Keys {
+                    key: "return".into(),
+                    ..Keys::default()
+                })
+            }
         };
         if let Some(keys) = keys {
             found.target.pressed_by_key = self.pressed(&keys, front, &read, index)?;
