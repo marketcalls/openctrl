@@ -68,6 +68,8 @@ pub use input::marker;
 const MOST_CONTROLS: usize = 400;
 /// For one look at a window, whatever is in it.
 const LOOK: Duration = Duration::from_secs(1);
+/// To ask what covers something. The numbers wait for it.
+const SIGHT: Duration = Duration::from_millis(300);
 const MOST_NODES: usize = 3000;
 const LONGEST_SELECTION: usize = 4000;
 /// An AI plans many steps from one look, and after each of them comes another look.
@@ -327,6 +329,28 @@ impl Desktop for Mac {
             pid,
             window: window.unwrap_or_default().into(),
         })
+    }
+
+    fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {
+        let end = Instant::now() + SIGHT;
+        // Only this app is asked, so openctrl's own bar covers nothing.
+        let app = Element::app(look.front.pid);
+        let window = look.window.as_ref().map(|it| it.place);
+        let is_hidden = |id: &ControlId| {
+            let Ok(known) = self.remember(*id, look) else {
+                return false;
+            };
+            let place = known.control.place;
+            if known.control.in_menu && !system::is_on_a_display(pointer::middle(place)) {
+                return true;
+            }
+            let seen = window.filter(|_| !known.control.in_menu);
+            let seen = seen
+                .and_then(|window| page::overlap(place, window))
+                .unwrap_or(place);
+            Instant::now() < end && pointer::is_covered(&app, &known.element, seen)
+        };
+        controls.iter().copied().filter(is_hidden).collect()
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {

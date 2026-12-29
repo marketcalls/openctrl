@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
@@ -109,6 +110,12 @@ pub fn at((x, y): (i32, i32)) -> Option<HWND> {
     // SAFETY: only reads a state.
     let window = unsafe { WindowFromPoint(POINT { x, y }) };
     (!window.is_invalid()).then(|| root(window))
+}
+
+pub fn is_on_a_display((x, y): (i32, i32)) -> bool {
+    // SAFETY: only reads a state.
+    let display = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
+    !display.is_invalid()
 }
 
 pub fn exists(window: HWND) -> bool {

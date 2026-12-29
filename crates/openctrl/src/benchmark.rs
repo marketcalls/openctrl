@@ -26,7 +26,7 @@ use openctrl_core::ai::Ai;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
-    Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
+    ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
 };
 use openctrl_core::settings::Settings;
 use openctrl_core::task::{Budget, Outcome, Report};
@@ -460,6 +460,10 @@ struct Acting {
 }
 
 impl Desktop for Acting {
+    fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {
+        self.desktop.out_of_sight(look, controls)
+    }
+
     fn in_front(&mut self) -> Option<InFront> {
         self.desktop.in_front()
     }

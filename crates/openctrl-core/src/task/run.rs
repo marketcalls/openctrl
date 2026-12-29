@@ -913,7 +913,11 @@ impl<'w, 'a> Run<'w, 'a> {
             };
         }
         if look.controls.len() > CONTROLS {
-            look.controls.truncate(CONTROLS);
+            // Scrolling an open menu changes nothing in the list, so there it would never see the rest.
+            match look.controls.iter().filter(|it| it.in_menu).count() > CONTROLS {
+                true => look.controls.retain(|it| it.in_menu),
+                false => look.controls.truncate(CONTROLS),
+            }
             look.cut = true;
         }
         Seen {

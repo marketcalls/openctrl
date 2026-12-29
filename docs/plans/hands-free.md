@@ -63,6 +63,10 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   go of something. A question before deleting names all of them.
 - **No two numbers sound alike.** "Fifteen" and "fifty" are easily mixed up, so nothing on the screen gets the number 50, and "fifty"
   counts as 15. The same goes for 30 to 90.
+- **What nobody can see gets no number.** A banner lies over a page, and the number of a link under it would stand on the banner.
+  An open list keeps its numbers also where it hangs out of its window. An app that does not answer in time keeps all of them.
+- **A button that only shows an icon** is called like the text that appears under the pointer: "click Delete". The same name
+  counts for the safety rules, also when an AI presses it.
 - **No numbers on a window of openctrl.** They would belong to the app behind it, which nobody sees. openctrl says so instead.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. On Windows the
   numbers stay if somebody scrolls while the bar has the keyboard, because Windows does not say what the last input was. The keys and the
@@ -87,6 +91,10 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   Not tried with a real headset yet.
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
+- **"Type करो …", "type karo …", "type பண்ணு …"** write only what comes after the "do". Whoever takes a breath there is waited for,
+  as after "type". "Type दो किलो" is written as it is.
+- **"வேண்டாம்" and "बस दो" can be answers.** "Not needed" and "just two" end nothing if the AI has just asked for words. "Stop",
+  "रुको" and "நிறுத்து" still do.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. "Type my name is Sam" is a sentence and is written.
   "Type hello and send it" is for the AI, too. After "type I will sign it and send it back", openctrl asks "Write this, or do
   it?", because only the person knows where the text ends.

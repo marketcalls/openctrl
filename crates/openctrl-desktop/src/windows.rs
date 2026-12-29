@@ -80,7 +80,7 @@ mod desktop {
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
+        ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
     };
     use std::path::Path;
     use std::time::Duration;
@@ -177,6 +177,15 @@ mod desktop {
                     desk.front_window().ok().map(super::system::in_front)
                 })
                 .ok()?
+        }
+
+        fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {
+            let (look, controls) = (look.clone(), controls.to_vec());
+            self.worker
+                .ask(Some(LIMIT), None, move |desk| {
+                    desk.out_of_sight(&look, &controls)
+                })
+                .unwrap_or_default()
         }
 
         fn settle(&mut self, limit: Duration) -> Settled {

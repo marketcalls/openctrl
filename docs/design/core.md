@@ -232,6 +232,7 @@ permission on first use, brightness uses the brightness keys, and an open tab is
 **3. AI loop.** The first request holds the user's words, what "this" may refer to (selection, control under the pointer), the
 front app, open windows, up to 150 controls of the front window (role, name, value, enabled, a short id), and a screenshot
 taken at the same moment. Menus and dialogs come first in the list, then what can be used, then text, and it says when it was cut.
+If an open menu or list holds more than 150 entries, the model gets all of them that were read (up to 400) and nothing behind it.
 Of a web page it says whether it goes on above or below, and that `read_text` also gives what is not in view. Of a list in any
 other app it says the same, and that scrolling or searching shows more.
 
@@ -282,7 +283,8 @@ After a fault in openctrl itself, the next request still says which steps were d
 **Right place, right moment.** These checks run directly before every action:
 
 - *On a control:* it is found again by role, name and place in the window. In a list, a table or a repeated group, the text of its
-  row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails.
+  row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails. The position
+  of a slider may change meanwhile, because it moves by itself while something plays.
 - *Text and keys:* every such step names its app, window and control. If these do not have the focus, the list stops. A step
   never takes its target from whatever happens to be in front. Long text is checked again while it is being typed.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
@@ -376,6 +378,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "don't send it without asking me", "read me the draft") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
     mails, but not the invoice". An empty box with the name of that exception does not count as touching it.
+  - The English version of a request in Hindi or Tamil counts first. If there is none, a short list of words tells what is ordered
+    ("भेज दो", "send करो") and what is not ("मत भेजो", "send mat karo"). If the request says "first", "when" or "Sam said", nothing in
+    it counts as an order. In doubt the step is left out, with the reason. Native speakers have not checked these lists yet.
   - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A

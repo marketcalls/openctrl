@@ -3,6 +3,7 @@
 use super::typed::only_sends;
 use super::{keys, spelled};
 use crate::address::is_site_ending;
+use crate::indian;
 use crate::spoken::plain_words;
 
 /// Whether they begin with "type". Then it is an order, also if somebody has to think of the text first.
@@ -18,7 +19,7 @@ pub(super) fn read(text: &str) -> Option<(String, Option<String>)> {
     if plain_words(verb) != ["type"] {
         return None;
     }
-    let text = text.trim();
+    let text = indian::after_do(text.trim());
     // "Type in hello", but not "type in the search field hello".
     let text = match first_words(text)[..] {
         ["in" | "into", "the" | "my" | "this"] => return None,

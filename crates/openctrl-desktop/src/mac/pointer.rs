@@ -7,7 +7,7 @@ use super::aim;
 use super::ax::{ANSWER, Element, Value};
 use super::drawing::{PAUSE, covers, fits, same_place, strokes, way};
 use super::files::FILE_MANAGER;
-use super::find::{Aim, Found, is_inside, switched_off};
+use super::find::{Aim, Found, is_inside, is_within, switched_off};
 use super::input::{self, Event, Held, Input, half_done, key};
 use super::kind::kind;
 use super::page::overlap;
@@ -82,6 +82,24 @@ fn another(hit: &Element, element: &Element, wanted: &str) -> Result<Option<Stri
         next = above;
     }
     Ok(None)
+}
+
+/// Whether the mouse would find something else there, in the middle and beside it. If the app gives no clear answer, it can be
+/// seen.
+pub fn is_covered(app: &Element, element: &Element, place: Place) -> bool {
+    let [middle, beside, ..] = aim::spots(place);
+    let is_covered = |(x, y): Spot| app.at(x, y).is_ok_and(|hit| lies_over(&hit, element));
+    is_covered(middle) && is_covered(beside)
+}
+
+fn lies_over(hit: &Element, element: &Element) -> bool {
+    /// These lie below everything else.
+    const GROUND: [&str; 4] = ["AXApplication", "AXWindow", "AXScrollArea", "AXWebArea"];
+    /// Pages have many groups in groups.
+    const DEEP: usize = 40;
+    let role = hit.text("AXRole");
+    let is_ground = role.is_none_or(|role| GROUND.contains(&role.as_str()));
+    !is_ground && !is_within(hit, element, DEEP) && !is_within(element, hit, DEEP)
 }
 
 fn covered() -> Trouble {

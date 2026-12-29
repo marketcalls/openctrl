@@ -4,7 +4,7 @@ use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
 pub use super::reading::{Limits, read_steadily};
-use super::tree::{Node, is_usable, takes_text};
+use super::tree::{Node, called, is_usable, takes_text};
 use super::uia::{Element, Failed, Uia, decimal, text};
 use super::{reading, system};
 use crate::seen::page::{beyond, goes_on};
@@ -430,7 +430,7 @@ pub fn what_it_is(element: &Element, scale: Scale) -> (Role, String) {
     let name = if told.name.is_empty() {
         hint
     } else {
-        told.name
+        called(role, &told.name, &hint).into()
     };
     (role, name)
 }

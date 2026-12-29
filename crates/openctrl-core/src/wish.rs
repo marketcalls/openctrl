@@ -1,6 +1,6 @@
 //! What a person asks for.
 
-use crate::short::{Short, says_again, short};
+use crate::short::{Short, is_enough, says_again, short};
 use crate::spoken::{joined, written};
 use std::fmt;
 
@@ -66,6 +66,12 @@ impl Wish {
 }
 
 impl Wish {
+    /// "None", "not needed" or "just two" as the answer to a question. While a task runs, the same words end it.
+    pub fn is_enough(&self) -> bool {
+        let stops = self.english.as_deref().and_then(short) == Some(Short::Stop);
+        is_enough(&self.words) && !stops
+    }
+
     /// "Try again", in any of the languages.
     pub fn says_again(&self) -> bool {
         says_again(&self.words) || self.english.as_deref().is_some_and(says_again)

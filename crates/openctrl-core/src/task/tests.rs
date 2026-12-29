@@ -602,6 +602,41 @@ fn the_ai_cannot_use_a_control_that_it_was_not_shown() {
     assert_eq!(stage.inputs(), [""; 0]);
 }
 
+/// "United States" stands far down in a list of countries, and scrolling an open list changes nothing in what is read.
+#[test]
+fn the_ai_gets_all_of_a_long_open_list_and_nothing_behind_it() {
+    let country = |number| {
+        let name = format!("Country {number}");
+        let mut entry = thing(Role::MenuItem, &name, Effect::Nothing);
+        entry.control.in_menu = true;
+        entry
+    };
+    let open = |entries| {
+        let mut all: Vec<_> = (1..=entries).map(country).collect();
+        all.push(button("Light", Effect::Switch));
+        let replies = [says([press("Country 140")]), says([done("Chosen.")])];
+        let mut stage = stage(vec![pane(1, "Notes", "All", all)], replies);
+        stage.play("choose the 140th country");
+        stage
+    };
+    let long = open(230);
+    let told = long.told_ai(0);
+    contains(&told, "\"Country 230\"");
+    contains(&told, "Escape closes it");
+    contains_not(&told, "\"Light\"");
+    contains_not(&told, "Scroll, or open");
+    assert_eq!(long.inputs(), ["Press Country 140 in All"]);
+    // A short one hides nothing, also if there is more than the AI gets.
+    let mut many = vec![country(1), button("Light", Effect::Switch)];
+    many.extend(vec![text("One of many"); super::page::CONTROLS]);
+    let mut stage = stage(vec![pane(1, "Notes", "All", many)], [says([done("Done.")])]);
+    stage.play("what is this");
+    contains(&stage.told_ai(0), "\"Light\"");
+    let told = open(140).told_ai(0);
+    contains(&told, "\"Light\"");
+    contains_not(&told, "Escape closes it");
+}
+
 #[test]
 fn an_answer_to_the_ai_is_never_a_yes() {
     let ask = Step::Ask("May I delete it?".into(), vec!["Yes".into(), "No".into()]);

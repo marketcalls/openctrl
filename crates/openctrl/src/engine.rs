@@ -530,7 +530,7 @@ impl<S: System> Engine for LocalEngine<S> {
     fn answer(&self, wish: &Wish) {
         // Someone who types can mean the word itself.
         match wish.short().filter(|_| wish.spoken) {
-            Some(Short::Stop) => return self.press(Action::Stop),
+            Some(Short::Stop) if !wish.is_enough() => return self.press(Action::Stop),
             Some(Short::Wait) => return,
             _ => {}
         }
@@ -3308,7 +3308,21 @@ pub mod tests {
     fn a_stop_that_is_said_to_a_question_is_no_name() {
         for (wish, end) in [
             (Wish::spoken("Stop.", None), "Stopped"),
+            (Wish::spoken("நிறுத்து", Some("Stop it.")), "Stopped"),
+            (Wish::spoken("போதும்", Some("Enough.")), "Stopped"),
+            (Wish::spoken("बस, रुको", None), "Stopped"),
+            (Wish::spoken("Never mind.", None), "Stopped"),
             ("Stop".into(), "A new note is open"),
+            // "Not needed" and "just two" are answers.
+            (
+                Wish::spoken("வேண்டாம்", Some("No need.")),
+                "A new note is open",
+            ),
+            (
+                Wish::spoken("बस दो", Some("Just two.")),
+                "A new note is open",
+            ),
+            (Wish::spoken("vendam", None), "A new note is open"),
         ] {
             let ask = AiStep::Ask("What should it be called?".into(), vec![]);
             let tools = FakeTools::saying([vec![ask], new_note()]);

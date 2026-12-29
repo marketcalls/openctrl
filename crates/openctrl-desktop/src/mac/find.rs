@@ -821,8 +821,13 @@ pub fn unknown_keyboard() -> Trouble {
 
 /// Whether the focus is on this element or on something inside it.
 pub fn is_inside(inner: &Element, outer: &Element) -> bool {
+    is_within(inner, outer, 12)
+}
+
+/// The same with the number of steps to try.
+pub fn is_within(inner: &Element, outer: &Element, steps: usize) -> bool {
     let mut next = Some(inner.clone());
-    for _ in 0..12 {
+    for _ in 0..steps {
         let Some(element) = next else { return false };
         if element == *outer {
             return true;

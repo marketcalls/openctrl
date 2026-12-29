@@ -47,6 +47,11 @@ pub fn is_unfinished(spoken: &str) -> bool {
         .map(|word| without_mark(word).0.replace(APOSTROPHES, "").to_lowercase())
         .collect();
     let words: Vec<_> = words.iter().map(String::as_str).collect();
+    // "Type करो" waits for the text like "type".
+    let words = match words.iter().rposition(|word| *word == "type") {
+        Some(at) if indian::after_do(&words[at + 1..].join(" ")).is_empty() => &words[..=at],
+        _ => &words[..],
+    };
     let is_begun = |words: &[&str]| BEGUN.iter().any(|begun| words.ends_with(begun));
     let Some((last, before)) = words.split_last() else {
         return false;
@@ -75,7 +80,7 @@ pub fn is_unfinished(spoken: &str) -> bool {
             .is_none_or(|it| ["do", "does", "should", "must", "but", "and"].contains(it)),
         word if NEEDS_MORE.contains(&word) => before.last().is_none_or(|it| COMMAND.contains(it)),
         word if PLEASE.contains(&word) => before.is_empty() || is_begun(before),
-        word => UNFINISHED.contains(&word) || is_begun(&words) || indian::goes_on(word),
+        word => UNFINISHED.contains(&word) || is_begun(words) || indian::goes_on(word),
     }
 }
 
@@ -229,11 +234,32 @@ mod tests {
             "calculator kholo aur",
             "Chrome open chesi",
             "Chrome খোলো আর",
+            "Purane mails delete karo par",
+            "పాత మెయిల్స్ delete చెయ్యి కానీ",
+            "ಹಳೆಯ mail delete ಮಾಡು ಆದರೆ",
+            "പഴയ mail delete ചെയ്യൂ പക്ഷേ",
+            "পুরনো mail delete করো কিন্তু",
+            "जुने mail delete करा पण",
+            "Chat-la Ravikku",
+            "Chat-la Ravi kitta",
+            "Type करो",
+            "Now type pannu",
+            "type kar do ki",
         ] {
             assert!(is_unfinished(words), "{words}");
         }
-        for words in ["Chrome open karo.", "Chrome open பண்ணு.", "Chrome खोलो।"]
-        {
+        for words in [
+            "Chrome open karo.",
+            "Chrome open பண்ணு.",
+            "Chrome खोलो।",
+            "வணக்கம் type பண்ணு",
+            // These end like "to Ravi" in their language.
+            "కిందికి",
+            "ಕೆಳಗೆ",
+            "चला",
+            "ખોલને",
+            "show my PAN",
+        ] {
             assert!(!is_unfinished(words), "{words}");
         }
     }

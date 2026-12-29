@@ -337,8 +337,10 @@ fn runs_no_more(judged: Option<bool>, now: Option<bool>) -> bool {
 fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
     match (judged, now) {
         (Some(a), Some(b)) => {
+            // What a slider is set to moves by itself while something plays, and the new value does not depend on it.
+            let is_set_the_same = a.value == b.value || a.role == Role::Slider;
             is_called_the_same(a, b)
-                && a.value == b.value
+                && is_set_the_same
                 && a.enabled == b.enabled
                 && is_same_place(a.place, b.place)
         }
@@ -705,6 +707,34 @@ mod tests {
             let mut now = target();
             change(&mut now);
             assert!(!still_counts(&target(), &now), "{what}");
+        }
+    }
+
+    /// Something plays, and its position moves on. The new one does not depend on that.
+    #[test]
+    fn a_slider_that_moves_by_itself_can_still_be_set() {
+        let slider = |change: fn(&mut Control)| {
+            let mut target = target();
+            let control = target.control.as_mut().unwrap();
+            control.role = Role::Slider;
+            control.name = "Position".into();
+            control.value = Some("83.417".into());
+            change(control);
+            target
+        };
+        let before = slider(|_| {});
+        assert!(still_counts(
+            &before,
+            &slider(|it| it.value = Some("83.9".into()))
+        ));
+        let changes: [fn(&mut Control); 4] = [
+            |it| it.name = "Volume".into(),
+            |it| it.row = Some("Song".into()),
+            |it| it.enabled = !it.enabled,
+            |it| it.place.x += 200.0,
+        ];
+        for change in changes {
+            assert!(!still_counts(&before, &slider(change)));
         }
     }
 

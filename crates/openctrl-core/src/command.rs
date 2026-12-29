@@ -675,6 +675,29 @@ mod tests {
         assert_eq!(typed("Type வணக்கம்", "Type hello."), "வணக்கம்");
         assert_eq!(typed("Type hello.", "Type hello."), "hello");
         assert_eq!(typed("வணக்கம் type பண்ணு", "Type hello."), "Unknown");
+        let coming = "Type I will come tomorrow.";
+        for (words, english, text) in [
+            ("Type करो मैं कल आऊंगा।", coming, "मैं कल आऊंगा"),
+            ("Type कर दो कि मैं कल आऊंगा", coming, "मैं कल आऊंगा"),
+            (
+                "type pannu naan naalaikku varen",
+                coming,
+                "naan naalaikku varen",
+            ),
+            // These begin the text.
+            (
+                "Type दो किलो चावल",
+                "Type two kilos of rice.",
+                "दो किलो चावल",
+            ),
+            ("Type कर विभाग", "Type tax department.", "कर विभाग"),
+            ("Type कि मैं", "Type that I.", "कि मैं"),
+            ("Type do not forget", "Type do not forget.", "do not forget"),
+            ("type karo", "Type.", "Unknown"),
+            ("Type பண்ணு.", "Type.", "Unknown"),
+        ] {
+            assert_eq!(typed(words, english), text, "{words}");
+        }
         // Nor are the words in the text English.
         let edited = |words, english| meant(&Wish::spoken(words, Some(english)), &apps());
         let english = "Replace five with six.";

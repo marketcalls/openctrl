@@ -1,6 +1,9 @@
 //! The few words of Indian languages that openctrl knows without any AI, all in one place, so that people who speak them can
 //! correct them. A service for speech writes them in their own letters or in Latin ones, so both are here.
 
+pub mod asks;
+pub mod orders;
+
 use crate::short::Short;
 
 /// Ends a task when nothing else is said, or only [`DO`] with it. The words for "closed" are among them, because "closed, do"
@@ -82,6 +85,19 @@ pub const STOP: &[&str] = &[
     // Urdu
     "رکو",
     "روکو",
+];
+
+/// Those of them that only say "not needed" or "enough".
+pub const ENOUGH: &[&str] = &[
+    "बस",
+    "bas",
+    "போதும்",
+    "வேண்டாம்",
+    "வேணாம்",
+    "podhum",
+    "pothum",
+    "vendam",
+    "venam",
 ];
 
 /// "Closed", as in "Chrome बंद करो".
@@ -556,6 +572,46 @@ const DOING: &[&str] = &[
     "செய்யவும்",
 ];
 
+/// Only "do", without the words that also begin a text, such as "give".
+const DOES: &[&str] = &[
+    "करो",
+    "करें",
+    "कीजिए",
+    "करिए",
+    "करिये",
+    "karo",
+    "kijiye",
+    "kariye",
+    "kardo",
+    "பண்ணு",
+    "பண்ணுங்க",
+    "பண்ணுங்கள்",
+    "பண்ணிடு",
+    "pannu",
+    "pannunga",
+    "pannidu",
+    "చెయ్",
+    "చెయ్యి",
+    "చేయి",
+    "చేయండి",
+    "cheyyi",
+    "cheyandi",
+    "ಮಾಡು",
+    "ಮಾಡಿ",
+    "maadu",
+    "maadi",
+    "ചെയ്യൂ",
+    "ചെയ്യുക",
+    "cheyyu",
+    "করো",
+    "করুন",
+    "koro",
+    "કરો",
+    "ਕਰੋ",
+    "کرو",
+];
+const THAT: &[&str] = &["कि", "ki"];
+
 /// What people add to such a verb: "give", "can you" and "I have to". It says nothing without one.
 const ADDED: &[&str] = &[
     "do",
@@ -796,6 +852,25 @@ const GOES_ON: &[&str] = &[
     "baad",
     "लेकिन",
     "lekin",
+    "मगर",
+    "magar",
+    "par",
+    "కానీ",
+    "కాని",
+    "kaani",
+    "ಆದರೆ",
+    "aadre",
+    "പക്ഷേ",
+    "പക്ഷെ",
+    "pakshe",
+    "কিন্তু",
+    "kintu",
+    "पण",
+    "પણ",
+    "ਪਰ",
+    "ਨੂੰ",
+    "لیکن",
+    "مگر",
     "तो",
     "toh",
     "कि",
@@ -857,10 +932,52 @@ const GOES_ON: &[&str] = &[
 /// Whether the speaker will go on after this word.
 pub fn goes_on(word: &str) -> bool {
     // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
-    let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर"]
+    let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
         .iter()
         .any(|end| word.ends_with(end));
     is(GOES_ON, word) || ends && word != "कर"
+}
+
+/// A text without the "do" before it: "type करो hello" and "type kar do ki hello". "Type कर विभाग" is about taxes.
+pub fn after_do(text: &str) -> &str {
+    let (first, rest) = first_word(text);
+    let (second, after) = first_word(rest);
+    let gives = is(&["दो", "दे", "दीजिए", "do", "de", "dijiye"], second);
+    let rest = if is(DOES, first) {
+        rest
+    } else if is(&["कर", "kar"], first) && gives {
+        after
+    } else {
+        return text;
+    };
+    match first_word(rest) {
+        (that, text) if is(THAT, that) => text,
+        _ => rest,
+    }
+}
+
+/// Without its marks, and what stands behind it.
+fn first_word(text: &str) -> (&str, &str) {
+    let text = text.trim_start();
+    let end = text.find(char::is_whitespace).unwrap_or(text.len());
+    (without_marks(&text[..end]), text[end..].trim_start())
+}
+
+/// With a space where a name in Latin letters ends and an Indian ending begins, as in "Samக்கு".
+pub fn without_endings(text: &str) -> String {
+    let mut apart = String::with_capacity(text.len());
+    for c in text.chars() {
+        let is_indian = ('\u{900}'..='\u{d7f}').contains(&c);
+        if is_indian && apart.ends_with(|c: char| c.is_ascii_alphanumeric()) {
+            apart.push(' ');
+        }
+        apart.push(c);
+    }
+    apart
+}
+
+fn without_marks(word: &str) -> &str {
+    word.trim_matches(|c: char| c.is_ascii_punctuation() || "।۔؟“”‘’…".contains(c))
 }
 
 fn is(of: &[&str], word: &str) -> bool {

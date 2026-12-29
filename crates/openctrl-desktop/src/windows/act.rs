@@ -32,7 +32,7 @@ use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
-use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
+use openctrl_core::screen::{Control, Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -351,16 +351,8 @@ impl Desk {
     /// Where a click on this control goes: its middle, or beside something else that is pressed there.
     fn spot_on(&self, found: &Found, element: &Element) -> Result<(i32, i32), Trouble> {
         let window = system::seen(found.window()?).ok_or(Trouble::Gone)?;
-        let area = visible(element, window)?;
-        let place = Place {
-            x: area.left as f32,
-            y: area.top as f32,
-            width: area.width() as f32,
-            height: area.height() as f32,
-        };
         let mut there = None;
-        for (x, y) in aim::spots(place) {
-            let spot = (x.floor() as i32, y.floor() as i32);
+        for spot in visible(element, window)?.spots() {
             match self.another_at(found, element, spot) {
                 Ok(None) => return Ok(spot),
                 Ok(name) => there = there.or(name),

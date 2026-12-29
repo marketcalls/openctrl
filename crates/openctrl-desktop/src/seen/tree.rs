@@ -78,7 +78,23 @@ pub fn name_by_content(nodes: &mut [Node]) {
             nodes[index].name = texts(nodes, index, None);
             nodes[index].named_by_content = true;
         }
+        let node = &mut nodes[index];
+        node.name = called(node.role, &node.name, &node.hint).into();
     }
+}
+
+/// What a person calls it. Many buttons show only an icon: the letter of a font of icons, an emoji or a sign. Nobody can say
+/// that, and nobody can see from it that it deletes something. The text that appears under the pointer tells.
+pub fn called<'a>(role: Role, name: &'a str, hint: &'a str) -> &'a str {
+    /// A longer one explains something.
+    const LONGEST: usize = 60;
+    let is_pressed = is_usable(role) && !takes_text(role);
+    let is_icon = !name.chars().any(char::is_alphanumeric);
+    let is_name = hint.chars().any(char::is_alphabetic) && hint.chars().count() <= LONGEST;
+    if is_pressed && is_icon && is_name {
+        return hint;
+    }
+    name
 }
 
 pub fn is_usable(role: Role) -> bool {
@@ -288,7 +304,15 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         beyond: node.beyond,
         frame: is_frame(node),
         in_list: node.part == Part::Row,
+        in_menu: is_in_menu(nodes, index),
     }
+}
+
+/// Not for a menu that a web page draws. That one stays inside of the page, and what is scrolled out of view in it has a place
+/// where something else is.
+fn is_in_menu(nodes: &[Node], index: usize) -> bool {
+    let is_around = |part| above(nodes, index).any(|it| nodes[it].part == part);
+    is_around(Part::Menu) && !is_around(Part::Page)
 }
 
 /// Whether it only holds other things.
@@ -426,6 +450,63 @@ pub mod tests {
         let (mut nodes, _) = in_reading_order(nodes);
         name_by_content(&mut nodes);
         nodes
+    }
+
+    #[test]
+    fn an_icon_is_called_like_the_text_under_the_pointer() {
+        let called = |role, name: &str, hint: &str| {
+            let mut nodes = tree("group\n  group");
+            nodes[1].role = role;
+            nodes[1].name = name.into();
+            nodes[1].hint = hint.into();
+            // Twice, as for what is read again.
+            name_by_content(&mut nodes);
+            name_by_content(&mut nodes);
+            nodes.pop().unwrap().name
+        };
+        // A letter of a font of icons, an emoji, and a sign.
+        for icon in ["\u{e872}", "\u{1f5d1}\u{fe0f}", "×", " "] {
+            assert_eq!(called(Role::Button, icon, "Delete"), "Delete", "{icon}");
+        }
+        let long = "Deletes this address from your address book and from all of your devices";
+        for (role, name, hint) in [
+            (Role::Button, "Edit", "Change this address"),
+            (Role::Button, "3", "Unread"),
+            (Role::Button, "ठीक", "OK"),
+            (Role::Button, "×", ""),
+            (Role::Button, "×", "…"),
+            (Role::Button, "×", long),
+            (Role::TextField, "*", "Name"),
+            (Role::Text, "•", "Point"),
+        ] {
+            assert_eq!(called(role, name, hint), name, "{name} {hint}");
+        }
+        // Also if the icon is a text of its own in the button.
+        let mut nodes = tree("group\n  button\n    text \u{e872}");
+        nodes[1].hint = "Delete".into();
+        name_by_content(&mut nodes);
+        assert_eq!(nodes[1].name, "Delete");
+    }
+
+    /// A menu that a web page draws stays inside of the page.
+    #[test]
+    fn what_stands_in_an_open_menu_says_so() {
+        let nodes = tree(
+            "
+group
+  button Save
+  menu
+    item Copy
+  dialog
+    button Close
+  page News
+    menu
+      item Paste",
+        );
+        let all = choose(&nodes, 150).0;
+        let in_menu = all.iter().filter(|(_, it)| it.in_menu);
+        let in_menu: Vec<_> = in_menu.map(|(_, it)| it.name.as_str()).collect();
+        assert_eq!(in_menu, ["Copy"]);
     }
 
     fn at(nodes: &[Node], name: &str) -> usize {

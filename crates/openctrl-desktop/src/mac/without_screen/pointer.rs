@@ -37,6 +37,100 @@ fn cover(window: &Element, drawn: &[Element], place: (f64, f64)) {
     lay(&buy[0], place, (40.0, 30.0));
 }
 
+/// The names of what nobody can see.
+fn hidden(desk: &mut Desk) -> Vec<String> {
+    let look = desk.look();
+    hidden_since(desk, &look)
+}
+
+fn hidden_since(desk: &mut Desk, look: &Look) -> Vec<String> {
+    let all: Vec<_> = look.controls.iter().map(|it| it.id).collect();
+    let hidden = desk.mac.out_of_sight(look, &all);
+    let is_hidden = |it: &&Control| hidden.contains(&it.id);
+    let hidden = look.controls.iter().filter(is_hidden);
+    hidden.map(|it| it.name.clone()).collect()
+}
+
+/// Draws this over the button "Delete" at 0 500, which is 100 wide and 40 high.
+fn over_the_button(kind: &str, place: (f64, f64), size: (f64, f64)) -> (Desk, Vec<Element>) {
+    let (desk, drawn) = board();
+    let over = fake::draw(&desk.app.window, kind);
+    lay_out(&drawn);
+    lay(&over[0], place, size);
+    (desk, drawn)
+}
+
+/// Browsers go on listing what a banner covers.
+#[test]
+fn what_a_banner_covers_is_out_of_sight() {
+    assert_eq!(hidden(&mut board().0), [""; 0]);
+    let (mut desk, _) = over_the_button("AXButton Accept", (0.0, 495.0), (120.0, 60.0));
+    assert_eq!(hidden(&mut desk), ["Delete"]);
+    // One can still see it beside something small, whether that lies in its middle or not.
+    for place in [(30.0, 505.0), (0.0, 505.0)] {
+        let (mut desk, _) = over_the_button("AXButton Accept", place, (40.0, 30.0));
+        assert_eq!(hidden(&mut desk), [""; 0], "{place:?}");
+    }
+    // The ground of a page covers nothing, whatever the app says about it.
+    let (mut desk, _) = over_the_button("AXScrollArea", (0.0, 495.0), (120.0, 60.0));
+    assert_eq!(hidden(&mut desk), [""; 0]);
+}
+
+#[test]
+fn what_belongs_to_a_control_does_not_cover_it() {
+    // An icon in it.
+    let (mut desk, drawn) = board();
+    let icon = fake::draw(&drawn[4], "AXImage");
+    lay_out(&drawn);
+    lay(&icon[0], (0.0, 500.0), (100.0, 40.0));
+    assert_eq!(hidden(&mut desk), [""; 0]);
+    // The group around it, if the app only names that.
+    let (mut desk, drawn) = board();
+    let look = desk.look();
+    lay(&drawn[2], (600.0, 600.0), (10.0, 10.0));
+    lay(&drawn[1], (20.0, 40.0), (60.0, 20.0));
+    assert_eq!(hidden_since(&mut desk, &look), [""; 0]);
+}
+
+/// A row can be wider than its window, and only the part in the window counts.
+#[test]
+fn what_is_covered_as_far_as_the_window_goes_is_out_of_sight() {
+    let (mut desk, drawn) = over_the_button("AXButton Accept", (0.0, 495.0), (800.0, 60.0));
+    lay(&drawn[4], (0.0, 500.0), (4000.0, 40.0));
+    assert_eq!(hidden(&mut desk), ["Delete"]);
+}
+
+#[test]
+fn an_entry_of_a_menu_counts_beside_its_window_but_not_beside_the_display() {
+    let (mut desk, drawn) = board();
+    let menu = fake::draw(
+        &desk.app.window,
+        "AXMenu\n  AXMenuItem Red\n  AXMenuItem Blue",
+    );
+    lay_out(&drawn);
+    lay(&menu[0], (200.0, 550.0), (100.0, 600.0));
+    lay(&menu[1], (200.0, 690.0), (100.0, 20.0));
+    lay(&menu[2], (200.0, 900.0), (100.0, 20.0));
+    let look = desk.look();
+    let red = look.controls.iter().find(|it| it.name == "Red").unwrap();
+    assert!(red.in_menu);
+    assert_eq!(hidden_since(&mut desk, &look), ["Blue"]);
+}
+
+/// The numbers do not wait for an app that needs long.
+#[test]
+fn whoever_does_not_answer_in_time_counts_as_seen() {
+    let (mut desk, _) = over_the_button("AXButton Accept", (0.0, 0.0), (900.0, 900.0));
+    let look = desk.look();
+    assert!(hidden_since(&mut desk, &look).len() > 2);
+    fake::when_asked(&desk.app.window, "AXChildren", || {
+        std::thread::sleep(Duration::from_millis(350));
+    });
+    // Only the first one was asked about.
+    let hidden = hidden_since(&mut desk, &look);
+    assert!(hidden.len() < 2, "{hidden:?}");
+}
+
 fn to_finished(look: &Look) -> Action {
     Action::Drag {
         from: id(look, "Call Sam"),

@@ -6,15 +6,19 @@ use objc2_app_kit::{
     NSApplicationActivationPolicy, NSPasteboard, NSPasteboardNameDrag, NSRunningApplication,
     NSWorkspace,
 };
-use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
+use objc2_core_foundation::{
+    CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
+};
 use objc2_core_graphics::{
-    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
-    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
+    CGError, CGGetDisplaysWithPoint, CGRectMakeWithDictionaryRepresentation,
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
+    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSBundle, NSString, NSURL};
+use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{Place, Running, visible};
 use std::path::{Path, PathBuf};
-use std::process;
+use std::{process, ptr};
 
 /// A window as the system lists it, from the front to the back.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +32,21 @@ pub struct Listed {
 
 /// Bars and other things that are no window of their own are smaller.
 pub const SMALLEST: f32 = 60.0;
+
+pub fn is_on_a_display((x, y): Spot) -> bool {
+    #[cfg(test)]
+    if let Some(displays) = super::fake::displays() {
+        let holds = |it: &Place| {
+            (it.x..it.x + it.width).contains(&x) && (it.y..it.y + it.height).contains(&y)
+        };
+        return displays.iter().any(holds);
+    }
+    let mut count = 0;
+    let point = CGPoint::new(x.into(), y.into());
+    // SAFETY: `count` is a valid place for the answer, and without a list the system only counts.
+    let error = unsafe { CGGetDisplaysWithPoint(point, 0, ptr::null_mut(), &mut count) };
+    count > 0 || error != CGError::Success
+}
 
 /// The app that has the keyboard. openctrl itself never counts, because its bar only floats above the app in front.
 pub fn front_pid() -> Option<u32> {

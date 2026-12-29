@@ -2,6 +2,7 @@
 //! and the way of counting pixels belong to a thread.
 
 use super::act::bring;
+use super::aside::Aside;
 use super::find::Found;
 use super::habits::{is_ready, up_to};
 use super::known;
@@ -28,7 +29,10 @@ use openctrl_core::screen::{
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::UIA_ProcessIdPropertyId;
+use windows::Win32::UI::Accessibility::{
+    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_PaneControlTypeId,
+    UIA_ProcessIdPropertyId, UIA_WindowControlTypeId,
+};
 
 /// As many as can get a number. An AI gets fewer of them, and the task loop sees to that.
 const MOST_CONTROLS: usize = 400;
@@ -37,6 +41,8 @@ pub const LOOK: Duration = Duration::from_secs(1);
 /// For everything that belongs to one dialog or form.
 pub const AROUND: Duration = Duration::from_secs(1);
 pub const MOST_NODES: usize = 3000;
+/// To ask what covers something. The numbers wait for it.
+const SIGHT: Duration = Duration::from_millis(300);
 const LONGEST_SELECTION: usize = 4000;
 /// An AI plans many steps from one look, and after each of them comes another look.
 const LOOKS_KEPT: usize = 64;
@@ -331,6 +337,59 @@ impl Desk {
             window: kept.window,
             element,
             note,
+        })
+    }
+
+    /// Which of these something else covers, in the middle and beside it, or lie on no display. If in doubt, they can be seen.
+    pub fn out_of_sight(&self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {
+        let end = Instant::now() + SIGHT;
+        let window = look.window.as_ref();
+        let Some(window) = window.and_then(|it| self.windows.handle(it.id)) else {
+            return Vec::new();
+        };
+        let area = system::seen(window).unwrap_or_default();
+        let known = controls.iter().filter_map(|id| {
+            let known = self.remember(*id, look).ok()?;
+            let all = known.element.area();
+            let part = all.overlap(area).filter(|_| !known.control.in_menu);
+            let [middle, beside, ..] = part.unwrap_or(all).spots();
+            Some((*id, known, [middle, beside]))
+        });
+        let known: Vec<_> = known.collect();
+        let places: Vec<_> = known.iter().flat_map(|(_, _, spots)| *spots).collect();
+        // Openctrl's own bar covers nothing.
+        let _aside = Aside::new(window, &places);
+        let is_hidden = |known: &Remembered, spots: [(i32, i32); 2]| {
+            let is_away = known.control.in_menu && !system::is_on_a_display(spots[0]);
+            let is_covered =
+                |spot| Instant::now() < end && self.lies_under(&known.element, window, spot);
+            is_away || spots.into_iter().all(is_covered)
+        };
+        let hidden = known
+            .into_iter()
+            .filter(|(_, known, spots)| is_hidden(known, *spots));
+        hidden.map(|(id, ..)| id).collect()
+    }
+
+    fn lies_under(&self, element: &Element, window: HWND, spot: (i32, i32)) -> bool {
+        /// These lie below everything else.
+        const GROUND: [i32; 3] = [
+            UIA_WindowControlTypeId.0,
+            UIA_PaneControlTypeId.0,
+            UIA_DocumentControlTypeId.0,
+        ];
+        /// Pages have many groups in groups.
+        const DEEP: usize = 40;
+        self.uia.at(spot).is_ok_and(|hit| {
+            let kind = hit.number(UIA_ControlTypePropertyId);
+            // A window of another app is no ground of this one. The frame around an app can belong to another program.
+            let is_same_app =
+                hit.number(UIA_ProcessIdPropertyId) == element.number(UIA_ProcessIdPropertyId);
+            let is_own = is_same_app || system::at(spot) == Some(window);
+            let is_ground = kind.is_none_or(|kind| GROUND.contains(&kind)) && is_own;
+            !is_ground
+                && !self.uia.is_within(&hit, element, DEEP)
+                && !self.uia.is_within(element, &hit, DEEP)
         })
     }
 

@@ -1,5 +1,7 @@
 //! What is different for a person who wants no questions.
 
+use crate::indian::asks;
+
 /// For the AI, among the rules.
 pub(super) const WANTED: &str = "The person wants no questions that yes or no would answer. What they asked for, they also \
     allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something. So do not ask for \
@@ -33,29 +35,37 @@ fn is_in(list: &str, word: &str) -> bool {
 pub(super) fn is_yes_or_no(question: &str, choices: &[String]) -> bool {
     const BEGINS: &str =
         "may can could shall should will would do does did is are was were has have am ok okay";
-    let last = question.trim().trim_end_matches('?');
-    let last = last
-        .rsplit(['.', '!', '?', '\n'])
-        .next()
-        .unwrap_or_default();
-    let words = crate::spoken::plain_words(last);
+    let words = last_sentence(question);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let is_open = asks_for_something(&words);
     match choices {
         [] => {
             let first = words.first().copied().unwrap_or_default();
             is_in(BEGINS, first) && !is_open && !words.contains(&"or")
+                || is_a_question(question) && asks::wants_a_yes(&words)
         }
-        _ => choices.iter().filter(|it| is_a_choice(it)).count() < 2 && !is_open,
+        _ => match choices.iter().filter(|it| is_a_choice(it)).count() {
+            0 => !is_open,
+            1 => !is_open && !asks::asks_for_something(&words),
+            _ => false,
+        },
     }
+}
+
+fn is_a_question(text: &str) -> bool {
+    text.trim_end().ends_with(['?', '؟'])
+}
+
+fn last_sentence(text: &str) -> Vec<String> {
+    let last = text.trim().trim_end_matches(['?', '؟']);
+    let last = last.rsplit(['.', '!', '?', '\n', '।', '۔', '؟']).next();
+    crate::spoken::plain_words(last.unwrap_or_default())
 }
 
 /// Whether the AI ends its answer with a wish for a yes, such as "The mail is ready. Shall I send it?" A general question, such as
 /// whether they want to know more, is worth no second reply.
 pub(super) fn wishes_for_a_yes(answer: &str) -> bool {
-    let last = answer.trim().trim_end_matches('?');
-    let begin = last.rfind(['.', '!', '?', '\n']).map_or(0, |at| at + 1);
-    let words = crate::spoken::plain_words(&last[begin..]);
+    let words = last_sentence(answer);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let offers = matches!(
         words[..],
@@ -63,7 +73,7 @@ pub(super) fn wishes_for_a_yes(answer: &str) -> bool {
             | ["do", "you", "want", "me", "to", ..]
             | ["would", "you", "like", "me", "to", ..]
     );
-    offers && is_yes_or_no(answer, &[])
+    (offers || asks::wants_a_yes(&words)) && is_yes_or_no(answer, &[])
 }
 
 /// "Yes" and "Not now" say nothing but yes and no. "Don't save" is one of two ways to go on.
@@ -73,7 +83,7 @@ fn is_a_choice(choice: &str) -> bool {
     let words = crate::spoken::plain_words(choice);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let refuses = words.first().is_none_or(|first| is_in(NO, first)) && words != ["dont", "save"];
-    !refuses && !words.iter().all(|word| is_in(YES, word))
+    !refuses && !words.iter().all(|word| is_in(YES, word)) && !asks::says_yes_or_no(&words)
 }
 
 /// "Which one", "can you tell me the size", "may I have the number" and "do you know what it is"
@@ -120,6 +130,12 @@ mod tests {
             ("Can I go on?", &[]),
             ("Do you want me to tell Sam?", &[]),
             ("Can you tell me if I should send it?", &[]),
+            ("मेल तैयार है। क्या मैं भेज दूँ?", &[]),
+            ("மெயில் தயார். அனுப்பட்டுமா?", &[]),
+            ("क्या मैं इसे भेज दूँ?", &["हाँ", "नहीं"]),
+            ("क्या इसे भेज दूँ?", &["हाँ, भेज दो", "नहीं, रुको"]),
+            ("அனுப்பட்டுமா?", &["ஆமா", "வேண்டாம்"]),
+            ("அனுப்பட்டுமா?", &["அனுப்பு", "நிறுத்து"]),
         ] {
             assert!(is_yes_or_no(question, &choices(of)), "{question}");
         }
@@ -137,6 +153,17 @@ mod tests {
                 "Which one?",
                 &["Yes, the first one", "Yes, the second one", "No"],
             ),
+            ("क्या लिखूँ?", &[]),
+            ("मेल तैयार है। क्या नाम रखूँ?", &[]),
+            ("Subject என்ன போடட்டுமா?", &[]),
+            ("कैसे जाना है?", &["बस", "ट्रेन"]),
+            ("भेज दूँ?", &["हाँ, Sam को", "हाँ, Kim को"]),
+            ("भेज दूँ?", &["हाँ, भेज दो Sam को", "हाँ, भेज दो Kim को"]),
+            // They are also a bus and a dress.
+            ("चुनिए", &["बस", "ट्रेन"]),
+            ("Choose.", &["Sari", "Kurta"]),
+            ("कौन सा रंग?", &["लाल", "नहीं"]),
+            ("Which one?", &["Sari", "Kurta"]),
             ("Can you tell me the size?", &[]),
             ("Could you please give me the new address?", &[]),
             ("Would you enter the password yourself?", &[]),
@@ -324,7 +351,11 @@ mod played {
         contains(&stage.told_ai(2), "was not shown");
 
         // An AI that insists is believed, and the same goes for done.
-        for asks in ["It is on. Do you want me to delete it?", "On. May I go on?"] {
+        for asks in [
+            "It is on. Do you want me to delete it?",
+            "On. May I go on?",
+            "बत्ती जल गई। क्या मैं इसे हटा दूँ?",
+        ] {
             let twice = || says([done(asks)]);
             let (outcome, stage) = play("switch on the light", twice(), twice());
             assert_eq!(outcome, Outcome::Done(asks.into()));
@@ -334,6 +365,7 @@ mod played {
         for answer in [
             "It is on. Do you want to know more?",
             "Shall I? is the title.",
+            "बत्ती जल गई। अब मैं जाऊँ",
             "Which one should I open?",
             "On. Should I use the white or the yellow one?",
         ] {

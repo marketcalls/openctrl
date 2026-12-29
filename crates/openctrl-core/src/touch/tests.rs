@@ -69,6 +69,9 @@ struct Desk {
     marked: Option<String>,
     /// What happens after the first step.
     after_the_first: Option<fn(&mut Desk)>,
+    /// What something else lies over.
+    hidden: Vec<ControlId>,
+    asked_about: usize,
 }
 
 impl Desk {
@@ -282,6 +285,11 @@ impl Desktop for Desk {
             pid: self.app().pid,
             window: self.window,
         })
+    }
+
+    fn out_of_sight(&mut self, _: &Look, controls: &[ControlId]) -> Vec<ControlId> {
+        self.asked_about = controls.len();
+        self.hidden.clone()
     }
 
     fn settle(&mut self, _: Duration) -> Settled {
@@ -1568,6 +1576,55 @@ fn numbers_go_line_by_line_to_all_that_can_be_pressed() {
     desk.controls.clear();
     let nothing = Outcome::Said("I see nothing here to press.".into());
     assert_eq!(says("show numbers", &mut desk), Touched::Over(nothing));
+}
+
+fn has_numbers(desk: &mut Desk) -> Vec<String> {
+    let Touched::Which(Numbered::Controls(which)) = says("show numbers", desk) else {
+        panic!("no numbers")
+    };
+    which.into_iter().map(|it| it.name).collect()
+}
+
+/// A drop-down list near the lower edge of a small window goes on below it.
+#[test]
+fn an_open_menu_has_numbers_beside_its_window_too() {
+    let names = [
+        (Role::Button, "Color"),
+        (Role::MenuItem, "Red"),
+        (Role::MenuItem, "Blue"),
+    ];
+    let mut all = controls(&names);
+    all[1].place.y = 700.0;
+    all[2].place.y = 730.0;
+    let mut desk = Desk::new(all);
+    assert_eq!(has_numbers(&mut desk), ["Color"]);
+    for item in &mut desk.controls[1..] {
+        item.in_menu = true;
+    }
+    assert_eq!(has_numbers(&mut desk), ["Color", "Red", "Blue"]);
+}
+
+/// A banner lies over the page, and the number of a link under it would stand on the banner.
+#[test]
+fn what_nobody_can_see_has_no_number() {
+    let names = [
+        (Role::Link, "News"),
+        (Role::Button, "Reject all"),
+        (Role::Row, "Weather"),
+        (Role::Link, "Weather"),
+        (Role::Text, "Only text"),
+    ];
+    let mut all = controls(&names);
+    all[3].place = all[2].place;
+    let mut desk = Desk::new(all);
+    desk.hidden = vec![desk.controls[0].id, desk.controls[2].id];
+    // The link still stands for the row around it.
+    assert_eq!(has_numbers(&mut desk), ["Reject all", "Weather"]);
+    // Nobody is asked about what gets no number anyway.
+    assert_eq!(desk.asked_about, 4);
+    // An app that says this of everything is wrong.
+    desk.hidden = desk.controls.iter().map(|it| it.id).collect();
+    assert_eq!(has_numbers(&mut desk), ["News", "Reject all", "Weather"]);
 }
 
 #[test]

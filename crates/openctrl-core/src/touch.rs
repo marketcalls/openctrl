@@ -25,7 +25,7 @@ use crate::answer;
 use crate::dictation::{self, chosen_cell};
 use crate::local;
 use crate::safety::Told;
-use crate::screen::{Control, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
+use crate::screen::{Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
@@ -326,7 +326,7 @@ impl Touch {
                 return grid.carry_out(*chosen, &look, told, hands);
             }
             Touch::ShowNumbers => {
-                let numbered = numbered(&look);
+                let numbered = numbered(&look, hands.desktop);
                 return match numbered.is_empty() {
                     true => Touched::Over(Outcome::Said("I see nothing here to press.".into())),
                     false => Touched::Which(Numbered::Controls(numbered)),
@@ -690,14 +690,21 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
 }
 
 /// All that a person could press, as they stand on the screen.
-fn numbered(look: &Look) -> Vec<Control> {
+fn numbered(look: &Look, desktop: &mut dyn Desktop) -> Vec<Control> {
     let is_for_pressing = |control: &&Control| {
         let area = look.window.as_ref().map(|window| window.place);
         names::is_for_pressing(control)
-            && area.is_none_or(|area| area.holds_middle_of(control.place))
+            && (control.in_menu || area.is_none_or(|area| area.holds_middle_of(control.place)))
     };
+    let mut all: Vec<&Control> = look.controls.iter().filter(is_for_pressing).collect();
+    let ids: Vec<_> = all.iter().map(|it| it.id).collect();
+    // The number of a link under a banner would stand on the banner. If there is nothing else, the app does not tell the truth.
+    let hidden = desktop.out_of_sight(look, &ids);
+    if !ids.iter().all(|id| hidden.contains(id)) {
+        all.retain(|it| !hidden.contains(&it.id));
+    }
     let mut found: Vec<&Control> = Vec::new();
-    for control in look.controls.iter().filter(is_for_pressing) {
+    for control in all {
         // A row and the only link in it, for example. The box around an entry can be wider than its link.
         let is_known = |other: &&Control| {
             let is_box = !names::can_be_pressed(control.role) && other.name == control.name;

@@ -274,6 +274,17 @@ pub fn short(text: &str) -> Option<Short> {
         .or_else(only_kind)
 }
 
+/// Whether they only end something because they say "not needed" or "enough": "வேண்டாம்", "बस दो". Whoever is asked for something
+/// answers with them.
+pub fn is_enough(text: &str) -> bool {
+    let words = plain_words(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_enough = |word: &&str| indian::ENOUGH.contains(word);
+    let lists: [&[&str]; 3] = [&STOP, indian::STOP, indian::CLOSED];
+    let stops = |word: &&str| lists.iter().any(|list| list.contains(word));
+    words.iter().any(is_enough) && !words.iter().any(|word| stops(word) && !is_enough(word))
+}
+
 /// Whether these words ask to do the same once more, and not only to go on.
 pub fn says_again(text: &str) -> bool {
     let words = plain_words(text);

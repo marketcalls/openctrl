@@ -176,6 +176,33 @@ fn a_question_is_read_and_not_the_window_behind_it_while_the_bar_has_the_keyboar
     bench.expect("answered Cancel");
 }
 
+/// The bar of openctrl covers nothing, because it says itself which numbers there are.
+#[test]
+#[ignore = "needs a screen"]
+fn what_another_window_covers_is_out_of_sight() {
+    let other = Bench::new();
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let line = control(&look, Role::Row, "Line 3");
+    let (line, area) = (line.id, around(&bench, line));
+    let all: Vec<_> = look.controls.iter().map(|it| it.id).collect();
+    let bar = Bar::over(area);
+    let before = bar.kind();
+    assert!(!bench.windows.out_of_sight(&look, &all).contains(&line));
+    assert_eq!(bar.kind(), before);
+    // SAFETY: only moves a window of the test.
+    unsafe {
+        let (width, height) = (area.width() + 400, area.height());
+        let flags = SWP_NOACTIVATE;
+        let top = Some(HWND_TOPMOST);
+        let left = area.left - 200;
+        SetWindowPos(other.handle, top, left, area.top, width, height, flags).unwrap();
+    }
+    assert!(bench.windows.out_of_sight(&look, &all).contains(&line));
+    let send = control(&look, Role::Button, "Send").id;
+    assert!(!bench.windows.out_of_sight(&look, &all).contains(&send));
+}
+
 /// What covers it would get the click.
 #[test]
 #[ignore = "needs a screen"]

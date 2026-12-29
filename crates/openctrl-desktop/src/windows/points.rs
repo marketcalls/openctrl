@@ -13,6 +13,7 @@
 //! that the window is on, also where the window hangs over to the next one. So inside a window straight lines stay straight,
 //! and what is found in a picture is where it was on the screen.
 
+use super::aim;
 use openctrl_core::action::{Direction, Position};
 use openctrl_core::screen::Place;
 
@@ -44,6 +45,17 @@ impl Area {
 
     pub fn holds(&self, (x, y): (i32, i32)) -> bool {
         (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    /// Where to try a click, in the order of `aim::spots`.
+    pub fn spots(&self) -> [(i32, i32); 9] {
+        let place = Place {
+            x: self.left as f32,
+            y: self.top as f32,
+            width: self.width() as f32,
+            height: self.height() as f32,
+        };
+        aim::spots(place).map(|(x, y)| (x.floor() as i32, y.floor() as i32))
     }
 
     /// The part that both have, if there is one.

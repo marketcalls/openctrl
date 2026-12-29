@@ -217,7 +217,7 @@ fn as_seen(controls: &[Control]) -> String {
     // Points. What is in the middle of the same line may differ by a little.
     const LINE: f32 = 10.0;
     let line = |c: &Control| ((c.place.y + c.place.height / 2.0) / LINE) as i64;
-    let mut controls: Vec<_> = controls.iter().take(CONTROLS).collect();
+    let mut controls: Vec<_> = for_ai(controls).iter().collect();
     controls.sort_by(|a, b| {
         (line(a), a.place.x)
             .partial_cmp(&(line(b), b.place.x))
@@ -277,6 +277,15 @@ const OUT_OF_REACH: &str = "The window in front is out of reach for openctrl, fo
 const UNREADABLE: &str = "The window in front could not be read.";
 const CUT: &str =
     "The list was cut here. There are more controls. Scroll, or open the right part first.";
+const ONLY_THE_MENU: &str = "This is an open menu or list, and nothing else is shown while it is open. If something is missing in \
+    it, type its first letters. Escape closes it.";
+
+/// As many as the AI gets. An open menu is one choice out of many, so there it gets all that were read.
+fn for_ai(controls: &[Control]) -> &[Control] {
+    let is_menu = controls.iter().all(|it| it.in_menu);
+    let most = if is_menu { controls.len() } else { CONTROLS };
+    &controls[..controls.len().min(most)]
+}
 
 fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
     let app = quote(&look.front.name, NAME);
@@ -296,10 +305,11 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
         true => "Controls: none".into(),
         false => "Controls:".into(),
     });
-    for control in look.controls.iter().take(CONTROLS) {
-        lines.push(line(control, quote));
-    }
-    if look.cut || look.controls.len() > CONTROLS {
+    let shown = for_ai(&look.controls);
+    lines.extend(shown.iter().map(|control| line(control, quote)));
+    if shown.len() > CONTROLS {
+        lines.push(ONLY_THE_MENU.into());
+    } else if look.cut || look.controls.len() > shown.len() {
         lines.push(CUT.into());
     }
 }
@@ -626,10 +636,33 @@ mod tests {
         let cut = told(&seen(many(CONTROLS + 1)));
         assert_eq!(cut.matches("One of many").count(), CONTROLS);
         assert!(cut.contains(CUT));
+        // One entry of a menu among them makes no menu of it.
+        let mut mixed = many(CONTROLS + 1);
+        mixed[0].in_menu = true;
+        let cut = told(&seen(mixed));
+        assert_eq!(cut.matches("One of many").count(), CONTROLS);
+        assert!(cut.contains(CUT));
 
         let mut by_the_desktop = seen(many(1));
         by_the_desktop.look.cut = true;
         assert!(told(&by_the_desktop).contains(CUT));
+    }
+
+    #[test]
+    fn a_code_far_down_in_a_long_open_list_stays_private() {
+        let mut many = vec![control(1, Role::MenuItem, "One of many"); CONTROLS];
+        many.push(control(2, Role::Link, "481920"));
+        many.push(control(3, Role::MenuItem, "One of many"));
+        many.push(control(4, Role::Text, "Your verification code is"));
+        // From the lowest to the highest, so the text stands above the code.
+        for (line, it) in many.iter_mut().rev().enumerate() {
+            it.in_menu = true;
+            it.place.y = line as f32 * 20.0;
+        }
+        many[CONTROLS + 1].place.y = 9000.0;
+        let text = told(&seen(many));
+        assert!(text.contains("Your verification code is"), "{text}");
+        assert!(!text.contains("481920"), "{text}");
     }
 
     #[test]

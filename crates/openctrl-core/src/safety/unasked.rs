@@ -7,6 +7,7 @@ use super::names::{self, shown};
 use super::ordered::{About, Request, Verbs, is_in};
 use super::{Question, Told};
 use crate::action::Action;
+use crate::indian::{self, orders};
 
 #[cfg(test)]
 mod tests;
@@ -472,6 +473,11 @@ impl Question {
         let words = names::read(&name).words;
         let (added, own): (Vec<_>, Vec<_>) = words.into_iter().partition(|word| is_in(ADDED, word));
         let words = if own.is_empty() { added } else { own };
+        // "Chatல" is one word.
+        let told = &Told {
+            words: told.words.as_deref().map(indian::without_endings),
+            ..told.clone()
+        };
         let is_named = |word: &String| told.names(word) || told.calls_app(word);
         if told.chose_it || !words.is_empty() && words.iter().all(is_named) {
             return None;
@@ -556,8 +562,11 @@ impl Told {
 
     /// The translation counts, because without it nobody who speaks another language could work like this.
     pub(super) fn request(&self) -> Request {
-        let request = self.english.as_ref().or(self.words.as_ref());
-        Request::of(request.map_or("", String::as_str))
+        match (&self.english, &self.words) {
+            (Some(english), _) => Request::of(english),
+            (None, Some(words)) => Request::of(&orders::in_english(words)),
+            (None, None) => Request::of(""),
+        }
     }
 }
 

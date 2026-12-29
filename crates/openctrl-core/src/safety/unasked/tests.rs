@@ -41,6 +41,43 @@ fn what_is_added_counts_as_a_sentence_of_its_own() {
     }
 }
 
+/// Typed into the bar, or heard by the model on the computer. Nobody translates that.
+#[test]
+fn hindi_and_tamil_order_and_forbid_without_a_translation() {
+    for words in [
+        "Ravi ko mail bhejo",
+        "रवि को मेल भेजो कि मैं देर से आऊँगा",
+        "Ravi ko mail karo",
+        "Ravikku mail anuppu",
+        "ரவிக்கு மெயில் அனுப்பு",
+        "Ravi ko bolo ki main late hoon",
+        "नहीं, भेजो",
+    ] {
+        assert!(happens(&message(words)), "{words}");
+        // The translation is more certain than these few words.
+        let other = message(words).english("Write to Ravi, but don't send it.");
+        assert!(!happens(&other), "{words}");
+    }
+    for words in [
+        "Ravi ko mail likho par send mat karo",
+        "रवि को मेल लिखो, भेजना मत",
+        "Ravikku mail ezhudhu, anuppadhe",
+        "ரவிக்கு மெயில் எழுது, அனுப்ப வேண்டாம்",
+        "pehle mujhe dikhao phir bhejo",
+        "Ravi ne bola mail bhejo",
+        "yeh mail padho",
+    ] {
+        assert!(!happens(&message(words)), "{words}");
+    }
+    let deletes = |words: &str| happens(&button("Delete").said(words));
+    assert!(deletes("yeh report hatao"));
+    assert!(deletes("yeh report delete karo"));
+    assert!(!deletes("purane mail dikhao, delete mat karo"));
+    assert!(!deletes("Ravi ko mail bhejo ki report delete karo"));
+    let buys = |words: &str| happens(&button("Buy now").said(words));
+    assert!(buys("order a yoga mat"));
+}
+
 /// "Reply" often only opens the form. But then nobody can have written anything yet.
 #[test]
 fn a_reply_is_a_message_unless_every_field_is_certainly_empty() {
@@ -852,6 +889,10 @@ fn a_private_app_that_nobody_named_is_left_out() {
         assert_eq!(app("Chat Desktop", words), None, "{words}");
     }
     assert_eq!(app("FamilyChat", "open my family chat"), None);
+    // "In Chat", with the ending of the language.
+    let tamil = "Chat\u{0bb2} Sam\u{0b95}\u{0bcd}\u{0b95}\u{0bc1} hi anuppu";
+    assert_eq!(app("Chat", tamil), None);
+    assert_eq!(app("Notes", tamil), left_out("Notes"));
     assert_eq!(site(page, &format!("say hi to Sam on {name}")), None);
     assert_eq!(site(two, &format!("open {whose} messages")), None);
     // An app can be called like what is left out here.

@@ -123,6 +123,8 @@ pub struct Control {
     pub row: Option<String>,
     /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
     pub in_list: bool,
+    /// Stands in an open menu or list that can hang out over the edge of its window.
+    pub in_menu: bool,
     /// Only for a large area in which nothing can be read or pressed: the part of it that nothing covers. One can draw there.
     pub free: Option<Place>,
     /// Only for a web page, and for a list in an app that is none: where it goes on out of view.
@@ -339,6 +341,12 @@ pub trait Desktop {
     /// What has the keyboard now, without reading it. Nothing if nobody can tell.
     fn in_front(&mut self) -> Option<InFront> {
         None
+    }
+
+    /// Which of these controls of the look nobody can see, because something else lies over them or because they lie on no display.
+    /// Whatever gets no answer in a moment counts as seen.
+    fn out_of_sight(&mut self, _look: &Look, _controls: &[ControlId]) -> Vec<ControlId> {
+        Vec::new()
     }
 
     /// Waits until nothing moves any more, and never longer than `limit`.
