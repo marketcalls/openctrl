@@ -43,16 +43,16 @@ jobs:
             (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }
             Start-Sleep -Seconds 1
           }
-          Start-Process explorer.exe 'C:\Windows\Web'
-          Show 'folder'
-          $keys = New-Object -ComObject WScript.Shell
-          $keys.SendKeys('%d')
-          Show 'folder with the address open'
-          Close-All
-          foreach ($page in 'Microsoft.UserAccounts','Microsoft.CredentialManager','Microsoft.WindowsFirewall','Microsoft.AdministrativeTools','Microsoft.ProgramsAndFeatures') {
+          foreach ($page in 'Microsoft.UserAccounts /page pageAdminTasks','Microsoft.UserAccounts /page pageNameNewAccount','Microsoft.PowerOptions','Microsoft.PowerOptions /page pagePlanSettings','Microsoft.WindowsFirewall /page pageConfigureApps','Microsoft.NetworkAndSharingCenter','Microsoft.System','Microsoft.DevicesAndPrinters','Microsoft.Sound','Microsoft.BitLockerDriveEncryption') {
             Start-Process control.exe "/name $page"
             Show $page
             Close-All
           }
-          Start-Process control.exe
-          Show 'control panel'
+          Start-Process explorer.exe 'shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}'
+          Show 'control panel by its number'
+          Close-All
+          Start-Process explorer.exe 'shell:::{ED7BA470-8E54-465E-825C-99712043E01C}'
+          Show 'all tasks'
+          Close-All
+          Start-Process explorer.exe 'shell:RecycleBinFolder'
+          Show 'recycle bin'
