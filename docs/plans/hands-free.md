@@ -23,6 +23,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
+| "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |

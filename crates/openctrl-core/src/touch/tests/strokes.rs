@@ -281,3 +281,24 @@ fn numbers_above_a_hundred_can_be_said_in_words() {
         assert_eq!(read_number(text, &numbered), None, "{text}");
     }
 }
+
+/// What is said next is a new command, so a bare word would never get into the field.
+#[test]
+fn whoever_opens_a_field_hears_how_to_write_into_it() {
+    for (text, says_how) in [
+        ("find on this page", "type shoes"),
+        ("address bar", "type example.com"),
+        ("go to the address bar", "type weather in Chennai"),
+    ] {
+        let mut desk = Desk::browser(controls(&[(Role::TextField, "Field")]));
+        desk.controls[0].focused = true;
+        let Touched::Over(Outcome::Done(said)) = says(text, &mut desk) else {
+            panic!("{text}")
+        };
+        assert!(said.contains("Say \u{201c}type\u{201d}"), "{said}");
+        assert!(!said.contains('?'), "{said}");
+        desk.did.clear();
+        assert_eq!(says(says_how, &mut desk), done("Typed it"));
+        assert!(matches!(desk.did[..], [Action::Type(..)]), "{:?}", desk.did);
+    }
+}
