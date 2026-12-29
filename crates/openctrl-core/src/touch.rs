@@ -15,12 +15,12 @@ pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
 pub use typed::{Typed, may_go_on, says_thanks};
 
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::answer;
 use crate::dictation::chosen_cell;
 use crate::local;
 use crate::safety::Told;
-use crate::screen::{Control, Look, Place};
+use crate::screen::{Control, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 use keys::Wanted;
@@ -368,7 +368,9 @@ impl Touch {
                 let (Some(from), Some(to)) = (there(from), there(to)) else {
                     return Touched::Over(Outcome::Said(NOT_THERE.into()));
                 };
-                (Action::Drag { from, to }, MOVED.into())
+                leave(last);
+                let action = Action::Drag { from, to };
+                return moved(local::step(&action, &look, told, hands), &look);
             }
         };
         leave(last);
@@ -499,13 +501,45 @@ fn press_keys(
         }
     }
     if copies.is_some_and(|before| !has_copied(before, hands)) {
-        let why = "Nothing was copied.\nSelect something first.";
-        return Touched::Over(Outcome::Said(why.into()));
+        let why = match *stroke == Stroke::Wanted(Wanted::Cut) && is_about_files(&look) {
+            true => how_files_move("cut"),
+            false => "Nothing was copied.\nSelect something first.".into(),
+        };
+        return Touched::Over(Outcome::Said(why));
     }
     if stroke.may_be_asked_about() && asks_first(&look, hands) {
         return Touched::Over(Outcome::Said(ASKS.into()));
     }
     Touched::Over(Outcome::Done(stroke.done()))
+}
+
+const MAC_FILES: &str = "com.apple.finder";
+
+/// Whether the keys go to the files of a Mac, and not into the name of one.
+fn is_about_files(look: &Look) -> bool {
+    let writes = |it: &Control| it.focused && names::takes_text(it.role);
+    look.front.id == MAC_FILES && !look.controls.iter().any(writes)
+}
+
+/// `cannot` is what the file manager of a Mac does not do with them.
+fn how_files_move(cannot: &str) -> String {
+    format!(
+        "Files cannot be {cannot} here.\nSay \u{201c}copy\u{201d}, open the other folder, and say \u{201c}press command option \
+         V\u{201d}."
+    )
+}
+
+/// What came of taking one thing to another.
+fn moved(result: Result<Option<String>, Outcome>, look: &Look) -> Touched {
+    Touched::Over(match result {
+        Err(Outcome::Stuck(Trouble::Failed(why)))
+            if look.front.id == MAC_FILES && why.starts_with(NEEDS_POINTER) =>
+        {
+            Outcome::Said(how_files_move("dragged"))
+        }
+        Err(end) => end,
+        Ok(_) => Outcome::Done(MOVED.into()),
+    })
 }
 
 const ASKS: &str =
@@ -554,8 +588,7 @@ fn asks_first(before: &Look, hands: &mut Hands) -> bool {
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     let is_browser = look.window.as_ref()?.address.is_some();
-    let has_pages =
-        is_browser || matches!(look.front.id.as_str(), "com.apple.finder" | "explorer.exe");
+    let has_pages = is_browser || matches!(look.front.id.as_str(), MAC_FILES | "explorer.exe");
     if stroke.is_for_pages() && !has_pages {
         return None;
     }
@@ -565,6 +598,15 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     let mut keys = stroke.keys(system)?;
     // There, the shorter one closes only the tab.
     keys.shift |= is_browser && keys.main && *stroke == Stroke::Wanted(Wanted::CloseWindow);
+    let in_dialog = look.window.as_ref().is_some_and(|window| window.dialog);
+    if stroke.is_only_delete() && has_focus.is_some() && is_about_files(look) && !in_dialog {
+        // The key alone does nothing to a file, and the person says yes to "Delete it?".
+        keys = Keys {
+            key: "backspace".into(),
+            main: true,
+            ..Keys::default()
+        };
+    }
     Some(Action::Key(control.id, keys))
 }
 

@@ -25,7 +25,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
-| "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it |
+| "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
@@ -57,6 +57,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **"Saved", "Closed the tab" and "Copied"** are only said if it is so. If the app asks something first, such as where to save it,
   openctrl says so. "Click" and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As
   long as the question is open, nothing is called saved. If nothing was selected, openctrl says that nothing was copied.
+- **Files on a Mac** can be neither cut nor dragged by openctrl. Whoever tries hears what works: "copy", open the other folder, and
+  "press command option V".
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.

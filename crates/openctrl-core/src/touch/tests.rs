@@ -1,5 +1,6 @@
 mod asks;
 mod cut;
+mod files;
 mod grid;
 mod menus;
 mod more;
@@ -7,7 +8,6 @@ mod strokes;
 
 use super::keys::Wanted;
 use super::*;
-use crate::action::Keys;
 use crate::safety::{Approved, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
 use crate::screen::{
@@ -51,6 +51,8 @@ struct Desk {
     selected: Vec<String>,
     /// So often there is still something to scroll to.
     moves: u32,
+    /// What every step runs into.
+    fails: Option<Trouble>,
 }
 
 impl Desk {
@@ -168,6 +170,9 @@ impl Desktop for Desk {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
+        if let Some(trouble) = &self.fails {
+            return Err(trouble.clone());
+        }
         let action = approved.action().clone();
         self.change_menu(&action);
         // As a field does it.

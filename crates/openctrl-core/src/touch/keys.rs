@@ -259,6 +259,20 @@ impl Stroke {
         })
     }
 
+    /// The key that deletes, without any other one.
+    pub(super) fn is_only_delete(&self) -> bool {
+        let is_alone = |key: &str| {
+            let only = Printed {
+                key: key.into(),
+                ..Printed::default()
+            };
+            *self == Stroke::Keys(only)
+        };
+        ["delete", "backspace", FORWARD_DELETE]
+            .into_iter()
+            .any(is_alone)
+    }
+
     pub(super) fn copies(&self) -> bool {
         matches!(self, Stroke::Wanted(Wanted::Copy | Wanted::Cut))
     }

@@ -280,6 +280,10 @@ pub enum Trouble {
     Failed(String),
 }
 
+/// Begins the reason for a drag that was given up because the system itself moves the thing.
+pub const NEEDS_POINTER: &str =
+    "This can only be moved with the real pointer, and openctrl leaves that to the person.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settled {
     Quiet,

@@ -11,7 +11,7 @@ fn to_the_end(direction: Direction) -> Action {
     }
 }
 
-fn keys(text: &str, id: u32) -> Action {
+pub fn keys(text: &str, id: u32) -> Action {
     let mut keys = Keys::default();
     for part in text.split(' ') {
         match part {
@@ -24,7 +24,7 @@ fn keys(text: &str, id: u32) -> Action {
     Action::Key(ControlId(id), keys)
 }
 
-fn on(system: System, text: &str, desk: &mut Desk) -> Touched {
+pub fn on(system: System, text: &str, desk: &mut Desk) -> Touched {
     let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
     carry_out(&read(text).unwrap(), desk, Some(system), &go)
 }

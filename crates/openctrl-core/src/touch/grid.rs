@@ -1,7 +1,7 @@
 //! A grid of numbers over the window in front, for places where nothing has a name: a drawing, a game, a map, or an app that shows
 //! its controls to nobody. The first number brings a finer grid, the second one clicks.
 
-use super::{How, MOVED, Numbered, Touched, from_to, how, nth};
+use super::{How, MOVED, Numbered, Touched, from_to, how, moved, nth};
 use crate::action::{Action, Click};
 use crate::drawing::Spot;
 use crate::local;
@@ -142,6 +142,9 @@ impl Grid {
         told.written_there = lines.and_then(|lines| written_for(&action, &lines));
         told.points_there = true;
         let end = local::step(&action, look, &told, hands);
+        if matches!(action, Action::DragAt { .. }) {
+            return moved(end, look);
+        }
         Touched::Over(end.map_or_else(|end| end, |_| Outcome::Done(done.into())))
     }
 }

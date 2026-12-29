@@ -15,7 +15,7 @@ use super::read::{Limits, read};
 use super::system::{self, Listed, windows};
 use super::watch::listen;
 use openctrl_core::drawing::{Drawing, Spot};
-use openctrl_core::screen::{Control, Place, Signal, Trouble};
+use openctrl_core::screen::{Control, NEEDS_POINTER, Place, Signal, Trouble};
 use std::time::Instant;
 
 const ESCAPE: u16 = 53;
@@ -151,15 +151,13 @@ pub fn drag_between(found: &Found, from: Spot, to: Spot, signal: &Signal) -> Don
 
 /// Things that can go to another window or app are moved by the system, and it follows only the real pointer.
 fn needs_pointer(found: &Found) -> Trouble {
-    let why =
-        "This can only be moved with the real pointer, and openctrl leaves that to the person.";
     let otherwise = match found.target.app.id.as_str() {
         FILE_MANAGER => {
             " Files also move without it: copy them, and paste them in the other folder with Option held (main+alt+v)."
         }
         _ => "",
     };
-    Trouble::Failed(format!("{why}{otherwise}"))
+    Trouble::Failed(format!("{NEEDS_POINTER}{otherwise}"))
 }
 
 /// Gives up a movement that has begun. The button is let go where it went down, so that nothing lands somewhere on the way.

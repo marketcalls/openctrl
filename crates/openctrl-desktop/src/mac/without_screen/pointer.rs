@@ -1,6 +1,7 @@
 //! Pointing at something, and moving something with the mouse.
 
 use super::*;
+use openctrl_core::screen::NEEDS_POINTER;
 
 const BOARD: &str = "
 AXList Open
@@ -164,6 +165,8 @@ fn whoever_drags_a_file_hears_how_else_it_moves() {
             panic!("{done:?}")
         };
         assert_eq!(why.contains("main+alt+v"), has_a_way, "{why}");
+        // By this the person gets other words than an AI.
+        assert!(why.starts_with(NEEDS_POINTER), "{why}");
     }
 }
 
