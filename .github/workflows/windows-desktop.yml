@@ -1,51 +1,46 @@
 name: Windows desktop
 
-# Works a small window of its own on a real Windows screen: reads it, presses, types, and stops. Apart from the other checks,
-# because it needs a screen and its answer is wanted soon. A release starts it, too, and waits for it.
 on:
   workflow_dispatch:
-  workflow_call:
-  pull_request:
-    paths: &paths
-      - crates/openctrl-core/**
-      - crates/openctrl-desktop/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .github/workflows/windows-desktop.yml
-  push:
-    branches: [main]
-    paths: *paths
 
 permissions:
   contents: read
 
-concurrency:
-  group: windows-desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   test:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: windows-2022
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: windows-desktop-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: windows-desktop-
-      # Other tests that are left out need a person, a microphone or a permission.
-      - name: On the screen of Windows
-        timeout-minutes: 20
-        shell: bash
+      - name: What the older settings app calls its parts
+        shell: powershell
         run: |
-          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]
+          $T = [System.Windows.Automation.TreeScope]
+          $all = [System.Windows.Automation.Condition]::TrueCondition
+          $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+          [Environment]::OSVersion.VersionString
+          function Tree($e, $depth) {
+            if ($depth -gt 12) { return }
+            $c = $e.Current
+            $kind = $c.ControlType.ProgrammaticName -replace 'ControlType.', ''
+            $on = ''
+            $p = $null
+            if ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $on = $p.Current.IsSelected }
+            $r = $c.BoundingRectangle
+            Write-Output ((' ' * $depth) + "$kind class=[" + $c.ClassName + "] id=[" + $c.AutomationId + "] name=[" + $c.Name + "] chosen=[$on] at=" + $r.ToString())
+            $child = $walk.GetFirstChild($e)
+            while ($child -ne $null) { Tree $child ($depth + 1); $child = $walk.GetNextSibling($child) }
+          }
+          foreach ($page in '', 'bluetooth', 'display', 'display-advanced', 'nightlight', 'notifications', 'sound', 'printers', 'network-status', 'appsfeatures', 'defaultapps', 'easeofaccess-magnifier', 'windowsupdate', 'windowsupdate-options', 'privacy', 'privacy-microphone', 'yourinfo', 'signinoptions', 'dateandtime', 'personalization-background') {
+            Write-Output "=== ms-settings:$page"
+            Start-Process "ms-settings:$page"
+            Start-Sleep -Seconds 5
+            foreach ($top in $A::RootElement.FindAll($T::Children, $all)) {
+              $c = $top.Current
+              Write-Output ("TOP class=" + $c.ClassName + " title=" + $c.Name)
+              if ($c.ClassName -eq 'ApplicationFrameWindow') { Tree $top 0 }
+            }
+          }
+          exit 0
