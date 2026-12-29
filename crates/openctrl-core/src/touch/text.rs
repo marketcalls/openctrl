@@ -1,7 +1,7 @@
 //! "Type hello world" writes just that. "Type a reply to Sam" is for the AI, which has to think of one first.
 
-use super::keys;
 use super::typed::only_sends;
+use super::{keys, spelled};
 use crate::address::is_site_ending;
 use crate::spoken::plain_words;
 
@@ -25,6 +25,8 @@ pub(super) fn read(text: &str) -> Option<(String, Option<String>)> {
         ["in", _] => text.split_once(char::is_whitespace)?.1.trim_start(),
         _ => text,
     };
+    let spelled = as_spelled(text);
+    let text = spelled.as_deref().unwrap_or(text);
     if is_to_be_written(text) || ends_with_an_order(text) {
         return None;
     }
@@ -34,6 +36,13 @@ pub(super) fn read(text: &str) -> Option<(String, Option<String>)> {
     };
     let text = without_quotes(without_the_dot(text));
     (!plain_words(text).is_empty()).then(|| (text.into(), field))
+}
+
+/// "Type spelled S A R A". Without that word, letters stay letters.
+fn as_spelled(text: &str) -> Option<String> {
+    let (first, letters) = text.split_once(char::is_whitespace)?;
+    let says_so = ["spelled", "spelt"].contains(&plain_words(first).first()?.as_str());
+    spelled::joined(letters).filter(|_| says_so)
 }
 
 fn first_words(text: &str) -> Vec<&'static str> {
@@ -291,6 +300,9 @@ mod tests {
             ("type type", "type"),
             ("okay, type press enter", "press enter"),
             ("type I want to go", "I want to go"),
+            ("Type spelled S A R A.", "Sara"),
+            ("type spelled S A R A Miller", "Sara Miller"),
+            ("type spelled correctly", "spelled correctly"),
             ("Type example.com.", "example.com"),
             ("type 1.50.", "1.50"),
             (

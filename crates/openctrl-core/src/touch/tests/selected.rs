@@ -89,3 +89,24 @@ fn delete_that_deletes_nothing_if_nobody_can_see_what_is_selected() {
     assert_eq!(says("delete that", &mut desk), done("Took it out"));
     assert_eq!(value(&desk), "");
 }
+
+/// Otherwise the person hears "Changed it", and the wrong name goes out.
+#[test]
+fn what_stays_the_same_is_not_called_changed() {
+    let mut desk = writing("Dear Shrinivas, see you");
+    for (said, why) in [
+        ("replace Shrinivas with Shrinivas", "letter by letter"),
+        ("replace shrinivas with shrinivas", "letter by letter"),
+        ("capitalize Shrinivas", "already"),
+        ("insert a comma after Shrinivas", "already"),
+    ] {
+        match says(said, &mut desk) {
+            Touched::Over(Outcome::Said(text)) => assert!(text.contains(why), "{said}: {text}"),
+            other => panic!("{said}: {other:?}"),
+        }
+    }
+    assert!(desk.did.is_empty());
+    let spelled = says("replace Shrinivas with S R I N I V A S", &mut desk);
+    assert_eq!(spelled, done("Changed it"));
+    assert_eq!(value(&desk), "Dear Srinivas, see you");
+}

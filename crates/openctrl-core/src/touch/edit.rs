@@ -2,7 +2,7 @@
 
 use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
 use super::typed::content;
-use super::{Stroke, Touched, Typed, keys::Wanted, names};
+use super::{Stroke, Touched, Typed, keys::Wanted, names, spelled};
 use crate::action::{Action, Keys};
 use crate::local;
 use crate::passage::{NotOne, only_place};
@@ -97,6 +97,10 @@ fn new_words(said: &str, describes: fn(&[&str]) -> bool) -> Option<String> {
     // Whoever says "the word comma" wants the word.
     if let Some(word) = without_the_word(said) {
         return Some(word.into());
+    }
+    // Its first letter can be an "a".
+    if spelled::joined(said).is_some() {
+        return Some(said.into());
     }
     let words = plain_words(said);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
@@ -243,6 +247,9 @@ impl Edit {
             return Touched::Over(selected.unwrap_or_else(|end| end));
         };
         let (old, new) = (&old, &new);
+        if old == new {
+            return Touched::Over(Outcome::Said(self.why_the_same(old)));
+        }
         let action = Action::Replace {
             control,
             old: old.clone(),
@@ -269,6 +276,16 @@ impl Edit {
             false => "Changed it",
         };
         Touched::Over(Outcome::Done(done.into()))
+    }
+
+    /// The words are there already as they were heard.
+    fn why_the_same(&self, old: &str) -> String {
+        match self {
+            Edit::Replace(_) if old.contains(char::is_alphanumeric) => format!(
+                "I heard the same word again.\nSay it letter by letter, such as \u{201c}replace {old} with S A R A\u{201d}."
+            ),
+            _ => "It is written like that already.".into(),
+        }
     }
 
     /// Whether it names words and changes them.
@@ -321,7 +338,11 @@ impl Edit {
                         Some(new.clone()),
                     ));
                 }
-                let new = as_large(&text[place.clone()], said, new);
+                let there = &text[place.clone()];
+                let new = match spelled::joined(new) {
+                    Some(word) => spelled_like(there, &word),
+                    None => as_large(there, said, new),
+                };
                 Ok((place, Some(new)))
             }
             Edit::Insert(ways) => {
@@ -344,6 +365,7 @@ impl Edit {
                         }
                     });
                 }
+                let new = spelled::joined(new).unwrap_or_else(|| new.clone());
                 let new = match side {
                     Side::Before => format!("{new} {there}"),
                     Side::Behind => format!("{there} {new}"),
@@ -455,13 +477,24 @@ fn as_large(there: &str, said: &str, new: &str) -> String {
     }
 }
 
+/// Nobody says whether the first letter is a large one. The word before tells, and otherwise it is taken for a name.
+fn spelled_like(there: &str, word: &str) -> String {
+    let is_small = there.chars().next().is_some_and(char::is_lowercase);
+    let is_code = word.contains(char::is_numeric);
+    let first = word.chars().next().filter(|_| is_small && !is_code);
+    match first {
+        Some(first) => first.to_lowercase().to_string() + &word[first.len_utf8()..],
+        None => word.into(),
+    }
+}
+
 fn capitalized(text: &str) -> String {
     text.split_inclusive(char::is_whitespace)
         .map(large)
         .collect()
 }
 
-fn large(word: &str) -> String {
+pub(super) fn large(word: &str) -> String {
     let mut letters = word.chars();
     let first = letters.next().map(|it| it.to_uppercase().to_string());
     first.unwrap_or_default() + letters.as_str()
@@ -579,6 +612,48 @@ mod tests {
             ),
             Some("six!".into())
         );
+    }
+
+    /// Many names sound the same, and nobody can say which letters are in one but the person.
+    #[test]
+    fn a_word_that_is_spelled_becomes_one_word() {
+        const TEXT: &str = "Dear Shrinivas, see you there at 5.";
+        for (said, there, wanted) in [
+            (
+                "Replace Shrinivas with S R I N I V A S.",
+                "Shrinivas",
+                "Srinivas",
+            ),
+            (
+                "replace shrinivas with S-R-I-N-I-V-A-S",
+                "Shrinivas",
+                "Srinivas",
+            ),
+            ("replace Shrinivas with s, a, r, a", "Shrinivas", "Sara"),
+            (
+                "replace Shrinivas with S A R A Miller",
+                "Shrinivas",
+                "Sara Miller",
+            ),
+            (
+                "change the word Shrinivas to the word S A R A",
+                "Shrinivas",
+                "Sara",
+            ),
+            // As large as the word before.
+            ("replace there with T H E I R", "there", "their"),
+            ("replace 5 with K I M", "5", "Kim"),
+            ("replace 5 with A B C 1 2", "5", "ABC12"),
+            // It begins with a letter that is also a word.
+            ("insert A M I T after Dear", "Dear", "Dear Amit"),
+            ("insert A M I T before see", "see", "Amit see"),
+            // These are no letters of one word.
+            ("replace 5 with 1 2 3", "5", "1 2 3"),
+            ("replace 5 with plan A B", "5", "plan A B"),
+        ] {
+            let now = Some(TEXT.replace(there, wanted));
+            assert_eq!(after(said, TEXT), now, "{said}");
+        }
     }
 
     #[test]

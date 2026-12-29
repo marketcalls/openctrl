@@ -8,6 +8,7 @@ mod instead;
 mod keys;
 mod menus;
 mod names;
+mod spelled;
 mod text;
 mod typed;
 
