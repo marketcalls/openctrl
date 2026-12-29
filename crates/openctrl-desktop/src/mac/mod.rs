@@ -51,7 +51,7 @@ use openctrl_core::screen::{
 };
 use picture::Shot;
 use pixels::Pixels;
-use quiet::{Quiet, Source};
+use quiet::{Deed, Quiet};
 use read::{Limits, Reading, read_steadily};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -82,7 +82,7 @@ pub struct Mac {
     wake: Wake,
     watch: Option<Watch>,
     /// When something was last done, and what had been moving by itself until then.
-    acted: Option<(Instant, Vec<Source>)>,
+    deed: Deed,
     /// Found once, because that takes a moment.
     apps: Vec<App>,
     /// The apps that show their menus in English, with the moment in which they started.
@@ -125,7 +125,7 @@ impl Mac {
             found: None,
             wake: Wake::new(notes),
             watch: None,
-            acted: None,
+            deed: Deed::default(),
             apps: Vec::new(),
             english: Vec::new(),
             typed: History::default(),
@@ -308,7 +308,7 @@ impl Desktop for Mac {
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
-        self.acted = Some((Instant::now(), sources.collect()));
+        self.deed = Deed::new(Instant::now(), sources.collect());
         let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
@@ -323,8 +323,7 @@ impl Desktop for Mac {
     fn settle(&mut self, limit: Duration) -> Settled {
         let start = Instant::now();
         let end = start + limit;
-        let (since, before) = self.acted.take().unwrap_or((start, Vec::new()));
-        let mut quiet = Quiet::since(since, &before);
+        let mut quiet = self.deed.round(start);
         while Instant::now() < end {
             if let Ok(pid) = self.front_pid()
                 && self.watch.as_ref().is_none_or(|it| it.pid != pid)
@@ -348,7 +347,7 @@ impl Desktop for Mac {
                 if pid.is_none_or(|it| self.has_finished(it)) {
                     return Settled::Quiet;
                 }
-                quiet = Quiet::since(Instant::now(), &before);
+                quiet = self.deed.round(Instant::now());
             }
         }
         Settled::StillMoving

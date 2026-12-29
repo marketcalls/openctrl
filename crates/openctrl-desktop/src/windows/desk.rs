@@ -10,7 +10,7 @@ use super::picture::{self, Shot};
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
 use super::post::has_kept_up;
-use super::quiet::{Quiet, Source};
+use super::quiet::{Deed, Quiet};
 use super::read::{Limits, Reading, Roots, is_secret, read, read_steadily};
 use super::same::is_same_window;
 use super::system;
@@ -53,7 +53,7 @@ pub struct Desk {
     found: Option<Found>,
     pub watch: Option<Watch>,
     /// When something was last done, and what had been moving by itself until then.
-    acted: Option<(Instant, Vec<Source>)>,
+    deed: Deed,
     /// Found once, because that takes a moment.
     pub apps: Vec<App>,
     /// The processes, with the time of their start, whose menus are in English.
@@ -117,7 +117,7 @@ impl Desk {
             kept: VecDeque::new(),
             found: None,
             watch: None,
-            acted: None,
+            deed: Deed::default(),
             apps: Vec::new(),
             english: Vec::new(),
             awake: Vec::new(),
@@ -369,7 +369,7 @@ impl Desk {
         }
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
-        self.acted = Some((Instant::now(), sources.collect()));
+        self.deed = Deed::new(Instant::now(), sources.collect());
         let done = self.carry_out(&now, signal);
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
@@ -380,8 +380,7 @@ impl Desk {
     pub fn settle(&mut self, limit: Duration) -> Settled {
         let start = Instant::now();
         let end = start + limit;
-        let (since, before) = self.acted.take().unwrap_or((start, Vec::new()));
-        let mut quiet = Quiet::since(since, &before);
+        let mut quiet = self.deed.round(start);
         while Instant::now() < end {
             if let Ok(window) = self.front_window() {
                 let pid = system::app_of(window);
@@ -405,7 +404,7 @@ impl Desk {
                 if self.has_finished() {
                     return Settled::Quiet;
                 }
-                quiet = Quiet::since(Instant::now(), &before);
+                quiet = self.deed.round(Instant::now());
             }
         }
         Settled::StillMoving
