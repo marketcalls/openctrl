@@ -82,6 +82,8 @@ pub struct Ended {
     pub end: End,
     /// What has a number on the screen now, in this order.
     pub numbered: Option<Numbered>,
+    /// Something was done, or may have been, that a second time would do once more. Only for what needs no AI.
+    pub in_part: bool,
 }
 
 impl From<Problem> for Ended {
@@ -91,6 +93,7 @@ impl From<Problem> for Ended {
             job: None,
             end: End::nothing(),
             numbered: None,
+            in_part: false,
         }
     }
 }
@@ -270,6 +273,7 @@ impl Job {
                         scene: ending::scene(report.outcome, report.about, progress, ""),
                         job: None,
                         numbered: None,
+                        in_part: false,
                     });
                 }
                 Played::NeedsAi(so_far) => {
@@ -328,6 +332,7 @@ impl Job {
             job,
             end,
             numbered,
+            in_part: false,
         })
     }
 
@@ -352,6 +357,7 @@ impl Job {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            did: false,
         };
         let touched = match local {
             AtOnce::Local(local) => match self.about_a_call(local, tools) {
@@ -376,11 +382,16 @@ impl Job {
                     job: None,
                     end: End::nothing(),
                     numbered: Some(numbered),
+                    in_part: false,
                 }));
             }
         };
+        let in_part = hands.did;
         forget_the_question(typed);
-        Ok(Some(self.over(outcome, tools)))
+        Ok(Some(Ended {
+            in_part,
+            ..self.over(outcome, tools)
+        }))
     }
 
     /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that
@@ -532,14 +543,20 @@ impl Job {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            did: false,
         };
         let (outcome, now) = last.go_on(&words.words, &told(words), computer().system, &mut hands);
         let done = match outcome {
             Outcome::Done(_) => Ok(outcome),
             outcome => {
+                let in_part = hands.did;
                 let ended = self.over(outcome, tools);
                 let scene = with_what_was_not_written(ended.scene, &words.words);
-                Err(Ended { scene, ..ended })
+                Err(Ended {
+                    scene,
+                    in_part,
+                    ..ended
+                })
             }
         };
         (done, now)
@@ -631,6 +648,7 @@ impl Job {
             scene: ending::scene(outcome, None, self.progress(), ""),
             job: None,
             numbered: None,
+            in_part: false,
         }
     }
 }
@@ -858,6 +876,10 @@ pub mod tests {
         pub asked_for_front: Mutex<usize>,
         /// The first look after something was pressed does not come back, because there is a mistake in openctrl.
         pub has_a_fault: Mutex<bool>,
+        /// The app says for every press that it does not know what came of it.
+        pub unclear: Mutex<bool>,
+        /// Another app comes to the front as soon as so many keys or buttons were pressed.
+        pub covered_after: Mutex<Option<usize>>,
         /// Nobody knows what the person has hidden.
         pub unreadable: Mutex<bool>,
     }
@@ -1047,9 +1069,18 @@ pub mod tests {
                 focused: true,
                 ..control(5, Role::TextArea, "Message".into())
             });
+            let covered = self.0.covered_after.lock().unwrap();
+            let front = match covered.is_some_and(|after| notes >= after) {
+                true => Running {
+                    name: "Calendar".into(),
+                    pid: 2,
+                    ..app()
+                },
+                false => app(),
+            };
             let window = Window {
                 id: WindowId(1),
-                app: app(),
+                app: front.clone(),
                 title: format!("Notes{}", self.0.title.lock().unwrap()),
                 place: place(0.0, 800.0, 600.0),
                 ..Window::default()
@@ -1061,7 +1092,7 @@ pub mod tests {
             });
             Ok(Look {
                 number: 1,
-                front: app(),
+                front,
                 window: Some(window),
                 picture,
                 controls: vec![
@@ -1121,6 +1152,8 @@ pub mod tests {
                 if let Some(text) = text.as_mut().filter(|_| keys.key == "return") {
                     text.push('\n');
                 }
+                let deletes = matches!(keys.key.as_str(), "backspace" | "delete");
+                *self.0.pressed.lock().unwrap() += usize::from(deletes);
                 return Ok(None);
             }
             if let Action::ClickAt { x, y, .. } = it.action() {
@@ -1134,6 +1167,9 @@ pub mod tests {
                     .unwrap()
                     .get_or_insert_default()
                     .push_str(more);
+                if *self.0.unclear.lock().unwrap() {
+                    return Err(Trouble::Unclear);
+                }
                 return Ok(None);
             }
             *self.0.pressed.lock().unwrap() += 1;
@@ -1141,6 +1177,9 @@ pub mod tests {
             *self.0.title.lock().unwrap() += &changes;
             if *self.0.stops.lock().unwrap() {
                 signal.stop();
+            }
+            if *self.0.unclear.lock().unwrap() {
+                return Err(Trouble::Unclear);
             }
             Ok(None)
         }

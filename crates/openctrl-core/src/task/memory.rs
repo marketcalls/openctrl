@@ -60,6 +60,10 @@ pub struct Rest {
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
     pub(super) announced: bool,
+    /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it.
+    pub(super) wished: bool,
+    /// Why the last step was left out, for a person who wants no questions. They hear it at the end.
+    pub(super) left_out: Option<String>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
@@ -177,6 +181,8 @@ impl Rest {
             useless: 0,
             waited: 0,
             announced: false,
+            wished: false,
+            left_out: None,
             learned: false,
             look_closer: false,
             kept: None,

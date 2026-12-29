@@ -250,7 +250,7 @@ the user speaks, the task waits. A coding agent gets the words with its answer.
 ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit, "forget
 that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If the model
 has just asked something, "yes" is the answer to that. "Try again" right after a short command that did not work repeats that
-command, and not the task before it. After an hour, a mere "yes" continues no task any more. The time while the computer slept
+command, and not the task before it. If a part of it may have been done already, openctrl says so and repeats nothing. After an hour, a mere "yes" continues no task any more. The time while the computer slept
 counts, too.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
@@ -368,6 +368,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "read it to me first") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
     mails, but not the invoice".
+  - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
+    the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
     subscription, an account or "all" needs a word of its own.
   - What the person chose by its number, by its key or by its whole name is done, whatever it does.

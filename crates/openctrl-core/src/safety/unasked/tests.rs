@@ -184,6 +184,20 @@ fn an_exception_is_left_out() {
         assert!(happens(&delete("Our news for May", words)), "{words}");
         assert!(!happens(&delete("Your invoice for May", words)), "{words}");
     }
+    // "The ones" and "the mail" name nothing that could stand there.
+    for words in [
+        "delete all mails from last week, but not the ones from my bank",
+        "delete all mails from last week except the one from my bank",
+        "delete all mails from last week, but keep the mails from the bank",
+        "clean up my mails, but don't delete the ones from the bank",
+    ] {
+        assert!(happens(&delete("Our news for May", words)), "{words}");
+        assert!(!happens(&delete("Bank: your statement", words)), "{words}");
+    }
+    // Nothing else says what is to stay.
+    let photos = "delete everything from last week, but not the photos";
+    assert!(happens(&delete("Our news for May", photos)));
+    assert!(!happens(&delete("Photos from May", photos)));
     let left_out = why(&delete(
         "Your invoice for May",
         "delete all mails from the shop, but not the invoice",
@@ -192,6 +206,50 @@ fn an_exception_is_left_out() {
     // In a message, the same word can stand for something else.
     let answer = message("answer Sam, but not the invoice").around(&["Your invoice for May"]);
     assert!(happens(&answer));
+}
+
+/// The names of all boxes stand there, also of those that are off, and only the person can say whether that is right. Whoever
+/// hears that they should leave the exception out would lose what it protects.
+#[test]
+fn what_the_exception_names_can_stand_there_for_a_good_reason() {
+    let words = "clear my browsing history, but keep my passwords";
+    let boxes = ["Browsing history", "Passwords and other sign-in data"];
+    let case = |words: &str| button("Delete data").dialog(&boxes).said(words);
+    let left_out = why(&case(words));
+    assert!(
+        left_out.contains("\u{201c}click Delete data\u{201d}"),
+        "{left_out}"
+    );
+    assert!(!left_out.contains("without the exception"), "{left_out}");
+    let mut chosen = case("click Delete data");
+    chosen.told.chose_it = true;
+    assert!(happens(&chosen));
+}
+
+/// The reason in front of the order has a no of its own.
+#[test]
+fn a_no_in_the_reason_is_none_to_the_order() {
+    for (name, words) in [
+        ("Delete", "I don't need this mail any more so delete it"),
+        ("Delete", "I do not like this photo so please delete it"),
+        ("Delete", "I don't need these files any more delete them"),
+        ("Send again", "Sam did not get the mail so send it again"),
+        ("Send", "it did not go out please send it"),
+    ] {
+        assert!(happens(&button(name).said(words)), "{name}: {words}");
+    }
+    for (name, words) in [
+        ("Delete", "don't let anybody delete it"),
+        ("Delete", "I don't want people to delete it"),
+        ("Delete", "I don't want that Sam delete it"),
+        ("Delete", "I don't know who should delete it"),
+        ("Delete", "I don't want so many mails to delete"),
+        ("Start free trial", "don't now start the free trial"),
+        ("Delete", "please don't delete it"),
+        ("Send", "do not under any circumstances send it"),
+    ] {
+        assert!(!happens(&button(name).said(words)), "{name}: {words}");
+    }
 }
 
 /// They can look at it afterwards and take it back.
@@ -235,6 +293,8 @@ fn press_enter_sends_a_message() {
     };
     assert!(happens(&somewhere("type hello and press enter")));
     assert!(!happens(&somewhere("write hello but don't press enter")));
+    let only_reads = "read the mail from Sam, but don't send it to Kim";
+    assert!(!happens(&somewhere(only_reads)));
 }
 
 #[test]

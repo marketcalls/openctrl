@@ -57,6 +57,8 @@ pub struct Hands<'a> {
     /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
     pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
+    /// Set as soon as something was done without an AI that a second time would do once more, or may have been.
+    pub did: bool,
 }
 
 impl Hands<'_> {

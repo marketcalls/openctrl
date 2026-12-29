@@ -106,9 +106,19 @@ pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
 
 /// The list begins with the one in front. Bars and other things that are no window of their own can also be in another layer.
 pub(super) fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
+    first_window(listed, pid, &[0])
+}
+
+/// The same, or an alert that stands alone above it. Palettes have a layer between them, and they are there all the time.
+pub(super) fn window_with_the_keys(listed: &[Listed], pid: u32) -> Option<u32> {
+    const ALERTS: i64 = 8;
+    first_window(listed, pid, &[0, ALERTS])
+}
+
+fn first_window(listed: &[Listed], pid: u32, layers: &[i64]) -> Option<u32> {
     let is_one = |it: &&Listed| {
-        let place = it.place;
-        it.pid == pid && it.layer == 0 && place.width >= SMALLEST && place.height >= SMALLEST
+        let is_large = it.place.width >= SMALLEST && it.place.height >= SMALLEST;
+        it.pid == pid && layers.contains(&it.layer) && is_large
     };
     listed.iter().find(is_one).map(|it| it.number)
 }

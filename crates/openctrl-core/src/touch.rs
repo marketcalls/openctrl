@@ -536,6 +536,7 @@ fn press_keys(
         }
     }
     if copies.is_some_and(|before| !has_copied(before, hands)) {
+        hands.did = false;
         let why = match *stroke == Stroke::Wanted(Wanted::Cut) && is_about_files(&look) {
             true => how_files_move("cut"),
             false => "Nothing was copied.\nSelect something first.".into(),

@@ -1,6 +1,6 @@
 //! What the AI is told about the computer: which system it is, how a person gets around in it, and what day it is.
 
-use super::rules::RULES;
+use super::rules::rules_for;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,16 +19,23 @@ pub struct Computer {
 }
 
 impl Computer {
-    /// The same for all tasks on this computer, so that the provider can reuse it.
-    pub(super) fn rules(&self) -> &'static str {
-        static WITH: LazyLock<[String; 3]> =
-            LazyLock::new(|| [MAC, WINDOWS, LINUX].map(|about| format!("{RULES}\n\n{about}")));
-        match self.system {
-            Some(System::Mac) => &WITH[0],
-            Some(System::Windows) => &WITH[1],
-            Some(System::Linux) => &WITH[2],
-            None => RULES,
-        }
+    /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for a person who has not switched
+    /// the questions off.
+    pub(super) fn rules(&self, asks: bool) -> &'static str {
+        static WITH: LazyLock<[[String; 4]; 2]> = LazyLock::new(|| {
+            [false, true].map(|asks| {
+                let rules = rules_for(asks);
+                let with = |about| format!("{rules}\n\n{about}");
+                [rules.clone(), with(MAC), with(WINDOWS), with(LINUX)]
+            })
+        });
+        let system = match self.system {
+            None => 0,
+            Some(System::Mac) => 1,
+            Some(System::Windows) => 2,
+            Some(System::Linux) => 3,
+        };
+        &WITH[usize::from(asks)][system]
     }
 }
 
@@ -92,6 +99,7 @@ renames, `main+shift+n` makes a folder, `main+h` shows hidden files, and `delete
 
 #[cfg(test)]
 mod tests {
+    use super::super::rules::RULES;
     use super::*;
     use crate::action::Action;
     use crate::safety::{Rules, Told, Verdict};
@@ -182,12 +190,15 @@ mod tests {
                 system: Some(system),
                 ..Computer::default()
             };
-            let rules = computer.rules();
-            assert!(rules.starts_with(RULES) && rules.ends_with(text));
-            for (other, its, _) in ALL {
-                assert_eq!(rules.contains(its), other == system);
+            for asks in [true, false] {
+                let rules = computer.rules(asks);
+                assert!(rules.starts_with(&rules_for(asks)) && rules.ends_with(text));
+                for (other, its, _) in ALL {
+                    assert_eq!(rules.contains(its), other == system);
+                }
             }
         }
-        assert_eq!(Computer::default().rules(), RULES);
+        assert_eq!(Computer::default().rules(true), RULES);
+        assert_eq!(Computer::default().rules(false), rules_for(false));
     }
 }

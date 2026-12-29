@@ -322,7 +322,7 @@ impl Desktop for Mac {
 
     fn in_front(&mut self) -> Option<InFront> {
         let pid = self.front_pid().ok()?;
-        let window = dials::front_window(&system::windows(), pid);
+        let window = dials::window_with_the_keys(&system::windows(), pid);
         Some(InFront {
             pid,
             window: window.unwrap_or_default().into(),

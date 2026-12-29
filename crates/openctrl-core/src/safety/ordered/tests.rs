@@ -190,6 +190,59 @@ fn an_exception_is_not_the_end_of_it() {
     );
 }
 
+/// It can be ordered with one word and excepted with another.
+#[test]
+fn an_exception_can_have_another_verb_and_name_nothing() {
+    all(
+        Kind::Delete,
+        true,
+        "clean up my downloads, but don't delete the contracts
+         clear the folder, but don't remove the contracts
+         delete the first one, but don't delete anything else
+         delete the first one and nothing else",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "clean up my downloads, but don't delete the downloads
+         clean up my downloads, but don't delete them
+         clean up my downloads, but don't delete anything
+         cancel the meeting, but don't delete the mail",
+    );
+    all(
+        Kind::Send,
+        true,
+        "reply to Sam and don't send anything else
+         write a mail to Sam, but don't send it to Kim
+         write to Sam and don't send it to anyone else
+         tell Sam that I come, but don't send it to Kim",
+    );
+    all(
+        Kind::Send,
+        false,
+        "write to Sam, but don't send it to him
+         write a mail to Sam, but don't send it to Sam
+         write a mail to Sam, but don't send it to anyone
+         write a mail to Sam, but don't send it to Kim yet
+         write a reply to Sam, but don't send the message
+         write a reply to Sam, but don't send the reply
+         write a poem, but don't send it to Kim
+         read the mail from Sam, but don't send it to Kim",
+    );
+    all(
+        Kind::Buy,
+        true,
+        "buy the blue shoes, but don't buy anything else
+         order the blue shoes, but don't buy the red ones",
+    );
+    all(
+        Kind::Buy,
+        false,
+        "buy the blue shoes. No, don't buy anything else either
+         find the blue shoes, but don't buy anything else",
+    );
+}
+
 /// The words on a button need no verb of their own, so what forbids them can stand further away.
 #[test]
 fn a_no_reaches_the_words_of_the_button() {
@@ -260,13 +313,59 @@ fn what_has_to_wait_is_no_order_yet() {
          finish the draft and mail it to Sam
          mail the draft to Sam",
     );
+    // The draft is what they want to have read, and the answer is another one.
+    all(
+        Kind::Send,
+        true,
+        "read Kim's draft and reply that it looks good
+         open the draft and reply to Sam that it is fine
+         read me the last draft and answer Sam that I agree
+         check the draft from Kim and write her that it is okay
+         look at my draft and write to Kim that it is ready",
+    );
+    all(
+        Kind::Send,
+        false,
+        "open mail and write a draft to Sam
+         write a draft from my notes
+         read the mail from Sam and write a draft
+         write to Sam and save it in Sam's drafts
+         read the draft",
+    );
+    // What somebody else should do, or do first, puts nothing off.
+    all(
+        Kind::Send,
+        true,
+        "send Mom a message that she should wait for me
+         send a message to Ravi to wait for me at the station
+         send Kim a message that I have to check it first
+         send it to Sam if I can attach the photo",
+    );
+    all(
+        Kind::Send,
+        false,
+        "send Mom a message that I am late, but read it to me first
+         send Mom a message that I am late, but not yet
+         send Mom a message that I am late and read it to me first
+         send Mom a message that I am late and wait for my okay
+         send it to Sam if I say so
+         send it to Sam if I like it",
+    );
     all(
         Kind::Buy,
         false,
         "put it in the cart, I don't want to buy it yet
          go to checkout, but don't order
          find the shoes and show them to me first, then I decide
-         order the shoes when I say so",
+         order the shoes when I say so
+         buy it if I tell you
+         buy it once I agree",
+    );
+    all(
+        Kind::Buy,
+        true,
+        "buy it if I have enough credit
+         book the hotel if I can cancel it for free",
     );
     all(
         Kind::Pay,

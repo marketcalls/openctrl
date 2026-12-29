@@ -27,6 +27,8 @@ enum Fate {
     Ran(Option<String>),
     /// It did not work or was not allowed. For the person, and for the AI.
     Not(Trouble, String),
+    /// The same, on purpose, for a person who wants no questions. Then what the AI should do now.
+    LeftOut(Trouble, String, &'static str),
     Refused,
     /// The person took the mouse or locked the computer while it ran.
     Interrupted,
@@ -59,6 +61,9 @@ impl Run<'_, '_> {
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);
+                if !only_looks(&action) {
+                    self.memory.left_out = None;
+                }
                 let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
                 self.see_what_came_of_it(&action, &known, text)?;
                 if asks {
@@ -70,7 +75,8 @@ impl Run<'_, '_> {
             fate => {
                 self.memory.record.spoil();
                 // After a no, or if there was only something to look at, the step before this one was the last.
-                let was_not_tried = matches!(fate, Fate::Refused | Fate::Corrected);
+                let was_not_tried =
+                    matches!(fate, Fate::Refused | Fate::Corrected | Fate::LeftOut(..));
                 if !was_not_tried && !only_looks(&action) {
                     self.memory.last = Last::Failed;
                 }
@@ -121,11 +127,15 @@ impl Run<'_, '_> {
     ) -> Result<(), Outcome> {
         let doing = self.memory.progress.now().to_owned();
         self.end_step(State::Failed);
+        let what_now = match fate {
+            Fate::LeftOut(_, _, what_now) => what_now,
+            _ => "",
+        };
         match fate {
             Fate::Ran(_) => {}
-            Fate::Not(trouble, why) => {
+            Fate::Not(trouble, why) | Fate::LeftOut(trouble, why, _) => {
                 let why = page::quote(&why, WHY, &mut self.memory.masker);
-                self.tell_step(known, &format!("not done. {why}"));
+                self.tell_step(known, format!("not done. {why} {what_now}").trim_end());
                 if self.memory.failed.contains(&key) {
                     // What is in the way says more than that nothing was found behind it.
                     let trouble = self.memory.newest.in_the_way().unwrap_or(trouble);
@@ -202,11 +212,16 @@ impl Run<'_, '_> {
                         && let Some(answer) = self.unasked(&question) =>
                 {
                     if let Unasked::LeftOut(why) = answer {
-                        return Ok(self.forbidden(why, &target));
+                        self.memory.left_out = Some(why.clone());
+                        let known = self.for_the_ai(&why, &target);
+                        let what_now = no_questions::STAYS_UNDONE;
+                        return Ok(Fate::LeftOut(Trouble::Failed(why), known, what_now));
                     }
                     let what = (question.title.clone(), question.about.clone());
                     if question.counts() && self.memory.unasked.contains(&what) {
-                        return Ok(not(Trouble::Failed(no_questions::TWICE.into())));
+                        let why = Trouble::Failed(no_questions::TWICE.into());
+                        let known = no_questions::DONE_ALREADY.into();
+                        return Ok(Fate::LeftOut(why, known, no_questions::NOT_TWICE));
                     }
                     unasked = question.counts().then_some(what);
                     was_a_question = true;
@@ -382,10 +397,14 @@ impl Run<'_, '_> {
     }
 
     fn forbidden(&self, why: String, target: &Target) -> Fate {
-        // The reason may name what the AI must not know about.
-        let private = self.private(&target.app, target.window.as_ref()).is_some();
-        let known = if private { OUT_OF_REACH } else { &why }.to_owned();
+        let known = self.for_the_ai(&why, target);
         Fate::Not(Trouble::Failed(why), known)
+    }
+
+    /// The reason may name what the AI must not know about.
+    fn for_the_ai(&self, why: &str, target: &Target) -> String {
+        let private = self.private(&target.app, target.window.as_ref()).is_some();
+        if private { OUT_OF_REACH } else { why }.to_owned()
     }
 
     /// What the rules say. If they let a risky step pass only because the request names it, the request is the yes to it. That
@@ -565,8 +584,13 @@ impl Run<'_, '_> {
         if self.worker.person.wants_no_questions() {
             let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
             self.memory.last = Last::Unseen;
-            self.memory.unsure.push(key);
-            self.tell_step(known, &format!("{unclear} {NOT_AGAIN}"));
+            let what_now = if in_part || self.reply.risky {
+                self.memory.unsure.push(key);
+                NOT_AGAIN
+            } else {
+                AGAIN_IF_IT_FAILED
+            };
+            self.tell_step(known, &format!("{unclear} {what_now}"));
             return Ok(());
         }
         let (question, choices, unclear) = if in_part {
@@ -672,6 +696,8 @@ const A_PART: &str = "No, only a part";
 const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
     if you cannot see it either, do not write the beginning again.";
 const NOT_AGAIN: &str = "It will not be done again in this task.";
+const AGAIN_IF_IT_FAILED: &str =
+    "Look at the screen, and do it again only if it shows that it did not work.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
 const CHANGED: &str =
     "It changed while the person was asked, so their yes does not count for it any more.";
@@ -708,7 +734,7 @@ fn in_part(fate: Fate) -> Fate {
 }
 
 /// Whether it can do more than show, open or read something. Only then it can be a second time too much.
-fn can_commit(action: &Action) -> bool {
+pub(crate) fn can_commit(action: &Action) -> bool {
     match action {
         Action::OpenApp(_)
         | Action::OpenUrl(_)

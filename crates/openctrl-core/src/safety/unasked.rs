@@ -392,9 +392,15 @@ impl Question {
             );
             return Some(left_out("you did not ask for it", &advice));
         }
-        if needs.acts.iter().any(Act::can_have_exceptions) && self.is_excepted(&request) {
-            let advice = "Say it once more without the exception, and openctrl does it.";
-            return Some(left_out("you said not to", advice));
+        let act = needs.acts.iter().find(|act| act.can_have_exceptions());
+        if let Some(act) = act.filter(|_| self.is_excepted(&request)) {
+            // Without the exception, the next step would no longer keep to it.
+            let order = match act.name() {
+                Some(name) => format!("click {}", shown(name, 60)),
+                None => act.advice(),
+            };
+            let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
+            return Some(left_out("you said not to", &advice));
         }
         let sends = (needs.acts.iter()).any(|act| matches!(act.kind, Kind::Send | Kind::Share));
         if let Some(stranger) = told.stranger_in(&self.about).filter(|_| sends) {

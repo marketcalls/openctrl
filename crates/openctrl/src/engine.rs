@@ -114,9 +114,22 @@ struct Before {
     /// By the clock, because no other time goes on while the computer sleeps.
     since: SystemTime,
     earlier: Earlier,
-    /// It needed no AI and did not work.
-    failed: bool,
+    worked: Worked,
 }
+
+/// What came of a command that needs no AI.
+#[derive(Clone, Copy, PartialEq)]
+enum Worked {
+    /// Or it was one for the AI, which does not begin anew.
+    Yes,
+    /// Nothing was done.
+    No,
+    /// Some of it was done, or all of it.
+    Perhaps,
+}
+
+const PERHAPS_DONE: &str =
+    "Part of it may have been done already. Say the command itself once more";
 
 impl Before {
     fn is_recent(&self) -> bool {
@@ -624,6 +637,7 @@ impl Worker {
                 let so_far = Some(End::so_far(face.progress()));
                 Ended {
                     end: so_far.filter(|it| *it != End::nothing()).unwrap_or(end),
+                    in_part: true,
                     ..problem.into()
                 }
             });
@@ -644,10 +658,12 @@ impl Worker {
                     (None, Some(numbered)) => Now::Numbered(numbered),
                     (None, None) => Now::Finished,
                 };
-                match needed_no_ai && !worked {
-                    true => task.failed(ended.end),
-                    false => task.over(ended.end),
-                }
+                let worked = match needed_no_ai && !worked {
+                    true if ended.in_part => Worked::Perhaps,
+                    true => Worked::No,
+                    false => Worked::Yes,
+                };
+                task.ended(ended.end, worked);
                 task.show(ended.scene);
             }
         });
@@ -688,6 +704,7 @@ impl Task {
                 self.forget();
                 "Forgotten. We start afresh"
             }
+            (_, Now::Finished) if wish.says_again() && self.is_done_perhaps() => PERHAPS_DONE,
             (Some(Short::Wait), Now::Unfinished(job)) => {
                 self.now = Now::Unfinished(job);
                 self.number = before;
@@ -760,25 +777,31 @@ impl Task {
     }
 
     fn over(&mut self, end: End) {
-        self.ended(end, false);
+        self.ended(end, Worked::Yes);
     }
 
     /// A command that needs no AI did not work.
     fn failed(&mut self, end: End) {
-        self.ended(end, true);
+        self.ended(end, Worked::No);
     }
 
     /// What "try again" is about, if it is only that. A task that ended in the middle goes on with these words.
     fn what_failed(&mut self) -> Option<Wish> {
         let is_free = matches!(self.now, Now::Finished);
         let last = self.before.last().filter(|_| is_free)?;
-        if !(last.failed && last.is_recent()) {
+        if last.worked != Worked::No || !last.is_recent() {
             return None;
         }
         Some(self.before.pop()?.earlier.wish)
     }
 
-    fn ended(&mut self, end: End, failed: bool) {
+    /// Whether "try again" would do something a second time.
+    fn is_done_perhaps(&self) -> bool {
+        let last = self.before.last();
+        last.is_some_and(|last| last.worked == Worked::Perhaps && last.is_recent())
+    }
+
+    fn ended(&mut self, end: End, worked: Worked) {
         let Some(wish) = self.wish.take() else { return };
         self.over_since = Some(Instant::now());
         let ago = Duration::ZERO;
@@ -786,7 +809,7 @@ impl Task {
             number: self.number,
             since: SystemTime::now(),
             earlier: Earlier { wish, end, ago },
-            failed,
+            worked,
         });
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
@@ -2788,6 +2811,65 @@ pub mod tests {
         assert_eq!(pressed(&tools), 1);
         // Now it worked, and a second note is not what they want.
         assert_eq!(lock(&desk.engine.task).what_failed(), None);
+    }
+
+    /// Or two more mails are deleted than they said, or the same message goes out twice.
+    #[test]
+    fn try_again_does_not_repeat_what_may_have_been_done() {
+        let perhaps = |desk: &mut Desk, tools: &FakeTools, times: usize| {
+            for again in ["try again", "one more time"] {
+                desk.then(again);
+                assert_eq!(desk.answer(), PERHAPS_DONE);
+                assert_eq!(pressed(tools), times, "{again}");
+            }
+        };
+        // The app says that it does not know what came of it.
+        let (mut desk, tools) = broken_off([ready()]);
+        *tools.0.unclear.lock().unwrap() = true;
+        let before = pressed(&tools);
+        desk.then("click new note");
+        desk.next();
+        perhaps(&mut desk, &tools, before + 1);
+        // Whoever says the command itself means it, and the task from before is still there.
+        desk.then("click new note");
+        desk.next();
+        assert_eq!(pressed(&tools), before + 2);
+        desk.then("go on");
+        assert_eq!(desk.answer(), "Ready");
+
+        // Another app came to the front after the first of three.
+        let tools = FakeTools::default();
+        *tools.0.text.lock().unwrap() = Some("abc".into());
+        *tools.0.covered_after.lock().unwrap() = Some(1);
+        let mut desk = Desk::with(tools.clone(), "press delete three times");
+        assert_eq!(desk.answer(), "Calendar came to the front");
+        perhaps(&mut desk, &tools, 1);
+
+        // What was dictated may stand there already.
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        *tools.0.no_questions.lock().unwrap() = true;
+        *tools.0.unclear.lock().unwrap() = true;
+        desk.hears(NEXT);
+        desk.next();
+        let written = text(&tools);
+        assert!(written.ends_with(NEXT), "{written}");
+        desk.then("try again");
+        assert_eq!(desk.answer(), PERHAPS_DONE);
+        assert_eq!(text(&tools), written);
+        // The next morning nobody means that any more.
+        assert!(lock(&desk.engine.task).is_done_perhaps());
+        for before in &mut lock(&desk.engine.task).before {
+            before.since -= Duration::from_secs(9 * 60 * 60);
+        }
+        assert!(!lock(&desk.engine.task).is_done_perhaps());
+
+        // The fault may have come after the step.
+        let tools = FakeTools::default();
+        *tools.0.text.lock().unwrap() = Some("abc".into());
+        *tools.0.has_a_fault.lock().unwrap() = true;
+        let mut desk = Desk::with(tools.clone(), "press delete three times");
+        assert!(matches!(desk.next(), Scene::Problem { .. }));
+        perhaps(&mut desk, &tools, 1);
     }
 
     #[test]

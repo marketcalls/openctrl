@@ -1,5 +1,21 @@
 //! What every AI is told before every task. How exactly it writes its steps is up to the connection to it.
 
+use super::no_questions;
+
+/// For a person who has switched the questions off, two sentences are different.
+pub(super) fn rules_for(asks: bool) -> String {
+    if asks {
+        return RULES.into();
+    }
+    RULES
+        .replace(ASKS, no_questions::WANTED)
+        .replace(ASK_WHAT_CAME_OF_IT, no_questions::SAY_WHAT_CAME_OF_IT)
+}
+
+const ASKS: &str = "openctrl asks the person by itself before something is sent, bought, shared or deleted. Do not ask for \
+    permission yourself, and do not look for a way around a question, a no or a rule.";
+const ASK_WHAT_CAME_OF_IT: &str = "and ask the person if it does not show it.";
+
 /// The same for all tasks, so that the provider can reuse it.
 pub(super) const RULES: &str = "\
 You carry out what a person asks by working the apps on their computer. openctrl does the pressing and typing for you, and it \

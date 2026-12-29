@@ -6,7 +6,7 @@ use crate::answer::only_number;
 use crate::command::App;
 use crate::safety::{Question, Told, Unasked, Verdict};
 use crate::screen::{Look, Target, Trouble};
-use crate::task::{Consent, Hands, Outcome, read_after_question, written_for};
+use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,7 +208,10 @@ pub(crate) fn step(
             }
             Verdict::Ask(_) => return Err(Outcome::Refused),
         };
-        match hands.desktop.act(approved, hands.signal) {
+        let done = hands.desktop.act(approved, hands.signal);
+        // Whatever comes of it, a second time would be one too many.
+        hands.did |= can_commit(action) && matches!(done, Ok(_) | Err(Trouble::Unclear));
+        match done {
             Ok(place) => return Ok(place),
             // Nothing was sent yet, so this is no second time.
             Err(Trouble::Paused) => {
@@ -813,10 +816,38 @@ mod tests {
             person: &mut Someone::default(),
             judge: &|action, target, _| fake::go(action, target),
             signal: &Signal::default(),
+            did: false,
         };
         let outcome = Local::Close(app).carry_out(&Told::default(), &mut hands);
         let asks = "Notes asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.";
         assert_eq!(outcome, Outcome::Said(asks.into()));
+    }
+
+    /// They can scroll as often as they like, also if nobody knows whether anything moved.
+    #[test]
+    fn what_only_shows_something_is_never_one_too_many() {
+        let unclear = Outcome::Stuck(Trouble::Unclear);
+        for (troubles, expected) in [
+            (vec![], Outcome::Done("Scrolled down".into())),
+            (vec![Trouble::Unclear], unclear),
+        ] {
+            let mut desk = Desk {
+                troubles,
+                windows: 1,
+                ..Desk::default()
+            };
+            let mut hands = Hands {
+                desktop: &mut desk,
+                person: &mut Someone::default(),
+                judge: &|action, target, _| fake::go(action, target),
+                signal: &Signal::default(),
+                did: false,
+            };
+            let scroll = read("scroll down").unwrap();
+            let outcome = scroll.carry_out(&Told::default(), &mut hands);
+            assert_eq!(outcome, expected);
+            assert!(!hands.did, "{expected:?}");
+        }
     }
 
     fn carry_out(
@@ -834,6 +865,7 @@ mod tests {
             person,
             judge,
             signal: &Signal::default(),
+            did: false,
         };
         read(text).unwrap().carry_out(&told, &mut hands)
     }

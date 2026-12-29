@@ -32,6 +32,8 @@ struct Desk {
     /// How often it was asked for all windows.
     looked_around: usize,
     did: Vec<Action>,
+    /// Whether openctrl says of the last command that a second time would do something once more.
+    has_done: bool,
     last: Option<Typed>,
     /// All of a text of which the list shows only the beginning.
     long: String,
@@ -351,9 +353,12 @@ fn ask_for(
         person,
         judge,
         signal: &Signal::default(),
+        did: false,
     };
     let end = touch.carry_out(told, system, &mut hands, &mut last);
+    let did = hands.did;
     desk.last = last;
+    desk.has_done = did;
     end
 }
 
@@ -535,6 +540,32 @@ fn nothing_is_called_copied_if_nothing_was() {
     assert_eq!(says("paste", &mut desk(Some(7), false)), done("Pasted"));
 }
 
+/// "Try again" is only for what has left nothing behind.
+#[test]
+fn it_is_known_whether_a_second_time_would_be_one_too_many() {
+    let desk = |fails| Desk {
+        copies: Some(7),
+        fails,
+        ..Desk::new(controls(&[
+            (Role::TextArea, "Note"),
+            (Role::Button, "Send"),
+        ]))
+    };
+    for (said, fails, expected) in [
+        ("press delete", None, true),
+        ("click send", None, true),
+        ("click send", Some(Trouble::Unclear), true),
+        ("click send", Some(Trouble::NoAnswer), false),
+        ("click post", None, false),
+        // They select something and say it once more.
+        ("copy", None, false),
+    ] {
+        let mut desk = desk(fails);
+        says(said, &mut desk);
+        assert_eq!(desk.has_done, expected, "{said}");
+    }
+}
+
 #[test]
 fn a_choice_is_made_with_the_words_that_people_use() {
     let form = || {
@@ -668,6 +699,7 @@ fn a_text_stays_open_while_the_person_answers_or_speaks() {
         person: &mut Nobody,
         judge: &judge,
         signal: &Signal::default(),
+        did: false,
     };
     let (outcome, _) = last.go_on("and bring Kim", &Told::default(), None, &mut hands);
     assert_eq!(outcome, Outcome::Done("Typed it".into()));

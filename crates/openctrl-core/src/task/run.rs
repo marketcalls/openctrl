@@ -152,9 +152,6 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.talk.push(Turn::Person(words));
             let shown = earlier::from_the_screen(&memory.earlier, &mut memory.masker);
             memory.notes.extend(shown);
-            if worker.person.wants_no_questions() {
-                memory.notes.push(no_questions::WANTED.into());
-            }
         }
         // The person wants it to go on.
         memory.idle = 0;
@@ -364,8 +361,9 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     fn ask(&mut self) -> Result<(), Outcome> {
+        let asks = !self.worker.person.wants_no_questions();
         let mut request = Request {
-            rules: Some(Masked::fixed(self.worker.computer.rules())),
+            rules: Some(Masked::fixed(self.worker.computer.rules(asks))),
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
@@ -632,6 +630,21 @@ impl<'w, 'a> Run<'w, 'a> {
             self.note(ONLY_ANNOUNCED.into());
             return Ok(());
         }
+        let answer = heard.done.as_ref().or(heard.said.last());
+        let wishes = answer.is_some_and(|answer| no_questions::wishes_for_a_yes(answer));
+        if wishes && !self.memory.wished && self.worker.person.wants_no_questions() {
+            self.memory.wished = true;
+            if heard.done.is_none() {
+                heard.said.pop();
+            }
+            self.memory.remember(heard.said);
+            self.note(format!(
+                "{} {}",
+                no_questions::NOT_SHOWN,
+                no_questions::ONLY_ASKED
+            ));
+            return Ok(());
+        }
         // It may have answered only what the person asked in between.
         let added_between = std::mem::take(&mut self.memory.added_between);
         if heard.done.is_none() && added_between {
@@ -677,7 +690,8 @@ impl<'w, 'a> Run<'w, 'a> {
             .record
             .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
-        let text: Vec<_> = memory.said.drain(..).chain(done).chain(notice).collect();
+        let notices = notice.into_iter().chain(memory.left_out.take());
+        let text: Vec<_> = memory.said.drain(..).chain(done).chain(notices).collect();
         let text = text.join("\n");
         Err(match is_done {
             true => Outcome::Done(text),
@@ -691,7 +705,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
         let (why, notice) = match self.memory.last {
-            Last::Nothing if only_done => (
+            Last::Nothing if only_done && self.memory.left_out.is_none() => (
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",
             ),
@@ -836,6 +850,7 @@ impl<'w, 'a> Run<'w, 'a> {
             person: &mut *self.worker.person,
             judge: self.worker.judge,
             signal: self.worker.signal,
+            did: false,
         };
         let close = Action::ShowMenu(vec![]);
         match local::step(&close, look, &self.memory.told, &mut hands) {

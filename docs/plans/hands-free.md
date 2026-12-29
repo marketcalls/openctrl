@@ -62,7 +62,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   nothing is clicked.
 - **A window that comes up while somebody speaks** gets nothing of it. openctrl says "Calendar came to the front. Say it once more if
   you mean this window." The same goes for a new question of the same app. A choice by number is not held up by that.
-- **"Try again"** repeats a short command that did not work. "Go on" is about the task before it.
+- **"Try again"** repeats a short command that did not work. If a part of it may have been done already, openctrl says that instead,
+  because a second time could be one too many. "Go on" is about the task before it.
 - **"Saved", "Closed the tab" and "Copied"** are only said if it is so, and so is "Went back", or "Pasted" and "Dragged it there"
   for files. If the app asks something first, such as where to save it or whether to replace a file, openctrl says so. "Click"
   and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As long as the question is

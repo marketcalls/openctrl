@@ -1,11 +1,25 @@
 //! What is different for a person who wants no questions.
 
-/// For the AI, at the beginning.
+/// For the AI, among the rules.
 pub(super) const WANTED: &str = "The person wants no questions that yes or no would answer. What they asked for, they also \
-    allowed, and openctrl does it without asking them. So do not ask for permission or whether you understood them. Carry out \
-    what they most likely meant. Do not do what they did not ask for, and say at the end what you left out.";
+    allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something. So do not ask for \
+    permission or whether you understood them. Carry out what they most likely meant. Do not do what they did not ask for, do not \
+    look for a way around a rule, and say at the end what was left out.";
+pub(super) const SAY_WHAT_CAME_OF_IT: &str =
+    "and if it does not show it, do not do it again, and say so at the end.";
 pub(super) const NOT_SHOWN: &str = "The person wants no questions that yes or no would answer, so this one was not shown. Decide it \
     yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.";
+/// After an answer that ended with one.
+pub(super) const ONLY_ASKED: &str =
+    "If nothing is left to do, give your answer again without the question.";
+/// After the reason why a step was left out, which is meant for the person.
+pub(super) const STAYS_UNDONE: &str =
+    "It stays undone, so do not try it again. Do the rest, and say at the end what was left out.";
+/// The same step a second time.
+pub(super) const DONE_ALREADY: &str =
+    "openctrl has just done exactly this, and nothing has changed since.";
+pub(super) const NOT_TWICE: &str =
+    "Do not try it again. If nothing else is missing, answer with done.";
 pub(super) const TWICE: &str = "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to \
     be done twice, say it once more.";
 
@@ -34,6 +48,22 @@ pub(super) fn is_yes_or_no(question: &str, choices: &[String]) -> bool {
         }
         _ => choices.iter().filter(|it| is_a_choice(it)).count() < 2 && !is_open,
     }
+}
+
+/// Whether the AI ends its answer with a wish for a yes, such as "The mail is ready. Shall I send it?" A general question, such as
+/// whether they want to know more, is worth no second reply.
+pub(super) fn wishes_for_a_yes(answer: &str) -> bool {
+    let last = answer.trim().trim_end_matches('?');
+    let begin = last.rfind(['.', '!', '?', '\n']).map_or(0, |at| at + 1);
+    let words = crate::spoken::plain_words(&last[begin..]);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let offers = matches!(
+        words[..],
+        ["shall" | "should" | "may" | "can", "i", ..]
+            | ["do", "you", "want", "me", "to", ..]
+            | ["would", "you", "like", "me", "to", ..]
+    );
+    offers && is_yes_or_no(answer, &[])
 }
 
 /// "Yes" and "Not now" say nothing but yes and no. "Don't save" is one of two ways to go on.
@@ -195,6 +225,124 @@ mod played {
         assert_eq!(stage.person.questions, [""; 0]);
         assert_eq!(stage.inputs(), [""; 0]);
         contains(&stage.told_ai(1), "you did not ask for it");
+    }
+
+    /// It is no failure, so nothing is missing, and the person learns how to order it.
+    #[test]
+    fn what_is_left_out_on_purpose_is_not_a_step_that_did_not_work() {
+        let replies = [says([press("Light"), press("Delete")]), says([done("On.")])];
+        let mut stage = wants_none(replies);
+        let report = stage.play("switch on the light");
+        let Outcome::Done(text) = &report.outcome else {
+            panic!("{report:?}");
+        };
+        contains(text, "On.\nLeft out, because you did not ask for it");
+        assert_eq!(stage.requests(), 2);
+        // Not in quotes, because the AI takes no orders from there.
+        contains(&stage.told_ai(1), "openctrl does it.\" It stays undone");
+        assert!(!text.contains("did not work"), "{text}");
+
+        // It was the only one.
+        let mut stage = wants_none([says([press("Delete")]), says([done("I left it.")])]);
+        let report = stage.play("read it to me");
+        let Outcome::Said(text) = &report.outcome else {
+            panic!("{report:?}");
+        };
+        contains(text, "I left it.\nLeft out, because you did not ask for it");
+        assert_eq!(stage.requests(), 2);
+
+        // What came after it counts more.
+        let replies = [
+            says([press("Delete")]),
+            says([press("Light")]),
+            says([done("On.")]),
+        ];
+        let report = wants_none(replies).play("switch on the light");
+        assert_eq!(report.outcome, Outcome::Done("On.".into()));
+    }
+
+    /// The AI is told twice that a yes will not come: before the task, and nowhere the opposite.
+    #[test]
+    fn the_ai_knows_from_the_first_reply_on_that_nobody_is_asked() {
+        let rules = |wants_none: bool| {
+            let mut stage = stage(page(), [says([press("Light")]), says([done("On.")])]);
+            stage.person.wants_no_questions = wants_none;
+            stage.play("switch on the light");
+            stage.told_ai(0)
+        };
+        let (asks, never) = (rules(false), rules(true));
+        for only_asks in [
+            "asks the person by itself",
+            "ask the person if it does not show it",
+        ] {
+            contains(&asks, only_asks);
+            assert!(!never.contains(only_asks), "{never}");
+        }
+        let place = never.find("wants no questions").unwrap();
+        assert!(place < never.find("switch on the light").unwrap());
+        assert!(!asks.contains("wants no questions"));
+    }
+
+    /// Such as "Next" on each page of a form.
+    #[test]
+    fn a_harmless_step_can_be_done_again_after_nobody_saw_what_came_of_it() {
+        let again = || says([press("Light")]);
+        let mut stage = wants_none([again(), again(), says([done("Off.")])]);
+        stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+        stage.play("switch the light on and off");
+        assert_eq!(stage.inputs(), ["Press Light in First"; 2]);
+        contains(&stage.told_ai(1), "only if it shows that it did not work");
+    }
+
+    /// The first half of it may stand there already.
+    #[test]
+    fn a_text_that_nobody_saw_arrive_is_not_written_twice() {
+        let writes = || says([types("Body", "Milk and eggs")]);
+        let mut stage = wants_none([writes(), writes(), says([done("Written.")])]);
+        stage.world.borrow_mut().panes = vec![pane(2, "Notes", "First", vec![field("Body", "")])];
+        stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+        stage.play("write milk and eggs into my note");
+        assert_eq!(stage.inputs().len(), 1, "{:?}", stage.inputs());
+    }
+
+    #[test]
+    fn an_answer_does_not_end_with_a_wish_for_a_yes() {
+        let play = |request: &str, first: Says, second: Says| {
+            let mut stage = wants_none([says([press("Light")]), first, second]);
+            let report = stage.play(request);
+            (report.outcome, stage)
+        };
+        let ready = || {
+            says([step(Step::Say(
+                "The message is ready. Shall I delete it?".into(),
+            ))])
+        };
+        let gone = says([press("Delete"), done("Gone.")]);
+        let (outcome, stage) = play("delete it", ready(), gone);
+        assert_eq!(outcome, Outcome::Done("Gone.".into()));
+        contains(&stage.told_ai(2), "was not shown");
+
+        // An AI that insists is believed, and the same goes for done.
+        for asks in ["It is on. Do you want me to delete it?", "On. May I go on?"] {
+            let twice = || says([done(asks)]);
+            let (outcome, stage) = play("switch on the light", twice(), twice());
+            assert_eq!(outcome, Outcome::Done(asks.into()));
+            assert_eq!(stage.requests(), 3);
+        }
+        // That is no wish for a yes.
+        for answer in [
+            "It is on. Do you want to know more?",
+            "Shall I? is the title.",
+            "Which one should I open?",
+            "On. Should I use the white or the yellow one?",
+        ] {
+            let (outcome, _) = play(
+                "switch on the light",
+                says([done(answer)]),
+                says([done("Once more.")]),
+            );
+            assert_eq!(outcome, Outcome::Done(answer.into()));
+        }
     }
 
     /// The AI that does not listen does not go on for ever.

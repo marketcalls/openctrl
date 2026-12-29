@@ -144,6 +144,7 @@ impl Stage {
             person: &mut self.person,
             judge: &verdict,
             signal: &signal,
+            did: false,
         });
         assert_eq!(self.world.borrow().wrong, [""; 0]);
         given

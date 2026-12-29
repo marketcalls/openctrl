@@ -240,7 +240,11 @@ pub fn lists(windows: &[(u32, Place)]) {
             layer: 0,
             place: *place,
         });
-    screen(|it| it.listed = Some(listed.collect()));
+    lists_in_layers(listed.collect());
+}
+
+pub fn lists_in_layers(windows: Vec<Listed>) {
+    screen(|it| it.listed = Some(windows));
 }
 
 pub fn never_has_the_focus(element: &Element) {

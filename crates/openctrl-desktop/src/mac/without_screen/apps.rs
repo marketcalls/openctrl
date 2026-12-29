@@ -1,6 +1,7 @@
 //! Which app is meant, and what comes of opening and closing one.
 
 use super::*;
+use crate::mac::system::Listed;
 use openctrl_core::Address;
 use openctrl_core::action::{Dial, Direction};
 use std::fs;
@@ -272,6 +273,27 @@ fn the_window_in_front_is_told_without_reading_it() {
             window: 3
         })
     );
+    // An alert that stands alone is in a layer of its own. A palette is always there and says nothing new.
+    let small = Place {
+        height: 90.0,
+        ..place
+    };
+    let listed = |number, layer, place| Listed {
+        number,
+        pid: fake::APP,
+        layer,
+        place,
+    };
+    let (menu, alert, palette) = (
+        listed(10, 101, small),
+        listed(11, 8, small),
+        listed(12, 3, small),
+    );
+    let document = listed(13, 0, place);
+    fake::lists_in_layers(vec![menu, alert, palette, document]);
+    assert_eq!(desk.mac.in_front().unwrap().window, 11);
+    fake::lists_in_layers(vec![menu, palette, document]);
+    assert_eq!(desk.mac.in_front().unwrap().window, 13);
 }
 
 /// Does this when the app is asked for its window for the first time after this moment.
