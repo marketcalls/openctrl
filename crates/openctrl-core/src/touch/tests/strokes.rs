@@ -117,6 +117,43 @@ fn a_new_line_begins_without_sending_anything() {
     }
 }
 
+/// Everybody saves in the middle of a long letter, and of that the list shows only the beginning.
+#[test]
+fn keys_that_change_nothing_in_a_text_do_not_end_it() {
+    let after = |said: &str, value: Option<&str>| {
+        let mut desk = writing("");
+        says("type I have read the contract", &mut desk);
+        desk.controls[0].value = value.map(Into::into);
+        says(said, &mut desk);
+        let look = desk.look(false).unwrap();
+        desk.last.unwrap().field(&look).is_some()
+    };
+    let cut = Some("Dear Sam, thank you for\u{2026}");
+    for said in [
+        "save",
+        "copy",
+        "print",
+        "zoom in",
+        "zoom out",
+        "normal size",
+    ] {
+        assert!(after(said, cut), "{said}");
+        assert!(after(said, None), "{said}");
+    }
+    // Here the caret may be elsewhere. The name of the field still tells where a long text is, but nothing tells it without one.
+    for said in ["press left", "undo", "paste", "find on page"] {
+        assert!(after(said, cut), "{said}");
+        assert!(!after(said, None), "{said}");
+    }
+    let mut desk = writing("");
+    says("type I have read the contract", &mut desk);
+    says("press left", &mut desk);
+    desk.controls[0].value = cut.map(Into::into);
+    desk.controls[0].name = "Search".into();
+    let look = desk.look(false).unwrap();
+    assert!(desk.last.unwrap().field(&look).is_none(), "another field");
+}
+
 /// A field that does not tell what is in it gets no space at the beginning of a line either.
 #[test]
 fn a_new_line_is_remembered_where_nobody_can_read_the_text() {

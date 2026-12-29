@@ -1,6 +1,7 @@
 //! "Type hello world" writes just that. "Type a reply to Sam" is for the AI, which has to think of one first.
 
 use super::keys;
+use super::typed::only_sends;
 use crate::address::is_site_ending;
 use crate::spoken::plain_words;
 
@@ -24,7 +25,7 @@ pub(super) fn read(text: &str) -> Option<(String, Option<String>)> {
         ["in", _] => text.split_once(char::is_whitespace)?.1.trim_start(),
         _ => text,
     };
-    if is_to_be_written(text) || goes_on(text) {
+    if is_to_be_written(text) || ends_with_an_order(text) {
         return None;
     }
     let (text, field) = match in_field(text) {
@@ -112,32 +113,84 @@ fn is_to_be_written(text: &str) -> bool {
         "translation",
     ];
     let words = plain_words(text);
-    let words: Vec<_> = words.iter().map(String::as_str).take(5).collect();
-    if keys::new_line(&words).is_some() {
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let first = &words[..words.len().min(5)];
+    if keys::new_line(first).is_some() {
         return true;
     }
-    match words[..] {
+    match first {
         ["something" | "it" | "this" | "that" | "what"] | ["something", "about" | "like", ..] => {
             true
         }
-        [one, ref rest @ ..] => ONE.contains(&one) && rest.iter().any(|it| KINDS.contains(it)),
+        [one, rest @ ..] => {
+            let kind = rest.iter().position(|it| KINDS.contains(it));
+            let is_kind = |word: &&&str| KINDS.contains(*word);
+            kind.is_some_and(|at| {
+                let behind = words[at + 1..].iter().skip_while(is_kind);
+                ONE.contains(one) && !tells(one, &behind.copied().collect::<Vec<_>>())
+            })
+        }
         [] => true,
     }
 }
 
-/// "… and press enter", "… and send it": there is more to do than writing.
+/// "My name is Sam", "the list was wrong", "my number 98765": the person says it themselves. `behind` is what follows the kind of
+/// text. "The message can you come" is something else.
+fn tells(first: &str, behind: &[&str]) -> bool {
+    const VERBS: [&str; 8] = ["is", "are", "was", "were", "has", "have", "will", "can"];
+    const ASKED: [&str; 7] = ["you", "i", "we", "they", "he", "she", "it"];
+    match behind {
+        [verb, rest @ ..] if VERBS.contains(verb) => {
+            let asks = rest.first().is_some_and(|word| ASKED.contains(word));
+            ["my", "the"].contains(&first) && !asks
+        }
+        // "The number 5" is only the 5.
+        [number, ..] => first == "my" && number.starts_with(|c: char| c.is_ascii_digit()),
+        [] => false,
+    }
+}
+
+/// "… and press enter", "… and send it": there may be more to do than writing.
 pub(super) fn goes_on(text: &str) -> bool {
+    !perhaps_orders(&plain_words(text)).is_empty()
+}
+
+/// The same, and it can be nothing else. "And send it back" can be a part of the text.
+fn ends_with_an_order(text: &str) -> bool {
+    let words = plain_words(text);
+    let orders = perhaps_orders(&words);
+    !orders.is_empty() && orders.iter().all(|words| is_order(words))
+}
+
+/// What stands behind "and" or "then" and begins with something that openctrl can do.
+fn perhaps_orders(words: &[String]) -> Vec<Vec<&str>> {
     const NEXT: [&str; 9] = [
         "press", "hit", "send", "click", "save", "search", "submit", "open", "go",
     ];
-    let words = plain_words(text);
-    let is_next = |two: &[String]| {
-        ["and", "then"].contains(&two[0].as_str()) && NEXT.contains(&two[1].as_str())
-    };
     // Only near the end. A long text can have such words in the middle.
-    words[words.len().saturating_sub(6)..]
-        .windows(2)
-        .any(is_next)
+    let words = words[words.len().saturating_sub(6)..].iter();
+    let words: Vec<_> = words.map(String::as_str).collect();
+    let mut parts = words.split(|word| ["and", "then"].contains(word));
+    parts.next(); // the text itself
+    let parts = parts.filter(|part| part.first().is_some_and(|word| NEXT.contains(word)));
+    parts.map(<[&str]>::to_vec).collect()
+}
+
+fn is_order(words: &[&str]) -> bool {
+    const POINTS: [&str; 6] = ["it", "this", "that", "now", "please", "the"];
+    let is_known = keys::read(words).is_some() || only_sends(&words.join(" "));
+    match words {
+        _ if is_known => true,
+        ["press" | "hit" | "click", name @ ..] => {
+            let name: Vec<_> = name
+                .iter()
+                .filter(|it| !["on", "the"].contains(it))
+                .collect();
+            name.len() == 1 || name.last() == Some(&&"button")
+        }
+        [_, what @ ..] => what.iter().all(|word| POINTS.contains(word)),
+        [] => false,
+    }
 }
 
 /// "Hello in the search field".
@@ -246,6 +299,70 @@ mod tests {
             ),
         ] {
             assert_eq!(read(said), Some((text.into(), None)), "{said}");
+        }
+    }
+
+    /// Most letters have such sentences.
+    #[test]
+    fn a_whole_sentence_is_written_and_no_request_for_a_text() {
+        for text in [
+            "My name is Priya",
+            "My number is 98765 43210",
+            "My number 98765 43210",
+            "My email address has changed",
+            "The time is fine for me",
+            "The list is attached",
+            "The date was wrong",
+        ] {
+            assert_eq!(
+                read(&format!("Type {text}.")),
+                Some((text.into(), None)),
+                "{text}"
+            );
+        }
+        for said in [
+            "a message saying I will be late",
+            "a note that I am late",
+            "a list of what I have to do",
+            "a letter is what I need",
+            "my name",
+            "my address in capital letters",
+            "the date of today",
+            "the number 5",
+            "the message can you come",
+            "the text my name is Sam",
+        ] {
+            assert_eq!(read(&format!("type {said}")), None, "{said}");
+        }
+    }
+
+    /// Nobody but the person knows where such a text ends.
+    #[test]
+    fn words_after_and_can_be_a_part_of_the_text() {
+        let can_be_both = |said: &str| {
+            let (text, _) = read(&format!("Type {said}"))?;
+            goes_on(&text).then_some(text)
+        };
+        for said in [
+            "I will sign the contract and send it back",
+            "We meet at the station and go together",
+            "hello and send it to Sam",
+            "I come home and open the door",
+            "we sign it and send it and go home",
+        ] {
+            assert_eq!(can_be_both(said).as_deref(), Some(said));
+        }
+        for said in [
+            "hello and send it",
+            "hello and send the message now",
+            "hello and press enter twice",
+            "hello then click save",
+            "hello and click on the send button",
+            "shoes and search",
+            "hello and press enter and go back",
+            "the plan and save it",
+        ] {
+            assert_eq!(read(&format!("type {said}")), None, "{said}");
         }
     }
 

@@ -1540,7 +1540,7 @@ pub mod tests {
         assert!(told(&tools, 0).contains("Make a new note\nwith the date of today"));
 
         // Whoever says stop, or something clear, has given up the sentence before.
-        for clear in ["stop", "mute"] {
+        for clear in ["stop", "mute", "copy", "select the word old"] {
             let (mut desk, _) = dictates(MAIL, vec![]);
             desk.hears("Delete the old version.");
             desk.asks_about();
@@ -1551,6 +1551,243 @@ pub mod tests {
             desk.hears("I need the new one.");
             assert_eq!(desk.asks_about(), "I need the new one.", "{clear}");
         }
+    }
+
+    /// Nobody who goes on writing has given up what still waits for an answer.
+    #[test]
+    fn sentences_that_wait_are_written_before_the_text_goes_on() {
+        const ALL: &str =
+            "Hi Sam, the old contract is wrong. Delete the old version. I need the new one.";
+        for (said, answer, now) in [
+            ("New paragraph.", "New paragraph", format!("{ALL}\n\n")),
+            ("new line", "New line", format!("{ALL}\n")),
+            ("Type Bye.", "Typed it", format!("{ALL} Bye")),
+            // The word is still on the card.
+            (
+                "replace version with copy",
+                "Changed it",
+                ALL.replace("version", "copy"),
+            ),
+            (
+                "insert a comma after wrong",
+                "Changed it",
+                ALL.replace("wrong.", "wrong,"),
+            ),
+            (
+                "delete the word new",
+                "Took it out",
+                ALL.replace(" new", ""),
+            ),
+            // One of the two is said once more, with the word that makes it a text.
+            ("Type I need the new one.", "Typed it", {
+                ALL.trim_end_matches('.').into()
+            }),
+            (
+                "Type delete the old version. I need the new one.",
+                "Typed it",
+                { ALL.replace("Delete", "delete") },
+            ),
+        ] {
+            let (mut desk, tools) = dictates(MAIL, vec![]);
+            desk.hears("Delete the old version.");
+            desk.asks_about();
+            desk.hears("I need the new one.");
+            desk.asks_about();
+            desk.hears(said);
+            assert_eq!(desk.answer(), answer, "{said}");
+            assert_eq!(text(&tools), now, "{said}");
+            assert_eq!(asked(&tools), 0, "{said}");
+        }
+        // It is about nothing in the text, so it can be the next sentence.
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears("Delete the old version.");
+        desk.asks_about();
+        desk.hears("Replace the battery with a new one.");
+        let both = "Delete the old version.\nReplace the battery with a new one.";
+        assert_eq!(desk.asks_about(), both);
+        assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.");
+        // The AI has to think of the text, and what was said before it is not lost.
+        let (mut desk, tools) = dictates(MAIL, vec![new_note()]);
+        desk.hears("Delete the old version.");
+        desk.asks_about();
+        desk.hears("Type my address");
+        desk.answer();
+        let all = "Hi Sam, the old contract is wrong. Delete the old version.";
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 1));
+    }
+
+    /// The person has gone elsewhere, and there it may not belong.
+    #[test]
+    fn sentences_that_wait_are_asked_about_again_if_their_text_is_not_there() {
+        let elsewhere = |replies| {
+            let (mut desk, tools) = dictates(MAIL, replies);
+            desk.hears("Delete the old version.");
+            desk.asks_about();
+            *tools.0.text.lock().unwrap() = Some("Dear Kim".into());
+            desk.hears("new line");
+            assert_eq!(desk.asks_about(), "Delete the old version.");
+            assert_eq!(text(&tools), "Dear Kim");
+            (desk, tools)
+        };
+        let (mut desk, tools) = elsewhere(vec![]);
+        desk.engine.press(NEITHER);
+        assert_eq!(desk.answer(), "New line");
+        assert_eq!(text(&tools), "Dear Kim\n");
+
+        // They went back to it before they answered.
+        let (mut desk, tools) = elsewhere(vec![]);
+        *tools.0.text.lock().unwrap() = Some("Hi Sam, the old contract is wrong.".into());
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "New line");
+        let all = "Hi Sam, the old contract is wrong. Delete the old version.\n";
+        assert_eq!(text(&tools), all);
+
+        let (mut desk, tools) = elsewhere(vec![]);
+        desk.engine.press(WRITE);
+        let Scene::Answer {
+            title, text: shown, ..
+        } = desk.next()
+        else {
+            panic!("no answer")
+        };
+        assert_eq!(title, "The text from before is not there any more");
+        assert!(shown.contains("Delete the old version."), "{shown}");
+        assert_eq!(text(&tools), "Dear Kim");
+
+        let (mut desk, tools) = elsewhere(vec![new_note()]);
+        desk.engine.press(DO);
+        assert_eq!(desk.answer(), "A new note is open");
+        assert!(told(&tools, 0).contains("Delete the old version.\nnew line"));
+
+        let (mut desk, tools) = elsewhere(vec![]);
+        desk.hears("new line");
+        assert_eq!(
+            desk.asks_about(),
+            "Delete the old version.",
+            "no answer yet"
+        );
+        assert_eq!(text(&tools), "Dear Kim");
+    }
+
+    /// Without that, Sam gets the message without the last sentence.
+    #[test]
+    fn nothing_is_sent_while_a_sentence_still_waits() {
+        for said in ["Send it.", "press enter", "click send"] {
+            let waits = |replies| {
+                let (mut desk, tools) = dictates(MAIL, replies);
+                desk.hears("I need the new one.");
+                desk.asks_about();
+                desk.hears(said);
+                assert_eq!(desk.asks_about(), "I need the new one.", "{said}");
+                assert_eq!((pressed(&tools), asked(&tools)), (0, 0), "{said}");
+                (desk, tools)
+            };
+            let (mut desk, tools) = waits(vec![new_note()]);
+            desk.engine.press(WRITE);
+            desk.next();
+            let all = "Hi Sam, the old contract is wrong. I need the new one.";
+            assert!(text(&tools).starts_with(all), "{said}");
+            let (mut desk, tools) = waits(vec![new_note()]);
+            desk.engine.press(NEITHER);
+            desk.next();
+            assert!(!text(&tools).contains("new one"), "{said}");
+        }
+    }
+
+    /// "That" is what the card shows, and it is not in the text yet.
+    #[test]
+    fn whoever_takes_back_a_sentence_that_waits_loses_nothing_else() {
+        for said in ["Scratch that.", "delete that", "remove that"] {
+            let (mut desk, tools) = dictates(MAIL, vec![]);
+            desk.hears("Delete the cold version.");
+            desk.asks_about();
+            desk.hears(said);
+            assert_eq!(desk.answer(), "Left out", "{said}");
+            assert_eq!(text(&tools), "Hi Sam, the old contract is wrong.", "{said}");
+            desk.hears("I need the new one.");
+            assert_eq!(desk.asks_about(), "I need the new one.", "{said}");
+            desk.engine.press(NEITHER);
+            desk.answer();
+            desk.hears(said);
+            assert_eq!(desk.answer(), "Took it out", "{said}");
+            assert_eq!(text(&tools), "", "{said}");
+        }
+    }
+
+    /// With or without a text before it.
+    #[test]
+    fn where_a_text_ends_is_asked_if_it_can_be_both() {
+        const SAID: &str = "Type I will sign it and send it back.";
+        const TEXT: &str = "I will sign it and send it back";
+        let begins = |there: &str, replies| {
+            let tools = FakeTools::saying(replies);
+            *tools.0.text.lock().unwrap() = Some(there.into());
+            let mut desk = Desk::with(tools.clone(), "mute");
+            desk.answer();
+            desk.hears(SAID);
+            assert_eq!(desk.asks_about(), TEXT);
+            assert_eq!((text(&tools).as_str(), asked(&tools)), (there, 0));
+            (desk, tools)
+        };
+        let (mut desk, tools) = begins("", vec![]);
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        assert_eq!(text(&tools), TEXT);
+
+        let (mut desk, tools) = begins("", vec![new_note()]);
+        desk.engine.press(DO);
+        assert_eq!(desk.answer(), "A new note is open");
+        assert!(told(&tools, 0).contains(SAID));
+        assert_eq!(text(&tools), "");
+
+        let (mut desk, tools) = begins("Hi Sam. ", vec![]);
+        desk.engine.press(NEITHER);
+        assert_eq!(desk.answer(), "Nothing more was done");
+        assert_eq!(text(&tools), "Hi Sam. ");
+
+        // Whoever goes on speaking loses nothing.
+        let (mut desk, tools) = begins("Hi Sam. ", vec![]);
+        desk.hears("See you on Monday.");
+        let both = format!("{TEXT}\nSee you on Monday.");
+        assert_eq!(desk.asks_about(), both);
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        let both = format!("Hi Sam. {TEXT} See you on Monday.");
+        assert_eq!(text(&tools), both);
+        desk.hears("Scratch that.");
+        assert_eq!(desk.answer(), "Took it out");
+        assert_eq!(text(&tools), "Hi Sam.");
+
+        // Without a field there is nothing to write into.
+        let tools = FakeTools::saying([new_note()]);
+        let mut desk = Desk::with(tools, "mute");
+        desk.answer();
+        desk.hears(SAID);
+        assert_eq!(desk.answer(), "A new note is open");
+    }
+
+    #[test]
+    fn a_text_is_not_over_because_the_ai_wrote_a_part_of_it() {
+        let (mut desk, tools) = dictates(MAIL, vec![new_note(), new_note()]);
+        desk.hears("Type my address");
+        desk.answer();
+        tools
+            .0
+            .text
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .push_str(" 5 Main Street");
+        desk.hears(NEXT);
+        assert_eq!(desk.asks_about(), NEXT);
+        desk.engine.press(NEITHER);
+        desk.answer();
+        // Only the AI knows what it has written last.
+        desk.hears("Scratch that.");
+        assert_eq!(desk.answer(), "A new note is open");
+        let all = "Hi Sam, the old contract is wrong. 5 Main Street";
+        assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 2));
     }
 
     #[test]

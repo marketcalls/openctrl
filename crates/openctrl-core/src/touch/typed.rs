@@ -1,6 +1,6 @@
 //! What was typed for the person a moment ago. They may go on with it: "type Hi Sam", and after a breath "the contract is wrong".
 
-use super::{names, text};
+use super::{Edit, Touch, edit, names, text};
 use crate::Wish;
 use crate::action::Action;
 use crate::dictation::behind;
@@ -30,13 +30,34 @@ pub struct Typed {
     pub since: Instant,
     /// Keys or a click came after it, so nobody knows where the caret is.
     pub(super) is_left: bool,
+    /// The AI wrote something after it, so this is not the last text any more.
+    pub(super) is_followed: bool,
+    /// The last command selected something in it.
+    pub(super) has_selected: bool,
     /// What the person said after it. They went on before they had said whether it belongs to the text.
     pub unanswered: Option<Wish>,
 }
 
+/// What becomes of the sentences that the person was asked about, if they say something else instead of an answer.
+#[derive(Debug, PartialEq)]
+pub enum Waiting {
+    /// They belong to the text, so they come before what was said now.
+    Written(Wish),
+    /// Only the person can tell, and has to do it before what was said now.
+    Asked(Wish),
+    /// They are what "scratch that" is about.
+    LeftOut,
+    /// What was said now does not tell.
+    Kept,
+}
+
 /// Whether these words could belong to the text before them, as far as they tell. They are no command that openctrl knows.
 pub fn may_go_on(wish: &Wish) -> bool {
-    let is_order = |words: &str| text::says_type(words) || only_sends(words);
+    let takes_back = |words: &str| {
+        let edit = edit::read(words);
+        matches!(edit, Some(Edit::DeleteTyped | Edit::DeleteThat))
+    };
+    let is_order = |words: &str| text::says_type(words) || only_sends(words) || takes_back(words);
     let is_short = wish.short().is_some() && !says_thanks(wish);
     wish.spoken && !is_short && !is_order(wish.in_english()) && !is_order(&wish.words)
 }
@@ -49,7 +70,7 @@ pub fn says_thanks(wish: &Wish) -> bool {
 }
 
 /// "Send it", "send the message now". Before anything is sent, openctrl asks anyway.
-fn only_sends(words: &str) -> bool {
+pub(super) fn only_sends(words: &str) -> bool {
     const WHAT: [&str; 12] = [
         "it", "this", "that", "the", "my", "message", "mail", "email", "reply", "now", "please",
         "off",
@@ -76,7 +97,29 @@ impl Typed {
             dot,
             since: Instant::now(),
             is_left: false,
+            is_followed: false,
+            has_selected: false,
             unanswered: None,
+        })
+    }
+
+    /// The person was asked about the first words of a text and went on speaking. Nothing is written yet, but it belongs into the
+    /// field with the caret.
+    pub fn not_begun(look: &Look) -> Option<Typed> {
+        let mut fields = look.controls.iter().filter(|it| names::takes_text(it.role));
+        let field = fields.find(|it| it.focused && it.enabled)?;
+        Typed::new(look, field, "", &Told::default())
+    }
+
+    /// The AI does now what the person said. If that is about the text, what they say next can still belong to it.
+    pub fn before_the_ai(self, wish: &Wish) -> Option<Typed> {
+        let is_writing = text::says_type(&wish.words) || text::says_type(wish.in_english());
+        is_writing.then_some(Typed {
+            is_left: true,
+            is_followed: true,
+            has_selected: false,
+            unanswered: None,
+            ..self
         })
     }
 
@@ -86,9 +129,12 @@ impl Typed {
         let is_same = window.app.id == self.app && window.id == self.window;
         let mut fields = look.controls.iter().filter(|it| names::takes_text(it.role));
         let field = fields.find(|it| it.focused && it.enabled)?;
+        let is_called_so = (field.role, &field.name) == (self.role, &self.name);
         let has_text = match content(field) {
+            Some(_) if self.text.is_empty() => is_called_so,
             Some(content) => holds(content, &self.text),
-            None => !self.is_left && (field.role, &field.name) == (self.role, &self.name),
+            // Of a long text, the list shows the beginning. Elsewhere nothing tells that there is one.
+            None => is_called_so && (field.value.is_some() || !self.is_left),
         };
         let is_meant = is_same && has_text && field.role != Role::PasswordField;
         (is_meant && self.is_recent()).then_some(field)
@@ -109,7 +155,9 @@ impl Typed {
     /// With what was typed before it.
     pub(super) fn after(mut self, before: Typed) -> Typed {
         self.earlier = before.earlier;
-        self.earlier.push((before.text, before.dot));
+        if !before.text.is_empty() {
+            self.earlier.push((before.text, before.dot));
+        }
         self
     }
 
@@ -124,7 +172,8 @@ impl Typed {
                 *earlier = replaced(earlier, old, new).unwrap_or_else(|| std::mem::take(earlier));
             }
         }
-        (self.since, self.is_left) = (Instant::now(), false);
+        self.since = Instant::now();
+        (self.is_left, self.has_selected) = (false, false);
         Some(self)
     }
 
@@ -132,6 +181,7 @@ impl Typed {
     pub(super) fn begins_a_line(&mut self, times: u8) {
         self.text.extend((0..times).map(|_| '\n'));
         self.dot = None; // it would come to the next line
+        self.has_selected = false;
         self.since = Instant::now();
     }
 
@@ -162,6 +212,44 @@ impl Typed {
         self.since = Instant::now();
     }
 
+    /// The person has decided about the sentences that waited.
+    pub fn answered(&mut self) {
+        self.unanswered = None;
+        self.since = Instant::now();
+    }
+
+    /// `touch` is what openctrl understood of `wish`, if it was that kind of command.
+    pub fn what_waits(&self, touch: Option<&Touch>, wish: &Wish, look: &Look) -> Waiting {
+        let Some(waiting) = &self.unanswered else {
+            return Waiting::Kept;
+        };
+        let belongs = match touch {
+            Some(Touch::Edit(Edit::DeleteTyped | Edit::DeleteThat)) => return Waiting::LeftOut,
+            Some(Touch::Keys(stroke, _)) if stroke.begins_a_line() => Some(waiting.clone()),
+            Some(Touch::Edit(edit)) if self.is_corrected(edit, waiting, look) => {
+                Some(waiting.clone())
+            }
+            Some(Touch::Type(..)) => not_said_again(waiting, &wish.words),
+            None if text::says_type(&wish.words) => not_said_again(waiting, &wish.words),
+            _ if may_send(touch, wish) => return Waiting::Asked(waiting.clone()),
+            _ => None,
+        };
+        // Only a text that is still there can go on, and only in the person's own words.
+        let can_go_on = self.field(look).is_some() && waiting.translated_from.is_none();
+        match belongs {
+            Some(words) if can_go_on => Waiting::Written(words),
+            Some(words) => Waiting::Asked(words),
+            None => Waiting::Kept,
+        }
+    }
+
+    /// Whether this changes something in the text or in the words that wait. Otherwise it may be the next sentence itself.
+    fn is_corrected(&self, edit: &Edit, waiting: &Wish, look: &Look) -> bool {
+        let there = self.field(look).and_then(content);
+        let is_in = |text: &str| edit.finds_its_words(&format!("{text} {}", waiting.words));
+        edit.changes_words() && !edit.names_a_field(&look.controls) && there.is_none_or(is_in)
+    }
+
     /// The person said that these words belong to the text. By the same rules as everything else.
     pub fn go_on(
         mut self,
@@ -190,6 +278,26 @@ impl Typed {
             }
             Err(end) => (end, Some(self)),
         }
+    }
+}
+
+/// "Type" and one of these sentences is the answer to the question. It would stand there twice.
+fn not_said_again(waiting: &Wish, now: &str) -> Option<Wish> {
+    let lines = waiting.words.lines().filter(|line| !holds(now, line));
+    let words = lines.collect::<Vec<_>>().join("\n");
+    (!words.is_empty()).then(|| Wish {
+        words,
+        ..waiting.clone()
+    })
+}
+
+/// "Send it", "press enter", "click send". In a chat, all of them send what is there by then.
+fn may_send(touch: Option<&Touch>, wish: &Wish) -> bool {
+    match touch {
+        Some(Touch::Keys(stroke, _)) => stroke.named_key() == Some("return"),
+        Some(Touch::Named(name, _)) => plain_words(name).iter().any(|word| word == "send"),
+        Some(_) => false,
+        None => only_sends(&wish.words) || only_sends(wish.in_english()),
     }
 }
 

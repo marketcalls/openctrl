@@ -3,9 +3,9 @@
 use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
 use super::typed::content;
 use super::{Stroke, Touched, Typed, keys::Wanted, names};
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::local;
-use crate::passage::NotOne;
+use crate::passage::{NotOne, only_place};
 use crate::safety::Told;
 use crate::screen::{Control, Look, Trouble};
 use crate::spoken::{plain_words, words_with_places};
@@ -24,6 +24,8 @@ pub enum Edit {
     Capitalize(String),
     /// What was typed for the person a moment ago.
     DeleteTyped,
+    /// What is selected. If nothing is, the same as the one before.
+    DeleteThat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,8 +41,10 @@ pub(super) fn read(text: &str) -> Option<Edit> {
     }
     let said = plain_words(text);
     let said: Vec<_> = said.iter().map(String::as_str).collect();
-    if let ["scratch" | "delete" | "remove", "that"] = said[..] {
-        return Some(Edit::DeleteTyped);
+    match said[..] {
+        ["scratch", "that"] => return Some(Edit::DeleteTyped),
+        ["delete" | "remove", "that"] => return Some(Edit::DeleteThat),
+        _ => {}
     }
     let (verb, rest) = text.split_once(char::is_whitespace)?;
     let rest = rest.trim();
@@ -198,6 +202,14 @@ impl Edit {
         if self.names_a_field(&look.controls) {
             return Touched::Nothing;
         }
+        if *self == Edit::DeleteThat {
+            if let Some(selected) = &look.selection {
+                return delete_selected(selected, field, look, told, hands, last);
+            }
+            if has_selected(look, last) {
+                return Touched::Over(Outcome::Said(NOT_SEEN.into()));
+            }
+        }
         // A list shows only the beginning of a long text.
         let text = match content(field) {
             Some(text) => text.to_owned(),
@@ -208,6 +220,7 @@ impl Edit {
             },
         };
         let typed = last.as_ref().filter(|it| it.field(look).is_some());
+        let typed = typed.filter(|it| !it.is_followed && !it.text.is_empty());
         let typed = typed.map(|it| it.text.as_str());
         let (place, new) = match self.change(&text, typed) {
             Ok(change) => change,
@@ -223,6 +236,9 @@ impl Edit {
         let Some(new) = new else {
             let selected = local::step(&Action::Select(control, old), look, told, hands);
             super::leave(last);
+            if let Some(last) = last {
+                last.has_selected = true;
+            }
             let selected = selected.map(|_| Outcome::Done("Selected it".into()));
             return Touched::Over(selected.unwrap_or_else(|end| end));
         };
@@ -255,8 +271,17 @@ impl Edit {
         Touched::Over(Outcome::Done(done.into()))
     }
 
+    /// Whether it names words and changes them.
+    pub(super) fn changes_words(&self) -> bool {
+        !matches!(self, Edit::Select(_) | Edit::DeleteTyped | Edit::DeleteThat)
+    }
+
+    pub(super) fn finds_its_words(&self, text: &str) -> bool {
+        !matches!(self.change(text, None), Err(NotOne::Nowhere))
+    }
+
     /// "Replace five with six in the subject".
-    fn names_a_field(&self, controls: &[Control]) -> bool {
+    pub(super) fn names_a_field(&self, controls: &[Control]) -> bool {
         let is_field = |text: &str| {
             perhaps_in_field(text).is_some_and(|(_, name)| {
                 is_often_a_field(&name) || !matches!(names::named(&name, controls), Ok(None))
@@ -274,7 +299,7 @@ impl Edit {
         match self {
             Edit::Select(words) => Ok((heard_in(text, words)?, None)),
             Edit::Delete(words) => Ok((with_gap(text, heard_in(text, words)?), Some("".into()))),
-            Edit::DeleteTyped => {
+            Edit::DeleteTyped | Edit::DeleteThat => {
                 let typed = typed.ok_or(NotOne::Nowhere)?;
                 let place = match text.rfind(typed) {
                     Some(at) => at..at + typed.len(),
@@ -327,6 +352,43 @@ impl Edit {
             }
         }
     }
+}
+
+const NOT_SEEN: &str = "I cannot see what is selected here.\nSay \u{201c}press backspace\u{201d} to take that out, or \u{201c}scratch \
+     that\u{201d} for all that I typed last.";
+
+/// Whether "select the words …" was the last command in this text.
+fn has_selected(look: &Look, last: &Option<Typed>) -> bool {
+    let last = last.as_ref().filter(|it| it.field(look).is_some());
+    last.is_some_and(|it| it.has_selected)
+}
+
+/// The caret stays there, as if the person had pressed the key.
+fn delete_selected(
+    selected: &str,
+    field: &Control,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+    last: &mut Option<Typed>,
+) -> Touched {
+    let backspace = Keys {
+        key: "backspace".into(),
+        ..Keys::default()
+    };
+    let deleted = local::step(&Action::Key(field.id, backspace), look, told, hands);
+    let typed = last.as_ref().filter(|it| it.field(look).is_some());
+    let rest = typed.zip(content(field)).and_then(|(typed, text)| {
+        let place = only_place(text, selected).ok()?;
+        rest(text, &typed.text, place, "")
+    });
+    if deleted.is_ok()
+        && let Some((rest, _)) = rest
+    {
+        *last = last.take().and_then(|it| it.changed(rest, selected, ""));
+    }
+    super::leave(last);
+    Touched::Over(deleted.map_or_else(|end| end, |_| Outcome::Done("Took it out".into())))
 }
 
 /// The only place where somebody would hear these words. Speech has no capital letters and few signs.

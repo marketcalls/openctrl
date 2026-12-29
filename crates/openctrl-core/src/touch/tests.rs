@@ -6,6 +6,7 @@ mod grid;
 mod lists;
 mod menus;
 mod more;
+mod selected;
 mod strokes;
 
 use super::keys::Wanted;
@@ -57,6 +58,9 @@ struct Desk {
     moves: u32,
     /// What every step runs into.
     fails: Option<Trouble>,
+    /// Whether the app says what is selected in a text, and the words.
+    tells_selection: bool,
+    marked: Option<String>,
 }
 
 impl Desk {
@@ -146,6 +150,7 @@ impl Desktop for Desk {
             menu: self.open_items(),
             before_caret: self.before_caret(),
             picture: self.picture.clone().filter(|_| picture),
+            selection: self.marked.clone().filter(|_| self.tells_selection),
             ..Look::default()
         })
     }
@@ -201,6 +206,18 @@ impl Desktop for Desk {
             if let Some(value) = field.and_then(|it| it.value.as_mut()) {
                 value.push('\n');
             }
+        }
+        if let Action::Key(_, keys) = &action
+            && keys.key == "backspace"
+            && let Some(marked) = self.marked.take()
+        {
+            let value = self.controls[0].value.as_mut().unwrap();
+            let at = value.find(&marked).unwrap();
+            value.replace_range(at..at + marked.len(), "");
+            self.caret = self.caret.map(|_| at);
+        }
+        if let Action::Select(_, words) = &action {
+            self.marked = Some(words.clone());
         }
         if matches!(action, Action::Scroll { .. }) && self.moves > 0 {
             self.moves -= 1;
@@ -1138,6 +1155,7 @@ fn an_order_is_known_as_one_before_anybody_asks() {
         "Please send the mail now",
         "type a reply",
         "Can you type a poem",
+        "Scratch that.",
         "stop",
         "yes",
         "wait",

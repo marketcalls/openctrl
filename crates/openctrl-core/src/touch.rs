@@ -14,7 +14,7 @@ mod typed;
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
-pub use typed::{Typed, may_go_on, says_thanks};
+pub use typed::{Typed, Waiting, may_go_on, says_thanks};
 
 use crate::action::{Action, Keys};
 use crate::answer;
@@ -234,6 +234,22 @@ fn one_more<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
 }
 
 impl Touch {
+    /// What to write, if the end of it may also be something to do: "I will sign it and send it back". Nothing where there is no
+    /// field for it.
+    pub fn text_with_an_order(&self, look: &Look) -> Option<&str> {
+        let Touch::Type(text, field) = self else {
+            return None;
+        };
+        let fields = look.controls.iter();
+        let fields: Vec<_> = fields
+            .filter(|it| it.enabled && names::takes_text(it.role))
+            .cloned()
+            .collect();
+        let has_place =
+            text::goes_on(text) && into_field(text, field.as_deref(), &fields).is_some();
+        has_place.then_some(text)
+    }
+
     /// By the same rules as everything else. Blocks, so never on the UI thread. `last` is what was typed a moment ago.
     pub fn carry_out(
         &self,
@@ -274,6 +290,7 @@ impl Touch {
                     .unwrap_or_else(|| press_keys(stroke, *times, look, told, system, hands));
                 match (&pressed, last.as_mut()) {
                     (Touched::Nothing, _) => {}
+                    _ if stroke.keeps_the_caret() => {}
                     (Touched::Over(Outcome::Done(_)), Some(last)) if stroke.begins_a_line() => {
                         last.begins_a_line(*times);
                     }
@@ -401,7 +418,7 @@ fn typed_it() -> Outcome {
 
 fn leave(last: &mut Option<Typed>) {
     if let Some(last) = last {
-        last.is_left = true;
+        (last.is_left, last.has_selected) = (true, false);
     }
 }
 

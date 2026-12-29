@@ -11,7 +11,9 @@ use openctrl_core::screen::{Desktop, Look, Running, Signal};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
 };
-use openctrl_core::touch::{self, Numbered, Touch, Touched, Typed, may_go_on, says_thanks};
+use openctrl_core::touch::{
+    self, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
+};
 use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -197,6 +199,12 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Result<Ended, Problem> {
+        if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
+            return Ok(ended);
+        }
+        if let Some(ended) = self.text_or_more(tools, face, signal, begins, typed)? {
+            return Ok(ended);
+        }
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
@@ -362,6 +370,154 @@ impl Job {
         Ok(Some(self.over(outcome, tools)))
     }
 
+    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that wait,
+    /// too, so these come first. Nothing if the command itself is still to be done.
+    fn what_waits(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
+    ) -> Result<Option<Ended>, Problem> {
+        let Some(wish) = self.fresh.clone() else {
+            return Ok(None);
+        };
+        let touch = match &self.local {
+            Some((AtOnce::Touch(touch), _)) => Some(touch),
+            _ => None,
+        };
+        if typed.as_ref().is_none_or(|it| it.unanswered.is_none()) {
+            return Ok(None);
+        }
+        let mut desktop = tools.desktop()?;
+        let Ok(look) = desktop.look(false) else {
+            return Ok(None);
+        };
+        let Some(mut last) = typed.take() else {
+            return Ok(None);
+        };
+        let (waiting, is_clear) = match last.what_waits(touch, &wish, &look) {
+            Waiting::Kept => {
+                *typed = Some(last);
+                return Ok(None);
+            }
+            Waiting::LeftOut => {
+                begins(false);
+                last.answered();
+                *typed = Some(last);
+                return Ok(Some(self.over(Outcome::Done("Left out".into()), tools)));
+            }
+            Waiting::Asked(waiting) => (waiting, false),
+            Waiting::Written(waiting) => (waiting, true),
+        };
+        begins(false);
+        last.answered();
+        if !is_clear {
+            match face.text_or_order(&waiting.words, signal) {
+                Some(Meant::Text) => {}
+                Some(Meant::Order) => {
+                    let mut all = waiting;
+                    all.add(&wish);
+                    self.is_for_the_ai(all);
+                    return Ok(None);
+                }
+                Some(Meant::Neither) => {
+                    *typed = Some(last);
+                    return Ok(None);
+                }
+                None => {
+                    last.is_unanswered(waiting);
+                    *typed = Some(last);
+                    return Ok(Some(self.over(Outcome::Stopped, tools)));
+                }
+            }
+        }
+        let (ended, now) = self.write(last, &waiting, &mut *desktop, tools, face, signal);
+        *typed = now;
+        Ok(ended.err())
+    }
+
+    /// "Type I will sign it and send it back": only the person knows where this text ends. Nothing if the command is still to be
+    /// done, here or by the AI.
+    fn text_or_more(
+        &mut self,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+        begins: &dyn Fn(bool),
+        typed: &mut Option<Typed>,
+    ) -> Result<Option<Ended>, Problem> {
+        let (Some((AtOnce::Touch(touch @ Touch::Type(..)), _)), Some(wish)) =
+            (&self.local, &self.fresh)
+        else {
+            return Ok(None);
+        };
+        let Ok(look) = tools.desktop()?.look(false) else {
+            return Ok(None);
+        };
+        let Some(text) = touch.text_with_an_order(&look) else {
+            return Ok(None);
+        };
+        let text = Wish {
+            words: text.into(),
+            ..wish.clone()
+        };
+        begins(false);
+        let outcome = match face.text_or_order(&text.words, signal) {
+            Some(Meant::Text) => return Ok(None),
+            Some(Meant::Order) => {
+                self.local = None;
+                return Ok(None);
+            }
+            Some(Meant::Neither) => Outcome::Refused,
+            None => {
+                let last = typed.take().filter(|it| it.field(&look).is_some());
+                *typed = last.or_else(|| Typed::not_begun(&look));
+                if let Some(last) = typed {
+                    last.is_unanswered(text);
+                }
+                Outcome::Stopped
+            }
+        };
+        Ok(Some(self.over(outcome, tools)))
+    }
+
+    fn is_for_the_ai(&mut self, wish: Wish) {
+        self.rest = Rest::new(told(&wish)).after(self.earlier.clone());
+        self.fresh = Some(wish);
+        self.local = None;
+    }
+
+    /// The next sentences of a text. If they could not be written, the person sees them once more.
+    fn write(
+        &self,
+        last: Typed,
+        words: &Wish,
+        desktop: &mut dyn Desktop,
+        tools: &dyn Tools,
+        face: &mut Face,
+        signal: &Signal,
+    ) -> (Result<Outcome, Ended>, Option<Typed>) {
+        let rules = tools.rules();
+        let mut hands = Hands {
+            desktop,
+            person: face,
+            judge: &|action, target, told| rules.judge(action, target, told),
+            signal,
+        };
+        let (outcome, now) = last.go_on(&words.words, &told(words), &mut hands);
+        let done = match outcome {
+            Outcome::Done(_) => Ok(outcome),
+            outcome => {
+                let ended = self.over(outcome, tools);
+                let scene = with_what_was_not_written(ended.scene, &words.words);
+                Err(Ended { scene, ..ended })
+            }
+        };
+        (done, now)
+    }
+
     /// Whoever says "mute" while others hear them does not mean the loudspeaker.
     fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
         let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
@@ -385,6 +541,10 @@ impl Job {
         typed: &mut Option<Typed>,
     ) -> Result<Option<Ended>, Problem> {
         let Some(wish) = self.fresh.clone().filter(may_go_on) else {
+            *typed = self
+                .fresh
+                .as_ref()
+                .and_then(|wish| last.before_the_ai(wish));
             return Ok(None);
         };
         let mut desktop = tools.desktop()?;
@@ -408,21 +568,16 @@ impl Job {
         begins(false);
         let outcome = match face.text_or_order(&all.words, signal) {
             Some(Meant::Order) => {
-                self.rest = Rest::new(told(&all)).after(self.earlier.clone());
-                self.fresh = Some(all);
+                self.is_for_the_ai(all);
                 return Ok(None);
             }
             Some(Meant::Text) => {
-                let rules = tools.rules();
-                let mut hands = Hands {
-                    desktop: &mut *desktop,
-                    person: face,
-                    judge: &|action, target, told| rules.judge(action, target, told),
-                    signal,
-                };
-                let (outcome, now) = last.go_on(&all.words, &told(&all), &mut hands);
+                let (done, now) = self.write(last, &all, &mut *desktop, tools, face, signal);
                 *typed = now;
-                outcome
+                match done {
+                    Ok(outcome) => outcome,
+                    Err(ended) => return Ok(Some(ended)),
+                }
             }
             Some(Meant::Neither) => {
                 *typed = Some(last);
@@ -457,6 +612,28 @@ impl Job {
 fn forget_the_question(typed: &mut Option<Typed>) {
     if let Some(typed) = typed {
         typed.unanswered = None;
+    }
+}
+
+/// Nobody sees them in the field, and by voice they cannot be copied from anywhere else.
+fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
+    let with = |text: String| {
+        format!("{text}\n\nIt was about this:\n{words}")
+            .trim_start()
+            .into()
+    };
+    match scene {
+        Scene::Problem { title, text, fix } => Scene::Problem {
+            title,
+            text: with(text),
+            fix,
+        },
+        Scene::Answer { title, text, about } => Scene::Answer {
+            title,
+            text: with(text),
+            about,
+        },
+        scene => scene,
     }
 }
 
@@ -866,7 +1043,7 @@ pub mod tests {
         fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
             let id = match action {
                 Action::Press(id) | Action::Type(id, _) | Action::Key(id, _) => *id,
-                Action::Replace { control, .. } => *control,
+                Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) => return Ok(Target::default()),
                 Action::Arrange(..) => {
@@ -895,7 +1072,14 @@ pub mod tests {
                 *text = passage::replaced(text.as_deref().unwrap_or_default(), old, new);
                 return Ok(None);
             }
-            if let Action::Key(..) = it.action() {
+            if let Action::Select(..) = it.action() {
+                return Ok(None);
+            }
+            if let Action::Key(_, keys) = it.action() {
+                let mut text = self.0.text.lock().unwrap();
+                if let Some(text) = text.as_mut().filter(|_| keys.key == "return") {
+                    text.push('\n');
+                }
                 return Ok(None);
             }
             if let Action::ClickAt { x, y, .. } = it.action() {

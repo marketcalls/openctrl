@@ -291,6 +291,15 @@ impl Stroke {
         matches!(self, Stroke::Wanted(Wanted::NewLine | Wanted::NewParagraph))
     }
 
+    /// It changes nothing in a text, so what comes next still belongs to it.
+    pub(super) fn keeps_the_caret(&self) -> bool {
+        use Wanted::*;
+        matches!(
+            self,
+            Stroke::Wanted(Save | Copy | Print | ZoomIn | ZoomOut | NormalSize)
+        )
+    }
+
     pub(super) fn done(&self) -> String {
         match self {
             Stroke::Keys(printed) => format!("Pressed {}", printed.name()),
