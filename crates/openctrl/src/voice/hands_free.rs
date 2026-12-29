@@ -34,6 +34,8 @@ const LOCKED: &str = if cfg!(target_os = "windows") {
 } else {
     "The computer is locked."
 };
+/// Whoever has something at work thinks that a word is enough to end it.
+const NOBODY_HEARS: &str = "Until then I can’t hear “stop”. To stop me, press Esc twice.";
 const TOO_LONG: &str = "Two minutes are the most for one time.";
 
 /// What has ended the listening.
@@ -95,6 +97,7 @@ fn attend<B: Body>(
     let mut quiet = 0;
     let mut around = Around::default();
     let mut lost_in_a_row = 0;
+    let mut lost_beside = 0;
     loop {
         if is_over(changes) {
             return None;
@@ -165,7 +168,7 @@ fn attend<B: Body>(
                         sentence.began_in_silence = around.was_silent();
                         now = Now::Sentence(sentence);
                     }
-                    Err(why) => return reason(lost(why)),
+                    Err(why) => return ended_by(why, body.works()),
                 },
                 (Part::GoesOn(sound), Now::Sentence(sentence)) => {
                     sentence.recognizer.hear(&sound);
@@ -173,15 +176,22 @@ fn attend<B: Body>(
                 }
                 (Part::GoesOn(sound), Now::Beside(heard, _)) => heard.extend(sound),
                 (Part::Ends, Now::Beside(sound, besides)) => {
-                    let is_heard = *besides == Besides::Plays || body.works();
-                    if is_heard && Sentence::beside(sound, *besides, body, changes, show)? {
-                        awake.hears_a_word(body);
+                    if *besides == Besides::Plays || body.works() {
+                        let caught = Sentence::beside(sound, *besides, body, changes, show)?;
+                        match came_of(caught, &mut lost_beside, &mut open) {
+                            Ok(true) => awake.hears_a_word(body),
+                            Ok(false) => {}
+                            Err(why) => return ended_by(why, body.works()),
+                        }
                     }
                     now = Now::Nothing;
                 }
                 (Part::Ends, Now::Sentence(sentence)) if let Some(besides) = sentence.besides => {
-                    if sentence.end_beside(besides, changes, show)? {
-                        awake.hears_a_word(body);
+                    let caught = sentence.end_beside(besides, changes, show)?;
+                    match came_of(caught, &mut lost_beside, &mut open) {
+                        Ok(true) => awake.hears_a_word(body),
+                        Ok(false) => {}
+                        Err(why) => return ended_by(why, body.works()),
                     }
                     now = Now::Nothing;
                 }
@@ -189,8 +199,9 @@ fn attend<B: Body>(
                     match sentence.end(changes)? {
                         Caught::Lost(why) => {
                             lost_in_a_row += 1;
-                            if let Some(why) = sentence.got_lost(why, lost_in_a_row, show) {
-                                return Some(why);
+                            sentence.rescues_words(why, show);
+                            if !may_go_on(why, lost_in_a_row, body.works()) {
+                                return ended_by(why, body.works());
                             }
                             open.lost = !sentence.has_words();
                         }
@@ -222,11 +233,17 @@ fn attend<B: Body>(
                         awake.hears_a_word(body);
                     }
                 }
-                Caught::Lost(_) if sentence.besides.is_some() => now = Now::Ignored,
+                Caught::Lost(why) if sentence.besides.is_some() => {
+                    if let Err(why) = came_of(Caught::Lost(why), &mut lost_beside, &mut open) {
+                        return ended_by(why, body.works());
+                    }
+                    now = Now::Ignored;
+                }
                 Caught::Lost(why) => {
                     lost_in_a_row += 1;
-                    if let Some(why) = sentence.got_lost(why, lost_in_a_row, show) {
-                        return Some(why);
+                    sentence.rescues_words(why, show);
+                    if !may_go_on(why, lost_in_a_row, body.works()) {
+                        return ended_by(why, body.works());
                     }
                     open.lost = !sentence.has_words();
                     now = Now::Ignored; // the rest of it
@@ -256,6 +273,36 @@ fn attend<B: Body>(
             show(Moment::Quiet);
         }
     }
+}
+
+/// Whether the next sentence has a chance. While something runs, the person must be able to stop it with a word.
+fn may_go_on(why: Lost, in_a_row: u32, works: bool) -> bool {
+    may_pass(why) && (in_a_row < MOST_LOST || works)
+}
+
+fn may_pass(why: Lost) -> bool {
+    matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed)
+}
+
+fn ended_by(why: Lost, works: bool) -> Option<String> {
+    let why = reason(lost(why)).unwrap_or_default();
+    Some(match works {
+        true => format!("{why} {NOBODY_HEARS}"),
+        false => why,
+    })
+}
+
+/// Whether it counts what somebody said beside sound. What got lost was most likely the film, but if that goes on, "stop" would
+/// get lost as well. Why it has to end, if nothing can change that.
+fn came_of(caught: Caught, in_a_row: &mut u32, open: &mut Open) -> Result<bool, Lost> {
+    let is_lost = match caught {
+        Caught::Lost(why) if !may_pass(why) => return Err(why),
+        Caught::Lost(_) => true,
+        Caught::Nothing | Caught::Words => false,
+    };
+    *in_a_row = if is_lost { *in_a_row + 1 } else { 0 };
+    open.lost = *in_a_row >= MOST_LOST;
+    Ok(matches!(caught, Caught::Words))
 }
 
 /// Keeps the display on, but only as long as somebody seems to be there.
@@ -406,17 +453,18 @@ impl Sentence {
         })
     }
 
-    /// One that was over before anybody recognized it. Whether it counts, and nothing if the person closed the bar meanwhile.
+    /// One that was over before anybody recognized it. Words only if they count, and nothing if the person closed the bar
+    /// meanwhile.
     fn beside(
         sound: &[f32],
         besides: Besides,
         body: &mut impl Body,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
-    ) -> Option<bool> {
-        // Whether it can be recognized at all is told with the next one that counts.
-        let Ok(mut sentence) = Sentence::begin(body) else {
-            return Some(false);
+    ) -> Option<Caught> {
+        let mut sentence = match Sentence::begin(body) {
+            Ok(sentence) => sentence,
+            Err(why) => return Some(Caught::Lost(why)),
         };
         sentence.recognizer.hear(sound);
         sentence.end_beside(besides, changes, show)
@@ -427,17 +475,17 @@ impl Sentence {
         besides: Besides,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
-    ) -> Option<bool> {
-        // What got lost was most likely the film.
-        if matches!(self.end(changes)?, Caught::Lost(_)) {
-            return Some(false);
+    ) -> Option<Caught> {
+        if let Caught::Lost(why) = self.end(changes)? {
+            return Some(Caught::Lost(why));
         }
-        let aside = besides.counts(&self.wish());
-        let counts = aside.is_some();
-        if let Some(aside) = aside {
-            show(Moment::Aside(aside));
-        }
-        Some(counts)
+        Some(match besides.counts(&self.wish()) {
+            Some(aside) => {
+                show(Moment::Aside(aside));
+                Caught::Words
+            }
+            None => Caught::Nothing,
+        })
     }
 
     /// Takes the words that were recognized meanwhile.
@@ -504,14 +552,11 @@ impl Sentence {
         }
     }
 
-    /// Says what got lost. Returns why it has to end, if the next sentence would be lost as well.
-    fn got_lost(&self, why: Lost, in_a_row: u32, show: &mut dyn FnMut(Moment)) -> Option<String> {
+    /// The person does not have to say them again.
+    fn rescues_words(&self, why: Lost, show: &mut dyn FnMut(Moment)) {
         if self.has_words() {
             show(rescued(self.now.words.clone(), why));
         }
-        let may_pass = matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed);
-        let passes = may_pass && in_a_row < MOST_LOST;
-        (!passes).then(|| reason(lost(why)).unwrap_or_default())
     }
 
     fn wish(&self) -> Wish {
@@ -1031,6 +1076,88 @@ mod tests {
         let (shown, _) = run(world(lost().chain(lost()).chain(lost())));
         let why = "I can’t reach Sarvam. Please check your internet connection.";
         assert_eq!(shown, [open(), unheard(), closed(why)]);
+    }
+
+    /// Something loud, and what comes of it.
+    fn noise() -> impl Iterator<Item = Next> {
+        voice(5).chain(room(13))
+    }
+
+    /// How it ends for somebody who thinks that they can stop it with a word.
+    fn at_work(next: impl IntoIterator<Item = Next>, works: bool) -> Vec<Moment> {
+        let mut world = world(next.into_iter().chain([STOP]));
+        world.works = works;
+        run(world).0
+    }
+
+    /// Or nobody could say "stop" any more, because the microphone was off for good.
+    #[test]
+    fn while_a_task_runs_only_what_nothing_can_change_ends_it() {
+        let lost = |why, times: usize| {
+            let noises = (0..times).flat_map(|_| noise());
+            [Next::Loses(Some(why))].into_iter().chain(noises)
+        };
+        for why in [Lost::Offline, Lost::NoAnswer, Lost::Crashed] {
+            let shown = at_work(lost(why, 5), true);
+            assert_eq!(shown, [open(), unheard(), closed("")]);
+        }
+        for why in [Lost::CannotLoad, Lost::KeyRefused, Lost::NoCredit] {
+            let ends = |works| match at_work(lost(why, 1), works).pop() {
+                Some(Moment::Closed { why, .. }) => why,
+                shown => panic!("{shown:?}"),
+            };
+            assert_eq!(ends(true), format!("{} {NOBODY_HEARS}", ends(false)));
+        }
+    }
+
+    /// The bar says that it hears "stop" beside the sound, and that has to be true.
+    #[test]
+    fn beside_sound_a_service_that_hears_nothing_is_told() {
+        for begins in [|| Next::Plays(true), || Next::Call(true)] {
+            let lost = |why, times: usize| {
+                let noises = (0..times).flat_map(|_| noise());
+                [begins(), Next::Loses(Some(why))].into_iter().chain(noises)
+            };
+            for why in [Lost::CannotLoad, Lost::KeyRefused, Lost::NoCredit] {
+                let shown = at_work(lost(why, 1), true);
+                assert!(
+                    matches!(shown.last(), Some(Moment::Closed { why, pauses: false }) if why.ends_with(NOBODY_HEARS)),
+                    "{shown:?}"
+                );
+            }
+            let is_told = |next: Vec<Next>| {
+                let shown = at_work(next, true);
+                assert_eq!(shown.last(), Some(&closed("")), "it goes on listening");
+                match &shown[shown.len() - 2] {
+                    Moment::Open(open) => open.lost,
+                    shown => panic!("{shown:?}"),
+                }
+            };
+            let offline = |times| lost(Lost::Offline, times);
+            assert!(!is_told(offline(2).collect()), "that was the film");
+            assert!(is_told(offline(3).collect()));
+            assert!(is_told(offline(9).collect()));
+            let again = || [Next::Loses(None)].into_iter().chain(noise());
+            assert!(!is_told(offline(3).chain(again()).collect()));
+            let in_between = offline(2).chain(again()).chain(offline(2));
+            assert!(!is_told(in_between.collect()));
+        }
+        let mut world = world([Next::Plays(true)].into_iter().chain(noise()).chain([STOP]));
+        world.no_recognizer = true;
+        world.works = true;
+        let shown = run(world).0;
+        assert!(
+            matches!(shown.last(), Some(Moment::Closed { why, .. }) if why.ends_with(NOBODY_HEARS)),
+            "{shown:?}"
+        );
+        // It began before the film did.
+        let next = voice(5).chain([Next::Plays(true)]).chain(voice(3));
+        let next = next.chain([Next::Hears(Heard::Lost(Lost::NoCredit))]);
+        let shown = at_work(next.chain(room(13)), false);
+        assert!(
+            matches!(shown.last(), Some(Moment::Closed { why, .. }) if why.contains("credit")),
+            "{shown:?}"
+        );
     }
 
     /// Trying it again would lose the next sentence as well.

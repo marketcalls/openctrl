@@ -157,6 +157,18 @@ fn with_remarks(
     format!("{words}{english}{translated}{aloud}")
 }
 
+/// The next command would happen in the wrong place if this one did not work, and only the AI can tell.
+fn what_waits(next: &[String]) -> Option<String> {
+    let quoted: Vec<_> = next.iter().map(|it| format!("\"{}\"", it.trim())).collect();
+    (!quoted.is_empty()).then(|| {
+        format!(
+            "\n(I have already said what comes after this: {}. openctrl does that itself as soon as you say done, so do nothing of \
+             it. If you do not find what I mean or cannot do it, end with say instead of done.)",
+            quoted.join(", then ")
+        )
+    })
+}
+
 impl<'w, 'a> Run<'w, 'a> {
     pub(super) fn new(worker: &'w mut Worker<'a>, mut memory: Rest) -> Run<'w, 'a> {
         if memory.talk.is_empty()
@@ -164,7 +176,8 @@ impl<'w, 'a> Run<'w, 'a> {
         {
             let told = &memory.told;
             let (english, from) = (told.english.as_deref(), told.translated_from.as_deref());
-            let words = with_remarks(words, english, from, told.spoken);
+            let mut words = with_remarks(words, english, from, told.spoken);
+            words.extend(what_waits(&memory.next));
             let words = earlier::with(&memory.earlier, words);
             let words = memory.masker.mask(&words);
             memory.talk.push(Turn::Person(words));
@@ -252,6 +265,7 @@ impl<'w, 'a> Run<'w, 'a> {
                     .filter(|text| !text.is_empty() && outcome != Outcome::Stopped),
             },
             outcome,
+            must_be_read: self.memory.must_be_read,
             turns: self.memory.turns,
             usage: self.memory.usage,
             record: self.memory.record.clone(),
@@ -761,7 +775,9 @@ impl<'w, 'a> Run<'w, 'a> {
             .record
             .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
-        let notices = notice.into_iter().chain(memory.left_out.take());
+        let notices: Vec<_> = notice.into_iter().chain(memory.left_out.take()).collect();
+        let asks = done.as_deref().is_some_and(words::asks);
+        memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
         let text: Vec<_> = memory.said.drain(..).chain(done).chain(notices).collect();
         let text = text.join("\n");
         Err(match is_done {

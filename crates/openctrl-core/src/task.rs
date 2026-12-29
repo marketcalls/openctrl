@@ -175,6 +175,8 @@ pub struct Report {
     /// Where this task drew, played or clicked on what an app paints itself, as `Told` has it.
     pub painted: Vec<Painted>,
     pub so_far: SoFar,
+    /// It is done, but at the end stands an answer, a question, a doubt or what was left out.
+    pub must_be_read: bool,
     /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,

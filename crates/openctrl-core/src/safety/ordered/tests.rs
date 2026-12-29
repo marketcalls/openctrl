@@ -413,6 +413,22 @@ fn what_has_to_wait_is_no_order_yet() {
     all(
         Kind::Send,
         true,
+        "send Ravi a message that he should not do it today
+         send Kim a mail that we don't do this
+         send Sam a text that he should not do it yet, please
+         send it to Sam. If he is on holiday, don't do it
+         send it to Sam. Unless it is urgent, don't do it",
+    );
+    all(
+        Kind::Send,
+        false,
+        "send Ravi a message that I am late no don't do it
+         send Ravi a message that I am late, sorry don't do it
+         send it to Sam. When you are there, don't do it yet",
+    );
+    all(
+        Kind::Send,
+        true,
         "read me the first mail from Sam and reply that I come
          read me the mail first and then reply that I come
          write to Kim first, then to Sam

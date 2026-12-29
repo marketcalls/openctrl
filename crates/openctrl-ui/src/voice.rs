@@ -144,6 +144,8 @@ impl fmt::Debug for Moment {
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
 pub const LOST: &str = "I could not make out the last words. Please say them again.";
+/// Beside sound or during a call, when they cannot simply say it again.
+pub const HEARS_NOTHING: &str = "I can’t recognize any words right now, not even “stop”.";
 pub const PLAYS: &str = "Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”. Or hold the keys \
                          while you speak.";
 pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”. Or hold the \

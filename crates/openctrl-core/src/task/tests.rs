@@ -276,6 +276,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         about: None,
         read_in: vec!["evil.example.org".into()],
         painted: vec![],
+        must_be_read: false,
         turns: 1,
         usage: Usage::default(),
         rest: None,

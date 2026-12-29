@@ -322,6 +322,8 @@ pub mod tests {
         Call(bool),
         /// The person locks the computer.
         Locked,
+        /// From now on every recording gets lost for this reason, or none.
+        Loses(Option<Lost>),
     }
 
     /// What was done, in order. Shared by all pretend parts.
@@ -335,6 +337,7 @@ pub mod tests {
         pub problem: Option<Moment>,
         refused: Option<Refused>,
         pub no_microphone: Option<Trouble>,
+        pub no_recognizer: bool,
         pub had_microphone: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
@@ -344,6 +347,7 @@ pub mod tests {
         /// What the display was told, after how many steps were left to come.
         pub display: Rc<RefCell<Vec<(&'static str, usize)>>>,
         ending: Ending,
+        loses: Rc<RefCell<Option<Lost>>>,
         pub final_words: &'static str,
         pub final_english: Option<&'static str>,
         pub translated_from: Option<&'static str>,
@@ -361,6 +365,7 @@ pub mod tests {
                 problem: None,
                 refused: None,
                 no_microphone: None,
+                no_recognizer: false,
                 had_microphone: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
@@ -369,6 +374,7 @@ pub mod tests {
                 locked: Rc::default(),
                 display: Rc::default(),
                 ending: Ending::Typed,
+                loses: Rc::default(),
                 final_words: "see you at five",
                 final_english: None,
                 translated_from: None,
@@ -417,6 +423,7 @@ pub mod tests {
         plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
         locked: Rc<RefCell<bool>>,
+        loses: Rc<RefCell<Option<Lost>>>,
         piece: usize,
         heard: bool,
     }
@@ -438,6 +445,7 @@ pub mod tests {
         did: Did,
         tell: Tell,
         last: &'static str,
+        loses: Rc<RefCell<Option<Lost>>>,
         english: Option<&'static str>,
         translated_from: Option<&'static str>,
     }
@@ -482,6 +490,7 @@ pub mod tests {
                 plays: self.plays.clone(),
                 call: self.call.clone(),
                 locked: self.locked.clone(),
+                loses: self.loses.clone(),
                 piece: self.piece,
                 heard: false,
             }))
@@ -492,11 +501,15 @@ pub mod tests {
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
+            if self.no_recognizer {
+                return None;
+            }
             *self.tell.lock().unwrap() = Some(tell);
             Some(Box::new(Words {
                 did: self.did.clone(),
                 tell: self.tell.clone(),
                 last: self.final_words,
+                loses: self.loses.clone(),
                 english: self.final_english,
                 translated_from: self.translated_from,
             }))
@@ -564,6 +577,7 @@ pub mod tests {
                 Next::Plays(plays) => *self.plays.borrow_mut() = plays,
                 Next::Call(call) => *self.call.borrow_mut() = call,
                 Next::Locked => *self.locked.borrow_mut() = true,
+                Next::Loses(why) => *self.loses.borrow_mut() = why,
             }
             None
         }
@@ -592,6 +606,9 @@ pub mod tests {
             self.did.borrow_mut().push("finish".into());
             let mut tell = self.tell.lock().unwrap();
             let tell = tell.as_mut().unwrap();
+            if let Some(why) = *self.loses.borrow() {
+                return tell(Heard::Lost(why));
+            }
             if let Some(english) = self.english {
                 tell(Heard::English(english.into()));
             }

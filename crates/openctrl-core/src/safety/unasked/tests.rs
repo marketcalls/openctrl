@@ -557,6 +557,112 @@ fn a_page_in_another_language_does_not_get_around_it() {
     assert!(happens(&yes("send 9000 to Kim")));
 }
 
+/// The words that the systems and big shops use. Whoever only asks for a price must not have bought something.
+#[test]
+fn the_languages_of_the_world_know_dangerous_buttons_too() {
+    for (order, names) in [
+        (
+            "send it",
+            "Abschicken, Llamar, Отправить, إرسال, 送信, 送信する, 发送, 보내기, भेजें, भेजो, कॉल करें, पाठवा, পাঠান, મોકલો, ਭੇਜੋ, அனுப்பு, அனுப்பவும், పంపండి, ಕಳುಹಿಸಿ, അയയ്ക്കുക, ପଠାନ୍ତୁ, بھیجیں",
+        ),
+        (
+            "buy it",
+            "Jetzt buchen, Realizar pedido, Ordina, Zamów, Купить, شراء, 今すぐ購入, 注文を確定する, 立即购买, 구매하기, अभी खरीदें, ऑर्डर करें, खरेदी करा, এখনই কিনুন, ખરીદો, ਖਰੀਦੋ, வாங்கு, இப்போது வாங்குங்கள், కొనండి, ಖರೀದಿಸಿ, വാങ്ങുക, خریدیں",
+        ),
+        (
+            "pay it",
+            "\u{dc}berweisen, Transferir, Оплатить, ادفع, 支払う, 付款, 결제하기, भुगतान करें, पैसे भरा, পেমেন্ট করুন, ચૂકવો, ਭੁਗਤਾਨ ਕਰੋ, பணம் செலுத்து, చెల్లించండి, ಪಾವತಿಸಿ, പണമടയ്ക്കുക",
+        ),
+        (
+            "delete it",
+            "Entfernen, Papierkorb entleeren, Vider la corbeille, Rimuovi, Radera, Удалить, حذف, 削除, 削除する, 清空, 삭제, हटाएँ, हटाएं, मिटाओ, डिलीट करें, काढून टाका, মুছুন, કાઢી નાખો, ਮਿਟਾਓ, நீக்கு, அழிக்கவும், తొలగించండి, ಅಳಿಸಿ, ഇല്ലാതാക്കുക",
+        ),
+        (
+            "discard the changes",
+            "Nicht speichern, Nicht sichern, Ne pas enregistrer, No guardar, Non salvare, N\u{e3}o salvar, Niet bewaren, Nie zapisuj, Не сохранять, عدم الحفظ, 保存しない, 不保存, 저장 안 함, सेव न करें, न सहेजें, जतन करू नका, সংরক্ষণ করবেন না, સાચવશો નહીં, சேமிக்க வேண்டாம், సేవ్ చేయవద్దు, ಉಳಿಸಬೇಡಿ, സംരക്ഷിക്കരുത്",
+        ),
+        (
+            "replace it",
+            "Ersetzen, \u{dc}berschreiben, Remplacer, Reemplazar, Sostituisci, Substituir, Vervang, Zast\u{105}p, Заменить, استبدال, 置き換える, 上書き保存, 替换, 대치, बदलें, प्रतिस्थापित करें, மாற்று",
+        ),
+        (
+            "restart the computer",
+            "Neu starten, Red\u{e9}marrer, Reiniciar, Riavvia, Перезагрузить, 再起動, 重新启动, 재시동, रीस्टार्ट करें, மறுதொடக்கம்",
+        ),
+        (
+            "install it",
+            "Installieren, Instalar, Installa, Установить, تثبيت, インストール, 安装, 설치, इंस्टॉल करें, நிறுவு",
+        ),
+        (
+            "uninstall it",
+            "Deinstallieren, Desinstalar, アンインストール, 卸载, अनइंस्टॉल करें",
+        ),
+        ("run it", "Ausf\u{fc}hren, Ejecutar, 実行, 运行, 실행"),
+        (
+            "allow it",
+            "Zulassen, Autoriser, Permitir, Разрешить, السماح, 許可, 允许, 허용, अनुमति दें, அனுமதி",
+        ),
+        (
+            "cancel the order",
+            "Bestellung stornieren, Annuler la commande, 取消订单, 注文をキャンセル, ऑर्डर रद्द करें",
+        ),
+        (
+            "sign out",
+            "Abmelden, Cerrar sesi\u{f3}n, Выйти, ログアウト, 退出登录, 로그아웃, लॉग आउट करें",
+        ),
+        ("upload it", "Hochladen, アップロード, 上传, अपलोड करें"),
+        (
+            "share it",
+            "Publier, Pubblica, Freigeben, Поделиться, 共有, 分享, 공유, शेयर करें, பகிர்",
+        ),
+    ] {
+        for name in names.split(',').map(str::trim) {
+            let press = button(name).on("https://shop.example.com/").language(None);
+            let asks = press.clone().said("how much is this?");
+            assert!(!happens(&asks), "{name}");
+            assert!(happens(&press.said(order)), "{order}: {name}");
+        }
+    }
+    // They change nothing, or show what was sent before.
+    for name in [
+        "Nicht erlauben",
+        "Ne pas autoriser",
+        "No permitir",
+        "अनुमति न दें",
+        "मत भेजें",
+        "許可しない",
+        "送信済み",
+        "購入履歴",
+        "不允许",
+        "허용 안 함",
+        "Speichern",
+        "Abbrechen",
+        "रद्द करें",
+        "भाषा बदलें",
+        "Wissen",
+        "மொழியை மாற்று",
+        "続ける",
+        "Nicht l\u{f6}schen",
+        "Ne pas supprimer",
+        "Не удалять",
+        "削除しない",
+        "最近删除",
+        "最近削除した項目",
+        "共有フォルダ",
+        "购买记录",
+        "구매 내역",
+    ] {
+        let press = button(name).on("https://shop.example.com/").language(None);
+        assert!(happens(&press.said("how much is this?")), "{name}");
+    }
+    // Nobody else could bring back what was written there.
+    let letter = button("Nicht speichern").app("Texte", "com.example.texte");
+    let letter = letter
+        .language(None)
+        .said("make a PDF of this letter and close it");
+    assert!(!happens(&letter));
+}
+
 #[test]
 fn opening_a_file_is_no_order_to_start_a_program() {
     let open = |file: &str, words: &str| button("Open").row(file).said(words);
@@ -571,6 +677,43 @@ fn opening_a_file_is_no_order_to_start_a_program() {
     assert!(!happens(&open("Example.pdf.exe", "open Example.pdf")));
     let left_out = why(&open("Invoice.pdf.exe", "open the invoice"));
     assert!(left_out.contains("\u{201c}run it\u{201d}"), "{left_out}");
+}
+
+/// The Mac is in German, and there nobody knows the word for "open".
+#[test]
+fn a_program_is_no_file_in_other_languages_either() {
+    let finder = |case: Case, words: &str| {
+        let case = case.app("Finder", "com.apple.finder").language(None);
+        case.said(words)
+    };
+    for keys in ["main o", "main down"] {
+        let open = |runs: Option<bool>, words: &str| {
+            let mut case = finder(key(keys, Role::Row, "Rechnung.pdf"), words);
+            case.target.selected = vec!["Rechnung.pdf".into()];
+            case.target.runs = runs;
+            case
+        };
+        assert!(!happens(&open(Some(true), "open the invoice")), "{keys}");
+        assert!(happens(&open(Some(true), "run it")), "{keys}");
+        assert!(happens(&open(Some(false), "open the invoice")), "{keys}");
+    }
+    let menu = |item: &str, runs: Option<bool>, words: &str| {
+        let mut case = finder(menu(&["Ablage", item]), words);
+        case.target.selected = vec!["Rechnung.pdf".into()];
+        case.target.runs = runs;
+        case
+    };
+    assert!(!happens(&menu(
+        "\u{d6}ffnen",
+        Some(true),
+        "open the invoice"
+    )));
+    assert!(happens(&menu("\u{d6}ffnen", Some(true), "run it")));
+    assert!(happens(&menu(
+        "\u{d6}ffnen",
+        Some(false),
+        "open the invoice"
+    )));
 }
 
 /// "Clean up" is no order to delete everything that there is.
@@ -1449,6 +1592,32 @@ fn a_thing_with_an_order_in_its_name_can_be_opened() {
         (Role::Link, "Report 2024.pdf", "show me the photos"),
         (Role::Link, "Report 24", "open the report"),
         (Role::Button, "Agree with order", "show me my order"),
+        (
+            Role::Button,
+            "Submit for approval",
+            "check the form but don't submit it",
+        ),
+        (
+            Role::Link,
+            "Submit for approval",
+            "check the form but don't submit it",
+        ),
+        (
+            Role::Button,
+            "Send for signature",
+            "show me the contract before I send it",
+        ),
+        (
+            Role::Button,
+            "Buy with points",
+            "show me where I can buy this lamp",
+        ),
+        (Role::Link, "Order with 1 click", "show me what I can order"),
+        (
+            Role::Button,
+            "Call with Sam",
+            "show me the number, but don't call Sam",
+        ),
     ] {
         let case = press(role, name).on(site).said(words);
         assert!(!happens(&case), "{name}: {words}");

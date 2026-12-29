@@ -8,6 +8,7 @@ mod chosen;
 mod decision;
 mod draw;
 mod families;
+mod foreign;
 mod formula;
 mod judge;
 mod known;
@@ -327,6 +328,7 @@ mod tests {
             include_str!("safety/chosen.rs"),
             include_str!("safety/decision.rs"),
             include_str!("safety/families.rs"),
+            include_str!("safety/foreign.rs"),
             include_str!("safety/formula.rs"),
             include_str!("safety/judge.rs"),
             include_str!("safety/known.rs"),

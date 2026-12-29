@@ -97,6 +97,8 @@ pub struct Ended {
     pub in_part: bool,
     /// Their words were a text and no command, and it stands there now, or a part of it.
     pub wrote: bool,
+    /// As `Report` has it.
+    pub must_be_read: bool,
 }
 
 impl From<Problem> for Ended {
@@ -108,6 +110,7 @@ impl From<Problem> for Ended {
             numbered: None,
             in_part: false,
             wrote: false,
+            must_be_read: false,
         }
     }
 }
@@ -115,6 +118,8 @@ impl From<Problem> for Ended {
 /// Can go on after some endings.
 pub struct Job {
     rest: Rest,
+    /// What the person has said already for the time after this.
+    next: Vec<String>,
     /// The person's words, as long as nothing was done yet.
     fresh: Option<Wish>,
     /// What they asked for before.
@@ -146,6 +151,7 @@ impl Job {
         let wish = wish.into();
         Job {
             rest: Rest::new(told(&wish)),
+            next: Vec::new(),
             fresh: Some(wish),
             earlier: Vec::new(),
             local: None,
@@ -191,6 +197,11 @@ impl Job {
             self.said_to = front;
             self.rest.was_said_to(front);
         }
+    }
+
+    /// These commands wait until it is done.
+    pub fn comes_before(&mut self, next: Vec<String>) {
+        self.next = next;
     }
 
     /// It says what openctrl should have done instead.
@@ -316,6 +327,7 @@ impl Job {
                         numbered: None,
                         in_part: false,
                         wrote: false,
+                        must_be_read: report.must_be_read,
                     });
                 }
                 Played::NeedsAi(so_far) => {
@@ -340,7 +352,8 @@ impl Job {
             },
             computer: computer(tools.about_itself()),
         };
-        let rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
+        let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
+        rest.comes_before(std::mem::take(&mut self.next));
         let report = worker.go_on(rest);
         // The day may be far over its limit, and then a little more than the limit would still be nothing.
         let over_the_limits = |command: f64| {
@@ -356,6 +369,7 @@ impl Job {
         let scene = ending::card(&report, face.progress().clone(), more);
         let job = report.rest.map(|rest| Job {
             rest,
+            next: Vec::new(),
             fresh: None,
             earlier: Vec::new(),
             local: None,
@@ -378,6 +392,7 @@ impl Job {
             numbered,
             in_part: false,
             wrote: false,
+            must_be_read: report.must_be_read,
         })
     }
 
@@ -429,6 +444,7 @@ impl Job {
                     numbered: Some(numbered),
                     in_part: false,
                     wrote: false,
+                    must_be_read: false,
                 }));
             }
         };
@@ -711,6 +727,7 @@ impl Job {
             numbered: None,
             in_part: false,
             wrote: false,
+            must_be_read: false,
         }
     }
 }
@@ -922,6 +939,8 @@ pub mod tests {
         pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
         pub told: Mutex<Vec<String>>,
+        /// All that the person had said, in the last request.
+        pub said: Mutex<String>,
         /// The private apps that the person said yes to.
         pub allowed: Mutex<Vec<String>>,
         pub cannot_stop: Mutex<bool>,
@@ -1085,6 +1104,11 @@ pub mod tests {
             });
             let first: Vec<_> = first.collect();
             self.0.told.lock().unwrap().push(first.join("\n\n"));
+            let said = request.turns.iter().filter_map(|turn| match turn {
+                Turn::Person(text) => Some(text.as_str()),
+                _ => None,
+            });
+            *self.0.said.lock().unwrap() = said.collect::<Vec<_>>().join("\n\n");
             *self.0.asked.lock().unwrap() += 1;
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
@@ -1497,6 +1521,7 @@ pub mod tests {
                 }],
                 found_out: None,
             },
+            must_be_read: false,
             turns: 0,
             usage: Usage::default(),
             rest: None,

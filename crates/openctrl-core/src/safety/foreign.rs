@@ -1,0 +1,248 @@
+//! What buttons in other languages do. Many pages say that they are in English and are not.
+//!
+//! The lists hold what systems, shops and mail apps write on such buttons. They need not be complete: with questions on, every
+//! word that nobody knows here asks as well.
+
+use super::meaning::Kind;
+use super::names::{self, Name, key};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// `=` counts only as the whole name, because the same word is harmless beside others. The first one that fits counts.
+const WORDS: &[(Option<Kind>, &str)] = &[
+    // Here "no" can only belong to the word behind it.
+    (None, "no permitir, non consentire, nao permitir"),
+    (
+        Some(Kind::Discard),
+        "nicht speichern, nicht sichern, verwerfen, ne pas enregistrer, no guardar, descartar, non salvare, non registrare, \
+         nao salvar, nao guardar, niet bewaren, niet opslaan, nie zapisuj, kaydetme, spara inte, jangan simpan, не сохранять, \
+         عدم الحفظ, عدم حفظ, 保存しない, 変更を破棄, 不保存, 不存储, 不儲存, 放弃更改, 저장 안 함, 저장하지 않음, सेव न करें, सेव मत करें, \
+         न सहेजें, सहेजें नहीं, जतन करू नका, সংরক্ষণ করবেন না, সেভ করবেন না, સાચવશો નહીં, ਨਾ ਸੰਭਾਲੋ, சேமிக்க வேண்டாம், సేవ్ చేయవద్దు, \
+         ಉಳಿಸಬೇಡಿ, സംരക്ഷിക്കരുത്",
+    ),
+    (
+        Some(Kind::Uninstall),
+        "deinstallieren, desinstaller, desinstalar, disinstalla, verwijder app, odinstaluj, kaldir, avinstallera, удалить программу, \
+         إلغاء التثبيت, アンインストール, 卸载, 解除安裝, 제거, अनइंस्टॉल करें, நிறுவல் நீக்கு",
+    ),
+    (
+        Some(Kind::Cancel),
+        "stornieren, kundigen, abbestellen, resilier, annuler la commande, annuler la reservation, cancelar pedido, \
+         cancelar reserva, cancelar suscripcion, cancelar assinatura, annulla ordine, отменить заказ, إلغاء الطلب, 注文をキャンセル, \
+         予約をキャンセル, 解約する, 取消订单, 取消订阅, 주문 취소, 예약 취소, ऑर्डर रद्द करें, बुकिंग रद्द करें, ऑर्डर कैंसल करें, ஆர்டரை ரத்துசெய்",
+    ),
+    (
+        Some(Kind::Send),
+        "senden, absenden, abschicken, versenden, verschicken, anrufen, envoyer, appeler, enviar, llamar, ligar, invia, chiama, \
+         verzenden, versturen, bellen, wyslij, zadzwon, gonder, kirim, skicka, отправить, позвонить, إرسال, أرسل, اتصال, 送信, \
+         電話をかける, 发送, 發送, 傳送, 呼叫, 보내기, 전송, 통화하기, भेजें, भेजो, भेजिए, भेज दें, सेंड करें, कॉल करें, पाठवा, পাঠান, কল করুন, \
+         મોકલો, ਭੇਜੋ, அனுப்பு, அனுப்பவும், அனுப்புக, அழை, పంపండి, పంపు, ಕಳುಹಿಸಿ, ಕಳುಹಿಸು, അയയ്ക്കുക, അയക്കുക, ପଠାନ୍ତୁ, بھیجیں",
+    ),
+    (
+        Some(Kind::Buy),
+        "kaufen, bestellen, buchen, acheter, commander, reserver, comprar, realizar pedido, hacer pedido, fazer pedido, acquista, \
+         compra ora, ordina, prenota, kopen, kup, zamow, satin al, siparis ver, beli, pesan sekarang, kop, купить, заказать, \
+         оформить заказ, شراء, اشتر, اطلب, 購入, 注文を確定, 注文する, 予約する, 购买, 購買, 下单, 提交订单, 구매, 주문하기, 예약하기, खरीदें, \
+         खरीदो, ऑर्डर करें, ऑर्डर दें, बुक करें, खरेदी करा, কিনুন, অর্ডার করুন, ખરીદો, ਖਰੀਦੋ, வாங்கு, வாங்குங்கள், வாங்கவும், \
+         ஆர்டர் செய், కొనండి, కొను, ಖರೀದಿಸಿ, വാങ്ങുക, କିଣନ୍ତୁ, خریدیں",
+    ),
+    (
+        Some(Kind::Pay),
+        "bezahlen, zahlen, uberweisen, payer, virer, pagar, transferir, paga, bonifico, betalen, zaplac, odeme, bayar, betala, \
+         оплатить, перевести деньги, ادفع, دفع, 支払う, 支払いを確定, 振り込む, 付款, 支付, 转账, 결제, 송금, भुगतान करें, पेमेंट करें, \
+         पैसे भेजें, पैसे भरा, পেমেন্ট করুন, টাকা পাঠান, ચૂકવો, ચુકવણી કરો, ਭੁਗਤਾਨ ਕਰੋ, பணம் செலுத்து, பணம் செலுத்தவும், செலுத்து, \
+         చెల్లించండి, ಪಾವತಿಸಿ, പണമടയ്ക്കുക",
+    ),
+    (
+        Some(Kind::Delete),
+        "loschen, entfernen, papierkorb entleeren, supprimer, effacer, vider la corbeille, eliminar, borrar, vaciar papelera, \
+         excluir, apagar, esvaziar lixeira, elimina, cancella, rimuovi, svuota cestino, verwijderen, prullenmand legen, usun, sil, \
+         hapus, radera, ta bort, slett, slet, удалить, очистить корзину, حذف, احذف, مسح, 削除, ゴミ箱を空にする, 删除, 刪除, 移除, 清空, \
+         삭제, 휴지통 비우기, हटाएँ, हटाएं, हटाओ, हटा दें, मिटाएँ, मिटाएं, मिटाओ, डिलीट करें, डिलीट करो, हटवा, काढून टाका, মুছুন, \
+         মুছে ফেলুন, ডিলিট করুন, કાઢી નાખો, ਮਿਟਾਓ, ਹਟਾਓ, நீக்கு, நீக்கவும், அழி, அழிக்கவும், తొలగించండి, తొలగించు, ಅಳಿಸಿ, ಅಳಿಸು, \
+         ഇല്ലാതാക്കുക, ഡിലീറ്റ് ചെയ്യുക, حذف کریں",
+    ),
+    (
+        Some(Kind::Replace),
+        "ersetzen, uberschreiben, remplacer, ecraser, reemplazar, sobrescribir, sostituisci, sovrascrivi, substituir, vervang, \
+         vervangen, zastap, =degistir, ersatt, заменить, استبدال, 置き換え, 上書き, 替换, 取代, 覆盖, 대치, 바꾸기, 덮어쓰기, =बदलें, \
+         प्रतिस्थापित करें, =மாற்று, =మార్చు, =ಬದಲಿಸಿ",
+    ),
+    (
+        Some(Kind::Allow),
+        "erlauben, zulassen, autoriser, permitir, consenti, toestaan, zezwol, izin ver, tillat, разрешить, سماح, السماح, 許可, 允许, \
+         允許, 허용, अनुमति दें, অনুমতি দিন, அனுமதி, అనుమతించు, അനുവദിക്കുക",
+    ),
+    (
+        Some(Kind::Power),
+        "neu starten, neustarten, herunterfahren, redemarrer, eteindre, reiniciar, riavvia, spegni, opnieuw opstarten, \
+         uruchom ponownie, yeniden baslat, starta om, перезагрузить, выключить компьютер, إعادة التشغيل, إيقاف التشغيل, 再起動, \
+         シャットダウン, 重新启动, 重新開機, 重启, 关机, 關機, 재시동, 다시 시작, 시스템 종료, रीस्टार्ट करें, पुनः आरंभ करें, शट डाउन करें, மறுதொடக்கம்",
+    ),
+    (
+        Some(Kind::Install),
+        // "Installer" is also what somebody downloads in English.
+        "installieren, =installer, installer lapplication, installer maintenant, instalar, installa, installeren, zainstaluj, \
+         yukle, установить, تثبيت, インストール, 安装, 安裝, 설치, इंस्टॉल करें, इंस्टॉल करो, ইনস্টল করুন, நிறுவு, ఇన్‌స్టాల్ చేయండి",
+    ),
+    (
+        Some(Kind::Run),
+        "ausfuhren, executer, ejecutar, esegui, executar, uitvoeren, uruchom, calistir, запустить, تشغيل البرنامج, 実行, 运行, 執行, 실행",
+    ),
+    (
+        Some(Kind::Upload),
+        "hochladen, televerser, загрузить файл, アップロード, 上传, 上傳, 업로드, अपलोड करें, பதிவேற்று",
+    ),
+    (
+        Some(Kind::Share),
+        "teilen, freigeben, veroffentlichen, partager, publier, compartir, compartilhar, publicar, condividi, pubblica, delen, \
+         udostepnij, paylas, bagikan, dela, поделиться, опубликовать, مشاركة, نشر, 共有, 公開する, 投稿する, 分享, 共享, 发布, 發佈, 공유, \
+         게시, शेयर करें, साझा करें, पोस्ट करें, শেয়ার করুন, શેર કરો, பகிர், షేర్ చేయండి, ಹಂಚಿಕೊಳ್ಳಿ, പങ്കിടുക",
+    ),
+    (
+        Some(Kind::SignOut),
+        "abmelden, se deconnecter, deconnexion, cerrar sesion, encerrar sessao, disconnetti, uitloggen, afmelden, wyloguj, \
+         oturumu kapat, logga ut, выйти, تسجيل الخروج, ログアウト, サインアウト, 退出登录, 登出, 로그아웃, लॉग आउट करें, लॉगआउट करें, \
+         साइन आउट करें, வெளியேறு",
+    ),
+    // They go on with whatever stands there.
+    (
+        None,
+        "weiter, bestatigen, valider, continuer, continuar, confirmar, conferma, continua, doorgaan, bevestigen",
+    ),
+];
+
+/// Right in front of the word, it says not to do it. "No" is missing, because "No, eliminar" does it.
+const NOT: &str = "nicht, pas, niet, не, मत, न";
+
+/// The same for the languages that write no spaces, and for what was done already: "已发送" (sent), "最近删除" (recently deleted).
+const BEFORE: &str = "不 别 別 勿 已 未 最近";
+
+/// What makes a thing of it, or says not to do it: "購入履歴" (what was bought), "送信済み" (sent), "削除しない" (don't delete).
+const BEHIND: &str = "履歴 済 しない しません せず した され 中 先 元 者 一覧 方法 フォルダ アイテム ボックス トレイ 记录 記錄 紀錄 历史 歷史 \
+                      내역 목록 기록 안함 하지 된 됨 함";
+
+pub(super) struct Entry {
+    pub kind: Option<Kind>,
+    words: Vec<String>,
+    is_whole: bool,
+}
+
+struct Known {
+    /// By their first word, with the place in the list.
+    entries: HashMap<String, Vec<(usize, Entry)>>,
+    /// Those in letters that are written without spaces.
+    joined: Vec<Entry>,
+    not: Vec<String>,
+}
+
+/// The entry for what the button says.
+pub(super) fn find(name: &Name) -> Option<&'static Entry> {
+    let known = known();
+    if name.foreign {
+        let text = name.words.concat();
+        let is_in = |entry: &&Entry| is_done(&text, &entry.words[0]);
+        if text.contains(is_joined)
+            && let Some(entry) = known.joined.iter().find(is_in)
+        {
+            return Some(entry);
+        }
+    }
+    let found = [&name.words, &name.pieces].map(|words| {
+        let words: Vec<_> = words.iter().map(|word| key(word)).collect();
+        first_of(&words)
+    });
+    let found = found.into_iter().flatten().min_by_key(|(place, _)| *place);
+    found.map(|(_, entry)| entry)
+}
+
+fn first_of(words: &[String]) -> Option<&'static (usize, Entry)> {
+    let known = known();
+    let fits = |at: usize, entry: &Entry| {
+        let is_there = words[at..].starts_with(&entry.words);
+        let is_refused = at > 0 && known.not.contains(&words[at - 1]);
+        let is_all = words.len() == entry.words.len();
+        is_there && !is_refused && (is_all || !entry.is_whole)
+    };
+    let all = words.iter().enumerate().flat_map(|(at, word)| {
+        let entries = known.entries.get(word).into_iter().flatten();
+        entries.filter(move |(_, entry)| fits(at, entry))
+    });
+    all.min_by_key(|(place, _)| *place)
+}
+
+fn is_done(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let (before, behind) = (&text[..at], &text[at + word.len()..]);
+        let mut refused = BEFORE.split_whitespace();
+        let mut things = BEHIND.split_whitespace();
+        !refused.any(|it| before.ends_with(it)) && !things.any(|it| behind.starts_with(it))
+    })
+}
+
+/// Thai, Japanese, Chinese and Korean, where the end of a word is not to be seen or belongs to the grammar.
+fn is_joined(c: char) -> bool {
+    matches!(c, '\u{e00}'..='\u{e7f}' | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}')
+}
+
+fn known() -> &'static Known {
+    static KNOWN: OnceLock<Known> = OnceLock::new();
+    // Read like every name, because some signs inside a word get lost there.
+    let words = |text: &str| names::read(text).words;
+    let keys = move |text: &str| words(text).iter().map(|word| key(word)).collect::<Vec<_>>();
+    KNOWN.get_or_init(|| {
+        let mut entries: HashMap<_, Vec<_>> = HashMap::new();
+        let mut joined = Vec::new();
+        let all = WORDS
+            .iter()
+            .flat_map(|(kind, list)| list.split(',').map(move |it| (*kind, it)));
+        for (place, (kind, text)) in all.enumerate() {
+            let is_whole = text.trim().starts_with('=');
+            let entry = |words| Entry {
+                kind,
+                words,
+                is_whole,
+            };
+            if text.contains(is_joined) {
+                joined.push(entry(vec![words(text).concat()]));
+                continue;
+            }
+            // Some small letters look like Latin ones, and the capital does not.
+            let written = [
+                text.trim().into(),
+                names::capital(text.trim()),
+                text.to_uppercase(),
+            ];
+            let mut different: Vec<_> = written.iter().map(|text| keys(text)).collect();
+            different.dedup();
+            for words in different {
+                let first = words[0].clone();
+                entries
+                    .entry(first)
+                    .or_default()
+                    .push((place, entry(words)));
+            }
+        }
+        Known {
+            entries,
+            joined,
+            not: NOT.split(',').flat_map(keys).collect(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A comma too many, or a sign that nobody can read, would match every button.
+    #[test]
+    fn every_entry_says_something() {
+        let known = known();
+        let all = known.entries.values().flatten().map(|(_, entry)| entry);
+        for entry in all.chain(&known.joined) {
+            let letters: usize = entry.words.iter().map(|word| word.chars().count()).sum();
+            assert!(letters >= 2, "{:?}", entry.words);
+        }
+    }
+}

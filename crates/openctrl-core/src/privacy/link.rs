@@ -16,7 +16,16 @@ pub struct Link {
     pub next_line: bool,
 }
 
-const IS: [&str; 6] = ["is", "ist", "es", "est", "è", "है"];
+const IS: [&str; 10] = [
+    "is", "ist", "lautet", "es", "est", "è", "é", "है", "hai", "：",
+];
+
+/// The same in languages without spaces, where the value follows at once.
+const IS_JOINED: [&str; 7] = ["は", "が", "是", "为", "為", "는", "은"];
+
+/// Whose it is. "Your code is" says more than "code is".
+pub const WHOSE: &str = "your my the ihr ihre dein deine mein meine das die votre ton mon le la tu su mi il tuo suo o seu आपका आपकी \
+    मेरा मेरी உங்கள் என்";
 
 /// Words between a label and its value that say nothing.
 const FILLERS: &str = "no nos number num nr value field text input box id card here again confirm confirmation new current was \
@@ -26,6 +35,32 @@ const FILLERS: &str = "no nos number num nr value field text input box id card h
 pub fn has(list: &str, word: &str) -> bool {
     list.split_ascii_whitespace()
         .any(|one| one.eq_ignore_ascii_case(word))
+}
+
+/// Where the word ends that the next one explains: "482913 is your", "482913 ist Ihr", "482913 est votre". `sure`: more words may
+/// stand between them, and "482913 आपका" is enough.
+pub fn explained(before: &str, sure: bool) -> Option<usize> {
+    let joined = ["", "あなたの", "お客様の", "您的", "你的"];
+    let joined = joined.iter().find_map(|whose| {
+        let before = before.strip_suffix(whose)?;
+        IS_JOINED.iter().find_map(|is| before.strip_suffix(is))
+    });
+    if let Some(before) = joined {
+        return Some(before.trim_end().len());
+    }
+    let is_whose = |text: &str| text.ends_with(' ') && has(WHOSE, text.trim_end());
+    let linked = IS.iter().chain(&["as"]).filter_map(|is| {
+        let is = format!(" {is} ");
+        let at = before.rfind(&is)?;
+        let after = &before[at + is.len()..];
+        let near = after.is_empty() || is_whose(after);
+        (!after.contains(". ") && (sure || near)).then_some(at)
+    });
+    let whose = || {
+        let (rest, last) = before.strip_suffix(' ')?.rsplit_once(' ')?;
+        (sure && has(WHOSE, last)).then_some(rest.len())
+    };
+    linked.max().or_else(whose)
 }
 
 /// From the end of a label to where its value begins.
@@ -85,8 +120,9 @@ pub fn link(r: Reader, from: usize) -> Option<Link> {
                     r.at(at).is_ascii_alphabetic() || r.at(at) >= 0x80
                 });
                 let word = r.part(at, word_end).to_lowercase();
+                let is_joined = IS_JOINED.contains(&word.as_str());
                 let whole = !is_digit(&r, word_end) && r.at(word_end) != b'_';
-                if whole && IS.contains(&word.as_str()) {
+                if is_joined || (whole || word == "：") && IS.contains(&word.as_str()) {
                     link.said = true;
                 } else if !whole || link.said || !has(FILLERS, &word) {
                     link.value = at;
@@ -121,13 +157,16 @@ pub fn far_links(r: Reader, from: usize) -> impl Iterator<Item = Link> {
         r.at(at) != b'\n' && !(sentence_ends && next.is_ascii_uppercase())
     });
     let sentence = r.part(from, end);
-    let is = sentence
-        .match_indices(" is")
-        .filter(|(at, _)| sentence[at + 3..].starts_with([' ', ':']));
-    let mut places: Vec<_> = is
-        .chain(sentence.match_indices(": "))
-        .map(|(at, sign)| from + at + sign.len())
-        .collect();
+    let is = IS.iter().flat_map(|is| {
+        let all = sentence.match_indices(is).filter(|(at, is)| {
+            sentence[..*at].ends_with(' ') && sentence[at + is.len()..].starts_with([' ', ':'])
+        });
+        all.map(|(at, is)| at + is.len())
+    });
+    let colons = sentence
+        .match_indices(": ")
+        .map(|(at, sign)| at + sign.len());
+    let mut places: Vec<_> = is.chain(colons).map(|at| from + at).collect();
     places.sort_unstable();
     let links = places
         .into_iter()

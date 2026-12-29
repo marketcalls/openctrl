@@ -275,8 +275,8 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
-    fn wait(&self) {
-        self.engine.wait();
+    fn wait(&self) -> bool {
+        self.engine.wait()
     }
 
     fn add(&self, wish: &Wish) -> bool {

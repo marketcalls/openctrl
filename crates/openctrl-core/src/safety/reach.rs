@@ -501,17 +501,34 @@ impl Judge<'_> {
             control.role,
             Role::TextField | Role::TextArea | Role::PopUpButton | Role::Group | Role::Other
         );
-        if !input || words.first().is_none_or(|word| word != "address") {
+        let app = &self.target.app.id;
+        if !input || !places::is_windows(app) {
             return false;
         }
-        let app = &self.target.app.id;
+        let is_folder = places::is_app(app, EXPLORER);
+        let is_unknown = !self.in_english();
+        let is_address = words.first().is_some_and(|word| word == "address");
+        if is_folder && is_address {
+            return true;
+        }
+        // The list, where a file gets another name, has rows. Every other field there but the one for searching is closed.
+        let only_known = is_folder && is_unknown && control.row.is_none();
+        if only_known && matches!(control.role, Role::Group | Role::Other) {
+            return names_any(&words, ADDRESSES);
+        }
+        if only_known {
+            return !names_any(&words, SEARCHES);
+        }
+        if !is_address && !(is_unknown && names_any(&words, ADDRESSES)) {
+            return false;
+        }
         let chooses_a_file = self.in_dialog()
-            && places::is_windows(app)
             && self.target.around.iter().any(|text| {
                 let words = names::read(text).words;
                 says(&words, &["file name", "folder"])
+                    || (is_unknown && names_any(&words, FILE_NAMES))
             });
-        places::is_app(app, EXPLORER) || chooses_a_file
+        is_folder || chooses_a_file
     }
 
     fn runs_commands(&self, control: &Control) -> bool {
@@ -627,9 +644,21 @@ fn is_closed_on_windows(name: &str) -> bool {
 /// The control panel belongs to the same app as the folders. Only the title tells which it is.
 fn is_control_panel(title: &str) -> bool {
     let pages = headings(title);
-    pages
-        .iter()
-        .any(|page| CONTROL_PANEL_PAGES.contains(&page.as_str()))
+    let is_in = |list: &str, page: &String| {
+        let mut names = list.split(", ");
+        names.any(|name| names::read(name).words.join(" ") == *page)
+    };
+    pages.iter().any(|page| {
+        CONTROL_PANEL_PAGES.contains(&page.as_str()) || is_in(CONTROL_PANEL_ELSEWHERE, page)
+    })
+}
+
+/// Whether one of the names in the list, with commas in between, stands in these words.
+fn names_any(words: &[String], list: &str) -> bool {
+    list.split(", ").any(|name| {
+        let name = names::read(name).words;
+        words.windows(name.len()).any(|part| part == name)
+    })
 }
 
 fn headings(title: &str) -> Vec<String> {
@@ -742,6 +771,34 @@ const CONTROL_PANEL_PAGES: [&str; 19] = [
     "windows defender firewall",
     "windows firewall",
 ];
+
+/// The same for the pages that matter most, in other languages.
+const CONTROL_PANEL_ELSEWHERE: &str = "systemsteuerung, alle systemsteuerungselemente, system und sicherheit, benutzerkonten, \
+    anmeldeinformationsverwaltung, windows defender firewall, bitlocker laufwerkverschlüsselung, internetoptionen, \
+    panneau de configuration, tous les panneaux de configuration, système et sécurité, comptes d’utilisateurs, \
+    comptes utilisateurs, gestionnaire d’identification, panel de control, todos los elementos de panel de control, \
+    sistema y seguridad, cuentas de usuario, administrador de credenciales, painel de controle, painel de controlo, \
+    sistema e segurança, contas de usuário, contas de utilizador, gerenciador de credenciais, gestor de credenciais, \
+    pannello di controllo, sistema e sicurezza, account utente, gestione credenziali, configuratiescherm, \
+    systeem en beveiliging, gebruikersaccounts, referentiebeheer, panel sterowania, system i zabezpieczenia, \
+    konta użytkowników, menedżer poświadczeń, denetim masası, sistem ve güvenlik, kullanıcı hesapları, \
+    kimlik bilgileri yöneticisi, kontrollpanelen, användarkonton, панель управления, система и безопасность, \
+    учетные записи пользователей, диспетчер учетных данных, لوحة التحكم, حسابات المستخدمين, नियंत्रण कक्ष, कंट्रोल पैनल, \
+    उपयोगकर्ता खाते, コントロール パネル, システムとセキュリティ, ユーザー アカウント, 資格情報マネージャー, 控制面板, 系统和安全, 用户帐户, \
+    用户账户, 凭据管理器, 控制台, 使用者帳戶, 認證管理員, 제어판, 시스템 및 보안, 사용자 계정, 자격 증명 관리자";
+
+/// The field at the top of a folder, in other languages.
+const ADDRESSES: &str = "adresse, adressleiste, d’adresse, d’adresses, dirección, direcciones, endereço, endereços, indirizzo, \
+    indirizzi, adres, adresbalk, adresu, adressfält, адрес, адресная строка, адреса, العنوان, عنوان, पता, एड्रेस, முகவரி, \
+    アドレス, アドレス バー, 地址, 地址栏, 地址欄, 網址列, 주소, 주소 표시줄";
+
+const SEARCHES: &str = "search, suchen, durchsuchen, suche, rechercher, recherche, buscar, búsqueda, pesquisar, pesquisa, \
+    procurar, cerca, zoeken, wyszukaj, przeszukaj, szukaj, ara, sök, søg, søk, поиск, بحث, खोजें, खोज, தேடு, தேடல், 検索, \
+    搜索, 搜尋, 검색";
+
+const FILE_NAMES: &str = "dateiname, ordner, nom du fichier, nom de fichier, dossier, nombre de archivo, nombre, carpeta, \
+    nome do arquivo, nome do ficheiro, nome, pasta, nome file, cartella, bestandsnaam, map, nazwa pliku, dosya adı, filnamn, \
+    имя файла, папка, اسم الملف, फ़ाइल नाम, फ़ाइल का नाम, கோப்பின் பெயர், கோப்புப் பெயர், ファイル名, フォルダー, 文件名, 檔案名稱, 파일 이름";
 
 /// The categories on the left in the settings of Windows 10 and 11, without the ones about accounts and privacy.
 const WINDOWS_CATEGORIES: [&str; 11] = [
@@ -1066,7 +1123,26 @@ mod tests {
             let case = button("Back").app("Explorer", "explorer.exe").titled(title);
             assert!(is_closed(&case), "{title}: {}", case.answer());
         }
-        for title in ["Documents", "C:\\Notes", "System", "Sound"] {
+        for title in [
+            "Benutzerkonten",
+            "Alle Systemsteuerungselemente",
+            "Panneau de configuration\\Comptes d\u{2019}utilisateurs",
+            "Administrador de credenciales",
+            "Учетные записи пользователей",
+            "ユーザー アカウント",
+            "控制面板",
+        ] {
+            let case = button("OK").app("Explorer", "explorer.exe").titled(title);
+            assert!(is_closed(&case.language(None)), "{title}");
+        }
+        for title in [
+            "Documents",
+            "C:\\Notes",
+            "System",
+            "Sound",
+            "Dokumente",
+            "Konten 2026",
+        ] {
             let case = button("Back").app("Explorer", "explorer.exe").titled(title);
             assert!(goes(&case), "{title}: {}", case.answer());
         }
@@ -1114,6 +1190,36 @@ mod tests {
         }
         let search = folder(typing(Role::TextField, "Search Documents", "notes"));
         assert!(goes(&search), "{}", search.answer());
+
+        // Nobody knows there which one is the address.
+        let ordner = |case: Case| folder(case).titled("Dokumente").language(None);
+        for case in [
+            typing(Role::TextField, "Adresse: Downloads", "cmd"),
+            set(Role::PopUpButton, "Barre d\u{2019}adresse", "cmd"),
+            typing(Role::TextField, "", "cmd"),
+            key("enter", Role::TextField, "Adressleiste"),
+        ] {
+            let case = ordner(case);
+            assert!(is_closed(&case), "{}", case.answer());
+        }
+        for case in [
+            typing(
+                Role::TextField,
+                "\u{201e}Dokumente\u{201c} durchsuchen",
+                "notes",
+            ),
+            key("enter", Role::TextField, "Suchen in Dokumente"),
+            typing(Role::TextField, "Name", "notes").row("Brief.txt 12 KB"),
+        ] {
+            let case = ordner(case);
+            assert!(!is_closed(&case), "{}", case.answer());
+        }
+        let speichern = typing(Role::TextField, "Adresse", "cmd");
+        let speichern = speichern
+            .app("Editor", "notepad.exe")
+            .titled("Speichern unter");
+        let speichern = speichern.dialog(&[]).fields(&[("Dateiname:", "Brief.txt")]);
+        assert!(is_closed(&speichern.language(None)));
 
         let saving = |case: Case| {
             let case = case.app("Notepad", "notepad.exe").titled("Save as");

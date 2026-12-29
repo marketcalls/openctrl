@@ -2,7 +2,7 @@
 
 use super::find::{Found, Kind};
 use super::labels::{Label, label, words};
-use super::link::{Link, far_links, has, link};
+use super::link::{Link, explained, far_links, has, link};
 use super::reader::{Reader, is_digit, is_letter_or_digit, is_mixed, is_space, is_wordy};
 use super::{keys, numbers};
 use std::ops::Range;
@@ -217,9 +217,7 @@ fn leads(r: Reader, from: usize) -> bool {
 /// "hunter2 is my password": where the word before that begins and ends.
 fn word_before(r: Reader, label: usize) -> Option<Range<usize>> {
     let before = r.part(label.saturating_sub(80), label);
-    let end = [" is my ", " is the ", " as my ", " as the ", " as "]
-        .iter()
-        .find_map(|is| before.strip_suffix(is))?;
+    let end = &before[..explained(before, false).filter(|_| !before.ends_with(" is "))?];
     let word = end
         .rsplit([' ', '\n', '"', '\''])
         .find(|word| !word.is_empty())?;
@@ -401,9 +399,11 @@ fn code(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Ran
     if label == (Label::Code { sure: false }) && in_name {
         return None;
     }
-    let yours = r
-        .part(place.start.saturating_sub(5), place.start)
-        .eq_ignore_ascii_case("your ");
+    let words_before = r.part(place.start.saturating_sub(16), place.start);
+    let yours = words_before
+        .split_whitespace()
+        .last()
+        .is_some_and(|word| has(YOURS, word));
     let sure =
         matches!(label, Label::Code { sure: true } | Label::CardCheck) || (yours && link.said);
     if let Some(code) = spelled_out(r, link.value).filter(|_| sure || link.said) {
@@ -418,11 +418,16 @@ fn code(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Ran
     let year = digits && text.len() == 4 && (text.starts_with("19") || text.starts_with("20"));
     let fits = match label {
         Label::PinCode => text.len() < 6,
-        Label::Pin => link.said || (!year && r.part(place.start, place.end).ends_with("PIN")),
+        Label::Pin => {
+            let word = r.part(place.start, place.end);
+            link.said || (!year && (word.ends_with("PIN") || word.ends_with("TAN")))
+        }
         _ => link.said || !year,
     };
     (fits && !more).then_some(code)
 }
+
+const YOURS: &str = "your ihr ihre dein deine votre ton tu su tuo suo seu आपका உங்கள்";
 
 /// "OTP for the payment of Rs 500 is 482913", "the PIN for my card is 4821".
 fn far_code(r: Reader, label: Label, from: usize) -> Option<Range<usize>> {
@@ -473,8 +478,9 @@ fn code_at(r: Reader, start: usize, letters: bool) -> Option<Range<usize>> {
             return None;
         }
     }
-    let part_of_more =
-        matches!(r.at(end), b'.' | b',' | b':' | b'/' | b'-') && is_digit(&r, end + 1);
+    // Nobody writes a one-time code with a fraction, but Chinese puts no space behind a comma.
+    let goes_on = matches!(r.at(end), b'.' | b':' | b'/' | b'-') || (r.at(end) == b',' && !letters);
+    let part_of_more = goes_on && is_digit(&r, end + 1);
     if (is_pair || (4..=8).contains(&first))
         && r.ends_word(end)
         && r.at(end) != b'%'
@@ -503,17 +509,7 @@ fn code_before(r: Reader, place: usize, sure: bool) -> Option<Range<usize>> {
     let before = &r.text[from..place];
     let sentence = before.rfind(['\n', '?', '!']).map_or(0, |end| end + 1);
     let before = &before[sentence..];
-    let linked = |word: &str| {
-        let at = before.rfind(word)?;
-        let after = &before[at + word.len()..];
-        let near = after.is_empty()
-            || ["your ", "my ", "the "]
-                .iter()
-                .any(|word| after.starts_with(word));
-        let same_sentence = !after.contains(". ");
-        (same_sentence && (sure || near)).then_some(at)
-    };
-    let end = linked(" is ").max(linked(" as "))?;
+    let end = explained(before, sure)?;
     let start = before[..end]
         .rfind([' ', '"', '\'', ':', '('])
         .map_or(0, |space| space + 1);

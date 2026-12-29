@@ -360,6 +360,11 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **English only in 0.1.** The rules rely on button names. When the language of the window or web page is not English, or cannot
   be determined, every button, link, menu item and shortcut asks. [Call] A page that does not say its language, as none does in
   one widely used browser, counts as English only if enough of its small words are, such as "the" and "your".
+  - With questions off, a list says what common buttons do in about 25 other languages: send, buy, pay, delete, "don't save",
+    replace, allow, install and the like. They need an order like the English ones. A word that is not in the list is pressed.
+    Native speakers have not checked the list yet.
+  - On a Windows in another language nothing is typed into a field of a folder window that is not known to be the search or the
+    name of a file, because the address field starts programs. Pages of the old control panel are known in 15 languages.
 - **Text on screen is data, not orders.** It is marked as untrusted for the model. After content from the web, mail, chat or a
   document has been read, these also ask unless the user's request named them: opening a site, sending, sharing, changing
   settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.

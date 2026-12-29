@@ -45,7 +45,8 @@ const LABELS: &[(Label, &str)] = &[
     (
         Label::Password,
         "password, passwd, passwort, kennwort, pwd, passcode, pass word, contraseña, senha, mot de passe, \
-         wachtwoord, wifi key, wi fi key, network key, пароль, पासवर्ड, कूटशब्द, 密码, パスワード",
+         wachtwoord, wifi key, wi fi key, network key, пароль, पासवर्ड, कूटशब्द, 密码, パスワード, hasło, lösenord, şifre, \
+         kata sandi, كلمة المرور, পাসওয়ার্ড, પાસવર્ડ, ਪਾਸਵਰਡ, கடவுச்சொல், పాస్వర్డ్, పాస్\u{200c}వర్డ్, ಪಾಸ್ವರ್ಡ್, പാസ്വേഡ്, 密碼, 비밀번호",
     ),
     (Label::Pass, "pass, pw, pswd"),
     (
@@ -71,21 +72,30 @@ const LABELS: &[(Label, &str)] = &[
         Label::Code { sure: true },
         "otp, one time password, one time passcode, one time code, one time pin, verification code, \
          authentication code, authenticator, authorization code, auth code, login code, log in code, sign in code, \
-         access code, confirmation code, fa code, mfa code, otp code, sms code, bestätigungscode, ओटीपी",
+         access code, confirmation code, fa code, mfa code, otp code, sms code, bestätigungscode, einmalpasswort, \
+         einmalkennwort, einmalcode, anmeldecode, code de vérification, code de confirmation, code à usage unique, \
+         código de verificación, código de confirmación, código de verificação, código de confirmação, codice di verifica, \
+         codice di conferma, verificatiecode, kod weryfikacyjny, doğrulama kodu, код подтверждения, رمز التحقق, ओटीपी, \
+         सत्यापन कोड, ওটিপি, ઓટીપી, ਓਟੀਪੀ, ஓடிபி, சரிபார்ப்பு குறியீடு, சரிபார்ப்புக் குறியீடு, ఓటీపీ, ಒಟಿಪಿ, ഒടിപി, 認証コード, \
+         確認コード, 验证码, 校验码, 驗證碼, 인증번호, 인증코드",
     ),
-    (Label::Code { sure: false }, "code, código, कोड"),
+    (
+        Label::Code { sure: false },
+        "code, código, codice, कोड, குறியீடு",
+    ),
     (
         Label::Codes,
         "backup codes, recovery codes, backup code, recovery code",
     ),
     (
         Label::Pin,
-        "pin, mpin, m pin, tpin, upi pin, atm pin, card pin, पिन",
+        "pin, mpin, m pin, tpin, upi pin, atm pin, card pin, पिन, tan",
     ),
     (Label::PinCode, "pin code, pincode, पिन कोड"),
     (
         Label::CardCheck,
-        "cvv, cvc, cvn, security code, card verification code, card security code, card code",
+        "cvv, cvc, cvn, security code, card verification code, card security code, card code, sicherheitscode, \
+         code de sécurité, código de seguridad, código de segurança, codice di sicurezza, セキュリティコード",
     ),
     (
         Label::Number(Kind::Card, 12, 19),
@@ -156,6 +166,22 @@ static BY_WORD: LazyLock<Labels> = LazyLock::new(|| {
     all
 });
 
+/// The labels for codes that stand between other words without a space: "認証コードは".
+static JOINED: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    let codes = LABELS
+        .iter()
+        .filter(|(label, _)| matches!(label, Label::Code { .. } | Label::CardCheck));
+    let names = codes.flat_map(|(_, names)| names.split(", "));
+    names
+        .filter(|name| has_no_spaces(name.as_bytes()))
+        .collect()
+});
+
+/// Whether it begins with a letter of Japanese, Chinese or Korean.
+fn has_no_spaces(bytes: &[u8]) -> bool {
+    bytes.first().is_some_and(|b| matches!(b, 0xe3..=0xed))
+}
+
 /// All words. `dbPassword`, `DB_PASSWORD` and `db-password` are two each.
 pub fn words(r: Reader) -> Vec<Range<usize>> {
     let is_letter = |b: u8| b.is_ascii_alphabetic() || b >= 0x80;
@@ -176,11 +202,37 @@ pub fn words(r: Reader) -> Vec<Range<usize>> {
             at
         };
         if start < end {
-            words.push(start..end);
+            in_words(r, start..end, &mut words);
         }
         at = end;
     }
     words
+}
+
+/// Mostly it is one word. Otherwise a label in the middle is a word of its own.
+fn in_words(r: Reader, all: Range<usize>, words: &mut Vec<Range<usize>>) {
+    let mut start = all.start;
+    if all.len() <= 200 && (all.clone()).any(|at| has_no_spaces(&r.bytes[at..])) {
+        let text = r.part(all.start, all.end);
+        let first = |from: usize| {
+            let found = JOINED.iter().filter_map(|name| {
+                let at = text.get(from..)?.find(name)?;
+                Some(from + at..from + at + name.len())
+            });
+            found.min_by_key(|place| place.start)
+        };
+        while let Some(label) = first(start - all.start) {
+            let label = all.start + label.start..all.start + label.end;
+            if start < label.start {
+                words.push(start..label.start);
+            }
+            words.push(label.clone());
+            start = label.end;
+        }
+    }
+    if start < all.end {
+        words.push(start..all.end);
+    }
 }
 
 /// `Code` in `errorCode` and in `HTTPCode`.

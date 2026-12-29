@@ -67,7 +67,9 @@ Each part is useful without the next one, and goes to the owner to try.
      it at once.
    - The words on the button of a card that is shown press that button, such as "open the settings".
    - If a sentence gets lost, because the speech service cannot be reached or the recognition breaks off, the bar says so and goes
-     on listening. After three in a row it stops and says why.
+     on listening. After three in a row it stops and says why. While a task runs it goes on listening, or nobody could say
+     "stop" any more. Only a wrong key, no credit or a model that does not load ends it then, and the bar says that Esc twice still
+     stops the task. If the same happens beside a film or in a call, the bar says that it does not even hear "stop".
    - It listens as soon as the bar opens, unless a switch under Speech is off. The switch is only there after the person has loaded
      what speech needs. Without that, the bar says nothing about it, and a click on the microphone leads to the settings.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.

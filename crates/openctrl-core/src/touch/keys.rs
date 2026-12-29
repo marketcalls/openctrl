@@ -218,6 +218,10 @@ pub(super) fn new_line(words: &[&str]) -> Option<Wanted> {
 }
 
 impl Stroke {
+    pub(super) fn is_a_line(&self) -> bool {
+        matches!(self, Stroke::Wanted(Wanted::NewLine | Wanted::NewParagraph))
+    }
+
     /// Whether it makes sense only where there are pages. Elsewhere the same keys do something else, such as moving a line of
     /// a text or closing the window.
     pub(super) fn is_for_pages(&self) -> bool {

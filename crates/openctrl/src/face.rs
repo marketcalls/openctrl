@@ -131,11 +131,12 @@ impl Buttons {
         self.shared.answered.notify_all();
     }
 
-    /// The person speaks, and may want something else than what comes next.
-    pub fn wait(&self) {
+    /// The person speaks, and may want something else than what comes next. Returns whether it waits for their words.
+    pub fn wait(&self) -> bool {
         if self.hears {
             self.signal.pause();
         }
+        self.hears
     }
 
     /// Whether it is over soon by itself. Not while it waits for an answer.

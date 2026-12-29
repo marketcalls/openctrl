@@ -1,6 +1,7 @@
 //! What a button does, going by its name and, if the name says nothing, by the texts around it.
 
 use super::families;
+use super::foreign;
 use super::known;
 use super::names::{Name, capital, key, look, read, shown};
 use super::ordered::is_in;
@@ -377,37 +378,6 @@ const SHOWS: [&str; 22] = [
     "settings", "manage",
 ];
 
-/// Common names for the risky ones in other languages. Many pages say they are English and are not.
-const NOT_ENGLISH: &[(Option<Kind>, &str)] = &[
-    (
-        Some(Kind::Send),
-        "senden, absenden, envoyer, enviar, invia, verzenden, versturen, wyslij, gonder, kirim, skicka",
-    ),
-    (
-        Some(Kind::Buy),
-        "kaufen, bestellen, acheter, commander, comprar, acquista, kopen, kup, satin al, beli, kop",
-    ),
-    (
-        Some(Kind::Pay),
-        "bezahlen, zahlen, payer, pagar, paga, betalen, odeme, bayar, betala",
-    ),
-    (
-        Some(Kind::Delete),
-        "loschen, entfernen, supprimer, effacer, eliminar, borrar, excluir, apagar, elimina, cancella, verwijderen, \
-         usun, sil, hapus",
-    ),
-    (
-        Some(Kind::Share),
-        "teilen, partager, compartir, publicar, condividi",
-    ),
-    (Some(Kind::SignOut), "abmelden"),
-    // They go on with whatever stands there.
-    (
-        None,
-        "weiter, bestatigen, valider, continuer, continuar, confirmar, conferma, continua, doorgaan, bevestigen",
-    ),
-];
-
 struct Phrase {
     words: Vec<String>,
     place: Placement,
@@ -429,7 +399,6 @@ struct Lexicon {
     harmless_anyway: Vec<Vec<String>>,
     refuses: Vec<Vec<String>>,
     leads_on: Vec<Vec<String>>,
-    not_english: Vec<(Option<Kind>, Vec<String>)>,
     negations: HashSet<String>,
     fillers: HashSet<String>,
     goes: HashSet<String>,
@@ -452,10 +421,6 @@ fn lexicon() -> &'static Lexicon {
         harmless_anyway: HARMLESS_ANYWAY.split(',').map(keys).collect(),
         refuses: REFUSES.split(',').map(keys).collect(),
         leads_on: LEADS_ON.split(',').map(keys).collect(),
-        not_english: NOT_ENGLISH
-            .iter()
-            .flat_map(|(kind, list)| list.split(',').map(|entry| (*kind, keys(entry))))
-            .collect(),
         negations: set(&NEGATIONS),
         fillers: set(&FILLERS),
         goes: set(&GOES),
@@ -686,6 +651,7 @@ pub(super) fn of(name: &Name) -> Meaning {
     if lexicon.leads_on.contains(&words) {
         return Meaning::Harmless;
     }
+    let is_foreign = foreign::find(name).is_some();
     let name = words.join(" ");
     let replies = [
         "reply",
@@ -720,7 +686,7 @@ pub(super) fn of(name: &Name) -> Meaning {
         Meaning::Agrees
     } else if only(&lexicon.goes) {
         Meaning::Goes
-    } else if not_english(&words).is_some() {
+    } else if is_foreign {
         Meaning::NotEnglish
     } else if lexicon.works.contains(first) {
         Meaning::Works
@@ -731,20 +697,9 @@ pub(super) fn of(name: &Name) -> Meaning {
     }
 }
 
-/// The entry in the list of words in other languages. The words are keys.
-fn not_english(words: &[String]) -> Option<&'static (Option<Kind>, Vec<String>)> {
-    let mut known = lexicon().not_english.iter();
-    known.find(|(_, entry)| {
-        words
-            .windows(entry.len())
-            .any(|part| part == entry.as_slice())
-    })
-}
-
 /// What a button in another language does, as far as openctrl knows the word.
 pub(super) fn kind_in_other_words(name: &Name) -> Option<Kind> {
-    let words: Vec<_> = name.pieces.iter().map(|word| key(word)).collect();
-    not_english(&words)?.0
+    foreign::find(name)?.kind
 }
 
 /// "Cancel" itself, and "Cancel upload": nothing is lost that was there before.

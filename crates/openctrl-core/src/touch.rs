@@ -100,6 +100,14 @@ pub enum Touched {
 /// Up to this number, which is as many as a look holds. More would cover each other, and nobody can read them.
 const MOST_NUMBERS: usize = 400;
 
+impl Touch {
+    /// The next sentence can belong to the same text.
+    pub fn writes(&self) -> bool {
+        let is_line = |stroke: &Stroke| stroke.is_a_line();
+        matches!(self, Touch::Type(..)) || matches!(self, Touch::Keys(stroke, _) if is_line(stroke))
+    }
+}
+
 pub fn read(text: &str) -> Option<Touch> {
     if let Some((text, field)) = text::read(text) {
         return Some(Touch::Type(text, field));

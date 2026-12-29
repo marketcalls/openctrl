@@ -49,6 +49,8 @@ impl Judge<'_> {
         ];
         /// "Call with Sam", but not "Call Sam"
         const IS_A_THING: &str = "with of on about";
+        /// "Submit for approval" and "Order with 1 click" are no things.
+        const CAN_BE_ONE: &str = "call report request message purchase";
         /// "Order from Example Kitchen" orders something.
         const FROM_SOMEBODY: &str = "from for";
         if !matches!(risk.kind, Kind::Send | Kind::Buy) || !risk.leads {
@@ -56,8 +58,9 @@ impl Judge<'_> {
         }
         let next = name.words.get(risk.said.len()).map(String::as_str);
         let next = next.unwrap_or_default();
-        let is_thing =
-            is_in(IS_A_THING, next) || (risk.kind == Kind::Send && is_in(FROM_SOMEBODY, next));
+        let said: Vec<_> = risk.said.iter().map(String::as_str).collect();
+        let is_thing = matches!(said[..], [word] if is_in(CAN_BE_ONE, word))
+            && (is_in(IS_A_THING, next) || (risk.kind == Kind::Send && is_in(FROM_SOMEBODY, next)));
         let fits = match control.role {
             Role::Row | Role::Cell => self.in_browser() || self.in_files(),
             Role::Link => is_thing || has_ending(control.name.trim()) || is_numbered(control, risk),
@@ -66,11 +69,11 @@ impl Judge<'_> {
         };
         let request = self.told.request();
         let wants = |verb: &&str| {
-            let said = risk.said.iter().map(String::as_str);
+            let said = said.iter().copied();
             let phrase: Vec<_> = std::iter::once(*verb).chain(said).collect();
             request.says_to(&phrase) == Some(true)
         };
-        fits && LOOKS.iter().any(wants)
+        fits && LOOKS.iter().any(wants) && request.says_to(&said) != Some(false)
     }
 }
 

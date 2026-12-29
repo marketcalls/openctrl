@@ -889,10 +889,15 @@ impl Judge<'_> {
         if on_windows && OF_WINDOWS.contains(&name) {
             return Decision::Go;
         }
-        if !self.in_english() {
-            return self.not_english(&named(keys));
-        }
         let dialog = self.in_dialog();
+        let opens = matches!(name, "main o" | "main down") && !types(control.role);
+        if !self.in_english() {
+            let unknown = self.not_english(&named(keys));
+            return match opens && !dialog {
+                true => self.opens(Some(control)).and(|| unknown),
+                false => unknown,
+            };
+        }
         match name {
             "main v" | "main shift v" | "main alt shift v" => self.type_into(Some(control), None),
             // Opens the field for the path of a folder.

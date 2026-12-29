@@ -15,8 +15,8 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{
-    Aside, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP,
-    SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, meter,
+    Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK,
+    PLAYS_BUT_STOP, SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, meter,
 };
 use asked::Asked;
 use futures::StreamExt;
@@ -130,6 +130,8 @@ pub struct Bar {
     begins_to_speak: Option<To>,
     /// What stands above Resume, if it is not only that the person took the mouse.
     your_turn: Option<String>,
+    /// They said only this to the task, and what they want instead comes next.
+    no: Option<Wish>,
     /// For the question that is shown.
     asked: Asked,
     /// The person went to the settings to repair what had ended the task.
@@ -313,6 +315,7 @@ impl Bar {
             speaks_to: None,
             begins_to_speak: None,
             your_turn: None,
+            no: None,
             asked: Asked::new(),
             repairs: false,
             leaves: false,
@@ -385,7 +388,9 @@ impl Bar {
                 return cx.notify();
             }
             To::Task { paused } if is_last => return self.task_hears(moment, paused, window, cx),
-            To::Task { .. } => self.engine.wait(),
+            To::Task { .. } => {
+                self.engine.wait();
+            }
             To::Question if !matches!(self.scene, Some(Scene::Question { write: true, .. })) => {
                 return self.question_hears(moment, window, cx);
             }
@@ -476,7 +481,9 @@ impl Bar {
             (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
             (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
                 // "Go on" could come from the film as well.
-                self.waits("Click Resume to go on");
+                if !self.waits("Click Resume to go on") {
+                    self.submit(Wish::spoken("wait", None), window, cx);
+                }
             }
             (Aside::Sound(words), To::Task { paused: false }) => {
                 self.engine.add(&Wish::spoken(words, None));
@@ -533,10 +540,15 @@ impl Bar {
         }
     }
 
+    fn is_beside_sound(&self) -> bool {
+        self.open.is_some_and(|open| open.plays || open.taken)
+    }
+
     /// Why it does not hear everything now.
     fn trouble(&self) -> Option<&'static str> {
         match (self.open?, self.who_listens()) {
             (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
+            (Open { lost: true, .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
             (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
             (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
             (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
@@ -588,8 +600,12 @@ impl Bar {
                 !paused
             }
             Moment::Over(wish) => match self.short_for_task(&wish) {
-                Some(Short::Wait) => self.waits("Say “go on” when I should continue"),
-                Some(Short::No) => self.waits("What should I do instead?"),
+                // A row of keys cannot wait, so for that it is a new command.
+                Some(Short::Wait) if self.waits("Say “go on” when I should continue") => false,
+                Some(Short::No) if self.waits("What should I do instead?") => {
+                    self.no = Some(wish);
+                    false
+                }
                 Some(short @ (Short::GoOn | Short::Yes | Short::Kind | Short::Leave)) => {
                     if short == Short::Leave && wish.in_english().contains("listen") {
                         cx.emit(BarEvent::Listen(false));
@@ -598,11 +614,12 @@ impl Bar {
                     }
                     let goes_on = !paused || matches!(short, Short::GoOn | Short::Yes);
                     if goes_on {
+                        self.no = None;
                         self.engine.press(Action::Resume);
                     }
                     goes_on
                 }
-                _ if self.engine.add(&wish) => {
+                _ if self.adds(&wish) => {
                     self.own = None;
                     true
                 }
@@ -643,11 +660,25 @@ impl Bar {
         short
     }
 
-    /// Until the person says more. Returns whether the task goes on.
+    /// Until the person says more. Returns whether the task can do that.
     fn waits(&mut self, why: &str) -> bool {
-        self.engine.wait();
-        self.your_turn = Some(why.into());
-        false
+        let waits = self.engine.wait();
+        if waits {
+            self.your_turn = Some(why.into());
+        }
+        waits
+    }
+
+    /// If they said only "no" before, the task hears both, or it would not know that it did something wrong.
+    fn adds(&mut self, wish: &Wish) -> bool {
+        let no = self.no.take().filter(|_| wish.short().is_none());
+        match no {
+            Some(mut all) => {
+                all.add(wish);
+                self.engine.add(&all)
+            }
+            None => self.engine.add(wish),
+        }
     }
 
     /// Whether the words of the person stand where a task would be.
@@ -1011,6 +1042,7 @@ impl Bar {
         self.speaks_to = None;
         self.begins_to_speak = None;
         self.your_turn = None;
+        self.no = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         cx.notify();
     }
@@ -1127,6 +1159,7 @@ impl Bar {
         }
         if !matches!(scene, Scene::Paused(_)) {
             self.your_turn = None;
+            self.no = None;
         }
         let is_over = match scene {
             Scene::Problem { .. } => !self.engine.is_unfinished(),
@@ -1732,6 +1765,8 @@ pub mod tests {
         pub show: RefCell<Option<Show>>,
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
         pub works: std::cell::Cell<bool>,
+        /// Whatever runs takes in no words, such as a row of keys or an app that opens.
+        pub is_deaf: std::cell::Cell<bool>,
         pub asked_back: std::cell::Cell<bool>,
         pub app_asks: std::cell::Cell<bool>,
         pub has_typed: std::cell::Cell<bool>,
@@ -1807,11 +1842,15 @@ pub mod tests {
             self.forgotten.set(self.forgotten.get() + 1);
         }
 
-        fn wait(&self) {
-            self.waits.set(true);
+        fn wait(&self) -> bool {
+            self.waits.set(!self.is_deaf.get());
+            !self.is_deaf.get()
         }
 
         fn add(&self, wish: &Wish) -> bool {
+            if self.is_deaf.get() {
+                return false;
+            }
             if self.works.get() {
                 self.waits.set(false);
                 self.added.borrow_mut().push(wish.words.clone());
@@ -2269,6 +2308,22 @@ pub mod tests {
             assert!(desk.engine.added.borrow().is_empty(), "{words}");
             assert!(shows(&desk, "Resume", cx), "{words}");
             hear(&desk, [open(), says("the blue"), over("the blue one")], cx);
+            // Without the "no" it would not know that it did something wrong.
+            let expected = match words {
+                "No." => "No.\nthe blue one",
+                _ => "the blue one",
+            };
+            assert_eq!(*desk.engine.added.borrow(), [expected]);
+        }
+        // They have changed their mind in between.
+        for in_between in [Scene::Working(Progress::default()), done()] {
+            let desk = at_work(cx);
+            hear(&desk, [open(), over("No.")], cx);
+            desk.show(Scene::Paused(Progress::default()), cx);
+            hear(&desk, [open(), over("Go on.")], cx);
+            desk.show(in_between, cx);
+            desk.show(Scene::Working(Progress::default()), cx);
+            hear(&desk, [open(), over("the blue one")], cx);
             assert_eq!(*desk.engine.added.borrow(), ["the blue one"]);
         }
     }
@@ -2940,6 +2995,21 @@ pub mod tests {
         assert_eq!(trouble(&desk, cx), Some(TAKEN_BUT_STOP));
         hear(&desk, [plays()], cx);
         assert_eq!(trouble(&desk, cx), Some(PLAYS_BUT_STOP));
+        // Beside sound nobody can simply say it again, and "stop" would get lost as well.
+        let lost = |plays, taken| {
+            Moment::Open(Open {
+                lost: true,
+                plays,
+                taken,
+                ..Open::default()
+            })
+        };
+        hear(&desk, [lost(true, false)], cx);
+        assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
+        hear(&desk, [lost(false, true)], cx);
+        assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
+        hear(&desk, [lost(false, false)], cx);
+        assert_eq!(trouble(&desk, cx), Some(LOST));
         hear(&desk, [open()], cx);
         assert_eq!(trouble(&desk, cx), None);
         for text in [TAKEN, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN_BUT_STOP] {
@@ -3299,6 +3369,25 @@ pub mod tests {
         );
     }
 
+    /// "What should I do instead?" would be no help while the keys go on.
+    #[gpui::test]
+    fn a_no_reaches_also_what_takes_in_no_words(cx: &mut TestAppContext) {
+        for words in ["No.", "Wait."] {
+            let desk = at_work(cx);
+            desk.engine.is_deaf.set(true);
+            hear(&desk, [Moment::Starting], cx);
+            let said = openctrl_core::Wish::spoken(words, None);
+            hear(&desk, [Moment::Over(said)], cx);
+            assert_eq!(submitted(&desk), ["plan it", words]);
+        }
+        for aside in [Aside::Wait, Aside::Pause] {
+            let desk = at_work(cx);
+            desk.engine.is_deaf.set(true);
+            hear(&desk, [plays(), Moment::Aside(aside)], cx);
+            assert_eq!(submitted(&desk), ["plan it", "wait"]);
+        }
+    }
+
     /// Nobody can have read it by then.
     #[gpui::test]
     fn a_word_that_was_said_before_the_answer_came_leaves_it_there(cx: &mut TestAppContext) {
@@ -3333,6 +3422,14 @@ pub mod tests {
             answers("now the attic", false, cx).0,
             ["plan it", "now the attic"]
         );
+        // They saw it being done, so that is what they do not want.
+        let desk = at_work(cx);
+        hear(&desk, [Moment::Starting], cx);
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        let said = openctrl_core::Wish::spoken("No.", None);
+        hear(&desk, [Moment::Over(said)], cx);
+        assert_eq!(submitted(&desk), ["plan it", "No."]);
     }
 
     #[gpui::test]

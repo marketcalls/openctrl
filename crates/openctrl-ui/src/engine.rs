@@ -50,8 +50,9 @@ pub trait Engine {
     /// The numbers are gone from the screen. From now on a number is only a number.
     fn numbers_left(&self) {}
 
-    /// The person speaks to the task that runs, so it waits, until `add` or Resume.
-    fn wait(&self);
+    /// The person speaks to the task that runs, so it waits, until `add` or Resume. Returns whether it does: a row of keys or an
+    /// app that opens takes in no words.
+    fn wait(&self) -> bool;
 
     /// The task goes on with what they said. Returns whether there was one that could still hear it.
     fn add(&self, wish: &Wish) -> bool;

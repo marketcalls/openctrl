@@ -353,6 +353,9 @@ mod tests {
         say(&desk, "Yes.", cx);
         assert!(desk.engine.pressed.borrow().is_empty());
         assert!(line(&desk, cx).starts_with("Say the number too"));
+        // Whoever begins anew does not see why the last words were no answer.
+        hear(&desk, [Moment::Starting], cx);
+        assert!(line(&desk, cx).ends_with("“no”, or what to do instead"));
         say(&desk, &format!("Yes {shown}."), cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
     }
@@ -427,7 +430,11 @@ mod tests {
     /// Only somebody who sees the bar knows the number, also for a question that takes a plain yes in silence.
     #[gpui::test]
     fn beside_a_film_every_yes_needs_the_number(cx: &mut TestAppContext) {
-        for by_voice in [ByVoice::WithNumber, ByVoice::Plainly] {
+        for by_voice in [
+            ByVoice::WithNumber,
+            ByVoice::Plainly,
+            ByVoice::WhileDictating,
+        ] {
             let desk = asks(by_voice, cx);
             let shown = number(&desk, cx);
             beside(&desk, yes(if shown == 23 { 24 } else { 23 }), cx);
@@ -479,6 +486,49 @@ mod tests {
         assert!(desk.engine.pressed.borrow().is_empty());
         assert!(desk.engine.added.borrow().is_empty());
         assert!(desk.engine.answered.borrow().is_empty());
+    }
+
+    /// The core knows the usual words for a yes in many languages, but not the words for all numbers.
+    #[gpui::test]
+    fn an_answer_in_another_language_counts_by_its_english(cx: &mut TestAppContext) {
+        let tamil = |english: String| Wish::spoken("ஆமா நாற்பத்தேழு", Some(&english));
+        let desk = asks(ByVoice::WithNumber, cx);
+        let yes = tamil(format!("yes {}", number(&desk, cx)));
+        hear(&desk, [Moment::Starting, Moment::Over(yes)], cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+        let desk = asks(ByVoice::WithNumber, cx);
+        let yes = tamil(format!("yes {}", number(&desk, cx)));
+        beside(&desk, Aside::Yes(yes), cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    /// Words after a dictated text can be its next sentence, but a "stop" is none.
+    #[gpui::test]
+    fn a_stop_to_a_question_about_a_text_stops_it(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::WhileDictating, cx);
+        say(&desk, "Stop.", cx);
+        assert_eq!(*desk.engine.added.borrow(), ["Stop."]);
+        assert_eq!(submitted(&desk).len(), 1);
+    }
+
+    #[gpui::test]
+    fn the_line_below_says_how_to_answer(cx: &mut TestAppContext) {
+        let which = [("Photo Studio", Weight::Quiet), ("Cancel", Weight::No)];
+        let desk = at_work(cx);
+        desk.show(asked(ByVoice::Plainly, &which), cx);
+        assert_eq!(line(&desk, cx), "Say which one, or something else");
+        let mut name = asked(ByVoice::Plainly, &[]);
+        if let Scene::Question { write, .. } = &mut name {
+            *write = true;
+        }
+        desk.show(name, cx);
+        // What is heard already stands in the field.
+        let now = Listening {
+            words: "Budget".into(),
+            ..Listening::default()
+        };
+        hear(&desk, [Moment::Starting, Moment::Listening(now)], cx);
+        assert_eq!(line(&desk, cx), "Say it or type it");
     }
 
     /// To "Write this, or do it?" a yes says nothing. As a new command it would end the question.

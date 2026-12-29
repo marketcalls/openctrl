@@ -137,6 +137,7 @@ impl<'w, 'a> Replay<'w, 'a> {
             about: None,
             painted: self.run.memory.painted,
             read_in: self.run.memory.told.read_in,
+            must_be_read: false,
             turns: 0,
             usage: Usage::default(),
             rest: None,

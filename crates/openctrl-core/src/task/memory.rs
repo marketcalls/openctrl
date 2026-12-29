@@ -69,6 +69,10 @@ pub struct Rest {
     pub(super) wished: bool,
     /// Why the last step was left out, for a person who wants no questions. They hear it at the end.
     pub(super) left_out: Option<String>,
+    /// As `Report` has it.
+    pub(super) must_be_read: bool,
+    /// What the person has said already for the time after this.
+    pub(super) next: Vec<String>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
@@ -154,6 +158,11 @@ impl Rest {
         self.told.said_to = front;
     }
 
+    /// These commands wait until it is done.
+    pub fn comes_before(&mut self, next: Vec<String>) {
+        self.next = next;
+    }
+
     pub fn new(told: Told) -> Rest {
         // The same words from somebody who speaks English can be another request.
         let own = told.words.as_deref();
@@ -194,6 +203,8 @@ impl Rest {
             announced: false,
             wished: false,
             left_out: None,
+            must_be_read: false,
+            next: Vec::new(),
             learned: false,
             look_closer: false,
             kept: None,

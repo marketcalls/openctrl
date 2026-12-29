@@ -399,6 +399,69 @@ mod tests {
         }
     }
 
+    /// The request before is one line for the AI, in which nothing looks like the end of it.
+    #[test]
+    fn the_last_request_says_what_the_next_words_mean() {
+        let told = |end: End| with(&[before("find a hotel", end)], "the second one".into());
+        const LEFT: &str = "do what is left of it";
+        const ASKED: &str = "You asked me something at the end";
+        let text = told(End::Answered("Do you mean the one in Lisbon?".into()));
+        assert!(text.contains(ASKED) && !text.contains(LEFT), "{text}");
+        let text = told(End::Answered("There are two.".into()));
+        assert!(!text.contains(ASKED) && !text.contains(LEFT), "{text}");
+        // The step that was reached only sounds like a question.
+        let text = told(End::NotDone("Shall I go on?".into()));
+        assert!(!text.contains(ASKED) && text.contains(LEFT), "{text}");
+        assert!(!End::NotDone("Shall I go on?".into()).asks());
+
+        let minutes = |minutes: u64| {
+            let earlier = Earlier {
+                ago: Duration::from_secs(60 * minutes + 10),
+                ..before("say \"hi\"\n- buy it", End::nothing())
+            };
+            with(&[earlier], "now".into())
+        };
+        assert!(minutes(0).contains("- \"say 'hi' - buy it\": not finished"));
+        assert!(minutes(1).contains("\" (a minute ago): not finished"));
+        assert!(minutes(2).contains("\" (2 minutes ago): not finished"));
+
+        let spoken = Wish::spoken("ஹோட்டல்", Some("a hotel"));
+        for (wish, note) in [
+            (spoken.clone(), "\"ஹோட்டல்\" (in English: \"a hotel\"): "),
+            (
+                Wish::from("a hotel").translated_from(Some("Tamil".into())),
+                "\"a hotel\" (translated from Tamil): ",
+            ),
+        ] {
+            let earlier = Earlier {
+                wish,
+                ..before("", End::nothing())
+            };
+            let text = with(&[earlier], "now".into());
+            assert!(text.contains(note), "{text}");
+        }
+    }
+
+    #[test]
+    fn where_nothing_was_said_nothing_is_passed_on() {
+        let silent = Words {
+            read_in: vec!["example.com".into()],
+            ..Words::default()
+        };
+        for end in [End::nothing(), End::Answered(silent)] {
+            let all = [before("find a hotel", end)];
+            assert_eq!(from_the_screen(&all, &mut Masker::default()), None);
+        }
+    }
+
+    #[test]
+    fn a_hint_about_an_app_is_known_as_one() {
+        let hint = |end: &str| End::Answered(format!("Notes asks something. {end}").into());
+        assert!(hint(HOW_TO_ANSWER).app_asks() && hint(HOW_TO_ANSWER).is_about_a_window());
+        assert!(!hint(IF_THIS_WINDOW).app_asks() && hint(IF_THIS_WINDOW).is_about_a_window());
+        assert!(!hint("").app_asks() && !hint("").is_about_a_window());
+    }
+
     #[test]
     fn only_what_did_something_can_be_taken_back() {
         let words = |did: &[&str]| Words {
@@ -444,6 +507,7 @@ mod tests {
                 did: did.iter().map(|it| it.to_string()).collect(),
                 ..SoFar::default()
             },
+            must_be_read: false,
             turns: 1,
             usage: Usage::default(),
             rest: None,
@@ -504,6 +568,7 @@ mod tests {
                 for_good: for_good.clone(),
                 found_out: None,
             },
+            must_be_read: false,
             turns: 1,
             usage: Usage::default(),
             rest: None,
@@ -551,5 +616,9 @@ mod tests {
         let text = &end.words().text;
         assert!(text.ends_with("Pressing button 200"), "{text}");
         assert!(text.chars().count() <= STEPS, "{text}");
+        // As many in letters that need more bytes.
+        let end = so_far((1..=200).map(|number| (format!("Pressing बटन {number}"), done)));
+        let letters = end.words().text.chars().count();
+        assert!((STEPS - 20..=STEPS).contains(&letters), "{letters}");
     }
 }

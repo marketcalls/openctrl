@@ -134,9 +134,17 @@ impl Judge<'_> {
         }
         if is_order_to_open(last) || below("open with") {
             self.opens(control.filter(|control| !types(control.role)))
+        } else if self.in_files() && !self.in_english() && self.may_open(name) {
+            self.ask_to_open(&self.programs(control), &[])
         } else {
             Decision::Go
         }
+    }
+
+    /// Nobody knows what it is called in every language.
+    fn may_open(&self, command: &str) -> bool {
+        let name = names::read(command);
+        meaning::of(&name) == Meaning::Unknown && !says(&name.words, &ONLY_ABOUT_IT)
     }
 
     /// Everything that would be opened and starts something for certain.

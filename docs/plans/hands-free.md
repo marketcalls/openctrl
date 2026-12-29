@@ -79,8 +79,13 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   you mean this window." The same goes for a new question of the same app. A choice by number is not held up by that.
 - **What is said while openctrl types or presses keys** waits until that is done, and so does everything that is said while an app
   opens. "Press down ten times" and then "press enter" are two commands, one after the other. If the first one does not work,
-  openctrl names what it has not done. "Stop", "no" and "wait" end all of it. A task with the AI hears new words at once, as
-  before.
+  openctrl names what it has not done. "Stop", "no" and "wait" end all of it, also the keys that are being pressed. A task with the
+  AI hears new words at once, as before.
+- **What waits behind a question waits longer.** If openctrl shows numbers, the next command begins after one of them is chosen.
+  Behind a task with the AI it begins only if the AI is done without an answer to read, a doubt or a step that it left out. The
+  AI knows what waits and does nothing of it.
+- **"No, the other one"** takes back everything that waits. The AI gets these words together with what they are about. Right after
+  "type …" they can be the next sentence of the text, so they take nothing back there.
 - **"No, I meant Kim"** right after a text is a correction and is not written into it. After "no", openctrl asks "What should I do
   instead?", and what is said within a minute is the answer. "Sorry, I meant to call you" stays a sentence for Sam. What was wrong
   is not done from memory again.

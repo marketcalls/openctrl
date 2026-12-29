@@ -87,6 +87,9 @@ const PHRASES: &[(Short, &[&str])] = &[
             "dont do that",
             "dont do it",
             "dont do this",
+            "no dont do that",
+            "no dont do it",
+            "no dont do this",
             "never mind",
             "nevermind",
             "leave it",
@@ -416,6 +419,19 @@ mod tests {
                 "Leave it.",
             ],
         );
+    }
+
+    #[test]
+    fn a_no_with_a_dont_behind_it_is_a_stop_too() {
+        all_are(
+            Some(Short::Stop),
+            &[
+                "No, don't do it.",
+                "no, don’t do that",
+                "No! Don't do this!",
+            ],
+        );
+        assert_eq!(short("No, don't delete it"), None);
     }
 
     #[test]

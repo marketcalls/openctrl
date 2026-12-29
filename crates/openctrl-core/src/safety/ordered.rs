@@ -712,12 +712,27 @@ impl Request {
         if (by + 1..sentence).any(|at| is_request(at) && not_now(at)) {
             return true;
         }
+        /// "Send Kim a message that I have to check it first" says what the message says.
+        const LETTERS: &str = "message mail email text note letter";
+        let is_said = |at: usize, part: usize, ends: &str| {
+            let before = (part..at).rev();
+            let mut before = before.take_while(|&at| !is_in(ends, self.text(at)));
+            before.any(|at| self.text(at) == "that" && is_in(LETTERS, self.before(at)))
+        };
         // "Send it to Sam. No, don't do it"
         let dont_do_it = |at: usize| {
+            /// Whoever speaks makes no pause before it: "a message that I am late no don't do it".
+            const TURNS: &str = "and but then no stop wait sorry actually";
+            let part = self.start(at, Gap::Comma).max(by);
+            // "Book it. If they want a deposit, don't do it"
+            let sentence = self.start(at, Gap::Stop);
+            let depends = sentence > by && is_in("if unless", self.text(sentence));
             is_in("dont never", self.text(at))
                 && self.after(at) == "do"
                 && is_in("it that this", self.after(at + 1))
                 && matches!(self.after(at + 2), "" | "now" | "yet" | "today" | "please")
+                && !depends
+                && !is_said(at, part, TURNS)
         };
         if (by + 1..self.words.len()).any(|at| is_request(at) && dont_do_it(at)) {
             return true;
@@ -725,20 +740,11 @@ impl Request {
         if is_in(MAKES, self.text(by)) {
             return false;
         }
-        /// "Send Kim a message that I have to check it first" says what the message says.
-        const LETTERS: &str = "message mail email text note letter";
-        let is_said = |at: usize, part: usize| {
-            let mut before = (part..at).rev();
-            let mut before = before
-                .by_ref()
-                .take_while(|&at| !is_in("and but then", self.text(at)));
-            before.any(|at| self.text(at) == "that" && is_in(LETTERS, self.before(at)))
-        };
         let is_first = |at: usize| {
             let part = self.start(at, Gap::Comma).max(by);
             let has = |list: &str| (part..at).any(|at| is_in(list, self.text(at)));
             is_in("first beforehand", self.text(at))
-                && !is_said(at, part)
+                && !is_said(at, part, "and but then")
                 && (self.after(at).is_empty() || is_in("and then before so please", self.after(at)))
                 && !is_in("the my at your", self.before(at))
                 && has("me i")
