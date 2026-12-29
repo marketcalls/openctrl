@@ -259,6 +259,8 @@ impl Run<'_, '_> {
             memory
                 .record
                 .begin(action, approved.target(), look, asked, foreign);
+            let places = page::painted(action, approved.target());
+            self.memory.touched.extend(places);
             let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
             let result = self.worker.desktop.act(approved, self.worker.signal);
@@ -303,6 +305,7 @@ impl Run<'_, '_> {
         let on_canvas = match action {
             Action::Draw(..) => true,
             Action::ClickAt { .. } => is_painted(target.control.as_ref()),
+            Action::DragAt { .. } => is_painted(target.drop.as_ref()),
             _ => false,
         };
         let place = place_of(&target.app, target.window.as_ref()).filter(|_| on_canvas)?;
@@ -390,7 +393,9 @@ impl Run<'_, '_> {
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn. The system said that it worked.
             _ if is_adjusted || is_drawn => Last::Changed,
-            _ if seen.same_after(&self.memory.newest, action) => Last::Unchanged,
+            _ if seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
+                Last::Unchanged
+            }
             _ => Last::Changed,
         };
         self.memory.see(seen);
@@ -594,7 +599,8 @@ fn can_commit(action: &Action) -> bool {
         | Action::Draw(..)
         | Action::Type(..)
         | Action::Key(..)
-        | Action::ClickAt { .. } => true,
+        | Action::ClickAt { .. }
+        | Action::DragAt { .. } => true,
     }
 }
 
@@ -633,6 +639,7 @@ fn commits_late(action: &Action) -> bool {
         Action::Press(_)
             | Action::DoubleClick(_)
             | Action::ClickAt { .. }
+            | Action::DragAt { .. }
             | Action::Menu(_)
             | Action::Key(..)
             | Action::Drag { .. }
@@ -649,6 +656,9 @@ fn site(action: &Action, target: &Target) -> Option<String> {
             place_of(&target.app, target.window.as_ref())
         }
         Action::ClickAt { .. } if is_painted(target.control.as_ref()) => {
+            place_of(&target.app, target.window.as_ref())
+        }
+        Action::DragAt { .. } if is_painted(target.drop.as_ref()) => {
             place_of(&target.app, target.window.as_ref())
         }
         _ => None,

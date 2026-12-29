@@ -7,8 +7,11 @@ use super::memory::{control, controls_of};
 use super::same::is_same_title;
 use crate::action::Action;
 use crate::clock::is_the_same_but_for_clocks;
+use crate::drawing::Spot;
+use crate::pixels::{BLOCK, differ};
 use crate::privacy::{Masked, Masker};
-use crate::screen::{Control, Look, Role, Trouble, visible};
+use crate::safety::is_painted;
+use crate::screen::{Control, Look, Place, Role, Target, Trouble, visible};
 use std::cmp::Ordering;
 use std::time::{Duration, Instant};
 
@@ -41,15 +44,18 @@ pub(super) enum Hidden {
 impl Seen {
     /// Nothing happened between these two. The focus does not count: it also moves when a button was pressed in vain. Neither
     /// does what goes on by itself: a clock, the slider of a player, the number of new messages in the title of another window.
-    pub(super) fn same(&self, other: &Seen) -> bool {
-        same(self, other, true)
+    ///
+    /// `painted` are the places where only a picture could show it, see [`painted`]. The rest of a picture says nothing: a caret
+    /// blinks in it, and an advertisement moves.
+    pub(super) fn same(&self, other: &Seen, painted: &[Place]) -> bool {
+        same(self, other, painted, true)
     }
 
     /// The same, when this step came between them.
-    pub(super) fn same_after(&self, before: &Seen, action: &Action) -> bool {
+    pub(super) fn same_after(&self, before: &Seen, action: &Action, painted: &[Place]) -> bool {
         let is_slider =
             |id| control(&before.look, id).is_none_or(|control| control.role == Role::Slider);
-        same(before, self, !controls_of(action).any(is_slider))
+        same(before, self, painted, !controls_of(action).any(is_slider))
     }
 
     /// Why openctrl can do nothing in the front window, for the person.
@@ -62,9 +68,33 @@ impl Seen {
     }
 }
 
-fn same(one: &Seen, other: &Seen, sliders_go_on: bool) -> bool {
+/// Where this step can do something that no list shows, because the app paints it itself.
+pub(super) fn painted(action: &Action, target: &Target) -> Vec<Place> {
+    let around = |(x, y): Spot| Place {
+        x: x - BLOCK / 2.0,
+        y: y - BLOCK / 2.0,
+        width: BLOCK,
+        height: BLOCK,
+    };
+    match action {
+        Action::ClickAt { x, y, .. } if is_painted(target.control.as_ref()) => {
+            vec![around((*x, *y))]
+        }
+        Action::DragAt { from, to } if is_painted(target.drop.as_ref()) => {
+            vec![around(*from), around(*to)]
+        }
+        Action::ClickAt { .. } | Action::DragAt { .. } => vec![],
+        _ => {
+            let area = target.control.iter();
+            let area = area.filter(|control| is_painted(Some(control)));
+            area.map(|control| control.place).collect()
+        }
+    }
+}
+
+fn same(one: &Seen, other: &Seen, painted: &[Place], sliders_go_on: bool) -> bool {
     if let (Some(then), Some(now)) = (&one.look.picture, &other.look.picture)
-        && then != now
+        && differ(then, now, painted)
     {
         return false;
     }
@@ -412,13 +442,13 @@ mod tests {
         before.look.controls[0].place.width = 20.0;
         let mut after = look("10:00", "(4) Inbox", "off");
         after.look.controls[0].place.width = 25.0;
-        assert!(before.same(&after));
-        assert!(!before.same(&look("10:00", "(4) Inbox", "on")));
+        assert!(before.same(&after, &[]));
+        assert!(!before.same(&look("10:00", "(4) Inbox", "on"), &[]));
         // The player jumped, or another mailbox opened.
-        assert!(!before.same(&look("0:00", "(3) Inbox", "off")));
-        assert!(!before.same(&look("9:59", "(3) Sent", "off")));
+        assert!(!before.same(&look("0:00", "(3) Inbox", "off"), &[]));
+        assert!(!before.same(&look("9:59", "(3) Sent", "off"), &[]));
         // A number alone could be an amount.
-        assert!(!look("3", "Inbox", "off").same(&look("4", "Inbox", "off")));
+        assert!(!look("3", "Inbox", "off").same(&look("4", "Inbox", "off"), &[]));
     }
 
     #[test]
@@ -590,8 +620,8 @@ mod tests {
         let mut after = seen(vec![control(9, Role::Button, "Send")]);
         after.look.number = 5;
         after.look.controls[0].focused = true;
-        assert!(before.same(&after));
+        assert!(before.same(&after, &[]));
         after.look.controls[0].enabled = false;
-        assert!(!before.same(&after));
+        assert!(!before.same(&after, &[]));
     }
 }

@@ -7,7 +7,7 @@ mod keyboard;
 use super::around;
 use super::aside::{self, Aside};
 use super::desk::{Desk, LOOK, MOST_NODES};
-use super::drawing::{PAUSE, covers, fits, strokes};
+use super::drawing::{PAUSE, covers, fits, strokes, way};
 use super::find::{Aim, Found, covered, switched_off, visible};
 use super::input::{
     self, Button, Event, Input, clicks, drag, half_done, places, stroke, undo_drag, up,
@@ -24,8 +24,8 @@ use super::tree::{above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, show};
-use openctrl_core::action::{Action, Direction, Position};
-use openctrl_core::drawing::Drawing;
+use openctrl_core::action::{Action, Click, Direction, Position};
+use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -65,7 +65,8 @@ impl Desk {
             Action::Photograph(_) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
-            Action::ClickAt { x, y } => self.click_at(found, *x, *y, signal),
+            Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
+            Action::DragAt { from, to } => self.drag_at(found, *from, *to, signal),
             Action::Press(_) => self.press(found, signal),
             Action::DoubleClick(_) => self.click(found, Button::Left, 2, signal),
             Action::RightClick(_) => self.click(found, Button::Right, 1, signal),
@@ -144,7 +145,7 @@ impl Desk {
         }
     }
 
-    fn click_at(&mut self, found: &Found, x: f32, y: f32, signal: &Signal) -> Done {
+    fn click_at(&mut self, found: &Found, (x, y): Spot, how: Click, signal: &Signal) -> Done {
         let window = found.window()?;
         let scale = system::scale(window);
         let place = scale.pixel(x, y);
@@ -155,7 +156,12 @@ impl Desk {
             hit.map_or(Ok(()), |it| self.reaches(found, it, place))?;
             self.looks_the_same(window, scale, place)
         };
-        found.send(&[clicks(Button::Left, place, 1)], is_the_same, signal)?;
+        let (button, times) = match how {
+            Click::Once => (Button::Left, 1),
+            Click::Twice => (Button::Left, 2),
+            Click::Right => (Button::Right, 1),
+        };
+        found.send(&[clicks(button, place, times)], is_the_same, signal)?;
         self.clicked = Some((Instant::now(), place));
         Ok(None)
     }
@@ -351,17 +357,54 @@ impl Desk {
         // Only now, because both of that can take a while.
         let from = self.middle_of(found, found.element()?)?;
         let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
-        let inputs = drag(from, to);
-        let _aside = Aside::new(window, &places(&inputs));
+        // Apps that see all of the way at once notice no movement. Nothing tells when they have.
+        self.move_along(found, &drag(from, to), Duration::from_millis(20), signal)
+    }
+
+    /// From one point of the picture to another, whatever is there. As careful as a click at both of them.
+    fn drag_at(&mut self, found: &Found, from: Spot, to: Spot, signal: &Signal) -> Done {
+        let window = found.window()?;
+        let scale = system::scale(window);
+        let line = way(from, to)?;
+        let line: Vec<_> = line.iter().map(|(x, y)| scale.pixel(*x, *y)).collect();
+        if !has_kept_up(window, SIGN) {
+            return Err(Trouble::NoAnswer);
+        }
+        nobody_holds(signal)?;
+        let (first, last) = (scale.pixel(from.0, from.1), scale.pixel(to.0, to.1));
+        self.end_last_click(first, signal)?;
+        // Only now, because all of that can take a while.
+        for (place, hit) in [(first, &found.hit), (last, &found.drop)] {
+            if let Some(hit) = hit {
+                self.reaches(found, hit, place)?;
+            }
+            self.looks_the_same(window, scale, place)?;
+        }
+        let done = self.move_along(found, &stroke(&line), PAUSE, signal);
+        self.clicked = Some((Instant::now(), first));
+        done
+    }
+
+    /// Holds the button down along these movements. Whatever ends that before, what is moved goes back to where it was.
+    fn move_along(
+        &self,
+        found: &Found,
+        inputs: &[Input],
+        pause: Duration,
+        signal: &Signal,
+    ) -> Done {
+        let window = found.window()?;
+        let places = places(inputs);
+        let from = *places.first().ok_or(Trouble::Gone)?;
+        let _aside = Aside::new(window, &places);
         let mut sent = 0;
         let done = input::send(
-            &inputs,
+            inputs,
             signal,
             || nobody_holds(signal).and_then(|()| found.is_in_front()),
             |input| {
                 if sent > 0 {
-                    // Apps that see all of the way at once notice no movement. Nothing tells when they have.
-                    listen(Duration::from_millis(20));
+                    listen(pause);
                 }
                 sent += 1;
                 post(input)

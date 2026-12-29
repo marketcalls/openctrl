@@ -1,5 +1,5 @@
 use super::*;
-use crate::action::{Action, Dial, Position};
+use crate::action::{Action, Click, Dial, Position};
 use crate::ai::Step;
 use crate::safety::Rules;
 use crate::screen::{ControlId, Desktop, Look, Role, Target, Trouble, Window, WindowId};
@@ -358,7 +358,15 @@ fn recorded(before: impl FnOnce(&mut Record, &mut Look, &mut Target)) -> bool {
 fn a_task_that_clicked_at_a_place_or_moved_a_window_is_never_saved() {
     assert!(recorded(|_, _, _| {}));
     for other in [
-        Action::ClickAt { x: 4.0, y: 7.0 },
+        Action::ClickAt {
+            x: 4.0,
+            y: 7.0,
+            how: Click::Once,
+        },
+        Action::DragAt {
+            from: (4.0, 7.0),
+            to: (9.0, 7.0),
+        },
         Action::ReadText(ControlId(0)),
         Action::Arrange(WindowId(2), Position::Minimized),
     ] {

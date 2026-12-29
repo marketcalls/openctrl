@@ -1,31 +1,20 @@
 //! Paints over parts of a picture. The result is a new file with nothing but the pixels, because a picture file can carry texts
 //! and a small copy of itself.
 
+use crate::pixels::{Pixels, part};
 use crate::screen::Place;
-use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations};
-use std::io::Cursor;
-
-/// More than several large displays together. A file of a few bytes can claim any size.
-const MOST_PIXELS: u64 = 200_000_000;
+use png::{BitDepth, ColorType, Compression, Encoder};
 
 /// `shows` is the part of the screen in the picture. Nothing if anything about it is not certain.
 pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<Vec<u8>> {
-    let limits = Limits { bytes: 1 << 30 };
-    let mut decoder = Decoder::new_with_limits(Cursor::new(png), limits);
-    decoder.set_ignore_text_chunk(true);
-    decoder.set_ignore_iccp_chunk(true);
-    decoder.set_transformations(Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().ok()?;
-    let (width, height) = reader.info().size();
-    if u64::from(width) * u64::from(height) > MOST_PIXELS {
-        return None;
-    }
-    let mut pixels = vec![0; reader.output_buffer_size()?];
-    let frame = reader.next_frame(&mut pixels).ok()?;
-    if (frame.width, frame.height, frame.bit_depth) != (width, height, BitDepth::Eight) {
-        return None;
-    }
-    let black: &[u8] = match frame.color_type {
+    let Pixels {
+        width,
+        height,
+        color,
+        line,
+        mut bytes,
+    } = Pixels::read(png)?;
+    let black: &[u8] = match color {
         ColorType::Grayscale => &[0],
         ColorType::GrayscaleAlpha => &[0, 255],
         ColorType::Rgb => &[0, 0, 0],
@@ -35,11 +24,7 @@ pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<Vec<u8>> {
     for place in places {
         let (left, right) = part(place.x, place.width, shows.x, shows.width, width)?;
         let (top, bottom) = part(place.y, place.height, shows.y, shows.height, height)?;
-        for line in pixels
-            .chunks_exact_mut(frame.line_size)
-            .take(bottom)
-            .skip(top)
-        {
+        for line in bytes.chunks_exact_mut(line).take(bottom).skip(top) {
             for pixel in line.chunks_exact_mut(black.len()).take(right).skip(left) {
                 pixel.copy_from_slice(black);
             }
@@ -47,26 +32,13 @@ pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<Vec<u8>> {
     }
     let mut covered = Vec::new();
     let mut encoder = Encoder::new(&mut covered, width, height);
-    encoder.set_color(frame.color_type);
+    encoder.set_color(color);
     encoder.set_depth(BitDepth::Eight);
     encoder.set_compression(Compression::Fast);
     let mut writer = encoder.write_header().ok()?;
-    writer
-        .write_image_data(&pixels[..frame.buffer_size()])
-        .ok()?;
+    writer.write_image_data(&bytes).ok()?;
     writer.finish().ok()?;
     Some(covered)
-}
-
-/// From points on the screen to whole pixels, always outwards. Nothing if one of the numbers makes no sense.
-fn part(from: f32, length: f32, begin: f32, shown: f32, pixels: u32) -> Option<(usize, usize)> {
-    let [from, length, begin, shown] = [from, length, begin, shown].map(f64::from);
-    let scale = f64::from(pixels) / shown;
-    let (one, other) = ((from - begin) * scale, (from + length - begin) * scale);
-    let makes_sense = shown > 0.0 && scale.is_finite() && one.is_finite() && other.is_finite();
-    // The conversion itself stops at zero and at the edge.
-    let pixel = |place: f64| place.clamp(0.0, f64::from(pixels)) as usize;
-    makes_sense.then(|| (pixel(one.min(other).floor()), pixel(one.max(other).ceil())))
 }
 
 #[cfg(test)]

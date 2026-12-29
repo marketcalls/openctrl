@@ -1,7 +1,7 @@
 //! What openctrl can do on the screen. The AI, a saved task and a coding agent all use these.
 
 use crate::address::Address;
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Spot};
 use crate::screen::{ControlId, WindowId};
 use std::time::Duration;
 
@@ -40,6 +40,12 @@ pub enum Action {
     ClickAt {
         x: f32,
         y: f32,
+        how: Click,
+    },
+    /// Takes what is at one point of the picture to another one, or draws a line between them. As careful as `ClickAt`.
+    DragAt {
+        from: Spot,
+        to: Spot,
     },
     Arrange(WindowId, Position),
     /// Turns something of the computer itself. Changes nothing in any window.
@@ -48,6 +54,16 @@ pub enum Action {
     Photograph(String),
     /// Waits for a control or a text with these words.
     WaitFor(String, Duration),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Click {
+    #[default]
+    Once,
+    /// Opens something, such as the text in a painted box.
+    Twice,
+    /// With the other button. Opens the menu of what is there.
+    Right,
 }
 
 /// Where a window goes on the display that it is on.

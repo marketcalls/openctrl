@@ -5,7 +5,7 @@ use super::decision::{Decision, ask, harmless, never};
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
 use super::{Rules, Told};
-use crate::action::{Action, Dial};
+use crate::action::{Action, Click, Dial};
 use crate::address::Address;
 use crate::screen::{Control, Role, Target};
 
@@ -38,7 +38,15 @@ impl Judge<'_> {
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) => self.press(control),
-            Action::ClickAt { .. } => self.click_at(control),
+            Action::ClickAt { how, .. } => {
+                let opens = match how {
+                    Click::Twice => self.opens(control),
+                    // Stricter than for something in the list: what looks like a menu here can be anything.
+                    Click::Once | Click::Right => Decision::Go,
+                };
+                opens.and(|| self.click_at(control))
+            }
+            Action::DragAt { .. } => self.drag_at(control),
             Action::DoubleClick(_) => self.opens(control).and(|| self.press(control)),
             Action::RightClick(_) if control.is_none() => self.nameless("Click here?"),
             Action::RightClick(_) => Decision::Go,

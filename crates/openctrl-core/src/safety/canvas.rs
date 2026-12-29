@@ -37,6 +37,24 @@ pub struct Written {
     pub elsewhere: Vec<String>,
 }
 
+impl Written {
+    /// What stands at another point as well.
+    pub(crate) fn and(mut self, more: Written) -> Written {
+        let add = |all: &mut Vec<String>, more: Vec<String>| {
+            for text in more {
+                if !all.contains(&text) {
+                    all.push(text);
+                }
+            }
+        };
+        add(&mut self.there, more.there);
+        add(&mut self.beside, more.beside);
+        add(&mut self.above, more.above);
+        add(&mut self.elsewhere, more.elsewhere);
+        self
+    }
+}
+
 const BREAK: &str = ",";
 
 impl Canvas {

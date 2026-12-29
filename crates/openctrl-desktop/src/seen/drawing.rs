@@ -23,6 +23,8 @@ const STEP: f32 = 8.0;
 pub const PAUSE: Duration = Duration::from_millis(8);
 /// Of a whole drawing, so half a minute. A longer one gets longer steps.
 const MOST_STEPS: f32 = 4_000.0;
+/// Of one movement from one point to another, so at most about two seconds.
+const MOST_ON_THE_WAY: f32 = 250.0;
 
 /// The largest areas in which nothing can be read or pressed.
 pub fn areas(nodes: &[Node]) -> Vec<usize> {
@@ -166,6 +168,32 @@ pub fn beside(nodes: &[Node], index: usize) -> Vec<String> {
     texts.map(|it| nodes[it].name.clone()).collect()
 }
 
+/// The way of the mouse from one point to another in small parts, because an app that sees only the ends notices no movement. And
+/// a moment over the end of it, because apps look there before they take something.
+pub fn way(from: Spot, to: Spot) -> Result<Vec<Spot>, Trouble> {
+    /// Less than this is a click with a trembling hand.
+    const SHORTEST: f32 = 3.0;
+    let (x, y) = (to.0 - from.0, to.1 - from.1);
+    let length = x.hypot(y);
+    if length < SHORTEST {
+        return Err(same_place());
+    }
+    let steps = (length / STEP).ceil().clamp(1.0, MOST_ON_THE_WAY);
+    let part = |it: u16| {
+        let part = f32::from(it) / steps;
+        (from.0 + x * part, from.1 + y * part)
+    };
+    let mut line: Vec<Spot> = (0..steps as u16).map(part).collect();
+    let beside = (to.0 + 1.0, to.1);
+    line.extend([to, beside, to, beside, to]);
+    Ok(line)
+}
+
+/// Down and up at the same place is a click.
+pub fn same_place() -> Trouble {
+    Trouble::Failed("Both are at the same place.".into())
+}
+
 pub fn no_sheet() -> Trouble {
     Trouble::Failed("One cannot draw there. Take an area that can be drawn in.".into())
 }
@@ -248,6 +276,17 @@ mod tests {
         width: 1000.0,
         height: 800.0,
     };
+
+    #[test]
+    fn a_movement_goes_in_small_parts_and_ends_where_it_should() {
+        let line = way((10.0, 20.0), (110.0, 20.0)).unwrap();
+        assert_eq!(line.first(), Some(&(10.0, 20.0)));
+        assert_eq!(line.last(), Some(&(110.0, 20.0)));
+        assert!(line.windows(2).all(|two| two[1].0 - two[0].0 <= STEP));
+        let long = way((0.0, 0.0), (9_000.0, 0.0)).unwrap();
+        assert!(long.len() < 260, "{}", long.len());
+        assert!(way((10.0, 20.0), (11.0, 21.0)).is_err());
+    }
 
     /// Each line of the drawing with its place.
     fn window(things: &[(&str, Place)]) -> Vec<Node> {

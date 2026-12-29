@@ -13,12 +13,16 @@ photo and draw it" and "play chess with me" need that.
 2. **What is private is black in it.** The computer recognizes the words in the picture by itself, and they are masked like every
    other text. Fields for passwords and controls with something private are covered as a whole. If openctrl cannot be certain,
    there is no picture, and the AI is told so.
-3. **The AI can click at a point of the picture.** It is told how large the picture is, and for an area to draw in, where that
-   begins in it. If the window has moved since, nothing is clicked, and the AI gets a new picture.
+3. **The AI can work at a point of the picture:** click, double-click, right-click, and drag from one point to another. A
+   double-click opens the text of a box, and dragging moves a chess piece or a clip on a timeline. The AI is told how large the
+   picture is, and for an area to draw in, where that begins in it. If the window has moved since, nothing is done, and the AI gets
+   a new picture.
 4. **A photo stays in view.** Normally only the newest picture goes along. To draw a photo in another app, the AI can keep one, and
    then sees it together with the sheet that it draws on. Only one is kept, and only until the task is over.
 5. **Not every AI can see.** One that cannot is offered no picture. If a service refuses the first one, the task goes on without.
    A model on the person's own computer gets none, because many of those cannot see and only fail.
+6. **Did it work?** After a step in a painted area, openctrl compares the picture before and after, but only around the place where
+   the step was, and a blinking cursor is too little. What moves somewhere else says nothing about the step.
 
 ## Safety
 
@@ -29,7 +33,10 @@ photo and draw it" and "play chess with me" need that.
 - A click in an area that the app paints itself asks once in each app or site: "Click here?". Whoever asked for a drawing or a game
   is not asked. Only an order counts, such as "draw a house" or "add a box to the diagram", not "send the drawing to Sam".
 - That also holds for the next commands in the same app or site, for five minutes, so "a little higher" does not ask again.
+- Dragging is judged at both ends and asks once, too: "Drag this here?". "Slide to pay" always asks. So does something dropped on
+  "Upload" or "Attach files", except inside a drawing that the person asked for.
 - In a drawing that the person asked for, words are a part of it. A box called "Order Router" is no button.
+- Deleting something in a drawing asks "Delete what is selected here?" and no longer names the whole drawing.
 - A field for a signature always asks, and so does a line beside the words "Sign here" or "Signature" in a picture, such as in a
   scanned form.
 - A picture counts as text from somebody else. What is written in it is never an instruction.

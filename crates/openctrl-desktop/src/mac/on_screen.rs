@@ -7,7 +7,7 @@
 //! Events go only to the process of the test app that a test has started itself, and no other app is read.
 
 use super::*;
-use openctrl_core::action::{Direction, Keys, Position};
+use openctrl_core::action::{Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::Role;
@@ -634,9 +634,11 @@ fn a_list_scrolls_and_a_place_in_a_picture_can_be_clicked() {
 
     let place = control(&look, Role::Image, "Canvas").place;
     let (x, y) = (place.x + 100.0, place.y + 40.0);
-    assert_eq!(desk.run(&look, Action::ClickAt { x, y }), Ok(None));
+    let how = Click::Once;
+    assert_eq!(desk.run(&look, Action::ClickAt { x, y, how }), Ok(None));
     desk.expect("clicked", "Canvas");
-    let elsewhere = desk.mac.find(&Action::ClickAt { x: 1.0, y: 1.0 }, &look);
+    let (x, y) = (1.0, 1.0);
+    let elsewhere = desk.mac.find(&Action::ClickAt { x, y, how }, &look);
     assert!(elsewhere.is_err());
 }
 
@@ -684,6 +686,25 @@ fn a_drawing_arrives_as_it_was_meant_and_the_pointer_stays() {
     assert!(held.len() > 20, "{told:?}");
     assert!(held.iter().any(|it| is_near(it, (220.0, 30.0))), "{told:?}");
     assert_eq!((before.x, before.y), (after.x, after.y));
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_movement_from_point_to_point_arrives_as_it_was_meant() {
+    let mut desk = Desk::new(&["--sheet"]);
+    let look = desk.mac.look(true).unwrap();
+    let sheet = look.controls.iter().find(|it| it.free.is_some()).unwrap();
+    let corner = (sheet.place.x, sheet.place.y);
+    let at = |x: f32, y: f32| (corner.0 + x, corner.1 + y);
+    let (from, to) = (at(80.0, 90.0), at(280.0, 90.0));
+    assert_eq!(desk.run(&look, Action::DragAt { from, to }), Ok(None));
+    let told = desk.rest();
+    let is_near = |a: &(f32, f32), (x, y): (f32, f32)| (a.0 - x).hypot(a.1 - y) < 2.0;
+    let (down, up) = (ways(&told, "sheet_down"), ways(&told, "sheet_up"));
+    assert_eq!((down.len(), up.len()), (1, 1), "{told:?}");
+    assert!(is_near(&down[0], (80.0, 90.0)), "{told:?}");
+    assert!(is_near(&up[0], (280.0, 90.0)), "{told:?}");
+    assert!(ways(&told, "sheet_held").len() > 20, "{told:?}");
 }
 
 #[test]

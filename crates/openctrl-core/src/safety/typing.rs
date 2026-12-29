@@ -598,6 +598,10 @@ impl Judge<'_> {
             }
             "backspace" | "delete" => {
                 let everything = keys.main && keys.shift;
+                if !everything && self.target.selected.is_empty() && self.is_whole(control) {
+                    let title = "Delete what is selected here?".into();
+                    return ask(title, self.place(""), "Delete", true);
+                }
                 let name = if everything { "Empty trash" } else { "Delete" };
                 let item = Control {
                     name: name.into(),
@@ -615,6 +619,19 @@ impl Judge<'_> {
             key if !held && key.chars().count() == 1 => self.letter(control, key, writes),
             key => self.shortcut(control, keys, key),
         })
+    }
+
+    /// Whether this is all of a drawing or a page. Its name says nothing about what a key would do something to.
+    fn is_whole(&self, control: &Control) -> bool {
+        let name = control.name.trim();
+        let title = self.target.window.as_ref();
+        let title = title
+            .map(|window| window.title.as_str())
+            .unwrap_or_default();
+        let mut parts = title.split(['\u{2014}', '\u{2013}', '-', '|', '\u{b7}']);
+        let is_title = name == title.trim() || parts.any(|part| part.trim() == name);
+        let holds_more = matches!(control.role, Role::Group | Role::Image) && control.row.is_none();
+        control.free.is_some() || holds_more && !name.is_empty() && is_title
     }
 
     fn press_return(&self, control: &Control, keys: &Keys) -> Decision {

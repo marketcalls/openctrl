@@ -4,6 +4,7 @@
 use super::decision::{Decision, ask, never};
 use super::judge::Judge;
 use super::meaning::Meaning;
+use super::press::takes_files;
 use super::{Canvas, Written, meaning, names, place_of};
 use crate::screen::{Control, Role};
 
@@ -49,6 +50,66 @@ impl Judge<'_> {
             }
             self.nameless("Click here?")
         })
+    }
+
+    /// From one point of the picture to another. It can be a line, a piece on a board, a clip, or a file that lands on something.
+    pub fn drag_at(&self, control: Option<&Control>) -> Decision {
+        let onto = self.target.drop.as_ref();
+        if !is_painted(onto) {
+            return self.drop();
+        }
+        let is_signed = |area: &Control| self.is_to_be_signed(area);
+        if [control, onto].into_iter().flatten().any(is_signed) || self.is_beside_a_signature() {
+            let about = self.place("A drawn signature can count as much as one on paper.");
+            return ask("Draw a signature?".into(), about, "Sign", true);
+        }
+        if self.slides_to_something() {
+            return self
+                .painted_button()
+                .and(|| self.nameless("Slide this over?"));
+        }
+        let canvas = self.canvas();
+        // A row or a button that is taken along is no part of a drawing.
+        let is_drawn = control.is_none_or(|it| is_painted(Some(it)) || is_a_shape(it));
+        if canvas == Some(Canvas::Drawing) && is_drawn {
+            return Decision::Go;
+        }
+        self.painted_button()
+            .and(|| self.drops_into_something())
+            .and(|| {
+                if is_drawn && canvas.is_some() || self.agreed_here() {
+                    return Decision::Go;
+                }
+                self.nameless("Drag this here?")
+            })
+    }
+
+    /// "Attach files" is painted on many pages.
+    fn drops_into_something(&self) -> Decision {
+        let written = self.told.written_there.as_ref();
+        let mut there = written.into_iter().flat_map(|written| &written.there);
+        match there.any(|text| takes_files(&names::read(text).words)) {
+            true => ask("Drop it here?".into(), self.place(""), "Drop", true),
+            false => Decision::Go,
+        }
+    }
+
+    /// "Slide to pay" is a button, too, and one for what a click would be too easy for.
+    fn slides_to_something(&self) -> bool {
+        let written = self.told.written_there.as_ref();
+        let mut there = written.into_iter().flat_map(|written| &written.there);
+        there.any(|text| {
+            let words = names::read(text).words;
+            matches!(words.as_slice(), [slide, to, ..] if to == "to" && ["slide", "swipe"].contains(&slide.as_str()))
+        })
+    }
+
+    /// Whether something that shows as a control is only moved around in a drawing that the person wants, such as a box with a
+    /// label.
+    pub fn is_moved_in_a_drawing(&self, onto: &Control) -> bool {
+        let from = self.target.control.as_ref();
+        let wants = self.canvas() == Some(Canvas::Drawing) || self.agreed_here();
+        wants && from.is_some_and(is_a_shape) && is_a_shape(onto)
     }
 
     /// As if the words there were the names of buttons. Only if there is something about them: most of what is painted is none.
@@ -150,6 +211,15 @@ pub(crate) fn is_painted(control: Option<&Control>) -> bool {
         let holds_more = matches!(control.role, Role::Image | Role::Group | Role::Other);
         control.free.is_some() || holds_more && says_nothing
     })
+}
+
+/// What a box in a diagram shows as, if its label is a text of its own.
+fn is_a_shape(control: &Control) -> bool {
+    let is_plain = matches!(
+        control.role,
+        Role::Image | Role::Group | Role::Other | Role::Text | Role::Heading
+    );
+    is_plain && control.row.is_none()
 }
 
 /// "Sign here" and "Signature of the tenant", but not "Verify signature", which can be a box in a diagram.

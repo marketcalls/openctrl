@@ -3,7 +3,7 @@
 mod keys;
 
 use crate::Address;
-use crate::action::{Action, Dial, Direction, Position};
+use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::Step;
 use crate::drawing::Drawing;
 use crate::screen::{ControlId, WindowId};
@@ -27,7 +27,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 26] = [
+static OFFERS: [Offer; 27] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -79,8 +79,14 @@ static OFFERS: [Offer; 26] = [
     (
         "click_at",
         "Clicks a point in the picture, in its pixels. Only for what the list does not have, such as a piece on a board or a \
-         clip on a timeline.",
-        &["x", "y"],
+         clip on a timeline. With how: double for what opens by that, such as the text in a box, and right for its menu.",
+        &["x", "y", "how?"],
+    ),
+    (
+        "drag_at",
+        "Holds the button down from one point of the picture to another, in its pixels. For what the list does not have: moves \
+         or cuts a clip on a timeline, moves a shape, or connects two boxes when the arrow tool is chosen.",
+        &["x", "y", "to_x", "to_y"],
     ),
     (
         "arrange",
@@ -138,7 +144,7 @@ static OFFERS: [Offer; 26] = [
 const TALK: [&str; 3] = ["ask", "say", "done"];
 
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
-const WITH_PICTURE: [&str; 3] = ["look", "keep", "click_at"];
+const WITH_PICTURE: [&str; 4] = ["look", "keep", "click_at", "drag_at"];
 
 fn offers(sees: bool) -> impl Iterator<Item = &'static Offer> {
     let works = move |(step, ..): &&Offer| sees || !WITH_PICTURE.contains(step);
@@ -192,7 +198,8 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
 fn kind(part: &str) -> Value {
     match part {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
-        "x" | "y" => json!({"type": "number"}),
+        "x" | "y" | "to_x" | "to_y" => json!({"type": "number"}),
+        "how" => json!({"type": "string", "enum": CLICKS.map(|(word, _)| word)}),
         "pages" => json!({"type": "number", "description": "In visible pages, such as 0.5."}),
         "seconds" => json!({"type": "number", "description": "At most 60."}),
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
@@ -311,6 +318,14 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         "click_at" => Action::ClickAt {
             x: parts.point("x")?,
             y: parts.point("y")?,
+            how: match parts.has("how") {
+                true => one_of(&CLICKS, &parts.words("how")?)?,
+                false => Click::Once,
+            },
+        },
+        "drag_at" => Action::DragAt {
+            from: (parts.point("x")?, parts.point("y")?),
+            to: (parts.point("to_x")?, parts.point("to_y")?),
         },
         "arrange" => Action::Arrange(
             WindowId(parts.whole("window")?),
@@ -355,6 +370,12 @@ const POSITIONS: [(&str, Position); 4] = [
     ("right", Position::Right),
     ("full", Position::Full),
     ("minimized", Position::Minimized),
+];
+
+const CLICKS: [(&str, Click); 3] = [
+    ("once", Click::Once),
+    ("double", Click::Twice),
+    ("right", Click::Right),
 ];
 
 const DIALS: [(&str, Dial); 12] = [
@@ -569,7 +590,18 @@ mod tests {
             ),
             (
                 r#"{"n":1,"do":"click_at","x":10.5,"y":20}"#,
-                Step::Do(Action::ClickAt { x: 10.5, y: 20.0 }),
+                Step::Do(Action::ClickAt {
+                    x: 10.5,
+                    y: 20.0,
+                    how: Click::Once,
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"drag_at","x":10,"y":20,"to_x":30.5,"to_y":40}"#,
+                Step::Do(Action::DragAt {
+                    from: (10.0, 20.0),
+                    to: (30.5, 40.0),
+                }),
             ),
             (
                 r#"{"n":1,"do":"arrange","window":3,"position":"left"}"#,
@@ -623,7 +655,7 @@ mod tests {
                 continue;
             };
             assert_eq!(read_action(&json), Some(action));
-            if json["do"] == "click_at" {
+            if json["do"] == "click_at" || json["do"] == "drag_at" {
                 continue;
             }
             let offer = offered.next().unwrap();
@@ -647,7 +679,7 @@ mod tests {
         let needs_picture = |step: &Step| {
             matches!(
                 step,
-                Step::Look | Step::Keep | Step::Do(Action::ClickAt { .. })
+                Step::Look | Step::Keep | Step::Do(Action::ClickAt { .. } | Action::DragAt { .. })
             )
         };
         let mut all: Vec<_> = all().into_iter().collect();
@@ -684,6 +716,15 @@ mod tests {
         for (word, position) in POSITIONS {
             let step = json!({"do": "arrange", "window": 3, "position": word});
             let expected = Action::Arrange(WindowId(3), position);
+            assert_eq!(read_action(&step), Some(expected));
+        }
+        for (word, how) in CLICKS {
+            let step = json!({"do": "click_at", "x": 1, "y": 2, "how": word});
+            let expected = Action::ClickAt {
+                x: 1.0,
+                y: 2.0,
+                how,
+            };
             assert_eq!(read_action(&step), Some(expected));
         }
         for (word, dial) in DIALS {

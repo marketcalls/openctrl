@@ -313,7 +313,7 @@ fn action(dice: &mut Dice) -> Action {
         13 | 14 => Action::Key(ID, keys(dice.one_of(&KEYS))),
         15 => Action::ReadText(ID),
         16 => match dice.once_in(2) {
-            true => Action::ClickAt { x: 4.0, y: 7.0 },
+            true => click_at(4.0, 7.0),
             false => Action::WaitFor(text, Duration::from_secs(1)),
         },
         _ => Action::Press(ID),
@@ -528,7 +528,7 @@ fn what_openctrl_does_not_understand_asks() {
         case.action = match dice.roll(3) {
             0 => Action::Press(ID),
             1 => Action::DoubleClick(ID),
-            _ => Action::ClickAt { x: 1.0, y: 1.0 },
+            _ => click_at(1.0, 1.0),
         };
         let role = [
             Role::Button,

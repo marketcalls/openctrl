@@ -220,9 +220,11 @@ impl<'w, 'a> Run<'w, 'a> {
     fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
-        let changed = before.as_ref().is_none_or(|before| !before.same(seen));
+        let painted = std::mem::take(&mut memory.touched);
+        let is_same = |before: &Seen| before.same(seen, &painted);
+        let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
-            Last::Unchanged => !memory.newest.same(seen),
+            Last::Unchanged => !is_same(&memory.newest),
             Last::Unseen => changed && seen.hidden.is_none(),
             _ => false,
         };

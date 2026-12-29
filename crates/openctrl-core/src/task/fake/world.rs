@@ -3,6 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
+use crate::drawing::Spot;
 use crate::safety::{Approved, Canvas, Rules, Told, Verdict, Written, fake, is_painted, place_of};
 use crate::screen::*;
 use std::cell::RefCell;
@@ -310,6 +311,9 @@ impl World {
                 Action::ClickAt { .. } if is_painted(approved.target().control.as_ref()) => {
                     Some(Canvas::Game)
                 }
+                Action::DragAt { .. } if is_painted(approved.target().drop.as_ref()) => {
+                    Some(Canvas::Game)
+                }
                 _ => None,
             },
             ..Told::default()
@@ -456,9 +460,13 @@ impl World {
                 target.app = window.app.clone();
                 target.window = Some(window);
             }
-            Action::ClickAt { x, y } => {
-                let is_there = |c: &Control| c.place.has(*x, *y);
-                target.control = self.controls().into_iter().find(is_there);
+            Action::ClickAt { x, y, .. } => {
+                target.control = self.under((*x, *y));
+                target.around = self.around();
+            }
+            Action::DragAt { from, to } => {
+                target.control = self.under(*from);
+                target.drop = self.under(*to);
                 target.around = self.around();
             }
             _ => {}
@@ -481,6 +489,11 @@ impl World {
             target.pressed_by_key = self.controls().into_iter().find(send);
         }
         Ok(target)
+    }
+
+    fn under(&self, (x, y): Spot) -> Option<Control> {
+        let mut all = self.controls().into_iter();
+        all.find(|control| control.place.has(x, y))
     }
 
     pub(super) fn act(&mut self, approved: &Approved) -> Result<Option<String>, Trouble> {
@@ -563,6 +576,7 @@ impl World {
                 self.arrived("Press", &name);
                 self.press(control)?;
             }
+            Action::DragAt { .. } => self.arrived("Drag", &name),
             Action::Key(_, keys) => {
                 self.arrived(&keys.key, &name);
                 if let Some(button) = &target.pressed_by_key {

@@ -122,9 +122,10 @@ fn the_bar_does_not_stand_in_the_way_of_the_mouse() {
         send.place.x + send.place.width / 2.0,
         send.place.y + send.place.height / 2.0,
     );
+    let how = Click::Once;
     let mut wrong = Vec::new();
     for (covered, action, event) in [
-        (send, Action::ClickAt { x, y }, "pressed Send"),
+        (send, Action::ClickAt { x, y, how }, "pressed Send"),
         (line, Action::DoubleClick(line.id), "double_clicked Lines"),
     ] {
         let area = around(&bench, covered);

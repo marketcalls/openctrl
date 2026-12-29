@@ -15,6 +15,14 @@ const CALCULATORS: [&str; 3] = [
     "microsoft.windowscalculator_8wekyb3d8bbwe",
 ];
 
+/// Whether whatever is dropped there is sent somewhere.
+pub(super) fn takes_files(words: &[String]) -> bool {
+    says(
+        words,
+        &["upload", "attach", "attachments", "files here", "drop"],
+    )
+}
+
 impl Judge<'_> {
     pub fn press(&self, control: Option<&Control>) -> Decision {
         let Some(control) = control else {
@@ -358,12 +366,12 @@ impl Judge<'_> {
             .as_ref()
             .map(|from| shown(&from.name, 30));
         let from = from.unwrap_or_default();
-        if says(
-            &name.words,
-            &["upload", "attach", "attachments", "files here", "drop"],
-        ) {
+        if takes_files(&name.words) {
             let title = format!("Upload \u{201c}{from}\u{201d}?");
             return ask(title, self.place(""), "Upload", true);
+        }
+        if self.is_moved_in_a_drawing(onto) {
+            return Decision::Go;
         }
         if let Some(risk) = meaning::risk(&name) {
             let named = Control {

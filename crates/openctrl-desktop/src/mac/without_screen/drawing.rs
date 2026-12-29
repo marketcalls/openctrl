@@ -1,6 +1,7 @@
 //! Drawing with the mouse in an area of an app.
 
 use super::*;
+use openctrl_core::action::Click;
 use openctrl_core::drawing::Drawing;
 
 /// The free part begins at 0 100 and is 600 wide and 400 high.
@@ -68,12 +69,38 @@ AXStaticText =Sign here",
     lay_out(&drawn);
     lay(&drawn[2], (0.0, 510.0), (100.0, 20.0));
     let look = desk.look();
-    let at = |x, y| Action::ClickAt { x, y };
+    let how = Click::Once;
+    let at = |x, y| Action::ClickAt { x, y, how };
     let target = desk.mac.find(&at(300.0, 300.0), &look).unwrap();
     assert!(target.control.unwrap().free.is_some());
     assert!(target.around.iter().any(|text| text == "Sign here"));
     let target = desk.mac.find(&at(50.0, 60.0), &look).unwrap();
     assert_eq!(target.control.unwrap().name, "Pencil");
+}
+
+/// The end of a movement can do more than its beginning.
+#[test]
+fn a_movement_from_point_to_point_reaches_what_is_at_both() {
+    let (mut desk, drawn) = Desk::new(
+        "
+AXImage
+AXButton Pencil
+AXStaticText =Sign here",
+    );
+    lay_out(&drawn);
+    lay(&drawn[2], (0.0, 510.0), (100.0, 20.0));
+    let look = desk.look();
+    let (sheet, pencil) = ((300.0, 300.0), (50.0, 60.0));
+    let mut both = |from, to| desk.mac.find(&Action::DragAt { from, to }, &look);
+    let there = both(sheet, pencil).unwrap();
+    assert!(there.control.unwrap().free.is_some());
+    assert_eq!(there.drop.unwrap().name, "Pencil");
+    let back = both(pencil, sheet).unwrap();
+    assert_eq!(back.control.unwrap().name, "Pencil");
+    assert!(back.drop.unwrap().free.is_some());
+    assert!(back.around.iter().any(|text| text == "Sign here"));
+    let out = both(sheet, (300.0, 99_999.0));
+    assert!(matches!(out, Err(Trouble::Failed(_))), "{out:?}");
 }
 
 #[test]

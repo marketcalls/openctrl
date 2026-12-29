@@ -700,6 +700,39 @@ fn a_command_for_what_is_selected_says_what_that_is() {
     assert!(question(nameless).0.contains("photo.png"));
 }
 
+/// A drawing has the name of its file. "Delete “Shop”?" for one box in it would be a wrong alarm, and a yes to it a yes to more.
+#[test]
+fn deleting_something_in_a_drawing_does_not_ask_about_the_whole_drawing() {
+    let question = |case: Case| match case.verdict() {
+        Verdict::Ask(question) => question,
+        _ => panic!("{}", case.answer()),
+    };
+    let sheet = |name| {
+        let mut sheet = control(Role::Image, name);
+        sheet.free = draw("").target.control.unwrap().free;
+        sheet
+    };
+    for (area, title) in [
+        (sheet("Shop"), "Something else"),
+        (sheet(""), "Shop"),
+        (control(Role::Group, "Shop"), "Shop \u{2014} Edited"),
+        (control(Role::Image, "Shop"), "Shop - Sketches"),
+        (control(Role::Group, "Shop - Plan"), "Shop - Plan"),
+    ] {
+        let case = key("backspace", area.role, "").with(area).titled(title);
+        let asked = question(case);
+        assert_eq!(asked.title, "Delete what is selected here?");
+        assert_eq!(asked.deletes, None);
+    }
+    // Here the name is the one of the thing itself.
+    let photo = key("backspace", Role::Image, "Beach").titled("Holidays");
+    assert_eq!(question(photo).title, "Delete \u{201c}Beach\u{201d}?");
+    // And here the app says what it is.
+    let shape = key("backspace", Role::Image, "").with(sheet("Shop"));
+    let shape = shape.titled("Shop").selected(&["Box 3"]);
+    assert_eq!(question(shape).title, "Delete \u{201c}Box 3\u{201d}?");
+}
+
 /// A new line in the chat must not change the question, or a yes would never count there.
 #[test]
 fn the_question_for_a_message_shows_what_goes_out_and_not_the_whole_chat() {

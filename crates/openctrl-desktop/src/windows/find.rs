@@ -24,6 +24,7 @@ use super::tree::{Node, above, control, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::{known, system};
 use openctrl_core::action::{Action, Keys};
+use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
 };
@@ -63,9 +64,36 @@ pub enum Aim {
     Front(Here),
     /// Whatever is in front by now, because what is waited for can open in another window. Nothing is sent to it.
     Now,
-    Point(f32, f32, Here),
+    /// A place in the picture, and where a drag from there ends.
+    Point(Spot, Option<Spot>, Here),
     /// And where a drag ends.
     Control(Box<Remembered>, Option<Box<Remembered>>, Here),
+}
+
+/// What the mouse reaches at a point.
+struct Reached {
+    /// In the list, if anybody knows what is there.
+    hit: Option<usize>,
+    /// What of it, or around it, can be used. Or else the sheet there.
+    control: Option<usize>,
+    /// What stands beside the sheet.
+    beside: Vec<String>,
+}
+
+impl Reached {
+    fn control(&self, read: &Reading) -> Option<Control> {
+        self.control
+            .map(|it| control(&read.nodes, it, ControlId(0)))
+    }
+}
+
+fn dot((x, y): Spot) -> Place {
+    Place {
+        x,
+        y,
+        width: 1.0,
+        height: 1.0,
+    }
 }
 
 /// The app and the window of the look. Anything else in front is a reason to stop.
@@ -121,7 +149,8 @@ impl Desk {
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
             Action::Scroll { control: None, .. } => Ok(Aim::Front(here)),
             Action::WaitFor(..) => Ok(Aim::Now),
-            Action::ClickAt { x, y } => Ok(Aim::Point(*x, *y, here)),
+            Action::ClickAt { x, y, .. } => Ok(Aim::Point((*x, *y), None, here)),
+            Action::DragAt { from, to } => Ok(Aim::Point(*from, Some(*to), here)),
             Action::Drag { from, to } => {
                 Ok(Aim::Control(remembered(from)?, Some(remembered(to)?), here))
             }
@@ -194,9 +223,9 @@ impl Desk {
                 found.focus = None;
                 Ok(found)
             }
-            Aim::Point(x, y, here) => {
-                let (x, y, front) = (*x, *y, self.expect(here)?);
-                self.point(action, aim, &front, x, y)
+            Aim::Point(at, to, here) => {
+                let (at, to, front) = (*at, *to, self.expect(here)?);
+                self.point(action, aim, &front, at, to)
             }
             Aim::Control(remembered, drop, here) => {
                 let (one, other) = (remembered.clone(), drop.clone());
@@ -334,52 +363,72 @@ impl Desk {
         action: &Action,
         aim: Aim,
         front: &Front,
-        x: f32,
-        y: f32,
+        at: Spot,
+        to: Option<Spot>,
     ) -> Result<Found, Trouble> {
         let mut found = with_window(action, aim, front);
-        let pixel = front.scale.pixel(x, y);
-        if !front.holds(aside::at(front.handle, pixel)) {
-            return Err(match front.area.holds(pixel) {
-                true => covered(),
-                false => Trouble::Failed("This point is outside of the window.".into()),
-            });
+        for (x, y) in std::iter::once(at).chain(to) {
+            let pixel = front.scale.pixel(x, y);
+            if !front.holds(aside::at(front.handle, pixel)) {
+                return Err(match front.area.holds(pixel) {
+                    true => covered(),
+                    false => Trouble::Failed("This point is outside of the window.".into()),
+                });
+            }
         }
         let read = self.read(front)?;
+        let first = self.reached(&read, front, at)?;
+        found.hit = first.hit.map(|it| read.elements[it].clone());
+        found.target.control = first.control(&read);
+        let index = first.hit.unwrap_or(0);
+        self.fill(&mut found, front, &read, first.control.unwrap_or(index))?;
+        if first.hit.is_none() {
+            // Nobody knows what is there, but it may well belong to these.
+            found.target.inner_pages = inner_pages_at(&read.nodes, dot(at));
+        }
+        found.target.around.extend(first.beside);
+        if let Some(to) = to {
+            let last = self.reached(&read, front, to)?;
+            found.drop = last.hit.map(|it| read.elements[it].clone());
+            found.target.drop = last.control(&read);
+            let outer = found.target.window.as_ref();
+            let outer = outer.and_then(|it| it.address.clone());
+            let inner = &mut found.target.inner_pages;
+            match last.hit {
+                Some(hit) => add_pages(&read.nodes, hit, outer.as_ref(), inner),
+                None => inner.extend(inner_pages_at(&read.nodes, dot(to))),
+            }
+            found.target.around.extend(last.beside);
+        }
+        self.see_what_runs(&mut found, front, Some((&read, index)));
+        Ok(found)
+    }
+
+    fn reached(&self, read: &Reading, front: &Front, at: Spot) -> Result<Reached, Trouble> {
+        let pixel = front.scale.pixel(at.0, at.1);
         let hit = {
             let _aside = Aside::new(front.handle, &[pixel]);
             self.uia.at(pixel)
         };
         let hit = match hit {
             Err(Failed::NoAnswer) => return Err(Trouble::NoAnswer),
-            hit => hit.ok().and_then(|it| self.position(&read, it)),
+            hit => hit.ok().and_then(|it| self.position(read, it)),
         };
-        found.hit = hit.map(|it| read.elements[it].clone());
         let index = hit.unwrap_or(0);
         let mut near = std::iter::once(index).chain(above(&read.nodes, index));
         let usable = near.find(|&it| {
             let role = read.nodes[it].role;
             is_usable(role) || role == Role::Row
         });
-        let sheet = || under(&read.nodes, (x, y));
-        let reached = usable.or_else(sheet);
-        found.target.control = reached.map(|it| control(&read.nodes, it, ControlId(0)));
-        self.fill(&mut found, front, &read, reached.unwrap_or(index))?;
-        if let (None, Some(sheet)) = (usable, reached) {
-            found.target.around.extend(beside(&read.nodes, sheet));
-        }
-        if hit.is_none() {
-            // Nobody knows what is there, but it may well belong to these.
-            let dot = Place {
-                x,
-                y,
-                width: 1.0,
-                height: 1.0,
-            };
-            found.target.inner_pages = inner_pages_at(&read.nodes, dot);
-        }
-        self.see_what_runs(&mut found, front, Some((&read, index)));
-        Ok(found)
+        let sheet = match usable {
+            Some(_) => None,
+            None => under(&read.nodes, at),
+        };
+        Ok(Reached {
+            hit,
+            control: usable.or(sheet),
+            beside: sheet.map_or(vec![], |it| beside(&read.nodes, it)),
+        })
     }
 
     /// Where this element is in the list. The part that was hit can be too small to be there. Then what is around it is.

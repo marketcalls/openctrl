@@ -1,6 +1,6 @@
 //! What a step does, in plain words for the person, and why it did not work, for the AI.
 
-use crate::action::{Action, Dial, Direction};
+use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
 use crate::screen::{Control, Target, Trouble, visible};
 use crate::spoken::plain_words;
@@ -39,9 +39,20 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
             }
             (None, None) => format!("Pressing the {} key in {control}", short(&keys.key, NAME)),
         },
-        Action::ClickAt { .. } => match &target.control {
-            Some(_) => format!("Clicking {control}"),
-            None => format!("Clicking in {}", window(target)),
+        Action::ClickAt { how, .. } => {
+            let clicking = match how {
+                Click::Once => "Clicking",
+                Click::Twice => "Double-clicking",
+                Click::Right => "Right-clicking",
+            };
+            match &target.control {
+                Some(it) if !it.name.trim().is_empty() => format!("{clicking} {control}"),
+                _ => format!("{clicking} in {}", window(target)),
+            }
+        }
+        Action::DragAt { .. } => match &target.control {
+            Some(it) if !it.name.trim().is_empty() => format!("Moving {control}"),
+            _ => format!("Moving something in {}", window(target)),
         },
         Action::WaitFor(..) => format!("Waiting for {}", window(target)),
     }
@@ -350,7 +361,18 @@ mod tests {
             title,
             ..Window::default()
         });
-        let click = Action::ClickAt { x: 0.0, y: 0.0 };
-        assert_eq!(doing(&click, &target), "Clicking in Inbox");
+        let (x, y) = (0.0, 0.0);
+        let click = |how| Action::ClickAt { x, y, how };
+        assert_eq!(doing(&click(Click::Once), &target), "Clicking in Inbox");
+        target.control = called(" ");
+        assert_eq!(
+            doing(&click(Click::Twice), &target),
+            "Double-clicking in Inbox"
+        );
+        let (from, to) = ((x, y), (9.0, 9.0));
+        assert_eq!(
+            doing(&Action::DragAt { from, to }, &target),
+            "Moving something in Inbox"
+        );
     }
 }

@@ -80,7 +80,10 @@ impl Stage {
                 world.judged_over.push(over.there.join("\n"));
                 world.judged_over.dedup();
                 world.judged_around.push(over.clone());
-                let for_it = matches!(action, Action::ClickAt { .. } | Action::Draw(..));
+                let for_it = matches!(
+                    action,
+                    Action::ClickAt { .. } | Action::DragAt { .. } | Action::Draw(..)
+                );
                 // The window comes to the front before it.
                 if !for_it && !matches!(action, Action::FocusWindow(_)) {
                     world.wrong(format!(

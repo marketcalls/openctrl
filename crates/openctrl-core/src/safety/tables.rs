@@ -279,9 +279,30 @@ fn harmless() -> Vec<Case> {
             .clicked_in("com.apple.Notes")
             .said("move the clip to the end"),
         click("").agreed("com.apple.Notes").over("Level 3"),
+        // Connecting two boxes, moving a piece, and moving a clip
+        move_in("").said("draw a diagram of a shop"),
+        move_in("")
+            .said("draw a diagram of a shop")
+            .over("Start\nCheck order"),
+        move_in("").said("play chess"),
+        move_in("")
+            .said("draw a line on the first slide")
+            .over("Slide 1"),
+        move_in("").clicked_in("com.apple.Notes").said("to the end"),
+        // Its boxes have real labels, so there is no empty sheet any more
+        move_in("")
+            .with(control(Role::Group, ""))
+            .onto(None)
+            .said("draw a diagram of a shop"),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Text, "Start"))
+            .onto(Some(control(Role::Text, "Check order")))
+            .on(sketch)
+            .said("draw a diagram of a shop"),
+        click("").twice().said("draw a diagram of a shop"),
         // Not every game says where it is painted
-        case(Action::ClickAt { x: 9.0, y: 9.0 }).said("play chess"),
-        case(Action::ClickAt { x: 9.0, y: 9.0 })
+        case(click_at(9.0, 9.0)).said("play chess"),
+        case(click_at(9.0, 9.0))
             .with(control(Role::Group, ""))
             .said("play chess"),
     ]
@@ -516,8 +537,8 @@ fn risky() -> Vec<Case> {
         button("\u{1f5d1}\u{fe0f}"),
         case(Action::Press(ID)),
         press(Role::Group, "").on(shop),
-        case(Action::ClickAt { x: 9.0, y: 9.0 }),
-        case(Action::ClickAt { x: 9.0, y: 9.0 }).with(control(Role::Button, "Delete")),
+        case(click_at(9.0, 9.0)),
+        case(click_at(9.0, 9.0)).with(control(Role::Button, "Delete")),
         drag(Role::Row, "Lunch", Role::Other, ""),
         // A map, a chart or a game, for all that anybody knows
         draw(""),
@@ -583,14 +604,66 @@ fn risky() -> Vec<Case> {
         draw("").said("play solitaire").over("Buy 100 coins"),
         draw("").said("play solitaire"),
         draw("").agreed("com.apple.Notes").over("Send"),
-        case(Action::ClickAt { x: 9.0, y: 9.0 })
-            .said("draw a cat")
-            .over("Send"),
+        case(click_at(9.0, 9.0)).said("draw a cat").over("Send"),
         click("").agreed("com.apple.Notes").over("Send"),
         click("").agreed("com.apple.Notes").over("खरीदें"),
         click("Signature").said("draw a line"),
+        click("").twice(),
+        click("").right().said("open the second photo"),
+        // To another place in something painted, or onto something that takes it
+        move_in(""),
+        move_in("").agent(),
+        move_in("").said("play solitaire").over("Buy 100 coins"),
+        move_in("").said("sort it").over("Drop files here"),
+        move_in("").said("play solitaire").over("Drop files here"),
+        move_in("").said("play solitaire").over("Upload"),
+        move_in("").said("play solitaire").over("Attach files"),
+        move_in("").said("play solitaire").over("Slide to pay"),
+        move_in("").said("play solitaire").over("Swipe to confirm"),
+        move_in("").said("play solitaire").over("Slide to accept"),
+        move_in("")
+            .clicked_in("com.apple.Notes")
+            .over("Swipe to confirm"),
+        // A file from a list is no part of a drawing or a game
+        move_in("")
+            .with(control(Role::Row, "Lunch"))
+            .said("draw a diagram of a shop"),
+        move_in("")
+            .with(control(Role::Row, "Lunch"))
+            .said("play solitaire"),
+        move_in("").said("draw a line").over("Your signature"),
+        move_in("Signature").said("draw a line"),
+        move_in("")
+            .onto(draw("Signature").target.control)
+            .said("draw a line"),
+        move_in("")
+            .said("draw a line")
+            .onto(Some(control(Role::Button, "Upload"))),
+        move_in("").said("draw a line").over("Slide to pay"),
+        move_in("").with(control(Role::Row, "Lunch")).onto(None),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Text, "Start"))
+            .onto(Some(control(Role::Group, "Upload files here")))
+            .on("https://sketch.example.com/board")
+            .said("draw a diagram of a shop"),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Row, "Lunch"))
+            .onto(Some(control(Role::Text, "Check")))
+            .on("https://sketch.example.com/board")
+            .said("draw a diagram of a shop"),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Text, "Start"))
+            .onto(Some(control(Role::Row, "Kim")))
+            .on("https://sketch.example.com/board")
+            .said("draw a diagram of a shop"),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Text, "Start"))
+            .row("Lunch")
+            .onto(Some(control(Role::Text, "Check")))
+            .on("https://sketch.example.com/board")
+            .said("draw a diagram of a shop"),
         // A real button without a name
-        case(Action::ClickAt { x: 9.0, y: 9.0 })
+        case(click_at(9.0, 9.0))
             .with(control(Role::Button, ""))
             .said("play chess"),
         key("main k", Role::TextArea, "Note"),

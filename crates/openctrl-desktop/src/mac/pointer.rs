@@ -4,7 +4,7 @@
 
 use super::act::{Done, place_of};
 use super::ax::Element;
-use super::drawing::{PAUSE, covers, fits, strokes};
+use super::drawing::{PAUSE, covers, fits, same_place, strokes, way};
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off};
 use super::input::{self, Event, Held, Input, half_done, key};
@@ -16,10 +16,6 @@ use openctrl_core::screen::{Control, Place, Signal, Trouble};
 use std::time::Instant;
 
 const ESCAPE: u16 = 53;
-/// From one movement to the next while something is moved. An app that sees only the ends notices no movement.
-const STEP: f32 = 8.0;
-/// So that a long way takes at most about two seconds.
-const MOST_STEPS: f32 = 250.0;
 
 /// The middle of the part of the control that can be seen, if the mouse would reach the control there.
 pub fn spot_on(found: &Found, element: &Element, control: &Control) -> Result<Spot, Trouble> {
@@ -68,9 +64,14 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
     let from = spot_on(found, found.element()?, control)?;
     let to = spot_on(found, onto_element, onto)?;
     if overlap(control.place, dot(to)).is_some() {
-        // Down and up on the same thing is a click.
-        return Err(Trouble::Failed("Both are at the same place.".into()));
+        return Err(same_place());
     }
+    drag_between(found, from, to, signal)
+}
+
+/// The same from one point to another, whatever is there.
+pub fn drag_between(found: &Found, from: Spot, to: Spot, signal: &Signal) -> Done {
+    let line = way(from, to)?;
     let under = under_mouse(found, from)?;
     let before = system::drags();
     let is_taken_over = || system::drags() != before;
@@ -81,7 +82,7 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
         }
         Ok(())
     };
-    let (sent, held) = hold_along(&way(from, to), &under, check, signal);
+    let (sent, held) = hold_along(&line, &under, check, signal);
     let is_taken_over = is_taken_over();
     if held.is_some() {
         put_back(from, &under, is_taken_over);
@@ -104,20 +105,6 @@ fn needs_pointer(found: &Found) -> Trouble {
         _ => "",
     };
     Trouble::Failed(format!("{why}{otherwise}"))
-}
-
-/// The way of the mouse in small parts, and a moment over the end of it, because apps look there before they take something.
-fn way(from: Spot, to: Spot) -> Vec<Spot> {
-    let (x, y) = (to.0 - from.0, to.1 - from.1);
-    let steps = (x.hypot(y) / STEP).ceil().clamp(1.0, MOST_STEPS);
-    let part = |it: u16| {
-        let part = f32::from(it) / steps;
-        (from.0 + x * part, from.1 + y * part)
-    };
-    let mut line: Vec<Spot> = (0..steps as u16).map(part).collect();
-    let beside = (to.0 + 1.0, to.1);
-    line.extend([to, beside, to, beside, to]);
-    line
 }
 
 /// Gives up a movement that has begun. The button is let go where it went down, so that nothing lands somewhere on the way.

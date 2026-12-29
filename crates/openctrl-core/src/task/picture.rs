@@ -6,7 +6,7 @@ use super::page::{self, Seen};
 use super::run::Run;
 use super::words::is_about_pictures;
 use crate::action::Action;
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Spot};
 use crate::privacy::Masker;
 use crate::safety::{Canvas, Told, Written};
 use crate::screen::{Control, ControlId, Look, Place, Role, Trouble, Word, visible};
@@ -16,7 +16,8 @@ pub(super) const NONE: &str = "There is no picture for you, so work with the lis
 const NOT_TAKEN: &str = "There is no picture, because openctrl could not take one of this window. Work with the list of controls.";
 const NOT_CERTAIN: &str = "There is no picture, because openctrl could not make certain that everything private in it is covered. \
     Work with the list of controls.";
-const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more.";
+const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more, or \
+    use wait_for with some seconds if something needs time that only the picture will show.";
 const NOTHING_TO_KEEP: &str = "There is no picture that could be kept. Use look first.";
 const KEPT: &str = "The picture is kept. It comes with every message from now on.";
 const ONLY_KEPT: &str = "The picture that comes with this message is the one that you kept. It does not show this window.";
@@ -126,8 +127,10 @@ impl Run<'_, '_> {
         if let Action::Draw(area, drawing) = &action {
             self.memory.told.written_there = self.written_under(*area, drawing);
         }
-        let Action::ClickAt { x, y } = action else {
-            return Ok(action);
+        let ends = match action {
+            Action::ClickAt { x, y, .. } => vec![(x, y)],
+            Action::DragAt { from, to } => vec![from, to],
+            _ => return Ok(action),
         };
         self.memory.look_closer = true;
         let (shown, now) = (&self.shown.look, &self.memory.newest.look);
@@ -136,7 +139,8 @@ impl Run<'_, '_> {
         };
         let (width, height) = sent.size();
         let (width, height) = (width as f32, height as f32);
-        if !(0.0..width).contains(&x) || !(0.0..height).contains(&y) {
+        let is_inside = |(x, y): &Spot| (0.0..width).contains(x) && (0.0..height).contains(y);
+        if !ends.iter().all(is_inside) {
             return Err(OUTSIDE);
         }
         let place = |look: &Look| look.window.as_ref().map(|window| (window.id, window.place));
@@ -144,11 +148,25 @@ impl Run<'_, '_> {
             return Err(MOVED);
         }
         let part = picture.place;
-        let x = part.x + x / width * part.width;
-        let y = part.y + y / height * part.height;
+        let there = |(x, y): Spot| {
+            let x = part.x + x / width * part.width;
+            (x, part.y + y / height * part.height)
+        };
         self.read_again().ok_or(CHANGED)?;
-        self.memory.told.written_there = Some(written_at(&self.words, x, y));
-        Ok(Action::ClickAt { x, y })
+        let ends = ends.into_iter().map(there);
+        let written = ends.map(|(x, y)| written_at(&self.words, x, y));
+        self.memory.told.written_there = written.reduce(Written::and);
+        Ok(match action {
+            Action::ClickAt { x, y, how } => {
+                let (x, y) = there((x, y));
+                Action::ClickAt { x, y, how }
+            }
+            Action::DragAt { from, to } => Action::DragAt {
+                from: there(from),
+                to: there(to),
+            },
+            other => other,
+        })
     }
 
     /// A step before this one may have changed what is painted there.
@@ -175,20 +193,7 @@ impl Run<'_, '_> {
             .flat_map(|line| [line.first(), line.last()]);
         let ends = ends.flatten();
         let written = ends.map(|(x, y)| written_at(&self.words, free.x + x, free.y + y));
-        written.reduce(|mut all, more| {
-            let add = |all: &mut Vec<String>, more: Vec<String>| {
-                for text in more {
-                    if !all.contains(&text) {
-                        all.push(text);
-                    }
-                }
-            };
-            add(&mut all.there, more.there);
-            add(&mut all.beside, more.beside);
-            add(&mut all.above, more.above);
-            add(&mut all.elsewhere, more.elsewhere);
-            all
-        })
+        written.reduce(Written::and)
     }
 }
 

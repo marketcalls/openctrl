@@ -13,7 +13,7 @@ use super::post::pointer;
 use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, page, program};
 use super::{Windows, apps, permissions, system, text};
-use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Approved, Rules, Told, Verdict};
 use openctrl_core::screen::{
@@ -641,6 +641,7 @@ fn a_key_goes_to_a_list_that_keeps_what_is_selected() {
 #[ignore = "needs a screen"]
 fn a_click_does_not_go_to_what_came_there_while_openctrl_waited() {
     let mut wrong = Vec::new();
+    let how = Click::Once;
     for by_point in [false, true] {
         let mut bench = Bench::with("covers");
         let look = bench.windows.look(true).unwrap();
@@ -648,7 +649,7 @@ fn a_click_does_not_go_to_what_came_there_while_openctrl_waited() {
         let (x, y) = (here.place.x + 5.0, here.place.y + 5.0);
         let click = match by_point {
             false => Action::Press(here.id),
-            true => Action::ClickAt { x, y },
+            true => Action::ClickAt { x, y, how },
         };
         assert_eq!(bench.run(&look, click.clone()), Ok(None));
         bench.expect("down window");
@@ -745,7 +746,8 @@ fn a_drawing_arrives_as_it_was_meant() {
     let sheet = sheet.unwrap_or_else(|| panic!("no area in {:#?}", look.controls));
     // The rules have to know that a click there is one on a sheet.
     let (x, y) = sheet.free.map(|it| (it.x + 9.0, it.y + 9.0)).unwrap();
-    let click = bench.windows.find(&Action::ClickAt { x, y }, &look);
+    let how = Click::Once;
+    let click = bench.windows.find(&Action::ClickAt { x, y, how }, &look);
     assert!(click.unwrap().control.unwrap().free.is_some());
     let lines = Drawing::read("M 20 30 L 220 30 L 220 130 M 300 40 h 100").unwrap();
     let drawing = Action::Draw(sheet.id, lines);
@@ -767,6 +769,32 @@ fn a_drawing_arrives_as_it_was_meant() {
         held.iter().any(|it| is_near(it, pixel(220.0, 30.0))),
         "{told:?}"
     );
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_movement_from_point_to_point_arrives_as_it_was_meant() {
+    let mut bench = Bench::with("sheet");
+    let look = bench.windows.look(true).unwrap();
+    let sheet = look.controls.iter().find(|it| it.free.is_some()).unwrap();
+    let (corner, id) = (sheet.place, sheet.id);
+    let at = |x: f32, y: f32| (corner.x + x, corner.y + y);
+    let (from, to) = (at(80.0, 90.0), at(280.0, 90.0));
+    let movement = Action::DragAt { from, to };
+    let target = bench.windows.find(&movement, &look).unwrap();
+    for control in [&target.control, &target.drop] {
+        assert!(control.as_ref().unwrap().free.is_some(), "{id:?}");
+    }
+    let scale = system::scale(bench.handle).factor;
+    assert_eq!(bench.run(&look, movement), Ok(None));
+    let told = bench.rest();
+    let pixel = |x: f32, y: f32| ((x * scale) as i32, (y * scale) as i32);
+    let is_near = |a: &(i32, i32), b: (i32, i32)| a.0.abs_diff(b.0) < 3 && a.1.abs_diff(b.1) < 3;
+    let (down, up) = (ways(&told, "sheet down"), ways(&told, "sheet up"));
+    assert_eq!((down.len(), up.len()), (1, 1), "{told:?}");
+    assert!(is_near(&down[0], pixel(80.0, 90.0)), "{told:?}");
+    assert!(is_near(&up[0], pixel(280.0, 90.0)), "{told:?}");
+    assert!(ways(&told, "sheet held").len() > 15, "{told:?}");
 }
 
 #[test]
@@ -923,9 +951,11 @@ fn a_list_scrolls_and_the_mouse_goes_where_it_should() {
 
     let send = control(&look, Role::Button, "Send").place;
     let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
-    assert_eq!(bench.run(&look, Action::ClickAt { x, y }), Ok(None));
+    let how = Click::Once;
+    assert_eq!(bench.run(&look, Action::ClickAt { x, y, how }), Ok(None));
     bench.expect("pressed Send");
-    let outside = Action::ClickAt { x: -5000.0, y: 1.0 };
+    let (x, y) = (-5000.0, 1.0);
+    let outside = Action::ClickAt { x, y, how };
     assert!(bench.windows.find(&outside, &look).is_err());
 
     let (from, to) = (

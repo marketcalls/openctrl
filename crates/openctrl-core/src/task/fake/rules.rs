@@ -17,7 +17,7 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
             false => fake::go(action, target),
         };
     }
-    if let Action::ClickAt { .. } = action {
+    if let Action::ClickAt { .. } | Action::DragAt { .. } = action {
         let mut there = told.written_there.iter().flat_map(|it| &it.there);
         if there.any(|text| text.contains("Buy")) && !named("buy") {
             return fake::ask(action, target, "Press Buy?");

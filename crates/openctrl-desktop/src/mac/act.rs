@@ -8,7 +8,7 @@ use super::keys::{Piece, code, pieces};
 use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
-use super::pointer::{drag, draw, hover, middle, send_mouse, spot_on};
+use super::pointer::{drag, drag_between, draw, hover, middle, send_mouse, spot_on};
 use super::read::{Limits, place, read};
 use super::system::{self, is_front, running};
 use super::tree::takes_text;
@@ -22,7 +22,8 @@ use super::{
 use crate::apps;
 use crate::seen::shown::{Wanted, settle, until_shown};
 use crate::stop::TypingSecret;
-use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::action::{Action, Click, Direction, Keys, Position};
+use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
@@ -69,7 +70,11 @@ impl Mac {
                 after_sending(found.element()?.perform("AXPress"), &found.owner())
             }
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
-            Action::ClickAt { x, y } => self.click_at(found, *x, *y, signal),
+            Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
+            Action::DragAt { from, to } => {
+                self.looks_the_same(found, &[*from, *to])?;
+                drag_between(found, *from, *to, signal)
+            }
             Action::Press(_) => press(found, signal),
             Action::DoubleClick(_) => click(found, Button::Left, 2, signal),
             Action::RightClick(_) => right_click(found, signal),
@@ -181,7 +186,18 @@ impl Mac {
         }
     }
 
-    fn click_at(&mut self, found: &Found, x: f32, y: f32, signal: &Signal) -> Done {
+    fn click_at(&self, found: &Found, (x, y): Spot, how: Click, signal: &Signal) -> Done {
+        self.looks_the_same(found, &[(x, y)])?;
+        let (button, times) = match how {
+            Click::Once => (Button::Left, 1),
+            Click::Twice => (Button::Left, 2),
+            Click::Right => (Button::Right, 1),
+        };
+        send_clicks(found, button, x, y, times, signal)
+    }
+
+    /// Whether the window still looks like in the last picture around these points.
+    fn looks_the_same(&self, found: &Found, spots: &[Spot]) -> Result<(), Trouble> {
         let no_picture = || Trouble::Failed("There is no picture of this place.".into());
         let newest = self.kept.back().ok_or_else(no_picture)?;
         let (before, place) = newest.pixels.as_ref().ok_or_else(no_picture)?;
@@ -190,12 +206,12 @@ impl Mac {
         let now = picture::capture(&[pid, owner], *place).ok_or_else(no_picture)?;
         let scale = before.width as f32 / place.width.max(1.0);
         let at = |it: f32, from: f32| ((it - from) * scale).max(0.0) as usize;
-        let (column, row) = (at(x, place.x), at(y, place.y));
         let reach = (REACH * scale) as usize;
-        if !same_around(before, &now.pixels, column, row, reach) {
-            return Err(Trouble::Gone);
-        }
-        send_clicks(found, Button::Left, x, y, 1, signal)
+        let is_same = spots.iter().all(|(x, y)| {
+            let (column, row) = (at(*x, place.x), at(*y, place.y));
+            same_around(before, &now.pixels, column, row, reach)
+        });
+        is_same.then_some(()).ok_or(Trouble::Gone)
     }
 }
 

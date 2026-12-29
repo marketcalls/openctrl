@@ -3,8 +3,9 @@
 use super::fake::*;
 use super::stage::{Stage, stage};
 use super::*;
+use crate::action::{Click, Keys};
 use crate::ai::{AiTrouble, Step};
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Spot};
 use crate::privacy::MaskedPicture;
 use crate::screen::{ControlId, Picture, Place, Role, Word};
 use png::{BitDepth, ColorType, Decoder, Encoder};
@@ -34,12 +35,23 @@ fn white() -> Picture {
 
 /// 200 by 240 pixels for 100 by 120 points, all of them the same.
 fn painted(shade: u8) -> Picture {
+    from(&[shade; 200 * 240])
+}
+
+/// White, but for this place.
+fn with_black(black: Place) -> Picture {
+    let is_in = |at: usize| black.has((at % 200) as f32 / 2.0, (at / 200) as f32 / 2.0);
+    let shade = |at| if is_in(at) { 0 } else { 255 };
+    from(&(0..200 * 240).map(shade).collect::<Vec<_>>())
+}
+
+fn from(pixels: &[u8]) -> Picture {
     let mut png = Vec::new();
     let mut encoder = Encoder::new(&mut png, 200, 240);
     encoder.set_color(ColorType::Grayscale);
     encoder.set_depth(BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&[shade; 200 * 240]).unwrap();
+    writer.write_image_data(pixels).unwrap();
     writer.finish().unwrap();
     Picture {
         png: png.into(),
@@ -81,7 +93,12 @@ fn pictures(stage: &Stage) -> Vec<bool> {
 }
 
 fn click(x: f32, y: f32) -> Cue {
-    step(Step::Do(Action::ClickAt { x, y }))
+    let how = Click::Once;
+    step(Step::Do(Action::ClickAt { x, y, how }))
+}
+
+fn drag(from: Spot, to: Spot) -> Cue {
+    step(Step::Do(Action::DragAt { from, to }))
 }
 
 fn look() -> Cue {
@@ -436,6 +453,35 @@ fn a_click_without_a_picture_or_beside_it_is_not_done() {
     }
 }
 
+/// Such as a clip on a timeline. The rules hear what stands at both ends.
+#[test]
+fn a_drag_goes_from_one_point_of_the_picture_to_another() {
+    let mut stage = seeing(
+        sheet(),
+        [
+            says([drag((20.0, 20.0), (180.0, 20.0))]),
+            says([done("Moved.")]),
+        ],
+    );
+    let words = [("Queen", 5.0), ("King", 85.0)];
+    let words = words.map(|(text, x)| vec![word(text, x, 5.0, 10.0)]);
+    stage.world.borrow_mut().written = Some(words.into());
+    stage.play("play solitaire");
+    assert_eq!(stage.inputs().len(), 1);
+    assert!(stage.inputs()[0].starts_with("Drag "));
+    let around = stage.world.borrow().judged_around.clone();
+    assert_eq!(around[0].there, ["Queen", "King"]);
+}
+
+#[test]
+fn a_drag_that_ends_beside_the_picture_is_not_done() {
+    let out = || drag((20.0, 20.0), (201.0, 20.0));
+    let mut stage = seeing(sheet(), [says([out()]), says([done("Moved.")])]);
+    stage.play("play solitaire");
+    assert!(stage.told_ai(1).contains("outside the picture"));
+    assert_eq!(stage.inputs(), [""; 0]);
+}
+
 /// "Click there" was meant for the picture, and the window is somewhere else now.
 #[test]
 fn a_click_into_a_window_that_moved_is_not_done() {
@@ -476,6 +522,99 @@ fn whether_a_click_did_something_shows_in_the_picture() {
     let report = stage.play("play a game of chess");
     assert_eq!(report.outcome, Outcome::Done("Moved.".into()));
     assert_eq!(stage.ai.asked.borrow().len(), 1);
+}
+
+/// The caret blinks and an advertisement moves, whatever openctrl does.
+#[test]
+fn what_moves_somewhere_in_the_picture_is_no_sign_that_a_step_worked() {
+    let caret = || with_black(place(70.0, 100.0, 1.0, 14.0));
+    let far = || with_black(place(50.0, 90.0, 50.0, 30.0));
+    let near = || with_black(place(20.0, 5.0, 8.0, 8.0));
+    let right = || with_black(place(80.0, 5.0, 8.0, 8.0));
+    let on_button = || with_black(place(20.0, 105.0, 8.0, 8.0));
+    let to_the_right = || drag((50.0, 20.0), (170.0, 20.0));
+    let down = || Keys {
+        key: "down".into(),
+        ..Keys::default()
+    };
+    let key = || on("", move |id| Action::Key(id, down()));
+    // What stands in the list says enough about a button, and only a place in the picture shows what a click there did.
+    type Does<'a> = &'a dyn Fn() -> Cue;
+    type Shows<'a> = &'a dyn Fn() -> Picture;
+    let cases: [(Does, Shows, bool); 11] = [
+        (&|| press("Nothing"), &caret, false),
+        (&|| press("Nothing"), &far, false),
+        (&|| click(50.0, 20.0), &caret, false),
+        (&|| click(50.0, 20.0), &far, false),
+        (&|| click(50.0, 20.0), &near, true),
+        // Many buttons only look different when the pointer is over them.
+        (&|| click(50.0, 220.0), &on_button, false),
+        // Something went away from here, or arrived there.
+        (&to_the_right, &near, true),
+        (&to_the_right, &right, true),
+        (&to_the_right, &caret, false),
+        // A key can do something anywhere on the sheet, but not beside it.
+        (&key, &near, true),
+        (&key, &far, false),
+    ];
+    for (at, (does, shows, works)) in cases.into_iter().enumerate() {
+        let mut panes = sheet();
+        panes[0].things.push(button("Nothing", Effect::Nothing));
+        let replies = [
+            says([look()]),
+            says([does(), done("Done.")]),
+            says([done("Done.")]),
+            says([done("Done.")]),
+        ];
+        let mut stage = seeing(panes, replies);
+        let after = shows();
+        stage.at(Moment::Act, move |world| world.picture = Some(after));
+        stage.play("play a game of chess");
+        assert_eq!(stage.ai.asked.borrow().len() == 2, works, "case {at}");
+    }
+}
+
+/// The place of a click says nothing about the steps of the next reply.
+#[test]
+fn the_place_of_an_earlier_click_is_not_compared_any_more() {
+    let mut panes = sheet();
+    panes[0].things.push(button("Nothing", Effect::Nothing));
+    let replies = [
+        says([look()]),
+        says([click(50.0, 20.0)]),
+        says([press("Nothing"), done("Done.")]),
+        says([done("Done.")]),
+    ];
+    let mut stage = seeing(panes, replies);
+    let near = with_black(place(20.0, 5.0, 8.0, 8.0));
+    stage.at(Moment::Act, move |world| world.picture = Some(near));
+    stage.after(1, Moment::Act, |world| world.picture = Some(white()));
+    stage.play("play a game of chess");
+    assert_eq!(stage.ai.asked.borrow().len(), 4);
+}
+
+/// Otherwise a task that gets nowhere would go on until it has used up all its turns.
+#[test]
+fn a_blinking_caret_does_not_keep_a_task_going() {
+    let replies = std::array::from_fn::<_, 12, _>(|_| says([press("Nothing")]));
+    let mut panes = sheet();
+    panes[0].things.push(button("Nothing", Effect::Nothing));
+    let mut stage = seeing(panes, replies);
+    let mut looks = 0;
+    stage.world.borrow_mut().chaos = Some(Box::new(move |moment, world| {
+        if moment != Moment::Look {
+            return;
+        }
+        looks += 1;
+        let height = (looks % 5) as f32 * 3.0;
+        world.picture = Some(with_black(place(70.0, 100.0, 1.0, height)));
+    }));
+    let report = stage.play("play a game of chess");
+    assert!(
+        matches!(report.outcome, Outcome::Stuck(_)),
+        "{:?}",
+        report.outcome
+    );
 }
 
 #[test]
@@ -615,6 +754,41 @@ fn a_yes_to_a_click_in_a_painted_area_holds_for_this_place() {
     assert_eq!(stage.person.questions, ["Click here?"]);
     assert_eq!(stage.inputs().len(), 2);
     assert_eq!(report.painted.len(), 1, "the next command goes on with it");
+}
+
+#[test]
+fn a_yes_to_a_drag_in_a_painted_area_holds_for_this_place() {
+    let on_sheet = |to| drag((60.0, 20.0), (to, 20.0));
+    let replies = [
+        says([look()]),
+        says([on_sheet(90.0), on_sheet(120.0), done("Moved.")]),
+    ];
+    let mut stage = seeing(sheet(), replies);
+    stage.person.yes = [true].into();
+    let report = stage.play("sort the cards");
+    assert_eq!(stage.person.questions, ["Click here?"]);
+    assert_eq!(stage.inputs().len(), 2);
+    assert_eq!(report.painted.len(), 1, "the next command goes on with it");
+}
+
+/// A click selects a box, and only the second kind opens its text. After a reply that broke off, it is no repetition.
+#[test]
+fn a_double_click_where_a_click_was_is_another_step() {
+    let twice = || {
+        step(Step::Do(Action::ClickAt {
+            x: 50.0,
+            y: 20.0,
+            how: Click::Twice,
+        }))
+    };
+    let replies = [
+        says([look()]),
+        breaks_off([click(50.0, 20.0)]),
+        says([twice(), done("Open.")]),
+    ];
+    let mut stage = seeing(sheet(), replies);
+    stage.play("draw a diagram of a shop");
+    assert_eq!(stage.inputs().len(), 2);
 }
 
 /// What did not work begins nothing that the next command could go on with.

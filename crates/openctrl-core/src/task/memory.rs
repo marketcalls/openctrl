@@ -9,7 +9,7 @@ use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
 use crate::safety::{Painted, Told, place_of};
 use crate::scene::{Progress, State};
-use crate::screen::{Control, ControlId, Look, Role, WindowId};
+use crate::screen::{Control, ControlId, Look, Place, Role, WindowId};
 use std::collections::HashSet;
 use std::fmt;
 use std::mem::{Discriminant, discriminant};
@@ -64,6 +64,8 @@ pub struct Rest {
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
     pub(super) before: Option<Seen>,
+    /// Where the steps of this turn did something that only a picture can show.
+    pub(super) touched: Vec<Place>,
     /// The screen after the last step that ran, or at the beginning of the turn.
     pub(super) newest: Seen,
     /// As the AI knows it.
@@ -162,6 +164,7 @@ impl Rest {
             kept: None,
             read: HashSet::new(),
             before: None,
+            touched: Vec::new(),
             newest: Seen::default(),
             today: String::new(),
         }
@@ -279,7 +282,8 @@ impl Key {
             Action::Scroll {
                 direction, pages, ..
             } => format!("{direction:?} {pages}"),
-            Action::ClickAt { x, y } => format!("{x} {y}"),
+            Action::ClickAt { x, y, how } => format!("{x} {y} {how:?}"),
+            Action::DragAt { from, to } => format!("{from:?} {to:?}"),
             _ => String::new(),
         };
         // Two numbers that lead nowhere are two mistakes.
@@ -338,6 +342,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::Adjust(_)
         | Action::Menu(_)
         | Action::ClickAt { .. }
+        | Action::DragAt { .. }
         | Action::WaitFor(..) => (None, None),
     };
     first.into_iter().chain(second)

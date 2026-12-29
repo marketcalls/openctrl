@@ -1,7 +1,7 @@
 //! One situation for the tests, written down in a line.
 
 use super::{Canvas, Painted, Rules, Told, Verdict};
-use crate::action::{Action, Dial, Direction, Keys};
+use crate::action::{Action, Click, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::drawing::Drawing;
 use crate::screen::{
@@ -132,7 +132,33 @@ pub fn draw(name: &str) -> Case {
 /// On the same area, at a point that the AI saw in a picture.
 pub fn click(name: &str) -> Case {
     let mut case = draw(name);
-    case.action = Action::ClickAt { x: 90.0, y: 60.0 };
+    case.action = click_at(90.0, 60.0);
+    case
+}
+
+pub fn click_at(x: f32, y: f32) -> Action {
+    Action::ClickAt {
+        x,
+        y,
+        how: Click::Once,
+    }
+}
+
+fn with(action: Action, how: Click) -> Action {
+    match action {
+        Action::ClickAt { x, y, .. } => Action::ClickAt { x, y, how },
+        other => other,
+    }
+}
+
+/// From one point of this area to another one.
+pub fn move_in(name: &str) -> Case {
+    let mut case = draw(name);
+    case.action = Action::DragAt {
+        from: (90.0, 60.0),
+        to: (200.0, 60.0),
+    };
+    case.target.drop = case.target.control.clone();
     case
 }
 
@@ -305,6 +331,22 @@ impl Case {
     /// What the words mean in English.
     pub fn english(mut self, words: &str) -> Case {
         self.told.english = Some(words.into());
+        self
+    }
+
+    pub fn twice(mut self) -> Case {
+        self.action = with(self.action, Click::Twice);
+        self
+    }
+
+    pub fn right(mut self) -> Case {
+        self.action = with(self.action, Click::Right);
+        self
+    }
+
+    /// With this at the end of the movement. Without anything, nobody knows what is there.
+    pub fn onto(mut self, control: Option<Control>) -> Case {
+        self.target.drop = control;
         self
     }
 

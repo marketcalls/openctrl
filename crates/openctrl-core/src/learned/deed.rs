@@ -97,6 +97,7 @@ impl Deed {
             | Action::Photograph(_)
             | Action::Draw(..)
             | Action::ClickAt { .. }
+            | Action::DragAt { .. }
             | Action::Arrange(..) => return None,
         })
     }
