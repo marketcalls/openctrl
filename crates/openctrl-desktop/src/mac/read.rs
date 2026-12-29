@@ -2,11 +2,11 @@
 
 use super::ax::{Answer, Element, Failed, Names, Value, sure};
 use super::kind::{self, Part, Words, kind};
-use super::page::overlap;
+use super::page::{beyond, goes_on, overlap};
 use super::reading;
 pub use super::reading::{Limits, read_steadily};
 use super::tree::{Node, is_usable, place_in_sheet, takes_text};
-use openctrl_core::screen::{Place, Role};
+use openctrl_core::screen::{Beyond, Place, Role};
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -147,8 +147,19 @@ impl<'a> Reader<'a> {
                     continue;
                 }
             };
-            let Some((node, children, role, gap)) = understand(&next, answers, limits.all) else {
-                continue;
+            let Understood {
+                node,
+                children,
+                role,
+                gap,
+            } = match understand(&next, answers, limits.all) {
+                Ok(understood) => understood,
+                Err(beyond) => {
+                    if let Some((beyond, parent)) = beyond.zip(next.parent) {
+                        goes_on(&mut self.nodes, parent, beyond);
+                    }
+                    continue;
+                }
             };
             if let Some(failed) = gap {
                 self.miss(failed);
@@ -200,13 +211,17 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// What the answers mean, what is inside it, its role in the words of macOS, and why something of it may be missing. Nothing if
-/// nobody can see it.
-fn understand(
-    next: &Next,
-    answers: Vec<Answer>,
-    all: bool,
-) -> Option<(Node, Vec<Child>, String, Option<Failed>)> {
+struct Understood {
+    node: Node,
+    children: Vec<Child>,
+    /// In the words of macOS.
+    role: String,
+    /// Why something of it may be missing.
+    gap: Option<Failed>,
+}
+
+/// What the answers mean. An error if nobody can see it, with the side on which it is scrolled out of view.
+fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood, Option<Beyond>> {
     let mut gap = answers.iter().find_map(|it| failure(it.as_ref().err()));
     let is_known = answers
         .iter()
@@ -230,8 +245,11 @@ fn understand(
     let (rows, children) = (take(), take());
     let has_size = place.width > 0.0 && place.height > 0.0;
     let hidden = has_size && !all && overlap(next.view, place).is_none();
-    if kind::is_empty_shell(&role) || hidden && next.parent.is_some() {
-        return None;
+    if kind::is_empty_shell(&role) {
+        return Err(None);
+    }
+    if hidden && next.parent.is_some() {
+        return Err(beyond(next.view, place));
     }
     let (role_here, part) = kind(&role, &subrole, &next.inside);
     if is_usable(role_here) && words.title.is_empty() {
@@ -302,7 +320,12 @@ fn understand(
         place,
         ..Node::default()
     };
-    Some((node, children, role, gap))
+    Ok(Understood {
+        node,
+        children,
+        role,
+        gap,
+    })
 }
 
 /// A list with many rows says which ones can be seen. Without `all` the others do not matter.

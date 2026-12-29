@@ -11,7 +11,7 @@ use crate::drawing::Spot;
 use crate::pixels::{BLOCK, differ};
 use crate::privacy::{Masked, Masker};
 use crate::safety::is_painted;
-use crate::screen::{Control, Look, Place, Role, Target, Trouble, visible};
+use crate::screen::{Beyond, Control, Look, Place, Role, Target, Trouble, visible};
 use std::cmp::Ordering;
 use std::time::{Duration, Instant};
 
@@ -285,11 +285,23 @@ fn line(control: &Control, quote: &mut Quote) -> String {
         let (width, height) = (free.width.floor(), free.height.floor());
         line += &format!(", can be drawn in, {width} by {height} points");
     }
+    let side = match control.beyond {
+        Beyond {
+            above: true,
+            below: true,
+        } => "above and below",
+        Beyond { above: true, .. } => "above",
+        Beyond { below: true, .. } => "below",
+        _ => "",
+    };
     if control.focused {
         line += ", has the focus";
     }
     if !control.enabled {
         line += ", cannot be used now";
+    }
+    if !side.is_empty() {
+        line += &format!(", goes on {side}: read_text on it also gives what is not in view");
     }
     line
 }
@@ -501,6 +513,29 @@ mod tests {
         let text = told(&seen(vec![sheet]));
         let line = "[1] image without a name, can be drawn in, 640 by 480 points";
         assert!(text.contains(line), "{text}");
+    }
+
+    #[test]
+    fn a_page_that_goes_on_says_how_to_read_the_rest() {
+        let line = |above, below| {
+            let mut page = control(1, Role::Group, "Flights");
+            page.beyond = crate::screen::Beyond { above, below };
+            let text = told(&seen(vec![page]));
+            let line = text.lines().find(|it| it.starts_with("[1]")).unwrap();
+            line.to_owned()
+        };
+        assert_eq!(line(false, false), "[1] group \"Flights\"");
+        for (above, below, wanted) in [
+            (false, true, "below"),
+            (true, false, "above"),
+            (true, true, "above and below"),
+        ] {
+            let rest = "read_text on it also gives what is not in view";
+            assert_eq!(
+                line(above, below),
+                format!("[1] group \"Flights\", goes on {wanted}: {rest}")
+            );
+        }
     }
 
     #[test]

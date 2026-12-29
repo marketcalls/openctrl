@@ -120,6 +120,21 @@ pub struct Control {
     pub row: Option<String>,
     /// Only for a large area in which nothing can be read or pressed: the part of it that nothing covers. One can draw there.
     pub free: Option<Place>,
+    /// Only for a web page: where it goes on out of view.
+    pub beyond: Beyond,
+}
+
+/// Where there is more of something than the window shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Beyond {
+    pub above: bool,
+    pub below: bool,
+}
+
+impl Beyond {
+    pub fn is_any(self) -> bool {
+        self.above || self.below
+    }
 }
 
 /// Something in a menu that is open.

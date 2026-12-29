@@ -227,6 +227,7 @@ permission on first use, brightness uses the brightness keys, and an open tab is
 **3. AI loop.** The first request holds the user's words, what "this" may refer to (selection, control under the pointer), the
 front app, open windows, up to 150 controls of the front window (role, name, value, enabled, a short id), and a screenshot
 taken at the same moment. Menus and dialogs come first in the list, then what can be used, then text, and it says when it was cut.
+Of a web page it says whether it goes on above or below, and that `read_text` also gives what is not in view.
 
 **When the screenshot is left out.** Text alone is known to fail in some native apps even when their list of controls is
 long. So the picture is sent by default, and left out only for:

@@ -1095,7 +1095,10 @@ fn a_window_goes_where_it_is_put() {
 #[ignore = "needs a screen"]
 fn a_place_that_does_not_exist_is_told_and_no_key_goes_out() {
     let mut bench = Bench::new();
-    // Only the list tells of keys, and this one shows that it does.
+    // Only the list tells of keys, and this one shows that it does. A key goes to a list only if everybody knows what is selected.
+    let look = bench.look();
+    let line = id(&look, Role::Row, "Line 2");
+    assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));
     let look = bench.look();
     let down = Action::Key(id(&look, Role::Row, "Line 2"), keys("down", false));
     assert_eq!(bench.run(&look, down), Ok(None));

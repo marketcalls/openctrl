@@ -7,8 +7,9 @@ pub use super::reading::{Limits, read_steadily};
 use super::tree::{Node, is_usable, takes_text};
 use super::uia::{Element, Failed, Uia, decimal, text};
 use super::{reading, system};
+use crate::seen::page::{beyond, goes_on};
 use crate::seen::words;
-use openctrl_core::screen::Role;
+use openctrl_core::screen::{Beyond, Role};
 use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
 use windows::Win32::UI::Accessibility::*;
@@ -143,8 +144,14 @@ impl Reader<'_> {
             if !id.is_empty() && !self.known.insert(id.to_vec()) {
                 continue;
             }
-            let Some(understood) = understand(&next, self.roots, limits.all) else {
-                continue;
+            let understood = match understand(&next, self.roots, limits.all) {
+                Ok(understood) => understood,
+                Err(beyond) => {
+                    if let Some((beyond, parent)) = beyond.zip(next.parent) {
+                        goes_on(&mut self.nodes, parent, beyond);
+                    }
+                    continue;
+                }
             };
             let children = match understood.has_children {
                 false => Vec::new(),
@@ -283,8 +290,8 @@ struct Understood {
     gap: Option<Failed>,
 }
 
-/// What the app says about it. Nothing if nobody can see it.
-fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
+/// What the app says about it. An error if nobody can see it, with the side on which it is scrolled out of view.
+fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Option<Beyond>> {
     let element = &next.element;
     let area = element.area();
     let Telling {
@@ -295,7 +302,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         mut gap,
     } = tell(element, roots.scale, roots.browser);
     if kind::is_empty_shell(&told) {
-        return None;
+        return Err(None);
     }
     let (role, mut part) = kind(&told, next.inside);
     let is_open_list = next.inside == is::COMBO_BOX && matches!(told.kind, is::LIST | is::TREE);
@@ -310,7 +317,8 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
     let hides = is_leaf || role == Role::Row && area.is_empty();
     let is_off = hides && element.flag(UIA_IsOffscreenPropertyId) == Some(true);
     if !is_free && next.parent.is_some() && (is_outside || is_off) {
-        return None;
+        let [view, place] = [next.view, area].map(|it| roots.scale.place(it));
+        return Err(beyond(view, place));
     }
     let scrolls = element.flag(UIA_IsScrollPatternAvailablePropertyId) == Some(true);
     let view = match () {
@@ -353,7 +361,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Option<Understood> {
         Role::TextField | Role::PasswordField | Role::Text | Role::Image
     );
     let is_secret = takes_text(role) && (words::is_secret(&told.name) || words::is_secret(&hint));
-    Some(Understood {
+    Ok(Understood {
         node: Node {
             role,
             part,

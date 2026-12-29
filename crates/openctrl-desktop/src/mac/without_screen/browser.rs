@@ -2,6 +2,7 @@
 
 use super::*;
 use openctrl_core::action::Position;
+use openctrl_core::screen::Beyond;
 
 const SAVE: &str = "
 AXStaticText =Save this page
@@ -19,6 +20,58 @@ fn browser(address: Option<&str>) -> (Desk, Element) {
     }
     let window = desk.app.window.clone();
     (desk, window)
+}
+
+/// Otherwise an AI takes the first screen for the whole page and names the wrong flight as the cheapest one.
+#[test]
+fn a_page_says_where_it_goes_on() {
+    let lines: String = (0..30)
+        .map(|it| format!("    AXStaticText =Line {it}\n"))
+        .collect();
+    let (mut desk, drawn) = Desk::new(&format!("AXScrollArea\n  AXWebArea Flights\n{lines}"));
+    let view = Place {
+        x: 0.0,
+        y: 100.0,
+        width: 500.0,
+        height: 300.0,
+    };
+    let put = |element: &Element, place: Place| {
+        let (x, y) = (place.x.into(), place.y.into());
+        fake::set(element, "AXPosition", Value::Point(x, y));
+        let size = Value::Size(place.width.into(), place.height.into());
+        fake::set(element, "AXSize", size);
+    };
+    fake::set(&drawn[1], "AXURL", fake::text(HOME));
+    // As a person scrolls down.
+    for (scrolled, above, below) in [
+        (0.0, false, true),
+        (200.0, true, true),
+        (300.0, true, false),
+    ] {
+        put(&drawn[0], view);
+        put(&drawn[1], view);
+        for (number, line) in (0u8..).zip(&drawn[2..]) {
+            let place = Place {
+                x: 10.0,
+                y: view.y + 20.0 * f32::from(number) - scrolled,
+                width: 200.0,
+                height: 20.0,
+            };
+            put(line, place);
+        }
+        let look = desk.look();
+        let page = look
+            .controls
+            .iter()
+            .find(|it| it.name == "Flights")
+            .unwrap();
+        assert_eq!(page.beyond, Beyond { above, below }, "{scrolled}");
+        let others = look.controls.iter().filter(|it| it.beyond.is_any());
+        assert_eq!(others.count(), 1);
+        // There it is all of it.
+        let all = desk.run(&look, Action::ReadText(page.id)).unwrap().unwrap();
+        assert!(all.contains("Line 0") && all.contains("Line 29"), "{all}");
+    }
 }
 
 /// Hangs on this window and comes to the front.

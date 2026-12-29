@@ -753,6 +753,11 @@ fn scroll_a_page(name: &str, script: &str) {
         lines.collect()
     };
     let before = look_at_rest(&mut windows, |it| shown(it).len() > 3);
+    let goes_on = |look: &Look| {
+        let page = look.controls.iter().find(|it| it.beyond.is_any());
+        page.map(|it| (it.beyond.above, it.beyond.below))
+    };
+    assert_eq!(goes_on(&before), Some((false, true)));
     // As "scroll down" does it.
     let down = Action::Scroll {
         control: None,
@@ -764,6 +769,7 @@ fn scroll_a_page(name: &str, script: &str) {
     assert_eq!(done, Ok(None));
     windows.settle(Duration::from_secs(2));
     let after = windows.look(false).unwrap();
+    assert_eq!(goes_on(&after), Some((true, true)));
     let (before, after) = (shown(&before), shown(&after));
     println!("from {before:?} to {after:?}");
     assert!(
