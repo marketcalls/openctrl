@@ -5,6 +5,7 @@ use base64::prelude::BASE64_STANDARD;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
 use tokio_tungstenite::tungstenite::Message;
@@ -39,6 +40,11 @@ enum Way {
     Says(&'static str),
     /// Someone speaks Tamil. As the real one, it shows that in Latin letters until the end, unless it knows the language.
     Tamil,
+    /// The same over a slow line: after so many milliseconds comes the English, and after so many the own words. Without the
+    /// first number, that connection breaks.
+    Slow(Option<u64>, u64),
+    /// The same, but the connection for the English ends by itself while they still speak.
+    EndsEarly,
 }
 
 fn service(way: Way) -> (Service, Receiver<Got>) {
@@ -64,6 +70,7 @@ fn service(way: Way) -> (Service, Receiver<Got>) {
     let limits = Limits {
         connecting: Duration::from_secs(5),
         answer: Duration::from_millis(300),
+        own: Duration::from_millis(200),
     };
     let service = Service {
         address,
@@ -138,6 +145,23 @@ async fn answer(stream: TcpStream, way: Way) -> Got {
                 };
                 let text = serde_json::json!({"event": "transcript.partial", "text": words});
                 say(&mut socket, &text.to_string()).await;
+            }
+            (Way::EndsEarly, "audio_input") if got.query.contains("mode=translate") => {
+                say(&mut socket, r#"{"event":"session.end"}"#).await;
+            }
+            (Way::Slow(..) | Way::EndsEarly, "speech_end") => {
+                let (english, own) = match way {
+                    Way::Slow(english, own) => (english, own),
+                    _ => (None, 0),
+                };
+                let (wait, words) = match got.query.contains("mode=translate") {
+                    true => (english, "Open the map."),
+                    false => (Some(own), "Map-ஐ திற."),
+                };
+                let Some(wait) = wait else { return got };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                let end = serde_json::json!({"event": "transcript.final", "text": words});
+                say(&mut socket, &end.to_string()).await;
             }
             (Way::Tamil, "speech_end") => {
                 let mut end =
@@ -297,6 +321,53 @@ fn a_command_comes_in_the_own_words_and_in_english() {
             );
         }
     }
+}
+
+fn slow(way: Way) -> Service {
+    let mut service = service(way).0;
+    service.translates = true;
+    service.language = Some("ta-IN".into());
+    service.limits.answer = SOON;
+    service
+}
+
+/// Nobody gets their answer sooner if openctrl gives up the own words while it still waits for the English ones.
+#[test]
+fn over_a_slow_line_the_own_words_are_not_lost() {
+    let own = || Heard::Final("Map-ஐ திற.".into());
+    let both = [Heard::English("Open the map.".into()), own()];
+    let heard = hear(&slow(Way::Slow(Some(500), 600)));
+    assert_eq!(heard[heard.len() - 2..], both);
+    // Without the English, there is nothing else to wait for.
+    let heard = hear(&slow(Way::Slow(None, 600)));
+    assert_eq!(heard.last(), Some(&own()));
+}
+
+#[test]
+fn nobody_waits_long_for_the_own_words_once_the_english_is_there() {
+    let since = Instant::now();
+    let heard = hear(&slow(Way::Slow(Some(0), 4000)));
+    assert!(since.elapsed() < Duration::from_secs(3));
+    let end = [
+        Heard::Translated("Tamil".into()),
+        Heard::Final("Open the map.".into()),
+    ];
+    assert_eq!(heard[heard.len() - 2..], end);
+}
+
+#[test]
+fn whoever_still_speaks_is_heard_to_the_end() {
+    let service = slow(Way::EndsEarly);
+    let (tell, heard) = channel();
+    let recording = service.listen(move |now| {
+        let _ = tell.send(now);
+    });
+    recording.hear(&[0.5]);
+    thread::sleep(service.limits.own * 3);
+    recording.hear(&[0.5]);
+    recording.finish();
+    let heard: Vec<_> = heard.iter().collect();
+    assert_eq!(heard.last(), Some(&Heard::Final("Map-ஐ திற.".into())));
 }
 
 #[test]

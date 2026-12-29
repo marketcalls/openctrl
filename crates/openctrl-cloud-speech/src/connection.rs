@@ -2,15 +2,16 @@
 
 use crate::live::{Now, Sentence};
 use crate::messages::{self, Answer};
-use crate::{Said, Service, Way};
+use crate::{BOTH, Said, Service, Way};
 use futures_util::{SinkExt, StreamExt};
 use openctrl_speech::Lost;
 use reqwest::header::{CONNECTION, HeaderValue, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE};
 use reqwest::{Client, StatusCode, Upgraded};
-use std::future::Future;
+use std::future::{Future, pending};
+use std::time::Duration;
 use tokio::runtime::Builder;
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::time::{sleep_until, timeout};
+use tokio::time::{sleep, sleep_until, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::client::generate_key;
@@ -25,18 +26,33 @@ pub fn run(
     said: UnboundedReceiver<Said>,
     tell: &mut dyn FnMut(Now),
 ) -> Option<Now> {
-    let end = wait_for(async {
+    let limits = service.limits;
+    let work = async {
         let socket = connect(service, way).await?;
-        listen(way, socket, said, tell).await
+        listen(limits.answer, socket, said, tell).await
+    };
+    let end = wait_for(async {
+        // Also while the sound is still on its way, because that takes longest over a slow line.
+        tokio::select! {
+            end = work => end,
+            () = too_late(way, limits.own) => Err(Lost::Offline),
+        }
     });
     end.unwrap_or_else(|why| Some(Now::Lost(why)))
+}
+
+async fn too_late(way: &Way, limit: Duration) {
+    match &way.enough {
+        Some(enough) if enough.acquire_many(BOTH).await.is_ok() => sleep(limit).await,
+        _ => pending().await,
+    }
 }
 
 pub fn check(service: &Service) -> Result<(), Lost> {
     let way = Way {
         language: None,
         translates: false,
-        limits: service.limits,
+        enough: None,
     };
     wait_for(async {
         let mut socket = connect(service, &way).await?;
@@ -55,7 +71,7 @@ async fn connect(service: &Service, way: &Way) -> Result<Socket, Lost> {
     let client = Client::builder()
         .https_only(service.address.starts_with("https://"))
         .http1_only() // the only one that can turn into a connection for messages
-        .connect_timeout(way.limits.connecting)
+        .connect_timeout(service.limits.connecting)
         .user_agent("openctrl")
         .build()
         .map_err(|_| Lost::Offline)?;
@@ -87,12 +103,12 @@ async fn connect(service: &Service, way: &Way) -> Result<Socket, Lost> {
         }
         Err(Lost::Offline)
     };
-    let ready = timeout(way.limits.connecting, ready).await;
+    let ready = timeout(service.limits.connecting, ready).await;
     ready.map_err(|_| Lost::Offline)?
 }
 
 async fn listen(
-    way: &Way,
+    longest: Duration,
     mut socket: Socket,
     mut said: UnboundedReceiver<Said>,
     tell: &mut dyn FnMut(Now),
@@ -118,7 +134,7 @@ async fn listen(
                         socket.send(Message::text(text)).await.map_err(broken)?;
                     }
                     finished = true;
-                    limit = tokio::time::Instant::now() + way.limits.answer;
+                    limit = tokio::time::Instant::now() + longest;
                 }
                 None => return Ok(None),
             },

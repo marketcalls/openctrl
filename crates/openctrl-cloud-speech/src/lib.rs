@@ -13,6 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 /// Where the service is.
@@ -36,6 +37,8 @@ pub struct Limits {
     pub connecting: Duration,
     /// After the last sound.
     pub answer: Duration,
+    /// For the second connection, after the first one has told everything. The sentence is not lost without it.
+    pub own: Duration,
 }
 
 impl Default for Limits {
@@ -43,16 +46,7 @@ impl Default for Limits {
         Limits {
             connecting: Duration::from_secs(8),
             answer: Duration::from_secs(8),
-        }
-    }
-}
-
-impl Limits {
-    /// The sentence is not lost without it, so nobody waits long.
-    fn for_the_second(self) -> Limits {
-        Limits {
-            connecting: self.connecting.min(Duration::from_secs(3)),
-            answer: self.answer.min(Duration::from_millis(1500)),
+            own: Duration::from_millis(1500),
         }
     }
 }
@@ -63,8 +57,14 @@ struct Way {
     language: Option<String>,
     /// Its last text is in English, whatever was spoken.
     translates: bool,
-    limits: Limits,
+    /// Only for the second connection.
+    enough: Option<Enough>,
 }
+
+/// Gets one permit when the recording is finished, and one when the first connection has told everything. Only after both, nobody
+/// waits long for the second one any more. Giving it up earlier would make nothing faster.
+type Enough = Arc<Semaphore>;
+const BOTH: u32 = 2;
 
 /// Never shows the key, so it cannot get into a log this way.
 impl fmt::Debug for Service {
@@ -87,6 +87,7 @@ pub struct Recording {
     first: UnboundedSender<Said>,
     /// Hears the same, for the person's own words.
     own: Option<UnboundedSender<Said>>,
+    enough: Enough,
 }
 
 impl Recording {
@@ -108,6 +109,7 @@ impl Recording {
         for one in self.own.iter().chain([&self.first]) {
             let _ = one.send(Said::Finish);
         }
+        self.enough.add_permits(1);
     }
 }
 
@@ -144,21 +146,27 @@ impl Service {
         let first = Way {
             language: chosen,
             translates: twice && self.translates,
-            limits: self.limits,
+            enough: None,
         };
+        let enough = Arc::new(Semaphore::new(0));
         let second = own.as_ref().map(|own| Way {
             language: own.language.clone(),
             translates: false,
-            limits: self.limits.for_the_second(),
+            enough: Some(enough.clone()),
         });
         let both = Arc::new(Mutex::new(Both::new(tell, before, own)));
-        Recording {
-            own: second.map(|way| {
-                let both = both.clone();
-                self.connect(way, move |now| lock(&both).own_says(now))
-            }),
-            first: self.connect(first, move |now| lock(&both).first_says(now)),
-        }
+        let own = second.map(|way| {
+            let both = both.clone();
+            self.connect(way, move |now| lock(&both).own_says(now))
+        });
+        let has_told = enough.clone();
+        let first = self.connect(first, move |now| {
+            if matches!(now, Now::Over(_)) {
+                has_told.add_permits(1);
+            }
+            lock(&both).first_says(now);
+        });
+        Recording { first, own, enough }
     }
 
     fn connect(
