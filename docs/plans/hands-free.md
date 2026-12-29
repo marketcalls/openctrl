@@ -37,6 +37,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A page or a window is nothing to click.** Its title has names in it, but a click would hit whatever lies in its middle. So the
   title does not count, and an AI that wants to press the whole page is told to choose something on it. The tab that is open
   already counts only if nothing else is called so.
+- **A button inside of a card is not pressed by a click on the card.** If one lies in its middle, the click goes beside it. If there
+  is no other place, openctrl presses nothing and names that button.
 - **If a window holds more than openctrl can list** (400 things that can be seen), it says so: "Scroll a little, and say it again."
   Then a part of a name is not enough either, and what fits gets a number.
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.

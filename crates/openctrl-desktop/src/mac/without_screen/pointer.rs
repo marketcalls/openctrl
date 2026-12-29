@@ -249,6 +249,54 @@ fn the_pointer_does_not_go_to_something_else_that_lies_there() {
     assert_eq!(desk.sent(), [""; 0]);
 }
 
+/// Nobody has judged the button, and the person has not named it.
+#[test]
+fn a_click_on_a_card_does_not_press_a_button_in_its_middle() {
+    let card = |inside: &str| {
+        let (desk, drawn) = Desk::new(&format!("AXGroup Kim\n  {inside}"));
+        lay(&drawn[0], (0.0, 0.0), (300.0, 90.0));
+        lay(&drawn[1], (130.0, 30.0), (40.0, 30.0));
+        (desk, drawn)
+    };
+    for (inside, sent) in [
+        ("AXButton Delete", ["down 50 45", "up 50 45"]),
+        ("AXLink Profile", ["down 50 45", "up 50 45"]),
+        ("AXButton", ["down 50 45", "up 50 45"]),
+        // The card and its link are the same thing.
+        ("AXLink Kim", ["down 150 45", "up 150 45"]),
+        // Names of files can be changed where they stand, and nothing happens by a click there.
+        ("AXTextField Name=Kim", ["down 150 45", "up 150 45"]),
+        ("AXStaticText =Kim", ["down 150 45", "up 150 45"]),
+    ] {
+        let (mut desk, _drawn) = card(inside);
+        let look = desk.look();
+        let is_card = |it: &&Control| it.role == Role::Group && it.name == "Kim";
+        let kim = look.controls.iter().find(is_card).expect("the card");
+        let press = Action::Press(kim.id);
+        assert_eq!(desk.run(&look, press), Ok(None), "{inside}");
+        assert_eq!(desk.sent(), sent, "{inside}");
+    }
+    // The button is all that can be clicked there.
+    let (mut desk, drawn) = card("AXButton Delete");
+    lay(&drawn[1], (0.0, 0.0), (300.0, 90.0));
+    let look = desk.look();
+    let kim = id(&look, "Kim");
+    for action in [
+        Action::Press(kim),
+        Action::DoubleClick(kim),
+        Action::RightClick(kim),
+    ] {
+        let Err(Trouble::Failed(why)) = desk.run(&look, action.clone()) else {
+            panic!("{action:?}")
+        };
+        assert!(why.contains("\u{201c}Delete\u{201d} lies on it"), "{why}");
+    }
+    assert_eq!(desk.sent(), [""; 0]);
+    // Pointing at it does nothing by itself, and a list takes a card also where another one lies.
+    assert_eq!(desk.run(&look, Action::Hover(kim)), Ok(None));
+    assert_eq!(desk.sent(), ["move 150 45"]);
+}
+
 /// Many pages begin to move a moment after the wheel. Whoever looks before that sees the old lines and scrolls again.
 #[test]
 fn after_scrolling_openctrl_waits_until_the_page_moves() {

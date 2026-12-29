@@ -219,6 +219,8 @@ struct Special {
     chooses_later: bool,
     /// Another button covers "Here" a moment after a click on it, but within the time for a double click.
     covers: bool,
+    /// A button lies in the middle of "Here", as a part of it.
+    holds: bool,
     /// The letter at which another window of this app comes to the front.
     steals_at: Option<usize>,
     /// The letter at which the app asks a question.
@@ -252,6 +254,7 @@ impl Special {
             chooses: has("chooses"),
             chooses_later: has("chooses_later"),
             covers: has("covers"),
+            holds: has("holds"),
             steals_at: number("steals_at="),
             asks_at: number("asks_at="),
         }
@@ -344,6 +347,14 @@ fn run(special: Special) {
             .filter(|it| !special.page || it.0 != MESSAGE);
         for drawn in shown {
             draw(main, drawn, font);
+        }
+        if special.holds {
+            let here = FindWindowExW(Some(main), None, w!("STATIC"), w!("Here")).unwrap();
+            draw(
+                here,
+                &(TRAP, w!("BUTTON"), w!("Trap"), BUTTON, [35, 0, 20, 20]),
+                font,
+            );
         }
         if special.drawn {
             drawn::register(special);

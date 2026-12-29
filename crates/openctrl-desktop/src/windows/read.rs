@@ -402,6 +402,18 @@ fn failure(failed: Option<&Failed>) -> Option<Failed> {
     failed.copied().filter(|it| !it.is_nothing())
 }
 
+/// What this one is and how it is called, without anything around it.
+pub fn what_it_is(element: &Element, scale: Scale) -> (Role, String) {
+    let Telling { told, hint, .. } = tell(element, scale, false);
+    let role = kind(&told, 0).0;
+    let name = if told.name.is_empty() {
+        hint
+    } else {
+        told.name
+    };
+    (role, name)
+}
+
 fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
     let class = element.text(UIA_ClassNamePropertyId);
     let properties = element.text(UIA_AriaPropertiesPropertyId);

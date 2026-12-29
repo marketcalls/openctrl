@@ -35,7 +35,7 @@ mod without_screen;
 
 use crate::permissions::{Permission, granted};
 use crate::seen::{
-    around, drawing, matching, menus, near, page, quiet, reading, tree, typed, words,
+    aim, around, drawing, matching, menus, near, page, quiet, reading, tree, typed, words,
 };
 use crate::session::Session;
 use act::give_way;
