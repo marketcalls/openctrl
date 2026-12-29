@@ -2,6 +2,7 @@
 
 use openctrl_core::agent::SHOW;
 use openctrl_desktop::link::{Line, Listener, Place};
+use openctrl_update::Version;
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +16,8 @@ pub enum Begin {
     Alone(Listener),
     /// Another one runs, and shows its bar now.
     Shown,
+    /// The same, but it is older than this one, which the person wanted to open.
+    Older,
     /// Something holds the line but does not answer.
     Unknown,
 }
@@ -22,21 +25,39 @@ pub enum Begin {
 pub fn begin(place: &Place) -> Begin {
     match Listener::open(place) {
         Ok(listener) => Begin::Alone(listener),
-        Err(_) if show_the_other(place) => Begin::Shown,
-        Err(_) => Begin::Unknown,
+        Err(_) => match show_the_other(place) {
+            Some(answer) if is_older(&answer, Version::own()) => Begin::Older,
+            Some(_) => Begin::Shown,
+            None => Begin::Unknown,
+        },
     }
 }
 
-/// Asks the openctrl that runs to show its bar, and says whether it heard that.
-pub fn show_the_other(place: &Place) -> bool {
-    let ask = || -> std::io::Result<bool> {
+/// What the one that runs answers after it was asked to show its bar.
+pub fn shown() -> String {
+    format!("{SHOW} {}", Version::own())
+}
+
+/// One that does not name its version is from before openctrl did that.
+fn is_older(answer: &str, than: Version) -> bool {
+    let version = answer.split_whitespace().nth(1);
+    let version = version.and_then(|it| it.parse::<Version>().ok());
+    version.is_none_or(|it| it < than)
+}
+
+/// Asks the openctrl that runs to show its bar, and returns its answer.
+pub fn show_the_other(place: &Place) -> Option<String> {
+    let ask = || -> std::io::Result<Option<String>> {
         let mut line = Line::call(place)?;
         line.let_it_come_to_the_front();
         line.send(SHOW)?;
         // Nobody would wait for an answer that never comes.
-        Ok(line.is_ready(LIMIT)? && line.receive()?.is_some())
+        match line.is_ready(LIMIT)? {
+            true => line.receive(),
+            false => Ok(None),
+        }
     };
-    ask().unwrap_or(false)
+    ask().ok().flatten()
 }
 
 /// Takes the line as soon as it is free. During an update, the version before holds it until this one runs.
@@ -69,6 +90,41 @@ mod tests {
         drop(old);
         told.recv_timeout(LIMIT).unwrap();
         Line::call(&place).unwrap();
+    }
+
+    /// Or the person believes that they use the new one now, and it has already ended.
+    #[test]
+    fn one_that_is_older_is_noticed() {
+        let place = Place::for_test("older").unwrap();
+        let Begin::Alone(first) = begin(&place) else {
+            panic!("nobody else is there");
+        };
+        let answers = [
+            (shown(), false),
+            ("show 0.0.9".into(), true),
+            ("show 999.0.0".into(), false),
+            // Whatever a later one adds.
+            ("show 999.0.0 and more".into(), false),
+            // From before it named its version.
+            ("show".into(), true),
+        ];
+        let expected = answers.clone();
+        thread::spawn(move || {
+            let mut answers = answers.iter();
+            while let Ok(mut line) = first.accept() {
+                // Whoever only looks whether somebody is there says nothing.
+                let Ok(Some(call)) = line.receive() else {
+                    continue;
+                };
+                assert_eq!(call, "show", "that never changes");
+                line.send(&answers.next().unwrap().0).unwrap();
+            }
+        });
+        for (answer, is_older) in expected {
+            let begun = begin(&place);
+            assert_eq!(matches!(begun, Begin::Older), is_older, "{answer}");
+            assert!(is_older || matches!(begun, Begin::Shown), "{answer}");
+        }
     }
 
     #[test]

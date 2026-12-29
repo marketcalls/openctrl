@@ -150,7 +150,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Menu bar or tray icon with status and model switch; settings; start at login; choice of shortcuts | 1 |
-| Setup and permission help, with a button that opens openctrl again if a permission needs that (built); keyless demo | 1, finished in 7 |
+| Setup and permission help, with a button that opens openctrl again if a permission needs that, and a page for whoever has not installed it yet (built); keyless demo | 1, finished in 7 |
 | Works with screen readers; follows the system's reduced motion setting | 1 |
 | Problem report without personal content; activity log | 1 |
 | Small floating bar: current step, typing, Stop, Resume, Undo; can stay visible and be moved | 1 |

@@ -31,7 +31,7 @@ pub enum Wants {
 }
 
 /// Not from a helper, but from openctrl itself when a person starts it a second time: the one that runs shall show its bar. It
-/// never changes, because both can be of different versions.
+/// never changes, because both can be of different versions. The answer is the same word, and then the version of that one.
 pub const SHOW: &str = "show";
 
 /// Masked by the app, because it goes on to the company of the agent.

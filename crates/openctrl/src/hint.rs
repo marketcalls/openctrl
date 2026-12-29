@@ -2,6 +2,19 @@
 
 use openctrl_ui::Hint;
 
+/// The person has opened a new version, and would believe that the old one is the new one. Nobody ends that one from here, because
+/// it may be in the middle of a task.
+pub const OLDER_RUNS: Hint = Hint {
+    title: "An older openctrl is still running",
+    text: if cfg!(target_os = "macos") {
+        "Quit it in the menu bar, then open this one again."
+    } else {
+        "Quit it with its icon next to the clock, then open this one again."
+    },
+    help: None,
+    close: "Close",
+};
+
 /// It runs from the downloaded file. Whatever is set up there is of no use after the next start of the computer, because then
 /// nothing opens openctrl any more, and the line for a coding agent leads nowhere.
 #[cfg(target_os = "macos")]

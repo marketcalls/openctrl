@@ -107,7 +107,7 @@ impl Agents {
                 };
                 if call == SHOW {
                     (agents.show)();
-                    let _ = line.send(SHOW);
+                    let _ = line.send(&crate::running::shown());
                     return;
                 }
                 let reply = agents.answer(&call, &line);
@@ -477,7 +477,7 @@ mod tests {
 
         /// As a second start does.
         fn start_again(&self) -> bool {
-            running::show_the_other(&self.place)
+            running::show_the_other(&self.place).is_some()
         }
 
         /// The next scene that is not only about the way there, of this visit or a new one.

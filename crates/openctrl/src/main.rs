@@ -15,7 +15,7 @@ mod ending;
 mod engine;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod face;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod hint;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod home;
@@ -75,6 +75,7 @@ fn main() -> std::process::ExitCode {
         }
         Ok(Start::App(options)) => match Place::usual().map(|place| running::begin(&place)) {
             Ok(Begin::Shown) => {}
+            Ok(Begin::Older) => openctrl_ui::say(hint::OLDER_RUNS),
             Ok(Begin::Alone(line)) => run(options, Some(line), no_update, || {}),
             Ok(Begin::Unknown) | Err(_) => run(options, None, no_update, || {}),
         },

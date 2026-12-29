@@ -20,6 +20,9 @@ The windows ask everything through one trait, `Home`, so they are tested without
       task runs, or something typed would be lost, it says so and does nothing.
 - [x] Whoever opens openctrl in the window of the downloaded file reads that it is not installed yet, before anything is set up.
       The page has a button that shows the file in the Finder. Then openctrl quits, or the one in Applications could not start.
+- [x] Whoever opens a new version while an older one runs reads that, and how to quit it. Before, only the bar of the old one
+      came up.
+- [ ] By hand on a Mac: does the system start the second one at all, or does it only bring back the one that runs?
 - [ ] By hand on a Mac: open it from the disk image, before and after it was dragged to Applications.
 - [ ] By hand on a Mac: allow the screen, choose "Later" in the question of the system, and click "Open openctrl again".
 - [ ] Updates, with the way back to the version before.
