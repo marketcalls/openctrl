@@ -84,6 +84,10 @@ impl Tools for RealTools {
         rules(self.settings().unwrap_or_default())
     }
 
+    fn asks(&self) -> bool {
+        self.settings().is_none_or(|settings| settings.asks)
+    }
+
     fn agents(&self) -> bool {
         self.settings().is_some_and(|settings| settings.agents)
     }

@@ -1,6 +1,6 @@
 //! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
 
-use super::decision::{Decision, ask, never};
+use super::decision::{Decision, ask, gives_away, never, of_kind};
 use super::judge::{Judge, is_secret, says};
 use super::known;
 use super::meaning::Kind;
@@ -225,12 +225,12 @@ impl Judge<'_> {
     pub fn fill_in_at(&self, place: String, address: &str) -> Decision {
         let why =
             "It is something that openctrl hides from the AI, such as a card number or a password.";
-        ask(
+        gives_away(ask(
             format!("Fill in your own data in {place}?"),
             self.place(format!("{why}\n{address}").trim_end()),
             "Fill in",
             true,
-        )
+        ))
     }
 
     /// `text` is nothing if nobody knows it, as with paste.
@@ -489,7 +489,7 @@ impl Judge<'_> {
         if self.is_message_field(control) {
             if text.trim().contains(is_break) && Some(text) != control.value.as_deref() {
                 let title = "Send this in several messages?".into();
-                return ask(title, self.place(text), "Send", false);
+                return of_kind(Kind::Send, ask(title, self.place(text), "Send", false));
             }
             return self.send(
                 None,
@@ -727,7 +727,7 @@ impl Judge<'_> {
                 let everything = keys.main && keys.shift;
                 if !everything && self.target.selected.is_empty() && self.is_whole(control) {
                     let title = "Delete what is selected here?".into();
-                    return ask(title, self.place(""), "Delete", true);
+                    return of_kind(Kind::Delete, ask(title, self.place(""), "Delete", true));
                 }
                 let name = if everything { "Empty trash" } else { "Delete" };
                 let item = Control {

@@ -3,6 +3,7 @@
 mod computer;
 mod earlier;
 mod memory;
+mod no_questions;
 mod page;
 mod picture;
 mod replay;
@@ -71,6 +72,11 @@ pub trait Person {
     /// last scene, such as "Pressing Send". `again` is for one that ran before in this task. The question has to say so, or
     /// nobody knows that this may be the second time.
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent;
+
+    /// Whether they want their own words to be the yes to everything that they asked for.
+    fn wants_no_questions(&self) -> bool {
+        false
+    }
 
     /// A question from the AI, or whether a step worked. An answer to it never counts as a yes to a safety question. `about` is
     /// what the AI said just before it, for example the list to choose from.

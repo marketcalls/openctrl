@@ -2,6 +2,7 @@
 
 use super::earlier;
 use super::memory::{Key, Last, Rest};
+use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::words;
@@ -149,6 +150,9 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.talk.push(Turn::Person(words));
             let shown = earlier::from_the_screen(&memory.earlier, &mut memory.masker);
             memory.notes.extend(shown);
+            if worker.person.wants_no_questions() {
+                memory.notes.push(no_questions::WANTED.into());
+            }
         }
         // The person wants it to go on.
         memory.idle = 0;
@@ -259,6 +263,7 @@ impl<'w, 'a> Run<'w, 'a> {
         };
         if late {
             memory.last = Last::Changed;
+            memory.unasked.clear();
         }
         let learned = std::mem::take(&mut memory.learned);
         // A photo that was turned, or a move of the other side.
@@ -521,6 +526,11 @@ impl<'w, 'a> Run<'w, 'a> {
     /// yes in its own words.
     fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
+        if self.worker.person.wants_no_questions() && no_questions::is_yes_or_no(question, choices)
+        {
+            self.note(no_questions::NOT_SHOWN.into());
+            return Ok(());
+        }
         let question = self.readable(question);
         let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
         // It belongs to the question, and whoever has seen it there does not need it at the end.

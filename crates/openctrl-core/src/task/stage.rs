@@ -49,6 +49,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         again: Vec::new(),
         abouts: Vec::new(),
         waits: Vec::new(),
+        wants_no_questions: false,
         leaves: false,
     };
     Stage {
@@ -72,6 +73,7 @@ impl Stage {
     }
 
     pub fn with(&mut self, run: impl FnOnce(&mut Worker) -> Report) -> Report {
+        self.world.borrow_mut().no_questions = self.person.wants_no_questions;
         let signal = self.world.borrow().signal.clone();
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow_mut().now(Moment::Judge);

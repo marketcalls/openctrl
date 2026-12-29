@@ -355,6 +355,11 @@ Rules live in `core` and judge the real control found on screen, never the model
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
   end the question, go to the task, and are never a yes to that step.
+- **A person can switch the questions off** in Settings. Then their own words are the yes to everything that they ask for, also if
+  openctrl heard them wrong. Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs something
+  that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while
+  nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
+  done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses

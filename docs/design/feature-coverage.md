@@ -119,6 +119,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| Works without any yes or no for whoever switches the questions off; what they did not ask for is left out (built) | 1 |
 | Say or type what to change in a message before it goes out | 1 |
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |
 | Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them, in Settings or when a command opens one | 1 |

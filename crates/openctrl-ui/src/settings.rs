@@ -475,6 +475,10 @@ impl SettingsWindow {
     }
 
     fn safety(&self, cx: &mut Context<Self>) -> Div {
+        let asks = self.preferences.read(cx).settings().asks;
+        let change = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.asks = !asks);
+        });
         let theme = &self.theme;
         let settings = self.preferences.read(cx).settings();
         let sites = settings.hidden.iter().filter(|entry| is_site(entry, self));
@@ -507,22 +511,30 @@ impl SettingsWindow {
             ),
             row(
                 "Encrypted mail and messaging apps",
-                format!("{allowed} Sending there always asks."),
+                match asks {
+                    true => format!("{allowed} Sending there always asks."),
+                    false => allowed,
+                },
                 theme,
                 self.leads_to("Allow one", "Allow one", View::Messengers, cx),
             ),
         ];
-        let check = Icon::Check.draw(icon::SIZE, theme.success);
+        const NAME: &str = "Ask before paying, deleting and sending";
+        let text = match asks {
+            true => {
+                "Only what you already said word for word, and to whom, goes out without a question."
+            }
+            false => {
+                "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. \
+                 Coding agents still have to ask."
+            }
+        };
+        let first = row(NAME, text, theme, switch(NAME, asks, theme, change));
         div()
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(notice(
-                check.into_any_element(),
-                "Paying, deleting and sending ask first",
-                "Only what you already said word for word, and to whom, goes out without a question. This can’t be turned off.",
-                theme,
-            ))
+            .child(rows(vec![first], theme))
             .child(rows(list, theme))
     }
 
@@ -1416,6 +1428,18 @@ pub mod tests {
             (speech.key, speech.only_bar),
             (Some(HoldKey::RightCommand), false)
         );
+    }
+
+    #[gpui::test]
+    fn a_person_can_switch_the_questions_off(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Ask before paying, deleting and sending";
+        let desk = Desk::new(cx);
+        desk.click("Safety", cx);
+        assert!(desk.settings(cx).asks);
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).asks);
+        desk.click(SWITCH, cx);
+        assert!(desk.settings(cx).asks);
     }
 
     #[gpui::test]

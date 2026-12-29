@@ -28,6 +28,8 @@ pub(super) enum Kind {
     SignOut,
     /// Reaches somebody: send, post, submit, call, follow
     Send,
+    /// A signature
+    Sign,
     /// "This cannot be undone", without a word about what
     Final,
 }
@@ -795,7 +797,7 @@ fn seriousness(kind: Kind) -> u8 {
         Kind::Power | Kind::SignOut => 3,
         Kind::Run | Kind::Install => 4,
         Kind::Share | Kind::Send => 5,
-        Kind::Allow => 6,
+        Kind::Allow | Kind::Sign => 6,
         Kind::Final => 7,
     }
 }

@@ -1,6 +1,7 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
 use super::memory::{Key, Last, control, controls_of, found_again};
+use super::no_questions;
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
@@ -9,7 +10,7 @@ use super::{Consent, Outcome};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::safety::typing::selects_much;
-use crate::safety::{Painted, Question, Told, Verdict, is_painted, only_shows, place_of};
+use crate::safety::{Painted, Question, Told, Unasked, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Role, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -151,6 +152,8 @@ impl Run<'_, '_> {
     /// Everything is looked up again after a yes and after a pause, because seconds went by.
     fn attempt(&mut self, action: &Action) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
+        let mut unasked = None;
+        let mut was_a_question = false;
         let mut asked_at = Instant::now();
         loop {
             if self.hold()? && self.is_corrected() {
@@ -193,6 +196,22 @@ impl Run<'_, '_> {
             let approved = match verdict {
                 Verdict::Go(approved) => approved,
                 Verdict::Never(why) => return Ok(self.forbidden(why, &target)),
+                Verdict::Ask(question)
+                    if agreed.is_none()
+                        && question.allows.is_none()
+                        && let Some(answer) = self.unasked(&question) =>
+                {
+                    if let Unasked::LeftOut(why) = answer {
+                        return Ok(self.forbidden(why, &target));
+                    }
+                    let what = (question.title.clone(), question.about.clone());
+                    if question.counts() && self.memory.unasked.contains(&what) {
+                        return Ok(not(Trouble::Failed(no_questions::TWICE.into())));
+                    }
+                    unasked = question.counts().then_some(what);
+                    was_a_question = true;
+                    question.person_said_yes()
+                }
                 Verdict::Ask(question) => {
                     let Some(yes) = &agreed else {
                         let again = self.memory.ran.contains(&doing);
@@ -266,7 +285,7 @@ impl Run<'_, '_> {
                 self.memory.told.agreed_to_delete = deletes;
             }
             // That yes counts from now on, so a saved task needs none of its own.
-            let asked = agreed.is_some() && allows.is_none();
+            let asked = (agreed.is_some() || was_a_question) && allows.is_none();
             self.memory.told.allowed.extend(allows);
             let harmless = !commits_late(action) || only_shows(action, approved.target());
             let memory = &mut self.memory;
@@ -301,6 +320,7 @@ impl Run<'_, '_> {
             if risky && may_have_run {
                 self.memory.ran.push(doing);
             }
+            self.memory.unasked.extend(unasked.filter(|_| may_have_run));
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
                 Some(false) if result.is_ok() => self.memory.told.selected_in = None,
@@ -315,6 +335,14 @@ impl Run<'_, '_> {
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
+    }
+
+    /// Nothing if the person has to be asked.
+    fn unasked(&self, question: &Question) -> Option<Unasked> {
+        let wants_none = self.worker.person.wants_no_questions();
+        wants_none
+            .then(|| question.unasked(&self.memory.told))
+            .flatten()
     }
 
     /// `find` sees only the control. What a saved task needs around it can have changed while openctrl waited for the person.
@@ -450,6 +478,9 @@ impl Run<'_, '_> {
         self.memory.see(seen);
         // Without this, a drawing in many replies would look like a task that stands still.
         self.memory.learned |= is_drawn || is_replaced;
+        if last == Last::Changed {
+            self.memory.unasked.clear();
+        }
         // To wait is not to do something, but it can show that the step before it worked after all.
         let waits = matches!(action, Action::WaitFor(..));
         if !waits || last == Last::Changed {
@@ -516,6 +547,13 @@ impl Run<'_, '_> {
         key: Key,
     ) -> Result<(), Outcome> {
         self.settle()?;
+        if self.worker.person.wants_no_questions() {
+            let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
+            self.memory.last = Last::Unseen;
+            self.memory.unsure.push(key);
+            self.tell_step(known, &format!("{unclear} {NOT_AGAIN}"));
+            return Ok(());
+        }
         let (question, choices, unclear) = if in_part {
             let question = "openctrl cannot see how much of it is there. Is all of it there?";
             (question, [ALL_OF_IT, A_PART], UNCLEAR_PART)

@@ -5,7 +5,9 @@ use super::rules::judge;
 use crate::action::{Action, Direction, Keys};
 use crate::drawing::Spot;
 use crate::passage::replaced;
-use crate::safety::{Approved, Canvas, Rules, Told, Verdict, Written, fake, is_painted, place_of};
+use crate::safety::{
+    Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, place_of,
+};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -204,6 +206,8 @@ pub struct World {
     pub left: u32,
     /// The keys that the person said yes to, with their places.
     agreed_keys: Vec<(String, Keys)>,
+    /// The person's words are the yes to all that they ordered.
+    pub no_questions: bool,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
@@ -254,6 +258,7 @@ impl World {
             judged_over: Vec::new(),
             judged_around: Vec::new(),
             agreed_keys: Vec::new(),
+            no_questions: false,
             deletes: None,
             happenings: Vec::new(),
         }
@@ -343,6 +348,16 @@ impl World {
             return;
         };
         self.risky += 1;
+        if self.no_questions {
+            let said = Told {
+                words: Some(self.words.clone()),
+                ..Told::default()
+            };
+            if question.unasked(&said) != Some(Unasked::Goes) {
+                self.wrong("A risky step that nobody ordered");
+            }
+            return;
+        }
         if self.allowed.take() == Some(question.title) {
             let place = place_of(&target.app, target.window.as_ref());
             if let (Action::Key(_, keys), Some(place)) = (approved.action(), &place) {

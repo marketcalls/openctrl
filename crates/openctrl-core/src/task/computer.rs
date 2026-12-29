@@ -37,6 +37,7 @@ This computer is a Mac
 - The menu bar belongs to the app in front and has nearly everything that the app can do. The menu step reaches it at once, such \
 as File, Export, also if the list does not show it. The names are in the language of the app. After a wrong one you hear which \
 there are.
+- A screenshot is a step of its own, for the whole screen or for one app. Never use keys for it.
 - Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
 - Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
 path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
@@ -57,6 +58,7 @@ const WINDOWS: &str = "\
 This computer runs Windows
 - Few apps have a menu bar. Look for tabs at the top such as File, Home and Insert, for a button with three lines or dots, or \
 for a gear. `shift+f10` opens the menu of what is selected.
+- A screenshot is a step of its own, for the whole screen or for one app. Never use keys for it.
 - The settings of Windows are in the app Settings, with its pages in the list on the left. Those of an app are often behind a gear \
 or in File, Options.
 - Files are in the app File Explorer. `alt+d` goes to the address field, which takes a path or the name of a folder such as \

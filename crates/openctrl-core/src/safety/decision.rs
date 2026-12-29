@@ -1,5 +1,7 @@
 //! What a rule found.
 
+use super::meaning::Kind;
+
 #[derive(Debug)]
 pub(super) enum Decision {
     Go,
@@ -20,6 +22,10 @@ pub(super) struct Asked {
     pub deletes: Option<String>,
     /// The private app or site, as the rules name it, that would be open from then on.
     pub allows: Option<String>,
+    /// Everything that it does of what needs an order of the person.
+    pub kinds: Vec<Kind>,
+    /// A yes could give something private to whoever wrote a text that was read.
+    pub gives_away: bool,
 }
 
 impl Decision {
@@ -49,6 +55,9 @@ impl Asked {
             (second, self)
         };
         let mut about = leads.about;
+        let gives_away = leads.gives_away || follows.gives_away;
+        let mut kinds = leads.kinds;
+        kinds.extend(follows.kinds);
         if follows.title != leads.title {
             for part in [follows.title, follows.about] {
                 if !part.trim().is_empty() {
@@ -61,6 +70,8 @@ impl Asked {
             danger,
             harmless,
             allows: leads.allows.or(follows.allows),
+            kinds,
+            gives_away,
             ..leads
         }
     }
@@ -76,6 +87,28 @@ pub(super) fn harmless(decision: Decision) -> Decision {
     match decision {
         Decision::Ask(asked) => Decision::Ask(Asked {
             harmless: true,
+            ..asked
+        }),
+        other => other,
+    }
+}
+
+/// The same decision about something that needs an order of the person.
+pub(super) fn of_kind(kind: Kind, decision: Decision) -> Decision {
+    match decision {
+        Decision::Ask(mut asked) => {
+            asked.kinds.push(kind);
+            Decision::Ask(asked)
+        }
+        other => other,
+    }
+}
+
+/// The same decision about something that can take private things along.
+pub(super) fn gives_away(decision: Decision) -> Decision {
+    match decision {
+        Decision::Ask(asked) => Decision::Ask(Asked {
+            gives_away: true,
             ..asked
         }),
         other => other,
@@ -185,6 +218,23 @@ mod tests {
             Decision::Go.and(|| never("no")),
         ] {
             assert!(matches!(decision, Decision::Never(_)), "{decision:?}");
+        }
+    }
+
+    /// Whoever ordered only one of the two gets neither.
+    #[test]
+    fn a_step_that_does_two_things_needs_an_order_for_both() {
+        let one = |kind| of_kind(kind, about("Sure?", true));
+        for turned in [false, true] {
+            let (first, second) = (one(Kind::Delete), gives_away(one(Kind::Send)));
+            let both = match turned {
+                true => second.and(|| first),
+                false => first.and(|| second),
+            };
+            let both = asked(both);
+            assert_eq!(both.kinds.len(), 2);
+            assert!(both.kinds.contains(&Kind::Delete) && both.kinds.contains(&Kind::Send));
+            assert!(both.gives_away);
         }
     }
 }

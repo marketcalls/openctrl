@@ -16,7 +16,7 @@ mod typed;
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
-pub use typed::{Typed, Waiting, may_go_on, says_thanks};
+pub use typed::{Typed, Waiting, may_go_on, says_thanks, sounds_like_an_order};
 
 use crate::action::{Action, Keys};
 use crate::answer;

@@ -17,6 +17,9 @@ pub struct Settings {
     pub ai: Option<AiChoice>,
     /// In cents. openctrl asks before a day costs more. Nothing means no limit.
     pub daily_limit: Option<u32>,
+    /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
+    /// all that they asked for, and what they did not ask for is left out.
+    pub asks: bool,
     /// Coding agents on this computer may work through openctrl.
     pub agents: bool,
     /// A script may hand over a command.
@@ -124,6 +127,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             ai: None,
             daily_limit: Some(500),
+            asks: true,
             agents: false,
             terminal: false,
             hidden: Vec::new(),
@@ -156,6 +160,7 @@ impl Settings {
             appearance: file.take("appearance", first.appearance),
             ai: file.take("ai", first.ai),
             daily_limit: file.take("daily_limit", first.daily_limit),
+            asks: file.take("asks", first.asks),
             agents: file.take("agents", first.agents),
             terminal: file.take("terminal", first.terminal),
             hidden: file.take_list("hidden"),
@@ -223,6 +228,7 @@ mod tests {
                 model: "small".into(),
             }),
             daily_limit: None,
+            asks: false,
             hidden: vec!["com.example.diary".into(), "example.org".into()],
             remember: false,
             speech: Speech {

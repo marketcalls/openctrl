@@ -1,7 +1,8 @@
 //! Where an action would land: which app, which website, which page of the settings, and whether commands are run there.
 
-use super::decision::{Decision, allows, ask, never};
+use super::decision::{Decision, allows, ask, never, of_kind};
 use super::judge::{Judge, says};
+use super::meaning::Kind;
 use super::names::{self, shown};
 use super::place_of;
 use super::places::{self, Page, Place};
@@ -64,12 +65,15 @@ impl Judge<'_> {
         match places::app(id) {
             Some(Place::Commands | Place::Remote) if self.only_looks() => Decision::Go,
             place @ Some(Place::Commands | Place::Remote) => match self.action {
-                Action::CloseApp(name) => ask(
-                    format!("Quit {}?", shown(name, 40)),
-                    "Whatever still runs in it will end.".into(),
-                    "Quit",
-                    true,
-                ),
+                Action::CloseApp(name) => {
+                    let asked = ask(
+                        format!("Quit {}?", shown(name, 40)),
+                        "Whatever still runs in it will end.".into(),
+                        "Quit",
+                        true,
+                    );
+                    of_kind(Kind::Power, asked)
+                }
                 _ => refused(place),
             },
             Some(Place::Messengers) if self.allowed().any(|it| places::is_app(id, it)) => {

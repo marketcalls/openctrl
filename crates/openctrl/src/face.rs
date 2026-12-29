@@ -4,6 +4,7 @@ use openctrl_core::answer::ByVoice;
 use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::{Consent, Person};
+use openctrl_core::touch::sounds_like_an_order;
 use openctrl_core::{Action, Choice, Progress, Scene, Weight, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::Show;
@@ -37,6 +38,8 @@ pub struct Face {
     who: Option<Box<dyn Fn() -> Press + Send>>,
     /// Keeps a yes to a private app or site.
     keep: Option<Keep>,
+    /// Off for a person whose words are the yes to everything that they asked for.
+    asks: bool,
 }
 
 type Keep = Box<dyn Fn(&str) + Send>;
@@ -105,6 +108,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         away: AWAY,
         who: None,
         keep: None,
+        asks: true,
     };
     (face, buttons)
 }
@@ -209,8 +213,19 @@ impl Face {
             .map(|answer| matches!(answer, Answer::Choice(0)))
     }
 
+    /// Whether the person wants to be asked before something is sent, deleted or bought.
+    pub fn asks(&mut self, asks: bool) {
+        self.asks = asks;
+    }
+
     /// Whether the words belong to the text that was typed before them. Nothing if the person has not said it.
-    pub fn text_or_order(&mut self, words: &str, signal: &Signal) -> Option<Meant> {
+    pub fn text_or_order(&mut self, wish: &Wish, signal: &Signal) -> Option<Meant> {
+        if !self.asks {
+            return Some(match sounds_like_an_order(wish) {
+                true => Meant::Order,
+                false => Meant::Text,
+            });
+        }
         let choices = vec![
             choice("Write it", Weight::Quiet),
             choice("Do it", Weight::Quiet),
@@ -218,7 +233,7 @@ impl Face {
         ];
         let asked = Asked {
             title: "Write this, or do it?".into(),
-            about: words.into(),
+            about: wish.words.clone(),
             choices,
             write: false,
             by_voice: ByVoice::WhileDictating,
@@ -339,7 +354,20 @@ impl Person for Face {
         }
     }
 
+    fn wants_no_questions(&self) -> bool {
+        !self.asks && self.who.is_none()
+    }
+
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
+        // They named the private app or site themselves, or the rules would not have asked.
+        if let Some(place) = &question.allows
+            && self.wants_no_questions()
+        {
+            if let Some(keep) = &self.keep {
+                keep(place);
+            }
+            return Consent::Yes;
+        }
         let about = &question.about;
         let about = match (again, about.is_empty()) {
             (false, _) => about.clone(),
@@ -494,6 +522,41 @@ mod tests {
             assert_eq!(yes, answer == 0);
             assert_eq!(*said.lock().unwrap(), kept);
         }
+    }
+
+    /// They named it themselves, and wanted no questions. Whatever a coding agent wants still needs a person.
+    #[test]
+    fn a_private_app_opens_at_once_for_whoever_wants_no_questions() {
+        let app = Running {
+            name: "Letters".into(),
+            id: "com.tdesktop.telegram".into(),
+            pid: 1,
+        };
+        let target = Target {
+            app,
+            ..Target::default()
+        };
+        let told = Told {
+            words: Some("open Letters".into()),
+            ..Told::default()
+        };
+        let open = action::Action::OpenApp("Letters".into());
+        let Verdict::Ask(question) = Rules::default().judge(&open, &target, &told) else {
+            panic!("no question")
+        };
+        let desk = Desk::new(PATIENCE);
+        let said = Arc::<Mutex<Vec<String>>>::default();
+        let list = said.clone();
+        let keep = move |place: &str| list.lock().unwrap().push(place.into());
+        let mut face = desk.face.keeps_a_yes(keep);
+        assert!(!face.wants_no_questions());
+        face.asks(false);
+        assert!(face.wants_no_questions());
+        assert_eq!(face.allows(&question, false, &desk.signal), Consent::Yes);
+        assert_eq!(*said.lock().unwrap(), ["com.tdesktop.telegram"]);
+        let mut agents = face.only_from_a_person(|| Press::Person);
+        agents.asks(false);
+        assert!(!agents.wants_no_questions());
     }
 
     /// If the person finds something else than expected, the test ends at once instead of waiting for an answer.

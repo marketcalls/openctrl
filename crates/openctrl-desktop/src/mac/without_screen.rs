@@ -533,6 +533,19 @@ fn keys_that_belong_to_the_system_are_not_pressed() {
         };
         assert!(why.contains("The Mac itself takes these keys"), "{why}");
     }
+    for key in ["3", "4", "5"] {
+        let keys = Keys {
+            shift: true,
+            ..keys(key, true)
+        };
+        let Err(Trouble::Failed(why)) = press("Send", keys) else {
+            panic!("{key}")
+        };
+        assert!(
+            why.contains("steps of its own that save a screenshot"),
+            "{why}"
+        );
+    }
     // In a text they go to the beginning or the end of a line if the person has turned the others off.
     for (name, keys) in [
         ("Body", with_control("left")),

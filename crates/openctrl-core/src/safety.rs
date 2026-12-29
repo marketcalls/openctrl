@@ -26,6 +26,7 @@ mod said;
 #[cfg(test)]
 mod tables;
 pub(crate) mod typing;
+mod unasked;
 mod visited;
 #[cfg(test)]
 mod ways_around;
@@ -39,6 +40,7 @@ pub(crate) use draw::is_painted;
 use judge::Judge;
 pub use judge::is_postal_code;
 pub use places::{is_messenger, messenger_sites};
+pub(crate) use unasked::Unasked;
 pub use visited::Visited;
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
@@ -177,6 +179,10 @@ pub struct Question {
     pub(crate) deletes: Option<String>,
     /// The private app or site that a yes allows, not only for this task. It belongs into `Rules::allowed_messengers`.
     pub allows: Option<String>,
+    /// What it does, if that needs an order of the person.
+    kinds: Vec<meaning::Kind>,
+    /// A yes could give something private to whoever wrote a text that was read.
+    gives_away: bool,
     pending: Approved,
 }
 
@@ -231,6 +237,8 @@ impl Rules {
                 harmless: asked.harmless,
                 deletes: asked.deletes,
                 allows: asked.allows,
+                kinds: asked.kinds,
+                gives_away: asked.gives_away,
                 pending: approved(),
             }),
             Decision::Never(why) => Verdict::Never(why),
@@ -257,6 +265,8 @@ pub(crate) mod fake {
             danger: false,
             harmless: false,
             deletes: None,
+            kinds: Vec::new(),
+            gives_away: false,
             pending: approved(action, target),
         })
     }

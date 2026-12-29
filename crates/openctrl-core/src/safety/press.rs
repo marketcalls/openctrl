@@ -1,6 +1,6 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask};
+use super::decision::{Decision, ask, of_kind};
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
@@ -368,7 +368,7 @@ impl Judge<'_> {
         let from = from.unwrap_or_default();
         if takes_files(&name.words) {
             let title = format!("Upload \u{201c}{from}\u{201d}?");
-            return ask(title, self.place(""), "Upload", true);
+            return of_kind(Kind::Share, ask(title, self.place(""), "Upload", true));
         }
         if self.is_moved_in_a_drawing(onto) {
             return Decision::Go;
@@ -442,7 +442,7 @@ impl Judge<'_> {
             });
         let texts = self.target.around.iter().map(String::as_str);
         if marked || said || meaning::hint(texts).is_some_and(|hint| hint.kind == Kind::Discard) {
-            ask(
+            let asked = ask(
                 "Close without saving?".into(),
                 format!(
                     "{}\nThere are changes that are not saved.",
@@ -450,7 +450,8 @@ impl Judge<'_> {
                 ),
                 "Close",
                 true,
-            )
+            );
+            of_kind(Kind::Discard, asked)
         } else {
             Decision::Go
         }

@@ -1,6 +1,6 @@
 //! How a question is put to a person who is no developer.
 
-use super::decision::{Decision, ask, ask_by_name, deletes};
+use super::decision::{Decision, ask, ask_by_name, deletes, of_kind};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
@@ -213,12 +213,13 @@ impl Judge<'_> {
         if !self.target.complete {
             strings.push("openctrl could not read everything in this window.".into());
         }
-        ask(
+        let asked = ask(
             format!("{verb} {thing}?"),
             self.place(&strings.join("\n")),
             &verb,
             false,
-        )
+        );
+        of_kind(Kind::Send, asked)
     }
 
     /// A form on the page that the person meant, filled in with nothing but words of the request, which also says to send it.
@@ -364,6 +365,7 @@ impl Kind {
             Kind::Power => ("Switch this off?", "Go on", true),
             Kind::SignOut => ("Sign out?", "Sign out", false),
             Kind::Send => ("Send this?", "Send", false),
+            Kind::Sign => ("Sign this?", "Sign", true),
             Kind::Final => ("Go on? It cannot be undone.", "Go on", true),
         }
     }
@@ -404,7 +406,10 @@ pub(super) fn needs_yes(
     let yes = name
         .as_deref()
         .filter(|name| !name.is_empty() && name.chars().count() < 20);
-    ask_by_name(title, about, yes.unwrap_or(verb), no, danger)
+    of_kind(
+        kind,
+        ask_by_name(title, about, yes.unwrap_or(verb), no, danger),
+    )
 }
 
 /// What the person would not do. "Don't send" is no answer to "Exit group?".

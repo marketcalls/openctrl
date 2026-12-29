@@ -34,6 +34,8 @@ pub struct Rest {
     pub(super) risky: Vec<String>,
     /// Those of them that ran, or may have.
     pub(super) ran: Vec<String>,
+    /// What was done without a question since something last changed on the screen: the title and the text of the question.
+    pub(super) unasked: Vec<(String, String)>,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
@@ -159,6 +161,7 @@ impl Rest {
             turns: 0,
             risky: Vec::new(),
             ran: Vec::new(),
+            unasked: Vec::new(),
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),

@@ -28,6 +28,7 @@ pub struct FakePerson {
     /// What stood above each question of the AI.
     pub abouts: Vec<String>,
     pub waits: Vec<Duration>,
+    pub wants_no_questions: bool,
     /// They stay away for long after each pause.
     pub leaves: bool,
 }
@@ -52,6 +53,10 @@ impl Person for FakePerson {
         world.allowed = yes.then(|| question.title.clone());
         world.noes += u32::from(!yes && !stopped(signal));
         if yes { Consent::Yes } else { Consent::No }
+    }
+
+    fn wants_no_questions(&self) -> bool {
+        self.wants_no_questions
     }
 
     fn answers(

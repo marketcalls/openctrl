@@ -394,6 +394,10 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.rules()
     }
 
+    fn asks(&self) -> bool {
+        self.tools.asks()
+    }
+
     /// The program would let them in.
     fn agents(&self) -> bool {
         false

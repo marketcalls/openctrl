@@ -1,7 +1,7 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::called::is_front_page;
-use super::decision::{Decision, ask, harmless, never};
+use super::decision::{Decision, ask, gives_away, harmless, never};
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
 use super::{Rules, Told};
@@ -195,9 +195,10 @@ impl Judge<'_> {
                     false,
                 );
                 // If they say the name of a site, it opens at once. What comes after the name can tell somebody something.
-                match extra || hides_letters || tells() {
-                    true => asked,
-                    false => harmless(asked),
+                match () {
+                    _ if hides_letters || tells() => gives_away(asked),
+                    _ if extra => asked,
+                    _ => harmless(asked),
                 }
             } else {
                 Decision::Go

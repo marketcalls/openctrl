@@ -4,7 +4,7 @@
 use crate::action::{Action, Dial, Direction, Position};
 use crate::answer::only_number;
 use crate::command::App;
-use crate::safety::{Question, Told, Verdict};
+use crate::safety::{Question, Told, Unasked, Verdict};
 use crate::screen::{Look, Target, Trouble};
 use crate::task::{Consent, Hands, Outcome, read_after_question, written_for};
 use std::time::Duration;
@@ -185,6 +185,16 @@ pub(crate) fn step(
         let approved = match (hands.judge)(action, &target, told) {
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
+            Verdict::Ask(question)
+                if question.allows.is_none()
+                    && hands.person.wants_no_questions()
+                    && let Some(answer) = question.unasked(told) =>
+            {
+                match answer {
+                    Unasked::Goes => question.person_said_yes(),
+                    Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
+                }
+            }
             Verdict::Ask(question)
                 if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
             {
@@ -751,6 +761,7 @@ mod tests {
 
     #[derive(Default)]
     struct Someone {
+        wants_no_questions: bool,
         yes: bool,
         asked: usize,
         resumed: usize,
@@ -758,6 +769,10 @@ mod tests {
 
     impl Person for Someone {
         fn show(&mut self, _: Scene) {}
+
+        fn wants_no_questions(&self) -> bool {
+            self.wants_no_questions
+        }
 
         fn allows(&mut self, _: &Question, _: bool, _: &Signal) -> Consent {
             self.asked += 1;
@@ -934,6 +949,41 @@ mod tests {
         let outcome = carry_out("mute", &mut desk, &mut person, &ask);
         assert!(matches!(outcome, Outcome::Done(_)));
         assert_eq!((desk.did.len(), person.asked), (1, 2));
+    }
+
+    #[test]
+    fn whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else() {
+        let mut desk = Desk::default();
+        let mut person = Someone {
+            wants_no_questions: true,
+            ..Someone::default()
+        };
+        let ask = |action: &Action, target: &Target, _: &Told| fake::ask(action, target, "Sure?");
+        let outcome = carry_out("mute", &mut desk, &mut person, &ask);
+        assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
+        assert_eq!((desk.did.len(), person.asked), (1, 0));
+
+        let deletes = |_: &Action, _: &Target, told: &Told| {
+            let button = crate::screen::Control {
+                role: crate::screen::Role::Button,
+                name: "Delete".into(),
+                enabled: true,
+                ..Default::default()
+            };
+            let target = Target {
+                language: Some("en".into()),
+                control: Some(button),
+                ..Target::default()
+            };
+            let press = Action::Press(crate::screen::ControlId(1));
+            crate::safety::Rules::default().judge(&press, &target, told)
+        };
+        let outcome = carry_out("mute", &mut desk, &mut person, &deletes);
+        let Outcome::Said(why) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert!(why.contains("you did not ask for it"), "{why}");
+        assert_eq!((desk.did.len(), person.asked), (1, 0));
     }
 
     #[test]

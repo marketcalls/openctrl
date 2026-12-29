@@ -512,6 +512,10 @@ impl Tools for Stage {
         Rules::default()
     }
 
+    fn asks(&self) -> bool {
+        true
+    }
+
     fn agents(&self) -> bool {
         true
     }

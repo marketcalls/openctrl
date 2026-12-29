@@ -1,13 +1,17 @@
 //! Drawing with the mouse, and clicks at a point that only a picture shows. The area may be a sheet, and just as well a map, a chart,
 //! a game or a field for a signature.
 
-use super::decision::{Decision, ask, never};
+use super::decision::{Decision, ask, never, of_kind};
 use super::judge::{Judge, says};
 use super::meaning::Meaning;
 use super::press::takes_files;
 use super::{Canvas, Written, meaning, names, place_of};
 use crate::action::Keys;
 use crate::screen::{Control, Role};
+
+fn sign(decision: Decision) -> Decision {
+    of_kind(meaning::Kind::Sign, decision)
+}
 
 impl Judge<'_> {
     pub fn draw(&self, control: Option<&Control>) -> Decision {
@@ -16,7 +20,7 @@ impl Judge<'_> {
         };
         if self.is_to_be_signed(area) || self.is_beside_a_signature() {
             let about = self.place("A drawn signature can count as much as one on paper.");
-            return ask("Draw a signature?".into(), about, "Sign", true);
+            return sign(ask("Draw a signature?".into(), about, "Sign", true));
         }
         let canvas = self.canvas();
         if canvas == Some(Canvas::Drawing) {
@@ -40,7 +44,7 @@ impl Judge<'_> {
         }
         if control.is_some_and(|area| self.is_to_be_signed(area)) {
             let about = self.place("A click can count as much as a signature on paper.");
-            return ask("Click in this field?".into(), about, "Click", true);
+            return sign(ask("Click in this field?".into(), about, "Click", true));
         }
         let canvas = self.canvas();
         if canvas == Some(Canvas::Drawing) && control.is_some_and(|area| area.free.is_some()) {
@@ -63,7 +67,7 @@ impl Judge<'_> {
         let is_signed = |area: &Control| self.is_to_be_signed(area);
         if [control, onto].into_iter().flatten().any(is_signed) || self.is_beside_a_signature() {
             let about = self.place("A drawn signature can count as much as one on paper.");
-            return ask("Draw a signature?".into(), about, "Sign", true);
+            return sign(ask("Draw a signature?".into(), about, "Sign", true));
         }
         if self.slides_to_something() {
             return self
@@ -89,7 +93,10 @@ impl Judge<'_> {
     /// "Attach files" is painted on many pages.
     fn drops_into_something(&self) -> Decision {
         match (self.written_on_it()).any(|text| takes_files(&names::read(text).words)) {
-            true => ask("Drop it here?".into(), self.place(""), "Drop", true),
+            true => {
+                let asked = ask("Drop it here?".into(), self.place(""), "Drop", true);
+                of_kind(meaning::Kind::Share, asked)
+            }
             false => Decision::Go,
         }
     }

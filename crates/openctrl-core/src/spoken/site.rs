@@ -130,7 +130,37 @@ pub(super) fn find(said: &[&str]) -> Vec<Site> {
             found.push(Site { text, said });
         }
     }
+    found.extend(cut_in_two(&words));
     found
+}
+
+/// "Visit open example.in" for "openexample.in". Whoever listened took the beginning of the name for a word of its own. Only a second
+/// verb that opens cannot be anything else.
+fn cut_in_two(words: &[Word]) -> Option<Site> {
+    const BEGINS: [&str; 5] = ["open", "visit", "launch", "load", "browse"];
+    let dotted = |word: &Word| {
+        let (name, ending) = word.key.split_once('.')?;
+        (is_name(name) && is_site_ending(ending)).then_some(())
+    };
+    let at = words.iter().position(|word| dotted(word).is_some())?;
+    let begin = at.checked_sub(1)?;
+    let is_alone = !words[..begin]
+        .iter()
+        .any(|word| word.is(&TELLING) || word.is(&["dot"]));
+    let is_verb = |from: usize| opening(&words[from..begin]) == Some(begin - from);
+    if !is_alone
+        || !words[begin].is(&BEGINS)
+        || words[..=begin].iter().any(|word| !word.mark.is_empty())
+        || !(0..begin).any(is_verb)
+    {
+        return None;
+    }
+    let text = format!("{}{}", words[begin].key, words[at].key);
+    Address::read(&text)?.ok()?;
+    Some(Site {
+        text: text + words[at].mark,
+        said: words[begin].said.start..words[at].said.end,
+    })
 }
 
 /// A word, or letters that were said one by one.
@@ -943,6 +973,26 @@ mod tests {
         stays(&[
             "open a example dot com",
             "open my underscore example dot com",
+        ]);
+    }
+
+    #[test]
+    fn a_name_that_was_cut_in_two_is_put_together_after_a_second_verb() {
+        becomes(&[
+            ("visit open field.in", "visit openfield.in"),
+            ("Visit Open Field.in.", "Visit openfield.in."),
+            ("open open field.com please", "open openfield.com please"),
+            (
+                "can you go to load example.org",
+                "can you go to loadexample.org",
+            ),
+        ]);
+        stays(&[
+            "open field.in",
+            "visit new field.in",
+            "tell Sam to visit open field.in",
+            "I want to visit, open field.in",
+            "is it open field.in",
         ]);
     }
 

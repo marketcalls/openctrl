@@ -46,6 +46,8 @@ pub trait Tools: Send + Sync + 'static {
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     fn rules(&self) -> Rules;
+    /// Whether the person wants to be asked before something is sent, deleted or bought.
+    fn asks(&self) -> bool;
     /// Who pressed a key or a button last. Known only while the watch is on.
     fn last_press(&self) -> Press;
     /// Whether the person switched it on that coding agents may ask for something.
@@ -181,6 +183,7 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Ended {
+        face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
             Ok(ended) => ended,
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
@@ -416,7 +419,7 @@ impl Job {
         begins(false);
         last.answered();
         if !is_clear {
-            match face.text_or_order(&waiting.words, signal) {
+            match face.text_or_order(&waiting, signal) {
                 Some(Meant::Text) => {}
                 Some(Meant::Order) => {
                     let mut all = waiting;
@@ -466,7 +469,7 @@ impl Job {
             ..wish.clone()
         };
         begins(false);
-        let outcome = match face.text_or_order(&text.words, signal) {
+        let outcome = match face.text_or_order(&text, signal) {
             Some(Meant::Text) => return Ok(None),
             Some(Meant::Order) => {
                 self.local = None;
@@ -568,7 +571,7 @@ impl Job {
             None => wish,
         };
         begins(false);
-        let outcome = match face.text_or_order(&all.words, signal) {
+        let outcome = match face.text_or_order(&all, signal) {
             Some(Meant::Order) => {
                 self.is_for_the_ai(all);
                 return Ok(None);
@@ -824,6 +827,7 @@ pub mod tests {
         pub allowed: Mutex<Vec<String>>,
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
+        pub no_questions: Mutex<bool>,
         /// Otherwise it is a person.
         pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
@@ -886,6 +890,10 @@ pub mod tests {
 
         fn rules(&self) -> Rules {
             Rules::default()
+        }
+
+        fn asks(&self) -> bool {
+            !*self.0.no_questions.lock().unwrap()
         }
 
         fn last_press(&self) -> Press {

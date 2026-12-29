@@ -1481,6 +1481,20 @@ pub mod tests {
     const DO: Action = Action::Choose(1);
     const NEITHER: Action = Action::Choose(2);
 
+    /// They chose that nobody asks them. A text can be taken back, and what was deleted cannot.
+    #[test]
+    fn whoever_wants_no_questions_is_not_asked_whether_it_is_a_text() {
+        let (mut desk, tools) = dictates(MAIL, vec![vec![AiStep::Say("Paris.".into())]]);
+        *tools.0.no_questions.lock().unwrap() = true;
+        desk.hears(NEXT);
+        assert_eq!(desk.answer(), "Typed it");
+        assert!(text(&tools).ends_with(NEXT), "{}", text(&tools));
+        let before = text(&tools);
+        desk.hears("What is the capital of France?");
+        assert_eq!(desk.answer(), "Paris");
+        assert_eq!(text(&tools), before);
+    }
+
     /// People breathe between two sentences. The second one is for Sam, and no order to delete something.
     #[test]
     fn what_follows_a_text_is_written_or_done_as_the_person_says() {

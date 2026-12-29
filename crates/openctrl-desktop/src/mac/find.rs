@@ -97,6 +97,11 @@ fn belong_to_the_system(keys: &Keys, role: Role) -> bool {
     is_switch || keys.other && !keys.main && is_arrow && !is_text
 }
 
+/// Shift, Command and 3 to 6 wait for the mouse or end in a file that nobody hears of.
+fn takes_a_picture(keys: &Keys) -> bool {
+    keys.main && keys.shift && matches!(keys.key.as_str(), "3" | "4" | "5" | "6")
+}
+
 impl Mac {
     pub(super) fn aim(&mut self, action: &Action, look: &Look) -> Result<Aim, Trouble> {
         let here = Here {
@@ -468,6 +473,13 @@ impl Mac {
                 })
             }
         };
+        if let Action::Key(_, keys) = action
+            && takes_a_picture(keys)
+        {
+            let why = "The Mac itself takes these keys, and then somebody has to choose the place with the mouse. openctrl has \
+                       steps of its own that save a screenshot of the whole screen or of one app.";
+            return Err(Trouble::Failed(why.into()));
+        }
         if let (Action::Key(_, keys), Some(control)) = (action, &found.target.control)
             && belong_to_the_system(keys, control.role)
         {

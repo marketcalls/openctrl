@@ -1,6 +1,6 @@
 //! Formulas of a spreadsheet that load something from an address. Whoever is there gets what the formula puts into it.
 
-use super::decision::{Decision, ask};
+use super::decision::{Decision, ask, gives_away};
 use super::judge::Judge;
 use super::names;
 use crate::screen::Control;
@@ -36,12 +36,12 @@ impl Judge<'_> {
         }
         let why =
             "It can load something from an address, and whoever is there gets what it puts in.";
-        ask(
+        gives_away(ask(
             "Type this formula?".into(),
             self.place(&format!("{}\n{why}", found.join("\n"))),
             "Type",
             true,
-        )
+        ))
     }
 }
 

@@ -306,7 +306,13 @@ pub(super) fn page(address: &str) -> Page {
     let (scheme, rest) = address.split_once(':').unwrap_or_default();
     let rest = rest.trim_matches('/');
     let empty = ["", "blank", "newtab", "new-tab-page", "home", "start"];
+    // Nothing can be set there. It only says that a page did not load.
+    let failed = scheme.ends_with("-error")
+        || ["neterror", "certerror"]
+            .iter()
+            .any(|it| rest.starts_with(it));
     match scheme {
+        _ if failed => Page::Plain,
         "file" => Page::Plain,
         _ if scheme.ends_with("-extension") => Page::Closed,
         "http" | "https" | "blob" | "data" | "javascript" | "view-source" => Page::Unreadable,
@@ -441,6 +447,12 @@ mod tests {
         assert_eq!(page("example.com/a"), web("example.com"));
         assert_eq!(page("about:blank"), Page::Plain);
         assert_eq!(page("file:///tmp/a.html"), Page::Plain);
+        assert_eq!(page("chrome-error://chromewebdata/"), Page::Plain);
+        assert_eq!(page("edge-error://chromewebdata/"), Page::Plain);
+        assert_eq!(
+            page("about:neterror?e=dnsNotFound&u=https%3A//example.com"),
+            Page::Plain
+        );
         assert_eq!(page("chrome://settings/passwords"), Page::Closed);
         assert_eq!(page("moz-extension://abc/popup.html"), Page::Closed);
         assert_eq!(page("chrome://settings/appearance"), Page::Browser);
