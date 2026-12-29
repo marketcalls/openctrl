@@ -70,7 +70,8 @@ pub fn may_go_on(wish: &Wish) -> bool {
 /// nothing takes back what was deleted, bought or shared. So a sentence that begins with such a word is text.
 pub fn sounds_like_an_order(wish: &Wish) -> bool {
     const BEFORE: &str = "please now then and ok okay so also hey";
-    const ASKS: &str = "what who whom whose where when why how which";
+    const ASKS: &str =
+        "what whats who whos whom whose where wheres when whens why whys how hows which";
     const VERBS: &str = "open close go search find look click press show scroll play pause start stop make create draw switch \
                          turn set add move copy paste cut save select choose change replace fix correct translate summarize \
                          explain read check take visit launch download undo redo print minimize maximize zoom type write insert \

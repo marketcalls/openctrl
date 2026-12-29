@@ -273,6 +273,7 @@ impl Judge<'_> {
                 self.unknown(control)
             }
             Meaning::Unknown if self.only_refuses_cookies(control, name) => Decision::Go,
+            _ if self.only_refuses_a_permission(control, name) => Decision::Go,
             Meaning::Unknown => match hint().filter(|hint| hint.warns) {
                 Some(hint) if self.asks_something() || !opens => by_hint(hint),
                 _ if !decides && self.is_only_chosen(control, &around) => Decision::Go,
@@ -283,6 +284,12 @@ impl Judge<'_> {
                 Some(hint) if hint.warns => by_hint(hint),
                 _ => self.unknown(control),
             },
+            Meaning::Harmless
+                if first == "keep"
+                    && meaning::warns_about_a_file(texts().chain([control.name.as_str()])) =>
+            {
+                self.does(Kind::Allow, Some(control))
+            }
             // "Keep Premium for $10 a month?"
             Meaning::Harmless if first == "keep" => {
                 let hint = hint().filter(|hint| matches!(hint.kind, Kind::Pay | Kind::Buy));
@@ -520,7 +527,10 @@ impl Judge<'_> {
         let noun = ["trash", "bin"]
             .iter()
             .any(|noun| control.name.trim().eq_ignore_ascii_case(noun));
-        if self.only_refuses_cookies(control, name) || self.only_opens_again(control, name) {
+        if self.only_refuses_cookies(control, name)
+            || self.only_refuses_a_permission(control, name)
+            || self.only_opens_again(control, name)
+        {
             return false;
         }
         match control.role {
@@ -580,6 +590,13 @@ impl Judge<'_> {
         matches!(words[..], [first] | [first, "all"] if refuses.contains(&first))
             && self.asks_something()
             && meaning::asks_for_cookies(self.texts_around(control).into_iter())
+    }
+
+    /// "Block" when a site wants to show notifications. In a chat the same word shuts somebody out.
+    fn only_refuses_a_permission(&self, control: &Control, name: &Name) -> bool {
+        matches!(&name.words[..], [one] if one == "block" || one == "decline")
+            && self.asks_something()
+            && meaning::asks_for_a_permission(self.texts_around(control).into_iter())
     }
 
     fn only_opens_again(&self, control: &Control, name: &Name) -> bool {

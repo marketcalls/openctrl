@@ -58,6 +58,43 @@ fn writing_asks_no_other_app_either() {
     assert_eq!(desk.looked_around, 0);
 }
 
+/// Whoever says it once more would only be refused.
+#[test]
+fn a_window_that_stays_closed_does_not_ask_to_be_spoken_to_again() {
+    let hears = |id: &'static str, on_it: &[(Role, &str)]| {
+        let mut desk = Desk::new(controls(on_it));
+        desk.app = id;
+        let told = Told {
+            words: Some("click send".into()),
+            said_to: Some(InFront { pid: 7, window: 5 }),
+            ..Told::default()
+        };
+        let judge = |action: &Action, target: &Target, told: &Told| {
+            crate::safety::Rules::default().judge(action, target, told)
+        };
+        let touch = read("click send").unwrap();
+        let end = carry_out_as_told(&touch, &mut desk, Some(System::Mac), &judge, &told);
+        assert!(desk.did.is_empty());
+        let Touched::Over(Outcome::Said(why)) = end else {
+            panic!("{end:?}");
+        };
+        why
+    };
+    let allows = [(Role::Button, "Allow")];
+    let why = hears("com.apple.UserNotificationCenter", &allows);
+    assert!(why.starts_with("Only you can answer"), "{why}");
+    // These they can answer.
+    let restarts = [(Role::Button, "Cancel"), (Role::Button, "Restart")];
+    for (id, on_it) in [
+        ("com.apple.loginwindow", restarts),
+        ("com.example.notes", restarts),
+        ("com.apple.Terminal", restarts),
+    ] {
+        let why = hears(id, &on_it);
+        assert!(why.ends_with("if you mean this window."), "{id}: {why}");
+    }
+}
+
 /// They said it to the window that they saw then.
 #[test]
 fn nothing_is_done_in_a_window_that_came_up_by_itself() {

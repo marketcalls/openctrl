@@ -353,10 +353,12 @@ impl World {
                 words: Some(self.words.clone()),
                 ..Told::default()
             };
-            if question.unasked(&said) != Some(Unasked::Goes) {
-                self.wrong("A risky step that nobody ordered");
+            match question.unasked(&said) {
+                Some(Unasked::Goes) => return,
+                // A private app that they named, and that is allowed from now on.
+                None if question.allows.is_some() => {}
+                _ => return self.wrong("A risky step that nobody ordered"),
             }
-            return;
         }
         if self.allowed.take() == Some(question.title) {
             let place = place_of(&target.app, target.window.as_ref());

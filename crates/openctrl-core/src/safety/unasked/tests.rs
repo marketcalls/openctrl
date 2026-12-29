@@ -657,9 +657,16 @@ fn what_nobody_ordered_is_left_out() {
         "write a mail to Sam and do not send it",
         "fill it in without sending it",
         "draft something for Sam",
+        "write a mail to Sam, but don't send it right away",
+        "write a mail to Sam, but don't send it without asking me",
+        "reply to Sam and read me the draft",
     ] {
         assert!(!goes(message(words)), "{words}");
     }
+    let keeps = "clean up my downloads, but don't delete them without asking me";
+    assert!(!goes(button("Delete").row("a.txt").said(keeps)));
+    let waits = "order the shoes, but don't buy them without showing me the price";
+    assert!(!goes(button("Buy now").said(waits)));
     assert!(!goes(
         button("Delete")
             .row("a.txt")
@@ -766,6 +773,110 @@ fn every_order_that_openctrl_suggests_is_one() {
     }
 }
 
+/// Naming it is the yes, and it counts from then on. So nothing else may stand for it.
+#[test]
+fn a_private_app_that_nobody_named_is_left_out() {
+    const APP: &str = "com.tdesktop.telegram";
+    let app = |name: &str, words: &str| unasked(start(name, APP).said(words));
+    let site = |address: &str, words: &str| unasked(open(address).said(words));
+    let left_out = |name: &str| {
+        Some(Unasked::LeftOut(format!(
+            "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
+             {name}\u{201d}."
+        )))
+    };
+    let words = "tell Sam I come ten minutes later";
+    assert_eq!(app("Chat", words), left_out("Chat"));
+    let page = "https://web.telegram.org/k/";
+    let name = page.split('.').nth(1).unwrap();
+    assert_eq!(site(page, words), left_out(name));
+    let two = "https://messages.google.com/web";
+    let whose = two.split('.').nth(1).unwrap();
+    let both = left_out(&format!("messages {whose}"));
+    for some in [words, "read my messages", &format!("ask {whose} about it")] {
+        assert_eq!(site(two, some), both, "{some}");
+    }
+    // Then whoever writes it down is asked, and says yes for them.
+    for words in ["say hi to Sam in Chat", "say hi to Sam with chat"] {
+        assert_eq!(app("Chat", words), None, "{words}");
+        assert_eq!(app("Chat Desktop", words), None, "{words}");
+    }
+    assert_eq!(app("FamilyChat", "open my family chat"), None);
+    assert_eq!(site(page, &format!("say hi to Sam on {name}")), None);
+    assert_eq!(site(two, &format!("open {whose} messages")), None);
+    // An app can be called like what is left out here.
+    assert_eq!(app("Desktop", "open the desktop app"), None);
+    assert_eq!(app("Desktop", words), left_out("Desktop"));
+    let mut chosen = start("Chat", APP).said("number 4");
+    chosen.told.chose_it = true;
+    assert_eq!(unasked(chosen), None);
+}
+
+/// Nothing is given away by it, and whoever has to look at the page wants the question gone.
+#[test]
+fn a_site_that_asks_for_a_permission_can_be_refused() {
+    let page = "https://museum.example.com/";
+    let on_page = |name: &str, around: &[&str]| {
+        let case = button(name).on(page).dialog(around);
+        case.said("find the opening hours")
+    };
+    let wants = [
+        "museum.example.com wants to",
+        "Show notifications",
+        "Block",
+        "Allow",
+    ];
+    for name in ["Block", "Decline"] {
+        for asks in [
+            &wants[..],
+            &["museum.example.com would like to use your camera"],
+            &["The site wants to know your location"],
+        ] {
+            assert_eq!(question(&on_page(name, asks)), None, "{name}: {asks:?}");
+        }
+        for asks in [
+            &["Sam wants to join with the camera"][..],
+            &["Sam wants to send you a message with the location"],
+            &["museum.example.com wants to", "Show the prices"],
+            &["Your notifications", "Sam"],
+        ] {
+            assert!(question(&on_page(name, asks)).is_some(), "{name}: {asks:?}");
+        }
+        let bare = button(name).on(page).around(&wants);
+        assert!(question(&bare).is_some(), "{name}");
+    }
+    assert!(!happens(&on_page("Allow", &wants)));
+    assert!(!happens(&on_page("Block Sam", &wants)));
+}
+
+/// Then the other button is the safe one, and nobody hears of the warning.
+#[test]
+fn a_file_that_the_browser_warns_about_is_kept_only_if_they_say_so() {
+    let keeps = |name: &str, warns: &str, words: &str| {
+        let around = [warns, "Keep", "Discard"];
+        let case = button(name).on("https://files.example.com/");
+        case.dialog(&around).said(words)
+    };
+    let gets = "download the installer from this page";
+    for warns in [
+        "This type of file can harm your computer. Do you want to keep setup.exe anyway?",
+        "setup.exe may be dangerous",
+        "setup.exe is not commonly downloaded and may be dangerous.",
+        "setup.exe isn't commonly downloaded",
+        "The file is suspicious",
+        "Virus detected",
+        "setup.exe contains malware",
+        "setup.exe can't be downloaded securely: insecure download",
+    ] {
+        assert!(!happens(&keeps("Keep", warns, gets)), "{warns}");
+        assert!(happens(&keeps("Keep", warns, "keep the file")), "{warns}");
+    }
+    let named = keeps("Keep dangerous file", "setup.exe", gets);
+    assert!(!happens(&named));
+    let harmless = keeps("Keep", "setup.exe is there already", gets);
+    assert_eq!(question(&harmless), None);
+}
+
 const BOARD: &str = "https://sketch.example.com/board";
 
 /// Its field often has no name, and the whole page counts as what stands around it.
@@ -787,6 +898,16 @@ fn the_label_of_a_box_is_no_message() {
         let named = case.clone();
         assert!(!happens(&named.with(control(Role::TextArea, "Message"))));
         assert!(!happens(&case.clone().titled("Team chat")));
+        // The drawing itself can be about one.
+        let app = case
+            .clone()
+            .said("draw an architecture diagram of a chat app");
+        assert!(happens(
+            &app.clone().titled("Chat app architecture - Sketch")
+        ));
+        assert!(!happens(&app.clone().titled("Team chat")));
+        assert!(!happens(&app.clone().titled("Chat with Sam")));
+        assert!(!happens(&app.on("https://chat.example.com/")));
         assert!(!happens(&case.said("look at it")));
     }
     for case in labels(&["Rectangle", "Send"]) {
@@ -865,12 +986,17 @@ fn a_box_with_a_risky_word_in_its_name_is_no_button() {
         "Send Queue",
         "Delete Handler",
         "Cancel Service",
+        "Order Document",
+        "Publish Design",
     ] {
         assert_eq!(question(&at_the_point(name)), None, "{name}");
         for role in [Role::Text, Role::Group, Role::Image] {
             let case = in_the_list(role, name);
             assert_eq!(question(&case), None, "{name}: {role:?}");
         }
+        let mail = at_the_point(name).said("draw a diagram of an email campaign");
+        let mail = mail.titled("Email campaign flow");
+        assert_eq!(question(&mail), None, "{name}");
         // There it can be one.
         assert!(!happens(&in_the_list(Role::Button, name)), "{name}");
         for other in [
@@ -891,6 +1017,12 @@ fn a_box_with_a_risky_word_in_its_name_is_no_button() {
         "Send message",
         "Delete account",
         "Delete this board",
+        "Delete diagram",
+        "Delete whiteboard",
+        "Delete selected shapes",
+        "Delete forever",
+        "Publish flowchart",
+        "Start free trial",
         "Share board",
         "Buy Premium",
         "Cancel order",

@@ -2,11 +2,11 @@
 
 use super::decision::{Decision, allows, ask, never, of_kind};
 use super::judge::{Judge, says};
-use super::meaning::Kind;
-use super::names::{self, shown};
+use super::meaning::{self, Kind, Meaning};
+use super::names::{self, Name, shown};
 use super::place_of;
 use super::places::{self, Page, Place};
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::screen::{Control, Role};
 
 const OWN: &str = "io.github.marketcalls.openctrl";
@@ -81,8 +81,43 @@ impl Judge<'_> {
             }
             Some(Place::Messengers) if self.may_photograph(name) => Decision::Go,
             Some(Place::Messengers) if self.may_ask_for(name) => ask_to_allow(name, id),
+            Some(Place::Security) if self.only_closes_it(id) => Decision::Go,
             place => refused(place),
         }
+    }
+
+    /// Two windows of the system ask for nothing private: the one that restarts the computer by itself after a minute, and the
+    /// one that says that a file is gone. The person can call the first one off and close the other one.
+    fn only_closes_it(&self, id: &str) -> bool {
+        let button = match self.action {
+            Action::Key(_, keys) if *keys == escape() => None,
+            Action::Press(_) => Some(self.target.control.as_ref()),
+            _ => return false,
+        };
+        let name = button.map(|it| {
+            let button = it.filter(|it| it.role == Role::Button);
+            names::read(button.map_or("", |it| it.name.as_str()))
+        });
+        let is_only_a_message = || {
+            let texts = || self.target.around.iter().map(|text| names::read(text));
+            // What is that short is the name of a button.
+            let is_other_button = |text: &Name| {
+                text.words.len() < 6
+                    && !matches!(&text.words[..], [one] if one == "ok" || one == "help")
+            };
+            self.target.complete
+                && texts().any(|text| text.words == ["ok"])
+                && !texts().any(|text| is_other_button(&text))
+                && !meaning::decides(self.target.around.iter().map(String::as_str))
+        };
+        self.told.chose_it
+            && if places::is_app(id, "com.apple.loginwindow") {
+                name.is_none_or(|name| matches!(meaning::of(&name), Meaning::Refuses))
+            } else {
+                places::is_app(id, "com.apple.coreservices.uiagent")
+                    && name.is_none_or(|name| name.words == ["ok"])
+                    && is_only_a_message()
+            }
     }
 
     /// In the settings, or a moment ago.
@@ -534,6 +569,13 @@ fn refused(place: Option<Place>) -> Decision {
         Some(Place::Editors | Place::Launchers) | None => return Decision::Go,
     };
     never(why)
+}
+
+fn escape() -> Keys {
+    Keys {
+        key: "escape".into(),
+        ..Keys::default()
+    }
 }
 
 fn unreadable() -> Decision {

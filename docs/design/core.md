@@ -323,7 +323,9 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Never:**
   - password managers, authenticators, crypto wallets, reading password fields
   - openctrl's own windows, and the app that the connected coding agent runs in, so that it cannot approve itself
-  - system security and permission dialogs, and the security, privacy, password and account pages of system settings
+  - system security and permission dialogs, and the security, privacy, password and account pages of system settings. Two windows
+    of a Mac are no such question, so the person can say "click cancel" to the one that restarts the computer by itself after a
+    minute, and "click OK" to one that only says something
   - in 0.1, any input in terminals (also those inside editors), script editors and developer consoles: no typing, keys, paste,
     menus, drops or presses
   - addresses that are not http or https, whether opened or typed into a browser, except a fixed list of system settings pages
@@ -332,7 +334,7 @@ Rules live in `core` and judge the real control found on screen, never the model
     task pauses and says why
 - **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. If their own command opens one,
   openctrl asks, and a yes counts from then on. It does not ask if a text that was read brought it up, or for a coding agent. Then
-  the app stays closed. Sending there always asks.
+  the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat". Sending there always asks.
   [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
@@ -367,13 +369,15 @@ Rules live in `core` and judge the real control found on screen, never the model
   nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
-    yet", "read it to me first") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
+    yet", "don't send it without asking me", "read me the draft") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
     mails, but not the invoice". An empty box with the name of that exception does not count as touching it.
   - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
     subscription, an account or "all" needs a word of its own.
   - What the person chose by its number, by its key or by its whole name is done, whatever it does.
+  - A file that the browser warns about is kept only if they said so. Refusing a site that wants to show notifications, or to use
+    the camera or the location, needs no order.
   - After a text from somebody else was read, a message does not go to an address that only this text names. A second message
     needs a request that speaks of several. Private text does not go into a site that only the text named.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of

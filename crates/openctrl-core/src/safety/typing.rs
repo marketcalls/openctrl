@@ -601,7 +601,7 @@ impl Judge<'_> {
         );
         let writes = self.is_for_writing(&words);
         // On a drawing site, the label of a box is such a field.
-        let labels = self.canvas() == Some(Canvas::Drawing) && !self.among_messages();
+        let labels = self.canvas() == Some(Canvas::Drawing) && !self.drawn_among_messages();
         let unnamed = words.is_empty() && self.in_context() && !writes && !labels;
         // "Send to back" stands beside every box that is selected.
         let sends = |text: &String| {

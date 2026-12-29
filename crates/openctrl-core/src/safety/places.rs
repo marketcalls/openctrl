@@ -193,6 +193,11 @@ pub fn is_messenger(id: &str) -> bool {
     app(id) == Some(Place::Messengers)
 }
 
+/// Whether the system shows its questions about permissions and passwords with this app.
+pub(crate) fn asks_for_the_system(id: &str) -> bool {
+    app(id) == Some(Place::Security)
+}
+
 /// The websites for which the same is true, by host.
 pub fn messenger_sites() -> Vec<&'static str> {
     let sites = lists().sites.iter();

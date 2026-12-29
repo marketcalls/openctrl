@@ -122,3 +122,6 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - A dictated sentence that sounds like a clear command, such as "close the window", is still carried out. Whoever wants it written
   begins with "type".
 - Passwords stay a matter of hands. openctrl asks before it types into such a field.
+- The microphone hears everybody in the room. The AI is told to do nothing because of words that clearly belong to another talk.
+  But "yes, just send it" to a colleague sounds like an order for the task that runs. Only a word that wakes openctrl, or a filter,
+  can tell the two apart.

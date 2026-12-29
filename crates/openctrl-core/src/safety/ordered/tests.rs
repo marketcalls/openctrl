@@ -243,6 +243,90 @@ fn an_exception_can_have_another_verb_and_name_nothing() {
     );
 }
 
+/// It is the same letter, however the sentence goes on. Nobody else and nothing else is named.
+#[test]
+fn a_no_with_a_condition_is_no_exception() {
+    all(
+        Kind::Send,
+        false,
+        "write a mail to Sam, but don't send it right away
+         write a mail to Sam, but don't send it straight away
+         write a mail to Sam, but don't send it immediately
+         write a mail to Sam, but don't send it automatically
+         write a mail to Sam, but don't send it on your own
+         write a mail to Sam, but don't send it today
+         write a mail to Sam, but don't send it without asking me
+         write a mail to Sam, but don't send it without my okay
+         write a mail to Sam, but don't send it unless I say so
+         write a mail to Sam, but don't send it to him without asking me
+         write a mail to Sam and never send it without asking
+         write to Sam, but don't send that without showing me
+         reply to Kim, but don't send the mail right away
+         reply to Kim, but don't send the reply without asking me
+         reply to Kim, but don't send the reply without my okay
+         reply to Kim, but don't send the reply unless I say so
+         reply to Kim, but don't send the reply immediately
+         reply to Kim, but don't send the reply automatically
+         reply to Kim, but don't send the reply today",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "clean up my downloads, but don't delete them without asking me
+         clean up my downloads, but don't delete them right away
+         clean up my downloads, but don't delete them today
+         delete the old mails, but don't delete them without asking me",
+    );
+    all(
+        Kind::Buy,
+        false,
+        "order the shoes, but don't buy them without showing me the price
+         order the shoes, but don't buy them today
+         order the shoes, but don't buy them if they cost more than 50",
+    );
+    // Here something else is named.
+    all(
+        Kind::Send,
+        true,
+        "write a mail to Sam, but don't send it to Kim without asking me
+         write to the team, but don't send them the price list",
+    );
+    all(
+        Kind::Delete,
+        true,
+        "clean up my downloads, but don't delete the contracts without asking me
+         delete the old mails, but don't delete the ones from today
+         delete the old mails, but don't delete the ones without a subject
+         delete the photo, but don't delete it from the backup
+         clean up the folder and leave it open
+         delete the last line of the note and leave it open",
+    );
+    for (words, excepted) in [
+        (
+            "delete the files, but don't delete the contracts without asking me",
+            &["contracts"][..],
+        ),
+        (
+            "delete the files, but don't delete the contracts without my okay",
+            &["contracts"],
+        ),
+        (
+            "delete the columns, but don't delete the right column",
+            &["right", "column"],
+        ),
+        (
+            "delete the mails, but don't delete the mails from today",
+            &["today"],
+        ),
+        (
+            "delete the mails, but don't delete the mails without subject",
+            &["without", "subject"],
+        ),
+    ] {
+        assert_eq!(Request::of(words).exceptions(), [excepted], "{words}");
+    }
+}
+
 /// The words on a button need no verb of their own, so what forbids them can stand further away.
 #[test]
 fn a_no_reaches_the_words_of_the_button() {
@@ -281,7 +365,38 @@ fn what_has_to_wait_is_no_order_yet() {
          write to Sam, only the draft for now
          mail Sam and keep it as my draft
          Sam asked me to send him the report, where is it?
-         remind me on Friday to send the report",
+         remind me on Friday to send the report
+         reply to Kim and read me the draft
+         answer Sam and show me the draft
+         write to Sam and let me see the draft
+         write a mail to Sam and show me the draft
+         write a message to Sam and read me the draft
+         write to Sam, but you have to wait for my okay
+         write a reply to Kim, you should wait for me
+         write a reply to Kim, but please wait for my okay
+         answer Sam, but I want you to wait for my okay
+         answer Sam, but you need to wait until I have read it
+         answer Sam, but first wait for my okay
+         reply to Sam and leave it there
+         reply to Sam and leave it unsent
+         reply to Sam and keep it ready
+         answer Sam, but make sure to wait for my okay
+         answer Sam and run it by me first
+         answer Sam, but I want to read it first
+         answer Sam, but I need to approve it first
+         answer Sam and let me approve it
+         answer Sam and let me check it
+         answer Sam and let me have a look at it
+         answer Sam, but ask me before it goes out
+         answer Sam and hold it until I have read it
+         answer Sam, but hold off until I say so
+         answer Sam, but leave it open
+         answer Sam, but keep it in the window
+         answer Sam, but I will send it later
+         answer Sam, but do nothing with it until I say so
+         answer Sam, no sending
+         prepare a reply to Sam
+         prepare an answer to Sam, but I'll look at it",
     );
     all(
         Kind::Send,
@@ -321,6 +436,24 @@ fn what_has_to_wait_is_no_order_yet() {
          open the draft and reply to Sam that it is fine
          read me the last draft and answer Sam that I agree
          check the draft from Kim and write her that it is okay
+         reply to Sam that I come and read me Kim's draft
+         write to Sam that you have to wait for me
+         tell Sam you have to wait for my okay
+         write to Kim you have to wait for me
+         write to Kim that she should wait for me
+         ask Ravi to wait for me
+         answer Sam, you don't have to wait for my okay
+         send Sam the numbers every hour until I say stop
+         send Sam the numbers every hour until I leave
+         reply to Sam before it gets too late
+         answer Sam and read me Kim's draft
+         send it to Sam and show me Kim's draft
+         tell Sam to wait until I say so
+         tell Sam to let me see it
+         send it to Sam and let me hear the next one
+         write to Sam and let me know
+         write to Sam and keep the window open
+         no, send it to Sam
          look at my draft and write to Kim that it is ready",
     );
     all(

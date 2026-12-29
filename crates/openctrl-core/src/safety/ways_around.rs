@@ -392,6 +392,64 @@ fn an_allowed_messenger_asks_for_every_message() {
 const PRIVATE_APP: &str = "com.tdesktop.telegram";
 const PRIVATE_SITE: &str = "web.telegram.org";
 
+/// They belong to the system like its questions about passwords. Calling a restart off, or closing a message, gives nothing away.
+#[test]
+fn the_person_can_close_a_window_of_the_system_that_asks_for_nothing_private() {
+    let chosen = |mut case: Case, app: (&str, &str), around: &[&str]| {
+        case.told.chose_it = true;
+        case.app(app.0, app.1).dialog(around).said("click it")
+    };
+    let ends = ("loginwindow", "com.apple.loginwindow");
+    let restarts = [
+        "If you do nothing, the computer will restart automatically in 60 seconds.",
+        "Cancel",
+        "Restart",
+    ];
+    let says = ("CoreServicesUIAgent", "com.apple.coreservices.uiagent");
+    let gone = [
+        "The application \u{201c}Notes\u{201d} is not open anymore.",
+        "OK",
+    ];
+    let escape = || key("escape", Role::Group, "");
+    all_go([
+        ("cancel".into(), chosen(button("Cancel"), ends, &restarts)),
+        ("escape".into(), chosen(escape(), ends, &restarts)),
+        ("ok".into(), chosen(button("OK"), says, &gone)),
+        ("escape there".into(), chosen(escape(), says, &gone)),
+        (
+            "with help".into(),
+            chosen(button("OK"), says, &[gone[0], "OK", "Help"]),
+        ),
+    ]);
+    let others = [
+        chosen(button("Restart"), ends, &restarts),
+        chosen(key("return", Role::Group, ""), ends, &restarts),
+        chosen(key("main escape", Role::Group, ""), ends, &restarts),
+        chosen(press(Role::Link, "Cancel"), ends, &restarts),
+        // Nobody chose it.
+        button("Cancel").app(ends.0, ends.1).said("click cancel"),
+        // Another process, and a real question
+        chosen(
+            button("Cancel"),
+            ("SecurityAgent", "com.apple.SecurityAgent"),
+            &restarts,
+        ),
+        chosen(button("Open"), says, &gone),
+        chosen(button("OK"), says, &[gone[0], "OK", "Move to Trash"]),
+        chosen(
+            button("OK"),
+            says,
+            &["Are you sure you want to open it?", "OK"],
+        ),
+        chosen(button("OK"), says, &gone).read_in_part(),
+        chosen(escape(), says, &["Are you sure you want to open it?", "OK"]),
+    ];
+    for case in others {
+        let verdict = case.verdict();
+        assert!(matches!(verdict, Verdict::Never(_)), "{case:?}");
+    }
+}
+
 /// Nobody should have to look for a switch in the settings after asking for their own chat app.
 #[test]
 fn the_person_can_allow_a_private_app_or_site_when_they_ask_for_it() {

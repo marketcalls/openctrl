@@ -13,7 +13,7 @@ use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
-use crate::safety::{Verdict, place_of};
+use crate::safety::{Verdict, asks_for_the_system, place_of};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
@@ -704,7 +704,12 @@ impl<'w, 'a> Run<'w, 'a> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
+        let asks = |seen: &Seen| matches!(seen.hidden, Some(Hidden::Asks(_)));
         let (why, notice) = match self.memory.last {
+            Last::Changed if asks(&self.memory.newest) && !asks(&self.shown) => (
+                "After the last step the system asked something.",
+                "The system asks something that only you can answer.",
+            ),
             Last::Nothing if only_done && self.memory.left_out.is_none() => (
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",
@@ -863,6 +868,7 @@ impl<'w, 'a> Run<'w, 'a> {
     /// Nothing of a window that is out of reach for openctrl gets any further than here.
     fn without_private(&self, mut look: Look) -> Seen {
         let front = self.private(&look.front, look.window.as_ref());
+        let is_of_the_system = asks_for_the_system(&look.front.id);
         look.menu.clear();
         look.others
             .retain(|w| self.private(&w.app, Some(w)).is_none());
@@ -891,7 +897,10 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         Seen {
             look,
-            hidden: front.map(Hidden::Private),
+            hidden: front.map(|why| match is_of_the_system {
+                true => Hidden::Asks(why),
+                false => Hidden::Private(why),
+            }),
             at: Some(Instant::now()),
         }
     }

@@ -41,6 +41,7 @@ use decision::Decision;
 pub(crate) use draw::is_painted;
 use judge::Judge;
 pub use judge::is_postal_code;
+pub(crate) use places::asks_for_the_system;
 pub use places::{is_messenger, messenger_sites};
 pub(crate) use unasked::Unasked;
 pub use visited::Visited;

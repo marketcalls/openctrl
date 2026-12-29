@@ -208,7 +208,6 @@ impl Run<'_, '_> {
                 Verdict::Never(why) => return Ok(self.forbidden(why, &target)),
                 Verdict::Ask(question)
                     if agreed.is_none()
-                        && question.allows.is_none()
                         && let Some(answer) = self.unasked(&question) =>
                 {
                     if let Unasked::LeftOut(why) = answer {

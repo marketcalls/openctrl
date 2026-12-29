@@ -110,6 +110,68 @@ fn without_a_yes_a_private_app_stays_closed_and_unseen() {
     assert!(!stage.told_ai(1).contains("Quiet"));
 }
 
+/// A yes would count for good. So their own words have to name it.
+#[test]
+fn without_questions_only_a_private_app_that_was_named_opens() {
+    let play = |words: &str| {
+        let replies = [says([opens("Letters")]), says([done("Done.")]), nothing()];
+        let mut stage = real(vec![pane(2, "Notes", "Note", vec![])], replies);
+        stage.world.borrow_mut().apps.push(letters());
+        stage.person.wants_no_questions = true;
+        stage.person.yes = [true].into();
+        (stage.play(words), stage)
+    };
+    let (report, stage) = play("tell Sam that I come later");
+    assert_eq!(stage.person.questions, [""; 0]);
+    assert_eq!(stage.inputs(), [""; 0]);
+    let told = stage.told_ai(1);
+    assert!(told.contains("out of reach"), "{told}");
+    let Outcome::Said(text) = report.outcome else {
+        panic!("{report:?}");
+    };
+    assert!(text.contains("with Letters"), "{text}");
+
+    let (_, stage) = play("tell Sam in Letters that I come later");
+    assert_eq!(stage.person.questions, ["Allow Letters?"]);
+    assert_eq!(stage.inputs(), ["Open Letters in Note"]);
+}
+
+/// Whoever starts a recording must hear that the system waits for them, and not that it runs.
+#[test]
+fn a_question_of_the_system_is_never_left_unsaid() {
+    let asks = |id: &str| {
+        let mut asks = pane(9, "Helper", "", vec![button("Allow", Effect::Nothing)]);
+        asks.window.app.id = id.into();
+        asks
+    };
+    let play = |id: &'static str| {
+        let replies = [
+            says([press("Record"), done("It is recording.")]),
+            says([done("The system asks you for a permission.")]),
+            nothing(),
+        ];
+        let page = pane(
+            2,
+            "Notes",
+            "Note",
+            vec![button("Record", Effect::Open(Box::new(asks(id))))],
+        );
+        let mut stage = real(vec![page], replies);
+        let report = stage.play("start a recording");
+        (report.outcome, stage)
+    };
+    let (outcome, stage) = play("com.apple.UserNotificationCenter");
+    assert_eq!(outcome, done_with("The system asks you for a permission."));
+    assert_eq!(stage.requests(), 2);
+    let told = stage.told_ai(1);
+    assert!(told.contains("Only they can answer"), "{told}");
+    assert!(!told.contains("Allow"), "{told}");
+    // Another closed window is no question.
+    let (outcome, stage) = play("com.1password.1password");
+    assert_eq!(outcome, done_with("It is recording."));
+    assert_eq!(stage.requests(), 1);
+}
+
 // Drawing
 
 fn sheet() -> Thing {

@@ -612,7 +612,12 @@ fn a_choice_is_made_with_the_words_that_people_use() {
         (Role::CheckBox, "I agree"),
         (Role::Button, "Send"),
     ]));
-    assert_eq!(says("tick the box", &mut one), done("Pressed I agree"));
+    // "Is it right?"
+    for said in ["check it", "check this", "check that", "check one"] {
+        assert_eq!(read(said), None, "{said}");
+    }
+    assert!(one.did.is_empty());
+    assert_eq!(says("tick it", &mut one), done("Pressed I agree"));
     assert_eq!(read("select"), None);
 }
 

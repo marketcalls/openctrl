@@ -186,8 +186,7 @@ pub(crate) fn step(
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
             Verdict::Ask(question)
-                if question.allows.is_none()
-                    && hands.person.wants_no_questions()
+                if hands.person.wants_no_questions()
                     && let Some(answer) = question.unasked(told) =>
             {
                 match answer {

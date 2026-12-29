@@ -6,6 +6,7 @@ use super::meaning::{self, Kind};
 use super::names::{self, shown};
 use super::ordered::{About, Request, Verbs, is_in};
 use super::{Question, Told};
+use crate::action::Action;
 
 #[cfg(test)]
 mod tests;
@@ -390,6 +391,9 @@ impl Question {
         const SEVERAL: &str = "all every everyone everybody each both them they and also too others list group several many two \
                                three four five six seven eight nine ten messages mails";
         told.words.as_ref()?;
+        if let Some(place) = &self.allows {
+            return self.stays_private(place, told);
+        }
         if told.chose_it {
             return Some(Unasked::Goes);
         }
@@ -443,6 +447,32 @@ impl Question {
             }
             _ => Unasked::Goes,
         })
+    }
+
+    /// Only their own words open a private app or site, because it stays allowed after that. Nothing if they named it: then
+    /// whoever writes that down still has to hear of it.
+    fn stays_private(&self, place: &str, told: &Told) -> Option<Unasked> {
+        // An app called "Chat Desktop" and its website web.chat.example have the same name for everybody.
+        const ADDED: &str = "web www m app apps desktop beta lite client mail for mac windows pc";
+        let (called, name) = match &self.pending.action {
+            Action::OpenApp(name) => (Some(shown(name, 40)), name.clone()),
+            _ => {
+                let host = place.rsplit_once('.').map_or(place, |(host, _)| host);
+                (None, host.replace('.', " "))
+            }
+        };
+        let words = names::read(&name).words;
+        let (added, own): (Vec<_>, Vec<_>) = words.into_iter().partition(|word| is_in(ADDED, word));
+        let words = if own.is_empty() { added } else { own };
+        let is_named = |word: &String| told.names(word) || told.calls_app(word);
+        if told.chose_it || told.has_words(&name) || words.iter().all(is_named) {
+            return None;
+        }
+        let name = called.unwrap_or_else(|| words.join(" "));
+        Some(Unasked::LeftOut(format!(
+            "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
+             {name}\u{201d}."
+        )))
     }
 
     /// Whether it is about the invoice in "delete the old mails, but not the invoice".

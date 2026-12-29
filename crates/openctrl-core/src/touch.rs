@@ -132,6 +132,8 @@ pub fn read(text: &str) -> Option<Touch> {
 fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
     let (name, tick) = match words {
         ["select" | "choose" | "pick", name @ ..] => (name, None),
+        // "Is it right?"
+        ["check", "it" | "this" | "that" | "one"] => return None,
         ["tick" | "check", name @ ..] => (name, Some(true)),
         ["untick" | "uncheck", name @ ..] => (name, Some(false)),
         _ => return None,
@@ -267,7 +269,7 @@ impl Touch {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };
-        if let Some(why) = self.came_up(&look, told, hands.desktop) {
+        if let Some(why) = self.came_up(&look, told, hands) {
             return Touched::Over(Outcome::Said(why));
         }
         if let Some(chosen) = self.in_open_menu(&look, told, hands) {

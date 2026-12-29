@@ -607,7 +607,9 @@ pub(super) fn is_on_a_button(name: &Name, risk: &Risk) -> bool {
         me us with for from message messages mail mails email emails comment comments post posts reply form order orders account \
         accounts file files item items photo photos picture pictures video videos page pages board boards drawing canvas \
         project site workspace team plan premium pro plus unlimited trial subscription membership money cart basket history \
-        data device app payment changes";
+        data device app payment changes forever permanently selected start free version template templates diagram diagrams \
+        flowchart flowcharts chart charts whiteboard whiteboards sketch sketches drawings frame frames layer layers shape \
+        shapes";
     let is_beside = |word: &String| risk.said.contains(word) || is_in(BESIDE, word);
     risk.whole || name.words.iter().all(is_beside)
 }
@@ -1143,6 +1145,34 @@ pub(super) fn asks_to_keep_paying<'a>(mut texts: impl Iterator<Item = &'a str>) 
             let mut after = words[at..].iter();
             after.any(|word| PAID.contains(&word.as_str()))
         })
+    })
+}
+
+fn has_one_of(text: &str, list: &str) -> bool {
+    read(text).words.iter().any(|word| is_in(list, word))
+}
+
+/// "museum.example wants to" and "Show notifications", which browsers write in two lines. Not "Sam wants to join with the camera".
+pub(super) fn asks_for_a_permission<'a>(mut texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    const PERMISSIONS: &str =
+        "notification notifications location camera cameras microphone microphones clipboard";
+    const FROM_SOMEBODY: &str = "invite invites invited invitation join joined friend friends meeting call calling member \
+                                 members message messages";
+    let wants = |text: &str| {
+        let text = text.to_lowercase();
+        text.contains("wants to") || text.contains("would like to")
+    };
+    let mut all = texts.clone();
+    !texts.clone().any(|text| has_one_of(text, FROM_SOMEBODY))
+        && all.any(wants)
+        && texts.any(|text| has_one_of(text, PERMISSIONS))
+}
+
+/// As a browser does before it keeps a file that can be dangerous.
+pub(super) fn warns_about_a_file<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
+    const DANGERS: &str = "harm harmful dangerous suspicious malicious malware virus viruses unsafe unverified insecure";
+    texts.any(|text| {
+        has_one_of(text, DANGERS) || text.to_lowercase().contains("commonly downloaded")
     })
 }
 

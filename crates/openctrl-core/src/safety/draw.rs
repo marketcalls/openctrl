@@ -179,13 +179,30 @@ impl Judge<'_> {
 
     /// In mail and chats, whoever they are from. A photo in a message looks like something that the page paints itself.
     pub fn among_messages(&self) -> bool {
+        self.is_for_messages(|_, _| false)
+    }
+
+    /// The same for a drawing that the person wants. Its title says what is drawn, such as the "Chat app" that they spoke of. "Team
+    /// chat" is one also if they spoke of it.
+    pub fn drawn_among_messages(&self) -> bool {
+        self.is_for_messages(|word, next| self.told.names(&format!("{word} {next}")))
+    }
+
+    fn is_for_messages(&self, is_drawn: impl Fn(&str, &str) -> bool) -> bool {
         const NAMES: [&str; 7] = [
             "mail", "email", "webmail", "inbox", "messages", "chat", "chats",
         ];
-        let title = self.target.window.iter().map(|window| &window.title);
+        let is_one = |word: &String| NAMES.contains(&word.as_str());
+        let title = self.target.window.iter().any(|window| {
+            let words = names::read(&window.title).words;
+            let next = |at: usize| words.get(at + 1).map(String::as_str);
+            (0..words.len()).any(|at| {
+                is_one(&words[at]) && !next(at).is_some_and(|next| is_drawn(&words[at], next))
+            })
+        });
         let hosts = self.hosts();
-        let mut names = title.chain([&self.target.app.name]).chain(&hosts);
-        self.in_messenger() || names.any(|name| says(&names::read(name).words, &NAMES))
+        let mut names = [&self.target.app.name].into_iter().chain(&hosts);
+        title || self.in_messenger() || names.any(|name| says(&names::read(name).words, &NAMES))
     }
 
     fn moves_a_shape(&self, onto: &Control) -> bool {
@@ -211,7 +228,7 @@ impl Judge<'_> {
         let warns = || meaning::hint([text].into_iter()).is_some_and(|hint| hint.warns);
         self.canvas() == Some(Canvas::Drawing)
             && !self.told.wants_more_than_a_drawing()
-            && !self.among_messages()
+            && !self.drawn_among_messages()
             && !self.in_dialog()
             && !name.foreign
             && !name.disguised

@@ -376,7 +376,10 @@ impl Request {
         const SAYS_LITTLE: &str = "from in on of for to with by please";
         let mut thing = Vec::new();
         let mut at = at;
-        while !self.after(at).is_empty() && !is_in(ENDS, self.after(at)) {
+        while !self.after(at).is_empty()
+            && !is_in(ENDS, self.after(at))
+            && !self.begins_a_condition(at + 1)
+        {
             at += 1;
             let word = self.text(at);
             let is_little = [POINTS, OBJECTS, SAYS_LITTLE]
@@ -387,6 +390,26 @@ impl Request {
             }
         }
         thing
+    }
+
+    /// "Right away", "without asking me", "unless I say so": when or how something is not to be done, and not what.
+    fn begins_a_condition(&self, at: usize) -> bool {
+        let next = self.after(at);
+        match self.text(at) {
+            "unless" | "immediately" | "directly" | "automatically" => true,
+            "right" | "straight" => is_in("away now", next),
+            "without" => next.ends_with("ing") || is_in("me my", next),
+            "today" | "tonight" => next.is_empty() && !is_in("from of since", self.before(at)),
+            _ => false,
+        }
+    }
+
+    /// "Don't send it", with more behind it, is about the very same letter. "Don't send them the price list" names something new,
+    /// and so does "don't delete it from the backup".
+    fn is_about_the_same(&self, end: usize) -> bool {
+        const OWNERS: &str = "the a an my our your his her their from";
+        let is_for_others = self.is_only_for(end) || self.after(end + 3) == "else";
+        is_in("it them", self.after(end)) && !is_in(OWNERS, self.after(end + 1)) && !is_for_others
     }
 
     /// "Trial" in "don't start the free trial", but not "delete" in "I don't need it so delete it"
@@ -620,7 +643,7 @@ impl Request {
         /// "Cut the first ten seconds and show it to me first" is about the video, and they can take it back.
         const MAKES: &str = "cut trim crop shorten clean say";
         const CHECKS: &str =
-            "show read let see check ask hear look listen tell approve review confirm play";
+            "show read let see check ask hear look listen tell approve review confirm play run";
         const THINGS_SENT: &str = "send submit post publish share forward pay buy order book reserve sign transfer delete remove";
         const AGREES: &str = "say agree like want tell approve confirm okay ok fine happy ready";
         const DAYS: &str = "monday tuesday wednesday thursday friday saturday sunday tomorrow next";
@@ -663,15 +686,72 @@ impl Request {
                 && has(CHECKS)
         };
         let waits = |at: usize| {
-            // Not in "a message that she should wait for me".
+            const HAS_TO: &str = "have need must should can could to please first do be sure make";
+            let mut from = at;
+            while is_in(HAS_TO, self.before(from)) {
+                from -= 1;
+            }
+            // Not in "a message that she should wait for me", and Kim is to read "write to Kim you have to wait".
+            let is_you = || {
+                let you = from.saturating_sub(1);
+                self.before(from) == "you"
+                    && (self.begins(you) != Begins::No || is_in("want like need", self.before(you)))
+            };
+            let is_told = self.begins(from) != Begins::No || is_you();
+            let mut what = at;
+            while is_in("it off on this that", self.after(what)) {
+                what += 1;
+            }
             is_in("wait hold", self.text(at))
-                && self.begins(at) != Begins::No
+                && is_told
                 && !is_in(FORBIDS, self.before(at))
-                && match self.after(at) {
-                    "for" => is_in("me my", self.after(at + 1)),
-                    "until" | "till" => is_in("i ive im", self.after(at + 1)),
+                && !is_in(FORBIDS, self.before(from))
+                && match self.after(what) {
+                    "for" => is_in("me my", self.after(what + 1)),
+                    "until" | "till" => is_in("i ive im", self.after(what + 1)),
                     _ => false,
                 }
+        };
+        // "Let me check it", "let me have a look at the reply"
+        let lets_them_see = |at: usize| {
+            const SEES: &str = "see read check hear review approve look have";
+            const IT: &str = "it this that these them a the your look at over through please reply answer letter mail email \
+                              message text draft";
+            let mut last = at + 2;
+            while is_in(IT, self.after(last)) {
+                last += 1;
+            }
+            self.text(at) == "let"
+                && self.after(at) == "me"
+                && is_in(SEES, self.after(at + 1))
+                && (self.after(last).is_empty() || is_in("first before and but", self.after(last)))
+        };
+        // "Until I say so", "ask me before it goes out"
+        let says_when = |at: usize| match self.text(at) {
+            "until" | "till" => {
+                self.after(at) == "i"
+                    && is_in(AGREES, self.after(at + 1))
+                    && self.after(at + 2) != "stop"
+            }
+            "before" => {
+                self.before(at) == "me"
+                    && is_in("it this that", self.after(at))
+                    && is_in("goes leaves gets is", self.after(at + 1))
+            }
+            _ => false,
+        };
+        // "Leave it open", "keep it in the window"
+        let stays_open = |at: usize| {
+            let is_letter = SAME_VERBS[1]
+                .split_whitespace()
+                .any(|verb| self.is_verb(by, verb));
+            let place = (self.after(at + 1), self.after(at + 2), self.after(at + 3));
+            is_letter
+                && is_in("leave keep", self.text(at))
+                && self.begins(at) != Begins::No
+                && is_in("it this that", self.after(at))
+                && (is_in("open unsent there ready", place.0)
+                    || matches!(place, ("in", "the", "window") | ("on", "the", "screen")))
         };
         let is_later = || {
             let mut when = end;
@@ -696,7 +776,10 @@ impl Request {
                 && is_in("i ive im id", self.after(when + 1))
                 && (self.after(when) != "if" || is_theirs())
         };
-        (by + 1..sentence).any(|at| is_request(at) && (is_first(at) || waits(at)))
+        let has_to_wait = |at: usize| {
+            is_first(at) || waits(at) || lets_them_see(at) || says_when(at) || stays_open(at)
+        };
+        (by + 1..sentence).any(|at| is_request(at) && has_to_wait(at))
             || is_in(THINGS_SENT, self.text(end)) && is_later()
     }
 
@@ -748,7 +831,8 @@ impl Request {
         let makes = |word: &&str| is_in(NAMES_NOTHING, word) || is_in("reply answer letter", word);
         let is_new =
             |word: &&str| !ordered.contains(&one(word)) && (same.is_some() || !makes(word));
-        !(earlier..no).any(|at| is_in(TAKES_BACK, self.text(at)))
+        !self.is_about_the_same(end)
+            && !(earlier..no).any(|at| is_in(TAKES_BACK, self.text(at)))
             && !has(LATER)
             && !(from..last).any(is_all)
             && thing.iter().any(is_new)
@@ -873,6 +957,7 @@ impl Request {
             match before {
                 "" => return None,
                 _ if is_in(FORBIDS, before) => return Some(at - 1),
+                "no" if self.text(at).ends_with("ing") => return Some(at - 1),
                 "or" => lists = true,
                 _ if lists || is_in(BETWEEN, before) => {}
                 _ => return None,
@@ -1007,14 +1092,17 @@ impl Request {
         while is_in(ITS, self.before(looks)) || looks > start && self.words[looks - 1].owns {
             looks -= 1;
         }
-        if is_in(LOOKS, self.before(looks)) {
+        // "Reply to Kim and read me the draft" is about this one.
+        let is_of_another = asked.is_empty() || (looks..at).any(|at| self.words[at].owns);
+        if is_of_another && is_in(LOOKS, self.before(looks)) {
             return false;
         }
         let led = match self.before(at) {
             "the" | "this" | "that" | "my" | "your" => self.before(at - 1),
             _ => "in",
         };
-        let is_passed_on = (start..at).any(|at| is_in(PASSES_ON, self.text(at)));
+        let is_passed_on =
+            (start..at).any(|at| is_in(PASSES_ON, self.text(at)) && !self.is_a_thing(at));
         if is_in("for about with of", led) || is_passed_on && !is_in("in into to as among", led) {
             return false;
         }
