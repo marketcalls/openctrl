@@ -664,7 +664,7 @@ fn scroll_a_page(name: &str, script: &str) {
         let lines = names.filter_map(|it| it.strip_prefix("Line ")?.parse().ok());
         lines.collect()
     };
-    let before = look_until(&mut windows, |it| shown(it).len() > 3);
+    let before = look_at_rest(&mut windows, |it| shown(it).len() > 3);
     // As "scroll down" does it.
     let down = Action::Scroll {
         control: None,

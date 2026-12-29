@@ -6,6 +6,7 @@ use crate::command::App;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Look, Trouble};
 use crate::task::{Consent, Hands, Outcome};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
@@ -92,6 +93,16 @@ impl Local {
 
     /// Gives back where something was saved, or whether something is asked.
     fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
+        let done = self.try_once(told, hands);
+        // The page was still being built up. The AI would look again, but here nobody does, and too far does no harm.
+        if matches!(self, Local::Scroll(_)) && done == Err(Outcome::Stuck(Trouble::Gone)) {
+            hands.desktop.settle(AT_REST);
+            return self.try_once(told, hands);
+        }
+        done
+    }
+
+    fn try_once(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let look = if self.needs_look() {
             hands.desktop.look(false).map_err(stuck)?
         } else {
@@ -143,6 +154,9 @@ impl Local {
         .into()
     }
 }
+
+/// At most this long for a page to come to rest.
+const AT_REST: Duration = Duration::from_secs(2);
 
 fn saved_in(folder: String) -> String {
     format!("The screenshot is in {folder}")
@@ -661,6 +675,26 @@ mod tests {
         desk.windows = 2;
         carry_out("side by side", &mut desk, &mut person, &go);
         assert_eq!((desk.did.len(), desk.looked), (3, 1));
+    }
+
+    /// A page that has just opened is made anew while somebody looks at it.
+    #[test]
+    fn scrolling_looks_once_more_when_the_page_has_changed() {
+        let (mut desk, mut person) = (Desk::default(), Someone::default());
+        desk.windows = 2;
+        desk.troubles = vec![Trouble::Gone];
+        let outcome = carry_out("scroll down", &mut desk, &mut person, &go);
+        assert_eq!(outcome, Outcome::Done("Scrolled down".into()));
+        assert_eq!((desk.did.len(), desk.looked), (1, 2));
+        // Not for ever, and not for anything else.
+        let gone = Outcome::Stuck(Trouble::Gone);
+        for (text, troubles) in [("scroll down", 2), ("side by side", 1)] {
+            desk.troubles = vec![Trouble::Gone; troubles];
+            assert_eq!(carry_out(text, &mut desk, &mut person, &go), gone);
+        }
+        desk.troubles = vec![Trouble::NoAnswer];
+        carry_out("scroll down", &mut desk, &mut person, &go);
+        assert_eq!(desk.did.len(), 1);
     }
 
     #[test]
