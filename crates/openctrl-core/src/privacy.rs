@@ -267,6 +267,17 @@ impl MaskedPicture {
     pub fn png(&self) -> &[u8] {
         &self.png
     }
+
+    /// Width and height in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        // They stand at the beginning of every such file, and this one was written here.
+        let number = |at: usize| {
+            self.png[at..at + 4]
+                .iter()
+                .fold(0, |sum, byte| sum << 8 | u32::from(*byte))
+        };
+        (number(16), number(20))
+    }
 }
 
 /// Only the size, like the text.

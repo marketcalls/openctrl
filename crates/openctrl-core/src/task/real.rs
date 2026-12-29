@@ -8,7 +8,7 @@ use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::ai::Step;
 use crate::drawing::Drawing;
-use crate::safety::{Rules, Told};
+use crate::safety::{Canvas, Rules, Told};
 use crate::screen::{Place, Role, Trouble, WindowId};
 use std::time::Duration;
 
@@ -179,16 +179,20 @@ fn one_yes_counts_for_all_lines_of_a_task() {
 
 #[test]
 fn who_goes_on_with_a_drawing_gets_no_question() {
-    let before = |wish: &str, draws| Earlier {
+    let before = |wish: &str, canvas| Earlier {
         wish: wish.into(),
         end: End::Done(Words {
-            draws,
+            canvas,
             ..Words::from("Drawn.")
         }),
         ago: Duration::ZERO,
     };
     // Directly after it, and after a command that already went on with it.
-    for earlier in [before("draw a house", true), before("add a door", true)] {
+    let drawing = Some(Canvas::Drawing);
+    for earlier in [
+        before("draw a house", drawing),
+        before("add a door", drawing),
+    ] {
         let stage = draws("now a red roof", vec![earlier]);
         assert!(stage.person.questions.is_empty());
     }
@@ -203,7 +207,7 @@ fn who_goes_on_with_a_drawing_gets_no_question() {
             .questions
             .is_empty()
     );
-    let other = before("what time is it", false);
+    let other = before("what time is it", None);
     assert_eq!(
         draws("now a red roof", vec![other]).person.questions.len(),
         1

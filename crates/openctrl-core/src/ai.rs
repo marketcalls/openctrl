@@ -139,6 +139,11 @@ pub trait Ai {
     /// provider has not told yet is an estimate. So it can still change a little after `ask` is back. The limit on costs depends
     /// on it.
     fn used(&self) -> Usage;
+
+    /// Whether it understands pictures. It can turn out later that it does not.
+    fn sees(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

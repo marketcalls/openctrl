@@ -1,5 +1,5 @@
 use crate::action::Action;
-use crate::safety::{Told, Verdict, fake};
+use crate::safety::{Told, Verdict, fake, place_of};
 use crate::screen::Target;
 
 /// Stands in for the real rules: sending asks unless the words name it, deleting always asks, the bank is out of reach, and
@@ -15,6 +15,19 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
         return match told.read_foreign_text && !known {
             true => fake::ask(action, target, &format!("Open {}?", address.host())),
             false => fake::go(action, target),
+        };
+    }
+    if let Action::ClickAt { .. } = action {
+        let there = told.written_there.as_deref().unwrap_or_default();
+        if there.contains("Buy") && !named("buy") {
+            return fake::ask(action, target, "Press Buy?");
+        }
+        let place = place_of(&target.app, target.window.as_ref());
+        let agreed = place.is_some_and(|place| told.agreed_sites.contains(&place));
+        let is_named = target.control.as_ref().is_some_and(|c| !c.name.is_empty());
+        return match agreed || is_named || told.canvas().is_some() {
+            true => fake::go(action, target),
+            false => fake::ask(action, target, "Click here?"),
         };
     }
     let pressed = match action {

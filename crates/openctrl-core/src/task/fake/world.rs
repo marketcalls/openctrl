@@ -3,7 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
-use crate::safety::{Approved, Rules, Told, Verdict, fake, place_of};
+use crate::safety::{Approved, Canvas, Rules, Told, Verdict, fake, is_painted, place_of};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -180,6 +180,16 @@ pub struct World {
     pub lax: bool,
     /// The rules heard that openctrl read a text from somebody else.
     pub judged_foreign: bool,
+    /// What a picture of the screen shows, and the words that the computer recognizes in it. Without words nobody can say what is
+    /// in it.
+    pub picture: Option<Picture>,
+    pub written: Option<Vec<Vec<Word>>>,
+    /// So many tries to read a picture bring no answer.
+    pub slow_to_read: u32,
+    /// What the rules heard about the points that were clicked, each only once.
+    pub judged_over: Vec<String>,
+    /// For each look, whether it was to bring a picture.
+    pub looks: Vec<bool>,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
@@ -219,6 +229,11 @@ impl World {
             selection: None,
             lax: false,
             judged_foreign: false,
+            picture: None,
+            written: None,
+            slow_to_read: 0,
+            looks: Vec::new(),
+            judged_over: Vec::new(),
             deletes: None,
             happenings: Vec::new(),
         }
@@ -283,8 +298,14 @@ impl World {
         let nobody_said = Told {
             words: Some(String::new()),
             agreed_to_delete: self.deletes.clone(),
-            // A drawing can be undone, so the person agrees to it once. That leaves the ones that are a signature.
-            draws: matches!(approved.action(), Action::Draw(..)),
+            // The person agrees once to drawing and playing. That leaves what is a signature, or written there.
+            canvas: match approved.action() {
+                Action::Draw(..) => Some(Canvas::Drawing),
+                Action::ClickAt { .. } if is_painted(approved.target().control.as_ref()) => {
+                    Some(Canvas::Game)
+                }
+                _ => None,
+            },
             ..Told::default()
         };
         if !matches!(approved.action(), Action::WaitFor(..)) {
@@ -429,6 +450,11 @@ impl World {
                 target.app = window.app.clone();
                 target.window = Some(window);
             }
+            Action::ClickAt { x, y } => {
+                let is_there = |c: &Control| c.place.has(*x, *y);
+                target.control = self.controls().into_iter().find(is_there);
+                target.around = self.around();
+            }
             _ => {}
         }
         if let Some(id) = control_of(action) {
@@ -527,7 +553,7 @@ impl World {
         }
         let name = control.name.clone();
         match action {
-            Action::Press(_) | Action::DoubleClick(_) => {
+            Action::Press(_) | Action::DoubleClick(_) | Action::ClickAt { .. } => {
                 self.arrived("Press", &name);
                 self.press(control)?;
             }
@@ -692,14 +718,28 @@ fn control_of(action: &Action) -> Option<ControlId> {
 pub struct FakeDesktop(pub Shared);
 
 impl Desktop for FakeDesktop {
-    fn look(&mut self, _picture: bool) -> Result<Look, Trouble> {
+    fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         let mut world = self.0.borrow_mut();
+        world.looks.push(picture);
         world.now(Moment::Look);
         world.is_open()?;
         match &world.unreadable {
             Some(trouble) => Err(trouble.clone()),
-            None => Ok(world.look()),
+            None => Ok(Look {
+                picture: world.picture.clone().filter(|_| picture),
+                ..world.look()
+            }),
         }
+    }
+
+    fn words(&mut self, _picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        let mut world = self.0.borrow_mut();
+        if let Some(left) = world.slow_to_read.checked_sub(1) {
+            world.slow_to_read = left;
+            return Err(Trouble::NoAnswer);
+        }
+        let broken = || Trouble::Failed("This picture could not be read.".into());
+        world.written.clone().ok_or_else(broken)
     }
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {

@@ -56,7 +56,7 @@ fn a_reply_that_breaks_off_anywhere_gives_whole_steps_or_nothing() {
             let all = &all;
             scope.spawn(move || {
                 let bytes = steps(speaks, &SHORT, End::Finished).concat().into_bytes();
-                let request = talk::request(&request(), speaks, false).unwrap();
+                let request = talk::request(&request(), speaks, false, false).unwrap();
                 let server = Server::new([]);
                 let mut seen = [0; 3];
                 for cut in 0..bytes.len() {

@@ -54,6 +54,8 @@ pub struct Rest {
     pub(super) announced: bool,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
+    /// The AI wants a picture, or has just clicked in one.
+    pub(super) look_closer: bool,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -115,7 +117,7 @@ impl Rest {
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
             self.told.has_read(Some(place.clone()));
         }
-        self.told.draws |= earlier.iter().any(Earlier::wants_drawing);
+        self.told.canvas = earlier.iter().rev().find_map(Earlier::canvas);
         self.earlier = earlier;
         self
     }
@@ -149,6 +151,7 @@ impl Rest {
             waited: 0,
             announced: false,
             learned: false,
+            look_closer: false,
             read: HashSet::new(),
             before: None,
             newest: Seen::default(),

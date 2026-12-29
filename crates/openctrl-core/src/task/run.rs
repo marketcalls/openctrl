@@ -3,16 +3,19 @@
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
+use super::picture;
 use super::words;
 use super::{Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
-use crate::privacy::Masked;
+use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{Verdict, place_of};
 use crate::scene::{self, Scene, State};
-use crate::screen::{Control, ControlId, Look, Place, Running, Settled, Target, Trouble, Window};
+use crate::screen::{
+    Control, ControlId, Look, Place, Running, Settled, Target, Trouble, Window, Word,
+};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -38,6 +41,10 @@ pub(super) struct Run<'w, 'a> {
     until: u32,
     /// What the AI was shown. Its numbers count until the next turn.
     pub(super) shown: Seen,
+    /// The picture that came with it.
+    pub(super) picture: Option<MaskedPicture>,
+    /// What the computer recognized in it, or in a newer one. It holds what is private, too, and is only for the rules.
+    pub(super) words: Vec<Vec<Word>>,
     pub(super) reply: Heard,
     about: Option<Place>,
     pub(super) began: Instant,
@@ -126,6 +133,8 @@ impl<'w, 'a> Run<'w, 'a> {
             until: memory.turns + TURNS,
             memory,
             shown: Seen::default(),
+            picture: None,
+            words: Vec::new(),
             reply: Heard::default(),
             about: None,
             began: Instant::now(),
@@ -178,7 +187,7 @@ impl<'w, 'a> Run<'w, 'a> {
         );
         Report {
             read_in: self.memory.told.read_in.clone(),
-            draws: self.memory.told.wants_drawing(),
+            canvas: self.memory.told.canvas(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),
@@ -195,10 +204,13 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// An error is the end of the task, also a good one.
     fn turn(&mut self) -> Result<(), Outcome> {
-        let seen = self.look()?;
+        let mut seen = self.look_for_ai()?;
         self.hear_added();
         self.check_progress(&seen)?;
         self.tell(&seen);
+        if self.picture.is_none() {
+            seen.look.picture = None;
+        }
         self.shown = seen.clone();
         self.memory.see(seen);
         self.ask()
@@ -272,9 +284,12 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Adds what happened and what is on the screen to the conversation.
     pub(super) fn tell(&mut self, seen: &Seen) {
+        let described = page::describe(seen, &mut self.memory.masker);
+        let about_picture = self.cover(seen);
         let memory = &mut self.memory;
         let words = memory.told.words.as_deref().unwrap_or_default();
-        if page::foreign(&seen.look, words) {
+        // Nobody can say who wrote or painted what is in a picture.
+        if self.picture.is_some() || page::foreign(&seen.look, words) {
             let look = &seen.look;
             memory
                 .told
@@ -292,7 +307,10 @@ impl<'w, 'a> Run<'w, 'a> {
             text += &format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
             memory.notes.clear();
         }
-        text += &page::describe(seen, &mut memory.masker);
+        text += &described;
+        if let Some(about) = about_picture {
+            text += &format!("\n\n{about}");
+        }
         memory.briefs.push((memory.talk.len(), brief));
         memory.talk.push(Turn::Screen(memory.masker.mask(&text)));
     }
@@ -301,8 +319,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut request = Request {
             rules: Some(Masked::fixed(self.worker.computer.rules())),
             turns: self.memory.talk.clone(),
-            // Goes in here as soon as pictures can be masked, with the look that it belongs to.
-            picture: None,
+            picture: self.picture.clone(),
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -327,6 +344,11 @@ impl<'w, 'a> Run<'w, 'a> {
             };
             let ran = self.reply.ran;
             self.broke_off();
+            if request.picture.is_some() && !self.worker.ai.sees() {
+                self.note(picture::REFUSED.into());
+                self.memory.learned = true;
+                return Ok(());
+            }
             match trouble {
                 AiTrouble::TooLong(_) if self.memory.shorten() => {
                     if ran {
@@ -421,8 +443,11 @@ impl<'w, 'a> Run<'w, 'a> {
             self.reply.said.extend(words::without_promise(&said));
         }
         match step {
-            Step::Do(action) => return self.carry_out(action),
-            Step::Look => self.note(NO_PICTURE.into()),
+            Step::Do(action) => match self.on_screen(action) {
+                Ok(action) => return self.carry_out(action),
+                Err(why) => self.note(why.into()),
+            },
+            Step::Look => self.look_closer(),
             Step::Ask(..) if self.is_corrected() => self.note(NOT_ASKED.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
@@ -651,12 +676,11 @@ impl<'w, 'a> Run<'w, 'a> {
         Ok(Settled::StillMoving)
     }
 
-    pub(super) fn look(&mut self) -> Result<Seen, Outcome> {
+    pub(super) fn look(&mut self, picture: bool) -> Result<Seen, Outcome> {
         let mut tried = false;
         loop {
             self.hold()?;
-            // No picture as long as none can be masked.
-            match self.worker.desktop.look(false) {
+            match self.worker.desktop.look(picture) {
                 Ok(look) => return Ok(self.without_private(look)),
                 Err(Trouble::Paused) => {}
                 Err(Trouble::Locked) => self.wait_while_locked(),
@@ -746,8 +770,6 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 }
 
-const NO_PICTURE: &str =
-    "There is no picture. openctrl cannot show pictures yet, so work with the list of controls.";
 const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
     missing, say again that it is done.";
 const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \

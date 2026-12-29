@@ -1,0 +1,126 @@
+//! Which AI gets pictures.
+
+use super::server::Answer;
+use super::wire::{ALL, End, steps};
+use super::*;
+use openctrl_core::privacy::Masker;
+use openctrl_core::screen::{Picture, Place};
+
+/// One white pixel, as a file.
+const PIXEL: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0,
+    0, 0, 58, 126, 155, 85, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 248, 15, 0, 1, 1, 1, 0, 177,
+    56, 246, 20, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+fn with_picture() -> Request {
+    let picture = Picture {
+        png: PIXEL.into(),
+        place: Place {
+            width: 1.0,
+            height: 1.0,
+            ..Place::default()
+        },
+    };
+    let picture = Masker::new(None).cover(&picture, &[], &[]);
+    Request {
+        picture: Some(picture.expect("a picture")),
+        ..request()
+    }
+}
+
+fn send(connection: &Connection, request: &Request) -> Result<Reply, AiTrouble> {
+    let mut each = |_| ControlFlow::Continue(());
+    connection.ask(request, &Signal::default(), &mut each)
+}
+
+fn at(address: &str) -> Connection {
+    let provider = Provider {
+        name: "Test".into(),
+        speaks: Speaks::Common,
+        address: Url::parse(address).unwrap(),
+    };
+    Connection::new(provider, KEY, "maker/model")
+}
+
+fn refusal(status: u16, words: &str) -> Answer {
+    let body = serde_json::json!({"error": {"message": words, "type": "invalid_request_error", "code": status}});
+    Answer::refusal(status, &body.to_string())
+}
+
+#[test]
+fn a_service_gets_pictures_and_a_model_server_at_home_gets_none() {
+    for address in [
+        "https://api.example.com/v1",
+        "https://203.0.113.7/v1",
+        "https://models.example.home.example.com",
+    ] {
+        assert!(at(address).sees(), "{address}");
+    }
+    for address in [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:1234",
+        "http://192.168.1.20:11434/v1",
+        "http://studio:8080/v1",
+        "http://studio.local:8080/v1",
+        "http://[fd00::7]:8080/v1",
+    ] {
+        assert!(!at(address).sees(), "{address}");
+    }
+}
+
+/// Otherwise it asks for a picture that never comes.
+#[test]
+fn only_an_ai_that_sees_is_told_of_the_steps_with_pictures() {
+    for speaks in ALL {
+        let answer = || {
+            Answer::stream(&steps(
+                speaks,
+                &[r#"{"steps":[{"n":1,"do":"done","text":"Done."}]}"#],
+                End::Finished,
+            ))
+        };
+        let server = Server::new([answer(), answer()]);
+        send(&connection(speaks, &server), &request()).unwrap();
+        send(&connection(speaks, &server).that_sees(), &request()).unwrap();
+        let told: Vec<_> = server
+            .seen()
+            .iter()
+            .map(|it| it.json().to_string())
+            .collect();
+        assert!(!told[0].contains("click_at"), "{speaks:?}");
+        assert!(
+            told[1].contains("click_at") && told[1].contains("\"look\""),
+            "{speaks:?}"
+        );
+    }
+}
+
+#[test]
+fn who_refuses_a_picture_gets_no_more() {
+    for (status, words) in [
+        (400, "This model does not support image inputs."),
+        (404, "No endpoints found that support image input"),
+        (422, "unknown variant `image_url`, expected `text`"),
+    ] {
+        let server = Server::new([refusal(status, words)]);
+        let connection = connection(Speaks::Common, &server).that_sees();
+        assert!(send(&connection, &with_picture()).is_err());
+        assert!(!connection.sees(), "{status} {words}");
+    }
+}
+
+#[test]
+fn other_trouble_does_not_make_an_ai_blind() {
+    // Without a picture it was not about one.
+    let server = Server::new([refusal(400, "Something is wrong.")]);
+    let one = connection(Speaks::Common, &server).that_sees();
+    assert!(send(&one, &request()).is_err());
+    assert!(one.sees());
+    for status in [401, 429, 529] {
+        let server = Server::new([refusal(status, "Not now."), refusal(status, "Not now.")]);
+        let one = connection(Speaks::Common, &server).that_sees();
+        assert!(send(&one, &with_picture()).is_err());
+        assert!(one.sees(), "{status}");
+    }
+}

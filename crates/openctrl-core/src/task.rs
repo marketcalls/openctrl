@@ -4,6 +4,7 @@ mod computer;
 mod earlier;
 mod memory;
 mod page;
+mod picture;
 mod replay;
 mod rules;
 mod run;
@@ -23,6 +24,8 @@ pub(crate) mod random;
 #[cfg(test)]
 mod real;
 #[cfg(test)]
+mod seeing;
+#[cfg(test)]
 mod slips;
 #[cfg(test)]
 pub(crate) mod stage;
@@ -33,7 +36,7 @@ use crate::Wish;
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
 use crate::learned::Record;
-use crate::safety::{Question, Told, Verdict};
+use crate::safety::{Canvas, Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 use std::fmt;
@@ -153,8 +156,8 @@ pub struct Report {
     pub about: Option<Place>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
-    /// The person wanted a drawing, as `Told` has it.
-    pub draws: bool,
+    /// The person wanted a drawing or a game, as `Told` has it.
+    pub canvas: Option<Canvas>,
     pub so_far: SoFar,
     /// Requests to the AI.
     pub turns: u32,

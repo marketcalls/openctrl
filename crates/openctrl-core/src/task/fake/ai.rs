@@ -4,7 +4,7 @@ use super::world::{Moment, Shared, stopped};
 use crate::action::Action;
 use crate::address::Address;
 use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
-use crate::privacy::Masked;
+use crate::privacy::{Masked, MaskedPicture};
 use crate::screen::{ControlId, Look, Signal};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -84,6 +84,10 @@ pub struct FakeAi {
     pub otherwise: Option<MakesUp>,
     /// Every request as one text.
     pub asked: RefCell<Vec<String>>,
+    /// The picture of every request.
+    pub pictures: RefCell<Vec<Option<MaskedPicture>>>,
+    pub sees: Cell<bool>,
+    pub refuses_pictures: Cell<bool>,
     /// Goes on with its steps although it was told to end.
     pub does_not_listen: Cell<bool>,
     /// Gives up as soon as the person pressed Stop, as a real one should.
@@ -147,6 +151,11 @@ impl Ai for FakeAi {
     ) -> Result<Reply, AiTrouble> {
         self.world.borrow_mut().not_after_the_end("A request");
         self.asked.borrow_mut().push(as_text(request));
+        self.pictures.borrow_mut().push(request.picture.clone());
+        if request.picture.is_some() && self.refuses_pictures.get() {
+            self.sees.set(false);
+            return Err(AiTrouble::Other("No pictures, please.".into()));
+        }
         if as_text(request).len() > self.reads_at_most.get() {
             let why = "This task has become too long for this model.";
             return Err(AiTrouble::TooLong(why.into()));
@@ -179,5 +188,9 @@ impl Ai for FakeAi {
 
     fn used(&self) -> Usage {
         self.used.get()
+    }
+
+    fn sees(&self) -> bool {
+        self.sees.get()
     }
 }

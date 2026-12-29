@@ -6,7 +6,7 @@ use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
 use crate::learned::Memory;
-use crate::safety::Rules;
+use crate::safety::{Canvas, Rules};
 use crate::scene::{Scene, State};
 use crate::screen::{ControlId, Look, Role, Unreadable};
 use std::cell::RefCell;
@@ -173,7 +173,7 @@ fn a_longer_talk_is_remembered_in_the_own_words() {
         end: End::Answered(Words {
             text: answer.into(),
             read_in: read_in.iter().map(|place| (*place).into()).collect(),
-            draws: true,
+            canvas: Some(Canvas::Drawing),
         }),
         ago: Duration::from_secs(minutes * 60),
     };
@@ -192,7 +192,7 @@ fn a_longer_talk_is_remembered_in_the_own_words() {
         earlier("draw a cat", "", &[], 6),
     ];
     let rest = Rest::new(told()).after(before.clone());
-    assert!(!rest.told.read_foreign_text && !rest.told.draws);
+    assert!(!rest.told.read_foreign_text && rest.told.canvas.is_none());
     let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
     stage.with(|worker| worker.go_on(rest));
     let request = stage.told_ai(0);
@@ -266,7 +266,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         outcome: Outcome::Said(planted.into()),
         about: None,
         read_in: vec!["evil.example.org".into()],
-        draws: false,
+        canvas: None,
         turns: 1,
         usage: Usage::default(),
         rest: None,

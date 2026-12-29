@@ -40,6 +40,12 @@ pub struct Place {
     pub height: f32,
 }
 
+impl Place {
+    pub fn has(&self, x: f32, y: f32) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WindowId(pub u64);
 

@@ -96,6 +96,16 @@ fn way(direction: Direction) -> &'static str {
     }
 }
 
+/// Whether somebody has to see it to do it. Where this is wrong, the AI only gets a picture that it did not need.
+pub(super) fn is_about_pictures(request: &str) -> bool {
+    const SEEN: &str = "photo photos photograph photographs picture pictures image images drawing drawings painting icon logo \
+        chart charts graph graphs map game games chess checkers sudoku solitaire minesweeper puzzle crossword video videos clip \
+        clips movie film timeline canvas color colour colors colours screen screenshot";
+    plain_words(request)
+        .iter()
+        .any(|word| SEEN.split_whitespace().any(|it| it == word))
+}
+
 /// Whether an AI only says what it is about to do. It never asks more than one request too much, so it may be wrong at times.
 pub(super) fn announces(said: &str) -> bool {
     let end = said.trim_end();

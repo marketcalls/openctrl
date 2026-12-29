@@ -4,7 +4,7 @@ use super::page::{passage, quote};
 use super::{Outcome, Report, words};
 use crate::Wish;
 use crate::privacy::Masker;
-use crate::safety::asks_for_drawing;
+use crate::safety::Canvas;
 use std::time::Duration;
 
 /// A command that is over.
@@ -32,15 +32,16 @@ pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
         if !words.read_in.is_empty() {
             *words = Words::default();
         }
-        words.draws = false;
+        words.canvas = None;
     }
     earlier
 }
 
 impl Earlier {
-    pub(super) fn wants_drawing(&self) -> bool {
-        let asked = asks_for_drawing(self.wish.in_english());
-        self.end.draws() || self.ago < FRESH && asked
+    pub(super) fn canvas(&self) -> Option<Canvas> {
+        let fresh = self.ago < FRESH;
+        let asked = || Canvas::wanted_in(self.wish.in_english()).filter(|_| fresh);
+        self.end.words().canvas.or_else(asked)
     }
 }
 
@@ -59,8 +60,8 @@ pub enum End {
 pub struct Words {
     pub text: String,
     pub read_in: Vec<String>,
-    /// The person wanted a drawing, so what comes next may well be about it.
-    pub draws: bool,
+    /// The person wanted a drawing or a game, so what comes next may well be about it.
+    pub canvas: Option<Canvas>,
 }
 
 impl<T: Into<String>> From<T> for Words {
@@ -77,7 +78,7 @@ impl From<&Report> for End {
         let words = |text: &String| Words {
             text: text.clone(),
             read_in: report.read_in.clone(),
-            draws: report.draws,
+            canvas: report.canvas,
         };
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text)),
@@ -105,10 +106,6 @@ impl End {
     /// Whether the last words were a question to the person.
     pub fn asks(&self) -> bool {
         !matches!(self, End::NotDone(_)) && words::asks(&self.words().text)
-    }
-
-    pub(super) fn draws(&self) -> bool {
-        self.words().draws
     }
 
     /// Where the AI may have got its words from.

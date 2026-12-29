@@ -25,7 +25,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 ## Next parts
 
 1. **Places without controls,** such as a drawing or a game: a grid over the screen, made finer by voice.
-2. **Pictures for the AI,** with private text covered. Needed to see a photo, a drawing, a game or a video editor.
+2. **Pictures for the AI,** with private text covered. Built, see [pictures.md](pictures.md). No real AI has got one yet.
 3. **A word that wakes it,** recognized on the computer only, so that nobody has to press a key to open the bar.
 4. **Numbers that stay on,** and dragging from one number to another.
 5. **Steady scrolling** until the person speaks.
@@ -33,5 +33,6 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 ## What keeps a person from relying on it
 
 - Until a word can wake it, the first press of the shortcut needs a hand.
-- An app that shows its controls to nobody has no names and no numbers. A grid and pictures will help there.
+- An app that shows its controls to nobody has no names and no numbers. There only the AI can click, by what it sees in a
+  picture. A grid will help without AI.
 - Passwords stay a matter of hands. openctrl asks before it types into such a field.

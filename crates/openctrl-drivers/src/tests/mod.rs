@@ -6,6 +6,7 @@ mod offers;
 mod replies;
 mod requests;
 pub(crate) mod server;
+mod sight;
 mod speed;
 mod stopping;
 mod thinking;

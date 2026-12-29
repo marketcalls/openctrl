@@ -22,6 +22,7 @@ use rig_core::{DynModel, ErrorReport};
 use std::fmt;
 use std::ops::ControlFlow;
 use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -49,6 +50,8 @@ pub struct Connection {
     /// How long the service may say nothing at all before openctrl gives up.
     silence: Duration,
     wants_thinking: bool,
+    /// Whether it understands pictures, until it refuses one.
+    sees: AtomicBool,
     /// Of every request so far, also of those that failed.
     bills: Mutex<Vec<Bill>>,
     /// The replies in the talk that is going on, with what the AI thought.
@@ -64,6 +67,7 @@ impl Connection {
                 false => SILENCE,
             },
             wants_thinking: provider.wants_thinking(),
+            sees: AtomicBool::new(!provider.is_near()),
             provider: Mutex::new(provider),
             key: key.trim().into(),
             model: model.trim().into(),
@@ -83,6 +87,12 @@ impl Connection {
     #[cfg(test)]
     pub(crate) fn silent_for(mut self, silence: Duration) -> Connection {
         self.silence = silence;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn that_sees(self) -> Connection {
+        self.sees.store(true, Ordering::Relaxed);
         self
     }
 
@@ -221,7 +231,7 @@ impl Connection {
         // One service and the templates of some local models insist on it, and the others with this format do not mind. Whoever
         // takes back what the AI thought would miss it in a reply that it never wrote.
         let in_turn = speaks == Speaks::Common && !self.wants_thinking;
-        let plain = talk::request(request, speaks, in_turn)
+        let plain = talk::request(request, speaks, in_turn, self.sees())
             .ok_or_else(|| Failure::last(AiTrouble::Other("Nothing was asked.".into())))?;
         self.check_key().map_err(Failure::last)?;
         let mut ready = plain.clone();
@@ -258,7 +268,17 @@ impl Connection {
                     wait(time, signal)?;
                     first_try = false;
                 }
-                Err(failure) => return Err(failure),
+                Err(failure) => {
+                    let about_it = matches!(
+                        failure.trouble,
+                        AiTrouble::WrongChoice(_) | AiTrouble::Other(_)
+                    );
+                    // No service says it in the same way. If it was about something else, the next request says so again.
+                    if request.picture.is_some() && about_it && so_far.handed == 0 {
+                        self.sees.store(false, Ordering::Relaxed);
+                    }
+                    return Err(failure);
+                }
             }
         }
     }
@@ -417,6 +437,12 @@ impl Ai for Connection {
 
     fn used(&self) -> Usage {
         bill::sum(&self.bills(), self.prices())
+    }
+
+    /// Nearly all models of the services do. Many on a computer do not, and some of their servers leave the picture out without a
+    /// word. Then the AI would make up what is in it.
+    fn sees(&self) -> bool {
+        self.sees.load(Ordering::Relaxed)
     }
 }
 

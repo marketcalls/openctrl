@@ -331,7 +331,7 @@ fn a_picture_is_not_estimated_by_its_letters() {
         let events = untold(steps(speaks, &[DONE, "]}"], End::Finished), false);
         let server = Server::new([Answer::stream(&events)]);
         let connection = connection(speaks, &server);
-        let request = talk::with_picture(&request(), Some(&picture), speaks, false).unwrap();
+        let request = talk::with_picture(&request(), Some(&picture), speaks, false, true).unwrap();
         let (signal, mut so_far) = (Signal::default(), SoFar::default());
         let mut each = |_| ControlFlow::Continue(());
         let end = connection.once(request, &signal, &mut each, &mut so_far);

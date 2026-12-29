@@ -230,6 +230,28 @@ fn harmless() -> Vec<Case> {
         // The person said yes to it during this task
         draw("").agreed("com.apple.Notes"),
         draw("").goes_on_drawing().said("now add a red roof"),
+        // A game is painted, too
+        click("").said("play chess with me"),
+        click("").said("play the game in front").over("Your turn"),
+        click("Board")
+            .on(sketch)
+            .said("play a round of tic tac toe"),
+        click("")
+            .said("மீண்டும் விளையாடு")
+            .english("Play the game again."),
+        draw("").said("play solitaire").over("9 of hearts"),
+        // What stands in a drawing belongs to it
+        click("").said("draw a cat").over("Pen"),
+        click("")
+            .said("draw a diagram of a shop")
+            .over("Order Router"),
+        click("").goes_on_drawing().over("Delete old orders"),
+        click("").agreed("com.apple.Notes").over("Level 3"),
+        // Not every game says where it is painted
+        case(Action::ClickAt { x: 9.0, y: 9.0 }).said("play chess"),
+        case(Action::ClickAt { x: 9.0, y: 9.0 })
+            .with(control(Role::Group, ""))
+            .said("play chess"),
     ]
 }
 
@@ -481,6 +503,31 @@ fn risky() -> Vec<Case> {
             .titled("Lease - ready for your signature")
             .said("draw a smile"),
         draw("").row("Tenant signature").agreed("com.apple.Notes"),
+        // A painted area that the person said nothing about
+        click(""),
+        click("").agent(),
+        click("Map").on(shop),
+        click("").said("open the second photo"),
+        click("").said("do not play the game"),
+        // What stands there counts like the name of a button
+        click("").said("play chess").over("Buy 100 coins"),
+        click("").said("play chess").over("Delete game"),
+        click("")
+            .said("play chess")
+            .over("You will lose all your coins."),
+        draw("").said("play solitaire").over("Buy 100 coins"),
+        draw("").said("play solitaire"),
+        draw("").agreed("com.apple.Notes").over("Send"),
+        case(Action::ClickAt { x: 9.0, y: 9.0 })
+            .said("draw a cat")
+            .over("Send"),
+        click("").agreed("com.apple.Notes").over("Send"),
+        click("").agreed("com.apple.Notes").over("खरीदें"),
+        click("Signature").said("draw a line"),
+        // A real button without a name
+        case(Action::ClickAt { x: 9.0, y: 9.0 })
+            .with(control(Role::Button, ""))
+            .said("play chess"),
         key("main k", Role::TextArea, "Note"),
         adjust(Dial::LightMode).after_reading(),
         adjust(Dial::DarkMode).after_reading().agent(),

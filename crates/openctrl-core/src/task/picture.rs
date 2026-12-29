@@ -1,0 +1,233 @@
+//! The picture that the AI gets beside the list of controls, and what a place in it means on the screen.
+
+use super::Outcome;
+use super::memory::Last;
+use super::page::{self, Seen};
+use super::run::Run;
+use super::words::is_about_pictures;
+use crate::action::Action;
+use crate::drawing::Drawing;
+use crate::privacy::Masker;
+use crate::safety::{Canvas, Told};
+use crate::screen::{Control, ControlId, Look, Place, Role, Trouble, Word, visible};
+
+pub(super) const NONE: &str = "There is no picture for you, so work with the list of controls.";
+const NOT_TAKEN: &str = "There is no picture, because openctrl could not take one of this window. Work with the list of controls.";
+const NOT_CERTAIN: &str = "There is no picture, because openctrl could not make certain that everything private in it is covered. \
+    Work with the list of controls.";
+const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more.";
+const WITHOUT: &str =
+    "There was no picture that this place could be in. Look at the picture that comes now.";
+const OUTSIDE: &str = "This place is outside the picture.";
+const MOVED: &str = "The window has moved since the picture was taken, or another one is in front now. Look at the new picture.";
+const CHANGED: &str = "The window looks different after the last step, and openctrl could not read it. Look at the new picture.";
+pub(super) const REFUSED: &str =
+    "The picture could not be used. From now on there is none, so work with the list of controls.";
+
+impl Run<'_, '_> {
+    /// The front window, with a picture of it if the AI will need one.
+    pub(super) fn look_for_ai(&mut self) -> Result<Seen, Outcome> {
+        if !self.worker.ai.sees() {
+            return self.look(false);
+        }
+        let memory = &self.memory;
+        let needs_one = memory.look_closer
+            || matches!(memory.last, Last::Failed | Last::Unchanged)
+            || wants_to_see(&memory.told);
+        let seen = self.look(needs_one)?;
+        match !needs_one && shows_little(&seen) {
+            true => self.look(true),
+            false => Ok(seen),
+        }
+    }
+
+    /// Covers what is private, and says for the AI what it has to know about the picture. After the list of controls, because
+    /// then the masker knows what is private in this window.
+    pub(super) fn cover(&mut self, seen: &Seen) -> Option<String> {
+        let asked = std::mem::take(&mut self.memory.look_closer);
+        self.picture = None;
+        if seen.hidden.is_some() || !self.worker.ai.sees() {
+            return None;
+        }
+        let Some(picture) = &seen.look.picture else {
+            return asked.then(|| NOT_TAKEN.into());
+        };
+        let masker = &mut self.memory.masker;
+        let words = match self.worker.desktop.words(picture) {
+            // After an update the system first gets its recognizer ready. It goes on with that, so the second try is quick.
+            Err(Trouble::NoAnswer) => self.worker.desktop.words(picture),
+            words => words,
+        };
+        if let Ok(words) = words {
+            let private = private(&seen.look, picture.place, masker);
+            self.picture = masker.cover(picture, &words, &private);
+            self.words = words;
+        }
+        Some(match &self.picture {
+            Some(covered) => about(covered.size(), picture.place, &seen.look),
+            None => NOT_CERTAIN.into(),
+        })
+    }
+
+    /// The AI wants to see the window itself.
+    pub(super) fn look_closer(&mut self) {
+        if !self.worker.ai.sees() {
+            return self.note(NONE.into());
+        }
+        self.memory.look_closer = true;
+        // Nothing new comes of it, so whoever only looks comes to an end.
+        if self.picture.is_some() && !self.reply.ran {
+            return self.note(IS_THERE.into());
+        }
+        self.memory.learned = true;
+    }
+
+    /// The same step with a place on the screen instead of one in the picture. Says for the AI why there is none.
+    pub(super) fn on_screen(&mut self, action: Action) -> Result<Action, &'static str> {
+        self.memory.told.written_there = None;
+        if let Action::Draw(area, drawing) = &action {
+            self.memory.told.written_there = self.written_under(*area, drawing);
+        }
+        let Action::ClickAt { x, y } = action else {
+            return Ok(action);
+        };
+        self.memory.look_closer = true;
+        let (shown, now) = (&self.shown.look, &self.memory.newest.look);
+        let (Some(sent), Some(picture)) = (&self.picture, &shown.picture) else {
+            return Err(if self.worker.ai.sees() { WITHOUT } else { NONE });
+        };
+        let (width, height) = sent.size();
+        let (width, height) = (width as f32, height as f32);
+        if !(0.0..width).contains(&x) || !(0.0..height).contains(&y) {
+            return Err(OUTSIDE);
+        }
+        let place = |look: &Look| look.window.as_ref().map(|window| (window.id, window.place));
+        if place(shown) != place(now) {
+            return Err(MOVED);
+        }
+        let part = picture.place;
+        let x = part.x + x / width * part.width;
+        let y = part.y + y / height * part.height;
+        self.read_again().ok_or(CHANGED)?;
+        self.memory.told.written_there = Some(written_at(&self.words, x, y));
+        Ok(Action::ClickAt { x, y })
+    }
+
+    /// A step before this one may have changed what is painted there.
+    fn read_again(&mut self) -> Option<()> {
+        let (shown, now) = (&self.shown.look, &self.memory.newest.look);
+        if now.picture != shown.picture {
+            self.words = self.worker.desktop.words(now.picture.as_ref()?).ok()?;
+        }
+        Some(())
+    }
+
+    /// Where the lines begin and end. Nothing if nobody knows, or if it is a drawing, where words mean nothing.
+    fn written_under(&mut self, area: ControlId, drawing: &Drawing) -> Option<String> {
+        if self.picture.is_none() || self.memory.told.canvas() == Some(Canvas::Drawing) {
+            return None;
+        }
+        let mut controls = self.shown.look.controls.iter();
+        let free = controls.find(|control| control.id == area)?.free?;
+        self.read_again()?;
+        let ends = drawing
+            .lines()
+            .iter()
+            .flat_map(|line| [line.first(), line.last()]);
+        let texts = ends
+            .flatten()
+            .map(|(x, y)| written_at(&self.words, free.x + x, free.y + y));
+        let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
+        Some(texts.join("\n"))
+    }
+}
+
+fn wants_to_see(told: &Told) -> bool {
+    let mut texts = [&told.words, &told.english].into_iter().flatten();
+    told.canvas().is_some() || texts.any(|text| is_about_pictures(text))
+}
+
+/// An app that paints everything itself. A question of the system says all it has to say in its texts.
+fn shows_little(seen: &Seen) -> bool {
+    const FEW: usize = 3;
+    let asks = |look: &Look| look.window.as_ref().is_none_or(|window| window.dialog);
+    let is_text = |control: &&Control| matches!(control.role, Role::Text | Role::Heading);
+    seen.hidden.is_none()
+        && !asks(&seen.look)
+        && seen.look.controls.iter().filter(|it| !is_text(it)).count() < FEW
+}
+
+/// The lines on which this point is, or beside which. A button is a little larger than its words.
+fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> String {
+    let is_near = |line: &&Vec<Word>| {
+        line.iter().any(|word| {
+            let edge = word.place.height;
+            let around = Place {
+                x: word.place.x - edge,
+                y: word.place.y - edge,
+                width: word.place.width + 2.0 * edge,
+                height: 3.0 * edge,
+            };
+            around.has(x, y)
+        })
+    };
+    let near = lines.iter().filter(is_near);
+    let texts = near.map(|line| {
+        line.iter()
+            .map(|word| visible(&word.text))
+            .collect::<Vec<_>>()
+    });
+    texts
+        .map(|words| words.join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Where the list of controls has something private. The recognizer may have missed it.
+fn private(look: &Look, whole: Place, masker: &mut Masker) -> Vec<Place> {
+    let mut hides = |text: &str| {
+        let text = visible(text);
+        masker.mask(&text).as_str() != text
+    };
+    let (mut places, mut rows) = (Vec::new(), Vec::new());
+    for control in &look.controls {
+        let value = control.value.as_deref().unwrap_or_default();
+        if control.role == Role::PasswordField || hides(&control.name) || hides(value) {
+            places.push(control.place);
+            rows.push(&control.row);
+        }
+    }
+    for control in &look.controls {
+        let row = control.row.as_deref().unwrap_or_default();
+        // Nobody knows where in the row it stands.
+        if hides(row) && !rows.contains(&&control.row) {
+            places.push(Place {
+                x: whole.x,
+                width: whole.width,
+                ..control.place
+            });
+        }
+    }
+    places
+}
+
+fn about((width, height): (u32, u32), part: Place, look: &Look) -> String {
+    let mut lines = vec![format!(
+        "A picture of this window comes with this message. It is {width} by {height} pixels large, and click_at counts them from \
+         its top left corner. What is private in it is black."
+    )];
+    let scale = width as f32 / part.width.max(1.0);
+    for control in look.controls.iter().take(page::CONTROLS) {
+        if let Some(free) = control.free {
+            let pixel = |at: f32, from: f32| ((at - from) * scale).round() as i64;
+            lines.push(format!(
+                "The part of [{}] that can be drawn in begins at {}, {} in the picture. There, {} pixels are 1 point for draw.",
+                control.id.0,
+                pixel(free.x, part.x),
+                pixel(free.y, part.y),
+                (scale * 100.0).round() / 100.0,
+            ));
+        }
+    }
+    lines.join("\n")
+}

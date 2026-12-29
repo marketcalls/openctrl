@@ -39,9 +39,10 @@ pub(crate) fn request(
     request: &Request,
     speaks: Speaks,
     in_turn: bool,
+    sees: bool,
 ) -> Option<CompletionRequest> {
     let picture = request.picture.as_ref().map(|picture| picture.png());
-    with_picture(request, picture, speaks, in_turn)
+    with_picture(request, picture, speaks, in_turn, sees)
 }
 
 pub(crate) fn with_picture(
@@ -49,6 +50,7 @@ pub(crate) fn with_picture(
     picture: Option<&[u8]>,
     speaks: Speaks,
     in_turn: bool,
+    sees: bool,
 ) -> Option<CompletionRequest> {
     let mut talk = Talk {
         in_turn,
@@ -68,7 +70,7 @@ pub(crate) fn with_picture(
         format!("{WHAT_IT_DOES} {ABOUT_KEYS}"),
         json!({
             "type": "object",
-            "properties": {"steps": steps::list()},
+            "properties": {"steps": steps::list(sees)},
             "required": ["steps"],
             "additionalProperties": false,
         }),

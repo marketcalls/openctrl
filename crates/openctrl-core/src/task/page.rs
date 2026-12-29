@@ -63,6 +63,11 @@ impl Seen {
 }
 
 fn same(one: &Seen, other: &Seen, sliders_go_on: bool) -> bool {
+    if let (Some(then), Some(now)) = (&one.look.picture, &other.look.picture)
+        && then != now
+    {
+        return false;
+    }
     let (mut one, other) = (plain(one), plain(other));
     if let (Some(then), Some(now)) = (one.at.take(), other.at) {
         let passed = now.max(then).duration_since(now.min(then));

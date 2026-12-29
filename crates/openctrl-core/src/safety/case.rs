@@ -1,6 +1,6 @@
 //! One situation for the tests, written down in a line.
 
-use super::{Rules, Told, Verdict};
+use super::{Canvas, Rules, Told, Verdict};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::drawing::Drawing;
@@ -127,6 +127,13 @@ pub fn draw(name: &str) -> Case {
     };
     let line = Drawing::read("M 10 10 L 90 60").unwrap();
     case(Action::Draw(ID, line)).with(area)
+}
+
+/// On the same area, at a point that the AI saw in a picture.
+pub fn click(name: &str) -> Case {
+    let mut case = draw(name);
+    case.action = Action::ClickAt { x: 90.0, y: 60.0 };
+    case
 }
 
 pub fn scroll() -> Case {
@@ -301,9 +308,15 @@ impl Case {
         self
     }
 
+    /// What the computer recognized in the picture around the point.
+    pub fn over(mut self, words: &str) -> Case {
+        self.told.written_there = Some(words.into());
+        self
+    }
+
     /// The command before this one asked for a drawing.
     pub fn goes_on_drawing(mut self) -> Case {
-        self.told.draws = true;
+        self.told.canvas = Some(Canvas::Drawing);
         self
     }
 

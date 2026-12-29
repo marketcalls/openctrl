@@ -27,6 +27,9 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         replies: RefCell::new(replies.into_iter().collect()),
         otherwise: None,
         asked: RefCell::default(),
+        pictures: RefCell::default(),
+        sees: Cell::new(false),
+        refuses_pictures: Cell::new(false),
         does_not_listen: Cell::new(false),
         hears_stop: Cell::new(false),
         used: Cell::default(),
@@ -70,6 +73,18 @@ impl Stage {
         let signal = self.world.borrow().signal.clone();
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow_mut().now(Moment::Judge);
+            if let Some(over) = &told.written_there {
+                let mut world = self.world.borrow_mut();
+                world.judged_over.push(over.clone());
+                world.judged_over.dedup();
+                let for_it = matches!(action, Action::ClickAt { .. } | Action::Draw(..));
+                // The window comes to the front before it.
+                if !for_it && !matches!(action, Action::FocusWindow(_)) {
+                    world.wrong(format!(
+                        "What stood under an earlier click was told for {action:?}"
+                    ));
+                }
+            }
             self.world.borrow().judge(action, target, told)
         };
         let report = run(&mut Worker {

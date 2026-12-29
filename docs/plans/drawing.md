@@ -34,7 +34,7 @@ pointer moves by itself while openctrl draws.
 
 ## Not in this part
 
-- Pictures for the AI. Until then it knows what it drew, but not what else is on the sheet. So "color the cat" does not work yet.
+- Pictures for the AI. They came later, see [pictures.md](pictures.md). So "color the cat" is not tried yet.
 - Moving things onto each other on the Mac, and pointing at something. Both came later and use the same movements. Not yet tried
   on a real screen. What the system itself moves, such as a file from one window to another, needs the real pointer, so there
   openctrl gives up and says so.

@@ -8,7 +8,7 @@ use super::words;
 use super::{Consent, Outcome};
 use crate::action::Action;
 use crate::address::Address;
-use crate::safety::{Question, Told, Verdict, only_shows, place_of};
+use crate::safety::{Question, Told, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -284,7 +284,7 @@ impl Run<'_, '_> {
         if self.expected.is_none() || !self.waited {
             return Ok(true);
         }
-        let seen = self.look()?;
+        let seen = self.look(false)?;
         self.waited = false;
         let look = seen.hidden.is_none().then_some(&seen.look);
         let expected = self.expected.as_ref();
@@ -326,7 +326,8 @@ impl Run<'_, '_> {
             nobody_said.agreed_sites = told.agreed_sites.clone();
             nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
-            nobody_said.draws = told.wants_drawing();
+            nobody_said.canvas = told.canvas();
+            nobody_said.written_there = told.written_there.clone();
         }
         match (self.worker.judge)(action, target, &nobody_said) {
             Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true),
@@ -359,7 +360,8 @@ impl Run<'_, '_> {
             return Ok(());
         }
         let settled = self.settle()?;
-        let seen = self.look()?;
+        // What an app paints is in no list.
+        let seen = self.look(self.picture.is_some())?;
         self.end_step(State::Done(self.began.elapsed()));
         let last = match seen.hidden {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
@@ -617,11 +619,14 @@ fn commits_late(action: &Action) -> bool {
     )
 }
 
-/// What the person agreed to with a yes to this step: to open the site, or to type or draw there.
+/// What the person agreed to with a yes to this step: to open the site, or to type, draw or click in a painted area there.
 fn site(action: &Action, target: &Target) -> Option<String> {
     match action {
         Action::OpenUrl(address) => Some(address.host().into()),
         Action::Type(..) | Action::SetValue(..) | Action::Draw(..) => {
+            place_of(&target.app, target.window.as_ref())
+        }
+        Action::ClickAt { .. } if is_painted(target.control.as_ref()) => {
             place_of(&target.app, target.window.as_ref())
         }
         _ => None,

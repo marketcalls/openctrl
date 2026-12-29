@@ -78,7 +78,8 @@ static OFFERS: [Offer; 25] = [
     ),
     (
         "click_at",
-        "Clicks a point. Only if no control fits.",
+        "Clicks a point in the picture, in its pixels. Only for what the list does not have, such as a piece on a board or a \
+         clip on a timeline.",
         &["x", "y"],
     ),
     (
@@ -103,7 +104,12 @@ static OFFERS: [Offer; 25] = [
         "Waits until a control or a text appears.",
         &["text", "seconds"],
     ),
-    ("look", "Gives you a new picture. Put it last.", &[]),
+    (
+        "look",
+        "Gives you a new picture of the window. For what no list can say: a photo, a drawing, a board, a chart, or whether \
+         something looks right. Put it last.",
+        &[],
+    ),
     (
         "ask",
         "Asks what only the person knows. Put it last.",
@@ -125,22 +131,26 @@ static OFFERS: [Offer; 25] = [
 /// Steps that work no app. A coding agent has its own ways to ask and to answer.
 const TALK: [&str; 3] = ["ask", "say", "done"];
 
-/// Steps that need a picture of the screen. No AI gets one yet, and one that is told of them only loses time with them.
+/// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
 const WITH_PICTURE: [&str; 2] = ["look", "click_at"];
 
-fn offers() -> impl Iterator<Item = &'static Offer> {
-    let works = |(step, ..): &&Offer| !WITH_PICTURE.contains(step);
+fn offers(sees: bool) -> impl Iterator<Item = &'static Offer> {
+    let works = move |(step, ..): &&Offer| sees || !WITH_PICTURE.contains(step);
     OFFERS.iter().filter(works)
 }
 
-/// The list of steps as a schema. With numbers, a piece of a reply that arrives twice cannot look like one more step.
-pub fn list() -> Value {
-    offer(offers(), true)
+/// The list of steps as a schema, for an AI that understands pictures or one that does not. With numbers, a piece of a reply that
+/// arrives twice cannot look like one more step.
+pub fn list(sees: bool) -> Value {
+    offer(offers(sees), true)
 }
 
 /// Only the steps that work the apps, for a list that arrives as a whole.
 pub fn list_of_actions() -> Value {
-    offer(offers().filter(|(step, ..)| !TALK.contains(step)), false)
+    offer(
+        offers(false).filter(|(step, ..)| !TALK.contains(step)),
+        false,
+    )
 }
 
 fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value {
@@ -625,20 +635,24 @@ mod tests {
     }
 
     /// The examples of what an AI is offered now.
-    fn offered_now() -> Vec<(&'static str, Step)> {
+    fn offered(sees: bool) -> Vec<(&'static str, Step)> {
         let needs_picture =
             |step: &Step| matches!(step, Step::Look | Step::Do(Action::ClickAt { .. }));
         let mut all: Vec<_> = all().into_iter().collect();
-        all.retain(|(_, step)| !needs_picture(step));
+        all.retain(|(_, step)| sees || !needs_picture(step));
         all
     }
 
     #[test]
     fn what_the_ai_is_offered_is_what_openctrl_understands() {
-        let list = list();
-        let offered = list["items"]["anyOf"].as_array().unwrap();
-        assert_eq!(offered.len(), offered_now().len());
-        for (offer, (json, _)) in offered.iter().zip(offered_now()) {
+        assert_eq!(
+            list(false)["items"]["anyOf"].as_array().unwrap().len(),
+            offered(false).len()
+        );
+        let list = list(true);
+        let all = list["items"]["anyOf"].as_array().unwrap();
+        assert_eq!(all.len(), offered(true).len());
+        for (offer, (json, _)) in all.iter().zip(offered(true)) {
             let step: Value = serde_json::from_str(json).unwrap();
             assert_eq!(offer["properties"]["do"]["enum"][0], step["do"]);
             assert_eq!(offer["additionalProperties"], false);
@@ -670,9 +684,9 @@ mod tests {
 
     #[test]
     fn a_step_with_a_missing_part_is_not_a_step() {
-        let list = list();
-        let offered = list["items"]["anyOf"].as_array().unwrap().clone();
-        for (offer, (json, _)) in offered.iter().zip(offered_now()) {
+        let list = list(true);
+        let all = list["items"]["anyOf"].as_array().unwrap();
+        for (offer, (json, _)) in all.iter().zip(offered(true)) {
             let step: Value = serde_json::from_str(json).unwrap();
             for part in step.as_object().unwrap().keys() {
                 let mut less = step.clone();

@@ -37,7 +37,7 @@ impl<'w, 'a> Replay<'w, 'a> {
     }
 
     pub(crate) fn look(&mut self) -> Result<(), Outcome> {
-        let seen = self.run.look()?;
+        let seen = self.run.look(false)?;
         self.run.waited = false;
         self.run.memory.see(seen);
         Ok(())
@@ -134,7 +134,7 @@ impl<'w, 'a> Replay<'w, 'a> {
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
             about: None,
-            draws: self.run.memory.told.wants_drawing(),
+            canvas: self.run.memory.told.canvas(),
             read_in: self.run.memory.told.read_in,
             turns: 0,
             usage: Usage::default(),

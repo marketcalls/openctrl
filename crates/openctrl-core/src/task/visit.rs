@@ -124,7 +124,7 @@ impl Run<'_, '_> {
                 self.note(format!("The person said: {}", words.as_str()));
             }
         }
-        let seen = self.look()?;
+        let seen = self.look(false)?;
         self.tell(&seen);
         self.shown = seen.clone();
         self.memory.is_shown(seen);

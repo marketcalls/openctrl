@@ -41,7 +41,12 @@ function InFront {
 }
 
 function MustBeInFront([string]$Name, [string]$When) {
-  $front = InFront
+  # A new app takes its time on a slow computer.
+  foreach ($try in 1..100) {
+    $front = InFront
+    if ($front -eq $Name) { break }
+    Start-Sleep -Milliseconds 100
+  }
   Write-Output "In front ${When}: $front"
   if ($front -ne $Name) { Picture 'failed'; throw "$Name is not in front $When" }
 }

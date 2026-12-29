@@ -276,6 +276,23 @@ impl Provider {
         is_here(&self.address)
     }
 
+    /// A model server in the same house, such as on another computer. Nobody else runs one there.
+    pub(crate) fn is_near(&self) -> bool {
+        let name_is_near = |name: &str| {
+            !name.contains('.')
+                || [".local", ".lan", ".home"]
+                    .iter()
+                    .any(|it| name.ends_with(it))
+        };
+        self.is_local()
+            || match self.address.host() {
+                Some(Host::Domain(name)) => name_is_near(name),
+                Some(Host::Ipv4(ip)) => ip.is_private() || ip.is_link_local(),
+                Some(Host::Ipv6(ip)) => ip.is_unique_local() || ip.is_unicast_link_local(),
+                None => false,
+            }
+    }
+
     /// Whether the person entered the address, so that it can be wrong.
     pub(crate) fn is_own(&self) -> bool {
         self.speaks == Speaks::Common && KNOWN.iter().all(|known| known.provider() != *self)
