@@ -21,7 +21,7 @@ use openctrl_core::{
 use openctrl_ui::{Engine, Show, Suggestion};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Why something did not open, in words for the person.
 pub type Outcome = Result<(), String>;
@@ -45,6 +45,8 @@ pub struct LocalEngine<S> {
     worker: Worker,
     /// How long a command waits for the app that opens before it.
     patience: Duration,
+    /// When the line to the AI was opened in advance. By the clock, because no other time goes on while the computer sleeps.
+    warmed: Mutex<Option<SystemTime>>,
     /// Where the bar learns about work for others, and the end that it takes.
     visits: (
         Visits,
@@ -66,6 +68,9 @@ struct Found {
     apps: Arc<Vec<App>>,
     since: Instant,
 }
+
+/// A line that nobody uses is closed soon after this.
+const STAYS_OPEN: Duration = Duration::from_secs(100);
 
 /// After this time an app may have been added or removed.
 const FOUND_IS_OLD: Duration = Duration::from_secs(30);
@@ -187,6 +192,7 @@ impl<S: System> LocalEngine<S> {
                 turn: Arc::default(),
             },
             patience: LONGEST_OPENING,
+            warmed: Mutex::default(),
         };
         engine.find_apps();
         engine
@@ -202,6 +208,24 @@ impl<S: System> LocalEngine<S> {
             last,
             Box::new(show),
         )
+    }
+
+    /// Opens the line to the AI, because that takes some trips to the service and back. It sends no key and no words.
+    fn warm_up(&self) {
+        let mut warmed = lock(&self.warmed);
+        let is_open = |since: SystemTime| since.elapsed().is_ok_and(|it| it < STAYS_OPEN);
+        if warmed.is_some_and(is_open) {
+            return;
+        }
+        *warmed = Some(SystemTime::now());
+        let tools = self.worker.tools.clone();
+        // The key store can take its time. If there is no thread for it, the first request is a little slower.
+        let warm = move || {
+            if let Ok(Some(ai)) = tools.ai() {
+                ai.warm_up();
+            }
+        };
+        let _ = std::thread::Builder::new().spawn(warm);
     }
 
     fn find_apps(&self) {
@@ -413,6 +437,9 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn is_used(&self, used: bool) {
+        if used {
+            self.warm_up();
+        }
         let mut task = lock(&self.task);
         task.is_used = used;
         if let Some(typed) = task.typed.as_mut().filter(|_| used) {
@@ -1544,6 +1571,39 @@ pub mod tests {
             (desk.answer().as_str(), asked(&tools)),
             ("You are welcome", 0)
         );
+    }
+
+    /// The line to the AI opens while the person still types or speaks, and the key store is not asked on the thread of the window.
+    #[test]
+    fn the_ai_is_reached_as_soon_as_somebody_begins_to_ask() {
+        let tools = FakeTools::default();
+        let desk = Desk::with(tools.clone(), "Open Notes");
+        let warmed = || tools.0.warmed.lock().unwrap().clone();
+        let waits_for = |count: usize| {
+            let end = Instant::now() + Duration::from_secs(5);
+            while warmed().len() < count && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // One too many would come now.
+            std::thread::sleep(Duration::from_millis(30));
+            warmed().len()
+        };
+        desk.engine.is_used(false);
+        assert_eq!(waits_for(0), 0);
+        desk.engine.is_used(true);
+        assert_eq!(waits_for(1), 1);
+        assert_ne!(warmed()[0], std::thread::current().id());
+        desk.engine.is_used(false);
+        desk.engine.is_used(true);
+        assert_eq!(waits_for(1), 1, "it is still open");
+        // Also after a night in which the computer slept.
+        *lock(&desk.engine.warmed) = Some(SystemTime::now() - Duration::from_secs(101));
+        desk.engine.is_used(true);
+        assert_eq!(waits_for(2), 2);
+        // The clock was set back.
+        *lock(&desk.engine.warmed) = Some(SystemTime::now() + Duration::from_secs(5_000));
+        desk.engine.is_used(true);
+        assert_eq!(waits_for(3), 3);
     }
 
     /// Thinking for a while and then a long sentence take more than a minute together.

@@ -619,6 +619,8 @@ pub mod tests {
 
     #[derive(Default)]
     pub struct Inside {
+        /// The threads on which the line to the AI was opened.
+        pub warmed: Mutex<Vec<std::thread::ThreadId>>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
@@ -752,6 +754,11 @@ pub mod tests {
     }
 
     impl Ai for FakeTools {
+        fn warm_up(&self) {
+            let thread = std::thread::current().id();
+            self.0.warmed.lock().unwrap().push(thread);
+        }
+
         fn ask(
             &self,
             request: &Request,

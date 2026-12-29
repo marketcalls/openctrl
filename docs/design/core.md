@@ -211,8 +211,9 @@ typed text
         +---------- results and the new controls ------------+
 ```
 
-**Before Return.** When the command surface opens, openctrl connects to the AI, reads the controls and takes the screenshot, and
-refreshes them when the screen changes. The connection opens without the key or any words, and stays open for about two minutes.
+**Before Return.** When the command surface opens, openctrl reads the controls and takes the screenshot, and refreshes them when
+the screen changes. With the first letter or word it connects to the AI, because the surface can stay open for hours. The
+connection opens without the key or any words, and stays open for about two minutes.
 Nothing else is sent and nothing on screen is touched until the user presses Return.
 Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
 
