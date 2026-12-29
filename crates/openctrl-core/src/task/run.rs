@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 
 /// Then the person decides whether it goes on.
 const TURNS: u32 = 30;
+/// For a person who wants no questions. Somewhere it has to end, because not every provider says what it costs.
+const TURNS_WITHOUT_QUESTIONS: u32 = 120;
 
 /// So many turns in a row may change nothing.
 const IDLE: u32 = 3;
@@ -157,12 +159,16 @@ impl<'w, 'a> Run<'w, 'a> {
         // The person wants it to go on.
         memory.idle = 0;
         memory.useless = 0;
+        let turns = match worker.person.wants_no_questions() {
+            true => TURNS_WITHOUT_QUESTIONS,
+            false => TURNS,
+        };
         let (paid_before, used_before) = (memory.usage, worker.ai.used());
         Run {
             paid_before,
             used_before,
             worker,
-            until: memory.turns + TURNS,
+            until: memory.turns + turns,
             memory,
             shown: Seen::default(),
             picture: None,

@@ -240,7 +240,7 @@ long. So the picture is sent by default, and left out only for:
 If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
 
 The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The first
-failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns the task pauses, says what is
+failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched the questions off) the task pauses, says what is
 left and offers to go on. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
 openctrl stops and says so.
 Words the user adds while a task runs end the plan: no further step of it runs, and the model hears them in the next turn. While

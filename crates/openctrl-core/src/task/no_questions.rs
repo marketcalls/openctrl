@@ -170,6 +170,16 @@ mod played {
         assert_eq!(stage.person.questions, ["Which light?"]);
     }
 
+    /// "Keep going?" is a question as well. What a task may cost still ends it.
+    #[test]
+    fn a_long_task_goes_on_by_itself() {
+        let mut stage = wants_none([]);
+        stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
+        let report = stage.play("light");
+        assert_eq!(report.outcome, Outcome::TooLong);
+        assert_eq!(report.turns, 120);
+    }
+
     /// Nobody can say whether it worked, so nobody may do it a second time by themselves.
     #[test]
     fn a_step_that_may_have_worked_is_not_repeated_and_nobody_is_asked() {
