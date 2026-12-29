@@ -12,6 +12,7 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
     match action {
         Action::OpenApp(name) => format!("Opening {}", app(target, name)),
         Action::CloseApp(name) => format!("Closing {}", app(target, name)),
+        Action::EndApp(name) => format!("Ending {}", app(target, name)),
         Action::OpenUrl(address) => format!("Opening {}", address.host()),
         Action::FocusWindow(_) => format!("Going to {}", window(target)),
         Action::Arrange(..) => format!("Moving {}", window(target)),

@@ -339,7 +339,7 @@ impl<S: System> Engine for LocalEngine<S> {
             Meaning::Visit(address) => {
                 return vec![meant(format!("Open {}", address.host()), "Website")];
             }
-            Meaning::Do(Local::Close(_) | Local::Photograph(Some(_))) => {
+            Meaning::Do(Local::Close(_) | Local::End(_) | Local::Photograph(Some(_))) => {
                 return vec![meant(sentence(text), "App")];
             }
             Meaning::Do(_)

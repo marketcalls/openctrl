@@ -46,6 +46,8 @@ struct Screen {
     drags: isize,
     /// What the app does when it is asked to quit.
     quits: Option<Spring>,
+    /// What comes of it when the system ends the app.
+    ends: Option<Spring>,
 }
 
 #[derive(Clone, Default)]
@@ -269,6 +271,11 @@ pub fn begins_to_drag() {
 /// Does this when the app is asked to quit.
 pub fn when_asked_to_quit(spring: impl FnOnce() + 'static) {
     screen(|it| it.quits = Some(Box::new(spring)));
+}
+
+/// Does this when the system is told to end the app.
+pub fn when_ended(spring: impl FnOnce() + 'static) {
+    screen(|it| it.ends = Some(Box::new(spring)));
 }
 
 fn thing(role: &str, inside: Option<&Element>) -> Element {
@@ -550,6 +557,17 @@ pub fn quit(pid: u32) -> Option<bool> {
     let spring = screen(|it| {
         it.done.push(("quit".into(), Element::app(pid)));
         it.quits.take()
+    })?;
+    if let Some(spring) = spring {
+        spring();
+    }
+    Some(true)
+}
+
+pub fn end(pid: u32) -> Option<bool> {
+    let spring = screen(|it| {
+        it.done.push(("end".into(), Element::app(pid)));
+        it.ends.take()
     })?;
     if let Some(spring) = spring {
         spring();

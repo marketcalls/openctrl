@@ -15,6 +15,9 @@ pub struct Running {
     pub pid: u32,
 }
 
+/// It also shows what lies on the desktop, so without it there is none.
+pub const FILE_MANAGERS: [&str; 2] = ["com.apple.finder", "explorer.exe"];
+
 /// A text as a person sees it, on one line. Some apps have signs in their name that nobody sees, and an AI reads what is
 /// hidden like that.
 pub fn visible(text: &str) -> String {

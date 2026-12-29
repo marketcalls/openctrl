@@ -289,7 +289,7 @@ fn some_control(dice: &mut Dice) -> Control {
 
 fn action(dice: &mut Dice) -> Action {
     let text = String::from(dice.one_of(&TEXTS));
-    match dice.roll(21) {
+    match dice.roll(22) {
         20 => Action::Select(ID, text),
         19 => Action::Replace {
             control: ID,
@@ -299,6 +299,7 @@ fn action(dice: &mut Dice) -> Action {
         18 => Action::Photograph("Notes".into()),
         0 => Action::OpenApp("Notes".into()),
         1 => Action::CloseApp("Notes".into()),
+        21 => Action::EndApp("Notes".into()),
         2 => address("https://example.com/a?b=4711"),
         3 => Action::FocusWindow(WindowId(1)),
         4 => Action::DoubleClick(ID),
@@ -452,7 +453,7 @@ fn nothing_acts_where_commands_are_run() {
                 | Action::WaitFor(..)
         );
         // They do not reach the terminal, or end it after a question.
-        let other = matches!(case.action, Action::CloseApp(_));
+        let other = matches!(case.action, Action::CloseApp(_) | Action::EndApp(_));
         let wanted = if other { 1 } else { 2 };
         assert!(looks || strict(&case) >= wanted, "round {round}: {case:?}");
     }

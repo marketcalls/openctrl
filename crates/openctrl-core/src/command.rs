@@ -103,11 +103,16 @@ fn exact(text: &str, apps: &[App]) -> Meaning {
             _ => Meaning::Unknown,
         };
     }
-    if let (true, wanted) = split(text, &CLOSING) {
-        return match &named_so(&wanted, apps)[..] {
-            [only] => Meaning::Do(Local::Close(only.clone())),
-            _ => Meaning::Unknown,
-        };
+    for (verbs, local) in [
+        (&FORCING[..], Local::End as fn(App) -> Local),
+        (&CLOSING, Local::Close),
+    ] {
+        if let (true, wanted) = split(text, verbs) {
+            return match &named_so(&wanted, apps)[..] {
+                [only] => Meaning::Do(local(only.clone())),
+                _ => Meaning::Unknown,
+            };
+        }
     }
     let (named, wanted) = split(text, &OPENING);
     if wanted.is_empty() {
@@ -304,6 +309,13 @@ const AROUND_PAGE: [&str; 12] = [
 ];
 
 const CLOSING: [&[&str]; 3] = [&["close"], &["quit"], &["exit"]];
+
+const FORCING: [&[&str]; 4] = [
+    &["force", "quit"],
+    &["force", "close"],
+    &["force", "stop"],
+    &["kill"],
+];
 
 const OPENING: [&[&str]; 9] = [
     &["open"],
@@ -533,6 +545,7 @@ mod tests {
             Meaning::Open(app) => format!("open {}", app.name),
             Meaning::Visit(address) => format!("visit {}", address.as_str()),
             Meaning::Do(Local::Close(app)) => format!("close {}", app.name),
+            Meaning::Do(Local::End(app)) => format!("end {}", app.name),
             Meaning::Do(Local::Photograph(Some(app))) => format!("photograph {}", app.name),
             Meaning::Do(Local::Photograph(None)) => "photograph what is in front".into(),
             Meaning::Do(local) => local.done(),
@@ -568,6 +581,30 @@ mod tests {
         }
         assert_eq!(understood("open éditeur"), "open Éditeur");
         assert_eq!(understood("open go"), "open Go");
+    }
+
+    /// Nothing else helps if it no longer answers. "Close" asks it, and it can save first.
+    #[test]
+    fn ends_an_app_that_hangs() {
+        for text in [
+            "force quit Calculator",
+            "Force quit the calculator app.",
+            "please force close calculator",
+            "force stop calculator",
+            "kill Calculator",
+        ] {
+            assert_eq!(understood(text), "end Calculator", "{text}");
+        }
+        assert_eq!(understood("quit Calculator"), "close Calculator");
+        for text in [
+            "force quit",
+            "force quit studio",
+            "kill the noise",
+            "force Calculator",
+            "do not force quit Calculator",
+        ] {
+            assert_eq!(understood(text), "unknown", "{text}");
+        }
     }
 
     /// The verb comes last there, and many people say "open" and "close" in English.

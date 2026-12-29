@@ -3,13 +3,14 @@
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
 use super::points::{Area, Scale};
 use super::same::Shown;
-use super::uia::from_rect;
-use openctrl_core::screen::{InFront, Running, visible};
+use super::uia::{ABOVE_US, from_rect};
+use openctrl_core::screen::{InFront, Running, Trouble, visible};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process;
 use windows::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, PROPERTYKEY, RECT, WIN32_ERROR,
+    CloseHandle, E_ACCESSDENIED, FILETIME, HANDLE, HWND, LPARAM, POINT, PROPERTYKEY, RECT,
+    WIN32_ERROR,
 };
 use windows::Win32::Graphics::Dwm::{
     DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE,
@@ -35,7 +36,8 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    TerminateProcess,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
@@ -399,6 +401,19 @@ pub fn is_above_us(pid: u32) -> bool {
         (None, _) => program(pid).is_none() && !is_gone(pid),
         (Some(_), None) => false,
     }
+}
+
+/// Ends the program without asking it.
+pub fn end(pid: u32) -> Result<(), Trouble> {
+    // SAFETY: only this process is ended, and the handle is closed afterwards.
+    let ended = unsafe {
+        OpenProcess(PROCESS_TERMINATE, false, pid)
+            .and_then(|process| TerminateProcess(Owned(process).0, 1))
+    };
+    ended.map_err(|error| match error.code() {
+        E_ACCESSDENIED => Trouble::OutOfReach(ABOVE_US.into()),
+        _ => Trouble::Failed("Windows did not end the app.".into()),
+    })
 }
 
 pub fn is_gone(pid: u32) -> bool {

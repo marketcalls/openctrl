@@ -591,6 +591,7 @@ impl World {
                 self.arrived("Close", name);
                 return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
+            Action::EndApp(name) => self.arrived("End", name),
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
             Action::ShowMenu(names) => {
                 self.arrived("Show the menu", &names.join(", "));

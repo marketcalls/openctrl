@@ -753,6 +753,7 @@ pub(crate) fn can_commit(action: &Action) -> bool {
         | Action::ReadText(_)
         | Action::WaitFor(..) => false,
         Action::CloseApp(_)
+        | Action::EndApp(_)
         | Action::Press(_)
         | Action::Also(_)
         | Action::DoubleClick(_)

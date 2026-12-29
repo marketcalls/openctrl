@@ -269,6 +269,16 @@ pub fn quit(pid: u32) -> Option<bool> {
     Some(app.terminate())
 }
 
+/// Ends the app without asking it. Gives back whether the system took the request.
+pub fn end(pid: u32) -> Option<bool> {
+    #[cfg(test)]
+    if let Some(ended) = super::fake::end(pid) {
+        return Some(ended);
+    }
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed())?;
+    Some(app.forceTerminate())
+}
+
 /// Of everything that runs as an app or shows a window.
 fn pids() -> Vec<u32> {
     #[cfg(test)]

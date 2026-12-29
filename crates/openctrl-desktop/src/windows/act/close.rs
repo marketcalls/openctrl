@@ -8,15 +8,12 @@ use super::super::system;
 use super::super::uia::{ABOVE_US, ANSWER};
 use super::super::watch::listen;
 use super::{BUSY, Done, SIGN, bring};
+use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
 use openctrl_core::screen::{Signal, Trouble};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
-/// What the task loop gets if the app asks something instead of closing.
-const ASKS: &str = "asks";
-/// The person would click in whatever is in front.
-const ASKS_BEHIND: &str = "It asks something before it closes, but its question is behind other windows. Open the app to see it.";
 /// A question stays until somebody answers. What goes away sooner only said that something is being saved.
 const STAYS: Duration = Duration::from_millis(500);
 
@@ -58,13 +55,38 @@ impl Desk {
                 // Switched off, so it waits for something, whatever that is.
                 let waits = open.iter().all(|(it, _)| !system::is_enabled(**it));
                 if !waits && asking == 0 {
-                    return Err(Trouble::Unclear);
+                    return Err(Trouble::Failed(still_open(&found.target.app.name)));
                 }
                 self.show_question(open.iter().map(|it| *it.0), signal)?;
                 return Ok(Some(ASKS.into()));
             }
             listen(Duration::from_millis(50));
         }
+    }
+
+    /// The system does it, and the app cannot save anything.
+    pub fn end_app(&mut self, found: &Found, signal: &Signal) -> Done {
+        let app = &found.target.app;
+        // The frame around an app from the store belongs to a program that all of them share.
+        let mut programs: Vec<_> = found.windows.iter().map(|it| system::app_of(*it)).collect();
+        programs.retain(|it| self.windows.programs.running(*it).id == app.id);
+        programs.sort_unstable();
+        programs.dedup();
+        if programs.is_empty() {
+            return Err(Trouble::Gone);
+        }
+        signal.check()?;
+        for program in &programs {
+            system::end(*program)?;
+        }
+        let end = Instant::now() + ENDS;
+        while !programs.iter().all(|it| system::is_gone(*it)) {
+            if Instant::now() > end {
+                return Err(Trouble::Unclear);
+            }
+            listen(Duration::from_millis(50));
+        }
+        Ok(None)
     }
 
     fn asks_inside(&mut self, window: HWND, before: Option<&Reading>) -> bool {

@@ -200,6 +200,10 @@ pub fn quit(name: &str, id: &str) -> Case {
     case(Action::CloseApp(name.into())).app(name, id)
 }
 
+pub fn end(name: &str, id: &str) -> Case {
+    case(Action::EndApp(name.into())).app(name, id)
+}
+
 pub fn photograph(name: &str, id: &str) -> Case {
     let mut case = case(Action::Photograph(name.into())).app(name, id);
     case.target.window = None;

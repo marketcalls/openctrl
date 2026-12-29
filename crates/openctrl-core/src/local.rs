@@ -20,6 +20,8 @@ pub enum Local {
     /// Most of a page, in the window in front.
     Scroll(Direction),
     Close(App),
+    /// Without asking it, because it hangs.
+    End(App),
     /// Of one window, and nothing else on the screen. Without an app, of the one in front.
     Photograph(Option<App>),
 }
@@ -44,6 +46,7 @@ impl Local {
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
+            Local::End(app) => vec![Action::EndApp(app.name.clone())],
             Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone())],
             Local::Photograph(None) => {
                 look.window.as_ref().ok_or(Missing::Window)?;
@@ -76,7 +79,7 @@ impl Local {
     pub fn needs_look(&self) -> bool {
         !matches!(
             self,
-            Local::Adjust(_) | Local::Close(_) | Local::Photograph(Some(_))
+            Local::Adjust(_) | Local::Close(_) | Local::End(_) | Local::Photograph(Some(_))
         )
     }
 
@@ -132,6 +135,7 @@ impl Local {
     pub fn done(&self) -> String {
         match self {
             Local::Close(app) => return format!("Closed {}", app.name),
+            Local::End(app) => return format!("Ended {}", app.name),
             Local::Adjust(dial) => match dial {
                 Dial::Volume(percent) => return format!("The volume is at {percent} percent"),
                 Dial::Brightness(percent) => {
@@ -1317,7 +1321,8 @@ mod tests {
             name: "Notes".into(),
             path: "/Apps/Notes.app".into(),
         };
-        assert_eq!(Local::Close(app).done(), "Closed Notes");
+        assert_eq!(Local::Close(app.clone()).done(), "Closed Notes");
+        assert_eq!(Local::End(app).done(), "Ended Notes");
         assert_eq!(Local::Adjust(Dial::DarkMode).done(), "Dark mode is on");
     }
 }

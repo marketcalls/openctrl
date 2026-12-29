@@ -74,6 +74,8 @@ impl Judge<'_> {
                     );
                     of_kind(Kind::Power, asked)
                 }
+                // It is asked about like any other app.
+                Action::EndApp(_) => Decision::Go,
                 _ => refused(place),
             },
             Some(Place::Messengers) if self.allowed().any(|it| places::is_app(id, it)) => {
@@ -154,16 +156,20 @@ impl Judge<'_> {
             Action::OpenUrl(_) | Action::WaitFor(..) | Action::Adjust(_)
         );
         let same = match self.action {
-            Action::OpenApp(name) | Action::CloseApp(name) | Action::Photograph(name) => {
-                related(name, &app.name)
-            }
+            Action::OpenApp(name)
+            | Action::CloseApp(name)
+            | Action::EndApp(name)
+            | Action::Photograph(name) => related(name, &app.name),
             _ => true,
         };
         if reaches_none || (same && !app.id.trim().is_empty()) {
             return Decision::Go;
         }
         let name = match self.action {
-            Action::OpenApp(name) | Action::CloseApp(name) | Action::Photograph(name) => name,
+            Action::OpenApp(name)
+            | Action::CloseApp(name)
+            | Action::EndApp(name)
+            | Action::Photograph(name) => name,
             _ => &app.name,
         };
         ask(
@@ -1169,9 +1175,36 @@ mod tests {
             }
             assert!(goes(&start("Far away", id)), "{id}");
             assert!(quit("Far away", id).answer().starts_with("ask"), "{id}");
+            assert!(end("Far away", id).answer().starts_with("ask"), "{id}");
         }
         let site = button("Next").on("https://remotedesktop.google.com/access");
         assert!(site.answer().contains("another computer"));
+    }
+
+    /// It is not asked whether it wants to save something.
+    #[test]
+    fn an_app_is_ended_by_force_only_after_a_question_and_the_desktop_never() {
+        let crate::safety::Verdict::Ask(notes) = end("Notes", "com.apple.Notes").verdict() else {
+            panic!("it goes at once")
+        };
+        assert_eq!(notes.title, "Force quit Notes?");
+        assert!(notes.about.contains("not saved"), "{}", notes.about);
+        for (name, id) in [
+            ("Finder", "com.apple.finder"),
+            ("File Explorer", "explorer.exe"),
+        ] {
+            let files = end(name, id).answer();
+            assert!(files.starts_with("never"), "{files}");
+            assert!(
+                files.contains(&format!("\u{201c}close {name}\u{201d}")),
+                "{files}"
+            );
+            assert!(goes(&quit(name, id)), "it closes only its windows");
+        }
+        let guard = end("SecurityAgent", "com.apple.SecurityAgent").answer();
+        assert!(guard.starts_with("never"), "{guard}");
+        let other = case(Action::EndApp("Notes".into())).app("Letters", "com.example.letters");
+        assert!(other.answer().contains("Letters"), "{}", other.answer());
     }
 
     #[test]

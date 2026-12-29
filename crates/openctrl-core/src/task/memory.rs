@@ -370,6 +370,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         Action::Scroll { control, .. } => (*control, None),
         Action::OpenApp(_)
         | Action::CloseApp(_)
+        | Action::EndApp(_)
         | Action::Photograph(_)
         | Action::OpenUrl(_)
         | Action::FocusWindow(_)

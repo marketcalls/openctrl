@@ -25,7 +25,7 @@ use crate::answer;
 use crate::dictation::{self, chosen_cell};
 use crate::local;
 use crate::safety::Told;
-use crate::screen::{Control, Look, NEEDS_POINTER, Place, Trouble};
+use crate::screen::{Control, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
@@ -571,7 +571,7 @@ fn press_keys(
 const MAC_FILES: &str = "com.apple.finder";
 
 fn has_files(look: &Look) -> bool {
-    matches!(look.front.id.as_str(), MAC_FILES | "explorer.exe")
+    FILE_MANAGERS.contains(&look.front.id.as_str())
 }
 
 /// Whether the caret is in a text, such as the name of a file.

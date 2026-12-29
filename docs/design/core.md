@@ -217,7 +217,7 @@ connection opens without the key or any words, and stays open for about two minu
 Nothing else is sent and nothing on screen is touched until the user presses Return.
 Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
 
-**1. Local commands.** Open, switch to, close or quit an app; open a website; scroll; press a named shortcut (copy, paste,
+**1. Local commands.** Open, switch to, close or quit an app, or end one that hangs; open a website; scroll; press a named shortcut (copy, paste,
 undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot. English only. Only a request
 that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if exactly one
 control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the Mac, dark mode asks for one more

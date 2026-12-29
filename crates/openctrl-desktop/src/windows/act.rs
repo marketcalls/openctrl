@@ -65,6 +65,7 @@ impl Desk {
                 show::page(&mut self.windows.programs, address, browser, signal).map(|()| None)
             }
             Action::CloseApp(_) => self.close_app(found, signal),
+            Action::EndApp(_) => self.end_app(found, signal),
             Action::FocusWindow(_) => bring(found.window()?, signal).map(|()| None),
             Action::Arrange(_, position) => match position {
                 Position::FullScreen => displays::full_screen(found, true, signal),

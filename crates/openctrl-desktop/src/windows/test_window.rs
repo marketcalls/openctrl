@@ -209,6 +209,8 @@ struct Special {
     forgets: bool,
     /// Nothing closes it.
     stays: bool,
+    /// Its button "Hang" keeps it from answering for longer than any test waits.
+    hangs: bool,
     /// It asks before it closes, with a window of its own.
     asks_first: bool,
     /// The same inside its window.
@@ -249,6 +251,7 @@ impl Special {
             eager: has("eager"),
             forgets: has("forgets"),
             stays: has("stays"),
+            hangs: has("hangs"),
             asks_first: has("asks_first"),
             asks_inside: has("asks_inside"),
             chooses: has("chooses"),
@@ -654,6 +657,7 @@ unsafe fn pressed(main: HWND, number: usize) {
     unsafe {
         match number {
             ASK => ask(MB_OKCANCEL),
+            HANG if Special::of_this_window().hangs => thread::sleep(Duration::from_secs(60)),
             HANG => thread::sleep(Duration::from_millis(1500)),
             REMOVE => {
                 SendMessageW(part(main, LINES), LB_DELETESTRING, None, None);

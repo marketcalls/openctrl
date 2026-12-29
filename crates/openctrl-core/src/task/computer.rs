@@ -88,7 +88,7 @@ name also takes a whole path.
 - openctrl cannot type into the cells of a spreadsheet app here yet. If there is no field above the sheet that takes the value, say so.
 - Closing the last window ends most apps, so save first.
 - These apps come with Windows: File Explorer, Settings, Edge, Notepad, Paint, Photos, Calculator, Calendar, Clock, Snipping Tool, \
-Media Player, Microsoft Store and Task Manager.";
+Media Player and Microsoft Store.";
 
 const LINUX: &str = "\
 This computer runs Linux
@@ -107,7 +107,7 @@ mod tests {
     use super::super::rules::RULES;
     use super::*;
     use crate::action::Action;
-    use crate::command::{Meaning, understand};
+    use crate::command::{App, Meaning, understand};
     use crate::safety::{Rules, Told, Verdict};
     use crate::screen::{Control, ControlId, Role, Running, Target, Window};
     use crate::short::short;
@@ -198,9 +198,14 @@ mod tests {
             .expect("the block");
         let (about, _) = about.split_once("\n\n").unwrap_or((about, ""));
         let said: Vec<_> = about.split('"').skip(1).step_by(2).collect();
+        let notes = App {
+            name: "Notes".into(),
+            path: "Notes".into(),
+        };
         assert!(said.len() > 12, "{said:?}");
         for words in said {
-            let is_known = short(words).is_some() || understand(words, &[]) != Meaning::Unknown;
+            let is_known = short(words).is_some()
+                || understand(words, std::slice::from_ref(&notes)) != Meaning::Unknown;
             assert!(is_known, "{words}");
         }
     }

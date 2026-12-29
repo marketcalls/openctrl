@@ -20,6 +20,7 @@ use super::{
     more, picture,
 };
 use crate::apps;
+use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
@@ -65,6 +66,7 @@ impl Mac {
                 Ok(None)
             }
             Action::CloseApp(_) => self.close_app(found, signal),
+            Action::EndApp(_) => end_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),
             Action::Arrange(_, position) => arrange(found, *position, signal),
             Action::Adjust(dial) => dials::turn(*dial, signal),
@@ -508,12 +510,6 @@ fn opened(answer: &Receiver<apps::Outcome>, signal: &Signal) -> Done {
     }
 }
 
-/// What `close_app` gives back if the app is still there and wants to know something first, such as what to do with unsaved work.
-const ASKS: &str = "asks";
-
-/// The person would click in whatever is in front.
-const ASKS_BEHIND: &str = "It asks something before it closes, but its question is behind other windows. Open the app to see it.";
-
 fn is_behind(trouble: Trouble) -> Trouble {
     match trouble {
         Trouble::LostFocus(_) => Trouble::Failed(ASKS_BEHIND.into()),
@@ -560,11 +556,21 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     } else if is_stopped() {
         Err(Trouble::Stopped)
     } else {
-        Err(Trouble::Failed(STILL_OPEN.into()))
+        Err(Trouble::Failed(still_open(&found.target.app.name)))
     }
 }
 
-const STILL_OPEN: &str = "The app was asked to close, but it is still open.";
+/// The system does it, and the app cannot save anything.
+fn end_app(found: &Found, signal: &Signal) -> Done {
+    let pid = found.target.app.pid;
+    let started = system::started(pid);
+    signal.check()?;
+    if !system::end(pid).ok_or(Trouble::Gone)? {
+        return Err(Trouble::Failed("The system did not end the app.".into()));
+    }
+    let has_ended = wait_until(ENDS, || system::started(pid) != started);
+    has_ended.then_some(None).ok_or(Trouble::Unclear)
+}
 
 /// The window of the app that has to be answered before anything else, if there is one.
 fn question(app: &Element) -> Option<Element> {

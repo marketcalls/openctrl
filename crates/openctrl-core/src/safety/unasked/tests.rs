@@ -827,6 +827,24 @@ fn a_private_app_that_nobody_named_is_left_out() {
     assert_eq!(unasked(chosen), None);
 }
 
+#[test]
+fn whoever_says_force_quit_is_not_asked_again() {
+    for words in [
+        "force quit Notes",
+        "kill Notes",
+        "force close the notes app",
+    ] {
+        assert!(goes(end("Notes", "com.apple.Notes").said(words)), "{words}");
+        // The words of the person are how to end it, also if it is a terminal in which something still runs.
+        assert!(
+            goes(end("Terminal", "com.apple.Terminal").said(words)),
+            "{words}"
+        );
+    }
+    let nobody = end("Notes", "com.apple.Notes").said("write this into my notes");
+    assert!(!goes(nobody));
+}
+
 /// Nothing is given away by it, and whoever has to look at the page wants the question gone.
 #[test]
 fn a_site_that_asks_for_a_permission_can_be_refused() {

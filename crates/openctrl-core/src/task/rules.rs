@@ -68,7 +68,7 @@ chooses the AI, the limit for costs, the keys, the microphone and the language.
 - People speak or type in their own words. This works at once and costs nothing: to open an app or a site by its name, \"click Save\", \
 \"show numbers\" and then the number, \"show grid\" for a place without a name, \"press enter\", \"scroll down\", \
 \"type hello\" for just these words, \"new line\", \"scratch that\" to take them back, \"undo\", \"copy that\" for your \
-answer, \"volume 40\", \"take a screenshot\", \"try again\". During a task: \"stop\", \"wait\" and \"go on\". \
+answer, \"volume 40\", \"take a screenshot\", \"try again\", \"force quit Notes\" for an app that hangs. During a task: \"stop\", \"wait\" and \"go on\". \
 \"Start afresh\" forgets the talk before, and \"stop listening\" ends the listening.
 - Which model you are, what today has cost and where speech is turned into text stands beside the date. About everything else in \
 openctrl, say that you do not know it.

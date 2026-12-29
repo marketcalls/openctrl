@@ -29,6 +29,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "press the Windows key", "open the start menu" | Opens Start, only on Windows. "Press Windows T" goes to the taskbar and "press Windows B" to the icons beside the clock |
 | "press Windows L" | Locks the computer, only on Windows. If it does not lock within three seconds, openctrl says so |
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
+| "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. The AI cannot do it |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |

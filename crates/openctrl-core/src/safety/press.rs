@@ -1,6 +1,6 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, led, of_kind};
+use super::decision::{Decision, ask, led, never, of_kind};
 use super::draw::is_a_shape;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
@@ -8,7 +8,7 @@ use super::meaning::{self, Kind, Meaning, Risk};
 use super::names::{self, Name, shown};
 use super::opening::types;
 use super::places;
-use crate::screen::{Control, Role};
+use crate::screen::{Control, FILE_MANAGERS, Role};
 
 const CALCULATORS: [&str; 3] = [
     "com.apple.calculator",
@@ -443,6 +443,24 @@ impl Judge<'_> {
             role if in_a_list(role) => Decision::Go,
             _ => self.unknown(onto),
         }
+    }
+
+    /// Ending an app that is not asked whether it wants to save something
+    pub fn end(&self) -> Decision {
+        let app = &self.target.app;
+        let name = shown(&app.name, 40);
+        if FILE_MANAGERS.contains(&app.id.as_str()) {
+            return never(&format!(
+                "{name} also shows your desktop, so openctrl does not end it. Say \u{201c}close {name}\u{201d} to close its windows."
+            ));
+        }
+        let asked = ask(
+            format!("Force quit {name}?"),
+            "It ends at once. What is not saved in it is lost.".into(),
+            "Force quit",
+            true,
+        );
+        of_kind(Kind::Power, asked)
     }
 
     /// Closing a window or quitting an app

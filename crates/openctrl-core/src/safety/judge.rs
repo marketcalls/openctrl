@@ -58,6 +58,7 @@ impl Judge<'_> {
             Action::Adjust(dial) => self.adjust(*dial),
             Action::Photograph(name) => self.photograph(name),
             Action::CloseApp(_) => self.close(),
+            Action::EndApp(_) => self.end(),
             Action::OpenUrl(address) => self.open(address),
             Action::Press(_) => self.press(control).and(|| self.overwrite(control)),
             Action::Also(_) => self.press(control),

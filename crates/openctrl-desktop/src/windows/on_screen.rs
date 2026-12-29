@@ -1189,6 +1189,26 @@ fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
     assert!(bench.app.wait().unwrap().success());
 }
 
+/// After five seconds, Windows shows a picture of its own in the place of such a window.
+#[test]
+#[ignore = "needs a screen"]
+fn an_app_that_hangs_is_ended_without_asking_it() {
+    let mut bench = Bench::with("hangs");
+    let look = bench.look();
+    let name = look.front.name.clone();
+    let _ = bench.press(Role::Button, "Hang"); // nobody answers
+    thread::sleep(Duration::from_secs(7));
+    let closed = bench.run(&look, Action::CloseApp(name.clone()));
+    let Err(Trouble::Failed(why)) = closed else {
+        panic!("{closed:?}")
+    };
+    let words = format!("say \u{201c}force quit {name}\u{201d}");
+    assert!(why.contains(&words), "{why}");
+    assert!(bench.app.try_wait().unwrap().is_none());
+    assert_eq!(bench.run(&look, Action::EndApp(name)), Ok(None));
+    assert!(!bench.app.wait().unwrap().success());
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_program_with_a_window_is_known_by_its_process() {

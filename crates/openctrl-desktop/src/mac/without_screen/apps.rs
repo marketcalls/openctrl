@@ -132,9 +132,14 @@ fn whoever_wants_to_close_openctrl_hears_how() {
     desk.mac.only = None;
     fake::other_app(std::process::id(), "openctrl");
     let look = desk.look();
-    let close = desk.mac.find(&Action::CloseApp("openctrl".into()), &look);
     let text = "openctrl leaves itself alone. To close it, choose \u{201c}Quit openctrl\u{201d} in its menu.";
-    assert_eq!(close, Err(Trouble::Failed(text.into())));
+    for action in [
+        Action::CloseApp("openctrl".into()),
+        Action::EndApp("openctrl".into()),
+    ] {
+        let found = desk.mac.find(&action, &look);
+        assert_eq!(found, Err(Trouble::Failed(text.into())));
+    }
 }
 
 /// A part of an app can be an app of its own, with a name of its own.
@@ -338,7 +343,7 @@ fn stop_ends_the_wait_for_an_app_that_closes() {
 fn a_question_from_before_says_nothing_about_quitting() {
     let mut desk = things();
     asks(&desk.app.window);
-    let open = "The app was asked to close, but it is still open.";
+    let open = "The app was asked to close, but it is still open. To end it without saving, say \u{201c}force quit Things\u{201d}.";
     let still_open = Err(Trouble::Failed(open.into()));
     assert_eq!(close(&mut desk, "Things"), still_open);
     assert_eq!(desk.sent(), ["quit"]);
@@ -347,6 +352,46 @@ fn a_question_from_before_says_nothing_about_quitting() {
     asks(&desk.app.window);
     fake::when_asked_to_quit(|| fake::has_ended(fake::APP));
     assert_eq!(close(&mut desk, "Things"), Ok(None));
+}
+
+fn end(desk: &mut Desk, name: &str) -> Result<Option<String>, Trouble> {
+    let look = desk.look();
+    desk.run(&look, Action::EndApp(name.into()))
+}
+
+/// It would never take the request to quit.
+#[test]
+fn an_app_that_hangs_is_ended_without_asking_it() {
+    let mut desk = things();
+    let end_by = Instant::now() + Duration::from_millis(300);
+    fake::when_asked_to_quit(move || once_it_is(end_by, || fake::has_ended(fake::APP)));
+    assert_eq!(close(&mut desk, "Things"), Ok(None), "this one answers");
+
+    let mut desk = things();
+    fake::when_ended(|| fake::has_ended(fake::APP));
+    assert_eq!(end(&mut desk, "Things"), Ok(None));
+    assert_eq!(desk.sent(), ["end"], "nothing asks it to quit");
+}
+
+#[test]
+fn an_app_that_goes_on_although_it_was_ended_is_not_called_ended() {
+    let mut desk = things();
+    let start = Instant::now();
+    assert_eq!(end(&mut desk, "Things"), Err(Trouble::Unclear));
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn stop_counts_before_an_app_is_ended() {
+    let mut desk = things();
+    let look = desk.look();
+    let action = Action::EndApp("Things".into());
+    let target = desk.mac.find(&action, &look).unwrap();
+    let signal = Signal::default();
+    signal.stop();
+    let done = desk.mac.act(approve(&action, &target), &signal);
+    assert_eq!(done, Err(Trouble::Stopped));
+    assert_eq!(desk.sent(), [""; 0]);
 }
 
 /// The file manager with these windows, and its desktop, which is no window.

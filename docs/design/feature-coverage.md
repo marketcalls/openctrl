@@ -26,7 +26,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 | Feature | Stage |
 |---|---|
-| Open and close apps and sites, reusing an open tab | 1 |
+| Open and close apps and sites, reusing an open tab. "Force quit" for an app that hangs (built) | 1 |
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus; select several files or rows (built) | 1 |
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |

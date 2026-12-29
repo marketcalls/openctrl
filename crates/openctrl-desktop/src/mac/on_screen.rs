@@ -803,6 +803,16 @@ fn words_that_appear_later_are_waited_for_and_an_app_is_closed() {
 
 #[test]
 #[ignore = "needs a screen"]
+fn an_app_is_ended_without_asking_it() {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let end = Action::EndApp("openctrl-test-app".into());
+    assert_eq!(desk.run(&look, end), Ok(None));
+    assert!(!desk.app.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a screen"]
 fn a_window_goes_to_its_half_and_away_and_comes_back() {
     let mut desk = Desk::new(&["--movable"]);
     let window = desk.look().window.unwrap();

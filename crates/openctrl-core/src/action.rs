@@ -10,6 +10,8 @@ pub enum Action {
     /// By the name that the person sees.
     OpenApp(String),
     CloseApp(String),
+    /// Ends it without asking it, for a person whose app hangs. What is not saved in it is lost. No AI gets this step.
+    EndApp(String),
     OpenUrl(Address),
     FocusWindow(WindowId),
     Press(ControlId),
