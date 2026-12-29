@@ -370,8 +370,8 @@ impl Job {
         Ok(Some(self.over(outcome, tools)))
     }
 
-    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that wait,
-    /// too, so these come first. Nothing if the command itself is still to be done.
+    /// The person said this instead of an answer to "Write this, or do it?". Whoever goes on writing means the sentences that
+    /// wait, too, so these come first. Nothing if the command itself is still to be done.
     fn what_waits(
         &mut self,
         tools: &dyn Tools,

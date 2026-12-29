@@ -340,8 +340,8 @@ impl Edit {
     }
 }
 
-const NOT_SEEN: &str = "I cannot see what is selected here.\nSay \u{201c}press backspace\u{201d} to take that out, or \u{201c}scratch \
-     that\u{201d} for all that I typed last.";
+const NOT_SEEN: &str = "I cannot see what is selected here.\nSay \u{201c}press backspace\u{201d} to take that out, \
+     or \u{201c}scratch that\u{201d} for all that I typed last.";
 
 /// Whether "select the words …" was the last command in this text.
 fn has_selected(look: &Look, last: &Option<Typed>) -> bool {

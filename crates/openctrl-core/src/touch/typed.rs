@@ -333,8 +333,8 @@ fn may_send(touch: Option<&Touch>, wish: &Wish) -> bool {
     }
 }
 
-/// Types all of it into this field. `begin` comes right in front of it, and `last` is what was typed there before. A new line is a
-/// key of its own, because in a text it would be Return, and that can send.
+/// Types all of it into this field. `begin` comes right in front of it, and `last` is what was typed there before. A new line is
+/// a key of its own, because in a text it would be Return, and that can send.
 pub(super) fn write(
     pieces: &[Piece],
     begin: &str,
