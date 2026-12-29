@@ -637,11 +637,24 @@ fn a_page_hears_of_a_message_that_was_changed() {
 #[test]
 #[ignore = "opens a browser"]
 fn no_line_of_a_page_gets_lost_while_scrolling() {
-    let folder = Folder::new("scroll");
+    scroll_a_page("scroll", "");
+}
+
+/// Many pages move by themselves, a moment after the wheel.
+#[test]
+#[ignore = "opens a browser"]
+fn a_page_that_scrolls_a_moment_later_is_waited_for() {
+    let later = "<script>addEventListener('wheel', it => { it.preventDefault();
+        setTimeout(() => scrollBy(0, it.deltaY), 250) }, {passive: false})</script>";
+    scroll_a_page("later", later);
+}
+
+fn scroll_a_page(name: &str, script: &str) {
+    let folder = Folder::new(name);
     let lines: String = (100..400).map(|it| format!("<p>Line {it}</p>")).collect();
     let page = folder.write(
         "lines.html",
-        &format!("<!doctype html><title>Lines</title>{lines}"),
+        &format!("<!doctype html><title>Lines</title>{script}{lines}"),
     );
     let (opened, _browser) = browse(&folder, &page);
     let mut windows = Windows::only(system::app_of(opened.0));

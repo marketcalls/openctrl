@@ -965,7 +965,12 @@ fn scroll(found: &Found, direction: Direction, pages: f32, signal: &Signal) -> D
         .unwrap_or(window.place);
     let inputs = wheel(direction, pages, view, x, y)
         .ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
-    send_mouse(found, &inputs, x, y, signal).map(|()| None)
+    let under = || found.owner().at(x, y).ok().map(|it| (place_of(&it), it));
+    let before = under();
+    send_mouse(found, &inputs, x, y, signal)?;
+    // Many pages begin to move a moment later. At the end of a page nothing moves, so this is not for long.
+    wait_until(SIGN / 2, || under() != before);
+    Ok(None)
 }
 
 pub(super) fn place_of(element: &Element) -> Place {
