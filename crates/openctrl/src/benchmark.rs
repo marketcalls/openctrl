@@ -380,6 +380,10 @@ impl<T: Tools> Tools for Measured<T> {
         Ok(ai.map(|ai| counted(ai) as Arc<dyn Ai>))
     }
 
+    fn warm_up(&self) {
+        self.tools.warm_up();
+    }
+
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         let desktop = self.tools.desktop()?;
         let tell = self.observer.tell.clone();

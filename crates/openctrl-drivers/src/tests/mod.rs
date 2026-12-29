@@ -17,7 +17,7 @@ mod wire;
 use crate::Connection;
 use crate::provider::{Provider, Speaks};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Turn};
-use openctrl_core::privacy::Masked;
+use openctrl_core::privacy::{Masked, PictureKind};
 use openctrl_core::screen::Signal;
 use server::Server;
 use std::ops::ControlFlow;

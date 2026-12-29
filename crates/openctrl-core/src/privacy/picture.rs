@@ -1,12 +1,16 @@
 //! Paints over parts of a picture. The result is a new file with nothing but the pixels, because a picture file can carry texts
 //! and a small copy of itself.
 
+use super::{MaskedPicture, PictureKind};
 use crate::pixels::{Pixels, part};
 use crate::screen::Place;
+use image::codecs::jpeg::JpegEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 use png::{BitDepth, ColorType, Compression, Encoder};
+use std::borrow::Cow;
 
 /// `shows` is the part of the screen in the picture. Nothing if anything about it is not certain.
-pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<Vec<u8>> {
+pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<MaskedPicture> {
     let Pixels {
         width,
         height,
@@ -38,12 +42,49 @@ pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<Vec<u8>> {
     let mut writer = encoder.write_header().ok()?;
     writer.write_image_data(&bytes).ok()?;
     writer.finish().ok()?;
-    Some(covered)
+    let size = (width, height);
+    let photo = (covered.len() > LARGE).then(|| photo(&bytes, color, size));
+    let photo = photo.flatten().filter(|it| it.len() < covered.len() / 2);
+    let (file, kind) = match photo {
+        Some(photo) => (photo, PictureKind::Jpeg),
+        None => (covered, PictureKind::Png),
+    };
+    Some(MaskedPicture { file, kind, size })
+}
+
+/// Bytes of a file. Smaller ones are on their way in a moment, and most windows with text are.
+const LARGE: usize = 500_000;
+
+/// The same with colors that are only nearly right, which nobody sees in a photo. It is made of the pixels that are covered
+/// already, so nothing private is left in it.
+fn photo(bytes: &[u8], color: ColorType, (width, height): (u32, u32)) -> Option<Vec<u8>> {
+    const QUALITY: u8 = 90;
+    let samples = color.samples();
+    let has_alpha = samples.is_multiple_of(2);
+    let kind = match samples {
+        1 | 2 => ExtendedColorType::L8,
+        _ => ExtendedColorType::Rgb8,
+    };
+    // Such a file knows nothing that one can see through.
+    let on_white = |pixel: &[u8]| {
+        let (colors, alpha) = pixel.split_at(samples - 1);
+        let alpha = u32::from(alpha[0]);
+        let mix = |it: &u8| ((u32::from(*it) * alpha + 255 * (255 - alpha)) / 255) as u8;
+        colors.iter().map(mix).collect::<Vec<_>>()
+    };
+    let bytes = match has_alpha {
+        true => Cow::Owned(bytes.chunks_exact(samples).flat_map(on_white).collect()),
+        false => Cow::Borrowed(bytes),
+    };
+    let mut file = Vec::new();
+    let encoder = JpegEncoder::new_with_quality(&mut file, QUALITY);
+    encoder.write_image(&bytes, width, height, kind).ok()?;
+    Some(file)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::privacy::MaskedPicture;
+    use crate::privacy::{MaskedPicture, PictureKind};
     use crate::screen::{Picture, Place};
     use png::{BitDepth, ColorType, Decoder, Encoder, Transformations};
     use std::io::Cursor;
@@ -87,7 +128,7 @@ mod tests {
 
     /// One line of text for every line of pixels: # is opaque black, . is as before.
     fn seen(masked: &MaskedPicture) -> Vec<String> {
-        let mut decoder = Decoder::new(Cursor::new(masked.png()));
+        let mut decoder = Decoder::new(Cursor::new(masked.file()));
         decoder.set_transformations(Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().unwrap();
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
@@ -224,11 +265,102 @@ mod tests {
             assert!(picture.png.windows(3).any(|part| part == b"Sam"));
             let masked = MaskedPicture::cover(&picture, &[place(0.0, 0.0, 1.0, 1.0)]).unwrap();
             assert_eq!(seen(&masked), ["#.", ".."], "{color:?} {depth:?}");
-            assert!(!masked.png().windows(3).any(|part| part == b"Sam"));
+            assert!(!masked.file().windows(3).any(|part| part == b"Sam"));
         }
     }
 
     /// `cargo test --release -p openctrl-core covering_speed -- --ignored --nocapture`
+    /// Colors that change a little from one pixel to the next, as in a photo.
+    fn photo(side: u32, color: ColorType) -> Picture {
+        let mut number = 1_u32;
+        let mut data = Vec::new();
+        for index in 0..side * side {
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let (x, y, grain) = (index % side, index / side, number >> 28);
+            let colors = [90 + x * 90 / side, 80 + y * 90 / side, 120].map(|it| (it + grain) as u8);
+            data.extend(&colors[..if color.samples() < 3 { 1 } else { 3 }]);
+            if color.samples() % 2 == 0 {
+                data.push(if x < side / 2 { 0 } else { 255 });
+            }
+        }
+        Picture {
+            png: file(side, side, color, BitDepth::Eight, &data).into(),
+            place: place(0.0, 0.0, 100.0, 100.0),
+        }
+    }
+
+    fn opened(masked: &MaskedPicture) -> image::RgbImage {
+        assert_eq!(masked.kind(), PictureKind::Jpeg);
+        let format = image::ImageFormat::Jpeg;
+        let picture = image::load_from_memory_with_format(masked.file(), format).unwrap();
+        picture.to_rgb8()
+    }
+
+    #[test]
+    fn a_large_photo_becomes_a_small_file_and_what_is_covered_stays_black() {
+        for color in [ColorType::Rgb, ColorType::Grayscale] {
+            let side = if color == ColorType::Rgb { 640 } else { 1400 };
+            let picture = photo(side, color);
+            let masked = MaskedPicture::cover(&picture, &[place(50.0, 50.0, 25.0, 25.0)]).unwrap();
+            assert!(masked.file().len() < picture.png.len() / 2, "{color:?}");
+            assert_eq!(masked.size(), (side, side));
+            let after = opened(&masked);
+            assert_eq!(after.dimensions(), (side, side));
+            let (from, to) = (side / 2, side * 3 / 4);
+            // Right at the edge, a little of what is beside it may shine through, and that is not private.
+            for (x, y) in [
+                (from + 8, from + 8),
+                (to - 9, to - 9),
+                (from + 80, from + 40),
+            ] {
+                assert!(after.get_pixel(x, y).0.iter().all(|it| *it < 8), "{x} {y}");
+            }
+            let green = after.get_pixel(side / 4, side / 4).0[1];
+            assert!((90..125).contains(&green), "{color:?} {green}");
+        }
+    }
+
+    /// Such a file knows nothing that one can see through. What is under it may be anything, so it must not come out.
+    #[test]
+    fn what_could_be_seen_through_becomes_white() {
+        let masked = MaskedPicture::cover(&photo(640, ColorType::Rgba), &[]).unwrap();
+        let after = opened(&masked);
+        assert!(after.get_pixel(100, 300).0.iter().all(|it| *it > 247));
+        assert!(after.get_pixel(500, 300).0[2] < 145);
+    }
+
+    #[test]
+    fn only_a_large_picture_that_gets_much_smaller_loses_its_exact_pixels() {
+        // Small enough as it is.
+        let small = MaskedPicture::cover(&photo(300, ColorType::Rgb), &[]).unwrap();
+        assert_eq!((small.kind(), small.size()), (PictureKind::Png, (300, 300)));
+        // Sharp letters all over it. They would get a shadow and save little.
+        let (width, height) = (1200, 1000);
+        let mut number = 1_u32;
+        let pixels = (0..width * height).map(|_| {
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (number >> 24) as u8
+        });
+        let pixels: Vec<u8> = pixels.collect();
+        let sharp = Picture {
+            png: file(
+                width,
+                height,
+                ColorType::Grayscale,
+                BitDepth::Eight,
+                &pixels,
+            )
+            .into(),
+            place: place(0.0, 0.0, 100.0, 100.0),
+        };
+        let masked = MaskedPicture::cover(&sharp, &[]).unwrap();
+        assert!(masked.file().len() > 500_000);
+        assert_eq!(
+            (masked.kind(), masked.size()),
+            (PictureKind::Png, (width, height))
+        );
+    }
+
     #[test]
     #[ignore = "prints the speed, useful only in a release build"]
     fn covering_speed() {
@@ -251,7 +383,7 @@ mod tests {
             .collect();
         let begin = std::time::Instant::now();
         let masked = MaskedPicture::cover(&picture, &places).unwrap();
-        let (before, after) = (picture.png.len() / 1000, masked.png().len() / 1000);
+        let (before, after) = (picture.png.len() / 1000, masked.file().len() / 1000);
         println!(
             "{width}x{height}, 50 places: {:?}, {before} KB became {after} KB",
             begin.elapsed()

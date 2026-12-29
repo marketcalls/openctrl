@@ -331,7 +331,11 @@ fn nothing_private_and_nothing_from_the_screen_gets_into_a_log() {
     let words = "password hunter2 for sam";
     let mut masker = Masker::new(Some(words));
     let masked = masker.mask("Passport No: J8369854, Dear Sam");
-    let picture = MaskedPicture { png: vec![201; 40] };
+    let picture = MaskedPicture {
+        file: vec![201; 40],
+        kind: PictureKind::Png,
+        size: (3, 3),
+    };
     let log = format!("{masker:?} {masked:?} {picture:?} {masker:#?} {masked:#?} {picture:#?}");
     let mark = placeholders(&masked)[0]
         .rsplit_once('_')

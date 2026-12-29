@@ -41,6 +41,8 @@ pub trait Tools: Send + Sync + 'static {
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
     /// Nothing if the person has not chosen one.
     fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem>;
+    /// Opens the line to the AI without its key, and returns at once.
+    fn warm_up(&self);
     /// Belongs to the thread that asks for it.
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     fn rules(&self) -> Rules;
@@ -669,10 +671,6 @@ impl<'a> Meter<'a> {
 }
 
 impl Ai for Meter<'_> {
-    fn warm_up(&self) {
-        self.ai.warm_up();
-    }
-
     fn ask(
         &self,
         request: &Request,
@@ -798,6 +796,8 @@ pub mod tests {
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
         pub warmed: Mutex<Vec<std::thread::ThreadId>>,
+        /// How often somebody wanted the AI, which needs its key.
+        pub connected: Mutex<usize>,
         /// How often it was asked for all windows.
         pub looked_around: Mutex<usize>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
@@ -870,8 +870,14 @@ pub mod tests {
         }
 
         fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+            *self.0.connected.lock().unwrap() += 1;
             let there = !*self.0.no_ai.lock().unwrap();
             Ok(there.then(|| Arc::new(self.clone()) as Arc<dyn Ai>))
+        }
+
+        fn warm_up(&self) {
+            let thread = std::thread::current().id();
+            self.0.warmed.lock().unwrap().push(thread);
         }
 
         fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
@@ -933,11 +939,6 @@ pub mod tests {
     }
 
     impl Ai for FakeTools {
-        fn warm_up(&self) {
-            let thread = std::thread::current().id();
-            self.0.warmed.lock().unwrap().push(thread);
-        }
-
         fn ask(
             &self,
             request: &Request,

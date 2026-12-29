@@ -21,3 +21,6 @@ tokio = { version = "1.55.1", default-features = false, features = ["net", "rt",
 # Nothing here uses it. This only silences the provider library, see `src/lib.rs`.
 tracing = { version = "0.1.45", default-features = false, features = ["max_level_off"] }
 url = "2.5.9"
+
+[dev-dependencies]
+png = "0.18.1"

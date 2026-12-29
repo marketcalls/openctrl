@@ -20,6 +20,11 @@ pub fn chosen(set: &Speech, keys: &dyn Keys) -> Option<Service> {
     Some(Service::new(key, set.service_language.clone()))
 }
 
+/// Whether the person chose it and gave openctrl a key.
+pub fn is_ready(set: &Speech, keys: &dyn Keys) -> bool {
+    set.by == SpeechBy::Sarvam && keys.is_there(WHOSE) == Ok(true)
+}
+
 /// Holds only a code such as "ta-IN", for the first sentence after a start.
 const LANGUAGE_FILE: &str = "last-spoken-language";
 
@@ -48,7 +53,7 @@ pub fn about(set: &Speech, keys: &dyn Keys) -> SpeechService {
         name: name.into(),
     });
     SpeechService {
-        has_key: chosen(set, keys).is_some(),
+        has_key: is_ready(set, keys),
         languages: languages.into(),
     }
 }
@@ -126,6 +131,18 @@ mod tests {
         assert_eq!(chosen(&set, &store).unwrap().key, "good");
         forget(&store).unwrap();
         assert!(chosen(&set, &store).is_none());
+    }
+
+    /// openctrl looks every minute, and the system would ask the person for their password every minute.
+    #[test]
+    fn nobody_reads_the_key_only_to_know_whether_there_is_one() {
+        let (store, sarvam) = (FakeStore::default(), by(SpeechBy::Sarvam));
+        assert!(!is_ready(&sarvam, &store));
+        connect("good", &store, |_| Ok(())).unwrap();
+        assert!(is_ready(&sarvam, &store));
+        assert!(about(&sarvam, &store).has_key);
+        assert!(!is_ready(&by(SpeechBy::ThisComputer), &store));
+        assert_eq!(store.reads.get(), 0);
     }
 
     /// A key alone is no choice. The voice stays here until the person says otherwise.

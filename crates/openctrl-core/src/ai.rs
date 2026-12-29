@@ -127,9 +127,6 @@ impl AiTrouble {
 }
 
 pub trait Ai {
-    /// Prepares the connection without sending a key or anything the person wrote. Returns at once.
-    fn warm_up(&self) {}
-
     /// Sends the request and hands over every step as soon as it has fully arrived. `Break` ends the reply. A step that was cut
     /// off, for example by a length limit, is never handed over. Blocks until the reply ends.
     fn ask(

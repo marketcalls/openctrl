@@ -30,6 +30,7 @@ fn second_round() -> Request {
 fn sent(speaks: Speaks, request: &Request, picture: Option<&[u8]>) -> Value {
     let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
     let in_turn = speaks == Speaks::Common;
+    let picture = picture.map(|file| (file, PictureKind::Png));
     let request = talk::with_pictures(request, picture.as_slice(), speaks, in_turn, true).unwrap();
     let mut each = |_| ControlFlow::Continue(());
     connection(speaks, &server)

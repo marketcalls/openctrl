@@ -263,7 +263,9 @@ mod tests {
         let masked = Masker::new(None)
             .cover(&picture, &page(lines), private)
             .expect("a picture");
-        let mut reader = Decoder::new(Cursor::new(masked.png())).read_info().unwrap();
+        let mut reader = Decoder::new(Cursor::new(masked.file()))
+            .read_info()
+            .unwrap();
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();
         let line = |(row, line): (usize, &&str)| {
@@ -280,7 +282,9 @@ mod tests {
     fn black(lines: &[Vec<Word>], private: &[Place], size: (u32, u32)) -> Vec<String> {
         let picture = white(size.0, size.1);
         let masked = Masker::new(None).cover(&picture, lines, private).unwrap();
-        let mut reader = Decoder::new(Cursor::new(masked.png())).read_info().unwrap();
+        let mut reader = Decoder::new(Cursor::new(masked.file()))
+            .read_info()
+            .unwrap();
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();
         let middle = |place: &Place| {

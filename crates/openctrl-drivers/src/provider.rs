@@ -1,6 +1,8 @@
 //! The services that a person can choose, and their models. All of it is data, so that Settings can show it.
 
+use crate::network::Network;
 use openctrl_core::ai::{AiTrouble, Usage};
+use rig_core::catalog::Catalog;
 use std::fmt;
 use url::{Host, Url};
 
@@ -237,6 +239,25 @@ impl Provider {
         KNOWN
             .iter()
             .any(|known| known.needs_key && known.provider() == *self)
+    }
+
+    /// Opens the line to it, so that the first request does not have to wait for that. Returns at once.
+    ///
+    /// Asks for the front page of the service, without a key. The answer does not matter, only that the line is open then.
+    /// The first use of the network takes some hundredths of a second, so that happens in a thread of its own.
+    pub fn warm_up(&self) {
+        let local = self.is_local();
+        let mut address = self.address.clone();
+        address.set_path("/");
+        let warm = move || {
+            if let Ok(network) = Network::get() {
+                let request = network.client(local).head(address);
+                network.runtime.spawn(request.send());
+            }
+            Catalog::builtin();
+        };
+        // If there is no thread for it, the first request is a little slower.
+        let _ = std::thread::Builder::new().spawn(warm);
     }
 
     /// Without asking the service.

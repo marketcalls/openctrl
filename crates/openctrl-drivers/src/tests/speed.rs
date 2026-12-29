@@ -14,7 +14,7 @@ fn measure(warm: bool) {
         let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
         let connection = connection(speaks, &server);
         if warm {
-            connection.warm_up();
+            connection.provider().warm_up();
             server.wait_for(1);
             // As if the person needed this long to say something.
             std::thread::sleep(Duration::from_millis(200));

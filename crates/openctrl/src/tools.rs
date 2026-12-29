@@ -69,6 +69,13 @@ impl Tools for RealTools {
             .map(|ai| Arc::new(ai) as Arc<dyn Ai>))
     }
 
+    fn warm_up(&self) {
+        let choice = self.settings().and_then(|settings| settings.ai);
+        if let Some(provider) = choice.and_then(|it| to_warm_up(&it, keys::is_there)) {
+            provider.warm_up();
+        }
+    }
+
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         Ok(desktop(&self.folder.join("asked-apps")))
     }
@@ -196,22 +203,37 @@ fn budget(settings: &Settings, spent_today: f64) -> Budget {
     }
 }
 
+fn no_way(why: &str) -> Problem {
+    let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
+    problem("I can’t reach your AI", why, fix)
+}
+
+fn provider(choice: &AiChoice) -> Result<Provider, Problem> {
+    match &choice.address {
+        Some(address) => Provider::at(address).map_err(|bad| no_way(&bad.to_string())),
+        None => Provider::known(&choice.provider).ok_or_else(|| {
+            no_way("This version of openctrl does not know the service that you chose.")
+        }),
+    }
+}
+
+/// The service, if somebody could ask it now. The key itself is not needed yet.
+fn to_warm_up(
+    choice: &AiChoice,
+    is_there: impl Fn(&str) -> Result<bool, String>,
+) -> Option<Provider> {
+    let provider = provider(choice).ok()?;
+    let can_ask = !provider.needs_key() || is_there(&provider.whose_key()) == Ok(true);
+    can_ask.then_some(provider)
+}
+
 /// `key` looks in the key store under a name.
 fn connection(
     choice: &AiChoice,
     key: impl Fn(&str) -> Result<Option<String>, String>,
 ) -> Result<Connection, Problem> {
-    let settings = |text: &str| {
-        let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
-        problem("I can’t reach your AI", text, fix)
-    };
-    let provider = match &choice.address {
-        Some(address) => Provider::at(address).map_err(|bad| settings(&bad.to_string()))?,
-        None => Provider::known(&choice.provider).ok_or_else(|| {
-            settings("This version of openctrl does not know the service that you chose.")
-        })?,
-    };
-    let key = key(&provider.whose_key()).map_err(|why| settings(&why))?;
+    let provider = provider(choice)?;
+    let key = key(&provider.whose_key()).map_err(|why| no_way(&why))?;
     if key.is_none() && provider.needs_key() {
         return Err(ai_failed(AiTrouble::KeyMissing));
     }
@@ -283,6 +305,25 @@ mod tests {
         let here = choice("", Some("http://localhost:8080/v1"));
         let here = try_with(&here, None);
         assert_eq!(here, (None, vec!["http://localhost:8080".into()]));
+    }
+
+    /// Most commands need no AI, and the system may ask the person before it gives a key away.
+    #[test]
+    fn the_line_opens_without_a_key_but_only_if_there_is_one() {
+        let opens = |choice: &AiChoice, is_there: Result<bool, String>| {
+            let provider = to_warm_up(choice, |whose| {
+                assert_eq!(whose, "https://openrouter.ai");
+                is_there.clone()
+            });
+            provider.is_some()
+        };
+        let service = choice("OpenRouter", None);
+        assert!(opens(&service, Ok(true)));
+        assert!(!opens(&service, Ok(false)));
+        assert!(!opens(&service, Err("It is locked.".into())));
+        assert!(!opens(&choice("Nobody", None), Ok(true)));
+        let here = choice("", Some("http://localhost:8080/v1"));
+        assert!(to_warm_up(&here, |_| Ok(false)).is_some());
     }
 
     #[test]

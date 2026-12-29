@@ -350,7 +350,10 @@ fn a_picture_that_is_gone_counts_as_a_change() {
     ] {
         original.take(&Relayed::Item(Item::Event(event)));
     }
-    for (picture, goes_back) in [(None, true), (Some(b"a picture".as_slice()), false)] {
+    for (picture, goes_back) in [
+        (None, true),
+        (Some((b"a picture".as_slice(), PictureKind::Png)), false),
+    ] {
         let mut talk = request();
         let sent = talk::with_pictures(&talk, picture.as_slice(), speaks, false, true).unwrap();
         let mut originals = Originals::default();

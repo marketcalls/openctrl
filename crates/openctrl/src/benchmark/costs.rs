@@ -84,10 +84,6 @@ impl Counted {
 }
 
 impl Ai for Counted {
-    fn warm_up(&self) {
-        self.ai.warm_up();
-    }
-
     fn ask(
         &self,
         request: &Request,

@@ -3,6 +3,7 @@
 use crate::list::List;
 use crate::provider::Speaks;
 use openctrl_core::ai::{Request, Turn};
+use openctrl_core::privacy::PictureKind;
 use openctrl_core::steps::{self, ABOUT_KEYS};
 use rig_core::completion::{
     CachePoint, CacheRetention, CompletionRequest, Effort, OnUnsupported, ToolDefinition,
@@ -43,13 +44,15 @@ pub(crate) fn request(
     sees: bool,
 ) -> Option<CompletionRequest> {
     let pictures = request.kept.iter().chain(&request.picture);
-    let pictures: Vec<_> = pictures.map(|picture| picture.png()).collect();
+    let pictures: Vec<_> = pictures
+        .map(|picture| (picture.file(), picture.kind()))
+        .collect();
     with_pictures(request, &pictures, speaks, in_turn, sees)
 }
 
 pub(crate) fn with_pictures(
     request: &Request,
-    pictures: &[&[u8]],
+    pictures: &[(&[u8], PictureKind)],
     speaks: Speaks,
     in_turn: bool,
     sees: bool,
@@ -229,7 +232,7 @@ impl Talk {
     }
 
     /// Returns where the next request will still be the same: before the pictures, which only the newest message has.
-    fn finish(&mut self, pictures: &[&[u8]]) -> Option<CachePoint> {
+    fn finish(&mut self, pictures: &[(&[u8], PictureKind)]) -> Option<CachePoint> {
         self.no_result();
         if self.open.is_empty() && !self.messages.is_empty() {
             self.open.push(UserContent::text(GO_ON));
@@ -238,8 +241,12 @@ impl Talk {
             message: self.messages.len(),
             items: self.open.len(),
         };
-        for &png in pictures {
-            self.add(UserContent::image_raw(png, Some(ImageMediaType::PNG), None));
+        for &(file, kind) in pictures {
+            let kind = match kind {
+                PictureKind::Png => ImageMediaType::PNG,
+                PictureKind::Jpeg => ImageMediaType::JPEG,
+            };
+            self.add(UserContent::image_raw(file, Some(kind), None));
         }
         self.close();
         (!self.messages.is_empty()).then_some(same)

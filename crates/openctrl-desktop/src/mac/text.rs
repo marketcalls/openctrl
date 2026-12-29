@@ -219,7 +219,7 @@ mod tests {
             .cover(&picture, &read(&picture).unwrap(), &[])
             .unwrap();
         let after = Picture {
-            png: covered.png().into(),
+            png: covered.file().into(),
             ..picture
         };
         let text: Vec<String> = all(&after).into_iter().map(|word| word.text).collect();

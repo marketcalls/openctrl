@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// Where keys are kept.
 pub trait Keys {
     fn keep(&self, whose: &str, key: &str) -> Result<(), String>;
+    /// Whoever only wants to know whether there is a key asks this, because the system may ask the person before it gives one away.
+    fn is_there(&self, whose: &str) -> Result<bool, String>;
     fn read(&self, whose: &str) -> Result<Option<String>, String>;
     fn forget(&self, whose: &str) -> Result<(), String>;
 }
@@ -19,6 +21,10 @@ pub struct Store;
 impl Keys for Store {
     fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
         openctrl_desktop::keys::keep(whose, key)
+    }
+
+    fn is_there(&self, whose: &str) -> Result<bool, String> {
+        openctrl_desktop::keys::is_there(whose)
     }
 
     fn read(&self, whose: &str) -> Result<Option<String>, String> {
@@ -202,7 +208,7 @@ impl LastAgent {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::time::Duration;
 
@@ -210,6 +216,8 @@ pub mod tests {
     pub struct FakeStore {
         keys: RefCell<HashMap<String, String>>,
         closed: bool,
+        /// How often somebody read a key.
+        pub reads: Cell<usize>,
     }
 
     impl FakeStore {
@@ -234,8 +242,13 @@ pub mod tests {
             Ok(())
         }
 
+        fn is_there(&self, whose: &str) -> Result<bool, String> {
+            Ok(self.keys.borrow().contains_key(whose))
+        }
+
         fn read(&self, whose: &str) -> Result<Option<String>, String> {
             self.is_open()?;
+            self.reads.set(self.reads.get() + 1);
             Ok(self.keys.borrow().get(whose).cloned())
         }
 

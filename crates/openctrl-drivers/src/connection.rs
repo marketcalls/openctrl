@@ -11,7 +11,6 @@ use futures_util::future::{Either, select};
 use futures_util::{Stream, StreamExt};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::screen::{Signal, Trouble};
-use rig_core::catalog::Catalog;
 use rig_core::completion::CompletionRequest;
 use rig_core::operation::Completion;
 use rig_core::providers::anthropic::AnthropicConfig;
@@ -389,27 +388,6 @@ fn wait(time: Duration, signal: &Signal) -> Result<(), Failure> {
 }
 
 impl Ai for Connection {
-    /// Asks for the front page of the service, without a key. The answer does not matter, only that the line is open then.
-    /// The first use of the network takes some hundredths of a second, so that happens in a thread of its own.
-    fn warm_up(&self) {
-        if self.check_key().is_err() {
-            return;
-        }
-        let provider = self.provider();
-        let local = provider.is_local();
-        let mut address = provider.address;
-        address.set_path("/");
-        let warm = move || {
-            if let Ok(network) = Network::get() {
-                let request = network.client(local).head(address);
-                network.runtime.spawn(request.send());
-            }
-            Catalog::builtin();
-        };
-        // If there is no thread for it, the first request is a little slower.
-        let _ = std::thread::Builder::new().spawn(warm);
-    }
-
     fn ask(
         &self,
         request: &Request,

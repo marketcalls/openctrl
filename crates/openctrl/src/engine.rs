@@ -220,12 +220,7 @@ impl<S: System> LocalEngine<S> {
         *warmed = Some(SystemTime::now());
         let tools = self.worker.tools.clone();
         // The key store can take its time. If there is no thread for it, the first request is a little slower.
-        let warm = move || {
-            if let Ok(Some(ai)) = tools.ai() {
-                ai.warm_up();
-            }
-        };
-        let _ = std::thread::Builder::new().spawn(warm);
+        let _ = std::thread::Builder::new().spawn(move || tools.warm_up());
     }
 
     fn find_apps(&self) {
@@ -1867,8 +1862,7 @@ pub mod tests {
     /// The line to the AI opens while the person still types or speaks, and the key store is not asked on the thread of the window.
     #[test]
     fn the_ai_is_reached_as_soon_as_somebody_begins_to_ask() {
-        let tools = FakeTools::default();
-        let desk = Desk::with(tools.clone(), "Open Notes");
+        let (desk, tools) = dictates(MAIL, vec![]);
         let warmed = || tools.0.warmed.lock().unwrap().clone();
         let waits_for = |count: usize| {
             let end = Instant::now() + Duration::from_secs(5);
@@ -1884,6 +1878,8 @@ pub mod tests {
         desk.engine.is_used(true);
         assert_eq!(waits_for(1), 1);
         assert_ne!(warmed()[0], std::thread::current().id());
+        // Neither for that nor to write a text does anybody need the key. The system may ask the person before it gives it away.
+        assert_eq!(*tools.0.connected.lock().unwrap(), 0);
         desk.engine.is_used(false);
         desk.engine.is_used(true);
         assert_eq!(waits_for(1), 1, "it is still open");

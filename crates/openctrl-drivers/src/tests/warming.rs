@@ -11,7 +11,7 @@ fn warming_up_sends_no_key_and_no_words_and_saves_a_connection() {
         let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
         let connection = connection(speaks, &server);
         let begin = Instant::now();
-        connection.warm_up();
+        connection.provider().warm_up();
         assert!(begin.elapsed() < Duration::from_millis(50), "{speaks:?}");
         server.wait_for(1);
         {

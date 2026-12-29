@@ -250,40 +250,46 @@ impl fmt::Debug for Masker {
     }
 }
 
+/// How a picture is written in its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureKind {
+    Png,
+    Jpeg,
+}
+
 /// A picture on which everything private is covered.
 #[derive(Clone, PartialEq)]
 pub struct MaskedPicture {
-    png: Vec<u8>,
+    file: Vec<u8>,
+    kind: PictureKind,
+    size: (u32, u32),
 }
 
 impl MaskedPicture {
     /// Paints the places over. Like the place of the picture itself they are in points on the screen, so it does not matter how
     /// many pixels a point has. Nothing if the picture cannot be read or a place makes no sense.
     pub fn cover(picture: &Picture, places: &[Place]) -> Option<MaskedPicture> {
-        let png = picture::cover(&picture.png, picture.place, places)?;
-        Some(MaskedPicture { png })
+        picture::cover(&picture.png, picture.place, places)
     }
 
-    pub fn png(&self) -> &[u8] {
-        &self.png
+    pub fn file(&self) -> &[u8] {
+        &self.file
+    }
+
+    pub fn kind(&self) -> PictureKind {
+        self.kind
     }
 
     /// Width and height in pixels.
     pub fn size(&self) -> (u32, u32) {
-        // They stand at the beginning of every such file, and this one was written here.
-        let number = |at: usize| {
-            self.png[at..at + 4]
-                .iter()
-                .fold(0, |sum, byte| sum << 8 | u32::from(*byte))
-        };
-        (number(16), number(20))
+        self.size
     }
 }
 
 /// Only the size, like the text.
 impl fmt::Debug for MaskedPicture {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "MaskedPicture({} bytes)", self.png.len())
+        write!(f, "MaskedPicture({} bytes)", self.file.len())
     }
 }
 

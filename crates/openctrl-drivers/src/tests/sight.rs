@@ -50,6 +50,50 @@ fn files(json: &Value) -> Vec<String> {
     }
 }
 
+/// A service refuses a picture that is not what the request says.
+#[test]
+fn every_service_is_told_how_a_picture_is_written() {
+    let mut number = 1_u32;
+    let grain = |_| {
+        number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        100 + (number >> 28) as u8
+    };
+    let data: Vec<u8> = (0..600 * 600 * 3).map(grain).collect();
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 600, 600);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    let place = Place {
+        width: 1.0,
+        height: 1.0,
+        ..Place::default()
+    };
+    let photo = Picture {
+        png: png.into(),
+        place,
+    };
+    let photo = Masker::new(None).cover(&photo, &[], &[]).unwrap();
+    for speaks in ALL {
+        for (picture, kind, begins) in [
+            (pixel(false), "image/png", "iVBORw0KGgo"),
+            (photo.clone(), "image/jpeg", "/9j/"),
+        ] {
+            let done = r#"{"steps":[{"n":1,"do":"done","text":"Done."}]}"#;
+            let server = Server::new([Answer::stream(&steps(speaks, &[done], End::Finished))]);
+            let request = Request {
+                picture: Some(picture),
+                ..request()
+            };
+            send(&connection(speaks, &server).that_sees(), &request).unwrap();
+            let sent = server.seen()[0].json().to_string();
+            assert!(sent.contains(kind), "{speaks:?} {kind}");
+            assert!(sent.contains(begins), "{speaks:?} {kind}");
+        }
+    }
+}
+
 #[test]
 fn a_kept_picture_goes_along_before_the_newest() {
     for speaks in ALL {

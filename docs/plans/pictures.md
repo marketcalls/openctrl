@@ -10,6 +10,7 @@ photo and draw it" and "play chess with me" need that.
 1. **A picture goes along only when it helps,** because it costs time and money: when the person asks about something to see, to
    draw or to play, when the AI asks for one, after a step that failed or changed nothing, and in a window that shows almost no
    controls. The design wanted one with nearly every request. That can still come, if the benchmark shows that it helps.
+   A large photo goes along as a JPEG. The smooth pictures that come with macOS shrank from 1.5–1.7 MB to 0.12–0.2 MB that way.
 2. **What is private is black in it.** The computer recognizes the words in the picture by itself, and they are masked like every
    other text. Fields for passwords and controls with something private are covered as a whole. If openctrl cannot be certain,
    there is no picture, and the AI is told so.

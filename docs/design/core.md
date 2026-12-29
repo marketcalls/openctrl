@@ -370,7 +370,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 
 ### Privacy
 
-- API keys are stored only in the system's own key store.
+- API keys are stored only in the system's own key store. One is read only when it is needed, and once per start, because the
+  system may ask the person each time.
 - Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
   is a coding agent, to that agent's company. No telemetry.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard

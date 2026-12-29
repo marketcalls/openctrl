@@ -207,7 +207,7 @@ impl Listener {
     fn understands(&self) -> bool {
         home::look(&self.folder).is_some_and(|settings| match settings.speech.by {
             SpeechBy::ThisComputer => cfg!(feature = "engine") && self.models.any(),
-            SpeechBy::Sarvam => speech_service::chosen(&settings.speech, &Store).is_some(),
+            SpeechBy::Sarvam => speech_service::is_ready(&settings.speech, &Store),
         })
     }
 

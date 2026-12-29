@@ -501,6 +501,8 @@ impl Tools for Stage {
         Ok(Some(Arc::new(self.clone())))
     }
 
+    fn warm_up(&self) {}
+
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
         Ok(Box::new(self.clone()))
     }

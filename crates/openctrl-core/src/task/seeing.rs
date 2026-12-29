@@ -63,7 +63,7 @@ fn from(pixels: &[u8]) -> Picture {
 }
 
 fn is_black(picture: &MaskedPicture, x: usize, y: usize) -> bool {
-    let mut reader = Decoder::new(Cursor::new(picture.png()))
+    let mut reader = Decoder::new(Cursor::new(picture.file()))
         .read_info()
         .unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
