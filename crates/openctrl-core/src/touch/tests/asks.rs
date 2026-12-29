@@ -178,7 +178,8 @@ fn a_text_is_pasted_without_waiting() {
     name.controls[0].role = Role::TextField;
     let mut mail = folder("com.example.mail", &[]);
     mail.controls[0].role = Role::TextArea;
-    for mut desk in [name, mail] {
+    let list = folder("com.example.mail", &[]);
+    for mut desk in [name, mail, list] {
         assert_eq!(says("paste", &mut desk), done("Pasted"));
         assert_eq!(desk.looked, 1);
     }

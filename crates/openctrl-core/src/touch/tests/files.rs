@@ -98,6 +98,11 @@ fn whoever_cuts_a_file_hears_how_else_it_moves() {
         let nothing = "Nothing was copied.\nSelect something first.";
         assert_eq!(cut(desk), wants(nothing));
     }
+    // Nothing was selected. That has nothing to do with moving.
+    let mut copied = files(MAC);
+    copied.copies = Some(7);
+    let nothing = "Nothing was copied.\nSelect something first.";
+    assert_eq!(says("copy", &mut copied), wants(nothing));
     let moves = keys("main alt v", 1);
     let mut desk = files(MAC);
     says("press command option V", &mut desk);

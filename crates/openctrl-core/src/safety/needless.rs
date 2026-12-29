@@ -479,6 +479,13 @@ fn choosing_the_folder_for_a_file_by_its_path_does_not_ask() {
             .app("TextEdit", EDITOR)
             .dialog(&save)
             .language(Some("de")),
+        // An app can have a command of its own on these keys.
+        keys("main shift g")
+            .dialog(&save)
+            .means(&["Edit", "Delete Group"]),
+        keys("main shift g")
+            .dialog(&save)
+            .means(&["Message", "Send Again"]),
         // What comes after it is judged as before.
         button("Replace").app("TextEdit", EDITOR).dialog(&[
             "\u{201c}Budget\u{201d} already exists. Do you want to replace it?",
