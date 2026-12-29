@@ -202,6 +202,140 @@ fn to_announce_a_step_is_not_to_end() {
     );
 }
 
+/// "What does it cost?" while openctrl fills in a form. The form stayed half empty, and nobody said so.
+#[test]
+fn a_question_in_between_does_not_end_the_task() {
+    let first = || says([fill("Body", "Hall")]);
+    let answers = || says([say("It costs 45 euros.")]);
+    let asks = |stage: &mut Stage| {
+        stage.person.adds = [vec![], vec![], vec!["what does it cost?".into()]].into();
+    };
+    let replies = [
+        first(),
+        answers(),
+        says([press("Light"), done("Filled in.")]),
+    ];
+    let mut form = stage(page(), replies);
+    asks(&mut form);
+    let report = form.play("fill it in");
+    assert_eq!(report.outcome, done_with("It costs 45 euros.\nFilled in."));
+    contains(&form.told_ai(2), "still missing");
+
+    // If nothing is missing, nobody reads the answer twice.
+    let mut form = stage(page(), [first(), answers(), answers()]);
+    asks(&mut form);
+    let report = form.play("fill it in");
+    assert_eq!(report.outcome, answered("It costs 45 euros."));
+    assert_eq!(report.turns, 3);
+}
+
+/// "This slot was just taken." The AI wrote "done" before it could read that.
+#[test]
+fn done_waits_for_a_look_while_the_form_is_still_there() {
+    let form = |button| {
+        vec![pane(
+            2,
+            "Notes",
+            "Book a table",
+            vec![field("Name", ""), button],
+        )]
+    };
+    let taken = || Effect::Add("This slot was just taken");
+    let books = |name| says([fill("Name", "Kim"), press(name), done("Booked.")]);
+    let stage_with = |button: Thing, name| {
+        let sorry = says([say("It was just taken.")]);
+        stage(form(button), [books(name), sorry])
+    };
+    let mut refused = stage_with(button("Confirm", taken()), "Confirm");
+    let report = refused.play("book for Kim");
+    assert_eq!(report.outcome, answered("It was just taken."));
+    let told = refused.told_ai(1);
+    contains(&told, "This slot was just taken");
+    contains(&told, "still there");
+
+    // Also if a key or a button that needs a yes sent it, and if something harmless came after it.
+    let enter = || {
+        on("Name", |id| {
+            let key = "return".into();
+            Action::Key(
+                id,
+                Keys {
+                    key,
+                    ..Keys::default()
+                },
+            )
+        })
+    };
+    for sends in [
+        vec![enter()],
+        vec![press("Send")],
+        vec![press("Confirm"), press("Light")],
+    ] {
+        let mut reply = says([fill("Name", "Kim")]);
+        reply.steps.extend(sends);
+        reply.steps.push(done("Booked."));
+        let mut panes = form(button("Confirm", taken()));
+        panes[0].things.push(button("Send", taken()));
+        panes[0].things.push(button("Light", Effect::Switch));
+        let mut stage = stage(panes, [reply, says([say("It was just taken.")])]);
+        assert_eq!(stage.play("send it for Kim").turns, 2);
+    }
+
+    // Whoever has looked is believed, and the person reads nothing about it.
+    let same = || says([done("Booked.")]);
+    let mut sure = stage(form(button("Confirm", taken())), [books("Confirm"), same()]);
+    let report = sure.play("book for Kim");
+    assert_eq!((report.outcome, report.turns), (done_with("Booked."), 2));
+
+    // Nothing says that it went wrong: the form is empty or gone, or the button has nothing to do with it.
+    let thanks = pane(3, "Notes", "Thank you", vec![text("See you soon")]);
+    for (it, name) in [
+        (button("Confirm", Effect::Send("Name")), "Confirm"),
+        (button("Confirm", Effect::Open(Box::new(thanks))), "Confirm"),
+        (button("Confirm", Effect::Remove("Confirm")), "Confirm"),
+        (button("Search", taken()), "Search"),
+    ] {
+        let mut fine = stage_with(it.clone(), name);
+        let report = fine.play("book for Kim");
+        assert_eq!(
+            (report.outcome, report.turns),
+            (done_with("Booked."), 1),
+            "{it:?}"
+        );
+    }
+    let later: [fn(&mut World); 2] = [
+        |w| w.front_mut().things[1].control.enabled = false,
+        |w| w.front_mut().things[0].control.value = Some("Next guest".into()),
+    ];
+    for change in later {
+        let mut fine = stage_with(button("Confirm", taken()), "Confirm");
+        fine.after(1, Moment::Settle, change);
+        assert_eq!(fine.play("book for Kim").turns, 1);
+    }
+}
+
+/// The page is still loading, and nobody knows what it will say.
+#[test]
+fn done_waits_for_a_look_while_the_page_is_still_loading() {
+    let play = |name| {
+        let things = vec![
+            button("Confirm", Effect::Add("One moment")),
+            button("Next", Effect::Add("Two")),
+        ];
+        let replies = [
+            says([press(name), done("Booked.")]),
+            says([done("Booked.")]),
+        ];
+        let mut stage = stage(vec![pane(2, "Notes", "Book a table", things)], replies);
+        stage.world.borrow_mut().never_quiet = true;
+        let report = stage.play("book it");
+        assert_eq!(report.outcome, done_with("Booked."));
+        report.turns
+    };
+    assert_eq!(play("Confirm"), 2);
+    assert_eq!(play("Next"), 1, "a film that plays is no reason to doubt");
+}
+
 /// The person asked for two things, and one of them was found out.
 #[test]
 fn an_answer_is_shown_also_if_the_rest_goes_wrong() {

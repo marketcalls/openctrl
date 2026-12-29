@@ -43,7 +43,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
 | When several controls match, numbers them on screen and asks which one | 1 |
 | Its own pointer on screen shows where it is about to press | 1 |
-| After finishing, looks at the result once more and fixes what was missed | 1 |
+| After finishing, looks at the result once more if there is a sign that something was missed (built) | 1 |
 | Very long tasks pause, say what is left and offer Continue | 1 |
 | Several displays: sees and acts on the one in use | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |

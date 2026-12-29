@@ -61,6 +61,8 @@ pub(super) struct Heard {
     pub(super) steps: Vec<Key>,
     /// Something was done in this reply.
     pub(super) ran: bool,
+    /// The last step that ran was one that needs a yes.
+    pub(super) risky: bool,
     /// A step was left out, because it looked like one from the reply before.
     pub(super) passed_over: bool,
     said: Vec<String>,
@@ -226,6 +228,7 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         self.shown = seen.clone();
         self.memory.see(seen);
+        self.memory.unfinished = None; // now it sees that itself
         self.ask()
     }
 
@@ -269,6 +272,7 @@ impl<'w, 'a> Run<'w, 'a> {
     pub(super) fn take_added(&mut self) -> Vec<Turn> {
         let added = self.worker.person.added();
         let memory = &mut self.memory;
+        memory.added_between |= !added.is_empty() && memory.last != Last::Nothing;
         let mut turns = Vec::new();
         for wish in &added {
             let Wish {
@@ -590,12 +594,25 @@ impl<'w, 'a> Run<'w, 'a> {
             self.note(ONLY_ANNOUNCED.into());
             return Ok(());
         }
+        // It may have answered only what the person asked in between.
+        let added_between = std::mem::take(&mut self.memory.added_between);
+        if heard.done.is_none() && added_between {
+            self.memory.remember(heard.said);
+            self.note(ANSWERED_BETWEEN.into());
+            return Ok(());
+        }
         self.about = heard.about;
         self.finish(heard.said, heard.done)
     }
 
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
     fn finish(&mut self, mut said: Vec<String>, done: Option<String>) -> Result<(), Outcome> {
+        // Whoever has looked is believed. So this is only for the AI, and only once for each step.
+        if let Some(why) = self.memory.unfinished.take() {
+            self.memory.remember(said);
+            self.note(format!("{why} {NOT_DONE}"));
+            return Ok(());
+        }
         let has_said = !said.is_empty() || !self.memory.said.is_empty();
         let doubt = self.doubt(done.is_some() && !has_said);
         let memory = &mut self.memory;
@@ -797,6 +814,8 @@ const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is
     missing, say again that it is done.";
 const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \
     what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.";
+const ANSWERED_BETWEEN: &str = "The person gets your answer. They added that while you were doing something else for them. If \
+    anything of what they asked for before is still missing, do it now. If nothing is missing, answer with done.";
 const ONLY_ANNOUNCED: &str = "You only said what comes next, and nothing was done. The person did not see it. Do it now with \
     steps. If that was your answer, give it again.";
 const PASSED_OVER: &str = "A step of your last reply was passed over, because the reply before had begun with the same one. Look \

@@ -26,6 +26,8 @@ const EMPTY: &str = "Your reply was empty. If everything that the person asked f
     next steps.";
 const NO_STEPS: &str = "You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in \
     words without calling it.";
+const CALLED_TWICE: &str = "You called do_steps more than once in one reply, and nothing after the first call ran. The person has \
+    not seen your answer yet. Put all steps into one list, also say and done.";
 const NO_SUCH_TOOL: &str = "You called a tool that does not exist, so nothing from there on ran. do_steps is the only one. Put \
     everything that you want to do into its list of steps.";
 const UNREADABLE_CALL: &str = "Your call of a tool could not be read, so nothing from there on ran. Call do_steps once more. What \
@@ -65,6 +67,11 @@ impl Failure {
     /// The AI hears what was wrong, because the same request would only bring the same again.
     pub(crate) fn useless(why: String) -> Failure {
         Failure::last(AiTrouble::UselessReply(why))
+    }
+
+    /// Some models write one call for every step.
+    pub(crate) fn called_twice() -> Failure {
+        Failure::useless(CALLED_TWICE.into())
     }
 
     pub(crate) fn too_long() -> Failure {

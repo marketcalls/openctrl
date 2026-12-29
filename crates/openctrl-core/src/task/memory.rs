@@ -44,6 +44,12 @@ pub struct Rest {
     pub(super) last: Last,
     /// The AI has heard why its "done" does not count yet, and has not tried anything since.
     pub(super) doubted: bool,
+    /// The last step should have finished something, but there is a sign that it did not. The AI has not seen the screen since.
+    pub(super) unfinished: Option<&'static str>,
+    /// The fields that this task wrote into.
+    pub(super) filled: Vec<Key>,
+    /// The person added something while steps were running, and the AI has not been asked yet whether the rest is missing.
+    pub(super) added_between: bool,
     /// Turns in a row that changed nothing.
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
@@ -158,6 +164,9 @@ impl Rest {
             broken: Vec::new(),
             last: Last::Nothing,
             doubted: false,
+            unfinished: None,
+            filled: Vec::new(),
+            added_between: false,
             idle: 0,
             useless: 0,
             waited: 0,
@@ -319,6 +328,12 @@ impl Key {
     pub(super) fn leads_nowhere(&self) -> bool {
         self.on.contains(&None)
     }
+}
+
+/// The same control in a newer list.
+pub(super) fn found_again<'l>(key: &Key, look: &'l Look) -> Option<&'l Control> {
+    let is_same = |control: &&Control| Key::of(&Action::ReadText(control.id), look) == *key;
+    look.controls.iter().find(is_same)
 }
 
 pub(super) fn control(look: &Look, id: ControlId) -> Option<&Control> {

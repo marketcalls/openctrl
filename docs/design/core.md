@@ -282,7 +282,9 @@ by itself, whether by the AI, a learned task or the last look at the end. If its
 A blinking caret and anything that was already moving before do not count. Never a fixed pause. At most 4 seconds: a step whose
 control has not appeared by then fails.
 
-**At the end,** openctrl looks at the result once more and fixes what was missed, unless the user is already working again.
+**At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
+changed nothing, a dialog came up, the page was still loading after a button that finishes something, or the form is still there
+with what was written into it. Without such a sign, "done" counts at once, because a second look costs another AI call.
 
 ### Learned tasks
 

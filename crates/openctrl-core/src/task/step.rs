@@ -1,6 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
-use super::memory::{Key, Last, control, controls_of};
+use super::memory::{Key, Last, control, controls_of, found_again};
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
@@ -263,6 +263,7 @@ impl Run<'_, '_> {
             self.memory.touched.extend(places);
             let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
+            self.reply.risky = risky;
             let result = self.worker.desktop.act(approved, self.worker.signal);
             if let (Some(painted), Ok(_)) = (painted, &result) {
                 let all = &mut self.memory.painted;
@@ -401,6 +402,19 @@ impl Run<'_, '_> {
             }
             _ => Last::Changed,
         };
+        if finishes(action, &self.shown.look, self.reply.risky) {
+            self.memory.unfinished = match settled {
+                Settled::StillMoving => Some(STILL_LOADING),
+                _ if self.form_stays(action, &seen.look) => Some(FORM_STAYS),
+                _ => None,
+            };
+        }
+        if let Action::Type(id, _) | Action::SetValue(id, _) | Action::Replace { control: id, .. } =
+            action
+        {
+            let field = Key::of(&Action::ReadText(*id), &self.shown.look);
+            self.memory.filled.push(field);
+        }
         self.memory.see(seen);
         // Without this, a drawing in many replies would look like a task that stands still.
         self.memory.learned |= is_drawn || is_replaced;
@@ -427,6 +441,20 @@ impl Run<'_, '_> {
         }
         self.tell_step(known, &result);
         Ok(())
+    }
+
+    /// A form that was sent is empty or gone. One that was refused still holds what this task wrote into it.
+    fn form_stays(&self, action: &Action, now: &Look) -> bool {
+        let before = &self.memory.newest.look;
+        let is_there = |id| {
+            let key = Key::of(&Action::ReadText(id), &self.shown.look);
+            found_again(&key, now).is_some_and(|control| control.enabled)
+        };
+        controls_of(action).all(is_there)
+            && self.memory.filled.iter().any(|field| {
+                let value = |look| found_again(field, look)?.value.as_deref();
+                value(now).is_some_and(|now| Some(now) == value(before))
+            })
     }
 
     fn remember_reading(&mut self, text: &str) {
@@ -559,6 +587,11 @@ const NO_QUESTION: &str =
 const NOT_FILLED: &str =
     "It holds a placeholder whose value the person did not write, so it was not typed.";
 
+const STILL_LOADING: &str =
+    "After the last step the screen was still changing, so you have not seen yet what came of it.";
+const FORM_STAYS: &str = "After the last step the form is still there, with what you wrote into it. It may have been refused, \
+    so look for a message about that.";
+
 fn not(trouble: Trouble) -> Fate {
     let why = words::why(&trouble);
     Fate::Not(trouble, why)
@@ -607,6 +640,25 @@ fn can_commit(action: &Action) -> bool {
         | Action::Key(..)
         | Action::ClickAt { .. }
         | Action::DragAt { .. } => true,
+    }
+}
+
+/// Whether this step should finish something, such as a form. If that needs no yes, only the name of the button tells.
+fn finishes(action: &Action, look: &Look, risky: bool) -> bool {
+    const FINISH: [&str; 14] = [
+        "add", "apply", "book", "confirm", "create", "done", "finish", "ok", "register", "reserve",
+        "save", "schedule", "submit", "update",
+    ];
+    let is_named_so = |control: &Control| {
+        let first = control.name.split_whitespace().next().unwrap_or_default();
+        FINISH.iter().any(|name| first.eq_ignore_ascii_case(name))
+    };
+    match action {
+        Action::Press(id) => risky || control(look, *id).is_some_and(is_named_so),
+        Action::DoubleClick(_) | Action::Key(..) | Action::Menu(_) | Action::ClickAt { .. } => {
+            risky
+        }
+        _ => false,
     }
 }
 

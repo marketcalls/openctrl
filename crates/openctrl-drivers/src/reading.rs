@@ -69,6 +69,10 @@ impl Reading {
                 if name.as_ref().is_some_and(|name| name != TOOL) {
                     return News::StepsAndFailure(vec![], Failure::no_such_tool());
                 }
+                // What it says is not run: a service that sends the same call twice would press everything twice.
+                if self.call.is_some() && self.list.is_whole() {
+                    return News::StepsAndFailure(vec![], Failure::called_twice());
+                }
                 if name.is_none() || self.call.is_some() {
                     return News::StepsAndFailure(vec![], Failure::broken());
                 }

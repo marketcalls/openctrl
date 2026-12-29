@@ -425,22 +425,31 @@ fn a_second_tool_call_in_one_reply_is_not_run() {
     };
     let press =
         |control: u8, n: u8| format!("{{\"do\":\"press\",\"control\":{control},\"n\":{n}}}");
-    for [first, second] in [
-        [
+    for (first, second, is_told) in [
+        (
             format!("{{\"steps\":[{}]}}", press(7, 1)),
             format!("{{\"steps\":[{}]}}", press(8, 1)),
-        ],
+            true,
+        ),
         // As if the second one went on where the first one stopped.
-        [
+        (
             format!("{{\"steps\":[{}", press(7, 1)),
             format!(",{}]}}", press(8, 2)),
-        ],
+            false,
+        ),
     ] {
         let answer = [call(0, &first), call(1, &second), "data: [DONE]\n\n".into()];
         let server = Server::new([Answer::stream(&answer)]);
         let (steps, end) = ask(&connection(Speaks::Common, &server));
         assert_eq!(steps, [Step::Do(Action::Press(ControlId(7)))]);
-        assert_eq!(end, Err(AiTrouble::BrokenReply));
+        if !is_told {
+            assert_eq!(end, Err(AiTrouble::BrokenReply));
+            continue;
+        }
+        // Otherwise it would go on like that, with one request for every step.
+        let why = useless(end.map(|reply| reply.text));
+        assert!(why.contains("into one list"), "{why}");
+        assert_eq!(server.seen().len(), 1);
     }
 }
 

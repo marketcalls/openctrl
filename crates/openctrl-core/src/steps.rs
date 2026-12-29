@@ -19,6 +19,8 @@ In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on 
 Windows key on Windows, such as `main+shift+t`, `return` or `page down`.";
 
 const MOST_PAGES: f64 = 100.0;
+/// Whoever wants more means the end. The page goes on in the next step.
+const IN_ONE_STEP: f64 = 50.0;
 const MOST_SECONDS: f64 = 60.0;
 const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
@@ -212,7 +214,9 @@ fn kind(part: &str) -> Value {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
         "x" | "y" | "to_x" | "to_y" => json!({"type": "number"}),
         "how" => json!({"type": "string", "enum": CLICKS.map(|(word, _)| word)}),
-        "pages" => json!({"type": "number", "description": "In visible pages, such as 0.5."}),
+        "pages" => {
+            json!({"type": "number", "description": "In visible pages, such as 0.5. At most 50."})
+        }
         "seconds" => json!({"type": "number", "description": "At most 60."}),
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
         "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
@@ -321,7 +325,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 false => None,
             },
             direction: direction(&parts.words("direction")?)?,
-            pages: parts.number_up_to("pages", MOST_PAGES)? as f32,
+            pages: parts.number_up_to("pages", MOST_PAGES)?.min(IN_ONE_STEP) as f32,
         },
         "type" => {
             let control = parts.control("control")?;
@@ -815,6 +819,19 @@ mod tests {
             ),
             Some(Step::Ask("What next?".into(), vec![]))
         );
+    }
+
+    /// More than 50 pages at once is refused, and "to the end" is what an AI means with 100.
+    #[test]
+    fn whoever_scrolls_to_the_end_gets_as_far_as_one_step_goes() {
+        for (pages, expected) in [(3.0, 3.0), (50.0, 50.0), (51.0, 50.0), (100.0, 50.0)] {
+            let reply = format!(r#"{{"n":1,"do":"scroll","direction":"down","pages":{pages}}}"#);
+            let Some(Step::Do(Action::Scroll { pages, .. })) = read(1, &reply) else {
+                panic!("{reply}")
+            };
+            assert_eq!(pages, expected);
+        }
+        assert!(list(false).to_string().contains("At most 50"));
     }
 
     #[test]
