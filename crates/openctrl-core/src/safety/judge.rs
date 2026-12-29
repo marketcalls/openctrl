@@ -38,7 +38,7 @@ impl Judge<'_> {
             Action::Photograph(name) => self.photograph(name),
             Action::CloseApp(_) => self.close(),
             Action::OpenUrl(address) => self.open(address),
-            Action::Press(_) => self.press(control),
+            Action::Press(_) | Action::Also(_) => self.press(control),
             Action::ClickAt { how, .. } => {
                 let opens = match how {
                     Click::Twice => self.opens(control),

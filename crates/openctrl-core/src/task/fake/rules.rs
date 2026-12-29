@@ -32,7 +32,7 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
         };
     }
     let pressed = match action {
-        Action::Press(_) | Action::DoubleClick(_) => target.control.as_ref(),
+        Action::Press(_) | Action::Also(_) | Action::DoubleClick(_) => target.control.as_ref(),
         Action::Key(..) => target.pressed_by_key.as_ref(),
         _ => None,
     };

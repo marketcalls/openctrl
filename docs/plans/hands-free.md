@@ -12,6 +12,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "click Save", "right click the report", "double click notes" | Presses what has this name in the window in front |
 | "select India", "choose file", "tick I agree", "uncheck newsletter" | The same, but only if exactly that is there. Otherwise the AI gets the words |
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
+| "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
 | "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, if nothing in the window is called so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
@@ -31,6 +32,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   still asks before it deletes something, and names what is selected. Everything that is about the window closes the menu, too.
   While a menu is open, no key goes into it except escape. The first menu, the one of the system, stays closed: it lists what was
   opened last.
+- **"Also" is checked like a click.** Afterwards openctrl looks whether everything is still selected, and says so if the list let
+  go of something. A question before deleting names all of them.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still

@@ -10,7 +10,7 @@ use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
 
 /// Of one row, such as a message with a preview.
 const MOST_NODES: usize = 200;
-const WAY_UP: usize = 30;
+pub const WAY_UP: usize = 30;
 
 /// Their names. An empty one stands for something that is selected but does not say what it is, or for all that are too many.
 /// `like` is how to read a row, whatever is first in it.
@@ -26,8 +26,7 @@ pub fn selected(
         if Instant::now() >= until {
             return Err(Trouble::NoAnswer);
         }
-        let kind = element.number(UIA_ControlTypePropertyId).unwrap_or(0);
-        if matches!(kind, is::LIST | is::TREE | is::TABLE | is::DATA_GRID) {
+        if is_list(&element) {
             let (rows, all_known) = match uia.selected(&element) {
                 Ok(rows) => (rows, true),
                 // Nothing can be selected in it.
@@ -42,6 +41,11 @@ pub fn selected(
         next = uia.above(&element)?;
     }
     Ok(Vec::new())
+}
+
+pub fn is_list(element: &Element) -> bool {
+    let kind = element.number(UIA_ControlTypePropertyId).unwrap_or(0);
+    matches!(kind, is::LIST | is::TREE | is::TABLE | is::DATA_GRID)
 }
 
 /// Of one row. Empty if it does not say.

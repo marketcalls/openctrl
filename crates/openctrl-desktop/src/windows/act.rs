@@ -3,6 +3,7 @@
 mod close;
 mod field;
 mod keyboard;
+mod more;
 
 use super::around;
 use super::aside::{self, Aside};
@@ -70,6 +71,7 @@ impl Desk {
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => self.drag_at(found, *from, *to, signal),
             Action::Press(_) => self.press(found, signal),
+            Action::Also(_) => self.add(found, signal),
             Action::DoubleClick(_) => self.click(found, Button::Left, 2, signal),
             Action::RightClick(_) => self.click(found, Button::Right, 1, signal),
             Action::Hover(_) => {

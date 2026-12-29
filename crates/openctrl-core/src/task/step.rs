@@ -634,6 +634,7 @@ fn can_commit(action: &Action) -> bool {
         | Action::WaitFor(..) => false,
         Action::CloseApp(_)
         | Action::Press(_)
+        | Action::Also(_)
         | Action::DoubleClick(_)
         | Action::RightClick(_)
         | Action::SetValue(..)
@@ -700,6 +701,7 @@ fn commits_late(action: &Action) -> bool {
     matches!(
         action,
         Action::Press(_)
+            | Action::Also(_)
             | Action::DoubleClick(_)
             | Action::ClickAt { .. }
             | Action::DragAt { .. }

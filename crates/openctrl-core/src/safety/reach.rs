@@ -349,7 +349,7 @@ impl Judge<'_> {
         }
         // Whoever stands on a closed page must be able to leave it.
         let navigates = match self.action {
-            Action::Press(_) => {
+            Action::Press(_) | Action::Also(_) => {
                 let role = self.target.control.as_ref().map(|control| control.role);
                 matches!(role, Some(Role::Row | Role::Cell))
             }
@@ -442,7 +442,8 @@ impl Judge<'_> {
         };
         let opens_with = named.iter().any(|name| says(name, &["open with"]));
         let role = self.target.control.as_ref().map(|control| control.role);
-        let in_menu = matches!(self.action, Action::Press(_)) && role == Some(Role::MenuItem)
+        let in_menu = matches!(self.action, Action::Press(_) | Action::Also(_))
+            && role == Some(Role::MenuItem)
             || matches!(self.action, Action::Menu(_));
         let drop = self.target.drop.as_ref();
         let dropped = drop.is_some_and(|onto| self.in_files() && app(&words(&onto.name)));

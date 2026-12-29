@@ -33,6 +33,41 @@ pub fn selected_rows(focus: &Element) -> Result<(Vec<Element>, bool), Trouble> {
     Ok((Vec::new(), true))
 }
 
+/// The list that this is a part of, and the part of it that a click there selects, such as the row around a name. Nothing if it is
+/// in no list.
+pub fn in_list(element: &Element) -> Result<Option<(Element, Element)>, Failed> {
+    let mut item = element.clone();
+    for _ in 0..WAY_UP {
+        let Some(above) = item.ask("AXParent")?.and_then(Value::one) else {
+            break;
+        };
+        let role = above.ask("AXRole")?.and_then(Value::text);
+        if is_list(role.as_deref().unwrap_or_default()) {
+            return Ok(Some((above, item)));
+        }
+        item = above;
+    }
+    Ok(None)
+}
+
+/// What is selected in this list. A list of icons can be inside another one, and either of them can know it.
+pub fn selected_in(list: &Element) -> Result<Vec<Element>, Trouble> {
+    let mut next = Some(list.clone());
+    for _ in 0..WAY_UP {
+        let Some(list) = next else { break };
+        let role = list.ask("AXRole")?.and_then(Value::text);
+        if !is_list(role.as_deref().unwrap_or_default()) {
+            break;
+        }
+        match rows(&list)? {
+            (_, false) => return Err(Trouble::NoAnswer),
+            (rows, true) if !rows.is_empty() => return Ok(rows),
+            _ => next = list.ask("AXParent")?.and_then(Value::one),
+        }
+    }
+    Ok(Vec::new())
+}
+
 fn is_list(role: &str) -> bool {
     matches!(
         role,

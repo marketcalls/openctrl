@@ -51,6 +51,8 @@ pub enum Event {
         y: f32,
         count: u8,
         down: bool,
+        /// With Command held, which adds to what is selected.
+        adds: bool,
     },
     /// To this point, with no button held down.
     Move { x: f32, y: f32 },
@@ -104,10 +106,24 @@ pub fn clicks(button: Button, x: f32, y: f32, times: u8) -> Vec<Input> {
             y,
             count,
             down,
+            adds: false,
         };
         vec![event(true), event(false)]
     };
     (1..=times).map(click).collect()
+}
+
+/// A click with Command held.
+pub fn click_that_adds(x: f32, y: f32) -> Input {
+    let event = |down| Event::Mouse {
+        button: Button::Left,
+        x,
+        y,
+        count: 1,
+        down,
+        adds: true,
+    };
+    vec![event(true), event(false)]
 }
 
 /// A line without letting go of the button. Every movement is an input of its own, so that Stop does not have to wait for the end.
@@ -121,6 +137,7 @@ pub fn stroke(line: &[(f32, f32)]) -> Vec<Input> {
         y,
         count: 1,
         down: true,
+        adds: false,
     };
     let ways = line.windows(2).filter(|two| two[0] != two[1]);
     let moves = ways.map(|two| Event::Drag {
@@ -138,6 +155,7 @@ pub fn up(x: f32, y: f32) -> Event {
         y,
         count: 1,
         down: false,
+        adds: false,
     }
 }
 
@@ -206,6 +224,7 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
             y,
             count,
             down,
+            adds,
         } => window.and_then(|window| {
             let kind = match (button, down) {
                 (Button::Left, true) => NSEventType::LeftMouseDown,
@@ -213,7 +232,11 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
                 (Button::Right, true) => NSEventType::RightMouseDown,
                 (Button::Right, false) => NSEventType::RightMouseUp,
             };
-            mouse_event(kind, *x, *y, *count, window)
+            let event = mouse_event(kind, *x, *y, *count, window)?;
+            if *adds {
+                CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
+            }
+            Some(event)
         }),
         Event::Move { x, y } => {
             let kind = NSEventType::MouseMoved;

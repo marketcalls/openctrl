@@ -38,7 +38,11 @@ static OFFERS: [Offer; 29] = [
     ("close_app", "Closes an app.", &["app"]),
     ("open_url", "Opens a web page in the browser.", &["address"]),
     ("focus_window", "Brings a window to the front.", &["window"]),
-    ("press", "Presses a control.", &["control"]),
+    (
+        "press",
+        "Presses a control. In a list, this one is selected then and nothing else. With also, it is added to what is selected.",
+        &["control", "also?"],
+    ),
     ("double_click", "Clicks a control twice.", &["control"]),
     (
         "right_click",
@@ -212,6 +216,7 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
 fn kind(part: &str) -> Value {
     match part {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
+        "also" => json!({"type": "boolean"}),
         "x" | "y" | "to_x" | "to_y" => json!({"type": "number"}),
         "how" => json!({"type": "string", "enum": CLICKS.map(|(word, _)| word)}),
         "pages" => {
@@ -297,7 +302,13 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         "close_app" => Action::CloseApp(parts.words("app")?),
         "open_url" => Action::OpenUrl(Address::read(&parts.words("address")?)?.ok()?),
         "focus_window" => Action::FocusWindow(WindowId(parts.whole("window")?)),
-        "press" => Action::Press(parts.control("control")?),
+        "press" => {
+            let control = parts.control("control")?;
+            match parts.has("also") && parts.yes("also")? {
+                true => Action::Also(control),
+                false => Action::Press(control),
+            }
+        }
         "double_click" => Action::DoubleClick(parts.control("control")?),
         "right_click" => Action::RightClick(parts.control("control")?),
         "hover" => Action::Hover(parts.control("control")?),
@@ -453,6 +464,10 @@ impl Parts {
 
     fn whole(&mut self, name: &str) -> Option<u64> {
         self.0.remove(name)?.as_u64()
+    }
+
+    fn yes(&mut self, name: &str) -> Option<bool> {
+        self.0.remove(name)?.as_bool()
     }
 
     fn control(&mut self, name: &str) -> Option<ControlId> {
@@ -768,6 +783,28 @@ mod tests {
         }
         let unknown = json!({"do": "adjust", "what": "the bank account"});
         assert_eq!(read_action(&unknown), None);
+    }
+
+    #[test]
+    fn one_more_row_is_a_press_that_says_so() {
+        let press = |also: Value| read_action(&json!({"do": "press", "control": 7, "also": also}));
+        assert_eq!(press(json!(true)), Some(Action::Also(ControlId(7))));
+        for no in [json!(false), Value::Null] {
+            let expected = Some(Action::Press(ControlId(7)));
+            assert_eq!(
+                read(
+                    1,
+                    &json!({"n": 1, "do": "press", "control": 7, "also": no}).to_string()
+                ),
+                expected.map(Step::Do)
+            );
+        }
+        // Whoever does not get this wrong would lose what is selected.
+        assert_eq!(press(json!("yes")), None);
+        assert_eq!(
+            read_action(&json!({"do": "double_click", "control": 7, "also": true})),
+            None
+        );
     }
 
     #[test]

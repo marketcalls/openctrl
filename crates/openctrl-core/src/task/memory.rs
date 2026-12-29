@@ -343,6 +343,7 @@ pub(super) fn control(look: &Look, id: ControlId) -> Option<&Control> {
 pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + use<> {
     let (first, second) = match action {
         Action::Press(id)
+        | Action::Also(id)
         | Action::DoubleClick(id)
         | Action::RightClick(id)
         | Action::Hover(id)

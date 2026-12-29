@@ -84,7 +84,10 @@ impl Judge<'_> {
         let Some((place, thing)) = &self.told.agreed_to_delete else {
             return false;
         };
-        let presses = matches!(self.action, Action::Press(_) | Action::ClickAt { .. });
+        let presses = matches!(
+            self.action,
+            Action::Press(_) | Action::Also(_) | Action::ClickAt { .. }
+        );
         let button = self.target.control.as_ref();
         let button =
             button.filter(|button| presses && button.role == Role::Button && button.row.is_none());
@@ -130,7 +133,7 @@ impl Judge<'_> {
         let row = self.target.control.as_ref().and_then(|it| it.row.as_ref());
         let applies = match self.action {
             Action::Menu(_) | Action::Key(..) => true,
-            Action::Press(_) | Action::ClickAt { .. } => row.is_none(),
+            Action::Press(_) | Action::Also(_) | Action::ClickAt { .. } => row.is_none(),
             _ => false,
         };
         match self.target.selected.as_slice() {

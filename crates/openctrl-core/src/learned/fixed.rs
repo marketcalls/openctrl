@@ -82,9 +82,10 @@ impl Fixed<'_> {
             Deed::FocusWindow { app, title } => {
                 self.request.names(app) || self.request.names(title)
             }
-            Deed::Press(spot) | Deed::DoubleClick(spot) | Deed::RightClick(spot) => {
-                self.names(spot)
-            }
+            Deed::Press(spot)
+            | Deed::Also(spot)
+            | Deed::DoubleClick(spot)
+            | Deed::RightClick(spot) => self.names(spot),
             Deed::Hover(spot) => self.names(spot),
             Deed::SetValue(spot, text) | Deed::Type(spot, text) => {
                 self.request.names(text)
@@ -289,6 +290,7 @@ mod tests {
                 Deed::DoubleClick(cell("letter.txt")),
                 Deed::RightClick(cell("letter.txt")),
                 Deed::Press(cell("letter.txt")),
+                Deed::Also(cell("letter.txt")),
                 Deed::Press(cell("Delete")),
                 Deed::Press(cell("")),
                 Deed::Press(button("")),

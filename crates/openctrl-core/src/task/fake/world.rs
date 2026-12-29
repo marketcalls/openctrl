@@ -732,6 +732,7 @@ fn touch(action: &Action, target: &Target) -> String {
     };
     let action = match action {
         Action::Press(_) => "Press".into(),
+        Action::Also(_) => "Also press".into(),
         Action::SetValue(_, text) => format!("Fill {text} into"),
         Action::Type(_, text) => format!("Type {text} into"),
         Action::Replace { old, new, .. } => format!("Replace {old} by {new} in"),

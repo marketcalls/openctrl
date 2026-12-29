@@ -17,7 +17,7 @@ use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
     LOOK, MOST_NODES, Mac, around, arrange as places, dials, focus, front_window, kind, layout,
-    picture,
+    more, picture,
 };
 use crate::apps;
 use crate::seen::shown::{Wanted, settle, until_shown};
@@ -32,7 +32,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// How long to wait for a sign that something has worked.
-const SIGN: Duration = Duration::from_millis(800);
+pub(super) const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
 const BUSY: Duration = Duration::from_secs(4);
 /// A large app stores its work before it closes.
@@ -79,6 +79,7 @@ impl Mac {
                 drag_between(found, *from, *to, signal)
             }
             Action::Press(_) => press(found, signal),
+            Action::Also(_) => more::add(found, signal),
             Action::DoubleClick(_) => click(found, Button::Left, 2, signal),
             Action::RightClick(_) => right_click(found, signal),
             Action::SetValue(_, value) => set_value(found, value, self.watch.as_ref(), signal),
@@ -270,7 +271,7 @@ impl Found {
     }
 
     /// Directly before anything that is not sent as a key or a click. Those are checked one by one.
-    fn ready(&self, signal: &Signal) -> Result<(), Trouble> {
+    pub(super) fn ready(&self, signal: &Signal) -> Result<(), Trouble> {
         self.is_in_front()?;
         signal.check()
     }
@@ -462,7 +463,7 @@ fn hears(watch: Option<&Watch>, limit: Duration) -> bool {
 ///
 /// An app that opens a question answers only after it is closed, so no answer in time is normal. It takes in what it is sent in
 /// order. So once it answers a later question, it has got this.
-fn after_sending(sent: Result<(), Failed>, app: &Element) -> Done {
+pub(super) fn after_sending(sent: Result<(), Failed>, app: &Element) -> Done {
     match sent {
         Ok(()) => Ok(None),
         Err(Failed::NotPermitted) => Err(Failed::NotPermitted.into()),
@@ -481,7 +482,7 @@ fn after_sending(sent: Result<(), Failed>, app: &Element) -> Done {
     }
 }
 
-fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
+pub(super) fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     loop {
         // Also after a pause of the whole computer, there is a last look.

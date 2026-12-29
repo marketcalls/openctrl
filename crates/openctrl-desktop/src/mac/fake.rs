@@ -32,6 +32,8 @@ struct Screen {
     listed: Option<Vec<Listed>>,
     /// Fields that take a text without showing it.
     quiet: Vec<Element>,
+    /// Lists in which only one row can be selected.
+    single: Vec<Element>,
     /// Controls that never have the focus.
     unfocused: Vec<Element>,
     /// How long a window takes to get to its new place, and what is on its way.
@@ -373,6 +375,11 @@ pub fn takes_quietly(field: &Element) {
     screen(|it| it.quiet.push(field.clone()));
 }
 
+/// From now on only one row can be selected in this list.
+pub fn takes_only_the_last(list: &Element) {
+    screen(|it| it.single.push(list.clone()));
+}
+
 /// Does this directly before the next answer to this question.
 pub fn when_asked(element: &Element, name: &str, spring: impl FnOnce() + 'static) {
     let trap = Trap {
@@ -614,6 +621,9 @@ fn close_menus() {
 
 pub fn can_set(element: &Element, name: &str) -> Option<bool> {
     let role = get(element, "AXRole")?.ok().and_then(Value::text);
+    if name == "AXSelectedRows" {
+        return Some(matches!(role.as_deref(), Some("AXOutline" | "AXTable")));
+    }
     let takes_text = matches!(role.as_deref(), Some("AXTextField" | "AXTextArea"));
     Some(takes_text && matches!(name, "AXValue" | "AXFocused" | "AXSelectedTextRange"))
 }
@@ -645,7 +655,9 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
     }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
     let (slow, narrowest) = screen(|it| (it.slow, it.narrowest))?;
+    let is_single = screen(|it| it.single.contains(element))?;
     let value = &match value {
+        Value::Many(rows) if is_single => Value::Many(rows.last().cloned().into_iter().collect()),
         Value::Size(width, height) => Value::Size(width.max(narrowest), *height),
         value => value.clone(),
     };
@@ -762,7 +774,12 @@ fn take(event: &Event) -> Option<()> {
             }
             format!("key {code}")
         }
-        Event::Mouse { x, y, down, .. } => {
+        Event::Mouse {
+            x, y, down, adds, ..
+        } => {
+            if !down {
+                select_at(*x, *y, *adds);
+            }
             let way = if *down { "down" } else { "up" };
             format!("{way} {x} {y}")
         }
@@ -772,6 +789,26 @@ fn take(event: &Event) -> Option<()> {
     };
     let to = focus.unwrap_or_else(|| Element::app(APP));
     screen(|it| it.done.push((what, to)))
+}
+
+/// A click on an icon in a list selects it. With Command held the others stay selected, or this one goes.
+fn select_at(x: f32, y: f32, adds: bool) -> Option<()> {
+    let mut item = at(x, y)?.ok()?;
+    let list = loop {
+        let above = item.one("AXParent")?;
+        if above.text("AXRole").as_deref() == Some("AXList") {
+            break above;
+        }
+        item = above;
+    };
+    let before = list.many("AXSelectedChildren");
+    let mut now: Vec<_> = before.iter().filter(|_| adds).cloned().collect();
+    now.retain(|it| *it != item);
+    if !(adds && before.contains(&item)) {
+        now.push(item);
+    }
+    set(&list, "AXSelectedChildren", Value::Many(now));
+    Some(())
 }
 
 fn insert(field: &Element, typed: &str) {

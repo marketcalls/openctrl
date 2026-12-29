@@ -13,6 +13,8 @@ pub enum Action {
     OpenUrl(Address),
     FocusWindow(WindowId),
     Press(ControlId),
+    /// Adds this one to what is selected in its list. Nothing if it is selected already.
+    Also(ControlId),
     DoubleClick(ControlId),
     RightClick(ControlId),
     Hover(ControlId),

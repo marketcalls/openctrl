@@ -1,6 +1,7 @@
 mod cut;
 mod grid;
 mod menus;
+mod more;
 
 use super::keys::Wanted;
 use super::*;
@@ -122,7 +123,7 @@ impl Desktop for Desk {
         }
         let id = match action {
             Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
-            Action::Key(id, _) | Action::Type(id, _) => *id,
+            Action::Key(id, _) | Action::Type(id, _) | Action::Also(id) => *id,
             Action::Replace { control: id, .. } | Action::Select(id, _) => *id,
             Action::ReadText(id) | Action::Drag { from: id, .. } | Action::SetValue(id, _) => *id,
             // Nothing in the list is there.

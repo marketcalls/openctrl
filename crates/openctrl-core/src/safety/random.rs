@@ -493,6 +493,24 @@ fn a_risky_name_asks_whatever_presses_it() {
     }
 }
 
+/// "Also" is no way around a rule.
+#[test]
+fn one_more_in_a_selection_is_judged_like_a_press() {
+    let mut dice = Dice(8);
+    for round in 0..ROUNDS {
+        let mut case = anything(&mut dice);
+        let verdict = |case: &Case| match case.verdict() {
+            Verdict::Go(_) => "goes".into(),
+            Verdict::Never(why) => why,
+            Verdict::Ask(question) => format!("{} {}", question.title, question.about),
+        };
+        case.action = Action::Press(ID);
+        let press = verdict(&case);
+        case.action = Action::Also(ID);
+        assert_eq!(verdict(&case), press, "round {round}: {case:?}");
+    }
+}
+
 #[test]
 fn a_program_asks_whatever_opens_it() {
     let mut dice = Dice(9);

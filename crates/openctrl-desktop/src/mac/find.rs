@@ -107,6 +107,7 @@ impl Mac {
             Action::ClickAt { x, y, .. } => Ok(Aim::Point((*x, *y), None, here)),
             Action::DragAt { from, to } => Ok(Aim::Point(*from, Some(*to), here)),
             Action::Press(id)
+            | Action::Also(id)
             | Action::DoubleClick(id)
             | Action::RightClick(id)
             | Action::SetValue(id, _)

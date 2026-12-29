@@ -21,6 +21,8 @@ use crate::safety::Told;
 use crate::screen::{Control, Look, Place};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
+use std::borrow::Cow;
+use std::slice;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +67,10 @@ pub enum How {
     Press,
     DoubleClick,
     RightClick,
+    /// Selects this one, too.
+    Also,
+    /// A click with Control held. On a Mac that opens a menu, elsewhere it selects this one, too.
+    WithControl,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +116,7 @@ pub fn read(text: &str) -> Option<Touch> {
             tick,
         });
     }
-    let (how, name) = how(&words)?;
+    let (how, name) = one_more(&words).or_else(|| how(&words))?;
     let is_only_pointed_at = matches!(name, ["it" | "this" | "that" | "here" | "there" | "one"]);
     (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
 }
@@ -151,7 +157,8 @@ pub fn read_number(text: &str, numbered: &Numbered) -> Option<Touch> {
             if let Some((from, to)) = from_to(&words, one) {
                 return Some(Touch::Move(from, to));
             }
-            let (how, rest) = how(&words).unwrap_or((How::Press, &words));
+            let how = one_more(&words).or_else(|| how(&words));
+            let (how, rest) = how.unwrap_or((How::Press, &words));
             Some(Touch::Numbered(one(rest)?, how))
         }
     }
@@ -203,6 +210,18 @@ fn how<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
         name => name,
     };
     Some((how, name))
+}
+
+/// "Also click the contract", "command click the contract".
+fn one_more<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
+    let (first, rest) = words.split_first()?;
+    let more = match (*first, rest.first()?) {
+        ("also", _) | ("command", &"click") => How::Also,
+        ("control", &"click") => How::WithControl,
+        _ => return None,
+    };
+    let (how, name) = how(rest)?;
+    (how == How::Press).then_some((more, name))
 }
 
 impl Touch {
@@ -275,7 +294,9 @@ impl Touch {
                 return Touched::Over(typed_it());
             }
             Touch::Named(name, how) => {
-                let found = names::called(name, &look.controls);
+                let how = how.on(system);
+                let controls = how.among(&look.controls);
+                let found = names::called(name, &controls);
                 let control = match &found[..] {
                     [] => {
                         let opened = self.open_menu(system, &look, told, hands);
@@ -317,6 +338,10 @@ impl Touch {
                 let Some(control) = same(before, &look.controls) else {
                     return Touched::Over(Outcome::Said(NOT_THERE.into()));
                 };
+                let how = how.on(system);
+                if how.among(slice::from_ref(control)).is_empty() {
+                    return Touched::Over(Outcome::Said(NOT_IN_A_LIST.into()));
+                }
                 (how.action(control), how.done(control))
             }
             Touch::Move(from, to) => {
@@ -334,6 +359,8 @@ impl Touch {
 }
 
 const NOT_THERE: &str = "It is not there any more. Say \u{201c}show numbers\u{201d} again.";
+const NOT_IN_A_LIST: &str =
+    "This is not in a list. Only things in a list can be selected together.";
 const MOVED: &str = "Dragged it there";
 
 /// Nothing with this name.
@@ -385,6 +412,27 @@ impl How {
             How::Press => Action::Press(control.id),
             How::DoubleClick => Action::DoubleClick(control.id),
             How::RightClick => Action::RightClick(control.id),
+            How::Also | How::WithControl => Action::Also(control.id),
+        }
+    }
+
+    fn on(self, system: Option<System>) -> How {
+        match (self, system) {
+            (How::WithControl, Some(System::Mac)) => How::RightClick,
+            (How::WithControl, _) => How::Also,
+            (how, _) => how,
+        }
+    }
+
+    /// Those that this can be done to.
+    fn among(self, controls: &[Control]) -> Cow<'_, [Control]> {
+        match self {
+            How::Also => controls
+                .iter()
+                .filter(|it| it.role.can_be_selected())
+                .cloned()
+                .collect(),
+            _ => controls.into(),
         }
     }
 
@@ -393,6 +441,7 @@ impl How {
             How::Press => "Pressed",
             How::DoubleClick => "Double-clicked",
             How::RightClick => "Right-clicked",
+            How::Also | How::WithControl => "Also selected",
         };
         match shown(control) {
             name if name.is_empty() => format!("{does} it"),

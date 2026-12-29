@@ -17,6 +17,7 @@ mod keys;
 mod kind;
 mod layout;
 mod menu;
+mod more;
 #[cfg(test)]
 mod on_screen;
 mod picture;

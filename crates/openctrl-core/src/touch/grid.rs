@@ -120,7 +120,8 @@ impl Grid {
             Chosen::Press(cell, how) => {
                 let (x, y) = middle(cell);
                 let (click, done) = match how {
-                    How::Press => (Click::Once, "Clicked there"),
+                    // Nobody knows what is there, so there is no list to select more in.
+                    How::Press | How::Also | How::WithControl => (Click::Once, "Clicked there"),
                     How::DoubleClick => (Click::Twice, "Double-clicked there"),
                     How::RightClick => (Click::Right, "Right-clicked there"),
                 };

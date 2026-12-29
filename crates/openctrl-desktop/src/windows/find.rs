@@ -157,6 +157,7 @@ impl Desk {
                 Ok(Aim::Control(remembered(from)?, Some(remembered(to)?), here))
             }
             Action::Press(id)
+            | Action::Also(id)
             | Action::DoubleClick(id)
             | Action::RightClick(id)
             | Action::Hover(id)

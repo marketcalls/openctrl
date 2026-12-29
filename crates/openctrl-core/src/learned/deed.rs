@@ -19,6 +19,7 @@ pub(super) enum Deed {
         title: String,
     },
     Press(Spot),
+    Also(Spot),
     DoubleClick(Spot),
     RightClick(Spot),
     Hover(Spot),
@@ -65,6 +66,7 @@ impl Deed {
                 }
             }
             Action::Press(_) => Deed::Press(control()?),
+            Action::Also(_) => Deed::Also(control()?),
             Action::DoubleClick(_) => Deed::DoubleClick(control()?),
             Action::RightClick(_) => Deed::RightClick(control()?),
             Action::Hover(_) => Deed::Hover(control()?),
@@ -117,6 +119,7 @@ impl Deed {
                 Action::FocusWindow(the_only_window(look, app, title)?.id)
             }
             Deed::Press(spot) => Action::Press(on(spot)?),
+            Deed::Also(spot) => Action::Also(on(spot)?),
             Deed::DoubleClick(spot) => Action::DoubleClick(on(spot)?),
             Deed::RightClick(spot) => Action::RightClick(on(spot)?),
             Deed::Hover(spot) => Action::Hover(on(spot)?),
@@ -151,6 +154,7 @@ impl Deed {
     pub fn spot(&self) -> Option<&Spot> {
         match self {
             Deed::Press(spot)
+            | Deed::Also(spot)
             | Deed::DoubleClick(spot)
             | Deed::RightClick(spot)
             | Deed::Hover(spot)
@@ -243,4 +247,37 @@ struct KeyNames {
     shift: bool,
     alt: bool,
     other: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::{Control, ControlId, Role, Window};
+
+    /// As a simple press, a saved task would copy only the last file.
+    #[test]
+    fn a_saved_task_still_selects_one_more() {
+        let row = |id, name: &str| Control {
+            id: ControlId(id),
+            role: Role::Row,
+            name: name.into(),
+            enabled: true,
+            ..Control::default()
+        };
+        let look = Look {
+            window: Some(Window::default()),
+            controls: vec![row(1, "invoice.pdf"), row(2, "contract.pdf")],
+            ..Look::default()
+        };
+        let target = Target {
+            window: look.window.clone(),
+            control: Some(look.controls[1].clone()),
+            ..Target::default()
+        };
+        let also = Action::Also(ControlId(2));
+        let deed = Deed::of(&also, &target, &look).unwrap();
+        let written = serde_json::to_string(&deed).unwrap();
+        let deed: Deed = serde_json::from_str(&written).unwrap();
+        assert_eq!(deed.in_look(&look), Some(also));
+    }
 }

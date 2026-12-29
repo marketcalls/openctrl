@@ -445,7 +445,11 @@ fn write(value: &Value) -> Option<CFRetained<CFType>> {
             };
             measure(AXValueType::CFRange, NonNull::from(&mut range).cast())
         }
-        Value::Point(..) | Value::Size(..) | Value::Many(_) => None,
+        Value::Many(elements) => {
+            let elements: Vec<_> = elements.iter().map(|it| it.0.clone()).collect();
+            Some(any(CFArray::from_retained_objects(&elements).as_opaque()))
+        }
+        Value::Point(..) | Value::Size(..) => None,
     }
 }
 

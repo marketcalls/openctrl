@@ -523,6 +523,50 @@ fn a_program_in_a_folder_is_known_although_windows_hides_its_ending() {
 }
 
 #[test]
+#[ignore = "opens a folder"]
+fn a_second_file_is_selected_together_with_the_first() {
+    let folder = Folder::new("several");
+    let names = ["letter", "photo", "report"];
+    for name in names {
+        folder.write(&format!("{name}.txt"), "words");
+    }
+    let opened = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let has = |it: &Look, name: &str| {
+        let mut rows = it.controls.iter().filter(|it| it.role == Role::Row);
+        rows.any(|it| it.name.contains(name))
+    };
+    let look = look_until(&mut windows, |it| names.iter().all(|name| has(it, name)));
+    let run = |windows: &mut Windows, action: Action| {
+        let target = windows.find(&action, &look).unwrap();
+        windows.act(approve(&action, &target), &Signal::default())
+    };
+    assert_eq!(
+        run(&mut windows, Action::Press(row(&look, "letter"))),
+        Ok(None)
+    );
+    // The second time it stays selected.
+    for _ in 0..2 {
+        assert_eq!(
+            run(&mut windows, Action::Also(row(&look, "report"))),
+            Ok(None)
+        );
+    }
+    let bin = Action::Key(row(&look, "report"), key("delete", false));
+    let selected = wait_for(|| {
+        let target = windows.find(&bin, &look).ok()?;
+        (target.selected.len() == 2).then_some(target.selected)
+    });
+    let selected = selected.expect("not two of them are selected");
+    assert!(
+        selected[0].contains("letter") && selected[1].contains("report"),
+        "{selected:?}"
+    );
+}
+
+#[test]
 #[ignore = "puts a file on the desktop"]
 fn a_program_on_the_desktop_is_known_too() {
     let desktop = PathBuf::from(env::var("USERPROFILE").unwrap()).join("Desktop");

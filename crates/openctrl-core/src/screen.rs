@@ -98,6 +98,14 @@ pub enum Role {
     Other,
 }
 
+impl Role {
+    /// Whether a click selects it in its list. Anything else does something instead.
+    pub fn can_be_selected(self) -> bool {
+        use Role::*;
+        matches!(self, Row | Cell | Image | Group | Text | TextField | Other)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Control {
     pub id: ControlId,
