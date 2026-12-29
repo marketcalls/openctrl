@@ -1,3 +1,4 @@
+mod asks;
 mod cut;
 mod grid;
 mod menus;
@@ -30,6 +31,7 @@ struct Desk {
     /// Where it stands in the first control. Nothing if the app does not say so, and then everything comes to the end.
     caret: Option<usize>,
     window: u64,
+    dialog: bool,
     /// There is more in the window than the list shows.
     cut: bool,
     picture: Option<Picture>,
@@ -79,6 +81,7 @@ impl Desk {
     fn window(&self) -> Window {
         Window {
             id: WindowId(self.window),
+            dialog: self.dialog,
             app: self.app(),
             address: self.address.map(|it| Ok(it.into())),
             place: Place {
@@ -399,7 +402,7 @@ fn wants(text: &str) -> Touched {
 /// Nobody who only listens would notice that nothing was saved.
 #[test]
 fn nothing_is_called_saved_while_the_app_still_asks() {
-    let asks = wants("It asks something first.\nWhat should I answer?");
+    let asks = wants(ASKS);
     let page = || Desk::browser(controls(&[(Role::Button, "Reload")]));
     for (said, done_text) in [("save", "Saved"), ("close tab", "Closed the tab")] {
         // It comes up a moment later.
@@ -424,14 +427,14 @@ fn nothing_is_called_saved_while_the_app_still_asks() {
         assert_eq!(says(said, &mut desk), done(done_text));
         assert_eq!(desk.looked, 2, "it does not wait any longer");
     }
-    // It was there before, and "save" is said to it.
+    // It was there before, and "save" did not end it.
     let mut desk = page();
     let dialog = Window {
         dialog: true,
         ..desk.window()
     };
     desk.then = Some((0, dialog));
-    assert_eq!(says("save", &mut desk), done("Saved"));
+    assert_eq!(says("save", &mut desk), asks);
 }
 
 #[test]

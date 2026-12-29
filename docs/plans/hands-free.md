@@ -55,7 +55,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,
   nothing is clicked.
 - **"Saved", "Closed the tab" and "Copied"** are only said if it is so. If the app asks something first, such as where to save it,
-  openctrl passes the question on. If nothing was selected, it says that nothing was copied.
+  openctrl says so. "Click" and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As
+  long as the question is open, nothing is called saved. If nothing was selected, openctrl says that nothing was copied.
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.

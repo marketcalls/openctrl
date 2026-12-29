@@ -508,7 +508,8 @@ fn press_keys(
     Touched::Over(Outcome::Done(stroke.done()))
 }
 
-const ASKS: &str = "It asks something first.\nWhat should I answer?";
+const ASKS: &str =
+    "It asks something first.\nSay \u{201c}click\u{201d} and the name of the button.";
 
 /// So often, and so long each time, openctrl looks whether something came of the keys.
 const LOOKS: u32 = 4;
@@ -547,7 +548,8 @@ fn asks_first(before: &Look, hands: &mut Hands) -> bool {
             return false; // it is saved, or another tab is there
         }
     }
-    false
+    // What asked before is still open.
+    dialog(before).is_some()
 }
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {

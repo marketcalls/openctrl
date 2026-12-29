@@ -1,7 +1,7 @@
 //! What openctrl does instead of pressing the keys that usually stand for it.
 
 use super::keys::{Stroke, Wanted};
-use super::{ASKS, Touched, asks_first};
+use super::{ASKS, Touched, asks_first, names};
 use crate::action::{Action, Direction};
 use crate::local;
 use crate::safety::Told;
@@ -32,7 +32,14 @@ pub(super) fn of_keys(
             Some(to_the_end(Direction::Down, look, told, hands))
         }
         Wanted::NewLine | Wanted::NewParagraph => only_one_line(look),
-        Wanted::CloseWindow => by_its_button(look, told, hands),
+        Wanted::CloseWindow => {
+            let button = buttons(look).find(|it| it.name == "Close window")?;
+            Some(by_its_button(button, *wanted, look, told, hands))
+        }
+        Wanted::Save => {
+            let button = saves_in_dialog(look)?;
+            Some(by_its_button(button, *wanted, look, told, hands))
+        }
         _ => None,
     }
 }
@@ -108,14 +115,30 @@ fn only_one_line(look: &Look) -> Option<Touched> {
     Some(Touched::Over(Outcome::Said(why.into())))
 }
 
-/// The button in the corner closes all of it. In many apps the keys close only a tab.
-fn by_its_button(look: &Look, told: &Told, hands: &mut Hands) -> Option<Touched> {
-    let is_it = |it: &&Control| it.role == Role::Button && it.enabled && it.name == "Close window";
-    let button = look.controls.iter().find(is_it)?;
+fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
+    let is_button = |it: &&Control| it.role == Role::Button && it.enabled;
+    look.controls.iter().filter(is_button)
+}
+
+/// A window that asks where to save something, or whether to, does not know the keys for it. Nothing if it could be more than one.
+fn saves_in_dialog(look: &Look) -> Option<&Control> {
+    look.window.as_ref().filter(|window| window.dialog)?;
+    let mut found = buttons(look).filter(|it| names::is_whole("save", it));
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// The button in the corner of a window closes all of it. In many apps the keys close only a tab.
+fn by_its_button(
+    button: &Control,
+    wanted: Wanted,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+) -> Touched {
     let pressed = local::step(&Action::Press(button.id), look, told, hands);
-    Some(Touched::Over(match pressed {
+    Touched::Over(match pressed {
         Err(end) => end,
         Ok(_) if asks_first(look, hands) => Outcome::Said(ASKS.into()),
-        Ok(_) => Outcome::Done(Wanted::CloseWindow.done().into()),
-    }))
+        Ok(_) => Outcome::Done(wanted.done().into()),
+    })
 }

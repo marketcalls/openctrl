@@ -85,7 +85,7 @@ impl Local {
             (_, Err(end)) => end,
             // It has not closed yet, and the person may not look at it.
             (Local::Close(app), Ok(Some(_))) => Outcome::Said(format!(
-                "{} asks something before it closes. What should I answer?",
+                "{} asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.",
                 app.name
             )),
             (_, Ok(place)) => Outcome::Done(place.map_or_else(|| self.done(), saved_in)),
@@ -788,7 +788,7 @@ mod tests {
             signal: &Signal::default(),
         };
         let outcome = Local::Close(app).carry_out(&Told::default(), &mut hands);
-        let asks = "Notes asks something before it closes. What should I answer?";
+        let asks = "Notes asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.";
         assert_eq!(outcome, Outcome::Said(asks.into()));
     }
 

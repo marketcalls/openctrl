@@ -157,10 +157,7 @@ fn a_window_closes_by_its_own_button() {
     };
     desk.then = Some((1, asks));
     let said = says("close this window", &mut desk);
-    assert_eq!(
-        said,
-        wants("It asks something first.\nWhat should I answer?")
-    );
+    assert_eq!(said, wants(ASKS));
     // Some have none, or show it only under the pointer. Then the keys, but not those that close only a tab.
     for (system, is_browser, pressed) in [
         (System::Mac, false, "main w"),
