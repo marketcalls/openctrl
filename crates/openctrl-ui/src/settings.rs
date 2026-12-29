@@ -17,10 +17,10 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::Updates;
 use gpui::{
-    AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, Role, SharedString, Size, StatefulInteractiveElement,
-    Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions, div, point,
-    prelude::FluentBuilder, px, size,
+    App, AppContext, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, Role, SharedString, Size,
+    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
+    div, point, prelude::FluentBuilder, px, size,
 };
 use openctrl_core::Address;
 use openctrl_core::safety::messenger_sites;
@@ -226,6 +226,8 @@ impl SettingsWindow {
     pub fn show(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         self.view = view;
         self.wrong = None;
+        self.preferences
+            .update(cx, |preferences, cx| preferences.set_not_again(None, cx));
         self.add.update(cx, |add, cx| {
             add.set_placeholder(match view {
                 View::HiddenSites => "Add a site, such as example.com",
@@ -247,6 +249,13 @@ impl SettingsWindow {
             self.look_at_speech(cx);
         }
         cx.notify();
+    }
+
+    /// Whether something was typed that would be lost.
+    pub fn has_words(&self, cx: &App) -> bool {
+        !self.add.read(cx).text().is_empty()
+            || self.speech.has_words(cx)
+            || self.ai.read(cx).has_words(cx)
     }
 
     fn change(
@@ -535,19 +544,6 @@ impl SettingsWindow {
         ))
     }
 
-    fn list_of_permissions(&self, cx: &mut Context<Self>) -> Div {
-        let weak = cx.weak_entity();
-        permission_rows(&self.permissions, &self.theme, |index| {
-            let weak = weak.clone();
-            let ask = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.preferences.read(cx).home().ask_for(index);
-                });
-            };
-            Button::new("Allow", Kind::Quiet, &self.theme, ask).in_window()
-        })
-    }
-
     fn hidden_apps(&self, cx: &mut Context<Self>) -> Div {
         let hidden = self.preferences.read(cx).settings().hidden.clone();
         let apps = hidden.into_iter().filter(|entry| !is_site(entry, self));
@@ -755,7 +751,9 @@ impl Render for SettingsWindow {
             View::Page(Page::Safety) => self.safety(cx),
             View::Page(Page::Privacy) => self.privacy(cx),
             View::Page(Page::Updates) => self.updates(cx),
-            View::Permissions => self.list_of_permissions(cx),
+            View::Permissions => {
+                permission_rows(&self.permissions, None, &theme, &self.preferences, cx)
+            }
             View::HiddenApps => self.hidden_apps(cx),
             View::HiddenSites => self.hidden_sites(cx),
             View::Messengers => self.messengers(cx),
@@ -819,8 +817,8 @@ pub fn window_options() -> WindowOptions {
 pub mod tests {
     use super::ai::limits;
     use super::*;
-    use crate::home::SpeechModel;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::home::{OpenAgain, SpeechModel};
     use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -956,6 +954,34 @@ pub mod tests {
         desk.click(shortcut::short_name(Keys::ShiftAltSpace), cx);
         assert_eq!(desk.settings(cx).shortcut, Keys::ShiftAltSpace);
         assert_eq!(desk.problem(cx), None);
+    }
+
+    #[gpui::test]
+    fn who_allowed_the_screen_can_open_openctrl_again(cx: &mut TestAppContext) {
+        const AGAIN: &str = "Open openctrl again";
+        let desk = Desk::new(cx);
+        let wanted = Rc::new(std::cell::Cell::new(0));
+        let count = wanted.clone();
+        cx.update(|cx| {
+            let hear = move |_, _: &OpenAgain, _: &mut App| count.set(count.get() + 1);
+            cx.subscribe(&desk.preferences, hear).detach();
+        });
+        desk.click("Show the permissions", cx);
+        assert!(!desk.shows(AGAIN, cx));
+        desk.click("Allow See the screen", cx);
+        assert_eq!(*desk.home.asked.borrow(), [2]);
+        desk.click(AGAIN, cx);
+        assert_eq!(wanted.get(), 1);
+        let refuse = |preferences: &mut Preferences, cx: &mut Context<Preferences>| {
+            preferences.set_not_again(Some("A task still runs."), cx);
+        };
+        desk.preferences.update(cx, refuse);
+        cx.run_until_parked();
+        assert!(desk.shows("not again", cx) && desk.shows(AGAIN, cx));
+        // The next time that somebody looks here, that is long over.
+        desk.click("General", cx);
+        desk.click("Show the permissions", cx);
+        assert!(!desk.shows("not again", cx) && desk.shows(AGAIN, cx));
     }
 
     #[gpui::test]
@@ -1483,7 +1509,13 @@ pub mod tests {
         let no = "Sarvam does not take this key.".to_string();
         *desk.home.refuses_speech_key.borrow_mut() = Some(no);
         desk.click("speech key", cx);
+        let has_words = |cx: &TestAppContext| {
+            let read = |window: &SettingsWindow, cx: &App| window.has_words(cx);
+            desk.window.read_with(cx, read).unwrap()
+        };
+        assert!(!has_words(cx));
         desk.write("wrong", cx);
+        assert!(has_words(cx), "a new start would lose it");
         desk.click("Connect to Sarvam", cx);
         assert!(desk.shows("wrong speech key", cx));
         assert!(!desk.shows("Remove the speech key", cx));

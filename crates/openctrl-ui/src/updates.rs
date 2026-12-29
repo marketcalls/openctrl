@@ -35,6 +35,15 @@ pub trait Updater {
         false
     }
 
+    /// Starts this version once more, because a permission counts only then. It says whether that worked, and then this process has
+    /// to end. `listens` is as for a new version.
+    fn open_again(&self, listens: bool) -> Job<bool>;
+
+    /// `open_again` has started this one.
+    fn was_opened_again(&self) -> bool {
+        false
+    }
+
     fn open_download_page(&self);
 }
 
@@ -136,6 +145,11 @@ impl Updates {
         &self.known
     }
 
+    /// It ends with a new start by itself.
+    pub fn is_installing(&self) -> bool {
+        matches!(self.known, Known::Loading(..) | Known::Waiting(_))
+    }
+
     /// Only what the person should hear without having asked.
     pub fn news(&self) -> Option<News> {
         match &self.known {
@@ -152,11 +166,7 @@ impl Updates {
 
     /// The person wants to know now.
     pub fn look(&mut self, cx: &mut Context<Self>) {
-        let working = matches!(
-            self.known,
-            Known::Looking | Known::Loading(..) | Known::Waiting(_)
-        );
-        if !working {
+        if self.known != Known::Looking && !self.is_installing() {
             self.look_as(true, cx);
         }
     }
@@ -245,6 +255,8 @@ pub mod tests {
         pub installs: Result<(), String>,
         pub looked: Cell<bool>,
         pub failed: Option<String>,
+        /// The system does not start it a second time.
+        pub cannot_open_again: bool,
         /// Everything it did, in order.
         pub did: Arc<Mutex<Vec<&'static str>>>,
     }
@@ -256,6 +268,7 @@ pub mod tests {
                 installs: Ok(()),
                 looked: Cell::new(false),
                 failed: None,
+                cannot_open_again: false,
                 did: Arc::default(),
             }
         }
@@ -299,6 +312,18 @@ pub mod tests {
                 false => "hand over",
             };
             Box::new(move || did.lock().unwrap().push(what))
+        }
+
+        fn open_again(&self, listens: bool) -> Job<bool> {
+            let (did, works) = (self.did.clone(), !self.cannot_open_again);
+            let what = match listens {
+                true => "open again and listen",
+                false => "open again",
+            };
+            Box::new(move || {
+                did.lock().unwrap().push(what);
+                works
+            })
         }
 
         fn open_download_page(&self) {

@@ -65,5 +65,9 @@ impl Updater for ThisVersion {
         Box::new(|| {})
     }
 
+    fn open_again(&self, _: bool) -> Job<bool> {
+        Box::new(|| false)
+    }
+
     fn open_download_page(&self) {}
 }

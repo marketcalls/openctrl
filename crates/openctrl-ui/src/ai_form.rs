@@ -159,6 +159,18 @@ impl AiForm {
         matches!(self.state, State::Works(_)) && ai.map(place) == self.at
     }
 
+    /// Whether something was typed that is not kept yet.
+    pub fn has_words(&self, cx: &App) -> bool {
+        let kept = self.preferences.read(cx).settings().ai.as_ref();
+        let address = kept.and_then(|ai| ai.address.as_deref());
+        let another = self.service.read(cx).chosen() == Some(self.services.len());
+        // While the service is asked, the key is in no field any more.
+        self.state == State::Asking
+            || !self.key.read(cx).text().is_empty()
+            || another && self.address.read(cx).text() != address.unwrap_or_default()
+            || self.searching && !self.search.read(cx).text().is_empty()
+    }
+
     fn choose_service(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = false;
         self.offered.clear();
@@ -845,6 +857,44 @@ mod tests {
         assert_eq!(*desk.home.forgot.borrow(), ["Big AI"]);
         assert_eq!(desk.ai(cx), None);
         assert_eq!(desk.state(cx), State::WantsKey(None));
+    }
+
+    /// Or a new start of openctrl would lose it.
+    #[gpui::test]
+    fn it_is_known_what_was_typed_and_is_not_kept_yet(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let has_words = |cx: &TestAppContext| {
+            let read = |form: &AiForm, cx: &App| form.has_words(cx);
+            desk.window.read_with(cx, read).unwrap()
+        };
+        desk.choose("Service", "Big AI", cx);
+        assert!(!has_words(cx));
+        desk.write("my-key", cx);
+        assert!(has_words(cx));
+        desk.answers("Big AI", works(vec![model("small", true)], true));
+        cx.simulate_keystrokes(desk.window.into(), "enter");
+        let ask = |form: &mut AiForm, window: &mut Window, cx: &mut Context<AiForm>| {
+            form.connect(Some("my-key".into()), window, cx);
+            assert!(form.has_words(cx), "the service has not answered yet");
+        };
+        desk.window.update(cx, ask).unwrap();
+        cx.run_until_parked();
+        assert!(!has_words(cx), "now it is in the key store");
+        desk.choose("Model", ANOTHER_MODEL, cx);
+        assert!(!has_words(cx));
+        desk.write("lar", cx);
+        assert!(has_words(cx));
+        let at = "http://localhost:9000/v1";
+        desk.choose("Service", ANOTHER_SERVICE, cx);
+        assert!(!has_words(cx));
+        desk.write(at, cx);
+        assert!(has_words(cx));
+        desk.keys("enter", cx);
+        assert!(has_words(cx), "nobody answers there, so it is not kept");
+        desk.answers(at, works(vec![model("one", true)], false));
+        desk.click("Connect", cx);
+        assert!(desk.ai(cx).is_some_and(|ai| ai.address.is_some()));
+        assert!(!has_words(cx));
     }
 
     /// Whoever changes their mind must not get the first service because it was slower.

@@ -265,7 +265,7 @@ impl Bar {
     }
 
     /// Whether somebody else would interrupt the person here. Not if it is only open, because it can listen for hours.
-    fn uses(&self, cx: &App) -> bool {
+    pub fn uses(&self, cx: &App) -> bool {
         let has_words = self.scene.is_none() && !self.input.read(cx).text().trim().is_empty();
         let may_be_music = self.open.is_some_and(|open| open.plays || open.taken);
         has_words

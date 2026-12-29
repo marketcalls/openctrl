@@ -1,8 +1,8 @@
 //! What settings and first start are made of, besides the parts they share with the bar. Everything here also works without a mouse.
 
-use crate::home::Permission;
+use crate::home::{OpenAgain, Permission, Preferences};
 use crate::icon::{self, Icon};
-use crate::parts::{Button, SEMIBOLD, pressable, reachable};
+use crate::parts::{Button, Kind, SEMIBOLD, pressable, reachable};
 use crate::text_input::TextInput;
 use crate::theme::Theme;
 use gpui::{
@@ -176,15 +176,34 @@ pub fn choice_row(
 }
 
 /// What the person allowed in the system, and a button for what is missing.
+/// `next` is the one to allow first, if that matters.
 pub fn permission_rows(
     permissions: &[Permission],
+    next: Option<usize>,
     theme: &Theme,
-    allow: impl Fn(usize) -> Button,
+    preferences: &Entity<Preferences>,
+    cx: &App,
 ) -> Div {
     let list = permissions.iter().enumerate().map(|(index, permission)| {
+        let press = |change: fn(&mut Preferences, usize, &mut Context<Preferences>)| {
+            let preferences = preferences.clone();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                preferences.update(cx, |preferences, cx| change(preferences, index, cx));
+            }
+        };
+        let button = |label, press| {
+            let button = Button::new(label, Kind::Quiet, theme, press).in_window();
+            match next == Some(index) {
+                true => button.main(),
+                false => button,
+            }
+        };
+        let waits = preferences.read(cx).waits_for_new_start(index, permission);
         let end = match permission.granted {
             true => allowed(theme).into_any_element(),
-            false => allow(index)
+            false if waits => button("Open openctrl again", press(|_, _, cx| cx.emit(OpenAgain)))
+                .into_any_element(),
+            false => button("Allow", press(Preferences::ask_for))
                 .named(format!("Allow {}", permission.name))
                 .into_any_element(),
         };
@@ -195,7 +214,23 @@ pub fn permission_rows(
             end,
         )
     });
-    rows(list.collect(), theme)
+    let list = rows(list.collect(), theme);
+    let not_again = preferences.read(cx).not_again().map(|why| {
+        let warning = Icon::Warning.draw(icon::SIZE, theme.warning);
+        notice(
+            warning.into_any_element(),
+            "openctrl did not open again",
+            why,
+            theme,
+        )
+        .debug_selector(|| "not again".into())
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(list)
+        .children(not_again)
 }
 
 fn allowed(theme: &Theme) -> Div {

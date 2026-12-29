@@ -188,6 +188,8 @@ pub struct Permission {
     pub name: String,
     pub reason: String,
     pub granted: bool,
+    /// Whatever the person allows, the system goes on saying no until openctrl was opened again.
+    pub new_start: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,11 +206,19 @@ pub struct Preferences {
     shortcuts: Box<dyn Shortcuts>,
     settings: Settings,
     problem: Option<String>,
+    /// The permissions that the person went to allow since this start.
+    asked_for: Vec<usize>,
+    not_again: Option<&'static str>,
 }
 
 pub struct Changed;
 
 impl EventEmitter<Changed> for Preferences {}
+
+/// The person wants openctrl to open again, because a permission counts only then.
+pub struct OpenAgain;
+
+impl EventEmitter<OpenAgain> for Preferences {}
 
 impl Preferences {
     pub fn new(home: Rc<dyn Home>, shortcuts: Box<dyn Shortcuts>) -> Preferences {
@@ -218,6 +228,8 @@ impl Preferences {
             shortcuts,
             settings,
             problem,
+            asked_for: Vec::new(),
+            not_again: None,
         }
     }
 
@@ -291,6 +303,31 @@ impl Preferences {
     /// A new version of openctrl is about to start and needs the keys.
     pub fn let_go_of_shortcut(&mut self) {
         self.shortcuts.let_go();
+    }
+
+    /// Leads the person to where they can allow it.
+    pub fn ask_for(&mut self, permission: usize, cx: &mut Context<Self>) {
+        self.home.ask_for(permission);
+        self.asked_for.push(permission);
+        cx.emit(Changed);
+        cx.notify();
+    }
+
+    /// Whether the person may have allowed it already, and only a new start can tell.
+    pub fn waits_for_new_start(&self, index: usize, permission: &Permission) -> bool {
+        permission.new_start && !permission.granted && self.asked_for.contains(&index)
+    }
+
+    /// Why openctrl did not open again when the person wanted it, in words for them.
+    pub fn not_again(&self) -> Option<&'static str> {
+        self.not_again
+    }
+
+    pub fn set_not_again(&mut self, why: Option<&'static str>, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.not_again, why) != why {
+            cx.emit(Changed);
+            cx.notify();
+        }
     }
 
     pub fn theme(&self, window: &Window) -> Theme {
@@ -430,6 +467,7 @@ pub mod tests {
                 name: name.into(),
                 reason: format!("Why: {name}"),
                 granted,
+                new_start: name == "See the screen",
             };
             let asked_for = if self.allows_everything {
                 0

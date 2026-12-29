@@ -71,7 +71,9 @@ fn main() -> std::process::ExitCode {
             Ok(Begin::Alone(line)) => run(options, Some(line), no_update, || {}),
             Ok(Begin::Unknown) | Err(_) => run(options, None, no_update, || {}),
         },
-        Ok(Start::UpdateFailed(options, before)) => run(options, None, before, || {}),
+        Ok(Start::UpdateFailed(options, before) | Start::Again(options, before)) => {
+            run(options, None, before, || {});
+        }
         Ok(Start::Updated(options, before, folder)) => {
             // Without its sign, the old version takes its place again. So this is not worth more than a line in the log.
             let signs = openctrl_update::Signs::begin(&folder);

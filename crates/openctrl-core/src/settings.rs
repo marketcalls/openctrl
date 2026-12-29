@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
     pub first_start_done: bool,
+    /// The first start has asked for an AI, and goes on after that. The answer can be that the person wants none yet.
+    pub ai_asked: bool,
     pub shortcut: Keys,
     /// The bar stays when the work is done.
     pub keep_visible: bool,
@@ -116,6 +118,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             first_start_done: false,
+            ai_asked: false,
             shortcut: Keys::default(),
             keep_visible: false,
             appearance: Appearance::default(),
@@ -147,6 +150,7 @@ impl Settings {
         let first = Settings::default();
         let settings = Settings {
             first_start_done: file.take("first_start_done", first.first_start_done),
+            ai_asked: file.take("ai_asked", first.ai_asked),
             shortcut: file.take("shortcut", first.shortcut),
             keep_visible: file.take("keep_visible", first.keep_visible),
             appearance: file.take("appearance", first.appearance),
@@ -210,6 +214,7 @@ mod tests {
     fn changed() -> Settings {
         Settings {
             first_start_done: true,
+            ai_asked: true,
             shortcut: Keys::ControlAltSpace,
             appearance: Appearance::Dark,
             ai: Some(AiChoice {

@@ -15,5 +15,9 @@ The windows ask everything through one trait, `Home`, so they are tested without
 - [ ] Which apps count as encrypted mail and messaging comes from the safety rules. Until then the list is empty.
 - [ ] Your AI: provider, model, key, daily limit, coding agents. Needs the AI connection.
 - [x] First start: choose the AI, connect, allow three things, try a command.
+- [x] Seeing the screen counts only after a new start on a Mac. So after a click on Allow, the button becomes "Open openctrl
+      again", in the welcome and in Settings. It carries on where the person was, also without an AI. It waits for nobody: while a
+      task runs, or something typed would be lost, it says so and does nothing.
+- [ ] By hand on a Mac: allow the screen, choose "Later" in the question of the system, and click "Open openctrl again".
 - [ ] Updates, with the way back to the version before.
 - [ ] Saved tasks and Activity, together with learned tasks.

@@ -12,7 +12,10 @@ use std::{fs, io};
 
 /// With this option the old version starts itself again after a new one did not run.
 pub const FAILED: &str = "--update-failed";
-/// Comes after one of the options for an update. The old version writes it and the new one reads it, so no version may drop it.
+/// With this option openctrl opens itself again, because the person has allowed something that counts only then. A new version can
+/// stand in the place of the one that writes it, so no version may drop it.
+pub const AGAIN: &str = "--again";
+/// Comes after one of the others. The old version writes it and the new one reads it, so no version may drop it.
 pub const LISTENS: &str = "--listens";
 const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
 /// A little less than a day, or it would be a bit later every day.
@@ -23,13 +26,15 @@ const KEY: Option<&str> = None;
 /// Only set while building, to try an update from one version to the next on one's own computer.
 const TRY_KEY: Option<&str> = option_env!("OPENCTRL_TRY_KEY");
 
-/// What an update a moment ago left for this start.
+/// What the openctrl from a moment ago left for this start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Before {
     /// The new version did not run, so this is the old one again.
     pub failed: bool,
     /// The person spoke to the bar without a key.
     pub listened: bool,
+    /// It is the same version once more.
+    pub again: bool,
 }
 
 pub struct Releases {
@@ -92,6 +97,22 @@ impl Updater for Releases {
 
     fn comes_back(&self) -> bool {
         self.before.listened
+    }
+
+    fn open_again(&self, listens: bool) -> Job<bool> {
+        Box::new(move || {
+            let mut options = vec![AGAIN.as_ref()];
+            options.extend(listens.then_some(OsStr::new(LISTENS)));
+            let started = Installed::this().map(|this| start(this.place(), &options));
+            if let Ok(Err(error)) = &started {
+                eprintln!("openctrl could not open itself again: {error}");
+            }
+            matches!(started, Ok(Ok(())))
+        })
+    }
+
+    fn was_opened_again(&self) -> bool {
+        self.before.again
     }
 
     fn hand_over(&self, listens: bool) -> Job<()> {

@@ -3,8 +3,8 @@
 use crate::bubble::{Bubbles, WantsPart};
 use crate::engine::Engine;
 use crate::events::Events;
-use crate::home::{Changed, Home, Preferences};
-use crate::menu_bar::{MenuBar, MenuChoice};
+use crate::home::{Changed, Home, OpenAgain, Preferences};
+use crate::menu_bar::{MenuBar, MenuChoice, MenuChoices};
 use crate::overlay::{Listens, Options, Overlay, Update, WantsSettings};
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
@@ -15,10 +15,11 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::stream::select;
 use gpui::{
-    ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Window, WindowBounds,
-    WindowHandle,
+    ActivationPolicy, App, AppContext, Bounds, Context, Entity, QuitMode, Task, Window,
+    WindowBounds, WindowHandle,
 };
 use openctrl_core::Part;
+use openctrl_core::settings::Keys;
 use std::rc::Rc;
 
 /// Runs the app until it quits. `started_again` says that the person started it once more, because they did not see that it runs.
@@ -47,15 +48,14 @@ pub fn run(
         if works.is_ok() {
             Events::new(options.events).started();
         }
-        let keys = preferences.read(cx).settings().shortcut;
-        let (menu, mut choices) = MenuBar::new(keys);
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
         if updater.comes_back() {
-            let version = updater.failed().is_none().then(|| updater.version());
+            let is_new = updater.failed().is_none() && !updater.was_opened_again();
+            let version = is_new.then(|| updater.version());
             overlay.update(cx, |overlay, _| overlay.come_back(version));
         }
-        let (from_menu, from_start) = (overlay.clone(), overlay.clone());
+        let opened_again = updater.was_opened_again();
         let (for_updates, bar, ear) = (preferences.clone(), overlay.clone(), overlay.clone());
         let updates = cx.new(|cx| {
             let busy = move |cx: &App| bar.read(cx).is_working();
@@ -64,26 +64,20 @@ pub fn run(
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
         listen(Rc::new(ears), &preferences, &overlay, cx);
+        let menu = Box::new(|keys| Some(MenuBar::new(keys)));
         let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
-        if first_start {
-            windows.update(cx, |windows, cx| windows.setup(cx));
-        }
-        cx.spawn(async move |cx| {
-            while let Some(choice) = choices.next().await {
-                match choice {
-                    MenuChoice::Open => from_menu.update(cx, |overlay, cx| overlay.open(cx)),
-                    MenuChoice::Settings => {
-                        windows.update(cx, |windows, cx| windows.settings(None, cx));
-                    }
-                    MenuChoice::Updates => windows.update(cx, |windows, cx| windows.updates(cx)),
-                    MenuChoice::Quit => cx.update(|cx| cx.quit()),
-                }
+        windows.update(cx, |windows, cx| {
+            windows.show_menu(cx);
+            if first_start {
+                windows.setup(cx);
+            } else if opened_again {
+                windows.settings(Some(View::Permissions), cx); // where the person was
             }
-        })
-        .detach();
+        });
         cx.spawn(async move |cx| {
+            // This also keeps the windows as long as the app runs.
             while let Some(()) = started_again.next().await {
-                from_start.update(cx, |overlay, cx| overlay.open(cx));
+                windows.update(cx, |windows, cx| windows.choose(MenuChoice::Open, cx));
             }
         })
         .detach();
@@ -146,16 +140,32 @@ struct Windows {
     preferences: Entity<Preferences>,
     updates: Entity<Updates>,
     overlay: Entity<Overlay>,
+    welcome: Option<WindowHandle<SetupWindow>>,
     settings: Option<WindowHandle<SettingsWindow>>,
+    make_menu: MakeMenu,
     menu: Option<MenuBar>,
+    /// openctrl starts once more, and this one ends in a moment.
+    opens_again: Option<Task<()>>,
 }
+
+/// Tests have none.
+type MakeMenu = Box<dyn Fn(Keys) -> Option<(MenuBar, MenuChoices)>>;
+
+// Why openctrl does not open again now.
+const WORKS: &str = "A task still runs. Stop it or wait for its end, then click again.";
+const INSTALLS: &str = "A new version is being installed. openctrl opens again by itself then.";
+const BAR_USED: &str = "You still use the bar. Send or delete what stands there, then click again.";
+const TYPED_IN_SETTINGS: &str = "Something that you typed in the settings is not saved yet. Save or delete it, then click again.";
+const TYPED_IN_WELCOME: &str = "What you typed about your AI is not saved yet. Go back and save or delete it, then click again.";
+const DID_NOT_START: &str =
+    "The system did not start it. Please quit openctrl in the menu bar, and open it yourself.";
 
 impl Windows {
     fn new(
         preferences: Entity<Preferences>,
         updates: Entity<Updates>,
         overlay: &Entity<Overlay>,
-        menu: MenuBar,
+        make_menu: MakeMenu,
         cx: &mut Context<Self>,
     ) -> Windows {
         cx.subscribe(&preferences, |this, preferences, _: &Changed, cx| {
@@ -195,21 +205,107 @@ impl Windows {
             });
         })
         .detach();
-        // Two icons, or keys that belong to a version that is about to end, would only confuse.
-        cx.subscribe(&updates, |this, _, _: &Leaving, cx| {
-            this.menu = None;
-            // Or both would hear the next command and carry it out.
-            this.overlay.update(cx, |_, cx| cx.emit(Listens::Not));
-            this.preferences
-                .update(cx, |preferences, _| preferences.let_go_of_shortcut());
+        cx.subscribe(&updates, |this, _, _: &Leaving, cx| this.let_go(cx))
+            .detach();
+        cx.subscribe(&preferences, |this, _, _: &OpenAgain, cx| {
+            this.open_again(cx)
         })
         .detach();
         Windows {
             preferences,
             updates,
             overlay: overlay.clone(),
+            welcome: None,
             settings: None,
-            menu: Some(menu),
+            make_menu,
+            menu: None,
+            opens_again: None,
+        }
+    }
+
+    fn show_menu(&mut self, cx: &mut Context<Self>) {
+        let keys = self.preferences.read(cx).settings().shortcut;
+        let Some((menu, mut choices)) = (self.make_menu)(keys) else {
+            return;
+        };
+        self.menu = Some(menu);
+        cx.spawn(async move |this, cx| {
+            while let Some(choice) = choices.next().await {
+                let _ = this.update(cx, |this, cx| this.choose(choice, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn choose(&mut self, choice: MenuChoice, cx: &mut Context<Self>) {
+        match choice {
+            MenuChoice::Open => self.overlay.update(cx, |overlay, cx| overlay.open(cx)),
+            MenuChoice::Settings => self.settings(None, cx),
+            MenuChoice::Updates => self.updates(cx),
+            MenuChoice::Quit => cx.quit(),
+        }
+    }
+
+    /// Another openctrl is about to run. Two icons, or keys that belong to one that is about to end, would only confuse.
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        // Or both would hear the next command and carry it out.
+        self.overlay.update(cx, |_, cx| cx.emit(Listens::Not));
+        self.preferences
+            .update(cx, |preferences, _| preferences.let_go_of_shortcut());
+    }
+
+    fn open_again(&mut self, cx: &mut Context<Self>) {
+        if self.opens_again.is_some() {
+            return; // or there would be two
+        }
+        let why = self.would_lose(cx);
+        self.preferences
+            .update(cx, |preferences, cx| preferences.set_not_again(why, cx));
+        if why.is_some() {
+            return;
+        }
+        let listens = self.overlay.read(cx).listened();
+        self.let_go(cx);
+        let start = self.updates.read(cx).updater().open_again(listens);
+        self.opens_again = Some(cx.spawn(async move |this, cx| {
+            if cx.background_spawn(async move { start() }).await {
+                return cx.update(|cx| cx.quit());
+            }
+            let _ = this.update(cx, |this, cx| this.stay(listens, cx));
+        }));
+    }
+
+    /// Why this is no moment to end.
+    fn would_lose(&self, cx: &App) -> Option<&'static str> {
+        let overlay = self.overlay.read(cx);
+        let welcome = self.welcome.as_ref().and_then(|it| it.read(cx).ok());
+        let settings = self.settings.as_ref().and_then(|it| it.read(cx).ok());
+        let reasons = [
+            (overlay.can_stop(cx), WORKS),
+            (self.updates.read(cx).is_installing(), INSTALLS),
+            (overlay.is_used(cx), BAR_USED),
+            (welcome.is_some_and(|it| it.has_words(cx)), TYPED_IN_WELCOME),
+            (
+                settings.is_some_and(|it| it.has_words(cx)),
+                TYPED_IN_SETTINGS,
+            ),
+        ];
+        let first = reasons.into_iter().find(|(is_so, _)| *is_so);
+        first.map(|(_, why)| why)
+    }
+
+    /// The other one did not start, so this one takes back what it let go.
+    fn stay(&mut self, listens: bool, cx: &mut Context<Self>) {
+        self.opens_again = None;
+        self.show_menu(cx);
+        self.preferences.update(cx, |preferences, cx| {
+            let _ = preferences.use_shortcut(); // if they are gone by now, the menu still opens the bar
+            preferences.set_not_again(Some(DID_NOT_START), cx);
+        });
+        if listens {
+            self.overlay
+                .update(cx, |_, cx| cx.emit(Listens::WithTheBar));
         }
     }
 
@@ -227,7 +323,8 @@ impl Windows {
         });
         cx.spawn(async move |this, cx| {
             let opened = opened.await;
-            let _ = this.update(cx, |_, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.welcome = opened.as_ref().ok().copied();
                 match opened.and_then(|window| window.entity(cx)) {
                     Ok(setup) => cx.subscribe(&setup, Self::wants).detach(),
                     Err(error) => eprintln!("openctrl could not open its first window: {error}"),
@@ -300,4 +397,239 @@ impl Windows {
 
 fn centered(cx: &App) -> Bounds<gpui::Pixels> {
     Bounds::centered(None, settings::SIZE, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bar::Bar;
+    use crate::bar::tests::FakeEngine;
+    use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::updates::tests::{FakeUpdater, new_version};
+    use crate::voice::{Moment, Open};
+    use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
+    use std::cell::{Cell, RefCell};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct Desk {
+        windows: Entity<Windows>,
+        preferences: Entity<Preferences>,
+        updates: Entity<Updates>,
+        overlay: Entity<Overlay>,
+        engine: Rc<FakeEngine>,
+        did: Arc<Mutex<Vec<&'static str>>>,
+        /// Those that open the bar now.
+        keys: Rc<Cell<Option<Keys>>>,
+        /// How often the icon was made.
+        icons: Rc<Cell<u32>>,
+        listens: Rc<RefCell<Vec<Listens>>>,
+    }
+
+    impl Desk {
+        fn new(updater: FakeUpdater, cx: &mut TestAppContext) -> Desk {
+            let engine = Rc::new(FakeEngine::default());
+            let (keys, icons) = (Rc::default(), Rc::new(Cell::new(0)));
+            let listens = Rc::new(RefCell::new(Vec::new()));
+            let did = updater.did.clone();
+            let (for_overlay, count, heard) = (engine.clone(), icons.clone(), listens.clone());
+            let shortcuts = FakeShortcuts {
+                now: Rc::clone(&keys),
+                ..FakeShortcuts::default()
+            };
+            let preferences =
+                cx.new(|_| Preferences::new(Rc::<FakeHome>::default(), Box::new(shortcuts)));
+            let (overlay, updates, windows) = cx.update(|cx| {
+                let options = Options { events: false };
+                let works = preferences.update(cx, |it, _| it.use_shortcut());
+                let known = preferences.clone();
+                let overlay = cx.new(|cx| Overlay::new(&options, for_overlay, known, works, cx));
+                let known = preferences.clone();
+                let never = |_: &App| false;
+                let updates = cx.new(|cx| Updates::new(Rc::new(updater), known, never, never, cx));
+                let menu: MakeMenu = Box::new(move |_| {
+                    count.set(count.get() + 1);
+                    None
+                });
+                let (known, news) = (preferences.clone(), updates.clone());
+                let windows = cx.new(|cx| Windows::new(known, news, &overlay, menu, cx));
+                windows.update(cx, |windows, cx| windows.show_menu(cx));
+                let hear = move |_, wish: &Listens, _: &mut App| heard.borrow_mut().push(*wish);
+                cx.subscribe(&overlay, hear).detach();
+                (overlay, updates, windows)
+            });
+            cx.run_until_parked();
+            Desk {
+                windows,
+                preferences,
+                updates,
+                overlay,
+                engine,
+                did,
+                keys,
+                icons,
+                listens,
+            }
+        }
+
+        fn open_again(&self, cx: &mut TestAppContext) {
+            self.preferences.update(cx, |_, cx| cx.emit(OpenAgain));
+        }
+
+        /// Whoever has just opened the bar is about to type.
+        fn wait(&self, cx: &mut TestAppContext) {
+            cx.executor().advance_clock(Duration::from_secs(5));
+            cx.run_until_parked();
+        }
+
+        fn did(&self) -> Vec<&'static str> {
+            std::mem::take(&mut *self.did.lock().unwrap())
+        }
+
+        fn why_not(&self, cx: &TestAppContext) -> Option<&'static str> {
+            self.preferences.read_with(cx, |it, _| it.not_again())
+        }
+
+        fn has_keys(&self) -> bool {
+            self.keys.get().is_some()
+        }
+    }
+
+    /// The one that shows this.
+    fn window<T: 'static + gpui::Render>(cx: &TestAppContext) -> AnyWindowHandle {
+        let all = cx.windows().into_iter();
+        let mut of_this_kind = all.filter(|window| window.downcast::<T>().is_some());
+        of_this_kind.next().expect("no such window")
+    }
+
+    fn click(window: AnyWindowHandle, name: &'static str, cx: &mut TestAppContext) {
+        let mut view = VisualTestContext::from_window(window, cx);
+        let place = view.debug_bounds(name).expect(name).center();
+        view.simulate_click(place, Modifiers::none());
+        view.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn before_it_opens_again_it_lets_go_of_what_only_one_can_have(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        assert!(desk.has_keys());
+        desk.open_again(cx);
+        desk.open_again(cx); // two clicks, and never two of them
+        assert!(desk.did().is_empty() && !desk.has_keys(), "first the keys");
+        cx.run_until_parked();
+        assert_eq!(desk.did(), ["open again"]);
+        assert_eq!(*desk.listens.borrow(), [Listens::Not]);
+        assert_eq!((desk.icons.get(), desk.why_not(cx)), (1, None));
+    }
+
+    #[gpui::test]
+    fn if_it_does_not_open_again_this_one_still_works(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            cannot_open_again: true,
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, cx);
+        desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+        cx.run_until_parked();
+        let open = Moment::Open(Open::default());
+        assert!(
+            desk.overlay
+                .update(cx, |overlay, cx| overlay.hear(open, cx))
+        );
+        desk.wait(cx);
+        desk.listens.take();
+        desk.open_again(cx);
+        cx.run_until_parked();
+        assert_eq!(desk.did(), ["open again and listen"]);
+        assert!(desk.has_keys());
+        let listens = [Listens::Not, Listens::WithTheBar];
+        assert_eq!(*desk.listens.borrow(), listens);
+        assert_eq!(
+            (desk.icons.get(), desk.why_not(cx)),
+            (2, Some(DID_NOT_START))
+        );
+        desk.open_again(cx);
+        cx.run_until_parked();
+        assert_eq!(desk.did().len(), 1, "it can be tried again");
+    }
+
+    #[gpui::test]
+    fn nothing_that_runs_or_was_typed_is_lost_by_a_new_start(cx: &mut TestAppContext) {
+        type Do = fn(&Desk, &mut TestAppContext);
+        let works: Do = |desk, _| desk.engine.works.set(true);
+        let rests: Do = |desk, _| desk.engine.works.set(false);
+        let writes: Do = |desk, cx| {
+            desk.overlay.update(cx, |overlay, cx| overlay.open(cx));
+            cx.run_until_parked();
+            cx.simulate_input(window::<Bar>(cx), "x");
+        };
+        let deletes: Do = |_, cx| cx.simulate_keystrokes(window::<Bar>(cx), "backspace");
+        let adds: Do = |desk, cx| {
+            let show = |windows: &mut Windows, cx: &mut Context<Windows>| {
+                windows.settings(Some(View::HiddenApps), cx);
+            };
+            desk.windows.update(cx, show);
+            cx.run_until_parked();
+            cx.simulate_input(window::<SettingsWindow>(cx), "dia");
+        };
+        let goes_elsewhere: Do = |desk, cx| {
+            let show = |windows: &mut Windows, cx: &mut Context<Windows>| {
+                windows.settings(Some(View::Permissions), cx);
+            };
+            desk.windows.update(cx, show);
+        };
+        let enters_key: Do = |desk, cx| {
+            desk.windows.update(cx, |windows, cx| windows.setup(cx));
+            cx.run_until_parked();
+            let window = window::<SetupWindow>(cx);
+            for name in ["API key", "Continue", "Service", "Router"] {
+                click(window, name, cx);
+            }
+            cx.simulate_input(window, "abc");
+        };
+        let deletes_key: Do = |_, cx| {
+            let window = window::<SetupWindow>(cx);
+            cx.simulate_keystrokes(window, "backspace backspace backspace");
+        };
+        for (begin, why, end) in [
+            (works, WORKS, rests),
+            (writes, BAR_USED, deletes),
+            (adds, TYPED_IN_SETTINGS, goes_elsewhere),
+            (enters_key, TYPED_IN_WELCOME, deletes_key),
+        ] {
+            let desk = Desk::new(FakeUpdater::default(), cx);
+            begin(&desk, cx);
+            cx.run_until_parked();
+            desk.open_again(cx);
+            cx.run_until_parked();
+            assert_eq!(desk.why_not(cx), Some(why));
+            assert!(desk.did().is_empty() && desk.has_keys(), "{why}");
+            end(&desk, cx);
+            desk.wait(cx);
+            desk.open_again(cx);
+            cx.run_until_parked();
+            assert_eq!((desk.why_not(cx), desk.did()), (None, vec!["open again"]));
+            for window in cx.windows() {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+            cx.run_until_parked();
+        }
+    }
+
+    /// It starts openctrl again by itself, and two of them would be in each other's way.
+    #[gpui::test]
+    fn a_new_version_on_its_way_comes_first(cx: &mut TestAppContext) {
+        let updater = FakeUpdater {
+            finds: Ok(Some(new_version())),
+            ..FakeUpdater::default()
+        };
+        let desk = Desk::new(updater, cx);
+        desk.updates.update(cx, |updates, cx| updates.look(cx));
+        cx.run_until_parked();
+        desk.updates.update(cx, |updates, cx| updates.install(cx));
+        desk.open_again(cx);
+        assert_eq!(desk.why_not(cx), Some(INSTALLS));
+        cx.run_until_parked();
+        assert_eq!(desk.did(), ["look", "install", "hand over"]);
+    }
 }

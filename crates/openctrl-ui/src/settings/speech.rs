@@ -93,6 +93,11 @@ impl SpeechPage {
         }
     }
 
+    /// Whether a key was typed that is not kept yet.
+    pub fn has_words(&self, cx: &App) -> bool {
+        self.asks_service || !self.secret.read(cx).text().is_empty()
+    }
+
     pub fn set_theme(&self, theme: &Theme, cx: &mut Context<SettingsWindow>) {
         for pick in [&self.by, &self.key, &self.microphone, &self.language] {
             pick.update(cx, |pick, cx| pick.set_theme(theme, cx));

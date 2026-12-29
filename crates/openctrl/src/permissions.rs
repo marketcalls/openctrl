@@ -79,6 +79,7 @@ pub fn all() -> Vec<openctrl_ui::Permission> {
             name: name.into(),
             reason: reason.into(),
             granted: granted(permission),
+            new_start: permission == Permission::RecordScreen,
         }
     };
     Permission::ALL.map(shown).into()

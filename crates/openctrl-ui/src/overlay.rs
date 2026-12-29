@@ -295,6 +295,14 @@ impl Overlay {
         self.engine.is_working()
     }
 
+    /// Whether the person types or speaks into the bar.
+    pub fn is_used(&self, cx: &App) -> bool {
+        let Slot::Open { window, .. } = self.slot else {
+            return false;
+        };
+        window.read(cx).is_ok_and(|bar| bar.uses(cx))
+    }
+
     /// Whether a "stop" would mean something. The question which app to open comes before any task.
     pub fn can_stop(&self, cx: &App) -> bool {
         self.is_working() || self.scene(cx, |scene| matches!(scene, Scene::Question { .. }))

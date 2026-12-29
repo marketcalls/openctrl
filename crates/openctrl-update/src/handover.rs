@@ -98,7 +98,12 @@ fn end(_: &Path) {}
 
 /// Starts openctrl from its place, as a person would.
 pub fn start(place: &Path, options: &[&OsStr]) -> io::Result<()> {
-    command(place, options, false).spawn().map(drop)
+    let mut started = command(place, options, false).spawn()?;
+    // On a Mac this is only the system's own starter. It is done at once, and knows whether that worked.
+    if cfg!(target_os = "macos") && !started.wait()?.success() {
+        return Err(io::Error::other("the system did not start it"));
+    }
+    Ok(())
 }
 
 /// With `stays`, the process that this starts ends together with openctrl.
@@ -197,6 +202,12 @@ mod tests {
         let result = hand_over_with(previous, start, LONG);
         assert_eq!(result, Err(Trouble::DidNotStart));
         assert_eq!(running(&installed), "old");
+    }
+
+    /// Or openctrl would end, and nothing would be there any more.
+    #[test]
+    fn a_start_that_fails_is_noticed() {
+        assert!(super::start(Path::new("/nowhere/openctrl.app"), &[]).is_err());
     }
 
     #[test]

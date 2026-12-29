@@ -104,7 +104,7 @@ impl SetupWindow {
             cx.observe_window_appearance(window, |this, window, cx| this.renew_theme(window, cx)),
         ];
         let settings = preferences.read(cx).settings();
-        let has_ai = settings.ai.is_some() || settings.agents;
+        let has_ai = settings.ai_asked || settings.ai.is_some() || settings.agents;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let finding = Self::find_calculator(&preferences, cx);
@@ -126,7 +126,7 @@ impl SetupWindow {
             _subscriptions: subscriptions,
         };
         if has_ai {
-            // The system ended openctrl after a permission was given, and this is the start after that.
+            // One of the permissions needed a new start, and this is it.
             setup.step = setup.after_the_ai();
         }
         setup
@@ -182,6 +182,18 @@ impl SetupWindow {
         }
     }
 
+    fn pass_the_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.change(|settings| settings.ai_asked = true, cx);
+        });
+        self.go_to(self.after_the_ai(), window, cx);
+    }
+
+    /// Whether something was typed that would be lost.
+    pub fn has_words(&self, cx: &App) -> bool {
+        self.ai.read(cx).has_words(cx)
+    }
+
     /// Such as "1 of 3".
     fn count(&self) -> Option<String> {
         let all = if self.permissions.is_empty() { 2 } else { 3 };
@@ -201,6 +213,8 @@ impl SetupWindow {
 
     fn turn_to(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         self.step = step;
+        self.preferences
+            .update(cx, |preferences, cx| preferences.set_not_again(None, cx));
         window.focus(&self.focus, cx);
         if step == Step::Key {
             self.ai.update(cx, |ai, cx| ai.show(window, cx));
@@ -223,12 +237,8 @@ impl SetupWindow {
                 };
                 self.go_to(step, window, cx);
             }
-            Step::Key if self.ai.read(cx).works(cx) => {
-                self.go_to(self.after_the_ai(), window, cx);
-            }
-            Step::Agent if self.copied || self.connected.is_some() => {
-                self.go_to(self.after_the_ai(), window, cx);
-            }
+            Step::Key if self.ai.read(cx).works(cx) => self.pass_the_ai(window, cx),
+            Step::Agent if self.copied || self.connected.is_some() => self.pass_the_ai(window, cx),
             Step::Agent => self.copy_line(cx),
             Step::Allow if self.all_allowed() => self.go_to(Step::Try, window, cx),
             Step::Key | Step::Allow => {}
@@ -338,9 +348,7 @@ impl SetupWindow {
                 .child(key),
             buttons: vec![
                 self.main_button("Continue", cx),
-                self.button("Try it without AI first", cx, |this, window, cx| {
-                    this.go_to(this.after_the_ai(), window, cx);
-                }),
+                self.button("Try it without AI first", cx, Self::pass_the_ai),
             ],
         }
     }
@@ -447,20 +455,13 @@ impl SetupWindow {
 
     fn allow(&self, cx: &mut Context<Self>) -> Page {
         let missing = self.permissions.iter().position(|it| !it.granted);
-        let weak = cx.weak_entity();
-        let content = permission_rows(&self.permissions, &self.theme, |index| {
-            let weak = weak.clone();
-            let ask = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.preferences.read(cx).home().ask_for(index);
-                });
-            };
-            let button = Button::new("Allow", Kind::Quiet, &self.theme, ask).in_window();
-            match missing == Some(index) {
-                true => button.main(),
-                false => button,
-            }
-        });
+        let content = permission_rows(
+            &self.permissions,
+            missing,
+            &self.theme,
+            &self.preferences,
+            cx,
+        );
         let next = match missing {
             None => self.main_button("Continue", cx),
             Some(_) => self.button("I’ll do this later", cx, |this, window, cx| {
@@ -470,7 +471,7 @@ impl SetupWindow {
         Page {
             title: "Allow openctrl to work".into(),
             text: "You can take this back in System Settings at any time.".into(),
-            content: div().child(content),
+            content,
             buttons: vec![next, self.button("Back", cx, Self::back)],
         }
     }
@@ -842,6 +843,40 @@ pub mod tests {
         assert_eq!(desk.step(cx), Step::Allow);
         let desk = Desk::with(known([true; 3]), cx);
         assert_eq!(desk.step(cx), Step::Try);
+    }
+
+    /// The same for people who want no AI yet. They have answered that question.
+    #[gpui::test]
+    fn nobody_is_asked_twice_for_an_ai(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Try it without AI first", cx);
+        let first = desk.settings(cx);
+        assert!(!first.first_start_done);
+        for (granted, step) in [([true, true, false], Step::Allow), ([true; 3], Step::Try)] {
+            let home = FakeHome {
+                first: first.clone(),
+                ..FakeHome::default()
+            };
+            home.granted.set(granted);
+            let desk = Desk::with(home, cx);
+            assert_eq!(desk.step(cx), step);
+        }
+    }
+
+    /// The system goes on saying no until then, whatever the person has allowed.
+    #[gpui::test]
+    fn a_permission_that_needs_a_new_start_offers_one(cx: &mut TestAppContext) {
+        const AGAIN: &str = "Open openctrl again";
+        let desk = Desk::new(cx);
+        desk.click("Try it without AI first", cx);
+        desk.click("Allow Control other apps", cx);
+        assert!(!desk.shows(AGAIN, cx), "that one counts at once");
+        desk.click("Allow See the screen", cx);
+        assert!(desk.shows(AGAIN, cx) && !desk.shows("Allow See the screen", cx));
+        desk.home.granted.set([true; 3]);
+        cx.executor().advance_clock(LOOK_AGAIN);
+        cx.run_until_parked();
+        assert!(!desk.shows(AGAIN, cx) && desk.shows("Continue", cx));
     }
 
     #[gpui::test]
