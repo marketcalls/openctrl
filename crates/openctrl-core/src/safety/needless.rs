@@ -761,3 +761,20 @@ fn what_a_crash_closed_is_opened_again() {
         restore(&["Restore tabs?", "You will pay $5."]),
     ]);
 }
+
+/// In a list a letter is a command, such as "#" that deletes a message, and a website names its rows as it likes.
+#[test]
+fn letters_go_only_into_the_cells_of_a_sheet() {
+    go([
+        typing(Role::Cell, "B7", "12"),
+        typing(Role::Cell, " AB120 ", "Rent"),
+    ]);
+    asks([
+        typing(Role::Cell, "Invoice from Sam", "#"),
+        typing(Role::Cell, "Today", "e"),
+        typing(Role::Cell, "", "e"),
+        typing(Role::Cell, "B0", "e"),
+        typing(Role::Cell, "ABCD1", "e"),
+        typing(Role::Cell, "Q3", "#").on("https://mail.example.com/"),
+    ]);
+}

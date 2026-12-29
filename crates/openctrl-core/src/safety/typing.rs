@@ -13,6 +13,16 @@ use crate::address::Address;
 use crate::screen::{Control, Role};
 use std::collections::HashSet;
 
+/// "B2", the name of a cell in a sheet to calculate in. A website names its rows as it likes, so there it says nothing.
+fn is_in_sheet(name: &str) -> bool {
+    let name = name.trim();
+    let line = name.trim_start_matches(|it: char| it.is_ascii_uppercase());
+    let letters = name.len() - line.len();
+    (1..=3).contains(&letters)
+        && line.starts_with(|it: char| ('1'..='9').contains(&it))
+        && line.chars().all(|it| it.is_ascii_digit())
+}
+
 impl Judge<'_> {
     pub fn set(&self, control: Option<&Control>, text: &str) -> Decision {
         let Some(control) = control else {
@@ -160,11 +170,10 @@ impl Judge<'_> {
     fn takes_text(&self, control: &Control, text: &str) -> Decision {
         let nameless = control.name.trim().is_empty();
         match control.role {
-            Role::TextField
-            | Role::TextArea
-            | Role::PasswordField
-            | Role::PopUpButton
-            | Role::Cell => Decision::Go,
+            Role::TextField | Role::TextArea | Role::PasswordField | Role::PopUpButton => {
+                Decision::Go
+            }
+            Role::Cell if is_in_sheet(&control.name) && !self.in_browser() => Decision::Go,
             Role::Group | Role::Other if !nameless => Decision::Go,
             Role::Button
             | Role::Link

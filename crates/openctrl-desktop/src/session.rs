@@ -1,5 +1,6 @@
 //! Whether the person is at their computer, and that it does not lock itself while openctrl works for them.
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 use openctrl_core::screen::Trouble;
 
 /// Whether the system shows its lock screen, or somebody else is signed in at this moment. Who only speaks into the room then may
@@ -29,11 +30,13 @@ impl StayAwake {
 }
 
 /// For a task.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 #[derive(Default)]
 pub(crate) struct Session {
     awake: Option<StayAwake>,
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 impl Session {
     /// Asked before every look and every step. The display may go dark behind the lock, also when a task waits there all night.
     pub fn is_open(&mut self) -> Result<(), Trouble> {

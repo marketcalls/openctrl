@@ -813,10 +813,12 @@ fn nobody_holds(signal: &Signal) -> Result<(), Trouble> {
 fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     loop {
+        // Also after a pause of the whole computer, there is a last look.
+        let is_over = Instant::now() > end;
         if is_so() {
             return true;
         }
-        if Instant::now() > end {
+        if is_over {
             return false;
         }
         listen(Duration::from_millis(15));

@@ -237,22 +237,29 @@ impl Now {
         body: &mut impl Body,
         show: &mut dyn FnMut(Moment),
     ) -> bool {
-        let mut had_words = false;
+        let had_words = self.drop_words(show);
         match self {
             Now::Beside(_, before) => *before = before.with(besides),
             Now::Sentence(sentence) => {
                 sentence.besides = Some(sentence.besides.map_or(besides, |it| it.with(besides)));
-                had_words = sentence.shown.take().is_some();
-                // Whoever saw words waits for the end of them.
-                if had_words {
-                    show(Moment::Over(Wish::default()));
-                }
                 // A service must not get what is said in a call.
                 if besides == Besides::Call && !body.works() {
                     *self = Now::Ignored;
                 }
             }
             _ => {}
+        }
+        had_words
+    }
+
+    /// Whoever saw words waits for the end of them. Whether there were any.
+    fn drop_words(&mut self, show: &mut dyn FnMut(Moment)) -> bool {
+        let Now::Sentence(sentence) = self else {
+            return false;
+        };
+        let had_words = sentence.shown.take().is_some();
+        if had_words {
+            show(Moment::Over(Wish::default()));
         }
         had_words
     }

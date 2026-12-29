@@ -18,6 +18,8 @@ const NOTHING: Duration = Duration::from_millis(800);
 const BUSY: Duration = Duration::from_secs(4);
 /// How often to look. The app says when something changes, but not every one does.
 const AGAIN: Duration = Duration::from_millis(5);
+/// From one look to the next, no more than this counts as silence of the app. If more time went by, the whole computer stood still.
+const LOOKED: Duration = Duration::from_millis(50);
 
 /// Letters that have to appear in a field.
 pub struct Wanted {
@@ -77,20 +79,25 @@ pub fn until_shown(
     signal: &Signal,
 ) -> Result<(), Trouble> {
     let start = Instant::now();
-    let (mut last, mut since) = (wanted.before.clone(), start);
+    let mut last = wanted.before.clone();
+    let (mut still, mut looked) = (Duration::ZERO, start);
     while start.elapsed() < BUSY {
-        match content() {
+        let content = content();
+        let now = Instant::now();
+        still += now.duration_since(looked).min(LOOKED);
+        looked = now;
+        match content {
             Ok(Some(now)) => {
                 if now != last {
-                    (last, since) = (now, Instant::now());
+                    (last, still) = (now, Duration::ZERO);
                 }
-                if since.elapsed() >= wanted.patience(&last) {
+                if still >= wanted.patience(&last) {
                     let is_there = last != wanted.before || wanted.may_stay();
                     return is_there.then_some(()).ok_or(Trouble::Unclear);
                 }
             }
             // It is busy. What it shows is known only when it answers again.
-            Ok(None) | Err(Trouble::NoAnswer) => since = Instant::now(),
+            Ok(None) | Err(Trouble::NoAnswer) => still = Duration::ZERO,
             Err(_) => return Err(Trouble::Unclear),
         }
         if signal.check() == Err(Trouble::Stopped) {
@@ -161,5 +168,26 @@ mod tests {
         assert_eq!(still(&Wanted::new("1", "1", 1), "1"), Ok(()));
         assert_eq!(still(&Wanted::new("1", "1", 0), "1"), Err(Trouble::Unclear));
         assert_eq!(still(&Wanted::new("1", "2", 1), "1"), Err(Trouble::Unclear));
+    }
+
+    /// Then the app stood still as well, and could not show anything.
+    #[test]
+    fn time_in_which_the_whole_computer_stood_still_does_not_count() {
+        let looks = std::cell::Cell::new(0);
+        let content = || {
+            looks.set(looks.get() + 1);
+            Ok(Some(if looks.get() < 5 { "" } else { "word" }.to_string()))
+        };
+        let wait = |limit| {
+            std::thread::sleep(if looks.get() == 1 { NOTHING } else { limit });
+            false
+        };
+        let shown = until_shown(
+            &Wanted::new("", "word", 0),
+            content,
+            wait,
+            &Signal::default(),
+        );
+        assert_eq!(shown, Ok(()));
     }
 }
