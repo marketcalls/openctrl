@@ -1,0 +1,96 @@
+//! Starts openctrl once more after a fault that ends it. Somebody who only speaks could not do that.
+
+use crate::update::{FAULT, LISTENS};
+use openctrl_update::{Installed, start};
+use std::ffi::OsStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use std::{panic, process, thread};
+
+/// One that breaks sooner would only start and break again and again.
+pub const RAN: Duration = Duration::from_secs(60);
+
+/// Call it on the thread of the windows, because openctrl can do without any other. `next` starts the new one.
+pub fn starts_anew(ran: Duration, next: impl Fn() + Send + Sync + 'static) {
+    let (windows, since) = (thread::current().id(), Instant::now());
+    let says = panic::take_hook();
+    panic::set_hook(Box::new(move |fault| {
+        says(fault);
+        if thread::current().id() == windows && since.elapsed() >= ran {
+            next();
+            // Mostly the fault itself does that, but two of them must never run.
+            process::abort();
+        }
+    }));
+}
+
+/// `listens` says whether the person speaks to the bar without a key.
+pub fn start_the_next(listens: &Arc<AtomicBool>) {
+    let mut options = vec![OsStr::new(FAULT)];
+    options.extend(
+        listens
+            .load(Ordering::Relaxed)
+            .then_some(OsStr::new(LISTENS)),
+    );
+    let started = Installed::this().map(|this| start(this.place(), &options));
+    if !matches!(started, Ok(Ok(()))) {
+        eprintln!("openctrl could not start itself again");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::{env, fs};
+
+    const FILE: &str = "OPENCTRL_TEST_FAULT_FILE";
+    const SOON: &str = "OPENCTRL_TEST_FAULT_SOON";
+
+    /// Does nothing unless the test below starts it as a program of its own, because it breaks that program.
+    #[test]
+    fn breaks_where_it_does_no_harm() {
+        let Some(file) = env::var_os(FILE).map(PathBuf::from) else {
+            return;
+        };
+        let ran = match env::var_os(SOON) {
+            Some(_) => RAN,
+            None => Duration::ZERO,
+        };
+        let (started, is_here) = (file.clone(), Arc::new(AtomicBool::new(false)));
+        let here = is_here.clone();
+        starts_anew(ran, move || {
+            let says = match here.load(Ordering::Relaxed) {
+                true => "started",
+                false => "started for nothing",
+            };
+            fs::write(&started, says).unwrap();
+        });
+        let elsewhere = thread::spawn(|| panic!("a fault elsewhere"));
+        assert!(elsewhere.join().is_err());
+        is_here.store(true, Ordering::Relaxed);
+        assert!(panic::catch_unwind(|| panic!("a fault")).is_err());
+        fs::write(&file, "still runs").unwrap();
+    }
+
+    #[test]
+    fn after_a_fault_that_ends_it_openctrl_starts_once_more() {
+        for (soon, expected, ends) in [(false, "started", false), (true, "still runs", true)] {
+            let name = format!("openctrl-fault-{}-{soon}", process::id());
+            let file = env::temp_dir().join(name);
+            let mut program = Command::new(env::current_exe().unwrap());
+            program.args(["--exact", "fault::tests::breaks_where_it_does_no_harm"]);
+            program.env(FILE, &file);
+            if soon {
+                program.env(SOON, "1");
+            }
+            let output = program.output().unwrap();
+            let says = fs::read_to_string(&file);
+            let _ = fs::remove_file(&file);
+            assert_eq!(says.unwrap(), expected);
+            assert_eq!(output.status.success(), ends);
+        }
+    }
+}

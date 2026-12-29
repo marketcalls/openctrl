@@ -5,7 +5,7 @@ use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::{Changed, Home, OpenAgain, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice, MenuChoices};
-use crate::overlay::{Listens, Options, Overlay, Update, WantsSettings};
+use crate::overlay::{Back, Listens, Options, Overlay, Update, WantsSettings};
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -51,9 +51,16 @@ pub fn run(
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
         if updater.comes_back() {
-            let is_new = updater.failed().is_none() && !updater.was_opened_again();
-            let version = is_new.then(|| updater.version());
-            overlay.update(cx, |overlay, _| overlay.come_back(version));
+            let back = if updater.had_a_fault() {
+                Back::AfterAFault
+            } else if updater.was_opened_again() {
+                Back::OpenedAgain
+            } else if updater.failed().is_some() {
+                Back::NotUpdated
+            } else {
+                Back::Updated(updater.version())
+            };
+            overlay.update(cx, |overlay, _| overlay.come_back(back));
         }
         let opened_again = updater.was_opened_again();
         let (for_updates, bar, ear) = (preferences.clone(), overlay.clone(), overlay.clone());

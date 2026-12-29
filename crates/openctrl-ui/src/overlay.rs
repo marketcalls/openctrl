@@ -94,11 +94,29 @@ pub struct Overlay {
     comes_back: Option<Back>,
 }
 
-/// How the bar comes back after an update.
-struct Back {
-    /// Nothing if it could not be installed. The news say that.
-    version: Option<String>,
+/// Why the bar comes back by itself.
+pub enum Back {
+    /// To this version.
+    Updated(String),
+    /// The news say why.
+    NotUpdated,
+    AfterAFault,
+    /// The person knows why.
+    OpenedAgain,
 }
+
+impl Back {
+    fn says(self) -> Option<String> {
+        match self {
+            Back::Updated(version) => Some(format!("openctrl was updated to {version}")),
+            Back::AfterAFault => Some(HAD_A_FAULT.into()),
+            Back::NotUpdated | Back::OpenedAgain => None,
+        }
+    }
+}
+
+const HAD_A_FAULT: &str =
+    "openctrl had a fault and started again. What it was doing is not finished.";
 
 /// The person wants to change something, perhaps something certain. Whoever shows it calls `settings_are_in_front` then.
 pub struct WantsSettings(pub Option<Part>);
@@ -210,10 +228,10 @@ impl Overlay {
         self.listened
     }
 
-    /// Call it before the window is there, after an update that has ended the listening. The keyboard stays where it is: loading
+    /// Call it before the window is there, after something that has ended the listening. The keyboard stays where it is: loading
     /// took a while, and the person may be writing somewhere else by now.
-    pub fn come_back(&mut self, version: Option<String>) {
-        self.comes_back = Some(Back { version });
+    pub fn come_back(&mut self, back: Back) {
+        self.comes_back = Some(back);
     }
 
     /// The person speaks to the bar. Returns whether they can see that.
@@ -626,8 +644,8 @@ impl Overlay {
                 if let Some(back) = self.comes_back.take() {
                     self.want(State::Watching, cx);
                     let _ = window.update(cx, |bar, window, cx| {
-                        if let Some(version) = back.version {
-                            bar.says(format!("openctrl was updated to {version}"), window, cx);
+                        if let Some(text) = back.says() {
+                            bar.says(text, window, cx);
                         }
                     });
                     cx.emit(Listens::WithTheBar);
@@ -1414,13 +1432,17 @@ mod tests {
     /// They may have no hand to open it with.
     #[gpui::test]
     fn after_an_update_the_bar_comes_back_to_whoever_spoke_to_it(cx: &mut TestAppContext) {
-        for version in [Some("0.1.1"), None] {
+        for (back, expected) in [
+            (Back::Updated("0.1.1".into()), Some("0.1.1")),
+            (Back::NotUpdated, None),
+            (Back::AfterAFault, Some("not finished")),
+        ] {
             let desk = Desk::with(by_click(), Ok(()), cx);
             let wanted = wishes(&desk, cx);
             let news = Some(News::Failed("It did not start.".into()));
             desk.overlay.update(cx, |overlay, cx| {
-                overlay.come_back(version.map(String::from));
-                overlay.tell(news.clone().filter(|_| version.is_none()), cx);
+                overlay.come_back(back);
+                overlay.tell(news.clone().filter(|_| expected.is_none()), cx);
             });
             assert!(
                 wanted.borrow().is_empty(),
@@ -1437,9 +1459,9 @@ mod tests {
             let (scene, card) = bar
                 .read_with(cx, |bar, _| (bar.scene().cloned(), bar.news().cloned()))
                 .unwrap();
-            match version {
-                Some(version) => assert!(
-                    matches!(&scene, Some(Scene::Done { text, .. }) if text.contains(version)),
+            match expected {
+                Some(expected) => assert!(
+                    matches!(&scene, Some(Scene::Done { text, .. }) if text.contains(expected)),
                     "{scene:?}"
                 ),
                 None => assert_eq!((scene, card), (None, news)),

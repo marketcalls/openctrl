@@ -25,6 +25,7 @@ use openctrl_speech::{Heard, Installed, Language, Speech};
 use openctrl_ui::{Aim, Ears, Moment};
 use std::any::Any;
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -40,12 +41,16 @@ const TAP: Duration = Duration::from_millis(300);
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 /// The system can take the keys away at any time without a word.
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
+/// What breaks sooner than this after it began breaks every time.
+const WORKED: Duration = Duration::from_secs(20);
 /// How often to ask whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_millis(250);
 /// The same behind the lock, which can take all night.
 const UNLOCKED: Duration = Duration::from_secs(1);
 
 pub struct RealEars {
+    /// Whether the person speaks to the bar without a key, also while nothing can hear them.
+    is_wanted: Arc<AtomicBool>,
     router: Router,
     orders: Sender<Order>,
     moments: RefCell<Option<UnboundedReceiver<(Aim, Moment)>>>,
@@ -95,6 +100,7 @@ impl RealEars {
         let (show, moments) = unbounded();
         let router = Router::default();
         let ears = RealEars {
+            is_wanted: Arc::default(),
             router: router.clone(),
             orders: orders.clone(),
             moments: RefCell::new(Some(moments)),
@@ -120,6 +126,10 @@ impl RealEars {
         }
         (ears, Orders(orders))
     }
+
+    pub fn is_wanted(&self) -> Arc<AtomicBool> {
+        self.is_wanted.clone()
+    }
 }
 
 impl Ears for RealEars {
@@ -128,12 +138,14 @@ impl Ears for RealEars {
     }
 
     fn listen(&self, asked: bool) {
+        self.is_wanted.store(true, Ordering::Relaxed);
         if let Some(order) = self.router.hands_free(asked) {
             let _ = self.orders.send(order); // without the thread there is nobody to listen anyway
         }
     }
 
     fn rest(&self) {
+        self.is_wanted.store(false, Ordering::Relaxed);
         self.router.rest();
     }
 
@@ -179,7 +191,7 @@ impl Listener {
                     since,
                 }) => {
                     if since.elapsed() <= STALE || self.is_still_held(key, &changes) {
-                        self.listen(Some(key), &changes);
+                        self.listen_safely(Some(key), &changes);
                     }
                 }
                 Ok(Order::HandsFree {
@@ -188,7 +200,7 @@ impl Listener {
                     number,
                 }) => {
                     if asked || self.understands() {
-                        let listen = || self.listen(None, &changes);
+                        let listen = || self.listen_safely(None, &changes);
                         listen_between_locks(&changes, UNLOCKED, listen, session::is_locked);
                     }
                     self.router.is_done(number);
@@ -253,6 +265,25 @@ impl Listener {
         false
     }
 
+    /// The same after a fault. Without this thread, nobody would be heard any more until openctrl starts anew.
+    fn listen_safely(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> bool {
+        let mut goes_on = None;
+        let result = unless_it_breaks(
+            WORKED,
+            || self.listen(key, changes),
+            |it| goes_on = Some(it),
+        );
+        let Some(goes_on) = goes_on else {
+            return result;
+        };
+        self.speech = None; // it may be what broke
+        if key.is_some() || !goes_on {
+            let aim = aim(key, home::look(&self.folder).as_ref());
+            let _ = self.show.unbounded_send((aim, broken(key.is_some())));
+        }
+        result
+    }
+
     /// Without a key it is hands-free. Returns whether only the lock has ended that.
     fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> bool {
         if self.speech.is_none() {
@@ -295,6 +326,31 @@ impl Listener {
     }
 }
 
+fn broken(by_key: bool) -> Moment {
+    let title = "openctrl could not listen";
+    let text = "This is a fault in openctrl. Try it once more.";
+    match by_key {
+        true => problem(title, text, None),
+        false => Moment::Closed {
+            why: format!("{title}. {text}"),
+        },
+    }
+}
+
+/// Like `listen`, but after a fault it says that it was only a pause, unless it had just begun. `broke` hears that then.
+fn unless_it_breaks(
+    worked: Duration,
+    listen: impl FnOnce() -> bool,
+    broke: impl FnOnce(bool),
+) -> bool {
+    let since = Instant::now();
+    catch_unwind(AssertUnwindSafe(listen)).unwrap_or_else(|_| {
+        let goes_on = since.elapsed() >= worked;
+        broke(goes_on);
+        goes_on
+    })
+}
+
 /// Where the words go. Without a key it is hands-free, and that is only for the bar.
 fn aim(key: Option<HoldKey>, settings: Option<&Settings>) -> Aim {
     let shortcut = settings.map(|settings| settings.shortcut);
@@ -306,7 +362,7 @@ fn aim(key: Option<HoldKey>, settings: Option<&Settings>) -> Aim {
 }
 
 /// Listens once more after each time that the computer was locked, because a task goes on then as well, and has to hear "stop".
-/// Ends when nobody wants to be heard any more. `listen` returns whether only the lock has ended it.
+/// Ends when nobody wants to be heard any more. `listen` returns whether only the lock or a fault has ended it.
 fn listen_between_locks(
     changes: &Receiver<Change>,
     every: Duration,
@@ -824,6 +880,33 @@ mod tests {
             listen_between_locks(&changes, every, listen, is_locked);
             assert_eq!(listened, times);
         }
+    }
+
+    /// Whoever has put the keyboard away could not even ask for help.
+    #[test]
+    fn a_fault_while_it_listens_leaves_nobody_unheard() {
+        let (_wants, changes) = channel();
+        let (mut listened, mut told) = (0, vec![]);
+        let listen = || {
+            listened += 1;
+            let hears = || {
+                assert!(listened == 3, "a fault");
+                false
+            };
+            unless_it_breaks(Duration::ZERO, hears, |goes_on| told.push(goes_on))
+        };
+        listen_between_locks(&changes, Duration::from_millis(5), listen, || false);
+        assert_eq!((listened, told), (3, vec![true, true]));
+
+        // It breaks every time, so it ends and says so.
+        let (mut listened, mut told) = (0, vec![]);
+        let listen = || {
+            listened += 1;
+            let hears = || panic!("a fault");
+            unless_it_breaks(STALE, hears, |goes_on| told.push(goes_on))
+        };
+        listen_between_locks(&changes, Duration::from_millis(5), listen, || false);
+        assert_eq!((listened, told), (1, vec![false]));
     }
 
     #[test]

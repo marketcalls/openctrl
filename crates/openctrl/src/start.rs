@@ -1,6 +1,6 @@
 //! What the words after `openctrl` mean.
 
-use crate::update::{AGAIN, Before, FAILED, LISTENS};
+use crate::update::{AGAIN, Before, FAILED, FAULT, LISTENS};
 use openctrl_ui::Options;
 use openctrl_update::UPDATED;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ pub enum Start {
     Updated(Options, Before, PathBuf),
     /// By itself, after a new version did not run.
     UpdateFailed(Options, Before),
-    /// By itself, because the person has allowed something that counts only after a new start.
+    /// By itself, after a fault, or because the person has allowed something that counts only after a new start.
     Again(Options, Before),
     Permissions {
         watch: bool,
@@ -49,6 +49,7 @@ impl Start {
                 }
                 FAILED => before.failed = true,
                 AGAIN => before.again = true,
+                FAULT => before.fault = true,
                 LISTENS => before.listened = true,
                 #[cfg(feature = "benchmark")]
                 "--benchmark" => benchmark = true,
@@ -70,7 +71,7 @@ impl Start {
             Start::Updated(options, before, folder.into())
         } else if before.failed {
             Start::UpdateFailed(options, before)
-        } else if before.again {
+        } else if before.again || before.fault {
             Start::Again(options, before)
         } else if before.listened {
             return Err(format!("{LISTENS} is only for a start by openctrl itself"));
@@ -116,7 +117,7 @@ mod tests {
             let before = |failed| Before {
                 failed,
                 listened,
-                again: false,
+                ..Before::default()
             };
             assert_eq!(
                 read(&format!("--updated /Applications/.openctrl-update{more}")),
@@ -137,12 +138,27 @@ mod tests {
         for (words, listened) in [("--again", false), ("--again --listens", true)] {
             let options = Options { events: false };
             let before = Before {
-                failed: false,
                 listened,
                 again: true,
+                ..Before::default()
             };
             assert_eq!(read(words), Ok(Start::Again(options, before)));
         }
+    }
+
+    /// The one that had the fault may not have ended yet.
+    #[test]
+    fn after_a_fault_openctrl_starts_beside_the_one_that_ends() {
+        let options = Options { events: false };
+        let before = Before {
+            listened: true,
+            fault: true,
+            ..Before::default()
+        };
+        assert_eq!(
+            read("--after-fault --listens"),
+            Ok(Start::Again(options, before))
+        );
     }
 
     /// Or any program could say yes for the person.

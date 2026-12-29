@@ -15,6 +15,8 @@ pub const FAILED: &str = "--update-failed";
 /// With this option openctrl opens itself again, because the person has allowed something that counts only then. A new version can
 /// stand in the place of the one that writes it, so no version may drop it.
 pub const AGAIN: &str = "--again";
+/// With this option openctrl starts itself again after a fault. No version may drop it either.
+pub const FAULT: &str = "--after-fault";
 /// Comes after one of the others. The old version writes it and the new one reads it, so no version may drop it.
 pub const LISTENS: &str = "--listens";
 const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
@@ -35,6 +37,8 @@ pub struct Before {
     pub listened: bool,
     /// It is the same version once more.
     pub again: bool,
+    /// It broke off in the middle of its work.
+    pub fault: bool,
 }
 
 pub struct Releases {
@@ -113,6 +117,10 @@ impl Updater for Releases {
 
     fn was_opened_again(&self) -> bool {
         self.before.again
+    }
+
+    fn had_a_fault(&self) -> bool {
+        self.before.fault
     }
 
     fn hand_over(&self, listens: bool) -> Job<()> {

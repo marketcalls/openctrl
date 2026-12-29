@@ -16,6 +16,8 @@ mod engine;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod face;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod fault;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod hint;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod home;
@@ -118,6 +120,11 @@ fn run(
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
     let (home, ears) = home_and_ears(folder, last_agent.clone(), computer);
+    // Beside the openctrl that the person uses, a test must not start another one.
+    if !options.events {
+        let listens = ears.is_wanted();
+        fault::starts_anew(fault::RAN, move || fault::start_the_next(&listens));
+    }
     let (start_again, started_again) = futures::channel::mpsc::unbounded();
     let agents = engine.agents(last_agent, move || {
         let _ = start_again.unbounded_send(()); // the app is about to end

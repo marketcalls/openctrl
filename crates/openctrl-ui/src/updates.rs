@@ -44,6 +44,11 @@ pub trait Updater {
         false
     }
 
+    /// This one goes on for one that had a fault a moment ago.
+    fn had_a_fault(&self) -> bool {
+        false
+    }
+
     fn open_download_page(&self);
 }
 
