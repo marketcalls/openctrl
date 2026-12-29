@@ -381,6 +381,7 @@ impl Run<'_, '_> {
         let (place, text, asks) = match action {
             _ if is_adjusted => (text, None, false),
             Action::CloseApp(_) => (None, None, text.is_some()),
+            Action::Replace { .. } => (None, None, false),
             _ => (None, text, false),
         };
         if let Some(text) = text {

@@ -26,6 +26,8 @@ struct Desk {
     last: Option<Typed>,
     /// All of a text of which the list shows only the beginning.
     long: String,
+    /// Where it stands in the first control. Nothing if the app does not say so, and then everything comes to the end.
+    caret: Option<usize>,
     window: u64,
     /// There is more in the window than the list shows.
     cut: bool,
@@ -148,14 +150,20 @@ impl Desktop for Desk {
         if let Action::Type(id, new) = &action {
             let field = self.controls.iter_mut().find(|it| it.id == *id);
             if let Some(value) = field.and_then(|it| it.value.as_mut()) {
-                *value += new;
+                let at = self.caret.unwrap_or(value.len());
+                value.insert_str(at, new);
+                self.caret = self.caret.map(|at| at + new.len());
             }
         }
         if let Action::Replace { control, old, new } = &action {
             let field = self.controls.iter_mut().find(|it| it.id == *control);
             let field = field.unwrap();
-            let value = field.value.as_deref().unwrap();
-            field.value = crate::passage::replaced(value, old, new);
+            let value = field.value.take().unwrap();
+            let after = crate::passage::replaced(&value, old, new).unwrap();
+            let place = crate::passage::only_place(&value, old).unwrap();
+            let moved = |at| crate::passage::caret_after(at, place, value.len(), after.len());
+            self.caret = self.caret.and_then(moved);
+            field.value = Some(after);
         }
         if self.can_copy
             && matches!(&action, Action::Key(_, keys) if ["c", "x"].contains(&keys.key.as_str()))
@@ -163,7 +171,11 @@ impl Desktop for Desk {
             self.copies = self.copies.map(|copies| copies + 1);
         }
         let text = matches!(action, Action::ReadText(_)).then(|| self.long.clone());
+        let is_back = matches!(action, Action::Replace { .. }) && self.caret.is_some();
         self.did.push(action);
+        if is_back {
+            return Ok(Some(String::new()));
+        }
         match text {
             Some(text) if text.is_empty() => Err(Trouble::Failed("It has no text.".into())),
             text => Ok(text),
@@ -786,12 +798,57 @@ fn after_a_change_the_next_words_come_behind_the_text() {
         assert_eq!(value(&desk), left);
     }
 
-    // The next words belong above what stands below the text, and only the person sees where that is.
+    // Where the caret is above what stands below the text, only the person sees.
     let mut desk = writing("");
     says("type See you at five", &mut desk);
     desk.controls[0].value = Some("See you at five\n\nSam Miller".into());
     says("replace five with six", &mut desk);
     assert_eq!(desk.did.len(), 2);
+    assert!(desk.last.is_none());
+}
+
+/// In nearly every mail, a name stands below the text.
+#[test]
+fn after_a_change_the_next_words_come_before_what_stands_below() {
+    let mut desk = writing("\n\nSam Miller");
+    desk.caret = Some(0);
+    let value = |desk: &Desk| {
+        let value = desk.controls[0].value.clone().unwrap();
+        value.strip_suffix("\n\nSam Miller").unwrap().to_owned()
+    };
+    says("type See you at five today", &mut desk);
+    says("replace five with six", &mut desk);
+    assert_eq!(value(&desk), "See you at six today");
+    says("type Bring the tickets", &mut desk);
+    assert_eq!(value(&desk), "See you at six today Bring the tickets");
+    says("replace six with seven", &mut desk);
+    // No key went anywhere.
+    assert_eq!(desk.did.len(), 4, "{:?}", desk.did);
+    for left in ["See you at seven today", ""] {
+        assert_eq!(says("scratch that", &mut desk), done("Took it out"));
+        assert_eq!(value(&desk), left);
+    }
+}
+
+#[test]
+fn a_change_below_the_text_is_no_part_of_it() {
+    let mut desk = writing("\n\nSam Miller");
+    desk.caret = Some(0);
+    says("type See you at five", &mut desk);
+    says("replace Miller with Smith", &mut desk);
+    assert_eq!(says("scratch that", &mut desk), done("Took it out"));
+    let value = desk.controls[0].value.as_deref();
+    assert_eq!(value, Some("\n\nSam Smith"));
+}
+
+/// Whoever selected something has the caret there, and what comes next is no more of the text.
+#[test]
+fn a_caret_that_was_elsewhere_does_not_count_as_behind_the_text() {
+    let mut desk = writing("\n\nSam Miller");
+    desk.caret = Some(0);
+    says("type See you at five", &mut desk);
+    says("select the word you", &mut desk);
+    says("replace five with six", &mut desk);
     assert!(desk.last.is_none());
 }
 

@@ -884,7 +884,8 @@ fn some_words_of_a_text_are_changed_and_nothing_else() {
             // It is like that already.
             ("Kim", "Kim", "\u{1f600} See you, Kim"),
         ] {
-            assert_eq!(desk.run(&look, replace(body, old, new)), Ok(None), "{old}");
+            let changed = desk.run(&look, replace(body, old, new));
+            assert_eq!(changed.map(drop), Ok(()), "{old}");
             assert_eq!(content(&mail[0]), wanted);
         }
         let select = Action::Select(body, "See you".into());
@@ -895,6 +896,61 @@ fn some_words_of_a_text_are_changed_and_nothing_else() {
         assert_eq!(desk.run(&look, bold), Ok(None));
         assert_eq!(fake::selected(&mail[0]), "See you");
     }
+}
+
+/// Otherwise the next words that somebody says come into the middle of the sentence.
+#[test]
+fn after_a_change_the_caret_is_where_it_was() {
+    let there = || Ok(Some(String::new()));
+    for ((start, count), old, new, then) in [
+        // Behind the words, before them, and with something selected.
+        ((18, 0), "five", "six", 17),
+        ((18, 0), " at five", "", 10),
+        ((3, 0), "five", "six", 3),
+        ((7, 3), "five", "six", 10),
+        // In the middle of them, and at the very end.
+        ((16, 0), "five", "fourteen", 22),
+        ((23, 0), "five", "six", 22),
+        // It is like that already.
+        ((18, 0), "you", "you", 18),
+    ] {
+        let (mut desk, mail) = Desk::new("AXTextArea Body=Hi");
+        fake::set(
+            &mail[0],
+            "AXValue",
+            fake::text("\u{1f600} See you at five\n\nKim"),
+        );
+        desk.app.focus(&mail[0]);
+        fake::set(&mail[0], "AXSelectedTextRange", Value::Range(start, count));
+        let look = desk.look();
+        let change = replace(id(&look, "Body"), old, new);
+        assert_eq!(desk.run(&look, change), there(), "{start} {old}");
+        let caret = mail[0].get("AXSelectedTextRange");
+        assert_eq!(caret, Ok(Value::Range(then, 0)), "{start} {old}");
+    }
+    // Nobody was in this field, so what comes next is added to its text.
+    let (mut desk, mail) = Desk::new("AXTextArea Body=See you at five, Kim\nAXTextField Subject");
+    desk.app.focus(&mail[1]);
+    fake::set(&mail[0], "AXSelectedTextRange", Value::Range(0, 0));
+    let look = desk.look();
+    let change = replace(id(&look, "Body"), "five", "six");
+    assert_eq!(desk.run(&look, change), there());
+    let caret = mail[0].get("AXSelectedTextRange");
+    assert_eq!(caret, Ok(Value::Range(19, 0)));
+}
+
+#[test]
+fn nobody_says_that_the_caret_is_back_if_it_is_not() {
+    let (mut desk, mail) = Desk::new("AXTextArea Body=See you at five, Kim");
+    desk.app.focus(&mail[0]);
+    fake::set(&mail[0], "AXSelectedTextRange", Value::Range(20, 0));
+    let look = desk.look();
+    // The app takes no more places after the letters.
+    let body = mail[0].clone();
+    fake::when_taken(1, move || fake::takes_quietly(&body));
+    let change = replace(id(&look, "Body"), "five", "six");
+    assert_eq!(desk.run(&look, change), Ok(None));
+    assert_eq!(content(&mail[0]), "See you at six, Kim");
 }
 
 #[test]

@@ -278,7 +278,8 @@ pub trait Desktop {
 
     /// Does it. Checks again that the target is still the same and has the focus, and checks `signal` before every single input.
     /// Gives back the text for actions that read something, and the folder of a picture that was saved. After closing an app, any
-    /// text says that the app asks something first and is still open.
+    /// text says that the app asks something first and is still open. After replacing words, any text says that the caret is back
+    /// where it was before.
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble>;
 
     /// Another number as soon as anything was copied, by any app. It says nothing about what was copied. Nothing if nobody can tell.

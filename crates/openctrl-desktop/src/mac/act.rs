@@ -26,7 +26,7 @@ use crate::seen::shown::{Wanted, settle, until_shown};
 use crate::stop::TypingSecret;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Spot;
-use openctrl_core::passage::only_place;
+use openctrl_core::passage::{caret_after, only_place};
 use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
 use std::ops::Range;
 use std::path::Path;
@@ -89,7 +89,7 @@ impl Mac {
             Action::Replace { old, new, .. } => {
                 replace_words(found, old, new, self.watch.as_ref(), signal)
             }
-            Action::Select(_, words) => select_words(found, words, signal).map(|_| None),
+            Action::Select(_, words) => Chosen::new(found, words, signal).map(|_| None),
             Action::Key(_, keys) => press_keys(found, keys, self.watch.as_ref(), signal),
             Action::ReadText(_) => read_text(found).map(Some),
             Action::Scroll {
@@ -931,37 +931,64 @@ fn select_all(found: &Found, wanted: &str, signal: &Signal) -> Result<Option<Str
     ))
 }
 
-/// Selects words that the field has only once. Gives back all of its text, and where they stand in it.
-fn select_words(
-    found: &Found,
-    words: &str,
-    signal: &Signal,
-) -> Result<(String, Range<usize>), Trouble> {
-    let (element, role) = (found.element()?, found.control()?.role);
-    if !takes_text(role) {
-        return Err(Trouble::Failed(ONLY_IN_FIELDS.into()));
+/// Words that are selected.
+struct Chosen {
+    /// All of the text in the field, and where they stand in it.
+    text: String,
+    place: Range<usize>,
+    /// Where the caret was before, as the system counts it. Nothing if the app does not say so.
+    caret: Option<usize>,
+}
+
+impl Chosen {
+    /// Selects words that the field has only once.
+    fn new(found: &Found, words: &str, signal: &Signal) -> Result<Chosen, Trouble> {
+        let (element, role) = (found.element()?, found.control()?.role);
+        if !takes_text(role) {
+            return Err(Trouble::Failed(ONLY_IN_FIELDS.into()));
+        }
+        let is_new = found.take_focus(false, signal)?;
+        // Some fields write their text in another way once they have the focus.
+        let text = own_text(element)?;
+        let place = only_place(&text, words)?;
+        // Where nobody was before, what is typed next is added to the text.
+        let caret = match element.get("AXSelectedTextRange") {
+            _ if is_new => Some(length(&text)),
+            Ok(Value::Range(start, count)) => Some(start + count),
+            _ => None,
+        };
+        let (before, words) = (&text[..place.start], &text[place.clone()]);
+        let range = Value::Range(length(before), length(words));
+        found.has_keys(false)?;
+        signal.check()?;
+        let set = element.set("AXSelectedTextRange", &range);
+        // Some apps count a picture or a line in another way, and then other words are selected.
+        let is_selected = || {
+            let selected = element.text("AXSelectedText");
+            element.get("AXSelectedTextRange").as_ref() == Ok(&range)
+                && selected.is_none_or(|it| is_same_text(&it, words))
+        };
+        if set.is_ok() && wait_until(SIGN / 2, is_selected) {
+            return Ok(Chosen { text, place, caret });
+        }
+        // Whatever is selected now, nothing may be typed over it later.
+        let _ = element.set("AXSelectedTextRange", &Value::Range(length(&text), 0));
+        Err(Trouble::Failed(NOT_SELECTED.into()))
     }
-    found.take_focus(false, signal)?;
-    // Some fields write their text in another way once they have the focus.
-    let text = own_text(element)?;
-    let place = only_place(&text, words)?;
-    let (before, words) = (&text[..place.start], &text[place.clone()]);
-    let range = Value::Range(length(before), length(words));
-    found.has_keys(false)?;
-    signal.check()?;
-    let set = element.set("AXSelectedTextRange", &range);
-    // Some apps count a picture or a line in another way, and then other words are selected.
-    let is_selected = || {
-        let selected = element.text("AXSelectedText");
-        element.get("AXSelectedTextRange").as_ref() == Ok(&range)
-            && selected.is_none_or(|it| is_same_text(&it, words))
-    };
-    if set.is_ok() && wait_until(SIGN / 2, is_selected) {
-        return Ok((text, place));
+
+    /// Puts the caret back after the words were replaced. Otherwise what somebody says next comes into the middle of a sentence.
+    /// Gives back a text if it is there.
+    fn put_back(&self, found: &Found, signal: &Signal) -> Option<String> {
+        let element = found.element().ok()?;
+        let [start, end] = [self.place.start, self.place.end].map(|it| length(&self.text[..it]));
+        let now = length(&own_text(element).ok()?);
+        let caret = caret_after(self.caret?, start..end, length(&self.text), now)?;
+        found.has_keys(false).and_then(|()| signal.check()).ok()?;
+        let caret = Value::Range(caret, 0);
+        element.set("AXSelectedTextRange", &caret).ok()?;
+        let is_there = || element.get("AXSelectedTextRange").as_ref() == Ok(&caret);
+        wait_until(SIGN / 2, is_there).then(String::new)
     }
-    // Whatever is selected now, nothing may be typed over it later.
-    let _ = element.set("AXSelectedTextRange", &Value::Range(length(&text), 0));
-    Err(Trouble::Failed(NOT_SELECTED.into()))
 }
 
 fn replace_words(
@@ -971,12 +998,14 @@ fn replace_words(
     watch: Option<&Watch>,
     signal: &Signal,
 ) -> Done {
-    let (text, place) = select_words(found, old, signal)?;
+    let chosen = Chosen::new(found, old, signal)?;
+    let (text, place) = (&chosen.text, chosen.place.clone());
     if text[place.clone()] == *new {
-        return Ok(None);
+        return Ok(chosen.put_back(found, signal));
     }
     if !new.is_empty() {
-        return type_text(found, new, watch, signal);
+        type_text(found, new, watch, signal)?;
+        return Ok(chosen.put_back(found, signal));
     }
     let left = [&text[..place.start], &text[place.end..]].concat();
     let delete = key(BACKSPACE, input::Held::default(), None);
@@ -987,7 +1016,7 @@ fn replace_words(
         Ok::<_, Trouble>(is_same_text(now.trim_end(), left.trim_end()))
     };
     match wait_until(SIGN, || is_out() == Ok(true)) {
-        true => Ok(None),
+        true => Ok(chosen.put_back(found, signal)),
         false => Err(Trouble::Unclear),
     }
 }

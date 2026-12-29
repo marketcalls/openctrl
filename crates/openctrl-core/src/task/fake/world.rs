@@ -626,6 +626,8 @@ impl World {
                 let after = replaced(&before, old, new);
                 let after = after.ok_or(Trouble::Failed("These words are not there.".into()))?;
                 self.write(control, String::new(), &after);
+                // The caret is back.
+                return self.report().map(|_| Some(String::new()));
             }
             Action::Select(..) => self.arrived("Select", &name),
             Action::ReadText(_) => {

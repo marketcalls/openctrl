@@ -14,13 +14,12 @@ use super::super::system;
 use super::super::tree::takes_text;
 use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
-use super::field::{Selected, content, is_at_end, is_whole, select, select_words};
+use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::cell::Cell;
-use std::ops::Range;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
@@ -426,22 +425,22 @@ impl Desk {
         }
     }
 
-    /// Selects words that the field has only once. Gives back all of its text, and where they stand in it.
+    /// Selects words that the field has only once.
     pub fn select_words(
         &mut self,
         found: &Found,
         words: &str,
         signal: &Signal,
-    ) -> Result<(String, Range<usize>), Trouble> {
+    ) -> Result<Chosen, Trouble> {
         let (element, role) = (found.element()?, found.control()?.role);
         if !takes_text(role) {
             return Err(Trouble::Failed(ONLY_IN_FIELDS.into()));
         }
-        self.take_focus(found, false, signal)?;
+        let is_new = self.take_focus(found, false, signal)?;
         self.has_keys(found, false)?;
         signal.check()?;
-        if let Some(selected) = select_words(element, words)? {
-            return Ok(selected);
+        if let Some(chosen) = select_words(element, words, is_new)? {
+            return Ok(chosen);
         }
         // Whatever is selected now, nothing may be typed over it later.
         select(element, false);
@@ -449,12 +448,14 @@ impl Desk {
     }
 
     pub fn replace_words(&mut self, found: &Found, old: &str, new: &str, signal: &Signal) -> Done {
-        let (text, place) = self.select_words(found, old, signal)?;
+        let chosen = self.select_words(found, old, signal)?;
+        let (text, place) = (&chosen.text, chosen.place.clone());
         if text[place.clone()] == *new {
-            return Ok(None);
+            return Ok(self.put_back(found, &chosen, signal));
         }
         if !new.is_empty() {
-            return self.type_text(found, new, signal);
+            self.type_text(found, new, signal)?;
+            return Ok(self.put_back(found, &chosen, signal));
         }
         let left = [&text[..place.start], &text[place.end..]].concat();
         let keyboard = self.keyboard(found, false, signal)?;
@@ -466,9 +467,15 @@ impl Desk {
             now.is_some_and(|it| is_same_text(it.trim_end(), left.trim_end()))
         };
         match wait_until(SIGN, is_out) {
-            true => Ok(None),
+            true => Ok(self.put_back(found, &chosen, signal)),
             false => Err(Trouble::Unclear),
         }
+    }
+
+    fn put_back(&self, found: &Found, chosen: &Chosen, signal: &Signal) -> Option<String> {
+        let may = self.has_keys(found, false).and_then(|()| signal.check());
+        may.ok()
+            .and_then(|()| chosen.put_back(found.element().ok()?))
     }
 
     pub fn press_keys(&mut self, found: &Found, keys: &Keys, signal: &Signal) -> Done {

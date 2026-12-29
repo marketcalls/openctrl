@@ -365,18 +365,26 @@ fn some_words_of_a_text_are_changed_and_nothing_else() {
         old: old.into(),
         new: new.into(),
     };
+    // To the end of the line above the last one.
+    let below = Action::Select(message, "\r\nBest, Sam".into());
+    assert_eq!(bench.run(&look, below), Ok(None));
+    let left = Action::Key(message, keys("left", false));
+    assert_eq!(bench.run(&look, left), Ok(None));
+    let is_back = || Ok(Some(String::new()));
     for (old, new) in [
         ("cat", "dog"),
         (" at five", ""),
         ("Kim, in", "Kim, today in"),
     ] {
-        assert_eq!(bench.run(&look, replace(old, new)), Ok(None), "{old}");
+        assert_eq!(bench.run(&look, replace(old, new)), is_back(), "{old}");
     }
+    let more = Action::Type(message, " Bye.".into());
+    assert_eq!(bench.run(&look, more), Ok(None));
     let there = bench.run(&look, Action::ReadText(message)).unwrap();
     let there = there.unwrap().replace("\r\n", "\n");
     assert_eq!(
         there,
-        "Hi Kim, today in the category dog we meet.\nBest, Sam"
+        "Hi Kim, today in the category dog we meet. Bye.\nBest, Sam"
     );
     let twice = bench.run(&look, replace("m", "n"));
     assert!(matches!(twice, Err(Trouble::Failed(_))), "{twice:?}");

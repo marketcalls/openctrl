@@ -1820,6 +1820,8 @@ fn some_words_of_a_long_text_are_changed_and_selected() {
     assert_eq!(stage.value("Body"), "Dear Sam, we meet");
     let told = stage.told_ai(2);
     contains(&told, "\"Changing words in Body\": done.");
+    // Where the caret is afterwards is nothing that anybody has read.
+    contains_not(&told, "This is the text");
     let told = stage.told_ai(3);
     contains(
         &told,

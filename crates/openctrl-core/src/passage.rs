@@ -51,6 +51,16 @@ pub fn replaced(text: &str, words: &str, new: &str) -> Option<String> {
     Some([&text[..place.start], new, &text[place.end..]].concat())
 }
 
+/// Where the caret belongs after words were replaced: beside the same letters as before. `words` is where they stood, `length` how
+/// long the text was, and `now` how long it is. All counted from the start, in what the system counts. Nothing if that is not certain.
+pub fn caret_after(caret: usize, words: Range<usize>, length: usize, now: usize) -> Option<usize> {
+    if caret <= words.start {
+        return Some(caret);
+    }
+    let behind = length.checked_sub(caret.max(words.end))?;
+    now.checked_sub(behind)
+}
+
 fn one_of(text: &str, mut places: Vec<Range<usize>>) -> Result<Range<usize>, NotOne> {
     if places.len() > 1 {
         let is_whole = |place: &Range<usize>| is_whole(text, place);
@@ -148,6 +158,17 @@ mod tests {
         assert_eq!(found("a  b, a\nb", "a b"), Err(NotOne::Several));
         // What fits exactly is meant.
         assert_eq!(only_place("a  b, a b", "a b"), Ok(6..9));
+    }
+
+    /// "See you at five today": the words "five" stand from 11 to 15, and "fourteen" is four longer.
+    #[test]
+    fn the_caret_stays_where_it_was_in_the_text_around_the_words() {
+        for (caret, then) in [(0, 0), (11, 11), (12, 19), (15, 19), (21, 25)] {
+            assert_eq!(caret_after(caret, 11..15, 21, 25), Some(then), "{caret}");
+        }
+        // The field changed in another way too.
+        assert_eq!(caret_after(15, 11..15, 21, 3), None);
+        assert_eq!(caret_after(22, 11..15, 21, 25), None);
     }
 
     #[test]

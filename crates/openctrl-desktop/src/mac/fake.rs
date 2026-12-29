@@ -372,7 +372,7 @@ pub fn answer(element: &Element, name: &str, answer: Answer) {
     });
 }
 
-/// From now on this field says that it takes a text, and does not show it.
+/// From now on this field says that it takes a text or a place for the caret, and does nothing with it.
 pub fn takes_quietly(field: &Element) {
     screen(|it| it.quiet.push(field.clone()));
 }
@@ -636,7 +636,8 @@ pub fn can_set(element: &Element, name: &str) -> Option<bool> {
     Some(takes_text && matches!(name, "AXValue" | "AXFocused" | "AXSelectedTextRange"))
 }
 
-/// A field with one line selects all of its text when it gets the focus, as macOS does it. One with several lines does not.
+/// A field with one line selects all of its text when it gets the focus, as macOS does it. One with several lines still has its
+/// caret where it was.
 pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Failed>> {
     let role = get(element, "AXRole")?.ok().and_then(Value::text);
     if name == "AXFocused" {
@@ -649,16 +650,12 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
             Value::One(element.clone()),
         );
         let length = length(element);
-        let start = if role.as_deref() == Some("AXTextField") {
-            0
-        } else {
-            length
+        let all = match (role.as_deref(), own(element, "AXSelectedTextRange")) {
+            (Some("AXTextField"), _) => Value::Range(0, length),
+            (_, Some(caret)) => caret,
+            _ => Value::Range(length, 0),
         };
-        set(
-            element,
-            "AXSelectedTextRange",
-            Value::Range(start, length - start),
-        );
+        set(element, "AXSelectedTextRange", all);
         return Some(Ok(()));
     }
     screen(|it| it.done.push((format!("set {name}"), element.clone())));
@@ -679,7 +676,8 @@ pub fn put(element: &Element, name: &str, value: &Value) -> Option<Result<(), Fa
         screen(|it| it.coming.push(coming));
         return Some(Ok(()));
     }
-    let is_quiet = name == "AXValue" && screen(|it| it.quiet.contains(element))?;
+    let is_quiet = matches!(name, "AXValue" | "AXSelectedTextRange")
+        && screen(|it| it.quiet.contains(element))?;
     if !is_quiet {
         set(element, name, value.clone());
     }

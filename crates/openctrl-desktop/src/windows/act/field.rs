@@ -4,7 +4,7 @@ use super::super::habits::is_all;
 use super::super::system;
 use super::super::uia::{ANSWER, Element, Failed};
 use super::{LONGEST_TEXT, SIGN, wait_until};
-use openctrl_core::passage::only_place;
+use openctrl_core::passage::{caret_after, only_place};
 use openctrl_core::screen::Trouble;
 use std::ops::Range;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -74,6 +74,12 @@ impl Selected {
         self.selected.is_empty() && self.after.trim_end_matches(['\r', '\n']).is_empty()
     }
 
+    /// How many letters stand before the caret, and how many there are.
+    fn caret(&self) -> (usize, usize) {
+        let caret = letters(&self.before) + letters(&self.selected);
+        (caret, caret + letters(&self.after))
+    }
+
     /// What is still there after somebody has typed something.
     pub fn stays(&self) -> String {
         format!("{}{}", self.before, self.after)
@@ -112,14 +118,60 @@ pub fn select(field: &Element, all: bool) -> bool {
     true
 }
 
-/// Selects words that the field has only once. Gives back all of its text, and where they stand in it. Nothing if it did not work,
-/// and then something else can be selected.
-pub fn select_words(
-    field: &Element,
-    words: &str,
-) -> Result<Option<(String, Range<usize>)>, Trouble> {
+/// Windows counts a line break as one letter.
+fn letters(text: &str) -> usize {
+    text.replace("\r\n", "\n").chars().count()
+}
+
+/// Selects what stands between two letters. With twice the same, only the caret goes there.
+fn select_letters(text: &IUIAutomationTextPattern, place: Range<usize>) -> Answer<()> {
+    let (start, end) = (TextPatternRangeEndpoint_Start, TextPatternRangeEndpoint_End);
+    // SAFETY: only changes what is selected.
+    unsafe {
+        let (range, whole) = (text.DocumentRange()?, text.DocumentRange()?);
+        range.MoveEndpointByRange(end, &whole, start)?;
+        // The end first, because the start cannot be behind it.
+        range.MoveEndpointByUnit(end, TextUnit_Character, place.end as i32)?;
+        range.MoveEndpointByUnit(start, TextUnit_Character, place.start as i32)?;
+        range.Select()
+    }
+}
+
+/// Words that are selected.
+pub struct Chosen {
+    /// All of the text in the field, and where they stand in it.
+    pub text: String,
+    pub place: Range<usize>,
+    /// Before how many letters the caret was, and how many there were. Nothing if the field does not say so.
+    before: Option<(usize, usize)>,
+}
+
+impl Chosen {
+    /// Puts the caret back after the words were replaced. Otherwise what somebody says next comes into the middle of a sentence.
+    /// Gives back a text if it is there.
+    pub fn put_back(&self, field: &Element) -> Option<String> {
+        let (caret, length) = self.before?;
+        let [start, end] = [self.place.start, self.place.end].map(|it| letters(&self.text[..it]));
+        let (_, now) = Selected::of(field)?.caret();
+        let caret = caret_after(caret, start..end, length, now)?;
+        let pattern = field.pattern(UIA_TextPatternId).ok()?;
+        select_letters(&pattern, caret..caret).ok()?;
+        let is_there = || {
+            let now = Selected::of(field);
+            now.is_some_and(|it| it.selected.is_empty() && it.caret().0 == caret)
+        };
+        wait_until(SIGN / 2, is_there).then(String::new)
+    }
+}
+
+/// Selects words that the field has only once. Nothing if it did not work, and then something else can be selected. `is_new` if
+/// nobody was in this field before.
+pub fn select_words(field: &Element, words: &str, is_new: bool) -> Result<Option<Chosen>, Trouble> {
     let text = content(field)?.unwrap_or_default();
     let place = only_place(&text, words)?;
+    // Where nobody was before, what is typed next is added to the text.
+    let caret = Selected::of(field).map(|it| it.caret());
+    let caret = caret.map(|(caret, all)| (if is_new { all } else { caret }, all));
     let (before, words) = (&text[..place.start], &text[place.clone()]);
     let Ok(pattern) = field.pattern::<IUIAutomationTextPattern>(UIA_TextPatternId) else {
         return Ok(None);
@@ -138,15 +190,8 @@ pub fn select_words(
         found.Select()
     };
     // It does not find words on two lines everywhere.
-    let letters = |text: &str| text.replace("\r\n", "\n").chars().count() as i32;
-    let by_letters = || unsafe {
-        let (range, whole) = (pattern.DocumentRange()?, pattern.DocumentRange()?);
-        range.MoveEndpointByRange(end, &whole, start)?;
-        // The end first, because the start cannot be behind it.
-        range.MoveEndpointByUnit(end, TextUnit_Character, letters(before) + letters(words))?;
-        range.MoveEndpointByUnit(start, TextUnit_Character, letters(before))?;
-        range.Select()
-    };
+    let first = letters(before);
+    let by_letters = || select_letters(&pattern, first..first + letters(words));
     let ways: [&dyn Fn() -> Answer<()>; 2] = [&by_words, &by_letters];
     let is_selected = || {
         Selected::of(field)
@@ -155,7 +200,11 @@ pub fn select_words(
     let is_done = ways
         .iter()
         .any(|select| select().is_ok() && wait_until(SIGN / 2, is_selected));
-    Ok(is_done.then_some((text, place)))
+    Ok(is_done.then_some(Chosen {
+        text,
+        place,
+        before: caret,
+    }))
 }
 
 /// Whether the caret is behind the text, with nothing selected.
@@ -182,5 +231,10 @@ mod tests {
         for not in [text("", "Dear Sam", ""), text("Dear", "", " Sam")] {
             assert!(!not.is_at_end());
         }
+    }
+
+    #[test]
+    fn a_line_break_counts_as_one_letter_and_the_caret_is_behind_what_is_selected() {
+        assert_eq!(text("Hi\r\n", "\u{1f600}!", "\r\nSam").caret(), (5, 9));
     }
 }

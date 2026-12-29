@@ -232,15 +232,22 @@ impl Edit {
             old: old.clone(),
             new: new.clone(),
         };
-        if let Err(end) = local::step(&action, look, told, hands) {
-            super::leave(last);
-            return Touched::Over(end);
-        }
+        let is_back = match local::step(&action, look, told, hands) {
+            Ok(back) => back.is_some(),
+            Err(end) => {
+                super::leave(last);
+                return Touched::Over(end);
+            }
+        };
         let rest = typed.and_then(|typed| rest(&text, typed, place, new));
-        let changed = last.take().zip(rest);
-        let changed = changed.and_then(|(last, rest)| last.changed(rest, old, new));
-        // The next words belong behind the text, and not where something was changed.
-        *last = changed.filter(|_| to_the_end(told, system, hands));
+        if let Some(before) = last.take()
+            && let Some((rest, is_last)) = rest
+        {
+            // The next words belong behind the text, and not where something was changed.
+            let is_behind =
+                is_back && !before.is_left || is_last && to_the_end(told, system, hands);
+            *last = before.changed(rest, old, new).filter(|_| is_behind);
+        }
         let done = match new.is_empty() {
             true => "Took it out",
             false => "Changed it",
@@ -398,18 +405,17 @@ fn large(word: &str) -> String {
     first.unwrap_or_default() + letters.as_str()
 }
 
-/// What has become of the text that was typed a moment ago. Nothing if there is more behind it.
-fn rest(text: &str, typed: &str, place: Range<usize>, new: &str) -> Option<String> {
+/// What has become of the text that was typed a moment ago, and whether nothing stands below it.
+fn rest(text: &str, typed: &str, place: Range<usize>, new: &str) -> Option<(String, bool)> {
     let start = text.rfind(typed)?;
-    if !text[start + typed.len()..].trim().is_empty() {
-        return None;
+    let end = start + typed.len();
+    let is_last = text[end..].trim().is_empty();
+    if place.end <= start || place.start >= end {
+        return Some((typed.into(), is_last));
     }
-    if place.end <= start {
-        return Some(typed.into());
-    }
-    let start = start.min(place.start);
-    let rest = [&text[start..place.start], new, &text[place.end..]].concat();
-    Some(rest.trim().into())
+    let (before, after) = (start.min(place.start), end.max(place.end));
+    let rest = [&text[before..place.start], new, &text[place.end..after]].concat();
+    Some((rest.trim().into(), is_last))
 }
 
 /// Whether it worked.

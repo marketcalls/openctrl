@@ -712,7 +712,8 @@ fn a_page_hears_of_words_that_were_changed() {
         };
         let target = windows.find(&change, &look).unwrap();
         let changed = windows.act(approve(&change, &target), &Signal::default());
-        assert_eq!(changed, Ok(None), "{old}");
+        // Nobody was in the field before, so the caret is at its end.
+        assert_eq!(changed, Ok(Some(String::new())), "{old}");
         let heard = format!("Heard {wanted}");
         look_until(&mut windows, |it| {
             let mut headings = it.controls.iter().filter(|it| it.role == Role::Heading);
