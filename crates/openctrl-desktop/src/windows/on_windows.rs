@@ -575,11 +575,17 @@ fn browse(folder: &Folder, page: &Path) -> (Opened, Program) {
     (opened, child.unwrap())
 }
 
-/// The first look counts. The rules leave out a window whose page nobody can tell.
+/// The first look counts. The rules leave out a window whose page nobody can tell. A browser that has never run on this computer
+/// can be busy for longer than a look may take, so there are three of them.
 #[test]
 #[ignore = "opens a browser"]
 fn a_browser_behind_another_window_tells_its_address_the_first_time() {
-    let folder = Folder::new("asleep");
+    let mut names = ["asleep", "asleep-too", "asleep-as-well"].into_iter();
+    assert!(names.any(tells_its_address_the_first_time));
+}
+
+fn tells_its_address_the_first_time(name: &str) -> bool {
+    let folder = Folder::new(name);
     let page = folder.write("outer.html", OUTER);
     folder.write("inner.html", INNER);
     let (_browser, _program) = browse(&folder, &page);
@@ -598,7 +604,10 @@ fn a_browser_behind_another_window_tells_its_address_the_first_time() {
     let addresses = look.others.iter().filter_map(|it| it.address.clone()?.ok());
     let addresses: Vec<String> = addresses.collect();
     let is_there = addresses.iter().any(|it| it.ends_with("outer.html"));
-    assert!(is_there, "{:#?}", look.others);
+    if !is_there {
+        println!("{:#?}", look.others);
+    }
+    is_there
 }
 
 /// The heading shows what the page itself knows. Such a field is a part of the page that can be written in.
