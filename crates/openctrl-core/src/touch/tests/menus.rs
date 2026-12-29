@@ -190,6 +190,56 @@ fn whatever_is_about_the_window_closes_the_menu_first() {
     assert_eq!(desk.did[1], show(&[]));
 }
 
+/// "Click View" is about the menu that everybody sees, and not about "View cart".
+#[test]
+fn a_menu_with_this_very_name_comes_before_a_part_of_a_name() {
+    let view = || vec![("View", vec!["Zoom In"])];
+    let shop = |on_it: &[(Role, &str)]| Desk {
+        bar: view(),
+        ..Desk::browser(controls(on_it))
+    };
+    let cart = (Role::Link, "View cart");
+    let profile = (Role::Button, "View profile");
+    for (cut, on_it) in [
+        (false, &[cart][..]),
+        (true, &[cart]),
+        (false, &[cart, profile]),
+        (false, &[(Role::Text, "Point of view")]),
+    ] {
+        let mut desk = Desk { cut, ..shop(on_it) };
+        let opened = done("Opened the menu view");
+        assert_eq!(says("click view", &mut desk), opened, "{on_it:?}");
+        assert_eq!(desk.did, [show(&["view"])], "{on_it:?}");
+    }
+    for (text, on_it, action) in [
+        (
+            "click view",
+            &[cart, (Role::Button, "View")][..],
+            Action::Press(ControlId(2)),
+        ),
+        (
+            "click view button",
+            &[(Role::Button, "View")],
+            Action::Press(ControlId(1)),
+        ),
+        (
+            "right click view",
+            &[cart],
+            Action::RightClick(ControlId(1)),
+        ),
+        ("click view cart", &[cart], Action::Press(ControlId(1))),
+        (
+            "click profile",
+            &[cart, profile],
+            Action::Press(ControlId(2)),
+        ),
+    ] {
+        let mut desk = shop(on_it);
+        says(text, &mut desk);
+        assert_eq!(desk.did, [action], "{text}");
+    }
+}
+
 #[test]
 fn what_is_in_the_window_comes_before_the_menu_bar() {
     let mut desk = Desk::with_menus();

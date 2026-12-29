@@ -286,7 +286,17 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         row: row(nodes, index).filter(|_| !is_in_sheet(nodes, index)),
         free: free(nodes, index),
         beyond: node.beyond,
+        frame: is_frame(node),
     }
+}
+
+/// Whether it only holds other things.
+fn is_frame(node: &Node) -> bool {
+    let holds = matches!(
+        node.part,
+        Part::Page | Part::Dialog | Part::Form | Part::Toolbar | Part::Menu
+    );
+    (holds || node.parent.is_none()) && matches!(node.role, Role::Group | Role::Dialog)
 }
 
 /// The text of the row it is in. If the app names no rows but shows controls of the same name several times, then what stands
@@ -536,6 +546,38 @@ group
         nodes[1].beyond.below = true;
         assert!(first(&nodes).beyond.below);
         assert_eq!(first(&nodes).role, Role::Group);
+    }
+
+    /// A click in the middle of them would hit something else.
+    #[test]
+    fn whatever_only_holds_other_things_says_so() {
+        let nodes = tree(
+            "
+group Shop
+  bar Formatting
+    button Bold
+  page Contact
+    link Contact us
+    form Letter
+      field Name
+    group Kim
+      button Call
+    list Files
+      row report.pdf
+  menu More
+    item Print
+  dialog Delete
+    button Cancel",
+        );
+        let all = choose(&nodes, 150).0;
+        let frames = all.iter().filter(|(_, it)| it.frame);
+        let frames: Vec<_> = frames
+            .map(|(index, _)| nodes[*index].name.as_str())
+            .collect();
+        let mut sorted = frames.clone();
+        sorted.sort_unstable();
+        let expected = ["Contact", "Delete", "Formatting", "Letter", "More", "Shop"];
+        assert_eq!(sorted, expected);
     }
 
     #[test]

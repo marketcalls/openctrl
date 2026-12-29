@@ -17,7 +17,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on |
 | "volume 40", "set the volume to forty percent" | Sets it at once, but not while the computer plays sound, because a film could say it. Then "louder" and "quieter" work |
 | "brightness 40" | Sets it on Windows. A Mac takes no number, so openctrl says to use "brighter" or "darker" |
-| "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, if nothing in the window is called so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
+| "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, unless something in the window is called exactly so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
@@ -29,6 +29,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
+- **A page or a window is nothing to click.** Its title has names in it, but a click would hit whatever lies in its middle. So the
+  title does not count, and an AI that wants to press the whole page is told to choose something on it. The tab that is open
+  already counts only if nothing else is called so.
 - **If a window holds more than openctrl can list** (400 things that can be seen), it says so: "Scroll a little, and say it again."
   Then a part of a name is not enough either, and what fits gets a number.
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.

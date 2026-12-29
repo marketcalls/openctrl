@@ -76,6 +76,18 @@ pub(super) fn called<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control
     whole.into_iter().map(|(_, control)| control).collect()
 }
 
+/// The same for a click. The tab that is open already is called like its page, so it counts only if nothing else is.
+pub(super) fn to_click<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control> {
+    let is_open = |it: &Control| it.role == Role::Tab && it.value.as_deref() == Some("selected");
+    let others: Vec<_> = controls.iter().filter(|it| !is_open(it)).cloned().collect();
+    let found = called(name, &others);
+    if found.is_empty() {
+        return called(name, controls);
+    }
+    let place = |found: &Control| controls.iter().find(|it| it.id == found.id);
+    found.into_iter().filter_map(place).collect()
+}
+
 /// Whether the person has said all of its name.
 pub(super) fn is_whole(name: &str, control: &Control) -> bool {
     let words = heard(name);

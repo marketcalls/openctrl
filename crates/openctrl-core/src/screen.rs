@@ -122,6 +122,8 @@ pub struct Control {
     pub free: Option<Place>,
     /// Only for a web page: where it goes on out of view.
     pub beyond: Beyond,
+    /// The window itself, a web page, a dialog or a bar, and not something in it. A click would land on whatever lies in its middle.
+    pub frame: bool,
 }
 
 /// Where there is more of something than the window shows.

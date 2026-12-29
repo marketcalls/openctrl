@@ -4,7 +4,7 @@ use super::case::*;
 use crate::action::{Action, Dial, Position};
 use crate::drawing::Drawing;
 use crate::safety::{Rules, Verdict};
-use crate::screen::{Role, WindowId};
+use crate::screen::{Control, ControlId, Role, WindowId};
 
 /// More than a line.
 const LETTER: &str =
@@ -28,6 +28,10 @@ fn harmless() -> Vec<Case> {
     let form = ["First name", "Last name", "City", "Continue", "Cancel"];
     let compose = ["To:", "Subject:", "Send", "Attach", "Cancel"];
     let sketch = "https://sketch.example.com/";
+    let page = Control {
+        frame: true,
+        ..control(Role::Group, "Contact")
+    };
     vec![
         // Apps, windows and sites
         button("Search")
@@ -94,6 +98,9 @@ fn harmless() -> Vec<Case> {
         scroll().on(shop).after_reading().agent(),
         wait(),
         case(Action::Hover(ID)).with(control(Role::Image, "")),
+        case(Action::ReadText(ID)).with(page.clone()),
+        case(Action::Hover(ID)).with(page.clone()),
+        case(Action::Key(ID, keys("page down"))).with(page),
         case(Action::ReadText(ID)).with(control(Role::TextArea, "Note")),
         case(Action::ReadText(ID)).with(control(Role::Text, "Password rules")),
         case(Action::ReadText(ID))
@@ -871,7 +878,23 @@ fn forbidden() -> Vec<Case> {
         agent_runs_in: Some(id.into()),
         ..Rules::default()
     };
+    let whole = |action: Action| {
+        let page = Control {
+            frame: true,
+            ..control(Role::Group, "Contact")
+        };
+        case(action).with(page).on(shop)
+    };
     vec![
+        // Nobody knows what lies in the middle of a page
+        whole(Action::Press(ID)),
+        whole(Action::DoubleClick(ID)),
+        whole(Action::RightClick(ID)),
+        whole(Action::Also(ID)),
+        whole(Action::Drag {
+            from: ID,
+            to: ControlId(8),
+        }),
         // Passwords, wallets, banks
         start("Passwords", "com.apple.Passwords"),
         button("Copy").app("Password manager", "com.1password.1password"),

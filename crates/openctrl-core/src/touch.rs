@@ -21,7 +21,6 @@ use crate::safety::Told;
 use crate::screen::{Control, Look, Place};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
-use std::borrow::Cow;
 use std::slice;
 use std::time::Duration;
 
@@ -298,12 +297,13 @@ impl Touch {
             Touch::Named(name, how) => {
                 let how = how.on(system);
                 let controls = how.among(&look.controls);
-                let found = names::called(name, &controls);
+                let found = names::to_click(name, &controls);
+                let is_called_so = found.iter().any(|it| names::is_whole(name, it));
+                if !is_called_so && let Some(opened) = self.open_menu(system, &look, told, hands) {
+                    return opened;
+                }
                 let control = match &found[..] {
-                    [] => {
-                        let opened = self.open_menu(system, &look, told, hands);
-                        return opened.unwrap_or_else(|| nothing(&look));
-                    }
+                    [] => return nothing(&look),
                     // The one with this very name may be among those that are missing.
                     [control] if look.cut && !names::is_whole(name, control) => {
                         return Touched::Which(Numbered::Controls(in_order(found)));
@@ -427,15 +427,9 @@ impl How {
     }
 
     /// Those that this can be done to.
-    fn among(self, controls: &[Control]) -> Cow<'_, [Control]> {
-        match self {
-            How::Also => controls
-                .iter()
-                .filter(|it| it.role.can_be_selected())
-                .cloned()
-                .collect(),
-            _ => controls.into(),
-        }
+    fn among(self, controls: &[Control]) -> Vec<Control> {
+        let is_one = |it: &&Control| !it.frame && (self != How::Also || it.role.can_be_selected());
+        controls.iter().filter(is_one).cloned().collect()
     }
 
     fn done(self, control: &Control) -> String {

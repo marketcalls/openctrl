@@ -295,6 +295,68 @@ fn a_click_is_understood_in_the_ways_that_people_say_it() {
     }
 }
 
+/// A page with this title, and what is on it.
+fn page(title: &str, on_it: &[(Role, &str)]) -> Desk {
+    let mut all = controls(&[&[(Role::Group, title)], on_it].concat());
+    all[0].frame = true;
+    all[0].place = Desk::default().window().place;
+    Desk::browser(all)
+}
+
+/// It would land on whatever lies in the middle, and nobody has judged that.
+#[test]
+fn a_click_is_never_meant_for_the_whole_page() {
+    for (text, title, on_it) in [
+        ("click contact", "Contact", (Role::Link, "Contact us")),
+        (
+            "click flights",
+            "Flights to Rome",
+            (Role::Link, "All flights"),
+        ),
+        ("click contact", "Contact", (Role::Heading, "Contact")),
+        (
+            "right click flights",
+            "Flights",
+            (Role::Link, "All flights"),
+        ),
+    ] {
+        let mut desk = page(title, &[on_it]);
+        says(text, &mut desk);
+        assert_eq!(desk.pressed(), [on_it.1], "{text}");
+    }
+    for text in [
+        "click rome",
+        "click flights to rome",
+        "double click rome",
+        "right click rome",
+        "also click rome",
+    ] {
+        let mut desk = page("Flights to Rome", &[(Role::Link, "Contact us")]);
+        assert_eq!(says(text, &mut desk), Touched::Nothing, "{text}");
+        assert!(desk.did.is_empty(), "{text}");
+    }
+}
+
+/// A browser names the tab like the page, and it is open already.
+#[test]
+fn the_open_tab_counts_only_if_nothing_else_is_called_so() {
+    let tabs = |value: Option<&str>, others: &[(Role, &str)]| {
+        let mut all = controls(&[&[(Role::Tab, "Contact")], others].concat());
+        all[0].value = value.map(String::from);
+        Desk::browser(all)
+    };
+    let link = [(Role::Link, "Contact us")];
+    for (value, others, pressed) in [
+        (Some("selected"), &link[..], "Contact us"),
+        (Some("selected"), &[], "Contact"),
+        (None, &link[..], "Contact"),
+    ] {
+        let mut desk = tabs(value, others);
+        says("click contact", &mut desk);
+        assert_eq!(desk.pressed(), [pressed], "{value:?} {others:?}");
+    }
+}
+
 fn wants(text: &str) -> Touched {
     Touched::Over(Outcome::Said(text.into()))
 }

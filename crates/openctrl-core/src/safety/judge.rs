@@ -22,7 +22,27 @@ impl Judge<'_> {
         self.app()
             .and(|| self.page())
             .and(|| self.commands())
+            .and(|| self.aim())
             .and(|| self.effect())
+    }
+
+    /// The name of a page says nothing about the button in its middle.
+    fn aim(&self) -> Decision {
+        let clicks = matches!(
+            self.action,
+            Action::Press(_)
+                | Action::Also(_)
+                | Action::DoubleClick(_)
+                | Action::RightClick(_)
+                | Action::Drag { .. }
+        );
+        let control = self.target.control.as_ref();
+        match clicks && control.is_some_and(|it| it.frame) {
+            true => never(
+                "This is a whole window, page or bar. A click would hit whatever lies in its middle. Choose something in it.",
+            ),
+            false => Decision::Go,
+        }
     }
 
     fn effect(&self) -> Decision {
