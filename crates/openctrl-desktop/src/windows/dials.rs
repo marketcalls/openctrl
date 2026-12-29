@@ -52,10 +52,20 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
             sound.set(now + STEP)
         }),
         Dial::Quieter => sound(|now, sound| sound.set(now - STEP)),
+        Dial::Volume(percent) => sound(|_, sound| {
+            sound.set(percent.into())?;
+            // Whoever names a volume wants to hear something.
+            if percent > 0 {
+                sound.mute(false)
+            } else {
+                Ok(())
+            }
+        }),
         Dial::SoundOff => sound(|_, sound| sound.mute(true)),
         Dial::SoundOn => sound(|_, sound| sound.mute(false)),
-        Dial::Brighter => brightness(STEP),
-        Dial::Darker => brightness(-STEP),
+        Dial::Brighter => brightness(|now| now + STEP),
+        Dial::Darker => brightness(|now| now - STEP),
+        Dial::Brightness(percent) => brightness(|_| percent.into()),
         Dial::PlayOrPause => press(key(PLAY), signal),
         Dial::NextTrack => press(key(NEXT), signal),
         Dial::PreviousTrack => press(key(PREVIOUS), signal),
@@ -156,9 +166,14 @@ fn press(input: Input, signal: &Signal) -> Result<(), Trouble> {
     input::send(&[input], signal, check, post)
 }
 
-fn brightness(by: f32) -> Result<(), Trouble> {
+/// `change` gets how bright it is, in percent.
+fn brightness(change: impl Fn(f32) -> f32) -> Result<(), Trouble> {
     let window = system::front_window().unwrap_or_default();
-    if external(window, by).or_else(|| built_in(by)).is_some() {
+    let change = |now| change(now).clamp(0.0, 100.0);
+    if external(window, change)
+        .or_else(|| built_in(change))
+        .is_some()
+    {
         return Ok(());
     }
     Err(Trouble::Failed(
@@ -167,7 +182,7 @@ fn brightness(by: f32) -> Result<(), Trouble> {
 }
 
 /// A display with a cable, asked through that cable. Nothing if it does not answer.
-fn external(window: HWND, by: f32) -> Option<()> {
+fn external(window: HWND, change: impl Fn(f32) -> f32) -> Option<()> {
     let display = display(window);
     let mut count = 0;
     // SAFETY: `count` is a valid place for the answer.
@@ -182,8 +197,9 @@ fn external(window: HWND, by: f32) -> Option<()> {
         if unsafe { GetMonitorBrightness(handle, &mut least, &mut now, &mut most) } != 0
             && most > least
         {
-            let step = (most - least) as f32 * by / 100.0;
-            let wanted = (now as f32 + step).round().clamp(least as f32, most as f32) as u32;
+            let range = (most - least) as f32;
+            let percent = change(now.saturating_sub(least) as f32 * 100.0 / range);
+            let wanted = least + (range * percent / 100.0).round() as u32;
             // SAFETY: only sends a number between the two that the display named.
             if unsafe { SetMonitorBrightness(handle, wanted) } != 0 {
                 done = Some(());
@@ -196,7 +212,7 @@ fn external(window: HWND, by: f32) -> Option<()> {
 }
 
 /// The display of a laptop.
-fn built_in(by: f32) -> Option<()> {
+fn built_in(change: impl Fn(f32) -> f32) -> Option<()> {
     struct Screen(HANDLE);
     impl Drop for Screen {
         fn drop(&mut self) {
@@ -233,11 +249,11 @@ fn built_in(by: f32) -> Option<()> {
             None,
         )
         .ok()?;
-        let brighter = |now: u8| (f32::from(now) + by).round().clamp(0.0, 100.0) as u8;
+        let changed = |now: u8| change(now.into()).round() as u8;
         let wanted = DISPLAY_BRIGHTNESS {
             ucDisplayPolicy: (DISPLAYPOLICY_AC | DISPLAYPOLICY_DC) as u8,
-            ucACBrightness: brighter(now.ucACBrightness),
-            ucDCBrightness: brighter(now.ucDCBrightness),
+            ucACBrightness: changed(now.ucACBrightness),
+            ucDCBrightness: changed(now.ucDCBrightness),
         };
         let place = (&raw const wanted).cast::<c_void>();
         DeviceIoControl(
@@ -340,11 +356,15 @@ mod tests {
         set_loudness(50.0, true);
         let louder = (turn(Dial::Louder), loudness().unwrap());
         let silent = (turn(Dial::SoundOff), loudness().unwrap());
+        let named = (turn(Dial::Volume(30)), loudness().unwrap());
         set_loudness(loud, off);
         assert_eq!((louder.0, silent.0), (Ok(None), Ok(None)));
         let (now, is_off) = louder.1;
         assert!((now - 60.0).abs() < 1.5 && !is_off, "{now} {is_off}");
         assert!(silent.1.1);
+        let (now, is_off) = named.1;
+        assert_eq!(named.0, Ok(None));
+        assert!((now - 30.0).abs() < 1.5 && !is_off, "{now} {is_off}");
     }
 
     /// In percent, and whether it is switched off.

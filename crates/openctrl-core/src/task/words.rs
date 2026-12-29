@@ -92,6 +92,8 @@ fn adjusting(dial: Dial) -> &'static str {
     match dial {
         Dial::Louder => "Turning the sound up",
         Dial::Quieter => "Turning the sound down",
+        Dial::Volume(_) => "Setting the volume",
+        Dial::Brightness(_) => "Setting the brightness",
         Dial::SoundOff => "Turning the sound off",
         Dial::SoundOn => "Turning the sound on",
         Dial::Brighter => "Making the display brighter",

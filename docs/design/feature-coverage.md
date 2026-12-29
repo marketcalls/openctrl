@@ -32,7 +32,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text | 1 |
 | List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
-| Volume, brightness, media keys, dark mode, open system settings | 1 |
+| Volume, brightness, media keys, dark mode, open system settings. The volume also takes a number, the brightness only on Windows (built) | 1 |
 | Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |
 | Screenshot of one app's window, by the name of the app or the one in front, with nothing else in it | 1 |
 | Read text on screen (OCR), click text found by OCR, zoom for detail. Built: the words in a picture for the AI, and a click on them | 1 |
@@ -92,7 +92,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, insert, capitalize and select the words that are named, and nothing else; take back what was typed last (built, by voice without AI, in English); new line or paragraph | 1, 4 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
-| While media plays, only short commands such as stop, pause and volume count, and a yes with its number; during a call only stop (built) | 1 |
+| While media plays, only short commands such as stop, pause and louder count, and a yes with its number; during a call only stop (built) | 1 |
 | The same with the wake word for everything else, and with headphones as in silence | 4 |
 | Shortcuts to talk (twice to type), to turn listening fully on or off, and to mute only the microphone | 4 |
 | Hover afterwards to see what was heard | 4 |

@@ -227,10 +227,12 @@ enum DirectionName {
 enum DialName {
     Louder,
     Quieter,
+    Volume(u8),
     SoundOff,
     SoundOn,
     Brighter,
     Darker,
+    Brightness(u8),
     PlayOrPause,
     NextTrack,
     PreviousTrack,

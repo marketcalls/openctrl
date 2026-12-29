@@ -29,6 +29,10 @@ enum How {
     /// A key of the kind that keyboards have above the numbers, and how often it is pressed.
     Key(u8, u8),
     Mute(bool),
+    /// In percent.
+    Volume(u8),
+    /// There are only keys for it, and they do not say how bright it is.
+    Unknown,
     Dark(bool),
     Screenshot,
 }
@@ -44,6 +48,8 @@ fn how(dial: Dial) -> How {
         Dial::PreviousTrack => How::Key(18, 1),
         Dial::SoundOff => How::Mute(true),
         Dial::SoundOn => How::Mute(false),
+        Dial::Volume(percent) => How::Volume(percent.min(100)),
+        Dial::Brightness(_) => How::Unknown,
         Dial::DarkMode => How::Dark(true),
         Dial::LightMode => How::Dark(false),
         Dial::Screenshot => How::Screenshot,
@@ -64,6 +70,11 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
             }
         }
         How::Mute(off) => mute(off)?,
+        How::Volume(percent) => volume(percent)?,
+        How::Unknown => {
+            let why = "I cannot set the brightness of a Mac to a number. Say \u{201c}brighter\u{201d} or \u{201c}darker\u{201d}.";
+            return Err(Trouble::Failed(why.into()));
+        }
         How::Dark(dark) => switch_to(dark)?,
         How::Screenshot => return take_picture().map(Some),
     }
@@ -171,26 +182,55 @@ fn mute(off: bool) -> Result<(), Trouble> {
         Trouble::Failed(why.into())
     };
     let speaker = speaker().ok_or_else(no_switch)?;
-    let switch = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput);
-    let (mut can_be_set, value) = (0, u32::from(off));
+    let is_set = set(speaker, kAudioDevicePropertyMute, u32::from(off));
+    is_set.then_some(()).ok_or_else(no_switch)
+}
+
+/// The common volume of a speaker. Many have one for the left and one for the right, and the system keeps those in balance.
+const COMMON_VOLUME: AudioObjectPropertySelector = u32::from_be_bytes(*b"vmvc");
+
+fn volume(percent: u8) -> Result<(), Trouble> {
+    let is_set = speaker().is_some_and(|speaker| {
+        let is_set = set(speaker, COMMON_VOLUME, f32::from(percent) / 100.0);
+        if is_set && percent > 0 {
+            // Whoever names a volume wants to hear something. A speaker without this switch is never off.
+            set(speaker, kAudioDevicePropertyMute, 0_u32);
+        }
+        is_set
+    });
+    let why = "The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.";
+    is_set
+        .then_some(())
+        .ok_or_else(|| Trouble::Failed(why.into()))
+}
+
+/// Whether the speaker took it. Only for what is one number of four bytes, whole or not.
+fn set<T: Copy>(speaker: AudioObjectID, what: AudioObjectPropertySelector, value: T) -> bool {
+    let what = address(what, kAudioObjectPropertyScopeOutput);
+    let mut can_be_set = 0;
     // SAFETY: all pointers are to values that live longer than the calls, and the size is that of `value`.
-    let done = unsafe {
+    unsafe {
         AudioObjectIsPropertySettable(
             speaker,
-            NonNull::from(&switch),
+            NonNull::from(&what),
             NonNull::from(&mut can_be_set),
         ) == 0
             && can_be_set != 0
             && AudioObjectSetPropertyData(
                 speaker,
-                NonNull::from(&switch),
+                NonNull::from(&what),
                 0,
                 ptr::null(),
-                size_of::<u32>() as u32,
+                size_of::<T>() as u32,
                 NonNull::from(&value).cast(),
             ) == 0
-    };
-    done.then_some(()).ok_or_else(no_switch)
+    }
+}
+
+#[cfg(test)]
+fn loudness() -> Option<f32> {
+    let what = address(COMMON_VOLUME, kAudioObjectPropertyScopeOutput);
+    ask(speaker()?, &what).map(|it| f32::from_bits(it) * 100.0)
 }
 
 #[cfg(test)]
@@ -281,10 +321,20 @@ mod tests {
         assert_eq!(how(Dial::SoundOn), How::Mute(false));
         assert_eq!(how(Dial::DarkMode), How::Dark(true));
         assert_eq!(how(Dial::LightMode), How::Dark(false));
+        assert_eq!(how(Dial::Volume(40)), How::Volume(40));
         // One press can hardly be heard, but the next song comes only once.
         assert!(matches!(how(Dial::Louder), How::Key(_, 2)));
         assert!(matches!(how(Dial::NextTrack), How::Key(_, 1)));
         assert!(matches!(how(Dial::PlayOrPause), How::Key(_, 1)));
+    }
+
+    #[test]
+    fn a_number_for_the_brightness_is_refused_and_says_what_works() {
+        let done = turn(Dial::Brightness(40), &Signal::default());
+        let Err(Trouble::Failed(why)) = done else {
+            panic!("{done:?}")
+        };
+        assert!(why.contains("\u{201c}darker\u{201d}"), "{why}");
     }
 
     #[test]
@@ -354,6 +404,22 @@ mod tests {
     #[ignore = "changes the sound of this Mac for a moment"]
     fn the_sound_goes_off_and_on() {
         try_out(mute, is_mute);
+    }
+
+    #[test]
+    #[ignore = "changes the sound of this Mac for a moment"]
+    fn the_volume_goes_to_a_number_and_back() {
+        let before = loudness().expect("this speaker cannot tell");
+        let was_off = is_mute();
+        let done = volume(20);
+        let (now, is_off) = (loudness(), is_mute());
+        volume(before.round() as u8).unwrap();
+        if was_off == Some(true) {
+            mute(true).unwrap();
+        }
+        assert_eq!(done, Ok(()));
+        assert!(now.is_some_and(|it| (it - 20.0).abs() < 4.0), "{now:?}");
+        assert_ne!(is_off, Some(true));
     }
 
     #[test]

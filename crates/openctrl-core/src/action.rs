@@ -109,10 +109,14 @@ pub enum Position {
 pub enum Dial {
     Louder,
     Quieter,
+    /// In percent, from 0 to 100.
+    Volume(u8),
     SoundOff,
     SoundOn,
     Brighter,
     Darker,
+    /// In percent, from 0 to 100.
+    Brightness(u8),
     /// Plays what was paused, and the other way round.
     PlayOrPause,
     NextTrack,

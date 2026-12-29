@@ -99,10 +99,13 @@ impl Fixed<'_> {
             Deed::Scroll { control, .. } => control.as_ref().is_none_or(|spot| !is_secret(spot)),
             Deed::Key(spot, keys) => is_fixed_key(keys) && self.names_field(spot),
             // Of the others nobody can see whether they are still needed.
-            Deed::Adjust(dial) => matches!(
-                dial,
-                Dial::SoundOff | Dial::SoundOn | Dial::DarkMode | Dial::LightMode
-            ),
+            Deed::Adjust(dial) => match dial {
+                Dial::SoundOff | Dial::SoundOn | Dial::DarkMode | Dial::LightMode => true,
+                Dial::Volume(percent) | Dial::Brightness(percent) => {
+                    self.request.names(&percent.to_string())
+                }
+                _ => false,
+            },
         }
     }
 
@@ -410,6 +413,16 @@ mod tests {
                 Dial::PlayOrPause,
                 Dial::Screenshot,
             ]),
+        );
+    }
+
+    #[test]
+    fn a_volume_is_the_same_every_time_if_the_request_names_it() {
+        let volume = |percent| Deed::Adjust(Dial::Volume(percent));
+        check(
+            "Open the player and set the volume to 40",
+            vec![volume(40)],
+            vec![volume(4), volume(100), Deed::Adjust(Dial::Brightness(60))],
         );
     }
 

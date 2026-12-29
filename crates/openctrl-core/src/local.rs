@@ -2,6 +2,7 @@
 //! only, and only if all the words fit.
 
 use crate::action::{Action, Dial, Direction, Position};
+use crate::answer::only_number;
 use crate::command::App;
 use crate::safety::{Told, Verdict};
 use crate::screen::{Look, Trouble};
@@ -128,6 +129,10 @@ impl Local {
         match self {
             Local::Close(app) => return format!("Closed {}", app.name),
             Local::Adjust(dial) => match dial {
+                Dial::Volume(percent) => return format!("The volume is at {percent} percent"),
+                Dial::Brightness(percent) => {
+                    return format!("The brightness is at {percent} percent");
+                }
                 Dial::Louder => "Louder",
                 Dial::Quieter => "Quieter",
                 Dial::SoundOff => "The sound is off",
@@ -356,9 +361,65 @@ fn adjust(words: &[&str]) -> Option<Dial> {
             Dial::PreviousTrack
         }
         _ if screenshot(words) => Dial::Screenshot,
-        _ => return turn(words),
+        _ => return level(words).or_else(|| turn(words)),
     };
     Some(dial)
+}
+
+/// "Set the volume to 40 percent".
+fn level(words: &[&str]) -> Option<Dial> {
+    const VERBS: [&str; 11] = [
+        "set", "turn", "put", "bring", "make", "change", "raise", "increase", "lower", "reduce",
+        "decrease",
+    ];
+    let (verb, rest) = match words {
+        [verb, rest @ ..] if VERBS.contains(verb) => (Some(*verb), rest),
+        rest => (None, rest),
+    };
+    let way = |word: &&str| matches!(*word, "up" | "down");
+    let is_way = |word: Option<&&str>| word.is_some_and(way);
+    let before = is_way(rest.first());
+    let rest = &rest[usize::from(before)..];
+    let long = rest.starts_with(&["screen", "brightness"]);
+    let (thing, rest) = rest.split_at_checked(1 + usize::from(long))?;
+    let after = is_way(rest.first());
+    let rest = &rest[usize::from(after)..];
+    let (says_to, number) = match rest {
+        ["to" | "at", number @ ..] => (true, number),
+        number => (false, number),
+    };
+    let (says_percent, number) = percent(number)?;
+    // "Up 10" and "raise it 10" are a step, and nobody has said how loud it is now.
+    let is_step = before || after || !matches!(verb, None | Some("set" | "put" | "make"));
+    let (volume, bright) = (thing == ["volume"], brightness(thing));
+    // "Sound 40" can be the name of anything.
+    let is_clear = volume || bright || verb.is_some() || says_percent || says_to;
+    let is_level = (sound(thing) || bright) && is_clear && (says_to || !is_step);
+    is_level.then_some(match bright {
+        true => Dial::Brightness(number),
+        false => Dial::Volume(number),
+    })
+}
+
+/// Whether the words say "percent", and the number.
+fn percent(words: &[&str]) -> Option<(bool, u8)> {
+    let bare = match words {
+        [bare @ .., "percent" | "%"] | [bare @ .., "per", "cent"] => bare,
+        bare => bare,
+    };
+    let mut number = bare.to_vec();
+    let sign = number.last().and_then(|it| it.strip_suffix('%'));
+    if let (Some(plain), Some(last)) = (sign, number.last_mut()) {
+        *last = plain;
+    }
+    let found = match number[..] {
+        ["hundred"] | ["a" | "one", "hundred"] => 100,
+        // They only sound like a number.
+        ["to" | "too" | "for" | "tree" | "ate"] => return None,
+        _ => only_number(&number)?,
+    };
+    let found = u8::try_from(found).ok().filter(|it| *it <= 100)?;
+    Some((sign.is_some() || bare.len() < words.len(), found))
 }
 
 /// All of the screen. Of one part is for the AI.
@@ -539,11 +600,12 @@ fn two(windows: &[&str]) -> bool {
     )
 }
 
-const SUGGESTED: [&str; 22] = [
+const SUGGESTED: [&str; 23] = [
     "Mute the sound",
     "Turn on the sound",
     "Turn up the volume",
     "Turn down the volume",
+    "Set the volume to 40 percent",
     "Turn on dark mode",
     "Turn on light mode",
     "Put this window on the left",
@@ -912,6 +974,30 @@ mod tests {
                 "minimize, minimise this window, hide this window",
             ),
             (
+                Local::Adjust(Dial::Volume(40)),
+                "volume 40, Volume 40%., volume to 40, volume at forty percent, set the volume to 40, set volume 40 percent, \
+                 set the volume to forty percent, turn the volume to 40 %, turn down the volume to 40, \
+                 turn the volume down to 40, lower the volume to 40, make the volume 40 percent, sound to 40, \
+                 can you set the sound to 40 percent please",
+            ),
+            (
+                Local::Adjust(Dial::Volume(4)),
+                "volume 4, volume to 4, set the volume to four percent",
+            ),
+            (
+                Local::Adjust(Dial::Volume(0)),
+                "volume zero, set the volume to 0",
+            ),
+            (
+                Local::Adjust(Dial::Volume(100)),
+                "volume 100, volume to one hundred, set the volume to a hundred percent",
+            ),
+            (
+                Local::Adjust(Dial::Brightness(40)),
+                "brightness 40, set brightness to 40, set the screen brightness to forty percent, \
+                 turn the brightness up to 40",
+            ),
+            (
                 Local::Arrange(Position::FullScreen),
                 "full screen, Fullscreen., go full screen, enter full screen mode, make this window full screen, \
                  put it in full screen, turn on full screen",
@@ -980,6 +1066,20 @@ mod tests {
             "move this file to the other screen",
             "move this to the other folder",
             "the other screen",
+            "volume 140",
+            "volume -10",
+            "volume to",
+            "volume too",
+            "volume for",
+            "turn up the volume by 10",
+            "turn the volume up 10",
+            "raise the volume 10",
+            "volume 40 and play music",
+            "volume 4 of the lexicon",
+            "sound 40",
+            "audio 12",
+            "set the volume of the call to 40",
+            "set 40",
         ] {
             assert_eq!(read(text), None, "{text}");
         }

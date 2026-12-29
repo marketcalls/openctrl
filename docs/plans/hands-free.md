@@ -15,6 +15,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
 | "full screen", "leave full screen" | Gives this window the whole display and takes it back. On Windows only for browsers and folders; for others openctrl says which key to name |
 | "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on |
+| "volume 40", "set the volume to forty percent" | Sets it at once, but not while the computer plays sound, because a film could say it. Then "louder" and "quieter" work |
+| "brightness 40" | Sets it on Windows. A Mac takes no number, so openctrl says to use "brighter" or "darker" |
 | "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, if nothing in the window is called so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |

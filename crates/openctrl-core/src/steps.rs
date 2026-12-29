@@ -115,8 +115,8 @@ static OFFERS: [Offer; 29] = [
     (
         "adjust",
         "Turns the sound, the brightness, what is playing, or dark mode, or saves a picture of the whole screen as a file for \
-         the person.",
-        &["what"],
+         the person. Only volume and brightness need percent, from 0 to 100.",
+        &["what", "percent?"],
     ),
     (
         "screenshot_app",
@@ -226,7 +226,12 @@ fn kind(part: &str) -> Value {
         "seconds" => json!({"type": "number", "description": "At most 60."}),
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
         "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
-        "what" => json!({"type": "string", "enum": DIALS.map(|(word, _)| word)}),
+        "what" => {
+            let words = LEVELS.iter().map(|(word, _)| *word);
+            let words: Vec<_> = words.chain(DIALS.map(|(word, _)| word)).collect();
+            json!({"type": "string", "enum": words})
+        }
+        "percent" => json!({"type": "number"}),
         "lines" => json!({"type": "string", "description": LINES}),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
@@ -366,7 +371,13 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             WindowId(parts.whole("window")?),
             one_of(&POSITIONS, &parts.words("position")?)?,
         ),
-        "adjust" => Action::Adjust(one_of(&DIALS, &parts.words("what")?)?),
+        "adjust" => {
+            let what = parts.words("what")?;
+            Action::Adjust(match one_of(&LEVELS, &what) {
+                Some(dial) => dial(parts.percent("percent")?),
+                None => one_of(&DIALS, &what)?,
+            })
+        }
         "screenshot_app" => Action::Photograph(parts.words("app")?),
         "wait_for" => Action::WaitFor(
             parts.words("text")?,
@@ -415,6 +426,10 @@ const CLICKS: [(&str, Click); 3] = [
     ("double", Click::Twice),
     ("right", Click::Right),
 ];
+
+/// Those that a percentage belongs to.
+const LEVELS: [(&str, Level); 2] = [("volume", Dial::Volume), ("brightness", Dial::Brightness)];
+type Level = fn(u8) -> Dial;
 
 const DIALS: [(&str, Dial); 12] = [
     ("louder", Dial::Louder),
@@ -481,6 +496,13 @@ impl Parts {
     fn number_up_to(&mut self, name: &str, most: f64) -> Option<f64> {
         let number = self.0.remove(name)?.as_f64()?;
         (number > 0.0 && number <= most).then_some(number)
+    }
+
+    fn percent(&mut self, name: &str) -> Option<u8> {
+        let number = self.0.remove(name)?.as_f64()?;
+        (0.0..=100.0)
+            .contains(&number)
+            .then(|| number.round() as u8)
     }
 
     fn point(&mut self, name: &str) -> Option<f32> {
@@ -785,6 +807,20 @@ mod tests {
             let step = json!({"do": "adjust", "what": word});
             assert_eq!(read_action(&step), Some(Action::Adjust(dial)));
         }
+        let level = |what: &str, percent: Value| {
+            read_action(&json!({"do": "adjust", "what": what, "percent": percent}))
+        };
+        let volume = |percent| Some(Action::Adjust(Dial::Volume(percent)));
+        assert_eq!(level("volume", json!(0)), volume(0));
+        assert_eq!(level("volume", json!(100)), volume(100));
+        assert_eq!(level("volume", json!(12.6)), volume(13));
+        let bright = Some(Action::Adjust(Dial::Brightness(40)));
+        assert_eq!(level("brightness", json!(40)), bright);
+        for wrong in [json!(101), json!(-1), json!("40"), Value::Null] {
+            assert_eq!(level("volume", wrong.clone()), None, "{wrong}");
+        }
+        // Whoever says this means something else than one step.
+        assert_eq!(level("louder", json!(40)), None);
         let unknown = json!({"do": "adjust", "what": "the bank account"});
         assert_eq!(read_action(&unknown), None);
     }

@@ -488,6 +488,17 @@ pub(crate) fn only_number(words: &[&str]) -> Option<u32> {
     }
 }
 
+/// Whether the text says this number, as digits or spoken.
+pub(crate) fn has_number(text: &str, number: u32) -> bool {
+    let text = text.to_lowercase();
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    let alone = |word: &&str| teen(word).or_else(|| digit(word)).or_else(|| whole(word));
+    numbers(&words).0.contains(&number)
+        || words.iter().filter_map(alone).any(|it| it == number)
+        || number == 100 && words.contains(&"hundred")
+}
+
 /// The numbers among the words, whether as digits or spoken, and the words that are left.
 fn numbers<'a>(words: &[&'a str]) -> (Vec<u32>, Vec<&'a str>) {
     let (mut numbers, mut rest) = (Vec::new(), Vec::new());

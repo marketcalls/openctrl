@@ -7,6 +7,7 @@ use super::names::{self, shown};
 use super::{Rules, Told};
 use crate::action::{Action, Click, Dial};
 use crate::address::Address;
+use crate::answer::has_number;
 use crate::screen::{Control, Role, Target};
 
 pub(super) struct Judge<'a> {
@@ -88,7 +89,7 @@ impl Judge<'_> {
         )
     }
 
-    /// The sound and the like can be heard and turned back at once. Dark mode is a setting.
+    /// The sound and the like can be heard and turned back at once. Dark mode is a setting, and a number can be loud right away.
     fn adjust(&self, dial: Dial) -> Decision {
         if dial == Dial::Screenshot && self.told.words.is_none() {
             return ask(
@@ -97,6 +98,9 @@ impl Judge<'_> {
                 "Save",
                 false,
             );
+        }
+        if let Dial::Volume(percent) = dial {
+            return self.volume(percent);
         }
         let (mode, word) = match dial {
             Dial::DarkMode => ("dark mode", "dark"),
@@ -108,6 +112,19 @@ impl Judge<'_> {
         }
         let about = "It changes how all your apps look.";
         ask(format!("Turn on {mode}?"), about.into(), "Turn on", false)
+    }
+
+    fn volume(&self, percent: u8) -> Decision {
+        let is_said = || self.told.wants(|text| has_number(text, percent.into()));
+        if percent == 0 || !self.told.read_foreign_text || is_said() {
+            return Decision::Go;
+        }
+        ask(
+            format!("Set the volume to {percent} percent?"),
+            "It could be loud.".into(),
+            "Set",
+            false,
+        )
     }
 
     pub fn open(&self, address: &Address) -> Decision {
