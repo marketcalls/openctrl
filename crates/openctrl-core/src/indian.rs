@@ -172,23 +172,76 @@ pub const AROUND_STOP: &[&str] = &[
     "pa",
 ];
 
+/// "Wait", also the English word in the letters of the language. Those of [`STOP`] that say it as well end the task.
+pub const WAIT: &[&str] = &[
+    "वेट",
+    "ठहरो",
+    "ठहरिए",
+    "இரு",
+    "இருங்க",
+    "பொறு",
+    "பொறுங்க",
+    "வெயிட்",
+    "iru",
+    "irunga",
+    "poru",
+    "porunga",
+];
+
+/// "One" and "a", as in "एक मिनट".
+pub const ONE: &[&str] = &[
+    "एक",
+    "ek",
+    "ஒரு",
+    "oru",
+    "ఒక్క",
+    "ఒక",
+    "okka",
+    "oka",
+    "ಒಂದು",
+    "ondu",
+    "ഒരു",
+    "এক",
+    "એક",
+    "ਇੱਕ",
+    "ਇਕ",
+    "ଏକ",
+    "ایک",
+];
+
+/// "Minute", "second" and "moment". With [`ONE`] they ask to wait.
+pub const MOMENT: &[&str] = &[
+    "मिनट",
+    "मिनिट",
+    "सेकंड",
+    "सेकेंड",
+    "सेकंद",
+    "पल",
+    "நிமிஷம்",
+    "நிமிடம்",
+    "செகண்ட்",
+    "நொடி",
+    "nimisham",
+    "nimidam",
+    "నిమిషం",
+    "సెకను",
+    "ನಿಮಿಷ",
+    "nimisha",
+    "മിനിറ്റ്",
+    "നിമിഷം",
+    "মিনিট",
+    "সেকেন্ড",
+    "મિનિટ",
+    "સેકન્ડ",
+    "ਮਿੰਟ",
+    "ਸਕਿੰਟ",
+    "ମିନିଟ",
+    "منٹ",
+    "سیکنڈ",
+];
+
 /// Whole sentences that are certain without any AI.
 pub const SHORT: &[(Short, &[&str])] = &[
-    (
-        Short::Wait,
-        &[
-            "एक मिनट",
-            "एक मिनट रुको",
-            "ek minute",
-            "ek minute ruko",
-            "ஒரு நிமிஷம்",
-            "ஒரு நிமிடம்",
-            "கொஞ்சம் இரு",
-            "இருங்க",
-            "oru nimisham",
-            "konjam iru",
-        ],
-    ),
     (
         Short::GoOn,
         &[
@@ -263,8 +316,11 @@ pub const SHORT: &[(Short, &[&str])] = &[
             "नहीं",
             "नही",
             "नाही",
+            "जी नहीं",
             "nahi",
             "nahin",
+            "ji nahi",
+            "ji nahin",
             "இல்லை",
             "இல்ல",
             "illai",

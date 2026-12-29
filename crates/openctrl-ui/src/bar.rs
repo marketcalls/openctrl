@@ -1942,7 +1942,15 @@ pub mod tests {
     /// An AI would only guess what they mean, and the task would go on meanwhile.
     #[gpui::test]
     fn a_task_waits_for_whoever_says_no_or_wait(cx: &mut TestAppContext) {
-        for words in ["No.", "Wait a second"] {
+        for words in [
+            "No.",
+            "Wait a second",
+            "Wait, wait!",
+            "No, wait",
+            "One sec",
+            "एक सेकंड",
+            "ஒரு நிமிஷம் இருங்க",
+        ] {
             let desk = at_work(cx);
             hear(&desk, [open(), over(words)], cx);
             desk.show(Scene::Paused(Progress::default()), cx);

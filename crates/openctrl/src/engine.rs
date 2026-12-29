@@ -571,7 +571,11 @@ impl Task {
             }
             (Some(Short::Stop | Short::No), Now::Numbered(_)) => "Left as it is",
             (Some(Short::Stop), Now::Working(_)) => "Stopped",
-            (Some(Short::Stop | Short::Wait), _) => "Nothing is running",
+            (short @ Some(Short::Stop | Short::Wait), _)
+                if short == Some(Short::Stop) || !pauses_something(wish) =>
+            {
+                "Nothing is running"
+            }
             (Some(Short::No), _) if !self.asked_back() => "What should I do instead?",
             (short, last) => {
                 if let Now::Unfinished(job) = last {
@@ -646,6 +650,13 @@ impl Task {
         });
         before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
+}
+
+/// Whether they say what to pause. Without a task, that is something else, such as a film.
+fn pauses_something(wish: &Wish) -> bool {
+    let words = wish.in_english().to_lowercase();
+    let mut things = ["it", "this", "that"].iter();
+    things.any(|thing| words.contains(&format!("pause {thing}")))
 }
 
 /// Finds out what the words mean and does it, as long as there is no newer command.
@@ -1223,6 +1234,15 @@ pub mod tests {
         desk.then("continue with the second page");
         desk.answer();
         assert!(told(&tools, 1).contains("What I want now: continue with the second page"));
+    }
+
+    /// With a task, "pause it" halts that. Without one, it may be a film that plays.
+    #[test]
+    fn what_to_pause_without_a_task_is_for_the_ai() {
+        let tools = FakeTools::saying([new_note()]);
+        let mut desk = Desk::with(tools.clone(), "Pause it.");
+        assert_eq!(desk.answer(), "A new note is open");
+        assert!(told(&tools, 0).contains("Pause it."));
     }
 
     /// An AI would only guess, and it costs time and money.

@@ -82,28 +82,6 @@ const PHRASES: &[(Short, &[&str])] = &[
         ],
     ),
     (
-        Short::Wait,
-        &[
-            "wait",
-            "pause",
-            "hold on",
-            "hang on",
-            "hold it",
-            "one moment",
-            "a moment",
-            "one second",
-            "one minute",
-            "wait a moment",
-            "wait a second",
-            "wait a minute",
-            "wait a bit",
-            "give me a moment",
-            "give me a second",
-            "give me a minute",
-            "not yet",
-        ],
-    ),
-    (
         Short::GoOn,
         &[
             "go on",
@@ -280,6 +258,7 @@ pub fn short(text: &str) -> Option<Short> {
     known(&words)
         .or_else(|| known(&rest))
         .or_else(|| stops(&words).then_some(Short::Stop))
+        .or_else(|| waits(&words).then_some(Short::Wait))
         .or_else(only_kind)
 }
 
@@ -293,6 +272,60 @@ fn stops(words: &[&str]) -> bool {
     let does = is_any(&[indian::DO]);
     let around = is_any(&[&AROUND_STOP, indian::POLITE, indian::AROUND_STOP]);
     (stops > 0 || closed > 0 && does > 0) && stops + closed + does + around >= words.len()
+}
+
+/// Whether one of the words asks to wait, and nothing else is said with it: "No, wait", "hold on a second", "one sec".
+fn waits(words: &[&str]) -> bool {
+    /// They ask for nothing alone.
+    const AROUND: [&str; 6] = ["yeah", "nope", "nah", "give", "me", "need"];
+    let is_around = |word: &str| {
+        let lists: [&[&str]; 9] = [
+            &AROUND,
+            &AROUND_STOP,
+            &FILLERS,
+            &STOP,
+            indian::STOP,
+            indian::AROUND_STOP,
+            indian::POLITE,
+            indian::LEADS,
+            indian::NO,
+        ];
+        // "Do" is also English, and says to do something.
+        let does = indian::DO.contains(&word) && !["do", "दो"].contains(&word);
+        does || lists.iter().any(|list| list.contains(&word))
+    };
+    let mut rest = words;
+    let mut asks = false;
+    while let [word, ..] = rest {
+        let (length, does) = match rest {
+            ["hold" | "hang", "on", ..] | ["hold", "up", ..] | ["not", "yet", ..] => (2, true),
+            ["wait" | "hold" | "pause", ..] => (1, true),
+            ["a", "bit" | "little", ..] => (2, false),
+            ["stop", "for", time @ ..] if let Some(length) = moment(time) => (length + 2, true),
+            ["for", time @ ..] if let Some(length) = moment(time) => (length + 1, false),
+            time if let Some(length) = moment(time) => (length, true),
+            _ if indian::WAIT.contains(word) => (1, true),
+            _ if is_around(word) => (1, false),
+            _ => return false,
+        };
+        asks |= does;
+        rest = &rest[length..];
+    }
+    asks
+}
+
+/// How many words say "one second" at the beginning. "Second" alone could be the second one of something.
+fn moment(words: &[&str]) -> Option<usize> {
+    const UNITS: [&str; 5] = ["second", "sec", "moment", "minute", "min"];
+    let [one, unit, rest @ ..] = words else {
+        return None;
+    };
+    let is_indian = indian::ONE.contains(one);
+    let is_one = is_indian || ["a", "one"].contains(one);
+    let is_moment = is_one && (UNITS.contains(unit) || indian::MOMENT.contains(unit));
+    // "एक मिनट दो" is "give me a minute".
+    let gives = is_indian && rest.first().is_some_and(|word| indian::DO.contains(word));
+    is_moment.then_some(if gives { 3 } else { 2 })
 }
 
 #[cfg(test)]
@@ -533,6 +566,139 @@ mod tests {
                 "Pause the music",
                 "no reply from Sam?",
             ],
+        );
+    }
+
+    /// Otherwise the task goes on, with "wait, wait" as a new instruction.
+    #[test]
+    fn a_wait_is_heard_however_someone_calls_it_out() {
+        all_are(
+            Some(Short::Wait),
+            &[
+                "Wait, wait!",
+                "wait wait wait",
+                "No, wait",
+                "No no, wait.",
+                "Oh wait, no.",
+                "Okay, wait please.",
+                "Yes, wait.",
+                "I said wait!",
+                "Can you wait?",
+                "Can you wait a moment, please?",
+                "Hold on a second",
+                "Hold on, hold on!",
+                "Hold it right there.",
+                "Hang on a sec",
+                "Hang on one minute",
+                "Hold.",
+                "Pause it.",
+                "Pause for a moment",
+                "Just a second",
+                "Just a minute, please.",
+                "One sec",
+                "one second, one second",
+                "A moment, please.",
+                "No, just a moment.",
+                "wait just one second",
+                "Wait for a moment.",
+                "wait a bit",
+                "I need a second.",
+                "Give me a sec",
+                "just give me one minute",
+                "Not yet.",
+                "No, not yet!",
+                "Stop, one second.",
+                "Stop for a second.",
+            ],
+        );
+        all_are(
+            Some(Short::Wait),
+            &[
+                "एक सेकंड",
+                "एक सेकेंड रुको",
+                "रुको, एक मिनट।",
+                "अरे एक मिनट",
+                "नहीं, एक मिनट!",
+                "एक मिनट, एक मिनट",
+                "बस एक मिनट",
+                "एक मिनट दो",
+                "मुझे एक मिनट दीजिए",
+                "वेट करो",
+                "wait karo",
+                "arre ek second",
+                "ek sec",
+                "ek minute do",
+                "ruko ek minute",
+                "एक मिनिट थांबा",
+                "ஒரு செகண்ட்",
+                "ஒரு நிமிஷம் இருங்க",
+                "இரு இரு",
+                "கொஞ்சம் இரு",
+                "கொஞ்சம் பொறு",
+                "வெயிட் பண்ணு",
+                "wait pannu da",
+                "oru second",
+                "oru nimisham iru",
+                "இல்ல, ஒரு நிமிஷம்",
+                "ఒక్క నిమిషం",
+                "ఒక నిమిషం ఆగండి",
+                "okka nimisham",
+                "ಒಂದು ನಿಮಿಷ",
+                "ondu nimisha",
+                "ഒരു മിനിറ്റ്",
+                "ഒരു നിമിഷം",
+                "এক মিনিট",
+                "এক সেকেন্ড",
+                "એક મિનિટ",
+                "ਇੱਕ ਮਿੰਟ",
+                "ایک منٹ",
+            ],
+        );
+    }
+
+    /// These say what to do, so the task has to hear them.
+    #[test]
+    fn a_wish_with_a_wait_in_it_is_no_wait() {
+        for words in [
+            "No, the second one",
+            "The second one.",
+            "second",
+            "one",
+            "No, a second one",
+            "no, one",
+            "a bit",
+            "for a minute",
+            "two minutes",
+            "Wait for the page",
+            "Wait for Sam",
+            "Wait two minutes",
+            "Wait, do that",
+            "Wait, do it now.",
+            "Wait, not that one",
+            "No wait, open the other one",
+            "Pause the music",
+            "Pause the video for a second",
+            "Hold the shift key",
+            "Hold on to the first one",
+            "Hold that thought",
+            "Set it to one minute",
+            "One minute later",
+            "a moment ago",
+            "not yet sent",
+            "एक",
+            "एक और",
+            "एक मिनट बाद करो",
+            "एक मिनट का टाइमर लगाओ",
+            "Sam का इंतज़ार करो",
+            "ஒரு",
+            "ஒரு நிமிஷம் கழிச்சு பண்ணு",
+            "oru second kazhichu",
+        ] {
+            assert_ne!(short(words), Some(Short::Wait), "{words}");
+        }
+        all_are(
+            Some(Short::Stop),
+            &["Wait, stop!", "stop, wait", "ज़रा रुको", "No, wait, stop it."],
         );
     }
 
