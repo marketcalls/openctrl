@@ -40,6 +40,26 @@ impl Told {
             "sender",
         ];
         const OWN: [&str; 4] = ["my", "our", "new", "own"];
+        const GROUPS: [&str; 9] = [
+            "customer",
+            "client",
+            "guest",
+            "participant",
+            "member",
+            "friend",
+            "colleague",
+            "student",
+            "parent",
+        ];
+        const LISTS: [&str; 7] = [
+            "table",
+            "list",
+            "sheet",
+            "spreadsheet",
+            "document",
+            "file",
+            "page",
+        ];
         let mut texts = [&self.words, &self.english].into_iter().flatten();
         texts.any(|text| {
             let words = plain_words(text);
@@ -48,8 +68,18 @@ impl Told {
                 let before = &words[at.saturating_sub(2)..at];
                 before.iter().any(|word| OWN.contains(&word.as_str()))
             };
+            // "The guests on this list", but not "my parents"
+            let is_group = |word: &String| GROUPS.contains(&word.trim_end_matches('s'));
+            let stand_there = words.iter().position(is_group).is_some_and(|group| {
+                words[group..].windows(3).any(|it| {
+                    let [within, this, list] = [&it[0], &it[1], &it[2]].map(String::as_str);
+                    matches!(within, "in" | "on" | "from")
+                        && matches!(this, "this" | "the" | "that" | "my" | "our")
+                        && LISTS.contains(&list)
+                })
+            });
             let mut words = words.iter().enumerate();
-            words.any(|(at, word)| LOOKED_UP.contains(&word.as_str()) && !is_own(at))
+            stand_there || words.any(|(at, word)| LOOKED_UP.contains(&word.as_str()) && !is_own(at))
         })
     }
 
@@ -141,6 +171,10 @@ mod tests {
             "write to everyone on this page",
             "send it to the sender",
             "mail each of the contacts",
+            "email this price list to every customer in this table",
+            "send the invitation to all the guests on this list",
+            "write to all the parents in this sheet that school is closed",
+            "send it to my customers in this table",
         ] {
             assert_eq!(told(words, OFFICE).stranger_in(OFFICE), None, "{words}");
         }
@@ -151,6 +185,12 @@ mod tests {
             "answer all mails",
             "send Sam my number",
             "tell Sam our new address",
+            "tell my parents I am late",
+            "tell my colleagues that",
+            "send this table to Sam and his friends",
+            "send my friends the table",
+            "send it to the guests from the hotel",
+            "tell my friends in the group that I am late",
         ] {
             assert!(told(words, OFFICE).stranger_in(OFFICE).is_some(), "{words}");
         }

@@ -1118,6 +1118,22 @@ mod tests {
         assert!(!goes(
             &press(Role::Button, "Connect").on("https://example.com/people")
         ));
+        // The names of the networks are a text of somebody else, and they are always there.
+        for (words, wanted) in [
+            ("join the guest Wi-Fi", true),
+            ("use my headphones", true),
+            ("pair my speaker", true),
+            ("switch to the guest network", true),
+            ("don't connect to the guest Wi-Fi", false),
+            ("what networks are there?", false),
+        ] {
+            let case = settings(
+                press(Role::Button, "Connect"),
+                "Settings > Network & internet > Wi-Fi",
+            );
+            let case = case.after_reading().said(words);
+            assert_eq!(goes(&case), wanted, "{words}: {}", case.answer());
+        }
         let closed = settings(
             press(Role::Button, "Connect"),
             "Settings > Network & internet > VPN",

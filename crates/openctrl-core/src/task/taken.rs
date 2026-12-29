@@ -9,6 +9,15 @@ pub(crate) fn took_all(value: &str, text: &str, is_whole: bool) -> bool {
     if text.contains(['\n', '\r', '\t']) || value.ends_with('\u{2026}') || value.trim().is_empty() {
         return true;
     }
+    // Such as a person in the place of their address. Who gets a message is judged when it is sent.
+    const STANDS_FOR_MORE: char = '\u{fffc}';
+    if value.contains(STANDS_FOR_MORE) {
+        return true;
+    }
+    // "9:30 PM" has the digits of "9:30" and is twelve hours off.
+    if is_whole && let (Some(there), Some(wanted)) = (Moment::read(value), Moment::read(text)) {
+        return there.has(&wanted);
+    }
     if is_whole && means_the_same(value, text) {
         return true;
     }
@@ -29,9 +38,7 @@ fn means_the_same(value: &str, text: &str) -> bool {
     fn is_same<T: PartialEq>(read: fn(&str) -> Option<T>, value: &str, text: &str) -> bool {
         read(text).is_some_and(|it| read(value) == Some(it))
     }
-    let has_the_moment = Moment::read(text)
-        .is_some_and(|wanted| Moment::read(value).is_some_and(|it| it.has(&wanted)));
-    has_the_moment || is_same(parts_of_a_day, value, text) || has_the_country(value, text)
+    is_same(parts_of_a_day, value, text) || has_the_country(value, text)
 }
 
 /// The digits before and after the point, so that "5" is "5.00", and "100" is not "1.00".
@@ -62,4 +69,16 @@ fn has_the_country(value: &str, text: &str) -> bool {
         && wanted.len() >= PHONE
         && there.len() <= wanted.len() + COUNTRY
         && there.ends_with(&wanted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_another_one_only_if_nothing_else_belonged_into_the_field() {
+        assert!(!took_all("9:30 PM", "9:30", true));
+        // "PM" stood there before.
+        assert!(took_all("9:30 PM", "9:30", false));
+    }
 }

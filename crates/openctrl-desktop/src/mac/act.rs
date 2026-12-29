@@ -1240,7 +1240,7 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
             all: true,
         };
         let read = read(element, None, &limits)?;
-        let mut words = around::words(&read.nodes, 0);
+        let mut words = around::reading(&read.nodes, 0);
         // The same sign as for a text that is too long.
         words.extend((!read.complete).then(|| "\u{2026}".into()));
         words.join("\n")

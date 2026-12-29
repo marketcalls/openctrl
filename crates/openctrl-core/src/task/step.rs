@@ -12,6 +12,7 @@ use super::{Consent, ForGood, Outcome};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::boxes;
+use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
 use crate::safety::typing::{is_correction, selects_much};
 use crate::safety::{
@@ -19,6 +20,7 @@ use crate::safety::{
 };
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Place, Role, Settled, Target, Trouble, visible};
+use crate::touch::has_copied;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
@@ -155,6 +157,9 @@ impl Run<'_, '_> {
             is_cut_short = left < *time;
             *time = left.min(*time);
         }
+        self.memory.copied_before = copies(&real)
+            .then(|| self.worker.desktop.copies())
+            .flatten();
         self.memory.told.fills_in_secret =
             !matches!(action, Action::WaitFor(..)) && real != *action;
         let field = controls_of(action).next();
@@ -651,14 +656,20 @@ impl Run<'_, '_> {
         if settled == Settled::StillMoving {
             result += " Something on the screen is still moving.";
         }
-        let is_different = differs.is_some() || others.is_some();
-        let result = differs.unwrap_or(result) + &others.unwrap_or_default();
+        let mut is_different = differs.is_some() || others.is_some();
+        let mut result = differs.unwrap_or(result) + &others.unwrap_or_default();
+        let before = self.memory.copied_before.take();
+        if before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop)) {
+            self.memory.record.spoil();
+            is_different = true;
+            result = NOTHING_COPIED.into();
+        }
         self.tell_step(known, &result);
         Ok(is_different)
     }
 
-    /// Many fields rewrite a day or a number only once something else has the focus, or when a button is pressed. Each change is
-    /// told once.
+    /// Many fields rewrite a day or a number only once something else has the focus, or when a button is pressed. Each of them is
+    /// told once for each text, because the place in a sheet or the number of a page goes on with the work.
     fn others_differ(&mut self, action: &Action, now: &Look) -> Option<String> {
         let look = &self.shown.look;
         let own = controls_of(action).filter_map(|id| control(look, id));
@@ -674,8 +685,25 @@ impl Run<'_, '_> {
         let sent = finishes(action, look, false) || goes_on(action, look);
         let has_number = |text: &str| text.contains(char::is_numeric);
         let address = address_of(now);
-        let mut different = None;
+        let key = match action {
+            Action::Key(_, keys) => keys.key.as_str(),
+            _ => "",
+        };
+        let mut different = Vec::new();
         for it in &mut self.memory.filled {
+            let is_own = own.iter().any(|own| own.place == it.place);
+            // Of these letters, the return key chooses what the app offers, or it sends them. A day or a time it only takes over.
+            let is_a_moment = || {
+                let wanted = it.wanted.as_ref();
+                // "12/03/2027" is no certain day, and just that is why somebody has to look.
+                wanted.is_some_and(|(_, text)| {
+                    Moment::read(text).is_some() || parts_of_a_day(text).is_some()
+                })
+            };
+            let is_left = key == "tab" || key == "return" && is_a_moment();
+            if is_own && key == "return" && !is_left {
+                it.wanted = None;
+            }
             let there = the_same(&it.field, it.place, now);
             let Some(there) = there.filter(|_| it.address == address) else {
                 continue;
@@ -685,29 +713,40 @@ impl Run<'_, '_> {
                 continue;
             }
             it.value = value.clone();
-            if chose || own.iter().any(|own| own.place == it.place) {
+            if chose || is_own && !is_left {
                 it.wanted = None;
             }
             let wanted = it.wanted.as_ref();
             let wanted = wanted.filter(|it| !sent || has_number(&it.1) && has_number(&value));
             if let Some((word, _)) = wanted.filter(|(_, text)| !took_all(&value, text, it.is_whole))
             {
-                different = Some((there.name.clone(), word.clone(), wanted.cloned()?.1, value));
+                different.push((there.name.clone(), word.clone(), wanted.cloned()?.1, value));
+                it.wanted = None;
             }
         }
-        let (name, word, text, value) = different?;
-        self.memory.record.spoil();
-        let name = page::quote(&name, WHY, &mut self.memory.masker);
-        if word != text {
-            self.memory.masker.came_out_as(&word, &value);
-            return Some(format!(
-                " But meanwhile the field {name} does not hold all of it any more. Tell the person which field it is."
-            ));
+        if different.is_empty() {
+            return None;
         }
-        let value = page::quote(&value, WHY, &mut self.memory.masker);
-        Some(format!(
-            " But the field {name} now holds {value}. {DIFFERS}"
-        ))
+        self.memory.record.spoil();
+        let mut told = String::new();
+        let mut can_be_written_again = false;
+        for (name, word, text, value) in different {
+            let name = page::quote(&name, WHY, &mut self.memory.masker);
+            if word != text {
+                self.memory.masker.came_out_as(&word, &value);
+                told += &format!(
+                    " But meanwhile the field {name} does not hold all of it any more. Tell the person which field it is."
+                );
+                continue;
+            }
+            let value = page::quote(&value, WHY, &mut self.memory.masker);
+            told += &format!(" But the field {name} now holds {value}.");
+            can_be_written_again = true;
+        }
+        if can_be_written_again {
+            told += &format!(" {DIFFERS}");
+        }
+        Some(told)
     }
 
     fn remember_filled(&mut self, action: &Action, now: &Look) {
@@ -937,6 +976,9 @@ const ASKS_FIRST: &str =
 const ADDED: &str = "not done, because the person has just added something. Read it first.";
 const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
+/// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
+const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
+    so do not paste that. Select it first and copy again.";
 const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
@@ -1124,6 +1166,19 @@ fn copies_or_saves(action: &Action, look: &Look) -> bool {
             .is_some_and(|name| copies(name) || name.trim().eq_ignore_ascii_case("save")),
         // A button that saves a form says so on the page, or something is wrong with the form.
         Action::Press(id) => control(look, *id).is_some_and(|control| copies(&control.name)),
+        _ => false,
+    }
+}
+
+/// Whether it puts something on the clipboard, and nothing else. "Copy to Folder…" opens a window.
+fn copies(action: &Action) -> bool {
+    match action {
+        Action::Key(_, keys) => {
+            let alone = keys.main && !keys.alt && !keys.shift && !keys.other;
+            alone && ["c", "x"].contains(&keys.key.as_str())
+        }
+        Action::Menu(names) => (names.last())
+            .is_some_and(|name| ["copy", "cut"].contains(&name.trim().to_lowercase().as_str())),
         _ => false,
     }
 }

@@ -140,6 +140,66 @@ fn everything_that_was_chosen_has_to_be_named_in_the_request() {
     }
 }
 
+/// Nobody said which file, and tomorrow another one can be selected.
+#[test]
+fn what_a_command_applies_to_has_to_be_named_in_the_request() {
+    let files = || {
+        let note = pane(3, "Files", "New note", vec![field("Title", "")]);
+        let things = vec![
+            text("plan.txt").in_row("plan.txt"),
+            button("Delete", Effect::RemoveRow("plan.txt")),
+            button("New note", Effect::Open(Box::new(note))),
+        ];
+        vec![pane(2, "Files", "Work", things)]
+    };
+    let with = |replies: Vec<Says>, selected: &[&str]| {
+        let mut stage = stage(files(), []);
+        *stage.ai.replies.borrow_mut() = replies.into_iter().collect();
+        stage.person.yes = [true; 9].into();
+        let selected = selected.iter().map(|name| (*name).into());
+        stage.world.borrow_mut().selected = selected.collect();
+        stage
+    };
+    let learned = |words: &str, name: &'static str, selected: &[&str]| {
+        let mut memory = Memory::default();
+        for _ in 0..2 {
+            let mut stage = with(vec![says([press(name), done("Done.")])], selected);
+            memory.learn(&stage.play(words), at(1));
+        }
+        memory.find(words).cloned()
+    };
+    let screenshot = "Delete the screenshot";
+    assert!(learned(screenshot, "Delete", &["Screenshot 2026-12-28.png"]).is_none());
+    let words = "Delete plan.txt";
+    for selected in [&["plan.txt", ""][..], &["plan.txt", "contract.pdf"]] {
+        assert!(learned(words, "Delete", selected).is_none(), "{selected:?}");
+    }
+    let task = learned(words, "Delete", &["plan.txt"]).expect("a saved task");
+    let mut same = with(vec![], &["plan.txt"]);
+    assert!(matches!(same.again(&task), Played::Ended(_)));
+    let mut other = with(vec![], &["contract.pdf"]);
+    assert!(matches!(other.again(&task), Played::NeedsAi(_)));
+    assert_eq!(other.inputs(), [""; 0]);
+
+    // This one does nothing with what is selected.
+    let task = learned("Make a new note", "New note", &["Shopping list"]);
+    let mut other = with(vec![], &["Letter"]);
+    let task = task.expect("a saved task");
+    assert!(matches!(other.again(&task), Played::Ended(_)));
+}
+
+/// That is how most people say it.
+#[test]
+fn a_polite_request_is_saved_too() {
+    for words in [
+        "Can you turn on the light and set the name to hall?",
+        "Okay, turn on the light and set the name to hall",
+    ] {
+        let memory = after(2, words, page, light_and_name);
+        assert!(memory.find(words).is_some(), "{words}");
+    }
+}
+
 #[test]
 fn a_message_is_not_named_by_its_sender() {
     let inbox = || {

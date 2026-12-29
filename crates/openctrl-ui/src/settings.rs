@@ -11,6 +11,7 @@ use crate::controls::{
 };
 use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
+use crate::panel::CAN_HIDE_FROM_OTHERS;
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
 use crate::shortcut;
 use crate::text_input::{TextEvent, TextInput};
@@ -549,21 +550,49 @@ impl SettingsWindow {
     }
 
     fn privacy(&self, cx: &mut Context<Self>) -> Div {
+        let hides = self.preferences.read(cx).settings().hides_from_others;
+        let change = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.hides_from_others = !hides);
+        });
         let theme = &self.theme;
+        const HIDE: &str = "Hide openctrl while you share your screen";
+        const SEEN: &str = "Others can see openctrl";
+        let shared = match (CAN_HIDE_FROM_OTHERS, hides) {
+            (false, _) => row(
+                SEEN,
+                "While you share the whole screen, they read what you ask and what openctrl answers. Share one window instead.",
+                theme,
+                div(),
+            )
+            .debug_selector(|| SEEN.into()),
+            (true, hides) => {
+                let text = match hides {
+                    true => "It is missing in your own screenshots and recordings, too.",
+                    false => "Others can read what you ask and what openctrl answers.",
+                };
+                row(HIDE, text, theme, switch(HIDE, hides, theme, change))
+            }
+        };
         let ai = self.preferences.read(cx).settings().ai.as_ref();
         let ai = match ai {
             Some(ai) => format!("Now that is {}.", ai.provider),
             None => "You have not chosen one yet.".into(),
         };
         let info = Icon::Info.draw(icon::SIZE, theme.text);
-        div().child(notice(
+        let to_the_ai = notice(
             info.into_any_element(),
             "What openctrl sees goes only to the AI you chose",
             format!(
                 "{ai} Keys, tokens, ID and card numbers are masked first. openctrl collects no usage data."
             ),
             theme,
-        ))
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(to_the_ai)
+            .child(rows(vec![shared], theme))
     }
 
     fn hidden_apps(&self, cx: &mut Context<Self>) -> Div {
@@ -1438,6 +1467,24 @@ pub mod tests {
             (speech.key, speech.only_bar),
             (Some(HoldKey::RightCommand), false)
         );
+    }
+
+    /// Otherwise everybody in a meeting reads what they ask and what openctrl answers.
+    #[gpui::test]
+    fn a_person_hears_who_sees_openctrl_on_a_shared_screen(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Hide openctrl while you share your screen";
+        let desk = Desk::new(cx);
+        desk.click("Privacy", cx);
+        assert!(desk.settings(cx).hides_from_others);
+        if !cfg!(windows) {
+            assert!(!desk.shows(SWITCH, cx), "nothing that does not work");
+            assert!(desk.shows("Others can see openctrl", cx));
+            return;
+        }
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).hides_from_others);
+        desk.click(SWITCH, cx);
+        assert!(desk.settings(cx).hides_from_others);
     }
 
     #[gpui::test]

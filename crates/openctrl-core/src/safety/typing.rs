@@ -753,8 +753,18 @@ impl Judge<'_> {
             about: About::Anything,
             can_wait: false,
         };
+        const SENDS: Verbs = Verbs {
+            all: "send, mail, email, message, text, forward, share, tell",
+            on_buttons: "send forward share",
+            weak: "",
+            about: About::Letters,
+            can_wait: false,
+        };
         let began_here = |place: &str| self.told.began_in.as_deref() == Some(place);
-        self.reaches_only(began_here) || self.told.request().orders(&PASSES_ON)
+        let request = self.told.request();
+        self.reaches_only(began_here)
+            || request.orders(&PASSES_ON)
+            || self.among_messages() && request.orders(&SENDS)
     }
 
     /// The name of the file in the front window, as its title says it. Empty if it says anything else.

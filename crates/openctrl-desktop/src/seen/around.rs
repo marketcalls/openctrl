@@ -1,7 +1,7 @@
 //! What a control belongs to: the dialog, the form, the message. The safety rules read all of it.
 
 use super::clock::{clock_in_pieces, is_the_same_but_for_clocks};
-use super::tree::{Node, above, is_secret, is_usable, takes_text, told_by};
+use super::tree::{Node, above, is_in_sheet, is_secret, is_usable, takes_text, told_by};
 use super::words::{self, Part};
 use openctrl_core::screen::{Field, Role};
 use std::time::Duration;
@@ -76,6 +76,11 @@ pub struct Said {
 
 /// All texts, names and contents in it, but nothing of a field for something secret except its name.
 pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
+    said_at(nodes, root).into_iter().map(|(_, it)| it).collect()
+}
+
+/// The same with the position of each one.
+fn said_at(nodes: &[Node], root: usize) -> Vec<(usize, Said)> {
     // The text inside a button is its name, which stands there already.
     let is_told = |index| told_by(nodes, index).any(|it| it >= root);
     let mut all = Vec::new();
@@ -98,7 +103,7 @@ pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
         let value = value.filter(|_| !is_secret(node));
         let name = (!is_told(index)).then_some(node.name.as_str());
         let texts = name.into_iter().chain(value).map(str::trim);
-        all.extend(texts.filter(|it| !it.is_empty()).map(|text| Said {
+        let said = texts.filter(|it| !it.is_empty()).map(|text| Said {
             text: text.into(),
             row: row(nodes, index, root),
             field: is_field.then_some(index),
@@ -106,9 +111,60 @@ pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
                 node.role,
                 Role::Text | Role::Heading | Role::Image | Role::Row | Role::Cell
             ),
-        }));
+        });
+        all.extend(said.map(|it| (index, it)));
     }
     all
+}
+
+/// For whoever reads all of it. A line of a table comes with its columns, also the empty ones, and a line of a sheet with the cells
+/// that hold something.
+pub fn reading(nodes: &[Node], root: usize) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut told_until = 0;
+    for (index, said) in said_at(nodes, root) {
+        if index < told_until {
+            continue;
+        }
+        let row = std::iter::once(index).chain(above(nodes, index));
+        let mut row = row.take_while(|&it| it >= root);
+        match row.find_map(|it| Some((it, line(nodes, it)?))) {
+            Some((row, line)) => {
+                told_until = nodes[row].end;
+                all.extend(Some(line).filter(|it| !it.is_empty()));
+            }
+            None => all.push(said.text),
+        }
+    }
+    all
+}
+
+/// Nothing if this is no line of a table.
+fn line(nodes: &[Node], row: usize) -> Option<String> {
+    const BETWEEN: &str = " | ";
+    if nodes[row].role != Role::Row {
+        return None;
+    }
+    // Otherwise a page could make up a column.
+    let plain = |text: &str| text.replace('|', "/").trim().to_owned();
+    let inside = row + 1..nodes[row].end;
+    let in_sheet: Vec<_> = inside
+        .clone()
+        .filter(|&it| is_in_sheet(nodes, it))
+        .collect();
+    if !in_sheet.is_empty() {
+        let filled = in_sheet.into_iter().filter_map(|it| {
+            let value = plain(nodes[it].value.as_deref()?);
+            (!value.is_empty()).then(|| format!("{}: {value}", nodes[it].name.trim()))
+        });
+        return Some(filled.collect::<Vec<_>>().join(BETWEEN));
+    }
+    let is_cell = |it: &usize| {
+        nodes[*it].parent == Some(row) && matches!(nodes[*it].role, Role::Cell | Role::Row)
+    };
+    let cells: Vec<_> = inside.filter(is_cell).collect();
+    let text = |cell: &usize| plain(&words(nodes, *cell).join(" "));
+    (cells.len() > 1).then(|| cells.iter().map(text).collect::<Vec<_>>().join(BETWEEN))
 }
 
 pub fn words(nodes: &[Node], root: usize) -> Vec<String> {
@@ -374,6 +430,7 @@ fn reads_as_english<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tree::name_by_content;
     use super::super::tree::tests::tree;
     use super::*;
 
@@ -409,6 +466,101 @@ group
             ]
         );
         assert_eq!(words_around(window, "Budget.pdf"), Vec::<String>::new());
+    }
+
+    /// Without that, the AI would have to scroll through all of it, or it puts a number into the wrong column.
+    #[test]
+    fn a_table_is_read_with_its_columns() {
+        let read = |drawing: &str| reading(&named(drawing), 0);
+        let sheet = "
+group Sheet 1
+  row
+    cell B2=1200
+    cell C2
+    cell D2=80
+  row
+    cell B3
+    cell C3=May | June
+  row
+    cell B4
+    cell C4";
+        assert_eq!(
+            read(sheet),
+            ["Sheet 1", "B2: 1200 | D2: 80", "C3: May / June"]
+        );
+        let page = "
+page People
+  head Guests
+  row
+    cell
+      text Name
+    cell
+      text Phone
+    cell
+      text City
+  row
+    cell
+      text Maria Lopez
+    cell
+    cell
+      text New | York
+  row
+    cell
+      text Only one
+  text Two of them";
+        assert_eq!(
+            read(page),
+            [
+                "People",
+                "Guests",
+                "Name | Phone | City",
+                "Maria Lopez |  | New / York",
+                "Only one",
+                "Two of them"
+            ]
+        );
+        // On Windows, the cells of a page can be rows in a row.
+        let rows = page.replace("    cell", "    row");
+        assert_eq!(
+            read(&rows)[2..4],
+            ["Name | Phone | City", "Maria Lopez |  | New / York"]
+        );
+        // What the rules compare stays as it is.
+        let nodes = named(page);
+        assert!(words(&nodes, 0).contains(&"Maria Lopez New | York".to_owned()));
+        // A button in a row of a table is still told.
+        let row = "
+group
+  row
+    cell
+      text Budget.pdf
+    cell
+      button Delete";
+        assert_eq!(read(row), ["Budget.pdf | Delete"]);
+        // Whoever reads one cell does not get its neighbors.
+        let nodes = named(page);
+        let is_maria = |it: &Node| it.role == Role::Cell && it.name.contains("Maria");
+        let maria = nodes.iter().position(is_maria).unwrap();
+        assert_eq!(reading(&nodes, maria), ["Maria Lopez"]);
+        // An entry of a list has no columns.
+        let mail = "
+group
+  row
+    cell
+      text Sam Miller
+      text Lunch | Friday?";
+        assert_eq!(read(mail), ["Sam Miller Lunch | Friday?"]);
+        let mut sheet = named(sheet);
+        for it in sheet.iter_mut().filter(|it| it.name == "C2") {
+            it.value = Some(" ".into());
+        }
+        assert_eq!(reading(&sheet, 0)[1], "B2: 1200 | D2: 80");
+    }
+
+    fn named(drawing: &str) -> Vec<Node> {
+        let mut nodes = tree(drawing);
+        name_by_content(&mut nodes);
+        nodes
     }
 
     #[test]

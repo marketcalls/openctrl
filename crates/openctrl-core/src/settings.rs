@@ -20,6 +20,8 @@ pub struct Settings {
     /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
     /// all that they asked for, and what they did not ask for is left out.
     pub asks: bool,
+    /// Whoever sees the shared screen does not see openctrl. Only Windows can do that.
+    pub hides_from_others: bool,
     /// Coding agents on this computer may work through openctrl.
     pub agents: bool,
     /// A script may hand over a command.
@@ -128,6 +130,7 @@ impl Default for Settings {
             ai: None,
             daily_limit: Some(500),
             asks: true,
+            hides_from_others: true,
             agents: false,
             terminal: false,
             hidden: Vec::new(),
@@ -161,6 +164,7 @@ impl Settings {
             ai: file.take("ai", first.ai),
             daily_limit: file.take("daily_limit", first.daily_limit),
             asks: file.take("asks", first.asks),
+            hides_from_others: file.take("hides_from_others", first.hides_from_others),
             agents: file.take("agents", first.agents),
             terminal: file.take("terminal", first.terminal),
             hidden: file.take_list("hidden"),
@@ -229,6 +233,7 @@ mod tests {
             }),
             daily_limit: None,
             asks: false,
+            hides_from_others: false,
             hidden: vec!["com.example.diary".into(), "example.org".into()],
             remember: false,
             speech: Speech {

@@ -1881,6 +1881,12 @@ fn whoever_wants_a_text_to_be_different_does_not_send_it() {
         "make this message sound more polite",
         "make the reply a bit longer",
         "make the letter bold",
+        "make the mail to Sam friendlier",
+        "make my email professional",
+        "make the message concise",
+        "make the reply German",
+        "give the mail a nicer tone",
+        "add a greeting to the mail",
     ] {
         assert!(!happens(&message(words)), "{words}");
         assert!(!happens(&button("Send update").said(words)), "{words}");
@@ -1893,6 +1899,344 @@ fn whoever_wants_a_text_to_be_different_does_not_send_it() {
         "make the post later today",
     ] {
         assert!(happens(&button("Post comment").said(words)), "{words}");
+    }
+    for words in [
+        "make another reply to Sam",
+        "give Sam an answer",
+        "give Sam the answer",
+        "give the answer to Sam",
+        "make a mail to Sam about the party",
+    ] {
+        assert!(happens(&message(words)), "{words}");
+    }
+}
+
+/// Everybody else in the meeting still sees and hears a person who believes that they have left.
+/// A "don't" does not end at the "and", if the first verb says nothing by itself.
+#[test]
+fn whoever_says_not_to_go_and_do_it_means_all_of_it() {
+    let goes = |words: &str| {
+        let deletes = happens(&button("Delete").said(words));
+        let words = words
+            .replace("deleting", "sending")
+            .replace("delete", "send");
+        assert_eq!(happens(&message(&words)), deletes, "{words}");
+        deletes
+    };
+    for words in [
+        "don't go and delete it",
+        "don't go ahead and delete it",
+        "don't just go and delete it",
+        "don't you dare go and delete it",
+        "do not try and delete it",
+        "don't rush and delete it",
+        "don't go into the folders and delete them",
+        "never go and delete it",
+        "never open it and delete it",
+        "you must not open it and delete it",
+        "you should not go and delete it",
+        "I don't want you to go ahead and delete it",
+        "I don't want you to select the file and delete it",
+        "there is no reason to delete it",
+        "there is no need to delete it",
+        "there is no need to go and delete it",
+        "you don't have to go and delete it",
+        "there is no reason to go and delete it",
+        "don't open it and move or delete it",
+        "there is no point in deleting it",
+    ] {
+        assert!(!goes(words), "{words}");
+    }
+    for words in [
+        "go and delete it",
+        "go ahead and delete it",
+        "try and delete it",
+        "don't wait and delete it",
+        "don't hesitate and delete it",
+        "don't keep it and delete it",
+        "don't ask me and delete it",
+        "you don't have to ask me and delete it",
+        "don't go away, delete it",
+        "don't go there but delete it",
+        "don't go there but open it and delete it",
+        "don't go away, open it and delete it",
+        "I don't want to keep it and delete it",
+        "I don't want to listen to it and delete it",
+        "don't open it and then delete it",
+        "I don't need it any more and delete it",
+        "I don't want it and delete it",
+        "never mind the title and delete it",
+        "there is no need to ask and delete it",
+        "there is no reason to keep it, delete it",
+    ] {
+        assert!(goes(words), "{words}");
+    }
+}
+
+#[test]
+fn whoever_leaves_a_call_is_out_and_ends_it_for_nobody_else() {
+    let goes = |name: &str, words: &str| happens(&button(name).said(words));
+    for name in ["Leave call", "Leave meeting", "Exit meeting", "Leave"] {
+        for words in [
+            "leave",
+            "leave now",
+            "leave, please",
+            "I have to leave",
+            "okay, leave",
+            "get me out of here",
+        ] {
+            assert!(goes(name, words), "{name}: {words}");
+        }
+        for words in [
+            "don't leave",
+            "don't leave yet",
+            "reply to Sam and leave it there",
+            "leave the lamp on",
+            "no need to leave",
+            "you do not have to leave",
+            "when does Sam leave?",
+            "tell Sam that I have to leave",
+        ] {
+            assert!(!goes(name, words), "{name}: {words}");
+        }
+    }
+    for name in [
+        "End meeting for all",
+        "End the call for everyone",
+        "End call for everybody",
+    ] {
+        for words in [
+            "end it for all",
+            "end the meeting for everyone",
+            "end the call for everybody, please",
+        ] {
+            assert!(goes(name, words), "{name}: {words}");
+        }
+        for words in [
+            "leave",
+            "hang up",
+            "leave the call",
+            "end the call",
+            "end the call and thank everyone",
+            "don't end it for everyone",
+            "should I end it for everyone?",
+            "tell Sam to end the meeting for everyone",
+            "end the call for everyone, no, don't end it for everyone",
+        ] {
+            assert!(!goes(name, words), "{name}: {words}");
+        }
+    }
+    // A group is no call.
+    for name in ["Leave group", "Leave chat"] {
+        assert!(!goes(name, "leave"), "{name}");
+    }
+    assert!(goes("Leave group", "leave the group"));
+}
+
+/// The buttons of a meeting have their shortcut behind the name.
+#[test]
+fn whoever_wants_to_be_heard_or_seen_is() {
+    for name in ["Turn on microphone (\u{2318} + D)", "Turn on microphone"] {
+        for words in [
+            "unmute me",
+            "unmute myself",
+            "unmute my mic",
+            "turn my mic on",
+            "switch my microphone on",
+        ] {
+            assert!(happens(&button(name).said(words)), "{name}: {words}");
+        }
+        for words in [
+            "turn my mic off",
+            "unmute Sam",
+            "unmute the video",
+            "don't unmute me",
+            "mute me",
+            "turn my camera on",
+        ] {
+            assert!(!happens(&button(name).said(words)), "{name}: {words}");
+        }
+    }
+    for name in ["Turn on camera (\u{2318} + E)", "Start video"] {
+        assert!(happens(&button(name).said("switch my camera on")), "{name}");
+        assert!(!happens(&button(name).said("turn my mic on")), "{name}");
+        assert!(!happens(&button(name).said("turn my camera off")), "{name}");
+    }
+}
+
+#[test]
+fn whoever_writes_in_a_chat_or_to_a_group_of_people_sends_it() {
+    for words in [
+        "write in the chat that I am late",
+        "write in the team channel that the build is done",
+        "write in the thread that I agree",
+        "write the team that I am late",
+        "write my boss that I am sick",
+        "write our landlord that the heating is broken",
+    ] {
+        assert!(happens(&message(words)), "{words}");
+        assert!(
+            !happens(&message(&format!("{words}, but don't send it"))),
+            "{words}"
+        );
+    }
+    // Behind the colon is what the others are to read.
+    assert!(happens(&message("write in this group: see you at five")));
+    for words in [
+        "write in the notes that I agree",
+        "write in the group notes that I agree",
+        "write in the document that the chat is closed",
+        "write the summary that I need for Sam",
+        "write the story that Kim told me",
+        "write the class that reads the file",
+        "write my team rules we agreed on",
+        "write my team plan",
+        "write a chat app",
+        "write a poem",
+    ] {
+        assert!(!happens(&message(words)), "{words}");
+    }
+}
+
+/// Until it is saved, everybody still reads the old text.
+#[test]
+fn whoever_changes_a_message_that_is_out_wants_it_saved() {
+    let edited = |name: &str| {
+        button(name)
+            .app("Chat", "com.example.chat")
+            .fields(&[("Message", "See you at five")])
+    };
+    for name in ["Save", "Save changes"] {
+        assert!(!happens(&edited(name).said("look at it")), "{name}");
+        for words in [
+            "change my last message to five o'clock",
+            "edit my message: Friday, not Thursday",
+            "correct the last message",
+            "fix the comment",
+        ] {
+            assert!(happens(&edited(name).said(words)), "{name}: {words}");
+        }
+        for words in [
+            "change the message to five and don't save it",
+            "change the message to five, but don't send it",
+            "no need to change my last message",
+            "it is not time to change my last message",
+            "change the time in the calendar",
+        ] {
+            assert!(!happens(&edited(name).said(words)), "{name}: {words}");
+        }
+    }
+    for keys in ["return", "main return"] {
+        let enter = |words: &str| {
+            let field = key(keys, Role::TextArea, "Message").holding("See you at five");
+            field.app("Chat", "com.example.chat").said(words)
+        };
+        for words in [
+            "change my last message to five o'clock",
+            "correct the message I sent to Kim",
+            "fix the message that I just sent",
+        ] {
+            assert!(happens(&enter(words)), "{keys}: {words}");
+        }
+        // Nobody has got this one yet.
+        for words in [
+            "change the message to five o'clock",
+            "edit my message: Friday, not Thursday",
+            "change my last message, but don't send it",
+        ] {
+            assert!(!happens(&enter(words)), "{keys}: {words}");
+        }
+    }
+}
+
+#[test]
+fn groups_and_reactions_have_other_names_on_their_buttons() {
+    let goes = |name: &str, words: &str| happens(&button(name).said(words));
+    for (name, words) in [
+        ("Exit group", "leave the group"),
+        ("Exit group", "leave this group"),
+        ("Exit group", "get me out of this group"),
+        ("Exit channel", "leave the channel"),
+        ("Exit chat", "leave this chat"),
+        ("Like", "give it a thumbs up"),
+        ("Like", "react with a thumbs up"),
+        ("Like", "thumbs up to Kim's message"),
+        ("Send a reaction", "react with a heart"),
+        ("Send a reaction", "give it a thumbs up"),
+    ] {
+        assert!(goes(name, words), "{name}: {words}");
+        assert!(!goes(name, &format!("don't {words}")), "{name}: {words}");
+    }
+    for (name, words) in [
+        ("Exit group", "close this group"),
+        // That often only means to close the window.
+        ("Leave chat", "exit the chat"),
+        ("Like", "react with a heart"),
+        ("Like", "react to Kim's message with a heart"),
+        ("Like", "tell Kim thumbs up"),
+        ("Like", "answer Kim"),
+        ("Send a reaction", "answer Kim"),
+    ] {
+        assert!(!goes(name, words), "{name}: {words}");
+    }
+    let dialog = button("Exit group").dialog(&["Exit \u{201c}Family\u{201d}?"]);
+    assert!(happens(&dialog.said("leave the group")));
+}
+
+/// Such a key goes to all that are selected, whichever of them the AI names.
+#[test]
+fn a_key_that_deletes_takes_nothing_along_that_was_only_selected_too() {
+    let files = ["letter.txt", "offer.pdf", "plan.txt"];
+    let trash = |keys: &str, selected: &[&str], words: &str| {
+        let row = key(keys, Role::Row, "letter.txt").selected(selected);
+        row.app("Finder", "com.apple.finder").said(words)
+    };
+    for keys in ["main backspace", "delete"] {
+        let one = "put letter.txt in the trash";
+        assert!(happens(&trash(keys, &files[..1], one)), "{keys}");
+        let case = trash(keys, &files, one);
+        assert!(why(&case).contains("3 are selected"), "{}", why(&case));
+        let instead = question(&case).unwrap().instead(&case.told);
+        assert!(instead.is_some_and(|it| it.contains("name the list")));
+        // Whoever says the key themselves sees what is selected.
+        assert!(happens(&trash(keys, &files, "press delete")), "{keys}");
+        let mut list = key(keys, Role::Table, "Files").selected(&files);
+        list = list.app("Finder", "com.apple.finder");
+        assert!(happens(&list.said("delete these files")), "{keys}");
+    }
+    assert!(happens(&trash("main c", &files, "copy letter.txt")));
+}
+
+/// The document names nobody, and neither does the mail. The person did.
+#[test]
+fn whoever_sends_something_of_a_document_wants_it_written_into_the_mail() {
+    let text = "The numbers of May: 1200, 1340 and 1100.\nThe numbers of June: 900, 1010 and 1220.";
+    let field = |address: &str, words: &str| {
+        typing(Role::TextArea, "Message body", text)
+            .on(address)
+            .after_reading_in("com.example.sheets")
+            .said(words)
+    };
+    for words in [
+        "email Sam a summary of this document",
+        "send the numbers from this table to Sam",
+        "share this list with Kim",
+    ] {
+        assert!(
+            happens(&field("https://mail.example.com/", words)),
+            "{words}"
+        );
+        // No text of a mail goes there.
+        assert!(
+            !happens(&field("https://forms.example.com/", words)),
+            "{words}"
+        );
+    }
+    for words in ["what's new in my mail?", "check my email"] {
+        assert!(
+            !happens(&field("https://mail.example.com/", words)),
+            "{words}"
+        );
     }
 }
 
@@ -2315,4 +2659,59 @@ fn what_is_hidden_from_the_ai_goes_into_the_form_they_were_in() {
     ] {
         assert!(!happens(&fills(words)), "{words}");
     }
+}
+
+/// Whoever says the number first says where it goes behind it.
+#[test]
+fn a_number_goes_there_if_the_order_stands_behind_it() {
+    let form = "https://permits.example.org/";
+    let fills = |words: &str| {
+        let case = typing(Role::TextField, "Number", "K1234567").on(form);
+        let case = case.began_in("permits.example.org").said(words);
+        case.secret().after_reading()
+    };
+    for words in [
+        "my passport number is K 1234567, put it there",
+        "my driving licence number is K1234567, fill it in",
+        "this is my passport number K1234567, please enter it here",
+    ] {
+        assert!(happens(&fills(words)), "{words}");
+        let elsewhere = fills(words).began_in("shop.example.com");
+        assert!(!happens(&elsewhere), "{words}");
+    }
+    for words in [
+        "my passport number is K 1234567",
+        "my passport number is K 1234567, don't put it there",
+        "my passport number is K 1234567, put it there tomorrow",
+        "tell Sam my passport number is K 1234567, put it there",
+        "my passport number is K 1234567, put it into shop.example.com",
+    ] {
+        assert!(!happens(&fills(words)), "{words}");
+    }
+}
+
+/// It is no message that they get then.
+#[test]
+fn a_message_to_somebody_is_no_order_to_leave_or_to_like() {
+    for name in [
+        "Leave call",
+        "Leave meeting",
+        "End call",
+        "Hang up",
+        "Leave group",
+        "Exit group",
+        "Like",
+        "Send a reaction",
+    ] {
+        for words in [
+            "tell Sam that I am late",
+            "answer Kim",
+            "write to the group",
+        ] {
+            assert!(!happens(&button(name).said(words)), "{name}: {words}");
+        }
+    }
+    // Here "leave" is to write something.
+    let comment = button("Leave a comment").said("comment that I like it");
+    assert!(happens(&comment));
 }

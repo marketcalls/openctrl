@@ -254,6 +254,7 @@ impl EventEmitter<OpenAgain> for Preferences {}
 impl Preferences {
     pub fn new(home: Rc<dyn Home>, shortcuts: Box<dyn Shortcuts>) -> Preferences {
         let (settings, problem) = home.settings();
+        panel::hide_from_others(settings.hides_from_others);
         Preferences {
             home,
             shortcuts,
@@ -288,6 +289,7 @@ impl Preferences {
         let newest = self.home.newest();
         if let Some(newest) = newest.filter(|newest| *newest != self.settings) {
             self.settings = newest;
+            panel::hide_from_others(self.settings.hides_from_others);
             cx.emit(Changed);
             cx.notify();
         }
@@ -300,6 +302,7 @@ impl Preferences {
         self.problem = match self.home.keep(&settings) {
             Ok(()) => {
                 self.settings = settings;
+                panel::hide_from_others(self.settings.hides_from_others);
                 None
             }
             Err(problem) => Some(problem),

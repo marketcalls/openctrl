@@ -153,6 +153,15 @@ fn whoever_forbids_it_is_heard() {
     );
 }
 
+#[test]
+fn the_last_word_about_everybody_counts() {
+    let ends = |words: &str| Request::of(words).ends_for_everybody();
+    assert!(ends(
+        "don't end it for everyone. Okay, now end it for everyone"
+    ));
+    assert!(!ends("end it for everyone. No, don't end it for everyone"));
+}
+
 /// "Delete the old mails, but don't delete the invoice" is still an order for the old mails.
 #[test]
 fn an_exception_is_not_the_end_of_it() {

@@ -569,12 +569,45 @@ fn a_card_number_goes_without_spaces_into_a_field_that_cuts_it() {
 #[test]
 fn an_id_goes_without_spaces_into_a_field_of_its_own() {
     let page = vec![field("Number", ""), text("Your papers")];
-    let panes = vec![site("https://visa.example.org/", page)];
+    let panes = vec![site("https://permits.example.org/", page)];
     let fills = says([fill("Number", "HIDDEN_ID"), done("Filled in.")]);
     let mut stage = real(panes, [fills]);
     stage.person.wants_no_questions = true;
     stage.play("put my passport number K 1234567 there");
     assert_eq!(stage.value("Number"), "K1234567");
+}
+
+/// The company of the AI sees none of it in any form in which openctrl writes it.
+#[test]
+fn an_id_stays_hidden_without_its_spaces_and_dashes() {
+    let play = |request: &str, most: fn(&str) -> String| {
+        let page = vec![field("Number", ""), text("Your papers")];
+        let fills = || says([fill("Number", "HIDDEN_ID_1")]);
+        let replies = [fills(), fills(), says([done("Filled in.")])];
+        let mut stage = real(vec![site("https://permits.example.org/", page)], replies);
+        stage.world.borrow_mut().takes = Some(most);
+        stage.person.wants_no_questions = true;
+        stage.play(request);
+        let told: Vec<_> = (0..stage.requests()).map(|at| stage.told_ai(at)).collect();
+        (stage.value("Number"), told.concat())
+    };
+    let (value, told) = play("put my passport number K 1234567 there", str::to_owned);
+    assert_eq!(value, "K1234567");
+    assert!(!told.contains("1234567"), "{told}");
+    let cut: fn(&str) -> String = |text| text.chars().take(15).collect();
+    let (value, told) = play(
+        "my driving licence number is DL-14 2011 0012345, put it there",
+        cut,
+    );
+    assert_eq!(value, "DL1420110012345");
+    for part in ["0012345", "DL-1420110", "DL1420110"] {
+        assert!(!told.contains(part), "{part}: {told}");
+    }
+    // This is how it looks after the first try, with the dash.
+    let words = "my driving licence number is DL-14 2011 0012345";
+    let mut masker = crate::privacy::Masker::new(Some(words));
+    let seen = masker.mask("Is DL-1420110012345 right, or DL1420110012345?");
+    assert!(!seen.as_str().contains("0012345"), "{seen:?}");
 }
 
 /// Typed once more, it would stand behind the part that is there.
@@ -604,7 +637,7 @@ fn a_code_that_openctrl_asked_for_is_filled_in() {
             field("One-time code", ""),
             text("We have sent a code to your phone"),
         ];
-        vec![site("https://visa.example.org/", things)]
+        vec![site("https://permits.example.org/", things)]
     };
     let fills = || fill("One-time code", "HIDDEN_CODE");
     let asks = step(Step::Ask("What is the code?".into(), vec![]));
@@ -643,7 +676,7 @@ fn a_hidden_code_goes_into_its_boxes() {
             fill("Number", "HIDDEN_CODE"),
             done("Filled in."),
         ]);
-        let panes = vec![site("https://visa.example.org/", things)];
+        let panes = vec![site("https://permits.example.org/", things)];
         let mut stage = real(panes, [reply, nothing(), nothing()]);
         stage.world.borrow_mut().takes = Some(|text| text.chars().take(1).collect());
         stage.person.wants_no_questions = wants_none;

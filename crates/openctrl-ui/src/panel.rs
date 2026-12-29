@@ -9,3 +9,20 @@ mod windows;
 pub use mac::{Panel, chosen_accent, displays, pointer, scrolls, touches};
 #[cfg(target_os = "windows")]
 pub use windows::{Panel, chosen_accent, displays, pointer, scrolls, touches};
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether this system can keep a window out of the screen that a person shares. On a Mac, only some apps respect the wish.
+pub const CAN_HIDE_FROM_OTHERS: bool = cfg!(windows);
+
+static HIDES: AtomicBool = AtomicBool::new(true);
+
+/// It counts for every window that is shown from now on.
+pub fn hide_from_others(hide: bool) {
+    HIDES.store(hide, Ordering::Relaxed);
+}
+
+#[cfg_attr(not(target_os = "windows"), expect(dead_code, reason = "see above"))]
+fn hides_from_others() -> bool {
+    HIDES.load(Ordering::Relaxed)
+}

@@ -581,12 +581,16 @@ fn letters_and_digits(r: Reader, start: usize, least: usize, most: usize) -> Opt
     let mut end = r.run(start, most + 1, is_letter_or_digit);
     let mut length = end - start;
     let mut size = 0;
+    // Driving licences begin with letters, and their last group can be longer or shorter than the one before.
+    let begins_with_letters = r.at(start).is_ascii_alphabetic();
+    const LAST_GROUP: usize = 5;
     while length > 0 {
         let next = r.run(end, 2, |r, at| matches!(r.at(at), b' ' | b'-'));
         let next_end = r.run(next, most + 1, is_letter_or_digit);
         let next_size = next_end - next;
         let has_digit = r.bytes[next..next_end].iter().any(u8::is_ascii_digit);
-        let goes_on = length < least || next_size == size;
+        let is_last = begins_with_letters && size > 0 && next_size >= LAST_GROUP;
+        let goes_on = length < least || next_size == size || is_last;
         if next == end || !has_digit || !goes_on || length + next_size > most {
             break;
         }

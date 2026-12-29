@@ -15,8 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -56,6 +56,7 @@ impl Panel {
     /// Shows the window in front of the others.
     pub fn show(&self, at: Bounds<Pixels>, keyboard: bool) {
         self.place(at);
+        self.hide_from_others(super::hides_from_others()); // before it can be seen
         // SAFETY: our own window.
         let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
         // Windows may tell a hidden window only now that its display has another scale.
@@ -63,6 +64,16 @@ impl Panel {
         if keyboard {
             self.take_keyboard();
         }
+    }
+
+    /// An older Windows refuses, and then it is seen like every other window.
+    fn hide_from_others(&self, hide: bool) {
+        let who_sees_it = match hide {
+            true => WDA_EXCLUDEFROMCAPTURE,
+            false => WDA_NONE,
+        };
+        // SAFETY: our own window.
+        let _ = unsafe { SetWindowDisplayAffinity(self.0, who_sees_it) };
     }
 
     pub fn take_keyboard(&self) {
@@ -261,20 +272,21 @@ fn at(x: i32, y: i32) -> Point<Pixels> {
 mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, SW_SHOWMINNOACTIVE, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, SW_SHOWMINNOACTIVE,
+        WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
     };
     use windows::core::w;
 
-    /// "Minimize this window", and then "close this window" is for the one that they see now.
-    #[test]
-    fn a_window_that_nobody_sees_is_not_the_one_in_front() {
-        // SAFETY: the window belongs to this thread, and is gone at the end.
-        unsafe {
-            let window = CreateWindowExW(
+    fn a_window() -> HWND {
+        let (kind, title) = (w!("STATIC"), w!("openctrl test"));
+        let style = WS_OVERLAPPEDWINDOW;
+        // SAFETY: the window belongs to this thread, and whoever asked for it takes it away.
+        let window = unsafe {
+            CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                w!("STATIC"),
-                w!("openctrl test"),
-                WS_OVERLAPPEDWINDOW,
+                kind,
+                title,
+                style,
                 0,
                 0,
                 200,
@@ -284,7 +296,30 @@ mod tests {
                 None,
                 None,
             )
-            .unwrap();
+        };
+        window.unwrap()
+    }
+
+    #[test]
+    fn others_see_a_window_on_a_shared_screen_only_if_they_may() {
+        let window = a_window();
+        for (hide, expected) in [(true, WDA_EXCLUDEFROMCAPTURE), (false, WDA_NONE)] {
+            Panel(window).hide_from_others(hide);
+            let mut now = u32::MAX;
+            // SAFETY: the window is there, and `now` is a valid place for the answer.
+            unsafe { GetWindowDisplayAffinity(window, &mut now) }.unwrap();
+            assert_eq!(now, expected.0, "{hide}");
+        }
+        // SAFETY: it belongs to this thread.
+        unsafe { DestroyWindow(window) }.unwrap();
+    }
+
+    /// "Minimize this window", and then "close this window" is for the one that they see now.
+    #[test]
+    fn a_window_that_nobody_sees_is_not_the_one_in_front() {
+        // SAFETY: the window belongs to this thread, and is gone at the end.
+        unsafe {
+            let window = a_window();
             assert!(!can_be_seen(window), "hidden");
             let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
             assert!(can_be_seen(window));

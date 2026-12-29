@@ -925,10 +925,14 @@ impl Task {
         let says_no = ["no", "not", "wrong"]
             .iter()
             .any(|it| first.eq_ignore_ascii_case(it));
-        let is_wrong = says_no || wish.short() == Some(Short::No) || touch::takes_back(words);
+        let goes_back = touch::takes_back(words) || touch::puts_back(words);
+        let is_wrong = says_no
+            || goes_back
+            || wish.short() == Some(Short::No)
+            || touch::says_it_was_wrong(words);
         let last = match &self.now {
             Now::Working(_) => self.wish.as_ref(),
-            _ if touch::takes_back(words) => self.last_done().map(|last| &last.earlier.wish),
+            _ if goes_back => self.last_done().map(|last| &last.earlier.wish),
             // It is about what they see now, and that can be an answer.
             _ => {
                 let last = self.before.last();
@@ -2759,10 +2763,31 @@ pub mod tests {
             "wrong",
             "No, the other one",
             "not that one",
+            "That's not what I meant",
+            "that is not what I asked for",
+            "That was the wrong one",
+            "wrong one, take the other",
+            "I meant the other one",
+            "I meant Kim",
+            "Put it back",
+            "okay, put it back",
+            "take that back",
+            "Forget that",
+            "start over",
         ] {
             assert_eq!(forgotten(words, does_it()), ["make a new note"], "{words}");
         }
-        for words in ["what is new?", "note that I am late", "stop"] {
+        for words in [
+            "what is new?",
+            "note that I am late",
+            "stop",
+            "That's not bad",
+            "that's not all, open the mail too",
+            "I meant to say thanks",
+            "I said open the mail",
+            "put it back into the folder Trips",
+            "new chat",
+        ] {
             assert!(forgotten(words, does_it()).is_empty(), "{words}");
         }
         // It is the answer to a question, and nothing was done yet.
@@ -3596,6 +3621,9 @@ pub mod tests {
             says("Unmute it.", Some(vec![])),
             "Do you mean your call or the sound?"
         );
+        for words in ["unmute me", "mute myself", "mute my mic"] {
+            assert_eq!(says(words, call()), "Do you mean your call or the sound?");
+        }
         assert_eq!(says("mute the sound", call()), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
     }

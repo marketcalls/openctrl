@@ -669,6 +669,11 @@ fn in_a_call_mute_means_the_own_microphone() {
         ("unmute", vec![(Switch, "Microphone")], set(1, "on")),
         ("mute", vec![(CheckBox, "Mute")], set(1, "on")),
         ("unmute", vec![(CheckBox, "Mute")], set(1, "off")),
+        ("mute me", vec![(Button, "Mute")], press(1)),
+        ("Mute my mic, please.", vec![(Button, "Mute")], press(1)),
+        ("unmute me", vec![(Button, "Unmute")], press(1)),
+        ("unmute myself", vec![(Button, "Unmute")], press(1)),
+        ("unmute my microphone", vec![(Button, "Unmute")], press(1)),
     ] {
         let (end, did) = call(said, &names, &HERE);
         assert!(
@@ -696,7 +701,14 @@ fn in_a_call_mute_means_the_own_microphone() {
     off[0].enabled = false;
     let (found, _) = names::of_microphone(false, &off).unwrap();
     assert_eq!(found.id, off[1].id, "the other one cannot be pressed");
-    for other in ["mute the sound", "mute my computer", "louder", "click mute"] {
+    for other in [
+        "mute the sound",
+        "mute my computer",
+        "louder",
+        "click mute",
+        "mute Sam",
+        "unmute my computer",
+    ] {
         assert_eq!(in_a_call(other, vec![]), None, "{other}");
     }
 }

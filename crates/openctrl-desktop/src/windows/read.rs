@@ -180,7 +180,7 @@ impl Reader<'_> {
                 understood.kind,
                 is::LIST | is::TREE | is::TABLE | is::DATA_GRID
             );
-            if limits.all && is_list && has_unmade(&children) {
+            if limits.all && is_list && has_unmade(&next.element, &children) {
                 self.complete = false;
             }
             if understood.nameless && children.len() == 1 {
@@ -255,14 +255,19 @@ impl Reader<'_> {
 }
 
 /// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person
-/// sees. Such a list has fewer rows than its rows say, or does not tell how many there are.
-fn has_unmade(rows: &[Element]) -> bool {
+/// sees. Such a list has fewer rows than its rows say, or does not tell how many there are. On older systems its rows say nothing
+/// at all, but it scrolls although none of them is out of view.
+fn has_unmade(list: &Element, rows: &[Element]) -> bool {
     let count = |it: &Element| it.number(UIA_SizeOfSetPropertyId).filter(|it| *it > 0);
     let unmade =
         |it: &Element| it.flag(UIA_IsVirtualizedItemPatternAvailablePropertyId) == Some(true);
     match rows.iter().filter_map(count).max() {
         Some(all) => rows.iter().filter_map(count).count() < all.cast_unsigned() as usize,
-        None => rows.iter().any(unmade),
+        None => {
+            let is_hidden = |it: &Element| it.flag(UIA_IsOffscreenPropertyId) == Some(true);
+            let scrolls = list.flag(UIA_ScrollVerticallyScrollablePropertyId) == Some(true);
+            rows.iter().any(unmade) || scrolls && !rows.iter().any(is_hidden)
+        }
     }
 }
 

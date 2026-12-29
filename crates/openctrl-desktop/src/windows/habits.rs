@@ -743,6 +743,7 @@ group Window
             ),
             ("  TextBlock||Devices\n", ""),
             ("  TextBlock||Devices\n", "  TextBlock||\n"),
+            ("  TextBlock||Devices\n", "  Button||Devices\n"),
             ("  LandmarkTarget||\n", "  LandmarkTarget|pageContent|\n"),
             ("ListView|PagesListView|", "ListView|SomeOtherList|"),
             // Only one of the two kinds of pages can be there.
@@ -758,6 +759,19 @@ group Window
                 "{old} -> {new}"
             );
         }
+        // Two pages are chosen, and the heading is that of the first one.
+        let first = "    TextBlock||Bluetooth & other devices\n";
+        let both = PRINTERS.replace("    TextBlock||Printers & scanners\n", first);
+        let both = both.replace(
+            "Devices|Bluetooth & other devices",
+            "Devices|Bluetooth & other devices*",
+        );
+        assert_eq!(way(&both), "Settings");
+        let one = both.replace(
+            "Printers|Printers & scanners*",
+            "Printers|Printers & scanners",
+        );
+        assert_eq!(way(&one), "Settings > Devices > Bluetooth & other devices");
         let twice = NIGHT.replace(
             "  LandmarkTarget|",
             "  TextBlock|pageTitle|Display\n  LandmarkTarget|",

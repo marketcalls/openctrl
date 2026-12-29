@@ -362,31 +362,22 @@ mod tests {
     /// The files below this one could make an approval, because they can see its private fields. None of them may.
     #[test]
     fn only_this_file_makes_an_approval() {
-        for source in [
-            include_str!("safety/called.rs"),
-            include_str!("safety/chosen.rs"),
-            include_str!("safety/decision.rs"),
-            include_str!("safety/families.rs"),
-            include_str!("safety/foreign.rs"),
-            include_str!("safety/formula.rs"),
-            include_str!("safety/given.rs"),
-            include_str!("safety/judge.rs"),
-            include_str!("safety/known.rs"),
-            include_str!("safety/meaning.rs"),
-            include_str!("safety/names.rs"),
-            include_str!("safety/opening.rs"),
-            include_str!("safety/ordered.rs"),
-            include_str!("safety/places.rs"),
-            include_str!("safety/press.rs"),
-            include_str!("safety/question.rs"),
-            include_str!("safety/reach.rs"),
-            include_str!("safety/said.rs"),
-            include_str!("safety/strangers.rs"),
-            include_str!("safety/typing.rs"),
-            include_str!("safety/unasked.rs"),
-            include_str!("safety/visited.rs"),
-        ] {
-            assert!(!source.contains("Approved"));
+        let mut folders = vec![concat!(env!("CARGO_MANIFEST_DIR"), "/src/safety").into()];
+        let mut files = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir::<std::path::PathBuf>(folder).unwrap() {
+                let path = entry.unwrap().path();
+                match path.is_dir() {
+                    true => folders.push(path),
+                    false => files.push(path),
+                }
+            }
+        }
+        files.retain(|file| file.extension().is_some_and(|it| it == "rs"));
+        assert!(files.iter().any(|file| file.ends_with("ordered/talk.rs")));
+        for file in files {
+            let source = std::fs::read_to_string(&file).unwrap();
+            assert!(!source.contains("Approved"), "{file:?}");
         }
     }
 }

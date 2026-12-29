@@ -274,6 +274,13 @@ impl Job {
         if let Some(ended) = self.text_or_more(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
+        // "Unmute me" is about nothing else, but only a call makes it something that openctrl can do at once.
+        if self.local.is_none()
+            && let Some(touch) = self.own_microphone(tools)
+            && let Some(wish) = &self.fresh
+        {
+            self.local = Some((AtOnce::Touch(touch), told(wish)));
+        }
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
@@ -653,7 +660,11 @@ impl Job {
     /// Whoever says "mute" while others hear them does not mean the loudspeaker.
     fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
         let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
-        let wish = self.fresh.as_ref().filter(|_| is_mute)?;
+        is_mute.then(|| self.own_microphone(tools))?
+    }
+
+    fn own_microphone(&self, tools: &dyn Tools) -> Option<Touch> {
+        let wish = self.fresh.as_ref()?;
         let is_meant = |text: &str| touch::in_a_call(text, vec![]).is_some();
         let words = [wish.in_english(), &wish.words]
             .into_iter()

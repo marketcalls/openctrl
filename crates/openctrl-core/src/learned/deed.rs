@@ -1,5 +1,6 @@
 //! An action that can be done again on another day: with the control as a person would describe it instead of its number.
 
+use super::request::{is_in, plain, words_of};
 use super::sight::{mark, mark_all, place};
 use super::spot::{Spot, state};
 use crate::action::{Action, Dial, Direction, Keys};
@@ -211,7 +212,25 @@ pub(super) fn aim(action: &Action, target: &Target) -> u64 {
     let texts = target.around.iter().map(String::as_str);
     let texts = if dialog { mark(texts) } else { 0 };
     let all = [app, which].into_iter().chain(controls);
-    mark_all(all.chain([menu_item, texts]))
+    let selected = applies_to(action, target).map(|it| mark(it.iter().map(String::as_str)));
+    mark_all(all.chain([menu_item, texts]).chain(selected))
+}
+
+/// The files, messages or rows that a command or a key does something with, if any are selected.
+pub(super) fn applies_to<'t>(action: &Action, target: &'t Target) -> Option<&'t [String]> {
+    const MAKES: &str = "new compose refresh reload find search settings preferences";
+    const WHAT: &str =
+        "note message mail email folder file window tab event list contact document chat";
+    let name = match action {
+        Action::Menu(names) => names.last().map(String::as_str),
+        Action::Key(..) => None,
+        _ => target.control.as_ref().map(|it| it.name.as_str()),
+    };
+    let name = plain(name.unwrap_or_default());
+    let is_one_of = |list: &str| words_of(&name).any(|word| is_in(list, word));
+    let is_known = |word: &str| is_in(MAKES, word) || is_in(WHAT, word);
+    let leaves_it = is_one_of(MAKES) && words_of(&name).all(is_known);
+    (!target.selected.is_empty() && !leaves_it).then_some(&target.selected)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -282,5 +301,32 @@ mod tests {
         let written = serde_json::to_string(&deed).unwrap();
         let deed: Deed = serde_json::from_str(&written).unwrap();
         assert_eq!(deed.in_look(&look), Some(also));
+    }
+
+    #[test]
+    fn a_command_that_makes_something_new_leaves_the_selected_alone() {
+        let target = |name: &str| Target {
+            control: Some(Control {
+                name: name.into(),
+                ..Control::default()
+            }),
+            selected: vec!["plan.txt".into()],
+            ..Target::default()
+        };
+        let press = Action::Press(ControlId(1));
+        for name in ["New note", "New", "Find", "Refresh", "Compose mail"] {
+            assert_eq!(applies_to(&press, &target(name)), None, "{name}");
+        }
+        for name in [
+            "New from selection",
+            "Move to new folder\u{2026}",
+            "Find duplicates",
+            "Delete",
+            "Note",
+        ] {
+            assert!(applies_to(&press, &target(name)).is_some(), "{name}");
+        }
+        let key = Action::Key(ControlId(1), crate::action::Keys::default());
+        assert!(applies_to(&key, &target("New")).is_some());
     }
 }

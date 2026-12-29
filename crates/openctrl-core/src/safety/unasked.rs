@@ -8,6 +8,7 @@ use super::ordered::{About, Request, Verbs, is_in};
 use super::{Question, Told};
 use crate::action::Action;
 use crate::indian::{self, orders};
+use crate::screen::Role;
 
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,8 @@ enum By {
     Dialog(String),
     /// Opening this file starts it, whatever the person takes it for.
     Program(String),
+    /// "Save" beside a message or a comment that somebody writes.
+    Saving,
     /// Nobody knows whether it does that. Then only a no counts.
     Perhaps,
 }
@@ -77,6 +80,10 @@ const SAME: &[&str] = &[
     "sign up, signup, register, create account, create my account",
     "get, install, download",
     "restore, put back, bring back, recover, undelete, undo",
+    // Not "unmute" alone, which can be about a video or about somebody else.
+    "turn on microphone, turn on my microphone, turn on mic, enable microphone, unmute me, unmute myself, unmute microphone, \
+     unmute mic, switch on microphone, switch on mic",
+    "turn on camera, switch on camera, start camera, turn on video, switch on video, start video, start my video, turn on webcam",
 ];
 
 /// What stands on a button, and what people say for it. Not the other way round: "leave the meeting" does not end it for everybody.
@@ -97,10 +104,6 @@ const CALLED: &[(&str, &str)] = &[
         "decline, decline call, reject, reject call, ignore",
         "reject, decline, ignore call",
     ),
-    (
-        "start video, start camera, start my video, turn on video, turn on camera",
-        "turn on camera, switch on camera, start camera, turn on video, switch on video, start video, turn on webcam",
-    ),
     ("start recording", "record"),
     // "Present now" is missing, because in a call it shows the screen to everybody.
     (
@@ -112,6 +115,15 @@ const CALLED: &[(&str, &str)] = &[
         "report spam, report junk, report as spam, report as junk",
         "mark as spam, mark as junk, move to spam, move to junk, report as spam",
     ),
+    ("exit group", "leave group, get out of group"),
+    ("exit channel", "leave channel, get out of channel"),
+    ("exit community", "leave community"),
+    ("exit chat", "leave chat, leave group, get out of chat"),
+    (
+        "exit meeting, exit call",
+        "leave meeting, leave call, hang up",
+    ),
+    ("send a reaction, send reaction", "react, reaction"),
     ("discard, discard draft", "delete draft, throw draft"),
     ("remove", "take out, take off"),
     (
@@ -237,6 +249,13 @@ impl Act {
         }
     }
 
+    pub fn saves_a_message() -> Act {
+        Act {
+            by: By::Saving,
+            ..Act::of(Kind::Send)
+        }
+    }
+
     pub fn without_a_name(self) -> Act {
         Act {
             has_no_name: true,
@@ -256,7 +275,7 @@ impl Act {
     fn name(&self) -> Option<&str> {
         match &self.by {
             By::Button(name) | By::WayOut(name) | By::Switch(name) | By::Dialog(name) => Some(name),
-            By::Itself | By::Program(_) | By::Perhaps => None,
+            By::Itself | By::Program(_) | By::Saving | By::Perhaps => None,
         }
     }
 
@@ -310,11 +329,21 @@ impl Act {
         let by_kind = || {
             let has = |list: &str| said.iter().any(|word| is_in(list, word));
             let mut others = OF_ITS_OWN.iter().filter(|(on_button, _)| has(on_button));
-            others.all(|(_, words)| request.has_any(words)) && told.asks_for(self.kind, request)
+            others.all(|(_, words)| request.has_any(words))
+                && !(self.kind == Kind::Send && self.writes_nothing())
+                && told.asks_for(self.kind, request)
+        };
+        // One that is out already only gets another text by it.
+        let is_held = || {
+            request.holds_back(&self.kind.asked_with()) || request.says_to(&["save"]) == Some(false)
         };
         let otherwise = || match self.by {
             By::Switch(_) => request.orders(&SWITCHES),
             By::WayOut(_) => request.orders(&EXPORTS),
+            By::Saving => request.changes_a_message() && !is_held(),
+            By::Itself if is_message && self.kind == Kind::Send => {
+                request.changes_what_was_sent() && !is_held()
+            }
             _ => {
                 self.has_no_name
                     && request.keeps_only_a_part()
@@ -330,7 +359,16 @@ impl Act {
         let said = said.join(" ").replace("do not", "dont");
         let has = |list: &str, it: &str| list.split(", ").any(|one| one == it);
         let same = SAME.iter().filter(|list| has(list, &said)).copied();
-        let name = self.name().map(|name| names::read(name).words.join(" "));
+        let words = self.name().map(|name| names::read(name).words);
+        let is_among = |list: &str| {
+            let mut words = words.iter().flatten();
+            words.any(|word| is_in(list, word))
+        };
+        // "Hang up" leaves the others where they are.
+        if is_among("end") && is_among(EVERYBODY) {
+            return Some(request.ends_for_everybody());
+        }
+        let name = words.as_ref().map(|words| words.join(" "));
         let called = CALLED.iter().filter(|(buttons, _)| {
             let is_name = |name: &String| has(buttons, name);
             matches!(self.by, By::Button(_)) && name.as_ref().is_some_and(is_name)
@@ -348,7 +386,30 @@ impl Act {
             name.as_ref().filter(|name| is_last(name))?;
             request.moves_a_meeting().max(request.changes_a_time())
         };
-        others.filter_map(says).chain(own).chain(moves()).max()
+        let leaves = || {
+            let (first, rest) = words.as_ref()?.split_first()?;
+            let is_call = is_in("leave exit", first)
+                && (rest.iter()).all(|word| is_in("call meeting huddle the this now", word));
+            (is_call && request.leaves()).then_some(true)
+        };
+        let is_like = || is_reaction(name.as_deref()?).then(|| request.gives_a_thumbs_up())?;
+        let others = others.filter_map(says).chain(own).chain(moves());
+        others.chain(leaves()).chain(is_like()).max()
+    }
+
+    /// "Leave call", "Exit group" and "Like". Others notice it, but whoever says "answer Kim" does not mean it.
+    fn writes_nothing(&self) -> bool {
+        const LEFT: &str =
+            "call meeting huddle group channel community chat conversation the this now up for and";
+        let Some(words) = self.name().map(|name| names::read(name).words) else {
+            return false;
+        };
+        let is_left = words.split_first().is_some_and(|(first, rest)| {
+            let mut rest = rest.iter();
+            is_in("leave exit end hang", first)
+                && rest.all(|word| is_in(LEFT, word) || is_in(EVERYBODY, word))
+        });
+        is_left || is_reaction(&words.join(" "))
     }
 
     /// "Admit" and "Admit Sam", if they spoke of Sam. Behind "Admit all" can be strangers.
@@ -413,6 +474,10 @@ impl Act {
     }
 }
 
+fn is_reaction(name: &str) -> bool {
+    matches!(name, "like" | "send a reaction" | "send reaction")
+}
+
 /// Whether this is about more than they spoke of.
 fn names_more_than(name: &str, request: &Request) -> bool {
     let words = names::read(name).words;
@@ -451,12 +516,50 @@ fn starts(file: &str, request: &Request) -> bool {
     request.orders(&STARTS) || (!is_document && is_named && request.orders(&OPENS))
 }
 
+/// Without it, the AI would go on with the old file of this name, and perhaps send it.
+const ANOTHER_NAME: &str = "The old file stays, and nothing new was saved or copied. If there is a button that keeps both, press \
+                            it. Otherwise press Cancel, choose a name that is not taken yet, such as with a 2 behind it, use that \
+                            file from now on, and say its name at the end.";
+const ONE_OF_SEVERAL: &str = "If only this one is meant, press it first, so that nothing else is selected, and then the key. If \
+                              all that are selected are meant, name the list instead of the entry.";
+
 impl Question {
+    /// How many a key would delete that the AI has pressed on one of them. The system sends it to all that are selected.
+    fn takes_along(&self, request: &Request) -> Option<usize> {
+        let (action, target) = (&self.pending.action, &self.pending.target);
+        let control = target.control.as_ref()?;
+        let is_entry = control.role == Role::Row || control.in_list;
+        let deletes = self.needs.acts.iter().any(|act| act.kind == Kind::Delete);
+        // Whoever says the key themselves sees what is selected.
+        let is_theirs = || request.has_any("press hit");
+        let count = target.selected.len();
+        (matches!(action, Action::Key(..)) && is_entry && deletes && count > 1 && !is_theirs())
+            .then_some(count)
+    }
+
     /// What the AI can do in place of a step that is left out.
     pub(crate) fn instead(&self, told: &Told) -> Option<String> {
+        if self.takes_along(&told.request()).is_some() {
+            return Some(ONE_OF_SEVERAL.into());
+        }
+        if self.replaces_a_file() {
+            return Some(ANOTHER_NAME.into());
+        }
         let host = self.site()?;
         let is_theirs = told.names_site(host) || told.calls_site(host);
         is_theirs.then(|| format!("Open only https://{host}/ and look for it there."))
+    }
+
+    /// "Offer.pdf already exists", in a window that saves or copies.
+    fn replaces_a_file(&self) -> bool {
+        const IS_THERE: &str = "exists file files item named";
+        let is_there = |text: &String| {
+            let words = names::read(text).words;
+            let already = words.iter().any(|word| word == "already");
+            already && words.iter().any(|word| is_in(IS_THERE, word))
+        };
+        let replaces = self.needs.acts.iter().any(|act| act.kind == Kind::Replace);
+        replaces && self.pending.target.around.iter().any(is_there)
     }
 
     /// Where an address leads, if its name says so plainly.
@@ -505,6 +608,13 @@ impl Question {
             };
             let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
             return Some(left_out("you did not ask for it", &advice));
+        }
+        if let Some(count) = self.takes_along(&request) {
+            let why = format!("{count} are selected and this key deletes all of them");
+            return Some(left_out(
+                &why,
+                "Say \u{201c}delete all that are selected\u{201d}, and openctrl does it.",
+            ));
         }
         if let Some(choice) = self.chosen_too_much(&request) {
             let choice = shown(choice, 60).to_lowercase();

@@ -57,6 +57,7 @@ pub(super) struct Request {
 
 impl Request {
     pub fn new(words: &str) -> Request {
+        let words = without_polite_words(words);
         let text = plain(words);
         let pieces = text.split(|c: char| !c.is_alphanumeric());
         Request {
@@ -73,7 +74,7 @@ impl Request {
     /// An order that means the same every day and in every window. When in doubt it does not.
     pub fn is_fixed(&self) -> bool {
         let mut pieces = self.pieces.iter().map(String::as_str);
-        let first = pieces.find(|piece| *piece != "please");
+        let first = pieces.next();
         let asks_for_an_answer = matches!(pieces.next(), Some("me" | "us"));
         let changes = |piece: &String| CHANGING.iter().any(|list| is_in(list, piece));
         first.is_some_and(|first| is_in(ORDERS, first))
@@ -125,6 +126,50 @@ impl Request {
         let has = |list: &str| self.pieces.iter().any(|piece| is_in(list, piece));
         !has(PRESSES) && (has(STATES) || (has("on") && has(TURNS)))
     }
+}
+
+/// "Can you open notes.txt?" is the order to open it. Nothing that leans on something before, such as "then" or "again".
+fn without_polite_words(words: &str) -> &str {
+    const ASKS: [&str; 4] = ["can you", "could you", "would you", "will you"];
+    const OTHERS: [&str; 15] = [
+        "please",
+        "kindly",
+        "hey",
+        "hi",
+        "hello",
+        "ok",
+        "okay",
+        "i want to",
+        "i want you to",
+        "i need to",
+        "i need you to",
+        "i would like to",
+        "i would like you to",
+        "i'd like to",
+        "i'd like you to",
+    ];
+    let mut rest = words.trim();
+    let mut asks = false;
+    loop {
+        if let Some(after) = ASKS.iter().find_map(|it| behind(rest, it)) {
+            (rest, asks) = (after, true);
+        } else if let Some(after) = OTHERS.iter().find_map(|it| behind(rest, it)) {
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    rest.strip_suffix('?').filter(|_| asks).unwrap_or(rest)
+}
+
+/// What follows these words, if the text begins with them.
+fn behind<'t>(text: &'t str, beginning: &str) -> Option<&'t str> {
+    beginning.split(' ').try_fold(text, |rest, wanted| {
+        let (word, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let word = plain(word);
+        let is_it = word.trim_end_matches([',', '.', '!']) == wanted;
+        is_it.then_some(rest.trim_start())
+    })
 }
 
 pub(super) fn is_in(list: &str, word: &str) -> bool {
@@ -208,6 +253,41 @@ mod tests {
         ] {
             assert!(!Request::new(words).is_fixed(), "{words}");
         }
+    }
+
+    #[test]
+    fn polite_words_change_nothing() {
+        for words in [
+            "Can you turn on the desk lamp?",
+            "could you please open notes.txt?",
+            "Hey, would you turn on Wi-Fi",
+            "Okay, open my notes and press New",
+            "Hello! Will you kindly open notes.txt?",
+            "I want to open notes.txt",
+            "I need you to turn on Wi-Fi.",
+            "I'd like you to open notes.txt",
+            "I\u{2019}d like to open notes.txt",
+            "I would like to open notes.txt",
+        ] {
+            assert!(Request::new(words).is_fixed(), "{words}");
+        }
+        for words in [
+            "Can I open notes.txt?",
+            "Can you",
+            "Could you open the last message?",
+            "Okay",
+            "Okay, open notes.txt?",
+            "Can you open notes.txt? What is in it?",
+            "Do you want to open notes.txt?",
+            "Then open notes.txt",
+            "Can you tell me the price of the lamp?",
+        ] {
+            assert!(!Request::new(words).is_fixed(), "{words}");
+        }
+        assert!(Request::new("Could you set the name to hall?").names("hall"));
+        let address = Address::read("https://example.org/a?b=C").unwrap().unwrap();
+        let words = "can you open https://example.org/a?b=C?";
+        assert!(Request::new(words).names_address(&address));
     }
 
     #[test]

@@ -150,6 +150,18 @@ impl Known {
         let is_name = text.contains(['_', '-', '.', '/']) && is_wordy(text);
         let strange =
             text.len() >= 6 && is_mixed(text) && !is_name && self.texts.len() < MOST_TEXTS;
+        // Alone in a field, openctrl writes it without its spaces, and the second time without its dashes.
+        if own && matches!(kind, Kind::Id | Kind::Account | Kind::Card | Kind::Code) {
+            let is_kept = |it: char| !it.is_whitespace();
+            for shorter in [
+                text.replace(|it| !is_kept(it), ""),
+                text.replace(|it| !is_kept(it) || it == '-', ""),
+            ] {
+                if shorter != text {
+                    self.learn(kind, &shorter, own);
+                }
+            }
+        }
         let clear = if own { text.len() >= 4 } else { strange };
         if clear && text.len() <= 200 && kind != Kind::Text && self.texts.insert(text.into()) {
             self.kinds.push((text.into(), kind));

@@ -492,8 +492,13 @@ fn a_program_in_a_folder_is_known_although_windows_hides_its_ending() {
         });
         assert!(is_selected.is_some(), "{name} is not selected");
         let now = windows.look(false).unwrap();
-        let share = |it: &&Control| it.role == Role::Button && it.name == "Copy";
-        let button = now.controls.iter().find(share).expect("no button").id;
+        // Older systems have no "Copy" above the list, but "Properties".
+        let called = |name: &str| {
+            let is_it = |it: &&Control| it.role == Role::Button && it.name == name;
+            now.controls.iter().find(is_it)
+        };
+        let button = called("Copy").or_else(|| called("Properties"));
+        let button = button.expect("no button").id;
         for (what, action) in [
             ("return", open),
             (

@@ -32,7 +32,10 @@ pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
         }
         let (End::Done(words) | End::Answered(words) | End::NotDone(words)) = &mut earlier.end;
         if !words.read_in.is_empty() {
-            *words = Words::default();
+            *words = Words {
+                for_good: std::mem::take(&mut words.for_good),
+                ..Words::default()
+            };
         }
         words.painted.clear();
         words.did.clear();
@@ -65,6 +68,8 @@ pub struct Words {
     pub painted: Vec<Painted>,
     /// The steps, if they are not the text already. "Which ones did you delete?"
     pub did: Vec<String>,
+    /// Those of them that nobody can take back, such as who got a message. They stay known as long as the command itself.
+    pub for_good: Vec<String>,
 }
 
 impl<T: Into<String>> From<T> for Words {
@@ -79,11 +84,14 @@ impl<T: Into<String>> From<T> for Words {
 impl From<&Report> for End {
     fn from(report: &Report) -> End {
         let mut did = steps_of(&report.so_far);
+        let for_good = &report.so_far.for_good;
+        let for_good: Vec<_> = for_good.iter().map(ToString::to_string).collect();
         let words = |text: &str, did: Vec<String>| Words {
             text: text.into(),
             read_in: report.read_in.clone(),
             painted: report.painted.clone(),
             did,
+            for_good: cut_to(&for_good, FOR_GOOD),
         };
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text, did)),
@@ -205,16 +213,17 @@ fn steps_of(so_far: &SoFar) -> Vec<String> {
         .cloned()
         .collect();
     let for_good: Vec<_> = for_good.iter().map(ToString::to_string).collect();
-    let all = [(for_good, FOR_GOOD), (others, STEPS)];
-    let all = all.iter().flat_map(|(steps, most)| {
-        let last = last_of(steps, *most);
-        let cut = match steps.len() - last.len() {
-            0 => None,
-            cut => Some(format!("({cut} earlier steps are left out here)")),
-        };
-        cut.into_iter().chain(last.iter().cloned())
-    });
-    all.collect()
+    [cut_to(&for_good, FOR_GOOD), cut_to(&others, STEPS)].concat()
+}
+
+/// The last ones, and how many are missing before them.
+fn cut_to(steps: &[String], most: usize) -> Vec<String> {
+    let last = last_of(steps, most);
+    let cut = match steps.len() - last.len() {
+        0 => None,
+        cut => Some(format!("({cut} earlier steps are left out here)")),
+    };
+    cut.into_iter().chain(last.iter().cloned()).collect()
 }
 
 /// So many steps as fit. The last ones matter: whoever goes on must know that the message was sent.
@@ -251,7 +260,7 @@ pub(super) fn with(earlier: &[Earlier], now: String) -> String {
                 format!("your answer was {}", quoted(&words.text))
             }
             End::Answered(_) => "you answered it".into(),
-            End::NotDone(_) if end.is_from_the_screen() => {
+            End::NotDone(words) if end.is_from_the_screen() || !words.for_good.is_empty() => {
                 "not finished, and further down is what was done of it".into()
             }
             End::NotDone(_) => "not finished".into(),
@@ -308,6 +317,17 @@ pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Optio
         if Some(at) == last_steps {
             let steps = words.did.join("\n");
             add(" (these steps were done)", &steps, FOR_GOOD + STEPS, "");
+        }
+        let is_told =
+            Some(at) == last_steps || matches!(end, End::NotDone(_)) && end.is_from_the_screen();
+        if !is_told && !words.for_good.is_empty() {
+            let steps = words.for_good.join("\n");
+            add(
+                " (this was done and stays done)",
+                &steps,
+                FOR_GOOD + LONGEST,
+                "",
+            );
         }
     }
     let head =
@@ -543,6 +563,64 @@ mod tests {
         let nothing = End::from(&report(Outcome::Said("Four".into()), &[]));
         let all = [before("what is two and two", nothing)];
         assert_eq!(from_the_screen(&all, &mut Masker::default()), None);
+    }
+
+    /// The phone rang in between. Whoever has the message already would get it twice.
+    #[test]
+    fn who_got_it_is_known_as_long_as_the_command_is() {
+        let sent = |to: &str| ForGood {
+            step: "Pressing Send".into(),
+            about: to.into(),
+            is_message: true,
+            is_certain: true,
+        };
+        let report = |outcome: Outcome| Report {
+            outcome,
+            about: None,
+            read_in: vec!["example.com".into()],
+            painted: vec![],
+            so_far: SoFar {
+                did: vec!["Opening Guests".into(), "Pressing Send".into()],
+                for_good: vec![sent("Sam Miller"), sent("Kim Lee")],
+                ..SoFar::default()
+            },
+            must_be_read: false,
+            turns: 1,
+            usage: Usage::default(),
+            rest: None,
+            record: Record::default(),
+        };
+        for (outcome, stopped) in [
+            (Outcome::Stopped, true),
+            (Outcome::Done("Two of them have it".into()), false),
+            (Outcome::Said("Two of them have it".into()), false),
+        ] {
+            let first = Earlier {
+                ago: 2 * FRESH,
+                ..before("send it to all the guests", End::from(&report(outcome)))
+            };
+            let mut all = vec![first];
+            all.extend((0..4).map(|_| before("scroll down", End::nothing())));
+            let all = remembered(all);
+            let text = from_the_screen(&all, &mut Masker::default()).expect("nobody is named");
+            for name in ["Sam Miller", "Kim Lee"] {
+                assert_eq!(text.matches(name).count(), 1, "{text}");
+            }
+            // What stood on the screen otherwise is not of interest any more.
+            assert!(!text.contains("Opening Guests"), "{text}");
+            assert!(all[0].end.read_in().is_empty());
+            let request = with(&all, "send it to the others".into());
+            assert!(!request.contains("Sam Miller"), "{request}");
+            assert_eq!(request.contains("further down is what was done"), stopped);
+        }
+        // While it is fresh, nobody has to read it twice.
+        let all = remembered(vec![before(
+            "send it",
+            End::from(&report(Outcome::Stopped)),
+        )]);
+        let text = from_the_screen(&all, &mut Masker::default()).unwrap();
+        assert_eq!(text.matches("Sam Miller").count(), 1, "{text}");
+        assert!(text.contains("Opening Guests"), "{text}");
     }
 
     /// "Stop", and then "send it to the others".

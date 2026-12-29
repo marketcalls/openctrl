@@ -252,6 +252,17 @@ impl Judge<'_> {
         self.unless_it_is_a_move(Kind::Send, name, self.sends(name, typed))
     }
 
+    /// By a button that is only called "Save" or "OK".
+    pub fn saves_a_message(&self) -> Decision {
+        let mut asked = self.send(None, None);
+        if let Decision::Ask(asked) = &mut asked {
+            let acts = asked.needs.acts.iter_mut();
+            acts.filter(|act| **act == Act::of(Kind::Send))
+                .for_each(|act| *act = Act::saves_a_message());
+        }
+        asked
+    }
+
     fn sends(&self, name: Option<&str>, typed: Option<&str>) -> Decision {
         let plain = [
             "send",

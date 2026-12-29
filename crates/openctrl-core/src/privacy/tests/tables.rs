@@ -180,6 +180,12 @@ pub const PRIVATE: &[&[&str]] = &[
     &["«J8369854» is my passport number, issued 2019"],
     &["passport number is «C01X00T47»"],
     &["Driving licence no. «KA0120110012345»"],
+    &["my driving licence number is «DL-14 2011 0012345», put it there"],
+    &["Driving licence: «MH12 2011 0012345»"],
+    &["Driving licence: «MORGA 657054 SM9IJ» issued 2019"],
+    &["Driving licence: «MORGA 657054 SM9IJ» 2019"],
+    &["Voter ID «ABC1234567» 560001"],
+    &["Steuer-ID: «12 345 678 901» 80331"],
     &["Steuer-ID: «12 345 678 901»"],
     // One-time codes.
     &["Your OTP is «482913». Do not share it."],

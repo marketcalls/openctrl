@@ -647,7 +647,7 @@ impl Desk {
             browser: false,
         };
         let read = read(&self.uia, &roots, &limits)?;
-        let mut words = around::words(&read.nodes, 0);
+        let mut words = around::reading(&read.nodes, 0);
         // The same sign as for a text that is too long.
         words.extend((!read.complete).then(|| "\u{2026}".into()));
         Ok(kind::cut(&words.join("\n"), LONGEST_TEXT))

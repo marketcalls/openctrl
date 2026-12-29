@@ -255,6 +255,43 @@ mod played {
         contains(&stage.told_ai(1), "you did not ask for it");
     }
 
+    /// Otherwise the old file of this name goes out with the mail.
+    #[test]
+    fn a_file_that_is_there_already_stays_and_the_new_one_gets_another_name() {
+        const THERE: &str = "\u{201c}Offer.pdf\u{201d} already exists. Do you want to replace it?";
+        for (name, words, exists) in [
+            ("Replace", THERE, true),
+            ("Yes", THERE, true),
+            ("Replace", "Do you want to replace the picture?", false),
+            (
+                "Delete",
+                "Two files are already in the bin. Delete them?",
+                false,
+            ),
+        ] {
+            let things = vec![
+                text(words),
+                button("Cancel", Effect::Close),
+                button(name, Effect::Close),
+            ];
+            let mut stage = wants_none([says([press(name)]), says([done("It has another name.")])]);
+            {
+                let mut world = stage.world.borrow_mut();
+                world.rules = Some(Rules::default());
+                world.panes.push(dialog(7, "Preview", "Save", things));
+            }
+            stage.play("make a PDF of this offer and send it to Sam");
+            assert_eq!(stage.inputs(), [""; 0], "{name}");
+            let told = stage.told_ai(1);
+            assert_eq!(
+                told.contains("choose a name that is not taken yet"),
+                exists,
+                "{told}"
+            );
+            assert_eq!(told.contains("say its name at the end"), exists, "{told}");
+        }
+    }
+
     /// It is no failure, so nothing is missing, and the person learns how to order it.
     #[test]
     fn what_is_left_out_on_purpose_is_not_a_step_that_did_not_work() {

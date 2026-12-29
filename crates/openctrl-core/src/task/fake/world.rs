@@ -188,6 +188,10 @@ pub struct World {
     pub takes: Option<fn(&str) -> String>,
     /// What a field makes of its text once something else gets the focus.
     pub leaves: Option<fn(&str) -> String>,
+    /// The number of what is on the clipboard. Nothing changes it by itself.
+    pub copies: Option<u64>,
+    /// The names of the rows that commands and keys apply to.
+    pub selected: Vec<String>,
     /// The stand-ins for the rules let everything pass.
     pub lax: bool,
     /// The rules heard that openctrl read a text from somebody else.
@@ -235,6 +239,8 @@ impl World {
             signal: Signal::default(),
             takes: None,
             leaves: None,
+            copies: None,
+            selected: Vec::new(),
             sent: Vec::new(),
             inputs: Vec::new(),
             reports: Vec::new(),
@@ -555,6 +561,10 @@ impl World {
             let fields = target_fields(&self.front().things);
             target.fields = fields;
         }
+        let is_command = |it: &Control| matches!(it.role, Role::Button | Role::MenuItem);
+        if matches!(action, Action::Key(..)) || target.control.as_ref().is_some_and(is_command) {
+            target.selected = self.selected.clone();
+        }
         if let Action::Key(_, keys) = action
             && keys.key == "return"
         {
@@ -658,6 +668,10 @@ impl World {
             Action::DragAt { .. } => self.arrived("Drag", &name),
             Action::Key(_, keys) => {
                 self.arrived(&keys.key, &name);
+                if ["tab", "return"].contains(&keys.key.as_str()) {
+                    let line = self.line(control)?;
+                    self.leave(|at| at == line);
+                }
                 if let Some(button) = &target.pressed_by_key {
                     self.press(button)?;
                 }
@@ -733,12 +747,16 @@ impl World {
     }
 
     fn leave_others(&mut self, line: usize) {
+        self.leave(|at| at != line);
+    }
+
+    fn leave(&mut self, is_left: impl Fn(usize) -> bool) {
         let Some(leaves) = self.leaves else {
             return;
         };
         for (at, thing) in self.front_mut().things.iter_mut().enumerate() {
             let value = &mut thing.control.value;
-            if at != line && thing.control.role == Role::TextField && value.is_some() {
+            if is_left(at) && thing.control.role == Role::TextField && value.is_some() {
                 *value = value.as_deref().filter(|it| !it.is_empty()).map(leaves);
             }
         }
@@ -873,6 +891,10 @@ impl Desktop for FakeDesktop {
 
     fn in_front(&mut self) -> Option<InFront> {
         self.0.borrow().in_front
+    }
+
+    fn copies(&mut self) -> Option<u64> {
+        self.0.borrow().copies
     }
 
     fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {

@@ -146,6 +146,35 @@ pub fn read(text: &str) -> Option<Touch> {
     (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
 }
 
+/// "That's not what I meant", "the wrong one", "I meant Kim", or that everything shall begin afresh. Not "that's not bad".
+pub fn says_it_was_wrong(text: &str) -> bool {
+    const NO_NAME: [&str; 12] = [
+        "to", "that", "it", "this", "so", "i", "we", "you", "he", "she", "they", "what",
+    ];
+    let words = plain_words(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let what = match words[..] {
+        ["thats", ref what @ ..] | ["that", "is" | "was", ref what @ ..] => what,
+        ["i", "meant", what, ..] => return !NO_NAME.contains(&what),
+        ["wrong", "one", ..] => return true,
+        ["forget", "that" | "it"]
+        | ["start", "over" | "afresh" | "fresh"]
+        | ["start", "again", "from", "scratch"] => return true,
+        _ => return false,
+    };
+    matches!(what, ["not", "what", "i", ..] | ["the", "wrong", ..])
+}
+
+/// "Put it back": what was done last goes back to where it was.
+pub fn puts_back(text: &str) -> bool {
+    let is_it = |text: &str| {
+        let words = said(text);
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        matches!(words[..], ["put" | "take", "it" | "this" | "that", "back"])
+    };
+    is_it(text) || is_it(&bare(text))
+}
+
 /// Whether it is about what was done last. "Undo" alone is the key, whatever came before.
 pub fn takes_back(text: &str) -> bool {
     let is_it = |text: &str| {
@@ -172,12 +201,17 @@ fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
 pub fn in_a_call(text: &str, apps: Vec<String>) -> Option<Touch> {
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let on = match words[..] {
-        ["mute"] | ["mute", "it"] => false,
-        ["unmute"] | ["unmute", "it"] => true,
+    let (verb, whom) = words.split_first()?;
+    let is_own = matches!(
+        whom,
+        [] | ["it" | "me" | "myself"] | ["my", "mic" | "microphone"]
+    );
+    let on = match *verb {
+        "mute" => false,
+        "unmute" => true,
         _ => return None,
     };
-    Some(Touch::Microphone(on, apps))
+    is_own.then_some(Touch::Microphone(on, apps))
 }
 
 /// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".
@@ -642,7 +676,7 @@ fn press_keys(
             return Touched::Over(end);
         }
     }
-    if copies.is_some_and(|before| !has_copied(before, hands)) {
+    if copies.is_some_and(|before| !has_copied(before, &mut *hands.desktop)) {
         hands.did = false;
         let why = match *stroke == Stroke::Wanted(Wanted::Cut) && is_about_files(&look) {
             true => how_files_move("cut"),
@@ -709,12 +743,11 @@ const LOOKS: u32 = 4;
 const BETWEEN: Duration = Duration::from_millis(250);
 
 /// A web page can take a moment.
-fn has_copied(before: u64, hands: &mut Hands) -> bool {
+pub(crate) fn has_copied(before: u64, desktop: &mut dyn Desktop) -> bool {
     (0..LOOKS).any(|_| {
-        let is_new = |hands: &mut Hands| hands.desktop.copies() != Some(before);
-        is_new(hands) || {
-            hands.desktop.settle(BETWEEN);
-            is_new(hands)
+        desktop.copies() != Some(before) || {
+            desktop.settle(BETWEEN);
+            desktop.copies() != Some(before)
         }
     })
 }

@@ -305,10 +305,14 @@ with what was written into it. Without such a sign, "done" counts at once, becau
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
 only when something else is used, so openctrl looks at all fields that it filled after every later step, and tells each change
-once. An amount counts as the same only with its point at the same place, and a time or a day in any way of writing it. A step that
+once. An amount counts as the same only with its point at the same place, and a time or a day in any way of writing it, but "9:30 PM"
+is not "9:30". A step that
 would turn a text of several lines into one is not done the first time: the AI hears why, and can send it again. A code with one box for each digit, or a card number in boxes of four, is written part by
 part, and every part goes through the safety rules. The AI also hears the hint in a field, such as "MM/DD/YYYY", and under which
 heading each of several equal buttons stands.
+
+**Copies and tables.** After a copy, openctrl looks whether anything new is on the clipboard. If not, the AI hears it, because it
+would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells.
 
 ### Learned tasks
 
@@ -321,14 +325,16 @@ This is what makes repeats fast: no AI call is needed. [Call]
 - **Saved after it worked twice.** The same request must have succeeded twice through the AI, with no failed step, not stopped,
   not undone, and with the end state checked.
 - **Used only for exactly the same text.** Only spaces at the start and end are ignored: "type 1.50" and "type 150" are
-  different requests.
+  different requests. Only polite words around it, such as "can you", do not matter for whether a task can be saved.
 - **Tied to its place:** the app, the window or document, and the website. Elsewhere, the AI plans afresh.
+- **Tied to what is selected.** A command such as "Delete" works on the selected files. So their names must be in the request, and
+  if something else is selected the next time, the AI plans afresh.
 - **Every step is checked** before and after: the control and its state. A step whose result is already there is skipped, so
   "turn on" never turns something off. On the first mismatch the AI takes over and is told which steps have run.
 - **Every step goes through the safety rules again,** judged on the control as it is now. A step that needed a yes before also
   asks every time.
 - **Never saved:** questions answered from the screen, tasks that touched a password field, tasks that used `click_at`.
-- **Forgotten** when the user undoes it, stops it, corrects it or asks for it to be done fresh.
+- **Forgotten** when the user undoes it, stops it, corrects it ("that's not what I meant") or asks for it to be done fresh.
 - The app shows that it worked from memory. Settings lists saved tasks and can delete them or turn this off.
 - Tasks run by a coding agent are not saved in 0.1, because openctrl does not see the request.
 
@@ -393,7 +399,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "don't send it without asking me", "read me the draft") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
-    mails, but not the invoice". An empty box with the name of that exception does not count as touching it.
+    mails, but not the invoice". An empty box with the name of that exception does not count as touching it. "Don't go and delete it"
+    and "never open it and delete it" forbid all of it, and "don't wait and delete it" is an order.
   - The English version of a request in Hindi or Tamil counts first. If there is none, a short list of words tells what is ordered
     ("भेज दो", "send करो") and what is not ("मत भेजो", "send mat karo"). If the request says "first", "when" or "Sam said", nothing in
     it counts as an order. In doubt the step is left out, with the reason. Native speakers have not checked these lists yet.
@@ -402,6 +409,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
     subscription, an account or "all" needs a word of its own. So does a button that does two things, such as "Delete and notify",
     and a choice above the button that means more than one thing, such as "All events" of a series.
+  - A delete key goes to everything that is selected. If the AI means it for one of several selected entries, it is not pressed.
+  - "Tell Sam I am late" is no order to leave a call or to press "Like". Ending a meeting for everybody needs an order that says so.
+  - If a file with the same name is there already, it stays, unless they said "replace". The new one gets another name.
   - What the person chose by its number, by its key or by its whole name is done, whatever it does.
   - A file that the browser warns about is kept only if they said so. Refusing a site that wants to show notifications, or to use
     the camera or the location, needs no order.
@@ -442,8 +452,9 @@ Rules live in `core` and judge the real control found on screen, never the model
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
   they named, also of a private chat app, and no AI gets it. A coding agent
   needs a yes for each one, because it could open the file.
-- openctrl's own windows are left out of its screenshots. Hiding them from other people's screen sharing works on Windows.
-  macOS offers no dependable way, and Settings says so.
+- openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
+  they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
+  dependable way, and Settings says so.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
   the user, and can be turned off and deleted. A trace is written only on request, warns that it holds screen content, and is
   never part of a problem report.

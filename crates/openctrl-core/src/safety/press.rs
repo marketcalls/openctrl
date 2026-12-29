@@ -7,6 +7,7 @@ use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
 use super::names::{self, Name, shown};
 use super::opening::types;
+use super::ordered::{About, Verbs};
 use super::places;
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
@@ -51,7 +52,17 @@ impl Judge<'_> {
         }
         // To a network or a pair of headphones. Everywhere else it can be a person who hears of it.
         if self.in_settings() && control.role == Role::Button && name.words == ["connect"] {
-            return self.setting(control);
+            const CONNECTS: Verbs = Verbs {
+                all: "connect, join, use, pair, link, hook up, switch, get on",
+                on_buttons: "connect join pair",
+                weak: "",
+                about: About::Anything,
+                can_wait: false,
+            };
+            return match self.told.request().orders(&CONNECTS) {
+                true => Decision::Go,
+                false => self.setting(control),
+            };
         }
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
@@ -86,7 +97,7 @@ impl Judge<'_> {
         }
         // "Save" and "OK" do not say that somebody gets it, so the question does.
         if self.answers_somebody(control, &name) {
-            return self.send(None, None);
+            return self.saves_a_message();
         }
         match control.role {
             Role::TextField | Role::TextArea | Role::PasswordField => return Decision::Go,

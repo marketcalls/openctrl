@@ -5,6 +5,7 @@ use super::known;
 use super::names::read;
 use crate::address::Address;
 
+mod talk;
 #[cfg(test)]
 mod tests;
 
@@ -635,6 +636,7 @@ impl Request {
         let next = self.after(at);
         match verb {
             "get" if about == About::Money => has(TICKETS),
+            "leave" if self.lets_it_be(at) => false,
             _ if about != About::Letters => true,
             "tell" | "ask" | "remind" | "let" if is_in("me us", next) => false,
             "let" => has("know"),
@@ -645,7 +647,9 @@ impl Request {
                 "to" | "back" => true,
                 "her" if is_in("that i im ill to we", self.after(at + 1)) => true,
                 "" => false,
-                next if is_in(POINTS, next) || is_in("down it in code", next) => has(LETTERS),
+                next if is_in(POINTS, next) || is_in("down it in code", next) => {
+                    has(LETTERS) || self.writes_in_a_chat(at) || self.writes_to_people(at)
+                }
                 _ => true,
             },
             _ => true,
@@ -974,11 +978,13 @@ impl Request {
                                  long clear simple big small nice perfect black white red green blue grey yellow orange";
         let is_changed = is_in(DIFFERENT, self.after(at));
         let (_, made_by) = THINGS.iter().find(|(things, _)| is_in(things, word))?;
+        let of = at;
         let makes = |at: &usize| {
             is_in(made_by, self.text(*at))
                 && !(is_changed && self.text(*at) == "make")
                 && !is_in("me us", self.after(*at))
                 && !self.is_a_thing(*at)
+                && self.is_a_new_letter(*at, of)
         };
         (start..at).rev().find(makes)
     }
@@ -1074,13 +1080,53 @@ impl Request {
                 "" => return None,
                 _ if is_in(FORBIDS, before) => return Some(at - 1),
                 "no" if self.text(at).ends_with("ing") => return Some(at - 1),
+                "to" if at > 2 && self.has_no_reason(at - 2) => return Some(at - 3),
                 "or" => lists = true,
+                "and" if !lists => return self.forbids_both(at - 1),
                 _ if lists || is_in(BETWEEN, before) => {}
                 _ => return None,
             }
             at -= 1;
         }
         None
+    }
+
+    /// "No need", "no reason". `at` is the place of the second word.
+    fn has_no_reason(&self, at: usize) -> bool {
+        is_in("need reason cause point use", self.text(at)) && self.before(at) == "no"
+    }
+
+    /// The place of the word that forbids what is before this "and" and also what is behind it: "don't go and delete it", "never
+    /// open it and delete it". But "don't wait and delete it" is an order.
+    fn forbids_both(&self, and: usize) -> Option<usize> {
+        /// They say nothing by themselves, so the "don't" is about what comes next.
+        const GOES: &str = "go come try rush hurry dare";
+        const SMALL: &str = "you just ever even need have to please now actually really";
+        const ENDS: &str = "but so then because if when instead";
+        let forbids = |at: usize| {
+            is_in("dont never not shouldnt mustnt neednt", self.text(at))
+                || self.text(at) == "no" && self.has_no_reason(at + 1)
+        };
+        let mut before = (self.start(and, Gap::Comma)..and).rev();
+        let mut before = before
+            .by_ref()
+            .take_while(|&at| !is_in(ENDS, self.text(at)));
+        let no = before.find(|&at| forbids(at))?;
+        let behind = |at: usize| self.text(no + at);
+        let first = match self.text(no) {
+            "no" => no + 2,
+            _ => no + 1,
+        };
+        let first = (first..and).find(|&at| !is_in(SMALL, self.text(at)))?;
+        let is_for_both = match (self.text(no), behind(1), behind(2)) {
+            ("never", "mind", _) => false,
+            ("never" | "shouldnt" | "mustnt", ..) => true,
+            // "You must not" is read as "you don't", and "you don't have to wait" forbids nothing.
+            ("dont", verb, _) if self.before(no) == "you" && !is_in("have need", verb) => true,
+            ("dont", "want", who) => who != "to" && (no + 3..and).any(|at| self.text(at) == "to"),
+            _ => false,
+        };
+        (is_for_both || is_in(GOES, self.text(first))).then_some(no)
     }
 
     /// "Don't send it to Kim" says nothing about Sam.

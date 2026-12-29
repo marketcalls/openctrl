@@ -182,6 +182,7 @@ fn a_longer_talk_is_remembered_in_the_own_words() {
                 canvas: Some(Canvas::Drawing),
             }],
             did: vec![format!("Pressing {answer}")],
+            ..Words::default()
         }),
         ago: Duration::from_secs(minutes * 60),
     };

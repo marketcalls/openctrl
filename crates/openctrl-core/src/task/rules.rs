@@ -30,7 +30,7 @@ carried out. After that you see what happened and the controls as they are then.
 are shorter.
 - Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
 - Of a page or a list that goes on, you see only what is in view. Before you sum it up, count or compare what is on it, say that \
-something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list.
+something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list. Before you copy a table, use read_text on it, which shows its columns.
 - Write a date, a number or a name the way the hint of its field shows it.
 - If the list says that something looks the same as something else, and it matters which one is meant, do not guess. Find out \
 from what stands around it, or ask.

@@ -74,6 +74,8 @@ pub struct Rest {
     pub(super) wished: bool,
     /// Why the last step was left out, for a person who wants no questions. They hear it at the end.
     pub(super) left_out: Option<String>,
+    /// The number of what was on the clipboard before the step under way, if that step copies.
+    pub(super) copied_before: Option<u64>,
     /// As `Report` has it.
     pub(super) must_be_read: bool,
     /// What the person has said already for the time after this.
@@ -229,6 +231,7 @@ impl Rest {
             announced: false,
             wished: false,
             left_out: None,
+            copied_before: None,
             must_be_read: false,
             next: Vec::new(),
             learned: false,

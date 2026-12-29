@@ -54,7 +54,12 @@ fn split(controls: &[Control], first: ControlId, text: &str) -> Vec<(ControlId, 
         let letters = it.name.chars().filter(|it| it.is_alphabetic());
         letters.flat_map(char::to_lowercase).collect()
     };
-    let are_alike = || line.iter().all(|it| letters(it) == letters(&line[0]));
+    // Often the label belongs to the first one alone.
+    let have_no_name = || line[1..].iter().all(|it| it.name.trim().is_empty());
+    let are_alike = || {
+        let first = letters(&line[0]);
+        line.iter().all(|it| letters(it) == first) || have_no_name()
+    };
     // The margins of a page are four fields in a line too, but wider. Two groups of four are a day, or a phone number.
     let (size, widest) = match line.len() {
         count if count == digits.len() => (1, 1.5),
@@ -193,6 +198,12 @@ pub(crate) mod tests {
             let groups = ["1 1234", "2 5678", "3 9012"];
             assert_eq!(parts(&named(&alike), "1234 5678 9012"), groups, "{alike:?}");
         }
+        // Often only the first one has a label.
+        let first = |name| parts(&named(&[name, "", ""]), "1234 5678 9012");
+        assert_eq!(first("Aadhaar number"), ["1 1234", "2 5678", "3 9012"]);
+        let card = parts(&named(&["Card number", "", "", ""]), "4111 1111 2222 3333");
+        assert_eq!(card, ["1 4111", "2 1111", "3 2222", "4 3333"]);
+        whole(&named(&["Aadhaar", "", "Date of birth"]), "1234 5678 9012");
         let changed = |change: fn(&mut Control)| {
             let mut boxes = six();
             change(&mut boxes[3]);

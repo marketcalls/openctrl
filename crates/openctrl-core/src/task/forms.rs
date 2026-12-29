@@ -4,7 +4,7 @@
 use super::Outcome;
 use super::fake::*;
 use super::stage::{Stage, stage};
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::ai::Step;
 use crate::screen::Role;
 
@@ -162,7 +162,7 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         );
         form.play("fill it in and go on").turns
     };
-    let same: [(&str, Takes); 23] = [
+    let same: [(&str, Takes); 24] = [
         ("03/05/95", |_| "03/05/1995".into()),
         ("5/5/2027", |_| "May 5, 2027".into()),
         ("14:00", |_| "2027-01-15 14:00".into()),
@@ -170,6 +170,7 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         ("2027-01-15 2pm", |_| "2027-01-15 14:00".into()),
         ("9:30", |_| "09:30".into()),
         ("9:30", |_| "9:30 AM".into()),
+        ("2027-01-15 2:30", |_| "2027-01-15 2:30 AM".into()),
         ("2pm", |_| "2:00 PM".into()),
         ("2:15 p.m.", |_| "14:15".into()),
         ("12am", |_| "00:00".into()),
@@ -191,7 +192,7 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         assert_eq!(turns(wrote, takes, fill), 1, "{wrote}");
         assert_eq!(turns(wrote, takes, types), 1, "typed: {wrote}");
     }
-    let other: [(&str, Takes); 20] = [
+    let other: [(&str, Takes); 22] = [
         ("2030", |_| "+1 2030".into()),
         ("5550102030", |_| "+1234 555 010 2030".into()),
         ("14:00", |_| "2027-01-15 13:00".into()),
@@ -201,6 +202,9 @@ fn an_amount_is_the_same_only_with_its_point_at_the_same_place() {
         ("2pm", |_| "2:00 AM".into()),
         ("9:30", |_| "9:03".into()),
         ("9:30", |_| "19:30".into()),
+        // The field has kept the half of the day that was there before.
+        ("9:30", |_| "9:30 PM".into()),
+        ("2027-01-15 2:30", |_| "2027-01-15 2:30 PM".into()),
         ("12/03/2027", |_| "03 Dec 2027".into()),
         ("25/03/2027", |_| "25 May 2027".into()),
         ("3/5/24", |_| "03/05/1924".into()),
@@ -308,6 +312,124 @@ fn a_change_is_told_once() {
         (done_with("All three are there."), 2)
     );
     contains(&stage.told_ai(1), "the field \"Name\" now holds \"Kim\"");
+}
+
+/// "B2" in the field above a sheet, or the number of a page. It goes on with the work, and nobody has to hear of that each time.
+#[test]
+fn a_field_that_goes_on_by_itself_does_not_stop_the_work() {
+    let play = |has_return: bool| {
+        let next: Takes = |text| match text {
+            "B2" => "B3".into(),
+            "B3" => "B4".into(),
+            other => other.into(),
+        };
+        let fields = ["Place", "Value"].map(|name| field(name, "")).into();
+        let enter = Keys {
+            key: "return".into(),
+            ..Keys::default()
+        };
+        let enter = on("Place", move |id| Action::Key(id, enter.clone()));
+        let first = [fill("Place", "B2")];
+        let first = first.into_iter().chain(has_return.then_some(enter));
+        let rest = || [fill("Value", "10"), fill("Value", "20"), done("Both.")];
+        let replies = [
+            Says {
+                steps: first.chain(rest()).collect(),
+                ..says([])
+            },
+            says([fill("Value", "20"), done("Both.")]),
+            nothing_more(),
+        ];
+        let mut stage = stage(vec![pane(2, "Sheets", "Budget", fields)], replies);
+        stage.world.borrow_mut().leaves = Some(next);
+        let report = stage.play("put 10 and 20 into column B");
+        assert_eq!(report.outcome, done_with("Both."));
+        report.turns
+    };
+    assert_eq!(play(true), 1);
+    assert_eq!(play(false), 2);
+}
+
+/// Otherwise the second one is wrong, and nobody ever hears of it.
+#[test]
+fn all_fields_that_change_at_once_are_told() {
+    let things = ["First day", "Last day"].map(|name| field(name, ""));
+    let mut things = Vec::from(things);
+    things.push(button("Details", Effect::Nothing));
+    let first = says([
+        fill("First day", "04/03/2027"),
+        fill("Last day", "05/03/2027"),
+        press("Details"),
+        done("Filled in."),
+    ]);
+    let mut stage = stage(
+        vec![pane(2, "Notes", "Sign up", things)],
+        [first, nothing_more()],
+    );
+    stage.after(2, Moment::Settle, |world| {
+        for (at, value) in ["03 Apr 2027", "03 May 2027"].into_iter().enumerate() {
+            world.front_mut().things[at].control.value = Some(value.into());
+        }
+    });
+    stage.play("from 4 to 5 March 2027");
+    let told = stage.told_ai(1);
+    contains(&told, "the field \"First day\" now holds \"03 Apr 2027\"");
+    contains(&told, "the field \"Last day\" now holds \"03 May 2027\"");
+}
+
+/// That is how people leave a field, too.
+#[test]
+fn a_field_that_changes_with_the_tab_or_the_return_key_is_looked_at() {
+    let turns = |key: &str, text: &'static str, becomes: fn(&str) -> String| {
+        let keys = Keys {
+            key: key.into(),
+            ..Keys::default()
+        };
+        let key = on("Day", move |id| Action::Key(id, keys.clone()));
+        let first = says([fill("Day", text), key, done("Filled in.")]);
+        let things = vec![field("Day", ""), field("City", "")];
+        let mut stage = stage(
+            vec![pane(2, "Notes", "Sign up", things)],
+            [first, nothing_more()],
+        );
+        stage.world.borrow_mut().leaves = Some(becomes);
+        let turns = stage.play("on 12 March 2027 at 9:30 with Sam").turns;
+        if turns == 2 {
+            contains(
+                &stage.told_ai(1),
+                &format!("now holds \"{}\"", becomes(text)),
+            );
+        }
+        turns
+    };
+    for key in ["tab", "return"] {
+        assert_eq!(
+            turns(key, "12/03/2027", |_| "03 Dec 2027".into()),
+            2,
+            "{key}"
+        );
+        assert_eq!(
+            turns(key, "2027-03-12", |_| "12 Mar 2027".into()),
+            1,
+            "{key}"
+        );
+    }
+    assert_eq!(turns("return", "9:30", |_| "9:30 PM".into()), 2);
+    // The return key chooses what an app offers for these letters, or it sends them.
+    assert_eq!(turns("return", "sam", |_| "Sam Miller".into()), 1);
+    assert_eq!(turns("return", "12/03/2027", |_| String::new()), 1);
+}
+
+/// The mail app shows a person there and no longer the address.
+#[test]
+fn an_address_that_becomes_a_person_has_arrived() {
+    const KIM: &str = concat!("kim", "@", "example.com");
+    let mut stage = leaves("To", KIM, |_| "\u{fffc}".into(), nothing_more());
+    let report = stage.play(&format!("write to {KIM} in Pune"));
+    assert_eq!(
+        (report.outcome, report.turns),
+        (done_with("Both are there."), 1)
+    );
 }
 
 /// Half of a card number is still a part of it, and looks like no card any more.

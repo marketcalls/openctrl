@@ -536,3 +536,59 @@ fn to_copy_and_to_save_change_nothing_that_can_be_seen() {
         assert_eq!(report.turns, 1);
     }
 }
+
+/// Then the old one is still there. It may be a password, and the next step pastes it into a mail.
+#[test]
+fn the_ai_hears_that_nothing_was_copied() {
+    let with = |key: &str, shift: bool| {
+        let key = Keys {
+            key: key.into(),
+            main: true,
+            shift,
+            ..Keys::default()
+        };
+        on("Body", move |id: ControlId| Action::Key(id, key.clone()))
+    };
+    let keys = |key: &str| with(key, false);
+    let menu = |name: &'static str| step(Step::Do(Action::Menu(vec!["Edit".into(), name.into()])));
+    let play = |cue: Cue, counts: bool, copied_at: Option<Moment>| {
+        let then = says([done("I could not copy it.")]);
+        let mut stage: Stage = stage(
+            page(),
+            [says([cue, press("Light"), done("It is on.")]), then],
+        );
+        stage.world.borrow_mut().copies = counts.then_some(7);
+        if let Some(moment) = copied_at {
+            stage.at(moment, |world| world.copies = Some(8));
+        }
+        let has_ended = stage.play("copy this and switch on the light").turns > 1;
+        let goes_on = stage
+            .inputs()
+            .iter()
+            .any(|it| it.starts_with("Press Light"));
+        assert_eq!(goes_on, !has_ended);
+        if has_ended {
+            contains(&stage.told_ai(1), "nothing new came onto the clipboard");
+            contains(&stage.told_ai(1), "do not paste that");
+        }
+        goes_on
+    };
+    for cue in [keys("c"), keys("x"), menu("Copy"), menu("Cut")] {
+        assert!(!play(cue, true, None));
+    }
+    for cue in [keys("c"), menu("Copy")] {
+        assert!(play(cue, false, None), "nobody can tell");
+    }
+    for moment in [Moment::Act, Moment::Settle] {
+        assert!(play(keys("c"), true, Some(moment)), "{moment:?}");
+    }
+    // They copy nothing yet, or nothing at all.
+    for cue in [
+        keys("s"),
+        with("c", true),
+        menu("Copy to Folder\u{2026}"),
+        menu("Copy Link"),
+    ] {
+        assert!(play(cue, true, None));
+    }
+}

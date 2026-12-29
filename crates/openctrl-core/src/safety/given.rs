@@ -12,7 +12,7 @@ const USES: &str = "use";
 const CODES: &str = "code otp pin passcode";
 /// What may stand between the order and the number. Every other word can name another place, or somebody.
 const BETWEEN: &str = "the a my this that is are it its one time once code otp pin passcode password verification security \
-                       confirmation login number no id passport aadhaar aadhar pan card account phone mobile licence license \
+                       confirmation login number no id passport aadhaar aadhar pan card account phone mobile driving licence license \
                        voter customer booking reference pnr cvv cvc in from message sms text mail email here now just new i \
                        got received and please has come ye yeh mera है ये यह मेरा hai";
 /// What may stand behind the number.
@@ -114,8 +114,8 @@ fn is_given(text: &str, value: &str, is_answer: bool) -> bool {
     let is_code = |words: &[&str]| words.iter().any(|word| is_in(CODES, word));
     let named = before.iter().rposition(|word| !is_in(BETWEEN, word));
     match named {
-        // Nothing but the number and what it is.
-        None => is_code(before),
+        // Nothing but the number and what it is, or "put it there" behind it.
+        None => is_code(before) || behind.iter().any(|word| is_in(WRITES, word)),
         Some(verb) => {
             let orders = is_in(WRITES, before[verb])
                 || is_in(USES, before[verb]) && is_code(&before[verb..]);

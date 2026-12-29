@@ -1,6 +1,6 @@
 //! What a task did and how, as far as it matters for doing it again. It is written down while the task runs.
 
-use super::deed::{Deed, aim};
+use super::deed::{Deed, aim, applies_to};
 use super::fixed::is_from_before;
 use super::request::Request;
 use super::sight::{Sight, place};
@@ -107,6 +107,12 @@ impl Record {
             .chain(&target.menu_item)
             .any(|name| is_from_before(name))
         {
+            return None;
+        }
+        // Tomorrow another file can be selected.
+        let request = &self.words.as_ref()?.request;
+        let is_named = |name: &String| request.has_words(name, |_| false);
+        if !applies_to(action, target).is_none_or(|names| names.iter().all(is_named)) {
             return None;
         }
         let mut step = Step {
