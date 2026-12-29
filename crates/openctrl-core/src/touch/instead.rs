@@ -1,7 +1,8 @@
 //! What openctrl does instead of pressing the keys that usually stand for it.
 
+use super::asks::{ASKS, asks_first, in_dialog};
 use super::keys::{Stroke, Wanted};
-use super::{ASKS, Touched, asks_first, names};
+use super::{Touched, names};
 use crate::action::{Action, Direction};
 use crate::local;
 use crate::safety::Told;
@@ -122,9 +123,9 @@ fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
 
 /// A window that asks where to save something, or whether to, does not know the keys for it. Nothing if it could be more than one.
 fn saves_in_dialog(look: &Look) -> Option<&Control> {
-    look.window.as_ref().filter(|window| window.dialog)?;
     let mut found = buttons(look).filter(|it| names::is_whole("save", it));
-    found.next().filter(|_| found.next().is_none())
+    let only = found.next().filter(|_| found.next().is_none());
+    only.filter(|_| in_dialog(look))
 }
 
 /// The button in the corner of a window closes all of it. In many apps the keys close only a tab.

@@ -55,8 +55,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
   asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,
   nothing is clicked.
-- **"Saved", "Closed the tab" and "Copied"** are only said if it is so. If the app asks something first, such as where to save it,
-  openctrl says so. "Click" and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As
+- **"Saved", "Closed the tab" and "Copied"** are only said if it is so, and so is "Went back", or "Pasted" and "Dragged it there"
+  for files. If the app asks something first, such as where to save it or whether to replace a file, openctrl says so. "Click" and the name of a button answers it, such as "click cancel". "Save" presses the button Save there. As
   long as the question is open, nothing is called saved. If nothing was selected, openctrl says that nothing was copied.
 - **Files on a Mac** can be neither cut nor dragged by openctrl. Whoever tries hears what works: "copy", open the other folder, and
   "press command option V".

@@ -143,7 +143,7 @@ impl Grid {
         told.points_there = true;
         let end = local::step(&action, look, &told, hands);
         if matches!(action, Action::DragAt { .. }) {
-            return moved(end, look);
+            return moved(end, look, hands);
         }
         Touched::Over(end.map_or_else(|end| end, |_| Outcome::Done(done.into())))
     }

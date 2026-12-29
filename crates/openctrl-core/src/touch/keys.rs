@@ -280,7 +280,10 @@ impl Stroke {
     /// Where to save it, or whether to leave the page.
     pub(super) fn may_be_asked_about(&self) -> bool {
         use Wanted::*;
-        matches!(self, Stroke::Wanted(Save | CloseTab | CloseWindow))
+        matches!(
+            self,
+            Stroke::Wanted(Save | CloseTab | CloseWindow | Back | Forward | Reload)
+        )
     }
 
     /// What comes next belongs to the same text.

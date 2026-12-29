@@ -1,6 +1,7 @@
 //! What a person does with the mouse and the keyboard, said in words: "click Save", "press enter", "go back", "show numbers".
 //! None of it needs an AI. If the words fit nothing on the screen, the AI gets them.
 
+mod asks;
 mod edit;
 mod grid;
 mod instead;
@@ -23,6 +24,7 @@ use crate::safety::Told;
 use crate::screen::{Control, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
+use asks::{ASKS, asks_about_it, asks_first, in_dialog};
 use keys::Wanted;
 use std::slice;
 use std::time::Duration;
@@ -370,7 +372,8 @@ impl Touch {
                 };
                 leave(last);
                 let action = Action::Drag { from, to };
-                return moved(local::step(&action, &look, told, hands), &look);
+                let end = local::step(&action, &look, told, hands);
+                return moved(end, &look, hands);
             }
         };
         leave(last);
@@ -507,7 +510,11 @@ fn press_keys(
         };
         return Touched::Over(Outcome::Said(why));
     }
-    if stroke.may_be_asked_about() && asks_first(&look, hands) {
+    let asks = match stroke.may_be_asked_about() {
+        true => asks_first(&look, hands),
+        false => pastes_files(stroke, system, &look) && asks_about_it(&look, hands),
+    };
+    if asks {
         return Touched::Over(Outcome::Said(ASKS.into()));
     }
     Touched::Over(Outcome::Done(stroke.done()))
@@ -515,10 +522,24 @@ fn press_keys(
 
 const MAC_FILES: &str = "com.apple.finder";
 
+fn has_files(look: &Look) -> bool {
+    matches!(look.front.id.as_str(), MAC_FILES | "explorer.exe")
+}
+
+/// Whether the caret is in a text, such as the name of a file.
+fn is_writing(look: &Look) -> bool {
+    let writes = |it: &Control| it.focused && names::takes_text(it.role);
+    look.controls.iter().any(writes)
+}
+
 /// Whether the keys go to the files of a Mac, and not into the name of one.
 fn is_about_files(look: &Look) -> bool {
-    let writes = |it: &Control| it.focused && names::takes_text(it.role);
-    look.front.id == MAC_FILES && !look.controls.iter().any(writes)
+    look.front.id == MAC_FILES && !is_writing(look)
+}
+
+fn pastes_files(stroke: &Stroke, system: Option<System>, look: &Look) -> bool {
+    let pastes = |keys: Keys| keys.main && keys.key == "v";
+    has_files(look) && !is_writing(look) && stroke.keys(system).is_some_and(pastes)
 }
 
 /// `cannot` is what the file manager of a Mac does not do with them.
@@ -530,7 +551,7 @@ fn how_files_move(cannot: &str) -> String {
 }
 
 /// What came of taking one thing to another.
-fn moved(result: Result<Option<String>, Outcome>, look: &Look) -> Touched {
+fn moved(result: Result<Option<String>, Outcome>, look: &Look, hands: &mut Hands) -> Touched {
     Touched::Over(match result {
         Err(Outcome::Stuck(Trouble::Failed(why)))
             if look.front.id == MAC_FILES && why.starts_with(NEEDS_POINTER) =>
@@ -538,12 +559,10 @@ fn moved(result: Result<Option<String>, Outcome>, look: &Look) -> Touched {
             Outcome::Said(how_files_move("dragged"))
         }
         Err(end) => end,
+        Ok(_) if asks_about_it(look, hands) => Outcome::Said(ASKS.into()),
         Ok(_) => Outcome::Done(MOVED.into()),
     })
 }
-
-const ASKS: &str =
-    "It asks something first.\nSay \u{201c}click\u{201d} and the name of the button.";
 
 /// So often, and so long each time, openctrl looks whether something came of the keys.
 const LOOKS: u32 = 4;
@@ -560,35 +579,9 @@ fn has_copied(before: u64, hands: &mut Hands) -> bool {
     })
 }
 
-/// Whether the app wants to know something now, such as where to save it. "Saved" would be wrong then, and the person may not look.
-fn asks_first(before: &Look, hands: &mut Hands) -> bool {
-    let dialog = |look: &Look| {
-        let window = look.window.as_ref().filter(|window| window.dialog);
-        window.map(|window| window.id)
-    };
-    for _ in 0..LOOKS {
-        hands.desktop.settle(BETWEEN);
-        let Ok(now) = hands.desktop.look(false) else {
-            return false;
-        };
-        if dialog(&now).is_some() && dialog(&now) != dialog(before) {
-            return true;
-        }
-        let shown = |look: &Look| {
-            let window = look.window.as_ref();
-            window.map(|window| (window.id, window.title.clone()))
-        };
-        if shown(&now) != shown(before) {
-            return false; // it is saved, or another tab is there
-        }
-    }
-    // What asked before is still open.
-    dialog(before).is_some()
-}
-
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     let is_browser = look.window.as_ref()?.address.is_some();
-    let has_pages = is_browser || matches!(look.front.id.as_str(), MAC_FILES | "explorer.exe");
+    let has_pages = is_browser || has_files(look);
     if stroke.is_for_pages() && !has_pages {
         return None;
     }
@@ -598,8 +591,7 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     let mut keys = stroke.keys(system)?;
     // There, the shorter one closes only the tab.
     keys.shift |= is_browser && keys.main && *stroke == Stroke::Wanted(Wanted::CloseWindow);
-    let in_dialog = look.window.as_ref().is_some_and(|window| window.dialog);
-    if stroke.is_only_delete() && has_focus.is_some() && is_about_files(look) && !in_dialog {
+    if stroke.is_only_delete() && has_focus.is_some() && is_about_files(look) && !in_dialog(look) {
         // The key alone does nothing to a file, and the person says yes to "Delete it?".
         keys = Keys {
             key: "backspace".into(),

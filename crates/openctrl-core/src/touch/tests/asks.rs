@@ -100,3 +100,108 @@ fn a_question_is_answered_with_click_and_the_name_of_the_button() {
         assert_eq!(desk.pressed(), [name], "{text}");
     }
 }
+
+/// Half of a form may be filled in.
+#[test]
+fn a_page_that_asks_before_it_is_left_is_not_left() {
+    for (text, gone) in [
+        ("go back", "Went back"),
+        ("go forward", "Went forward"),
+        ("reload", "Loaded again"),
+    ] {
+        let page = || Desk::browser(controls(&[(Role::Button, "Leave"), (Role::Button, "Stay")]));
+        // It comes up a moment later.
+        for looks in [1, 3] {
+            let mut desk = page();
+            desk.then = Some((looks, window(QUESTION, true)));
+            assert_eq!(says(text, &mut desk), wants(ASKS), "{text}");
+        }
+        assert_eq!(says(text, &mut page()), done(gone));
+        let mut desk = page();
+        let next = Window {
+            title: "Weather".into(),
+            ..desk.window()
+        };
+        desk.then = Some((1, next));
+        assert_eq!(says(text, &mut desk), done(gone));
+        assert_eq!(desk.looked, 2, "it does not wait any longer");
+    }
+}
+
+/// A folder with a file in it, and these buttons in the window that comes up.
+fn folder(app: &'static str, buttons: &[&str]) -> Desk {
+    let buttons = buttons.iter().map(|it| (Role::Button, *it));
+    let all: Vec<_> = [(Role::Row, "a.txt"), (Role::Row, "Old")]
+        .into_iter()
+        .chain(buttons)
+        .collect();
+    let mut desk = Desk {
+        app,
+        then: Some((1, window(QUESTION, true))),
+        ..Desk::new(controls(&all))
+    };
+    desk.controls[0].focused = true;
+    desk
+}
+
+const MAC: &str = "com.apple.finder";
+
+/// A file with this name is there already.
+#[test]
+fn nothing_is_called_pasted_while_the_folder_still_asks() {
+    let replace = ["Stop", "Replace", "Keep Both"];
+    for (app, text, done_text) in [
+        (MAC, "paste", "Pasted"),
+        ("explorer.exe", "paste", "Pasted"),
+        (MAC, "press command option V", "Pressed Alt Command V"),
+    ] {
+        // Nobody can read the buttons of the last one.
+        for buttons in [&replace[..], &["Stop", "OK"], &[]] {
+            let mut desk = folder(app, buttons);
+            assert_eq!(says(text, &mut desk), wants(ASKS), "{text} {buttons:?}");
+        }
+        // It only shows how far a long copy is.
+        for buttons in [&["Stop"][..], &["Close window", "Cancel"]] {
+            let mut desk = folder(app, buttons);
+            assert_eq!(says(text, &mut desk), done(done_text), "{buttons:?}");
+        }
+        let mut desk = folder(app, &[]);
+        desk.then = None;
+        assert_eq!(says(text, &mut desk), done(done_text));
+    }
+}
+
+/// Pasting into a text is done at once, so nobody waits for a question.
+#[test]
+fn a_text_is_pasted_without_waiting() {
+    let mut name = folder(MAC, &[]);
+    name.controls[0].role = Role::TextField;
+    let mut mail = folder("com.example.mail", &[]);
+    mail.controls[0].role = Role::TextArea;
+    for mut desk in [name, mail] {
+        assert_eq!(says("paste", &mut desk), done("Pasted"));
+        assert_eq!(desk.looked, 1);
+    }
+}
+
+fn drag(desk: &mut Desk) -> Touched {
+    let (from, to) = (desk.controls[0].clone(), desk.controls[1].clone());
+    let touch = Touch::Move(Box::new(from), Box::new(to));
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    carry_out(&touch, desk, Some(System::Windows), &go)
+}
+
+#[test]
+fn nothing_is_called_dragged_while_the_app_still_asks() {
+    let there = done("Dragged it there");
+    let mut desk = folder("explorer.exe", &["Replace", "Cancel"]);
+    assert_eq!(drag(&mut desk), wants(ASKS));
+    assert_eq!(drag(&mut folder("explorer.exe", &["Cancel"])), there);
+    desk = folder("explorer.exe", &[]);
+    desk.then = None;
+    assert_eq!(drag(&mut desk), there);
+    // Things can be moved inside of a window that asks something, and that does not answer it.
+    desk.dialog = true;
+    assert_eq!(drag(&mut desk), there);
+    assert_eq!(desk.did.len(), 2);
+}
