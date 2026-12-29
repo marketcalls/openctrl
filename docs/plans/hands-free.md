@@ -31,7 +31,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
-| "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac; on Windows the cells are not recognized yet |
+| "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
 | "type Dear Sam comma new line thank you full stop" | Writes the signs and begins the line |
@@ -57,7 +57,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **Numbers can be said as people say them:** "three hundred twelve", "three twelve" and "three one two" are all 312.
 - **"Also" is checked like a click.** Afterwards openctrl looks whether everything is still selected, and says so if the list let
   go of something. A question before deleting names all of them.
-- **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
+- **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The keys and the
+  buttons of the bar do not take it away, so a number can be said while the keys are held, or typed into the bar. The control is
   looked for again before it is pressed, and has to have the same name in the same place.
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
   asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,

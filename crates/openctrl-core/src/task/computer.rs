@@ -83,6 +83,7 @@ close the window, `main+z` undo, `main+y` do again, `main+f` find, `main+a` sele
 one word back. With shift they select.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is opened or saved, the field for its \
 name also takes a whole path.
+- openctrl cannot type into the cells of a spreadsheet app here yet. If there is no field above the sheet that takes the value, say so.
 - Closing the last window ends most apps, so save first.
 - These apps come with Windows: File Explorer, Settings, Edge, Notepad, Paint, Photos, Calculator, Calendar, Clock, Snipping Tool, \
 Media Player, Microsoft Store and Task Manager.";

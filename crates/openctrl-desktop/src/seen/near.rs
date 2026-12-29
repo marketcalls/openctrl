@@ -12,6 +12,7 @@ const LONGEST_HINT: usize = 500;
 pub struct Near {
     pub said: Vec<Said>,
     pub fields: Vec<Field>,
+    pub unticked: Vec<String>,
     /// No text is missing, neither here nor in the rest of the window that can be seen.
     pub complete: bool,
     pub certain: bool,
@@ -37,6 +38,7 @@ pub fn near<E, F: Into<Trouble>>(
         return Ok(Near {
             said: Vec::new(),
             fields: Vec::new(),
+            unticked: Vec::new(),
             complete: seen.complete,
             certain: false,
         });
@@ -62,6 +64,7 @@ pub fn near<E, F: Into<Trouble>>(
     Ok(Near {
         said,
         fields: around::fields(nodes_around, root),
+        unticked: around::unticked(nodes_around, root),
         complete: seen.complete && whole.complete,
         certain,
     })
@@ -71,6 +74,7 @@ pub fn near<E, F: Into<Trouble>>(
 mod tests {
     use super::super::tree::tests::tree;
     use super::*;
+    use openctrl_core::screen::Role;
 
     fn reading(drawing: &str) -> Reading<usize> {
         let nodes = tree(drawing);
@@ -111,6 +115,22 @@ mod tests {
         let seen = around_ok(reading(QUESTION), half).unwrap();
         assert!(!seen.complete);
         assert_eq!(seen.said[0].text, "Delete 3 files?");
+    }
+
+    /// What somebody does not want to lose stands there, too, and its box is empty.
+    #[test]
+    fn boxes_and_switches_that_are_off_are_named() {
+        let window = "dialog\n  check Browsing history=on\n  check Passwords=off\n  check Some=mixed\n  \
+                      check Unknown\n  check Downloads=off\n  field Name=off\n  check =off\n  button Delete data";
+        let read = || {
+            let mut read = reading(window);
+            read.nodes[5].role = Role::Switch;
+            read
+        };
+        let near = near(&read(), 8, true, |_| Ok::<_, Trouble>(read())).unwrap();
+        assert_eq!(near.unticked, ["Passwords", "Downloads"]);
+        // They stand among the others all the same.
+        assert!(near.said.iter().any(|it| it.text == "Passwords"));
     }
 
     #[test]

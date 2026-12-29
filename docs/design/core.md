@@ -368,7 +368,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "read it to me first") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
-    mails, but not the invoice".
+    mails, but not the invoice". An empty box with the name of that exception does not count as touching it.
   - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A

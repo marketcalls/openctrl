@@ -52,7 +52,11 @@ impl Dictation<'_> {
         if let Some(why) = self.off_limits(&look) {
             return Err(Refused::Never(why));
         }
-        let field = with_caret(&look).ok_or_else(|| Refused::NoField(NO_FIELD.into()))?;
+        let none = || {
+            let why = if takes_nothing(&look) { CELL } else { NO_FIELD };
+            Refused::NoField(why.into())
+        };
+        let field = with_caret(&look).ok_or_else(none)?;
         let id = field.id;
         let action = Action::Type(id, SAMPLE.into());
         let target = self.desktop.find(&action, &look);
@@ -222,11 +226,31 @@ fn with_caret(look: &Look) -> Option<&Control> {
 /// The cell of a sheet that takes what is typed, if it is the only thing with the focus. On a website, something else can be
 /// called like one.
 pub(crate) fn chosen_cell(look: &Look) -> Option<&Control> {
+    in_sheet(look, Role::Cell).filter(|it| it.enabled)
+}
+
+fn in_sheet(look: &Look, role: Role) -> Option<&Control> {
     let is_site = look.window.as_ref()?.address.is_some();
     let mut focused = look.controls.iter().filter(|control| control.focused);
     let only = focused.next().filter(|_| focused.next().is_none())?;
-    let is_cell = only.role == Role::Cell && is_in_sheet(&only.name);
-    (is_cell && only.enabled && !is_site).then_some(only)
+    let is_cell = only.role == role && is_in_sheet(&only.name);
+    (is_cell && !is_site).then_some(only)
+}
+
+/// Whether a cell is chosen that looks like the row of a list, as they do on Windows. "Q3" alone can also be a file, so there has to
+/// be another cell in the same line.
+pub(crate) fn takes_nothing(look: &Look) -> bool {
+    let line = |it: &Control| {
+        let name = it.name.trim();
+        let line = name.trim_start_matches(|it: char| it.is_ascii_uppercase());
+        line.to_owned()
+    };
+    in_sheet(look, Role::Row).is_some_and(|chosen| {
+        let mut others = look.controls.iter().filter(|it| it.role == Role::Row);
+        let is_beside =
+            |it: &Control| it.name.trim() != chosen.name.trim() && line(it) == line(chosen);
+        others.any(is_beside)
+    })
 }
 
 /// The words are the person's own, and nothing else was read.
@@ -291,6 +315,7 @@ const END_MARKS: [char; 14] = [
 const START_MARKS: [char; 6] = ['(', '[', '"', '\'', '\u{2018}', '\u{201c}'];
 
 const NO_FIELD: &str = "There is no text field with the caret.";
+pub(crate) const CELL: &str = "This is a cell of a sheet, and I cannot write into it yet.";
 const NOT_SURE: &str = "openctrl cannot tell what typing would do here.";
 const PASSWORD: &str = "openctrl does not listen while the caret is in a password field.";
 const NO_CARET: &str = "The caret is not where you began to speak any more.";
@@ -818,6 +843,13 @@ mod tests {
         let mut site = screen("Browser", "com.example.browser", "Inbox", cell());
         site.window.address = Some(Ok("https://example.com/inbox".into()));
         assert!(field(&mut site, &Rules::default()).is_err());
+        // On Windows they look like rows.
+        let mut row = control(Role::Row, "C7", "");
+        row.focused = false;
+        let rows = vec![control(Role::Row, "B7", ""), row];
+        let mut sheet = screen("Sheets", "sheets.exe", "Budget", rows);
+        let refused = field(&mut sheet, &Rules::default());
+        assert!(matches!(refused, Err(Refused::NoField(why)) if why == CELL));
         let mut locked = chat();
         locked.controls[0].enabled = false;
         assert!(field(&mut locked, &Rules::default()).is_err());

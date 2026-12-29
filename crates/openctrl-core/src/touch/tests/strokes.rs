@@ -324,6 +324,40 @@ fn a_value_goes_into_the_cell_that_is_chosen() {
     }
 }
 
+/// On Windows they look like the rows of a list, and those take no text. An AI could not do more, so nobody waits for one.
+#[test]
+fn whoever_types_into_a_cell_that_takes_nothing_hears_why() {
+    let list = |names: [&str; 2]| {
+        let mut desk = Desk::new(controls(&names.map(|name| (Role::Row, name))));
+        desk.controls[0].focused = true;
+        desk
+    };
+    let mut desk = list(["B7", "C7"]);
+    let why = "This is a cell of a sheet, and I cannot write into it yet.";
+    assert_eq!(
+        says("type 120", &mut desk),
+        Touched::Over(Outcome::Said(why.into()))
+    );
+    // An AI may find the field that this one names.
+    let named = says("type 120 in the search field", &mut desk);
+    assert_eq!(named, Touched::Nothing);
+    assert!(desk.did.is_empty());
+    // These could be files, and there it is a task like any other.
+    let mut page = list(["B7", "C7"]);
+    page.address = Some("https://example.com/files");
+    let mut nowhere = list(["B7", "C7"]);
+    nowhere.controls[0].focused = false;
+    for mut desk in [
+        list(["Q3", "Q4"]),
+        list(["B7", "Plan"]),
+        list(["Plan", "C7"]),
+        page,
+        nowhere,
+    ] {
+        assert_eq!(says("type 120", &mut desk), Touched::Nothing);
+    }
+}
+
 /// There can be up to 400 of them.
 #[test]
 fn numbers_above_a_hundred_can_be_said_in_words() {

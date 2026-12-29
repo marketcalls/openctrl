@@ -139,6 +139,16 @@ pub fn fields(nodes: &[Node], root: usize) -> Vec<Field> {
     all.map(field).collect()
 }
 
+/// The names of the boxes and switches there that are off.
+pub fn unticked(nodes: &[Node], root: usize) -> Vec<String> {
+    let is_off = |it: &&Node| {
+        matches!(it.role, Role::CheckBox | Role::Switch) && it.value.as_deref() == Some("off")
+    };
+    let off = nodes[root..nodes[root].end].iter().filter(is_off);
+    let names = off.map(|it| it.name.trim().to_owned());
+    names.filter(|it| !it.is_empty()).collect()
+}
+
 /// With the names of what stands in the field beside the text, such as the people who get a message.
 fn content(nodes: &[Node], index: usize) -> String {
     let text = nodes[index].value.as_deref().unwrap_or_default();

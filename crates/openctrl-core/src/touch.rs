@@ -22,7 +22,7 @@ pub use typed::{Typed, Waiting, may_go_on, says_thanks, sounds_like_an_order};
 
 use crate::action::{Action, Keys};
 use crate::answer;
-use crate::dictation::chosen_cell;
+use crate::dictation::{self, chosen_cell};
 use crate::local;
 use crate::safety::Told;
 use crate::screen::{Control, Look, NEEDS_POINTER, Place, Trouble};
@@ -329,6 +329,9 @@ impl Touch {
                         let told = (told, system);
                         let typed = typed::write(&pieces, "", (&look, cell), None, told, hands);
                         return Touched::Over(typed.map_or_else(|end| end, |()| typed_it()));
+                    }
+                    if is_only_text && dictation::takes_nothing(&look) {
+                        return Touched::Over(Outcome::Said(dictation::CELL.into()));
                     }
                     let is_there = |name: &String| !names::called(name, &fields).is_empty();
                     return match field {

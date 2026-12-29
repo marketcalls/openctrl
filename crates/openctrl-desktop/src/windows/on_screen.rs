@@ -298,6 +298,7 @@ fn a_target_tells_all_fields_and_what_is_selected() {
     assert!(!all.contains("4711") && !all.contains("sesame"), "{all}");
     // Also what is scrolled out of view.
     assert!(all.contains("Line 40"), "{all}");
+    assert_eq!(target.unticked, ["Loud"]);
 
     let line = id(&look, Role::Row, "Line 2");
     assert_eq!(bench.run(&look, Action::Press(line)), Ok(None));

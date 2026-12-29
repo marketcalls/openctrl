@@ -447,7 +447,14 @@ impl Question {
 
     /// Whether it is about the invoice in "delete the old mails, but not the invoice".
     fn is_excepted(&self, request: &Request) -> bool {
-        let words = names::read(&format!("{}\n{}", self.title, self.about)).words;
+        // An empty box leaves alone what it names, unless it is there to keep it.
+        let is_left_alone = |line: &&str| {
+            let mut empty = self.pending.target.unticked.iter();
+            empty.any(|name| name == line) && !keeps_something(line)
+        };
+        let lines = self.about.lines().filter(|line| !is_left_alone(line));
+        let lines: Vec<_> = std::iter::once(self.title.as_str()).chain(lines).collect();
+        let words = names::read(&lines.join("\n")).words;
         let one = |word: &str| word.trim_end_matches('s').to_owned();
         let words: Vec<_> = words.iter().map(|word| one(word)).collect();
         let is_here = |thing: &Vec<&str>| thing.iter().all(|word| words.contains(&one(word)));
@@ -463,6 +470,16 @@ impl Question {
     pub(crate) fn sends_a_message(&self) -> bool {
         self.needs.is_message
     }
+}
+
+/// "Keep my passwords" as the name of a box.
+fn keeps_something(name: &str) -> bool {
+    const KEEPS: &str = "\
+        keep keeps leave leaves preserve retain protect skip ignore exclude excluding except but without not dont never no";
+    names::read(name)
+        .words
+        .iter()
+        .any(|word| is_in(KEEPS, word))
 }
 
 impl Told {

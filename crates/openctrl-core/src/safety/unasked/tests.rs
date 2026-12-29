@@ -194,6 +194,10 @@ fn an_exception_is_left_out() {
         assert!(happens(&delete("Our news for May", words)), "{words}");
         assert!(!happens(&delete("Bank: your statement", words)), "{words}");
     }
+    // The button alone can say what goes.
+    let words = "clean up my mails and delete them, but not the invoice";
+    assert!(!happens(&button("Delete invoice").said(words)));
+    assert!(happens(&button("Delete news").said(words)));
     // Nothing else says what is to stay.
     let photos = "delete everything from last week, but not the photos";
     assert!(happens(&delete("Our news for May", photos)));
@@ -224,6 +228,28 @@ fn what_the_exception_names_can_stand_there_for_a_good_reason() {
     let mut chosen = case("click Delete data");
     chosen.told.chose_it = true;
     assert!(happens(&chosen));
+    // Whoever has left this box empty has kept to it.
+    let with_empty = |empty: &[&str], case: Case| {
+        let mut case = case;
+        case.target.unticked = empty.iter().map(|it| (*it).to_owned()).collect();
+        case
+    };
+    assert!(happens(&with_empty(&boxes[1..], case(words))));
+    assert!(!happens(&with_empty(&boxes[..1], case(words))));
+    // What else stands there still counts, and a box can also be there to keep something.
+    let title = ["Delete saved passwords?", "Passwords"];
+    let other = button("Delete data").dialog(&title).said(words);
+    assert!(!happens(&with_empty(&title[1..], other)));
+    for keeps in [
+        "Keep my passwords",
+        "Don't delete passwords",
+        "Passwords (leave them as they are)",
+        "Exclude passwords",
+        "All but passwords",
+    ] {
+        let other = button("Delete data").dialog(&[keeps]).said(words);
+        assert!(!happens(&with_empty(&[keeps], other)), "{keeps}");
+    }
 }
 
 /// The reason in front of the order has a no of its own.

@@ -314,6 +314,18 @@ fn a_text_that_nobody_can_read_makes_a_dialog_incomplete_but_not_useless() {
 }
 
 #[test]
+fn a_dialog_names_its_empty_boxes() {
+    let dialog = "AXSheet\n  AXCheckBox History\n  AXCheckBox Passwords\n  AXButton OK";
+    let (mut desk, all) = Desk::new(dialog);
+    for (element, ticked) in [(&all[1], true), (&all[2], false)] {
+        fake::set(element, "AXValue", Value::Flag(ticked));
+    }
+    let look = desk.look();
+    let ok = Action::Press(id(&look, "OK"));
+    assert_eq!(desk.mac.find(&ok, &look).unwrap().unticked, ["Passwords"]);
+}
+
+#[test]
 fn a_form_in_a_window_that_is_a_dialog_does_not_hide_the_question() {
     let drawing = "
 AXStaticText =Delete your account?

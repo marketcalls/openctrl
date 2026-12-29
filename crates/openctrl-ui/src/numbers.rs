@@ -19,11 +19,28 @@ use std::time::Duration;
 pub const STAY: Duration = Duration::from_secs(60);
 /// How often to look whether the person did something.
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
+/// So long after a touch the numbers still stay. The first key of the bar goes down before the bar hears of it, and to be held it
+/// has to stay down for a moment.
+const PERHAPS_FOR_THE_BAR: Duration = Duration::from_millis(600);
+
+/// What the person does with the bar. Its keys and its buttons are the way to say or to type a number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TheBar {
+    #[default]
+    Shown,
+    /// They speak or type into it.
+    Used,
+    /// They have closed it, or work somewhere else again.
+    Left,
+}
 
 pub struct Numbers {
     preferences: Entity<Preferences>,
     pub system: System,
     windows: Vec<WindowHandle<Sheet>>,
+    bar: TheBar,
+    /// The last touch was a click on one of its buttons.
+    was_clicked: bool,
     /// Opens the windows, and closes them when it is time. Dropped with the numbers.
     keeping: Option<Task<()>>,
 }
@@ -39,8 +56,18 @@ impl Numbers {
             preferences,
             system: System::default(),
             windows: Vec::new(),
+            bar: TheBar::default(),
+            was_clicked: false,
             keeping: None,
         }
+    }
+
+    pub fn bar_is(&mut self, bar: TheBar) {
+        self.bar = bar;
+    }
+
+    pub fn bar_was_clicked(&mut self) {
+        self.was_clicked = true;
     }
 
     /// The first place gets the 1.
@@ -49,17 +76,33 @@ impl Numbers {
         let sheets = place::marks(&(self.system.displays)(), places);
         let touches = self.system.touches;
         self.keeping = Some(cx.spawn(async move |this, cx| {
-            let before = touches();
+            let mut before = touches();
             for marks in sheets {
                 if Self::open(&this, marks, cx).await.is_none() {
                     return;
                 }
             }
-            let mut left = STAY;
+            let (mut left, mut touched) = (STAY, Duration::ZERO);
             // After a click, or when the person scrolls, the numbers stand on something else.
-            while touches() == before && !left.is_zero() {
+            while !left.is_zero() && touched < PERHAPS_FOR_THE_BAR {
                 cx.background_executor().timer(LOOK_AGAIN).await;
                 left = left.saturating_sub(LOOK_AGAIN);
+                let bar = this.update(cx, |this, _| {
+                    (this.bar, std::mem::take(&mut this.was_clicked))
+                });
+                let Ok((bar, was_clicked)) = bar else {
+                    return;
+                };
+                if bar == TheBar::Used || was_clicked {
+                    let now = touches();
+                    if now != before {
+                        left = STAY;
+                    }
+                    (before, touched) = (now, Duration::ZERO);
+                }
+                if bar == TheBar::Left || touches() != before {
+                    touched += LOOK_AGAIN;
+                }
             }
             let _ = this.update(cx, |this, cx| {
                 this.close(cx);

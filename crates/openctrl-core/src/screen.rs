@@ -224,6 +224,8 @@ pub struct Target {
     pub names_there: Vec<String>,
     /// All texts and button names of the dialog, form or message window around the control.
     pub around: Vec<String>,
+    /// The names of the boxes and switches among them that are off.
+    pub unticked: Vec<String>,
     /// The texts around were read to the end. Without that, nothing is sent without a question.
     pub complete: bool,
     /// The app itself says that the texts around belong to a dialog or a form. Otherwise it only looks like one.

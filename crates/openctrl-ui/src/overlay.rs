@@ -5,7 +5,7 @@ use crate::engine::Engine;
 use crate::events::Events;
 use crate::home::Preferences;
 use crate::note::{Notes, Words};
-use crate::numbers::{self, Numbers};
+use crate::numbers::{self, Numbers, TheBar};
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
@@ -339,6 +339,13 @@ impl Overlay {
     fn want(&mut self, state: State, cx: &mut Context<Self>) {
         self.wanted = state;
         self.leaving = None;
+        self.numbers.update(cx, |numbers, _| {
+            numbers.bar_is(match state {
+                State::Typing => TheBar::Used,
+                State::Watching => TheBar::Shown,
+                State::Hidden => TheBar::Left,
+            });
+        });
         self.follow(cx);
     }
 
@@ -381,10 +388,16 @@ impl Overlay {
                 {
                     *now = State::Watching;
                     self.wanted = State::Watching;
+                    self.numbers
+                        .update(cx, |numbers, _| numbers.bar_is(TheBar::Left));
                 }
             }
             BarEvent::Resized => self.place_again(cx),
-            BarEvent::Listen(true) => cx.emit(Listens::Asked),
+            BarEvent::Listen(true) => {
+                self.numbers
+                    .update(cx, |numbers, _| numbers.bar_was_clicked());
+                cx.emit(Listens::Asked);
+            }
             BarEvent::Listen(false) | BarEvent::Typed => cx.emit(Listens::Not),
         }
     }
@@ -1185,6 +1198,125 @@ mod tests {
         cx.run_until_parked();
         assert_eq!((shown(cx), desk.state(cx)), (0, State::Hidden));
         assert_eq!(desk.engine.forgotten.get(), 3);
+    }
+
+    fn after(milliseconds: u64, cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(Duration::from_millis(milliseconds));
+        cx.run_until_parked();
+    }
+
+    /// The keys of the bar are the way to say a number for whoever does not listen all the time. The first of them goes down
+    /// before the bar hears of it.
+    #[gpui::test]
+    fn numbers_stay_while_the_keys_are_held_to_say_one(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        desk.show(numbered(), cx);
+        crate::note::tests::touch();
+        after(200, cx);
+        crate::note::tests::touch();
+        desk.press(1, cx);
+        after(250, cx);
+        assert!(hear(&desk, Moment::Starting, cx));
+        after(3000, cx);
+        assert!(hear(&desk, says("click"), cx));
+        // They let go.
+        crate::note::tests::touch();
+        after(2000, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (3, 0));
+        assert!(hear(&desk, Moment::Over("click 7".to_string().into()), cx));
+        let submitted = desk.engine.submitted.borrow().last().cloned();
+        assert_eq!(submitted.as_deref(), Some("click 7"));
+        assert_eq!(desk.engine.forgotten.get(), 0);
+    }
+
+    #[gpui::test]
+    fn numbers_stay_while_one_is_typed(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        desk.show(numbered(), cx);
+        // The minute begins again with every key for the bar.
+        after(50_000, cx);
+        desk.press(1, cx);
+        crate::note::tests::touch();
+        after(50_000, cx);
+        desk.keys("7", cx);
+        crate::note::tests::touch();
+        after(2000, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (3, 0));
+        desk.keys("enter", cx);
+        assert_eq!(desk.engine.submitted.borrow().last().unwrap(), "7");
+        assert_eq!(desk.engine.forgotten.get(), 0);
+    }
+
+    /// A minute is long enough for that as well, and nothing keeps numbers on the screen for ever.
+    #[gpui::test]
+    fn numbers_leave_when_the_bar_is_left_alone_or_closed(cx: &mut TestAppContext) {
+        let ways: [fn(&Desk, &mut TestAppContext); 4] = [
+            |_, cx| after(61_000, cx),
+            |desk, cx| {
+                desk.press(1, cx);
+                after(1000, cx);
+            },
+            // They click somewhere else.
+            |desk, cx| {
+                let bar = desk.window(cx);
+                bar.update(cx, |_, _, cx| cx.emit(BarEvent::KeyboardLost))
+                    .unwrap();
+                after(1000, cx);
+            },
+            |desk, cx| {
+                desk.keys("escape", cx);
+                after(1000, cx);
+            },
+        ];
+        for (way, leaves) in ways.into_iter().enumerate() {
+            let desk = Desk::new(Ok(()), cx);
+            desk.submit(cx);
+            let numbers = numbers(&desk, cx);
+            let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+            desk.show(numbered(), cx);
+            desk.press(1, cx);
+            after(3000, cx);
+            assert_eq!(shown(cx), 3, "{way}");
+            leaves(&desk, cx);
+            assert_eq!((shown(cx), desk.engine.forgotten.get()), (0, 1), "{way}");
+            cx.update(|cx| {
+                let all = cx.windows().into_iter();
+                all.for_each(|it| {
+                    it.update(cx, |_, window, _| window.remove_window())
+                        .unwrap()
+                });
+            });
+        }
+    }
+
+    /// What the person does in between is over, and only the next touch counts.
+    #[gpui::test]
+    fn after_a_click_on_the_microphone_the_numbers_are_still_there(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        let numbers = numbers(&desk, cx);
+        let shown = |cx: &TestAppContext| numbers.read_with(cx, |it, cx| it.shown(cx).len());
+        desk.show(numbered(), cx);
+        crate::note::tests::touch();
+        after(450, cx);
+        let bar = desk.window(cx);
+        bar.update(cx, |_, _, cx| cx.emit(BarEvent::Listen(true)))
+            .unwrap();
+        after(5000, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (3, 0));
+        // This one could be for the bar again.
+        crate::note::tests::touch();
+        after(350, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (3, 0));
+        after(1000, cx);
+        assert_eq!((shown(cx), desk.engine.forgotten.get()), (0, 1));
     }
 
     #[gpui::test]
