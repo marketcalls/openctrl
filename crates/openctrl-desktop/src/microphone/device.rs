@@ -227,6 +227,7 @@ mod tests {
     #[test]
     #[ignore = "turns on the microphone, and the system asks for the permission"]
     fn what_the_microphone_hears() {
+        println!("the system says: {:?}", permission());
         if permission() == Permission::NotAsked {
             let (send, answer) = channel();
             ask(move |permission| send.send(permission).unwrap());

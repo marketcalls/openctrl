@@ -82,7 +82,8 @@ impl SpeechPage {
 
 /// The question of the system comes only once. After that the switch is in its settings.
 pub fn ask_for_microphone() {
-    if microphone::permission() == Permission::NotAsked {
+    // Windows has no question to show, and its answer must not be waited for here, on the UI thread.
+    if cfg!(target_os = "macos") && microphone::permission() == Permission::NotAsked {
         microphone::ask(|_| {});
     } else {
         apps::open_settings(microphone::SETTINGS);

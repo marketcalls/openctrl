@@ -59,7 +59,8 @@ pub enum Permission {
     Refused,
 }
 
-/// What the system says before the first sound. Windows says no only when a recording starts, so it is always allowed there.
+/// What the system says before the first sound. Windows never says `NotAsked`. Its answer can take a moment, and it may call back
+/// into the UI meanwhile, so not on the UI thread there.
 pub fn permission() -> Permission {
     system::permission()
 }

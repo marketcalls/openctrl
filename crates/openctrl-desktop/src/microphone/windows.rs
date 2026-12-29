@@ -3,6 +3,9 @@
 use super::{Kind, Permission};
 use std::path::PathBuf;
 use std::sync::Once;
+use windows::Security::Authorization::AppCapabilityAccess::{
+    AppCapability, AppCapabilityAccessStatus,
+};
 use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
 };
@@ -121,7 +124,18 @@ fn kind(by: &str) -> Kind {
 }
 
 pub fn permission() -> Permission {
-    Permission::Allowed
+    let microphone = AppCapability::Create(&HSTRING::from("microphone"));
+    meant(microphone.and_then(|it| it.CheckAccess()))
+}
+
+/// Only a clear no counts. Older versions of Windows cannot answer, and some new ones ask the person when a recording starts.
+fn meant(answer: Result<AppCapabilityAccessStatus>) -> Permission {
+    match answer {
+        Ok(AppCapabilityAccessStatus::DeniedByUser | AppCapabilityAccessStatus::DeniedBySystem) => {
+            Permission::Refused
+        }
+        _ => Permission::Allowed,
+    }
 }
 
 pub fn ask(answer: impl Fn(Permission) + Send + 'static) {
@@ -142,6 +156,26 @@ mod tests {
         assert_eq!(kind("USB"), Kind::Cable);
         assert_eq!(kind("ROOT"), Kind::Elsewhere);
         assert_eq!(kind("something new"), Kind::Unknown);
+    }
+
+    /// The settings show the way to the switch only after a no.
+    #[test]
+    fn only_a_clear_no_of_windows_is_a_no() {
+        use AppCapabilityAccessStatus as Status;
+        for no in [Status::DeniedByUser, Status::DeniedBySystem] {
+            assert_eq!(meant(Ok(no)), Permission::Refused, "{no:?}");
+        }
+        for other in [
+            Status::Allowed,
+            Status::NotDeclaredByApp,
+            Status::UserPromptRequired,
+        ] {
+            assert_eq!(meant(Ok(other)), Permission::Allowed, "{other:?}");
+        }
+        let unknown = windows::core::Error::from_hresult(windows::core::HRESULT(-1));
+        assert_eq!(meant(Err(unknown)), Permission::Allowed);
+        // Whatever the answer is here, `ask` could not show a question.
+        assert_ne!(permission(), Permission::NotAsked);
     }
 
     /// Only reads, and a server may have no microphone at all.
