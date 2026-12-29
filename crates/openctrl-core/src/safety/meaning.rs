@@ -18,6 +18,8 @@ pub(super) enum Kind {
     /// An order, a booking, a subscription
     Cancel,
     Share,
+    /// Puts a file on a page. Mostly it stays in what the person makes there, but nobody can be sure of that.
+    Upload,
     /// Permissions, passwords, warnings
     Allow,
     Install,
@@ -127,7 +129,7 @@ const WORDS: &[(Kind, &str)] = &[
         "^share, and share, publish, make public, go live, ^broadcast, start streaming, ^airdrop, \
          anyone with the link, ^invite, =present, present now, give access, ^deploy, =push, ^push to, \
          ^push origin, force push, ^merge pull, and merge, confirm merge, create pull request, commit changes, \
-         public link, shareable link, ^upload, make visible, repost, retweet, =tweet, reblog, =merge, \
+         public link, shareable link, make visible, repost, retweet, =tweet, reblog, =merge, \
          ^change to public, ^set to public, ^switch to public, ^set live, ^push live, ^roll out, ^release now, ^release to, \
          ^release update, =start live, start live video, start live stream, link sharing, ^turn on link sharing, \
          ^turn on sharing, ^enable sharing, \
@@ -136,6 +138,7 @@ const WORDS: &[(Kind, &str)] = &[
          ^start my video, ^enable camera, ^enable video, ^enable microphone, \
          ^crosspost, ^cross post, add to story, add to your story, add to my story",
     ),
+    (Kind::Upload, "^upload"),
     (
         Kind::Allow,
         "^allow, always allow, ^grant, ^authorize, ^authorise, ^trust, ^approve, anyway, accept risk, \
@@ -190,6 +193,8 @@ const HARMLESS_ANYWAY: &str = "\
      send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \
      backup and restore, drop off, run of, order by, join lines, call out, post office, \
      empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, \
+     drop shadow, drop shadows, drop cap, drop caps, block arrow, block arrows, join clips, join shapes, join paths, \
+     reset crop, reset picture, reset shape, remove background, \
      share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
      order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
@@ -372,18 +377,42 @@ const SHOWS: [&str; 22] = [
 ];
 
 /// Common names for the risky ones in other languages. Many pages say they are English and are not.
-const NOT_ENGLISH: &str = "\
-     senden, absenden, kaufen, bestellen, bezahlen, zahlen, loschen, entfernen, weiter, bestatigen, teilen, \
-     abmelden, envoyer, acheter, payer, supprimer, effacer, commander, valider, continuer, partager, enviar, \
-     comprar, pagar, eliminar, borrar, continuar, confirmar, compartir, publicar, excluir, apagar, invia, \
-     acquista, paga, elimina, cancella, conferma, continua, condividi, verzenden, versturen, kopen, betalen, \
-     verwijderen, doorgaan, bevestigen, wyslij, kup, usun, gonder, satin al, sil, odeme, kirim, beli, bayar, \
-     hapus, skicka, kop, betala";
+const NOT_ENGLISH: &[(Option<Kind>, &str)] = &[
+    (
+        Some(Kind::Send),
+        "senden, absenden, envoyer, enviar, invia, verzenden, versturen, wyslij, gonder, kirim, skicka",
+    ),
+    (
+        Some(Kind::Buy),
+        "kaufen, bestellen, acheter, commander, comprar, acquista, kopen, kup, satin al, beli, kop",
+    ),
+    (
+        Some(Kind::Pay),
+        "bezahlen, zahlen, payer, pagar, paga, betalen, odeme, bayar, betala",
+    ),
+    (
+        Some(Kind::Delete),
+        "loschen, entfernen, supprimer, effacer, eliminar, borrar, excluir, apagar, elimina, cancella, verwijderen, \
+         usun, sil, hapus",
+    ),
+    (
+        Some(Kind::Share),
+        "teilen, partager, compartir, publicar, condividi",
+    ),
+    (Some(Kind::SignOut), "abmelden"),
+    // They go on with whatever stands there.
+    (
+        None,
+        "weiter, bestatigen, valider, continuer, continuar, confirmar, conferma, continua, doorgaan, bevestigen",
+    ),
+];
 
 struct Phrase {
     words: Vec<String>,
     place: Placement,
     kind: Kind,
+    /// As it stands in the list.
+    said: &'static str,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -399,7 +428,7 @@ struct Lexicon {
     harmless_anyway: Vec<Vec<String>>,
     refuses: Vec<Vec<String>>,
     leads_on: Vec<Vec<String>>,
-    not_english: Vec<Vec<String>>,
+    not_english: Vec<(Option<Kind>, Vec<String>)>,
     negations: HashSet<String>,
     fillers: HashSet<String>,
     goes: HashSet<String>,
@@ -422,7 +451,10 @@ fn lexicon() -> &'static Lexicon {
         harmless_anyway: HARMLESS_ANYWAY.split(',').map(keys).collect(),
         refuses: REFUSES.split(',').map(keys).collect(),
         leads_on: LEADS_ON.split(',').map(keys).collect(),
-        not_english: NOT_ENGLISH.split(',').map(keys).collect(),
+        not_english: NOT_ENGLISH
+            .iter()
+            .flat_map(|(kind, list)| list.split(',').map(|entry| (*kind, keys(entry))))
+            .collect(),
         negations: set(&NEGATIONS),
         fillers: set(&FILLERS),
         goes: set(&GOES),
@@ -450,7 +482,7 @@ fn by_first_word(phrases: impl Iterator<Item = Phrase>) -> HashMap<String, Vec<(
     found
 }
 
-fn phrases(kind: Kind, text: &str) -> impl Iterator<Item = Phrase> {
+fn phrases(kind: Kind, text: &'static str) -> impl Iterator<Item = Phrase> {
     text.split(',').map(move |phrase| {
         let phrase = phrase.trim();
         let place = match phrase.chars().next() {
@@ -462,8 +494,16 @@ fn phrases(kind: Kind, text: &str) -> impl Iterator<Item = Phrase> {
             words: keys(phrase),
             place,
             kind,
+            said: phrase.trim_start_matches(['^', '=']),
         }
     })
+}
+
+/// Everything that a button can say of what needs an order.
+#[cfg(test)]
+pub(super) fn all_phrases() -> impl Iterator<Item = (Kind, String)> {
+    let all = WORDS.iter().flat_map(|(kind, text)| phrases(*kind, text));
+    all.map(|phrase| (phrase.kind, phrase.said.into()))
 }
 
 fn keys(text: &str) -> Vec<String> {
@@ -473,33 +513,38 @@ fn keys(text: &str) -> Vec<String> {
 }
 
 /// Where in a name the risky words are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Risk {
     pub kind: Kind,
     /// The name begins with them, or with another risky word.
     pub leads: bool,
     /// The name is nothing else.
     pub whole: bool,
+    /// The words themselves: "leave meeting"
+    pub said: Vec<String>,
 }
 
 pub(super) fn risk(name: &Name) -> Option<Risk> {
     // "DelEte" is one word, and "btnDelete" is two. "Delete2" ends with a number, and "Se11" with letters.
-    let mut readings: Vec<Vec<String>> = Vec::new();
+    let mut readings: Vec<(Vec<String>, &[String])> = Vec::new();
     let with_and = name.with_and.as_deref();
     for name in [name].into_iter().chain(with_and) {
         for words in [&name.words, &name.pieces] {
             for reading in [key, look] {
-                let words = words.iter().map(|word| reading(word)).collect();
-                if !readings.contains(&words) {
-                    readings.push(words);
+                let read: Vec<_> = words.iter().map(|word| reading(word)).collect();
+                if !readings.iter().any(|(known, _)| *known == read) {
+                    readings.push((read, words));
                 }
             }
         }
     }
-    readings.iter().find_map(|words| risk_in(words))
+    readings
+        .iter()
+        .find_map(|(read, words)| risk_in(read, words))
 }
 
-fn risk_in(words: &[String]) -> Option<Risk> {
+/// `words` are keys, and `shown` is the same as it stands there.
+fn risk_in(words: &[String], shown: &[String]) -> Option<Risk> {
     if words.is_empty() || lexicon().refuses.iter().any(|entry| entry == words) {
         return None;
     }
@@ -511,14 +556,15 @@ fn risk_in(words: &[String]) -> Option<Risk> {
             kind: Kind::Allow,
             leads: true,
             whole: false,
+            said: shown.to_vec(),
         });
     }
     if words.contains(&key("cancel")) && !only_stops(words) {
-        let whole = false;
         return Some(Risk {
             kind: Kind::Cancel,
             leads: words[0] == key("cancel"),
-            whole,
+            whole: false,
+            said: vec!["cancel".into()],
         });
     }
     let found = (0..words.len()).flat_map(|at| {
@@ -530,14 +576,20 @@ fn risk_in(words: &[String]) -> Option<Risk> {
     let found: Vec<_> = found.collect();
     let first = found.iter().min_by_key(|(_, (place, _))| *place);
     let Some((_, (_, phrase))) = first else {
-        return families::risk(words, |at| at == 0 || leads_in(&words[at - 1]));
+        return families::risk(words, shown, |at| at == 0 || leads_in(&words[at - 1]));
     };
+    // "Call" is also found in "Accept call", and says less.
+    let same_kind = found.iter().map(|(_, (_, other))| other);
+    let same_kind = same_kind.filter(|other| other.kind == phrase.kind);
+    let longest = same_kind.max_by_key(|other| other.words.len());
+    let said = longest.unwrap_or(phrase).said;
     Some(Risk {
         kind: phrase.kind,
         leads: found
             .iter()
             .any(|(at, _)| words[..*at].iter().all(leads_in)),
         whole: phrase.words.len() == words.len(),
+        said: said.split_whitespace().map(Into::into).collect(),
     })
 }
 
@@ -652,11 +704,7 @@ pub(super) fn of(name: &Name) -> Meaning {
         Meaning::Agrees
     } else if only(&lexicon.goes) {
         Meaning::Goes
-    } else if lexicon.not_english.iter().any(|entry| {
-        words
-            .windows(entry.len())
-            .any(|part| part == entry.as_slice())
-    }) {
+    } else if not_english(&words).is_some() {
         Meaning::NotEnglish
     } else if lexicon.works.contains(first) {
         Meaning::Works
@@ -665,6 +713,22 @@ pub(super) fn of(name: &Name) -> Meaning {
     } else {
         Meaning::Unknown
     }
+}
+
+/// The entry in the list of words in other languages. The words are keys.
+fn not_english(words: &[String]) -> Option<&'static (Option<Kind>, Vec<String>)> {
+    let mut known = lexicon().not_english.iter();
+    known.find(|(_, entry)| {
+        words
+            .windows(entry.len())
+            .any(|part| part == entry.as_slice())
+    })
+}
+
+/// What a button in another language does, as far as openctrl knows the word.
+pub(super) fn kind_in_other_words(name: &Name) -> Option<Kind> {
+    let words: Vec<_> = name.pieces.iter().map(|word| key(word)).collect();
+    not_english(&words)?.0
 }
 
 /// "Cancel" itself, and "Cancel upload": nothing is lost that was there before.
@@ -720,7 +784,8 @@ const TELLING: &[(Kind, &str)] = &[
         Kind::Buy,
         "buy purchase order subscribe subscription renew trial checkout sell",
     ),
-    (Kind::Share, "share publish public upload invite"),
+    (Kind::Share, "share publish public invite"),
+    (Kind::Upload, "upload"),
     (
         Kind::Allow,
         "allow permission password passcode trust harm unverified malicious access untrusted insecure certificate",
@@ -796,7 +861,7 @@ fn seriousness(kind: Kind) -> u8 {
         Kind::Replace | Kind::Discard | Kind::Cancel => 2,
         Kind::Power | Kind::SignOut => 3,
         Kind::Run | Kind::Install => 4,
-        Kind::Share | Kind::Send => 5,
+        Kind::Share | Kind::Upload | Kind::Send => 5,
         Kind::Allow | Kind::Sign => 6,
         Kind::Final => 7,
     }

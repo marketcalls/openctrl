@@ -48,7 +48,12 @@ impl Touch {
             return (!found.is_empty()).then(which);
         };
         let item = look.menu.iter().find(|it| it.control.id == control.id)?;
-        Some(choose(item, look, told, hands))
+        let is_chosen = match self {
+            Touch::Named(name, _) | Touch::Chosen { name, .. } => names::is_whole(name, control),
+            _ => true,
+        };
+        let chosen = is_chosen.then(|| told.chosen());
+        Some(choose(item, look, chosen.as_ref().unwrap_or(told), hands))
     }
 
     /// Opens the menu of the menu bar that is called so. Nothing if there is none.

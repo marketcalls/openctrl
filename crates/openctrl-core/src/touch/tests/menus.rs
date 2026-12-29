@@ -10,7 +10,7 @@ use std::rc::Rc;
 const FILE: [&str; 4] = ["New", "Export As\u{2026}", "Send Now", "Move to Trash"];
 
 impl Desk {
-    fn with_menus() -> Desk {
+    pub(super) fn with_menus() -> Desk {
         Desk {
             bar: vec![("File", FILE.into()), ("Edit", vec!["Copy"])],
             selected: vec!["letter.txt".into()],

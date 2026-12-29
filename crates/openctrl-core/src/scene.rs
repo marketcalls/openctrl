@@ -98,6 +98,8 @@ pub struct Progress {
     /// What the person asked for, in a few words.
     pub title: String,
     pub steps: Vec<Step>,
+    /// The answer to something that the person asked in between.
+    pub said: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,6 +154,7 @@ mod tests {
                     state: *state,
                 })
                 .collect(),
+            said: None,
         }
     }
 

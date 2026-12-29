@@ -56,6 +56,7 @@ fn scenes() -> Vec<(Scene, bool)> {
             step("Write the answer", State::Next),
             step("Add it to the calendar", State::Next),
         ],
+        said: None,
     };
     let mut finished = progress.clone();
     for step in &mut finished.steps {
@@ -68,6 +69,13 @@ fn scenes() -> Vec<(Scene, bool)> {
     vec![
         (Scene::Working(progress.clone()), false),
         (Scene::Working(progress.clone()), true),
+        (
+            Scene::Working(Progress {
+                said: Some("The moon is about 384,400 kilometres away.".into()),
+                ..progress.clone()
+            }),
+            false,
+        ),
         (Scene::Paused(progress.clone()), false),
         (Scene::Numbers(Vec::new()), false),
         (

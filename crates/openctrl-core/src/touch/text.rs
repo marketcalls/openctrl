@@ -164,7 +164,20 @@ pub(super) fn goes_on(text: &str) -> bool {
     !perhaps_orders(&plain_words(text)).is_empty()
 }
 
-/// The same, and it can be nothing else. "And send it back" can be a part of the text.
+/// For somebody who does not want to be asked where the text ends. "And send it to Sam" can still belong to it, but the AI sees
+/// the screen and gets the whole sentence.
+pub fn is_for_the_ai(text: &str) -> bool {
+    let words = plain_words(text);
+    perhaps_orders(&words).iter().any(|words| {
+        matches!(
+            words[..],
+            ["press" | "hit" | "click" | "submit", ..]
+                | ["send", "it" | "this" | "that", "to", _, ..]
+        )
+    })
+}
+
+/// There is more to do than writing, and it can be nothing else. "And send it back" can be a part of the text.
 fn ends_with_an_order(text: &str) -> bool {
     let words = plain_words(text);
     let orders = perhaps_orders(&words);
@@ -375,6 +388,26 @@ mod tests {
             "the plan and save it",
         ] {
             assert_eq!(read(&format!("type {said}")), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn without_a_question_the_ai_gets_what_can_be_an_order() {
+        for text in [
+            "hello and send it to Sam",
+            "hello and press the big red one",
+            "hello then hit the green arrow",
+            "hello and click the second one",
+        ] {
+            assert!(is_for_the_ai(text), "{text}");
+        }
+        for text in [
+            "I will sign it and send it back",
+            "we meet and go together",
+            "send it to Sam",
+            "I come home and open the door",
+        ] {
+            assert!(!is_for_the_ai(text), "{text}");
         }
     }
 

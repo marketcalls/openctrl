@@ -95,7 +95,7 @@ impl Judge<'_> {
         match (self.written_on_it()).any(|text| takes_files(&names::read(text).words)) {
             true => {
                 let asked = ask("Drop it here?".into(), self.place(""), "Drop", true);
-                of_kind(meaning::Kind::Share, asked)
+                of_kind(meaning::Kind::Upload, asked)
             }
             false => Decision::Go,
         }
@@ -178,7 +178,7 @@ impl Judge<'_> {
     }
 
     /// In mail and chats, whoever they are from. A photo in a message looks like something that the page paints itself.
-    fn among_messages(&self) -> bool {
+    pub fn among_messages(&self) -> bool {
         const NAMES: [&str; 7] = [
             "mail", "email", "webmail", "inbox", "messages", "chat", "chats",
         ];
@@ -272,14 +272,19 @@ impl Judge<'_> {
         let is_about_it = |text: &String| {
             meaning::names_a_price(text) || meaning::risk(&names::read(text)).is_some()
         };
+        let costs = written
+            .above
+            .iter()
+            .any(|text| meaning::names_a_price(text));
         match written.above.iter().any(is_about_it) {
+            true if costs => of_kind(meaning::Kind::Pay, self.unknown(button)),
             true => self.unknown(button),
             false => Decision::Go,
         }
     }
 
     /// What the person wants here, by this command or by one directly before it.
-    fn canvas(&self) -> Option<Canvas> {
+    pub fn canvas(&self) -> Option<Canvas> {
         self.told.canvas_in(self.here().as_deref())
     }
 

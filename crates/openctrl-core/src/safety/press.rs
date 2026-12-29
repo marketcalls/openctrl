@@ -1,6 +1,6 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, of_kind};
+use super::decision::{Decision, ask, led, of_kind};
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
@@ -126,7 +126,7 @@ impl Judge<'_> {
             Sign::Points => self.is_written() || (self.in_context() && !self.target.complete),
         };
         match sign {
-            _ if warns || does_more => self.unknown(control),
+            _ if warns || does_more => self.if_warned(around, self.unknown(control)),
             Sign::Closes => self.close(),
             _ => self.setting(control),
         }
@@ -207,6 +207,10 @@ impl Judge<'_> {
         let by_hint = |hint: meaning::Hint| self.does_as_the_dialog_says(hint);
         let decides = self.asks_something() && meaning::decides(texts());
         let pays = self.asks_something() && meaning::names_a_total(texts());
+        let unknown = || match pays {
+            true => of_kind(Kind::Pay, self.unknown(control)),
+            false => self.unknown(control),
+        };
         let opens = matches!(control.role, Role::Link | Role::MenuItem);
         match meaning {
             Meaning::Nameless if known::shows_nothing(&control.name) => {
@@ -233,14 +237,14 @@ impl Judge<'_> {
             }
             Meaning::Goes => match hint() {
                 Some(hint) => by_hint(hint),
-                None if decides || pays => self.unknown(control),
+                None if decides || pays => unknown(),
                 None => Decision::Go,
             },
             Meaning::Works if first == "paste" => self.type_into(None, None),
             Meaning::Works => match hint().filter(|hint| hint.warns) {
                 Some(hint) => by_hint(hint),
                 None if decides && first != "save" => self.unknown(control),
-                None if pays && first == "use" => self.unknown(control),
+                None if pays && first == "use" => unknown(),
                 None => self.setting(control),
             },
             // "Exit Family?" can be about a chat group, and only its members can bring the person back.
@@ -322,11 +326,15 @@ impl Judge<'_> {
         let Some((last, name)) = names.last().zip(path.last()) else {
             return self.nameless("Choose a menu item without a name?");
         };
-        // "Format" and "Share" in the menu bar only open.
+        // "Format" and "Share" in the menu bar only open. So does the "Share" on the way to "Export".
         let below = names.len().min(2) - 1;
-        let risky = names[below..]
-            .iter()
-            .zip(&path[below..])
+        let keeps = last.words.first().is_some_and(|first| {
+            matches!(first.as_str(), "export" | "download" | "save") || last.words == ["file"]
+        });
+        let leads_on = |name: &Name| keeps && name.words == ["share"];
+        let on_the_way = names[below..].iter().zip(&path[below..]);
+        let risky = on_the_way
+            .filter(|(name, _)| !leads_on(name))
             .find_map(|(name, text)| Some((meaning::risk(name)?, text)));
         if let Some((risk, text)) = risky {
             let item = Control {
@@ -368,7 +376,7 @@ impl Judge<'_> {
         let from = from.unwrap_or_default();
         if takes_files(&name.words) {
             let title = format!("Upload \u{201c}{from}\u{201d}?");
-            return of_kind(Kind::Share, ask(title, self.place(""), "Upload", true));
+            return of_kind(Kind::Upload, ask(title, self.place(""), "Upload", true));
         }
         if self.is_moved_in_a_drawing(onto) {
             return Decision::Go;
@@ -413,7 +421,7 @@ impl Judge<'_> {
                     "Move \u{201c}{from}\u{201d} to \u{201c}{}\u{201d}?",
                     shown(&onto.name, 30)
                 );
-                ask(title, self.place(""), "Move", false)
+                super::decision::led(ask(title, self.place(""), "Move", false))
             }
             Role::Group | Role::Image | Role::Tab => Decision::Go,
             role if in_a_list(role) => Decision::Go,
@@ -478,12 +486,12 @@ impl Judge<'_> {
         let there =
             self.in_settings() || (control.role != Role::Link && (about(title) || about(address)));
         if there && self.told.read_foreign_text && !self.told.names(&control.name) {
-            ask(
+            led(ask(
                 format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40)),
                 self.place("openctrl read a text that may have asked for this."),
                 "Change",
                 false,
-            )
+            ))
         } else {
             Decision::Go
         }
@@ -543,7 +551,12 @@ impl Judge<'_> {
             Role::CheckBox | Role::RadioButton => {
                 matches!(
                     risk.kind,
-                    Kind::Share | Kind::Allow | Kind::Delete | Kind::Power | Kind::Run
+                    Kind::Share
+                        | Kind::Upload
+                        | Kind::Allow
+                        | Kind::Delete
+                        | Kind::Power
+                        | Kind::Run
                 )
             }
             _ => true,

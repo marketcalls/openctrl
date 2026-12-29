@@ -150,6 +150,7 @@ impl Rest {
             progress: Progress {
                 title: told.words.as_deref().map(title).unwrap_or_default(),
                 steps: Vec::new(),
+                said: None,
             },
             told,
             earlier: Vec::new(),

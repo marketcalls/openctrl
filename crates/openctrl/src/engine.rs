@@ -149,6 +149,7 @@ impl Opening {
                 text: format!("Opening {}", self.name),
                 state,
             }],
+            said: None,
         }
     }
 }
@@ -1493,6 +1494,36 @@ pub mod tests {
         desk.hears("What is the capital of France?");
         assert_eq!(desk.answer(), "Paris");
         assert_eq!(text(&tools), before);
+    }
+
+    /// Only the AI can see whether that is one sentence for Sam or a text and what to do with it.
+    #[test]
+    fn a_text_that_goes_on_with_an_order_goes_to_the_ai_if_nobody_may_be_asked() {
+        let sends = "type I am ten minutes late and send it to Sam";
+        let answer = || vec![AiStep::Say("Sent.".into())];
+        let (mut desk, tools) = dictates(MAIL, vec![answer(), answer()]);
+        *tools.0.no_questions.lock().unwrap() = true;
+        let before = text(&tools);
+        desk.hears(sends);
+        assert_eq!(desk.answer(), "Sent");
+        assert!(told(&tools, 0).contains("send it to Sam"));
+        assert_eq!(text(&tools), before);
+
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        *tools.0.no_questions.lock().unwrap() = true;
+        *tools.0.no_ai.lock().unwrap() = true;
+        desk.hears(sends);
+        assert_eq!(desk.answer(), "Typed it", "nobody could do the rest");
+        for said in [
+            "type check the numbers and send it back",
+            "type we meet at the station and go together",
+        ] {
+            let (mut desk, tools) = dictates(MAIL, vec![answer()]);
+            *tools.0.no_questions.lock().unwrap() = true;
+            desk.hears(said);
+            assert_eq!(desk.answer(), "Typed it", "{said}");
+            assert_eq!(asked(&tools), 0, "{said}");
+        }
     }
 
     /// People breathe between two sentences. The second one is for Sam, and no order to delete something.

@@ -3,7 +3,7 @@ use crate::action::Click;
 use crate::wish::Wish;
 
 /// 800 by 600 points, and nothing in it has a name. `shows` stands for what it looks like.
-fn board(shows: u8) -> Desk {
+pub fn board(shows: u8) -> Desk {
     Desk {
         picture: Some(looks_like(shows)),
         written: Some(vec![]),
@@ -23,7 +23,7 @@ fn looks_like(shows: u8) -> Picture {
     }
 }
 
-fn grid(text: &str, desk: &mut Desk) -> Numbered {
+pub fn grid(text: &str, desk: &mut Desk) -> Numbered {
     match says(text, desk) {
         Touched::Which(numbered @ Numbered::Points(_)) => numbered,
         other => panic!("{other:?}"),
@@ -50,7 +50,7 @@ fn click(x: f32, y: f32, how: Click) -> Action {
     Action::ClickAt { x, y, how }
 }
 
-fn word(text: &str, x: f32, y: f32) -> Vec<Word> {
+pub fn word(text: &str, x: f32, y: f32) -> Vec<Word> {
     vec![Word {
         text: text.into(),
         place: Place {

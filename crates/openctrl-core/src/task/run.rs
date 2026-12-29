@@ -314,14 +314,15 @@ impl<'w, 'a> Run<'w, 'a> {
                 masked = memory.masker.mask(&words);
             }
             turns.push(Turn::Person(masked));
-            if let Some(known) = &mut memory.told.words {
+            let told = &mut memory.told;
+            if let Some(known) = &mut told.words {
+                // All of it, or the rules would only see one half of the request.
+                if told.english.is_some() || english.is_some() {
+                    let before = told.english.take().unwrap_or_else(|| known.clone());
+                    told.english = Some(format!("{before}\n{}", wish.in_english()));
+                }
                 *known += "\n";
                 *known += words;
-            }
-            if let Some(english) = english {
-                let known = memory.told.english.get_or_insert_default();
-                *known += "\n";
-                *known += english;
             }
             memory.learned = true;
             memory.record.correct();
@@ -517,7 +518,13 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn say(&mut self, text: &str) {
         self.memory.record.spoil();
-        self.reply.said.push(self.readable(text));
+        let text = self.readable(text);
+        if self.memory.added_between {
+            // The task can take minutes, and the person is waiting for this now.
+            self.memory.progress.said = Some(text.clone());
+            self.show();
+        }
+        self.reply.said.push(text);
         self.reply.ends_with_answer = true;
     }
 

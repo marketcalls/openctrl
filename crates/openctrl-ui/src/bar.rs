@@ -23,7 +23,8 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyElement, App, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, Render, SharedString, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
+    Pixels, Render, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled, Task,
+    Window, div, point, px,
 };
 use openctrl_core::short::Short;
 use openctrl_core::touch::says_thanks;
@@ -126,6 +127,8 @@ pub struct Bar {
     leaves: bool,
     /// What was shown just before the person spoke, and until when. They may say what stands on its button.
     was_shown: Option<(Scene, Instant)>,
+    /// How far the person has read a long answer.
+    read: ScrollHandle,
     /// Ends a moment after the bar got the keyboard.
     begins_to_type: Option<Task<()>>,
     /// What the engine heard last about whether the person uses the bar.
@@ -259,6 +262,7 @@ impl Bar {
             repairs: false,
             leaves: false,
             was_shown: None,
+            read: ScrollHandle::new(),
             begins_to_type: None,
             is_used: false,
         }
@@ -681,6 +685,11 @@ impl Bar {
         let Some((scene, _)) = self.was_shown.take().filter(|_| wish.spoken) else {
             return wish.spoken && self.scene.is_none() && self.answers_news(wish, cx);
         };
+        let is_read = matches!(scene, Scene::Answer { .. } | Scene::Done { .. });
+        if is_read && self.reads_on(wish) {
+            self.scene = Some(scene);
+            return true;
+        }
         let mut buttons = buttons(&scene).into_iter();
         let Some((_, pressed)) = buttons.find(|(label, _)| says_button(wish, label)) else {
             return false;
@@ -688,6 +697,42 @@ impl Bar {
         drop(buttons);
         self.scene = Some(scene);
         self.press(pressed, cx);
+        true
+    }
+
+    /// Whether they want to see the rest of an answer that is longer than its card. Then it moves by most of what is shown.
+    fn reads_on(&self, wish: &Wish) -> bool {
+        const DOWN: [&str; 11] = [
+            "more",
+            "show more",
+            "scroll down",
+            "scroll further",
+            "scroll on",
+            "go on reading",
+            "keep reading",
+            "continue reading",
+            "read on",
+            "page down",
+            "next page",
+        ];
+        const UP: [&str; 5] = [
+            "scroll up",
+            "scroll back",
+            "back up",
+            "page up",
+            "previous page",
+        ];
+        const STAYS: Pixels = px(42.0); // two lines, to find the place again
+        let says = |list: &[&str]| list.iter().any(|it| says_button(wish, it));
+        let most = self.read.max_offset().y;
+        let is_down = says(&DOWN);
+        if most <= px(0.0) || !is_down && !says(&UP) {
+            return false;
+        }
+        let page = self.read.bounds().size.height - STAYS;
+        let now = -self.read.offset().y;
+        let then = if is_down { now + page } else { now - page };
+        self.read.set_offset(point(px(0.0), -then));
         true
     }
 
@@ -899,6 +944,9 @@ impl Bar {
         };
         if is_over && std::mem::take(&mut self.leaves) && self.listening.is_none() {
             cx.emit(BarEvent::Listen(false));
+        }
+        if matches!(scene, Scene::Answer { .. } | Scene::Done { .. }) {
+            self.read = ScrollHandle::new(); // from the top
         }
         self.scene = Some(scene);
         if std::mem::take(&mut self.starting) {
@@ -1435,6 +1483,7 @@ impl Render for Bar {
                 let view = view
                     .field(field)
                     .your_turn(self.your_turn.clone())
+                    .read(&self.read)
                     .foot(self.listens_below(scene, window.is_window_active(), cx))
                     .steps_open(self.steps_open)
                     .has_keyboard(window.is_window_active());
@@ -2269,6 +2318,59 @@ pub mod tests {
         assert_eq!(submitted(&desk), ["plan it"]);
     }
 
+    fn read_to(desk: &Desk, cx: &mut TestAppContext) -> Pixels {
+        cx.run_until_parked();
+        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| -bar.read.offset().y;
+        desk.window.update(cx, read).unwrap()
+    }
+
+    #[gpui::test]
+    fn a_long_answer_can_be_read_to_the_end_by_voice(cx: &mut TestAppContext) {
+        let answer = |lines| Scene::Answer {
+            title: "The page".into(),
+            text: "One more line.\n".repeat(lines),
+            about: None,
+        };
+        let desk = at_the_end(answer(200), cx);
+        hear(&desk, [open(), says("scroll"), over("Scroll down.")], cx);
+        let first = read_to(&desk, cx);
+        assert!(first > px(200.0), "{first}");
+        assert!(shows(&desk, "Copy", cx));
+        for words in ["More", "go on reading", "Scroll down please"] {
+            let before = read_to(&desk, cx);
+            hear(&desk, [says("m"), over(words)], cx);
+            assert!(read_to(&desk, cx) > before, "{words}");
+        }
+        for _ in 0..20 {
+            hear(&desk, [says("more"), over("More.")], cx);
+        }
+        let end = read_to(&desk, cx);
+        assert!(
+            end > px(200.0 * 21.0 - 900.0) && end < px(200.0 * 21.0),
+            "{end}"
+        );
+        hear(&desk, [says("scroll"), over("Scroll up.")], cx);
+        assert!(read_to(&desk, cx) < end);
+        assert_eq!(submitted(&desk), ["plan it"]);
+        // The next one begins at its top.
+        desk.show(answer(200), cx);
+        assert_eq!(read_to(&desk, cx), px(0.0));
+
+        let done = Scene::Done {
+            progress: Progress::default(),
+            text: "One more line.\n".repeat(200),
+            undo: None,
+        };
+        let desk = at_the_end(done, cx);
+        hear(&desk, [open(), says("more"), over("More.")], cx);
+        assert!(read_to(&desk, cx) > px(200.0));
+
+        // All of it is there, so the page behind it is meant.
+        let desk = at_the_end(answer(2), cx);
+        hear(&desk, [open(), says("scroll"), over("Scroll down.")], cx);
+        assert_eq!(submitted(&desk), ["plan it", "Scroll down."]);
+    }
+
     #[gpui::test]
     fn the_news_of_a_version_can_be_answered_by_voice(cx: &mut TestAppContext) {
         let ready = || News::Ready("2.0.0".into());
@@ -2960,18 +3062,17 @@ pub mod tests {
         if let Scene::Question { about, .. } = &mut scene {
             *about = "A long line for Sam.\n".repeat(200);
         }
-        for scene in [
-            scene,
-            Scene::Answer {
-                title: "The page".into(),
-                text: "One more line.\n".repeat(200),
-                about: None,
-            },
-        ] {
+        let answer = Scene::Answer {
+            title: "The page".into(),
+            text: "One more line.\n".repeat(200),
+            about: None,
+        };
+        // An answer is all that the person wanted, so it may take more room than a question.
+        for (scene, least, most) in [(scene, 200.0, 420.0), (answer, 500.0, 720.0)] {
             desk.show(scene, cx);
             let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.size().height;
             let height = desk.window.update(cx, read).unwrap();
-            assert!(height > px(200.0) && height < px(420.0), "{height}");
+            assert!(height > px(least) && height < px(most), "{height}");
         }
     }
 
@@ -3062,6 +3163,7 @@ pub mod tests {
         let progress = Progress {
             title: "Call the office".into(),
             steps: vec![step("Pressing Call", State::Now), step("Wait", State::Next)],
+            said: None,
         };
         desk.show(Scene::Working(progress), cx);
         assert_eq!(size(cx), SMALLEST);
@@ -3079,5 +3181,36 @@ pub mod tests {
             .update(&mut view, |bar, _, _| bar.size())
             .unwrap();
         assert!(open.height > SMALLEST.height);
+    }
+
+    /// The person asked something in between, and the task goes on.
+    #[gpui::test]
+    fn an_answer_stands_below_the_step_under_way(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.write("sort the letters", cx);
+        desk.keys("enter", cx);
+        let working = |said: Option<&str>| {
+            Scene::Working(Progress {
+                title: "Sort the letters".into(),
+                steps: vec![Step {
+                    text: "Pressing Move".into(),
+                    state: State::Now,
+                }],
+                said: said.map(String::from),
+            })
+        };
+        let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);
+        let mut bounds = |scene: Scene| {
+            desk.show(scene, &mut view);
+            let stop = view.debug_bounds("Stop").unwrap();
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.size().height;
+            (stop, desk.window.update(&mut view, read).unwrap())
+        };
+        let (stop, small) = bounds(working(None));
+        let (same, one) = bounds(working(Some("384,400 kilometres.")));
+        let (_, many) = bounds(working(Some(&"One more line.\n".repeat(200))));
+        assert_eq!(stop, same);
+        assert!(one > small + px(20.0), "{one}");
+        assert!(many > one && many < px(420.0), "{many}");
     }
 }

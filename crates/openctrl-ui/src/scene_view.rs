@@ -4,8 +4,8 @@ use crate::icon::{self, Icon};
 use crate::parts::{Button, HEADING, Kind, SEMIBOLD, pressable, surface};
 use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use openctrl_core::{Action, Choice, Fix, Progress, Scene, State, Step, Weight};
 use std::rc::Rc;
@@ -37,6 +37,8 @@ pub struct SceneView {
     foot: Option<AnyElement>,
     /// What stands above Resume.
     your_turn: Option<String>,
+    /// How far a long answer has been read.
+    read: ScrollHandle,
     theme: Theme,
     press: Press,
 }
@@ -54,6 +56,7 @@ impl SceneView {
             field: None,
             foot: None,
             your_turn: None,
+            read: ScrollHandle::new(),
             theme: *theme,
             press: Rc::new(press),
         }
@@ -71,6 +74,11 @@ impl SceneView {
 
     pub fn your_turn(mut self, says: Option<String>) -> SceneView {
         self.your_turn = says;
+        self
+    }
+
+    pub fn read(mut self, read: &ScrollHandle) -> SceneView {
+        self.read = read.clone();
         self
     }
 
@@ -104,7 +112,13 @@ impl SceneView {
                 .map(|position| self.steps_switch(position)),
         );
         let stop = self.button("Stop", Kind::Quiet, Pressed::Action(Action::Stop));
-        let ground = surface(&self.theme).child(bar.child(stop.shortcut("esc esc")));
+        let said = progress.said.as_deref().map(|said| {
+            let said = long_text(said, ELEVEN_LINES);
+            div().px(px(15.0)).pb(px(13.0)).child(said)
+        });
+        let ground = surface(&self.theme)
+            .child(bar.child(stop.shortcut("esc esc")))
+            .children(said);
         if !self.steps_open {
             return ground;
         }
@@ -268,7 +282,7 @@ impl SceneView {
             }
         });
         let about = (!about.is_empty()).then(|| {
-            long_text(about)
+            long_text(about, ELEVEN_LINES)
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(6.0))
@@ -292,7 +306,7 @@ impl SceneView {
     }
 
     /// Only to be read. Nothing here waits for the person.
-    fn answer(&self, title: &str, body: &str) -> Div {
+    fn answer(&self, title: &str, body: &str, room: Pixels) -> Div {
         let title = (!title.is_empty()).then(|| {
             div()
                 .text_size(px(16.0))
@@ -300,7 +314,7 @@ impl SceneView {
                 .font_weight(HEADING)
                 .child(title.to_string())
         });
-        let body = (!body.is_empty()).then(|| long_text(body));
+        let body = (!body.is_empty()).then(|| long_text(body, room).track_scroll(&self.read));
         let words = div()
             .flex_1()
             .min_w_0()
@@ -343,14 +357,14 @@ impl SceneView {
             .child(icon.draw(icon::SIZE, self.theme.muted))
     }
 
-    fn done(&self, what: &str, undo: Option<&str>) -> Div {
+    fn done(&self, what: &str, undo: Option<&str>, room: Pixels) -> Div {
         let undo = undo.map(|undo| {
             self.button(undo, Kind::Quiet, Pressed::Action(Action::Undo))
                 .icon(Icon::Undo)
         });
         if what.contains('\n') || what.chars().count() > LONGEST_LINE {
             // Cut off, it could hide what is missing.
-            return self.answer("", what).children(undo);
+            return self.answer("", what, room).children(undo);
         }
         surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
     }
@@ -371,9 +385,10 @@ impl SceneView {
 }
 
 impl RenderOnce for SceneView {
-    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let field = self.field.take();
         let foot = self.foot.take();
+        let room = room_for_an_answer(window, cx);
         let (finished, ground) = match &self.scene {
             Scene::Working(progress) => (progress.finished(), self.working(progress)),
             Scene::Paused(progress) => {
@@ -394,7 +409,7 @@ impl RenderOnce for SceneView {
                 progress.finished(),
                 self.question(title, about, choices, field),
             ),
-            Scene::Answer { title, text, .. } => (0, self.answer(title, text)),
+            Scene::Answer { title, text, .. } => (0, self.answer(title, text, room)),
             Scene::Numbers(_) => {
                 let close = self.button("Hide", Kind::Quiet, Pressed::Close);
                 let bar = self.bar(Icon::Pointer, "Which number?").child(close);
@@ -404,7 +419,7 @@ impl RenderOnce for SceneView {
                 progress,
                 text,
                 undo,
-            } => (progress.finished(), self.done(text, undo.as_deref())),
+            } => (progress.finished(), self.done(text, undo.as_deref(), room)),
             Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_ref())),
         };
         with_finished_steps(finished, ground.children(foot), &self.theme)
@@ -433,12 +448,20 @@ fn text(what: &str) -> Div {
         .child(SharedString::from(what.to_string()))
 }
 
+const ELEVEN_LINES: Pixels = px(231.0);
+
+/// An answer is all that the person wanted, so it gets more of the screen than anything else, but never all of it.
+fn room_for_an_answer(window: &Window, cx: &App) -> Pixels {
+    const THIRTY_LINES: Pixels = px(630.0);
+    let height = window.display(cx).map(|it| it.bounds().size.height * 0.6);
+    height
+        .unwrap_or(ELEVEN_LINES)
+        .clamp(ELEVEN_LINES, THIRTY_LINES)
+}
+
 /// Scrolls when it is long. Whoever says yes has to be able to read all of it.
-fn long_text(what: &str) -> Stateful<Div> {
-    text(what)
-        .id("long text")
-        .max_h(px(231.0)) // eleven lines
-        .overflow_y_scroll()
+fn long_text(what: &str, room: Pixels) -> Stateful<Div> {
+    text(what).id("long text").max_h(room).overflow_y_scroll()
 }
 
 fn dot(theme: &Theme) -> AnyElement {

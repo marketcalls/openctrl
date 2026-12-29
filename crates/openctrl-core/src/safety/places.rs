@@ -277,6 +277,24 @@ pub(super) fn is_same(a: &str, b: &str) -> bool {
     bare(a) == bare(b)
 }
 
+/// Whether what is read there is mostly for this person alone: in an app, in mail and in chats on the web, and where nobody knows.
+pub(super) fn is_private(place: &str) -> bool {
+    const ENDS: &str = "com org net io in gov edu co dev app ai de uk us fr es it nl me info biz tv eu au ca jp cn br ru ch at be \
+                        se no dk pl example test";
+    const MAIL: &str = "mail email webmail inbox messages chat chats outlook";
+    let place = place.to_lowercase();
+    let mut parts = place.split('.');
+    let (first, last) = (parts.next(), parts.next_back());
+    // The id of an app is written the other way around: "com.example.notes"
+    let is_id = place.contains(['_', '!'])
+        || matches!(first, Some("com" | "org" | "net" | "io"))
+        || last.is_none_or(|last| !ENDS.split_whitespace().any(|end| end == last));
+    is_id
+        || place
+            .split('.')
+            .any(|part| MAIL.split_whitespace().any(|word| word == part))
+}
+
 /// A dot at the end changes nothing for the browser.
 fn tidy(host: &str) -> String {
     host.trim().trim_end_matches('.').to_lowercase()

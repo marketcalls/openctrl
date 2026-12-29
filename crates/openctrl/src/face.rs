@@ -619,6 +619,7 @@ mod tests {
                 text: "Pressing Delete".into(),
                 state: State::Now,
             }],
+            said: None,
         })
     }
 

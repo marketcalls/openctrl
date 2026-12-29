@@ -110,7 +110,8 @@ fn is_in(list: &str, word: &str) -> bool {
 fn plays(words: &[String], at: usize) -> bool {
     const NEAR: usize = 5;
     /// Only after "play": "delete the game" is something else.
-    const GAMES: &str = "game games chess checkers draughts sudoku solitaire minesweeper tac puzzle crossword cards ludo carrom";
+    const GAMES: &str = "game games chess checkers draughts sudoku solitaire minesweeper tac puzzle crossword cards rummy ludo \
+                         carrom";
     let after = &words[at + 1..words.len().min(at + 1 + NEAR)];
     words[at] == "play" && after.iter().any(|word| is_in(GAMES, word))
 }

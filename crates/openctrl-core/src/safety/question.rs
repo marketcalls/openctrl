@@ -1,10 +1,12 @@
 //! How a question is put to a person who is no developer.
 
-use super::decision::{Decision, ask, ask_by_name, deletes, of_kind};
+use super::Canvas;
+use super::decision::{self, Decision, ask, ask_by_name, deletes};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
 use super::said::{doubtful, is_furniture};
+use super::unasked::Act;
 use crate::action::Action;
 use crate::screen::{Control, Role};
 
@@ -23,7 +25,8 @@ impl Judge<'_> {
         };
         if let Some(control) = control.filter(toggle) {
             let title = format!("Change \u{201c}{}\u{201d}?", shown(&control.name, 40));
-            return ask(title, self.about(), "Change", true);
+            let asked = ask(title, self.about(), "Change", true);
+            return decision::does(Act::switch(kind, &control.name), asked);
         }
         if kind == Kind::Delete && self.is_agreed_to_delete() {
             return Decision::Go;
@@ -41,13 +44,43 @@ impl Judge<'_> {
             }
             let only = Some(names.as_slice()).filter(|names| names.len() == 1);
             let only = only.filter(|_| kind == Kind::Delete && self.target.selected.len() == 1);
-            let asked = needs_yes(kind, name, Some(thing), self.place(&about));
+            let act = Act::named(kind, name);
+            let asked = needs_yes(act, name, Some(thing), self.place(&about));
             return deletes(asked, only.map(|names| names[0]));
         }
         let row = control.and_then(|control| control.row.as_deref());
         let thing = row.map(|row| format!(" \u{201c}{}\u{201d}", shown(row, 40)));
-        let asked = needs_yes(kind, name, thing, self.about());
+        let act = match kind {
+            Kind::Share if self.is_way_out(name) => Act::way_out(name),
+            _ => Act::named(kind, name),
+        };
+        let plays = kind == Kind::Discard && self.plays_a_card(name);
+        let asked = needs_yes(act, name, thing, self.about());
+        // Whoever asked for the game asked for its moves.
+        let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !plays));
         deletes(asked, row.filter(|_| kind == Kind::Delete))
+    }
+
+    /// "Share" alone opens a list, and on some systems the way to a file leads through it.
+    fn is_way_out(&self, name: Option<&str>) -> bool {
+        name.is_some_and(|name| read(name).words == ["share"]) && !self.is_written()
+    }
+
+    /// "Discard" in a game of cards. With money in it, it is more than a move.
+    fn plays_a_card(&self, name: Option<&str>) -> bool {
+        const MOVES: [&str; 4] = ["discard", "discard card", "discard cards", "discard pile"];
+        let words = name.map(|name| read(name).words.join(" "));
+        let costs = |text: &str| {
+            meaning::names_a_price(text)
+                || says(&read(text).words, &["real money", "cash", "stake"])
+        };
+        let mut texts = self.target.around.iter().map(String::as_str);
+        words.is_some_and(|words| MOVES.contains(&words.as_str()))
+            && self.canvas() == Some(Canvas::Game)
+            && !self.asks_something()
+            && !self.among_messages()
+            && !texts.any(costs)
+            && !self.painted_around().any(costs)
     }
 
     /// The person just said yes to deleting this one thing, and now the app itself asks whether to delete it. Anything more in its
@@ -153,7 +186,9 @@ impl Judge<'_> {
         if matches!(hint.kind, Kind::Delete | Kind::Final) && self.is_agreed_to_delete() {
             return Decision::Go;
         }
-        needs_yes(hint.kind, hint.order.as_deref(), None, self.about())
+        let order = hint.order.as_deref();
+        let act = Act::in_dialog(hint.kind, order);
+        needs_yes(act, order, None, self.about())
     }
 
     /// `typed` is a text that was not in the field yet when it was looked up.
@@ -198,7 +233,10 @@ impl Judge<'_> {
         let verb = match words.as_str() {
             "post" | "submit" => capital(&words),
             _ if ordinary => "Send".into(),
-            _ => return needs_yes(Kind::Send, name, None, self.about()),
+            _ => {
+                let act = Act::named(Kind::Send, name);
+                return needs_yes(act, name, None, self.about());
+            }
         };
         let thing = if verb == "Send" {
             "this message"
@@ -219,7 +257,10 @@ impl Judge<'_> {
             &verb,
             false,
         );
-        of_kind(Kind::Send, asked)
+        decision::needs(asked, |needs| {
+            needs.acts.push(Act::named(Kind::Send, name));
+            needs.is_message = verb == "Send";
+        })
     }
 
     /// A form on the page that the person meant, filled in with nothing but words of the request, which also says to send it.
@@ -287,12 +328,30 @@ impl Judge<'_> {
     }
 
     pub fn not_english(&self, name: &str) -> Decision {
-        ask(
+        let asked = ask(
             format!("Press \u{201c}{}\u{201d}?", shown(name, 40)),
             self.place("openctrl only understands English for certain."),
             "Press",
             false,
-        )
+        );
+        let button = self.target.control.as_ref();
+        let around = button.map(|button| self.texts_around(button));
+        let warned = self.if_warned(around.unwrap_or_default(), asked);
+        match meaning::kind_in_other_words(&read(name)) {
+            Some(kind) => decision::does(Act::of(kind), warned),
+            None => warned,
+        }
+    }
+
+    /// The same question. If the texts around say what the button does, it needs an order for that.
+    pub fn if_warned(&self, around: Vec<&str>, decision: Decision) -> Decision {
+        match meaning::hint(around.into_iter()).filter(|hint| hint.warns) {
+            Some(hint) => {
+                let act = Act::in_dialog(hint.kind, hint.order.as_deref());
+                decision::does(act, decision)
+            }
+            None => decision,
+        }
     }
 
     /// The texts of the dialog or the thing itself, and where it is.
@@ -359,6 +418,7 @@ impl Kind {
             Kind::Replace => ("Replace what is there?", "Replace", true),
             Kind::Cancel => ("Cancel this?", "Cancel it", true),
             Kind::Share => ("Share this?", "Share", true),
+            Kind::Upload => ("Upload this?", "Upload", true),
             Kind::Allow => ("Allow this?", "Allow", false),
             Kind::Install => ("Install this?", "Install", false),
             Kind::Run => ("Run this program?", "Run", true),
@@ -373,11 +433,12 @@ impl Kind {
 
 /// `name` is what the button says, if that already tells what it does. `thing` is what it would do it to.
 pub(super) fn needs_yes(
-    kind: Kind,
+    act: Act,
     name: Option<&str>,
     thing: Option<String>,
     about: String,
 ) -> Decision {
+    let kind = act.kind;
     let (plain, verb, danger) = kind.plainly();
     let name = name.map(|name| {
         let end = |c: char| c.is_whitespace() || "\u{2026}.?!:".contains(c);
@@ -406,10 +467,8 @@ pub(super) fn needs_yes(
     let yes = name
         .as_deref()
         .filter(|name| !name.is_empty() && name.chars().count() < 20);
-    of_kind(
-        kind,
-        ask_by_name(title, about, yes.unwrap_or(verb), no, danger),
-    )
+    let asked = ask_by_name(title, about, yes.unwrap_or(verb), no, danger);
+    decision::does(act, asked)
 }
 
 /// What the person would not do. "Don't send" is no answer to "Exit group?".

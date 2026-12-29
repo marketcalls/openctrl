@@ -469,7 +469,14 @@ impl Job {
             ..wish.clone()
         };
         begins(false);
-        let outcome = match face.text_or_order(&text, signal) {
+        // Without one, nobody could do the rest of it.
+        let has_ai = || matches!(tools.ai(), Ok(Some(_)));
+        let meant = match tools.asks() {
+            true => face.text_or_order(&text, signal),
+            false if touch::is_for_the_ai(&text.words) && has_ai() => Some(Meant::Order),
+            false => Some(Meant::Text),
+        };
+        let outcome = match meant {
             Some(Meant::Text) => return Ok(None),
             Some(Meant::Order) => {
                 self.local = None;

@@ -15,6 +15,7 @@ mod names;
 #[cfg(test)]
 mod needless;
 mod opening;
+mod ordered;
 mod places;
 mod press;
 mod question;
@@ -23,6 +24,7 @@ mod random;
 mod reach;
 mod refused;
 mod said;
+mod strangers;
 #[cfg(test)]
 mod tables;
 pub(crate) mod typing;
@@ -112,6 +114,13 @@ pub struct Told {
     /// The person has just chosen this very point themselves, by its number in a grid over the window. Only together with
     /// `written_there`, so that the rules know what stands at it.
     pub points_there: bool,
+    /// The person has just chosen this very step themselves: by a number, by its whole name or by its key. Whoever wants no
+    /// questions has ordered it with that, whatever it does.
+    pub chose_it: bool,
+    /// Addresses and phone numbers that were typed after a text from somebody else was read, and that the person never named.
+    pub strangers: Vec<String>,
+    /// A message went out during this task.
+    pub sent: bool,
     /// What the sites know already, so that an address tells them nothing new.
     pub visited: Visited,
 }
@@ -122,6 +131,21 @@ impl Told {
         let mut read_in = self.read_in.iter();
         let here = !self.read_in.is_empty() && read_in.all(|read| places::is_same(read, place));
         self.read_foreign_text && !here
+    }
+
+    /// Something of what was read is not on a page that everybody can see.
+    fn read_private_text(&self) -> bool {
+        self.read_foreign_text
+            && (self.read_in.is_empty()
+                || self.read_in.iter().any(|place| places::is_private(place)))
+    }
+
+    /// For the one step that the person has just chosen themselves. Nobody knows what they really said if only a translation is left.
+    pub(crate) fn chosen(&self) -> Told {
+        Told {
+            chose_it: self.translated_from.is_none(),
+            ..self.clone()
+        }
     }
 
     /// Directly before an address is opened. `agreed` if the person saw it and said yes.
@@ -179,10 +203,7 @@ pub struct Question {
     pub(crate) deletes: Option<String>,
     /// The private app or site that a yes allows, not only for this task. It belongs into `Rules::allowed_messengers`.
     pub allows: Option<String>,
-    /// What it does, if that needs an order of the person.
-    kinds: Vec<meaning::Kind>,
-    /// A yes could give something private to whoever wrote a text that was read.
-    gives_away: bool,
+    needs: unasked::Needs,
     pending: Approved,
 }
 
@@ -237,8 +258,7 @@ impl Rules {
                 harmless: asked.harmless,
                 deletes: asked.deletes,
                 allows: asked.allows,
-                kinds: asked.kinds,
-                gives_away: asked.gives_away,
+                needs: asked.needs,
                 pending: approved(),
             }),
             Decision::Never(why) => Verdict::Never(why),
@@ -265,8 +285,7 @@ pub(crate) mod fake {
             danger: false,
             harmless: false,
             deletes: None,
-            kinds: Vec::new(),
-            gives_away: false,
+            needs: unasked::Needs::default(),
             pending: approved(action, target),
         })
     }
@@ -309,12 +328,15 @@ mod tests {
             include_str!("safety/meaning.rs"),
             include_str!("safety/names.rs"),
             include_str!("safety/opening.rs"),
+            include_str!("safety/ordered.rs"),
             include_str!("safety/places.rs"),
             include_str!("safety/press.rs"),
             include_str!("safety/question.rs"),
             include_str!("safety/reach.rs"),
             include_str!("safety/said.rs"),
+            include_str!("safety/strangers.rs"),
             include_str!("safety/typing.rs"),
+            include_str!("safety/unasked.rs"),
             include_str!("safety/visited.rs"),
         ] {
             assert!(!source.contains("Approved"));

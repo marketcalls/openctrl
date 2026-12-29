@@ -76,17 +76,27 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
                          reply";
     let said = plain_words(wish.in_english());
     let is_in = |list: &str, word: &str| list.split_whitespace().any(|it| it == word);
-    let mut rest = said.iter().map(String::as_str);
-    let first = rest.find(|word| !is_in(BEFORE, word)).unwrap_or_default();
-    let second = rest.next().unwrap_or_default();
+    let said = said.iter().map(String::as_str);
+    let said: Vec<_> = said.skip_while(|word| is_in(BEFORE, word)).collect();
     let is_question = || {
         [wish.in_english(), &wish.words]
             .iter()
             .any(|it| it.trim().ends_with('?'))
     };
-    match first {
-        "tell" => second == "me",
-        _ => is_in(ASKS, first) && is_question() || is_in(VERBS, first),
+    match said[..] {
+        ["can" | "could" | "will" | "would", "you", ref what @ ..] => {
+            let what = what.strip_prefix(&["please"]).unwrap_or(what);
+            // Whoever reads the text can be asked for everything else: "Can you check the numbers?"
+            matches!(
+                what,
+                ["tell" | "show", "me", ..]
+                    | ["explain" | "translate" | "summarize" | "scroll", ..]
+            )
+        }
+        ["do", "you", "know", asks, ..] => is_in(ASKS, asks) && is_question(),
+        ["tell", second, ..] => second == "me",
+        [first, ..] => is_in(ASKS, first) && is_question() || is_in(VERBS, first),
+        [] => false,
     }
 }
 

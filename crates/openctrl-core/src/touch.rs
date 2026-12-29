@@ -16,6 +16,7 @@ mod typed;
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
+pub use text::is_for_the_ai;
 pub use typed::{Typed, Waiting, may_go_on, says_thanks, sounds_like_an_order};
 
 use crate::action::{Action, Keys};
@@ -273,6 +274,7 @@ impl Touch {
             Ok(look) => look,
             Err(end) => return Touched::Over(end),
         };
+        let mut is_chosen = true;
         let (action, done) = match self {
             Touch::ShowGrid => return grid::over(&look, system),
             Touch::InGrid(grid, chosen) => {
@@ -287,6 +289,7 @@ impl Touch {
                 };
             }
             Touch::Keys(stroke, times) => {
+                let told = &told.chosen();
                 let instead = instead::of_keys(stroke, &look, told, hands);
                 let pressed = instead
                     .unwrap_or_else(|| press_keys(stroke, *times, look, told, system, hands));
@@ -352,6 +355,7 @@ impl Touch {
                     let why = format!("\u{201c}{}\u{201d} is switched off.", shown(control));
                     return Touched::Over(Outcome::Said(why));
                 }
+                is_chosen = names::is_whole(name, control);
                 (how.action(control), how.done(control))
             }
             Touch::Chosen { said, name, tick } => {
@@ -390,12 +394,13 @@ impl Touch {
                 };
                 leave(last);
                 let action = Action::Drag { from, to };
-                let end = local::step(&action, &look, told, hands);
+                let end = local::step(&action, &look, &told.chosen(), hands);
                 return moved(end, &look, hands);
             }
         };
         leave(last);
-        let pressed = local::step(&action, &look, told, hands);
+        let chosen = is_chosen.then(|| told.chosen());
+        let pressed = local::step(&action, &look, chosen.as_ref().unwrap_or(told), hands);
         Touched::Over(pressed.map_or_else(|end| end, |_| Outcome::Done(done)))
     }
 }

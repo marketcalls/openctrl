@@ -188,7 +188,7 @@ impl Run<'_, '_> {
             let look = &self.memory.newest.look;
             let has_sheets = |it: &Control| !page::sheets_in(it, look).is_empty();
             self.memory.told.around_a_sheet = target.control.as_ref().is_some_and(has_sheets);
-            let (verdict, risky) = self.verdict(action, &target);
+            let (verdict, risky, sends) = self.verdict(action, &target);
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
                 continue;
@@ -320,6 +320,14 @@ impl Run<'_, '_> {
             if risky && may_have_run {
                 self.memory.ran.push(doing);
             }
+            self.memory.told.sent |= sends && may_have_run;
+            if let Action::Type(_, text)
+            | Action::SetValue(_, text)
+            | Action::Replace { new: text, .. } = action
+                && may_have_run
+            {
+                self.memory.told.has_typed(text);
+            }
             self.memory.unasked.extend(unasked.filter(|_| may_have_run));
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
@@ -386,15 +394,20 @@ impl Run<'_, '_> {
     ///
     /// A step of a saved task that needed a yes before needs one every time, whatever the request names.
     ///
-    /// Also gives back whether the step is risky.
-    fn verdict(&self, action: &Action, target: &Target) -> (Verdict, bool) {
+    /// Also gives back whether the step is risky, and whether it sends a message.
+    fn verdict(&self, action: &Action, target: &Target) -> (Verdict, bool, bool) {
+        let sends = |verdict: &Verdict| match verdict {
+            Verdict::Ask(question) => question.sends_a_message(),
+            _ => false,
+        };
         let verdict = (self.worker.judge)(action, target, &self.memory.told);
         if !matches!(verdict, Verdict::Go(_)) {
-            return (verdict, true);
+            let sends = sends(&verdict);
+            return (verdict, true, sends);
         }
         let asked = self.expected.as_ref().is_some_and(|e| e.asked);
         if !can_commit(action) && !asked {
-            return (verdict, false);
+            return (verdict, false, false);
         }
         let mut nobody_said = Told {
             read_foreign_text: asked,
@@ -414,11 +427,13 @@ impl Run<'_, '_> {
             nobody_said.painted = told.painted.clone();
             nobody_said.written_there = told.written_there.clone();
         }
-        match (self.worker.judge)(action, target, &nobody_said) {
-            Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true),
-            Verdict::Go(_) => (verdict, false),
-            stricter if asked || !self.memory.risky.is_empty() => (stricter, true),
-            _ => (verdict, true),
+        let stricter = (self.worker.judge)(action, target, &nobody_said);
+        let sends = sends(&stricter);
+        match stricter {
+            Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), true, false),
+            Verdict::Go(_) => (verdict, false, false),
+            stricter if asked || !self.memory.risky.is_empty() => (stricter, true, sends),
+            _ => (verdict, true, sends),
         }
     }
 

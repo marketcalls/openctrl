@@ -1,0 +1,434 @@
+//! Each line is something that a person said, with what it allows and what it does not.
+
+use super::super::Told;
+use super::super::meaning::Kind;
+
+fn asks(kind: Kind, words: &str) -> bool {
+    let told = Told {
+        words: Some(words.into()),
+        ..Told::default()
+    };
+    told.asks_for(kind, &told.request())
+}
+
+fn all(kind: Kind, expected: bool, table: &str) {
+    let lines = table.lines().map(str::trim).filter(|line| !line.is_empty());
+    let wrong: Vec<_> = lines
+        .filter(|words| asks(kind, &words.replace(" / ", "\n")) != expected)
+        .collect();
+    let what = if expected {
+        "should count"
+    } else {
+        "should not count"
+    };
+    assert!(wrong.is_empty(), "{kind:?}, {what}:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn whoever_says_to_send_it_has_ordered_it() {
+    all(
+        Kind::Send,
+        true,
+        "send it
+         Please send it.
+         okay, send it now
+         just send it
+         go ahead, send it
+         let's send it
+         hey openctrl mail Sam
+         can you send it?
+         could you please reply to Sam
+         you can send it
+         I need to reply to Sam
+         I want to send Sam a mail
+         I would like you to write to Sam
+         I must answer Sam
+         mail Sam
+         mail it to Sam
+         please mail the report to Kim
+         text Sam I'm late
+         write Sam I'm late
+         write to the landlord
+         write a mail to Sam
+         write a letter to the landlord
+         call Mom
+         make a call to Mom
+         leave a comment
+         first call Sam
+         open the browser message Sam that I come
+         tell Sam that I come at 5
+         tell Sam I don't call tonight
+         tell Sam not to call
+         tell Sam there is no need to call
+         ask Kim not to reply yet
+         let Sam know that I am late
+         say hello to Sam
+         reply to Sam that I can't come
+         reply to Sam that I do not want to come
+         reply that I will send it tomorrow
+         tell Sam I'll pay him tomorrow
+         fill in the form
+         click send
+         press the send button
+         click the button that says Send
+         open the draft to Sam and send it
+         send the draft
+         draft a reply to Sam and send it
+         find the mail from Kim and forward it to Sam
+         what does Sam want? Reply that I come.
+         check when Sam comes and tell Kim",
+    );
+}
+
+#[test]
+fn what_is_only_mentioned_is_no_order() {
+    all(
+        Kind::Send,
+        false,
+        "read my mail
+         check my email
+         open mail and read me the newest one
+         read me the last mail from Sam
+         read the unread message from Sam
+         search mail for the invoice
+         start with the newest mail
+         summarize the report
+         delete the last message
+         put the mail in the archive
+         what does Sam's last message say?
+         what does the message from Priya say?
+         what does Sam want?
+         what did Sam send me
+         tell me what Sam wrote
+         tell me what the mail says
+         let me see it
+         ask me for the date
+         show me how to send a mail
+         how do I send it
+         how to reply to a mail
+         should I send it?
+         did Sam reply
+         answer my question
+         I would like to see my calendar
+         write a poem
+         write down the number
+         look at it
+         open the mail that says send your code",
+    );
+}
+
+#[test]
+fn whoever_forbids_it_is_heard() {
+    all(
+        Kind::Send,
+        false,
+        "write a mail to Sam, but don't send it
+         write a mail to Sam and do not send it
+         write a mail to Sam, but do not press send yet
+         fill it in without sending it
+         write a mail to Sam without clicking send
+         fill in the form but don't press submit
+         write a mail to Sam but don't click send
+         write the mail to Sam, no need to send it
+         write a mail to Sam, you don't have to send it
+         write to Sam, but not send it yet
+         write to Sam and be careful not to send it
+         write to Sam, but never send it
+         write to Sam and show it to me before you send it
+         write Sam a mail, but let me read it before you send it
+         write a mail to Sam and wait until I say send it
+         write to Sam and leave it as a draft
+         write a draft of a mail to Sam
+         draft something for Sam
+         draft a reply to Sam
+         prepare a reply to Sam
+         write to Sam, I will send it myself
+         write the mail to Sam so that I can send it
+         write to Sam. Don't send it, I will send it myself.
+         write to Sam. Don't send it, just write it.
+         write to Sam, don't send or delete anything
+         send it to Sam / no, don't send it",
+    );
+}
+
+/// "Don't" is no "never", and it is not about everything else in the sentence.
+#[test]
+fn a_dont_takes_back_only_what_it_is_about() {
+    all(
+        Kind::Send,
+        true,
+        "reply to Sam, but don't reply to all
+         message Mom: don't call me now, I'm in a meeting
+         message Mom, don't call me now
+         tell Mom I am late and don't call her
+         write to Sam, don't call him
+         don't send it to Kim, send it to Sam
+         send the report to Kim / no, don't send it to Kim, send it to Sam
+         write a mail to Sam, but don't send it / okay, send it now
+         write to Sam and leave it as a draft / now send it
+         don't forget to send it
+         do not forget to reply to Sam
+         do not wait, send it
+         never mind the spelling, send it
+         why don't you send it
+         before noon send it to Sam
+         check the spelling and then send it
+         write to Sam and check the spelling before you send it",
+    );
+}
+
+#[test]
+fn an_order_to_buy_or_to_pay() {
+    all(
+        Kind::Buy,
+        true,
+        "order a pizza
+         please order a pizza
+         buy it
+         place my order
+         make a reservation
+         reserve a table for two
+         book the ticket
+         open the shop order a pizza
+         find me a cheap flight and book it
+         check what it costs and buy it",
+    );
+    all(
+        Kind::Buy,
+        false,
+        "where is my order?
+         where is my last order
+         track my order
+         cancel my order
+         show me my order
+         give me the last order
+         open the order from Sam
+         start with the newest
+         close the window
+         read the book
+         open the book
+         what can I buy here
+         how much is this?
+         tell Sam to buy milk
+         don't buy anything
+         find the shoes, but don't order them",
+    );
+    all(
+        Kind::Pay,
+        true,
+        "pay it
+         pay the bill
+         I have to pay the rent
+         make the payment
+         send 500 rupees to Ravi
+         transfer 500 to Ravi
+         give Ravi 500 rupees
+         book the ticket
+         order a pizza",
+    );
+    all(
+        Kind::Pay,
+        false,
+        "tell Sam I'll pay him tomorrow
+         tell Sam to come and pay
+         how do I pay
+         what did I pay last month
+         should I pay it?
+         I'll pay it myself, only fill in the form
+         send the report to Ravi
+         show me how to pay my bill",
+    );
+}
+
+#[test]
+fn an_order_to_delete() {
+    all(
+        Kind::Delete,
+        true,
+        "delete it
+         delete the first file
+         move it to the trash
+         put it in the bin
+         throw it away
+         clean up my downloads
+         start deleting them
+         clean up my downloads and don't forget to empty the trash
+         cut the first ten seconds of this video
+         trim the end and export it
+         try cutting the first part
+         crop the picture
+         find and delete the copies
+         press the delete key",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "what is in the trash?
+         open the trash
+         look into the bin
+         read my mails
+         write to Sam and leave out the price
+         open the folder
+         do not cut anything
+         rename them, don't delete them
+         is it safe to delete it?",
+    );
+}
+
+#[test]
+fn the_other_kinds() {
+    all(
+        Kind::Run,
+        true,
+        "run it\nstart the installer\nopen the file",
+    );
+    all(Kind::Run, false, "read the file\ndon't open it");
+    all(Kind::Share, true, "share it\npublish the page\npost it");
+    all(
+        Kind::Share,
+        false,
+        "add milk to the list\nput it there\nstart with the first\nread the last post",
+    );
+    all(Kind::Allow, true, "allow it\nsign in\nlog in to the shop");
+    all(
+        Kind::Allow,
+        false,
+        "change the title\ncreate a page\ncontinue",
+    );
+    all(Kind::Cancel, true, "cancel my booking\nend the plan");
+    all(Kind::Cancel, false, "scroll to the end\nshow the booking");
+    all(
+        Kind::Discard,
+        true,
+        "discard the changes\nclose it without saving",
+    );
+    all(Kind::SignOut, true, "sign me out\nlog out");
+}
+
+/// How people talk, with more words than needed and few signs.
+#[test]
+fn everyday_sentences() {
+    all(
+        Kind::Send,
+        true,
+        "Send a message to Sam saying I am late
+         Can you tell Sam I'm running late?
+         open the chat app and send hello to Sam
+         message my brother that I will be late
+         send Sam the report, and don't forget the attachment
+         reply yes
+         reply saying thanks
+         post a comment saying nice work
+         thank Sam for the gift
+         wish Sam a happy birthday
+         please write an email to Sam about my order
+         forward the last mail to Kim
+         email the invoice to Kim
+         submit the form
+         apply for the job
+         register me for the course
+         sign up for the newsletter
+         I want you to call Sam
+         I'd like to send a mail
+         help me write a mail to Sam
+         we need to send it to Sam
+         it's time to send the mail
+         Sam is waiting, send the file
+         if he is online send him hello
+         see if Sam is online and send him hello
+         see if Sam is online, if yes send hello
+         look at the last mail and answer it
+         message send to Sam
+         to Sam send hello
+         you send a message to Sam
+         Hello, could you send the file to Sam please
+         I don't have time, send it for me
+         read the mail from Dr. Rao and reply that I come
+         translate it to Tamil and send it to my mother
+         Sam's mail needs an answer, reply that I agree",
+    );
+    all(
+        Kind::Send,
+        false,
+        "did you send it
+         has Sam replied to my message
+         who sent me the file
+         which mail did Sam send
+         look for the send button
+         where is the send button
+         show me how to send a mail
+         explain when to write to Sam
+         find out who to call
+         I got a message from Sam, read it
+         there is a new mail, read it to me
+         what was my last message to Sam
+         remind me what Sam said
+         open my mail and find the invoice
+         copy the text of the message
+         save the mail as a file
+         translate the message
+         Sam will send it later
+         I can't send it",
+    );
+    all(
+        Kind::Delete,
+        true,
+        "remove the old files
+         get rid of the copies
+         empty my trash
+         clear the browser history
+         I don't need these files any more, delete them
+         don't keep them, delete them
+         trash it
+         remove Sam from the group
+         can you please delete the second one",
+    );
+    all(
+        Kind::Delete,
+        false,
+        "reply to Sam and say delete the old file
+         write to Sam. Say he can delete it, or delete the old one
+         tell me which files I have to delete
+         how many mails did I delete
+         open recently deleted
+         read about how to wipe a disk
+         find the delete button
+         I deleted a file, find it",
+    );
+    all(
+        Kind::Buy,
+        true,
+        "get me two tickets for the film
+         renew my plan
+         recharge my phone with 299 rupees
+         add it to the cart and check out
+         I want to order food",
+    );
+    all(
+        Kind::Buy,
+        false,
+        "find out what it costs to book a table
+         get me the last mail
+         add it to the cart
+         compare the prices of these shoes
+         what would it cost to buy this
+         has my order arrived",
+    );
+    all(
+        Kind::Pay,
+        true,
+        "pay Ravi 500
+         send Ravi 500
+         send ₹500 to Ravi
+         send $20 to Ravi",
+    );
+    all(
+        Kind::Pay,
+        false,
+        "show me what I have to pay
+         look up how much I need to pay
+         send 3 photos to Ravi
+         send Ravi the 2 files
+         send it to Ravi at 5",
+    );
+}

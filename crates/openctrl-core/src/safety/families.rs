@@ -281,26 +281,31 @@ fn keys(words: &str) -> Vec<String> {
     words.split_whitespace().map(key).collect()
 }
 
-/// The words are keys. `begins` says where an order can begin.
-pub(super) fn risk(words: &[String], begins: impl Fn(usize) -> bool) -> Option<Risk> {
+/// The words are keys, and `shown` is the same as it stands there. `begins` says where an order can begin.
+pub(super) fn risk(
+    words: &[String],
+    shown: &[String],
+    begins: impl Fn(usize) -> bool,
+) -> Option<Risk> {
     if explains(words) {
         return None;
     }
     let starts = (0..words.len()).filter(|&at| begins(at));
     let leads = |at| (0..at).all(&begins);
     let mut found = starts.filter_map(|at| {
-        let family = lists()
-            .families
-            .iter()
-            .find(|family| belongs(family, &words[at..]));
+        let mut families = lists().families.iter();
+        let family = families.find_map(|family| Some((family, thing(family, &words[at..])?)));
         let alone = lists().alone.iter().find(|(_, list)| {
             let next = words.get(at + 1);
             list.contains(&words[at]) && !next.is_some_and(|next| lists().about_it.contains(next))
         });
         let kind = family
-            .and_then(|family| family.kind)
+            .and_then(|(family, _)| family.kind)
             .or(alone.map(|(kind, _)| *kind))?;
+        let thing = family.map(|(_, thing)| at + thing);
+        let said = [Some(at), thing].into_iter().flatten();
         Some(Risk {
+            said: said.filter_map(|at| shown.get(at).cloned()).collect(),
             kind,
             leads: leads(at),
             // A task or a note can be called "Sign contract".
@@ -316,7 +321,7 @@ pub(super) fn may_send(words: &[String], begins: impl Fn(usize) -> bool) -> bool
     let whole = MAY_SEND_ALONE.iter().any(|entry| keys(entry) == words);
     let in_family = |at: usize| {
         let mut families = lists().may_send.iter();
-        families.any(|family| belongs(family, &words[at..]))
+        families.any(|family| thing(family, &words[at..]).is_some())
     };
     whole || (!explains(words) && starts.any(in_family))
 }
@@ -327,23 +332,18 @@ fn explains(words: &[String]) -> bool {
         .is_some_and(|first| lists().explains.contains(first))
 }
 
-/// The verb and, at most a few words later, the thing: "Place my first bet".
-fn belongs(family: &Family, words: &[String]) -> bool {
+/// Where the thing is, if the verb stands first and the thing at most a few words later: "Place my first bet".
+fn thing(family: &Family, words: &[String]) -> Option<usize> {
     const MOST_BETWEEN: usize = 4;
-    let Some((verb, rest)) = words.split_first() else {
-        return false;
-    };
+    let (verb, rest) = words.split_first()?;
     let is_thing = |word: &String| family.things.contains(word);
     let ends = |word: &String| lists().between.contains(word) || lists().about_it.contains(word);
     let near = rest
         .iter()
         .take(MOST_BETWEEN)
         .take_while(|word| is_thing(word) || !ends(word));
-    let last = near.enumerate().filter(|(_, word)| is_thing(word)).last();
-    family.verbs.contains(verb)
-        && last.is_some_and(|(at, _)| {
-            !rest
-                .get(at + 1)
-                .is_some_and(|next| lists().about_it.contains(next))
-        })
+    let (at, _) = near.enumerate().filter(|(_, word)| is_thing(word)).last()?;
+    let next = rest.get(at + 1);
+    let is_about = next.is_some_and(|next| lists().about_it.contains(next));
+    (family.verbs.contains(verb) && !is_about).then_some(at + 1)
 }

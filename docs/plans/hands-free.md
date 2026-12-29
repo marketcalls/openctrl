@@ -77,6 +77,13 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **Instead of an answer to that question,** the person can go on writing. Before a new line, a correction and the next "type …",
   openctrl writes the sentences that wait. "Scratch that" leaves them out and changes nothing in the text. Before "send it",
   "press enter" and "click send" it asks once more. Any other clear command drops them.
+- **With the questions switched off,** nobody hears "Write this, or do it?". After a text, "open …", "search for …", "can you tell
+  me …" and a question with "what" or "how" are for openctrl. Everything else is written, also "delete the old version", because
+  "scratch that" takes a text back and nothing takes back what was deleted. "Type I am late and send it to Sam" goes to the AI,
+  "type I will sign it and send it back" is written. A number, a key or the whole name of a button is an order by itself.
+- **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
+  words are for the window behind it.
+- **A question while a task runs** gets its answer below the running step, and the task goes on.
 - **Signs in a dictated text** are comma, full stop, question mark, exclamation mark, and open or close bracket and quote. After
   "a", "the" or "this" they stay words, and so does "a new line of code". Period, colon and dash count only after "insert" and
   "replace", because they are ordinary words, too. Whoever types the command into the bar gets the words as they are.

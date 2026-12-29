@@ -1,6 +1,7 @@
 //! Signs and new lines that are said in the middle of a text.
 
 use super::*;
+use crate::Wish;
 
 /// Said aloud. Whoever types into the bar has the signs on the keyboard.
 fn hears(text: &str, desk: &mut Desk) -> Touched {
@@ -158,4 +159,42 @@ fn a_mere_translation_is_not_written_without_a_question() {
     typed.is_unanswered(translated.clone());
     let what = typed.what_waits(Some(&line), &said, &look);
     assert_eq!(what, Waiting::Asked(translated));
+}
+
+/// For whoever wants no questions. What only the reader of the text could mean stays text.
+#[test]
+fn an_order_is_told_from_the_next_sentence() {
+    for said in [
+        "Open the calculator.",
+        "please scroll down",
+        "Now search for shoes",
+        "Tell me a joke.",
+        "What is the capital of France?",
+        "How far is the moon?",
+        "Can you tell me how far the moon is?",
+        "Could you please tell me the time",
+        "Would you show me the calendar?",
+        "Will you translate this?",
+        "can you scroll down",
+        "Do you know how far the moon is?",
+        "Okay, can you summarize it?",
+    ] {
+        assert!(sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
+    }
+    for said in [
+        "Delete the old version.",
+        "I will be late.",
+        "Tell Sam that I am late.",
+        "What a day",
+        "Is it going to rain tomorrow?",
+        "Can you check the numbers?",
+        "Could you take a look?",
+        "Can you send it by Monday?",
+        "Can you come on Friday?",
+        "Do you know Sam?",
+        "Do you know what I mean",
+        "Can I tell you something?",
+    ] {
+        assert!(!sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
+    }
 }

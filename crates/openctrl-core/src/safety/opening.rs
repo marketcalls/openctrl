@@ -1,11 +1,12 @@
 //! Opening a file can start a program. Whichever way it is opened, the rule for it is here: a double click, a key, a menu, a
 //! button beside a download, another app.
 
-use super::decision::{Decision, ask, of_kind};
+use super::decision::{self, Decision, ask};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, Meaning};
 use super::names::{self, shown};
 use super::places;
+use super::unasked::Act;
 use crate::action::Action;
 use crate::screen::{Control, Role};
 
@@ -74,7 +75,14 @@ impl Judge<'_> {
             let names: Vec<_> = named.iter().map(|name| shown(name, NAME)).collect();
             about = format!("{}\n{about}", names.join("\n"));
         }
-        of_kind(Kind::Run, ask(title, self.place(&about), "Open", true))
+        let asked = ask(title, self.place(&about), "Open", true);
+        // Whoever says "open the invoice" does not mean a program that is called so.
+        let programs = programs.iter().map(|file| Act::program(file));
+        let acts = match programs.len() {
+            0 => vec![Act::of(Kind::Run)],
+            _ => programs.collect(),
+        };
+        decision::needs(asked, |needs| needs.acts.extend(acts))
     }
 
     /// What a press on this opens. A single click on a file only selects it.

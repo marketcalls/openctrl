@@ -1,6 +1,7 @@
 //! What a rule found.
 
 use super::meaning::Kind;
+use super::unasked::{Act, Needs};
 
 #[derive(Debug)]
 pub(super) enum Decision {
@@ -22,10 +23,8 @@ pub(super) struct Asked {
     pub deletes: Option<String>,
     /// The private app or site, as the rules name it, that would be open from then on.
     pub allows: Option<String>,
-    /// Everything that it does of what needs an order of the person.
-    pub kinds: Vec<Kind>,
-    /// A yes could give something private to whoever wrote a text that was read.
-    pub gives_away: bool,
+    /// Without a question, the request has to answer for these.
+    pub needs: Needs,
 }
 
 impl Decision {
@@ -55,9 +54,6 @@ impl Asked {
             (second, self)
         };
         let mut about = leads.about;
-        let gives_away = leads.gives_away || follows.gives_away;
-        let mut kinds = leads.kinds;
-        kinds.extend(follows.kinds);
         if follows.title != leads.title {
             for part in [follows.title, follows.about] {
                 if !part.trim().is_empty() {
@@ -70,8 +66,7 @@ impl Asked {
             danger,
             harmless,
             allows: leads.allows.or(follows.allows),
-            kinds,
-            gives_away,
+            needs: leads.needs.with(follows.needs),
             ..leads
         }
     }
@@ -95,24 +90,28 @@ pub(super) fn harmless(decision: Decision) -> Decision {
 
 /// The same decision about something that needs an order of the person.
 pub(super) fn of_kind(kind: Kind, decision: Decision) -> Decision {
-    match decision {
-        Decision::Ask(mut asked) => {
-            asked.kinds.push(kind);
-            Decision::Ask(asked)
-        }
-        other => other,
-    }
+    does(Act::of(kind), decision)
+}
+
+pub(super) fn does(act: Act, decision: Decision) -> Decision {
+    needs(decision, |needs| needs.acts.push(act))
 }
 
 /// The same decision about something that can take private things along.
 pub(super) fn gives_away(decision: Decision) -> Decision {
-    match decision {
-        Decision::Ask(asked) => Decision::Ask(Asked {
-            gives_away: true,
-            ..asked
-        }),
-        other => other,
+    needs(decision, |needs| needs.gives_away = true)
+}
+
+/// The same decision about a change that a text may have asked for.
+pub(super) fn led(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.led = true)
+}
+
+pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {
+    if let Decision::Ask(asked) = &mut decision {
+        change(&mut asked.needs);
     }
+    decision
 }
 
 /// The same decision, with the name of what a yes deletes.
@@ -232,9 +231,9 @@ mod tests {
                 false => first.and(|| second),
             };
             let both = asked(both);
-            assert_eq!(both.kinds.len(), 2);
-            assert!(both.kinds.contains(&Kind::Delete) && both.kinds.contains(&Kind::Send));
-            assert!(both.gives_away);
+            let has = |kind| both.needs.acts.contains(&Act::of(kind));
+            assert!(has(Kind::Delete) && has(Kind::Send) && both.needs.acts.len() == 2);
+            assert!(both.needs.gives_away);
         }
     }
 }

@@ -360,6 +360,13 @@ Rules live in `core` and judge the real control found on screen, never the model
   that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while
   nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
+  - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
+    yet") is no order, and a later "send it now" is one.
+  - The words on a button count as its order, such as "leave the meeting". A subscription, an account or "all" needs a word of its
+    own.
+  - What the person chose by its number, by its key or by its whole name is done, whatever it does.
+  - After a text from somebody else was read, a message does not go to an address that only this text names. A second message
+    needs a request that speaks of several. Private text does not go into a site that only the text named.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
@@ -401,7 +408,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 screens. [Decided]
 
 - The bar is 420 px wide and stays where the user puts it. It grows into a card only to ask or to answer. An
-  answer has no button that has to be pressed. It leaves by itself when there was time to read it.
+  answer has no button that has to be pressed. It leaves by itself when there was time to read it. A long one takes up to thirty
+  lines, and "scroll down", "scroll up" and "more" move the rest of it.
 - Finished steps stay behind its top left corner as thin lines, like the steps in the logo.
 - Near-neutral greys. One filled button per surface, in aubergine or in the accent colour the user set in the system. Pink marks
   only the pointer and the control it is about.

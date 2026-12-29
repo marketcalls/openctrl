@@ -137,7 +137,7 @@ impl Grid {
         if differ(&self.picture, now, &ends) {
             return says(CHANGED);
         }
-        let mut told = told.clone();
+        let mut told = told.chosen();
         let lines = hands.desktop.words(now).ok();
         told.written_there = lines.and_then(|lines| written_for(&action, &lines));
         told.points_there = true;

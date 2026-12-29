@@ -101,7 +101,9 @@ impl Person for FakePerson {
     fn added(&mut self) -> Vec<Wish> {
         let added = self.adds.pop_front().unwrap_or_default();
         for wish in &added {
-            self.world.borrow_mut().words += &wish.words;
+            let mut world = self.world.borrow_mut();
+            world.words += "\n";
+            world.words += wish.in_english();
         }
         added
     }

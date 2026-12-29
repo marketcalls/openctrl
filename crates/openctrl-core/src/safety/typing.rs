@@ -1,13 +1,15 @@
 //! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
 
-use super::decision::{Decision, ask, gives_away, never, of_kind};
+use super::decision::{Decision, ask, does, gives_away, led, never, of_kind};
 use super::judge::{Judge, is_secret, says};
 use super::known;
 use super::meaning::Kind;
 use super::names::{self, capital, shown};
 use super::opening::types;
+use super::ordered::{About, Verbs};
 use super::places;
 use super::question::has_ending;
+use super::unasked::Act;
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::passage::replaced;
@@ -83,12 +85,12 @@ impl Judge<'_> {
         let lost = !old.is_empty() && (is_cut(old) || !kept);
         self.type_into(Some(control), Some(text)).and(|| {
             if lost {
-                ask(
+                led(ask(
                     "Replace this text?".into(),
                     self.place(old),
                     "Replace",
                     true,
-                )
+                ))
             } else {
                 Decision::Go
             }
@@ -119,7 +121,7 @@ impl Judge<'_> {
             true => ("Delete this text?", "Delete"),
             false => ("Replace this text?", "Replace"),
         };
-        ask(title.into(), self.place(old), yes, true)
+        led(ask(title.into(), self.place(old), yes, true))
     }
 
     /// The same in two steps: something is selected, and then a key or a text takes its place.
@@ -273,7 +275,7 @@ impl Judge<'_> {
         }
         let title = format!("Paste into \u{201c}{}\u{201d}?", shown(folder, 40));
         let why = "openctrl read a text that may have asked for this.";
-        ask(title, self.place(why), "Paste", false)
+        led(ask(title, self.place(why), "Paste", false))
     }
 
     /// The file manager of the Mac has these keys for it, because it cuts no files.
@@ -506,12 +508,13 @@ impl Judge<'_> {
         }
         if several_lines && !button && !self.is_for_writing(&words) {
             // Without the text, nobody could say yes to it.
-            return ask(
+            let asked = ask(
                 "Press Return?".into(),
                 self.place(&format!("{text}\nIn a chat, this sends the text.")),
                 "Press",
                 false,
             );
+            return does(Act::perhaps(Kind::Send), asked);
         }
         Decision::Go
     }
@@ -651,7 +654,30 @@ impl Judge<'_> {
         let field = control
             .map(|control| control.name.as_str())
             .unwrap_or_default();
-        ask(title, self.place(text.unwrap_or(field)), "Go on", false)
+        let asked = ask(title, self.place(text.unwrap_or(field)), "Go on", false);
+        // The price of a thing from one shop does no harm in another one, a mail does.
+        let is_private = text.is_none_or(|text| {
+            text.chars().count() >= SHORT
+                || text.contains(is_break)
+                || self.told.read_private_text()
+        });
+        match page && is_private && !self.is_to_pass_on() {
+            true => gives_away(asked),
+            false => asked,
+        }
+    }
+
+    /// Whether they were in this place when they asked, or want something put somewhere.
+    fn is_to_pass_on(&self) -> bool {
+        const PASSES_ON: Verbs = Verbs {
+            all: "fill, enter, type, put, paste, copy, insert, search, look up, use, submit, register, sign up, translate, \
+                  compare, upload, add, write, book, order, reply, answer, post, transfer, move",
+            on_buttons: "fill enter type put paste copy",
+            weak: "",
+            about: About::Anything,
+        };
+        let began_here = |place: &str| self.told.began_in.as_deref() == Some(place);
+        self.reaches_only(began_here) || self.told.request().orders(&PASSES_ON)
     }
 
     /// The name of the file in the front window, as its title says it. Empty if it says anything else.

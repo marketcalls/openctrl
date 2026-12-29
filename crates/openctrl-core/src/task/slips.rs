@@ -6,6 +6,7 @@ use super::*;
 use crate::Wish;
 use crate::action::Keys;
 use crate::ai::Step;
+use crate::scene::Scene;
 use crate::screen::ControlId;
 use std::time::Duration;
 
@@ -227,6 +228,42 @@ fn a_question_in_between_does_not_end_the_task() {
     let report = form.play("fill it in");
     assert_eq!(report.outcome, answered("It costs 45 euros."));
     assert_eq!(report.turns, 3);
+}
+
+/// A task can take minutes, and the person is waiting for the answer now.
+#[test]
+fn the_answer_to_a_question_in_between_is_shown_at_once() {
+    let replies = [
+        says([fill("Body", "Hall")]),
+        says([say("It costs 45 euros."), press("Light")]),
+        says([press("Light")]),
+        says([done("Filled in.")]),
+    ];
+    let mut form = stage(page(), replies);
+    form.person.adds = [vec![], vec![], vec!["what does it cost?".into()]].into();
+    form.play("fill it in");
+    let shown = |scene: &Scene| match scene {
+        Scene::Working(progress) => progress.said.clone(),
+        _ => None,
+    };
+    let said: Vec<_> = form.person.scenes.iter().map(shown).collect();
+    let first = said.iter().position(Option::is_some).expect("an answer");
+    let answer = Some("It costs 45 euros.".to_owned());
+    assert!(said[first..].iter().all(|it| *it == answer), "{said:?}");
+    assert!(said.len() - first > 1, "it stays: {said:?}");
+}
+
+/// What the AI says by itself comes at the end.
+#[test]
+fn nothing_else_is_shown_during_the_task() {
+    let replies = [
+        says([say("I see the form."), press("Light")]),
+        says([done("Filled in.")]),
+    ];
+    let mut form = stage(page(), replies);
+    form.play("fill it in");
+    let said = |scene: &Scene| matches!(scene, Scene::Working(it) if it.said.is_some());
+    assert!(!form.person.scenes.iter().any(said));
 }
 
 /// "This slot was just taken." The AI wrote "done" before it could read that.

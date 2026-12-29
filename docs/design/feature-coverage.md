@@ -14,9 +14,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Typed commands, history with up and down arrows, example prompts | 1 |
-| Add to or correct a task while it runs. By voice this is built; by typing not yet | 1 |
+| Add to or correct a task while it runs, or ask something: the answer shows at once and the task goes on. By voice this is built; by typing not yet | 1 |
 | Answers about what is on screen, next to what they are about | 1 |
-| Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed | 1 |
+| Streaming reply cards: Markdown, copy, recall last reply, hover to pause; long replies scroll at reading speed. Built: a long reply gets more of the screen, and "scroll down" or "more" moves it | 1 |
 | Remembers the conversation; start afresh at any time; history can be turned off. Built: the next command knows the last twelve of the last hour, and "forget that" begins anew; nothing of it is written to the disk | 1 |
 | Understands "this" and "here": what is under the pointer, the selected text or the selected files | 1 |
 | Personal memory: say "remember that ..." to add; open, clear or turn off | 5 |
