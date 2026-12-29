@@ -140,6 +140,31 @@ fn look_until(windows: &mut Windows, is_ready: impl Fn(&Look) -> bool) -> Look {
     look.unwrap_or_else(|| panic!("never ready: {:#?}", windows.look(false)))
 }
 
+/// A browser that has just opened still builds up its window, and that moves the page or makes it anew. The task loop waits for
+/// it too, and looks again if something has gone.
+fn look_at_rest(windows: &mut Windows, is_ready: impl Fn(&Look) -> bool) -> Look {
+    // Browsers write into the names of their tabs how much memory these use.
+    let shown = |look: &Look| -> Vec<_> {
+        let steady = look.controls.iter().filter(|it| it.role != Role::Tab);
+        steady.map(|it| (it.name.clone(), it.place)).collect()
+    };
+    let mut last = look_until(windows, &is_ready);
+    let rested = wait_for(|| {
+        windows.settle(Duration::from_secs(1));
+        let now = windows.look(false).ok().filter(&is_ready)?;
+        let (before, now) = (shown(&std::mem::replace(&mut last, now)), shown(&last));
+        let changed = before.iter().zip(&now).find(|(before, now)| before != now);
+        println!(
+            "{} controls, then {}, first change {changed:?}",
+            before.len(),
+            now.len()
+        );
+        (before == now).then_some(())
+    });
+    assert!(rested.is_some(), "never at rest: {last:#?}");
+    last
+}
+
 fn title(look: &Look) -> &str {
     look.window.as_ref().map_or("", |it| it.title.as_str())
 }
@@ -558,9 +583,13 @@ fn a_browser_behind_another_window_tells_its_address_the_first_time() {
     let page = folder.write("outer.html", OUTER);
     folder.write("inner.html", INNER);
     let (_browser, _program) = browse(&folder, &page);
-    let _front = open("CabinetWClass", || {
+    let front = open("CabinetWClass", || {
         explorer(&folder.0.display().to_string());
     });
+    // The folder can take seconds to open while a browser starts. This one sees only the folder, so nobody asks the browser yet.
+    let mut only_folder = Windows::only(system::app_of(front.0));
+    let look = look_until(&mut only_folder, |it| !it.controls.is_empty());
+    assert!(look.others.iter().all(|it| it.address.is_none()));
     // Not limited to one process, because these are two.
     let mut windows = Windows::new(Path::new(""));
     let start = Instant::now();
@@ -585,7 +614,7 @@ fn a_page_hears_of_a_message_that_was_changed() {
     let (opened, _browser) = browse(&folder, &page);
     let mut windows = Windows::only(system::app_of(opened.0));
     let is_message = |it: &&Control| it.name == "Message" && it.value.is_some();
-    let look = look_until(&mut windows, |it| {
+    let look = look_at_rest(&mut windows, |it| {
         it.controls.iter().any(|it| is_message(&it))
     });
     let message = look.controls.iter().find(is_message).unwrap();
@@ -652,10 +681,10 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
     let (opened, _browser) = browse(&folder, &page);
     let mut windows = Windows::only(system::app_of(opened.0));
     let start = Instant::now();
-    let look = look_until(&mut windows, |it| {
+    let look = look_at_rest(&mut windows, |it| {
         it.controls.iter().any(|it| it.name == "Pay now")
     });
-    println!("the first look came after {:?}", start.elapsed());
+    println!("the page was at rest after {:?}", start.elapsed());
     let is_at = |address: &Option<Result<String, Unreadable>>, end: &str| {
         let address = address.as_ref().and_then(|it| it.as_ref().ok());
         address.is_some_and(|it| it.starts_with("file:///") && it.ends_with(end))
