@@ -593,6 +593,10 @@ impl Desk {
         seen: &Reading,
         index: usize,
     ) -> Result<(), Trouble> {
+        if matches!(found.action, Action::Scroll { .. } | Action::WaitFor(..)) {
+            // They send and change nothing, whatever stands there. A page that never looks the same can still be scrolled.
+            return Ok(());
+        }
         let limits = || Limits::new(AROUND, MOST_NODES, true);
         let near = near(seen, index, front.window.dialog, |part| {
             read(&self.uia, &front.only(part), &limits())

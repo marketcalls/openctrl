@@ -41,6 +41,33 @@ fn a_window_that_never_looks_the_same_can_be_waited_for() {
     }
 }
 
+/// Scrolling sends and changes nothing, so it does not matter what else goes on in the window. Browsers even write into the
+/// names of their tabs how much memory these use.
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_never_looks_the_same_can_be_scrolled() {
+    let mut bench = Bench::with("counting");
+    let look = bench.look();
+    let line = id(&look, Role::Row, "Line 3");
+    for control in [Some(line), None] {
+        let scroll = Action::Scroll {
+            control,
+            direction: Direction::Down,
+            pages: 0.8,
+        };
+        assert_eq!(bench.run(&look, scroll), Ok(None), "{control:?}");
+    }
+    // Whatever does something still needs what was judged.
+    let send = Action::Press(id(&look, Role::Button, "Send"));
+    let target = bench.windows.find(&send, &look).unwrap();
+    thread::sleep(A_WHILE);
+    let done = bench
+        .windows
+        .act(approve(&send, &target), &Signal::default());
+    assert_eq!(done, Err(Trouble::Gone));
+    assert!(!bench.rest().iter().any(|it| it.starts_with("pressed")));
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
