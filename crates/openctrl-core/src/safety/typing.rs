@@ -824,6 +824,8 @@ impl Judge<'_> {
         let dialog = self.in_dialog();
         match name {
             "main v" | "main shift v" | "main alt shift v" => self.type_into(Some(control), None),
+            // Opens the field for the path of a folder.
+            "main shift g" if dialog && !on_windows => Decision::Go,
             // In a dialog the same keys can press a button, whatever the menu says.
             _ if dialog && !edits => self.unknown_keys(&named(keys)),
             "main w" | "main shift w" | "main q" | "alt f4" => self.close(),

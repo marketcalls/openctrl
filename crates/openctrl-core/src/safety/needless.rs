@@ -445,6 +445,49 @@ fn digits_go_into_a_part_of_a_date() {
     ]);
 }
 
+/// openctrl itself tells the AI to use these keys where a file is saved. They only open the field for the path.
+#[test]
+fn choosing_the_folder_for_a_file_by_its_path_does_not_ask() {
+    let save = ["Save As:", "Where:", "Documents", "Cancel", "Save"];
+    let question = [
+        "Do you want to save the changes?",
+        "Don\u{2019}t Save",
+        "Save",
+    ];
+    let keys = |keys: &str| key(keys, Role::TextField, "Save As:");
+    go([
+        keys("main shift g").app("TextEdit", EDITOR).dialog(&save),
+        keys("main shift g").dialog(&save),
+    ]);
+    asks([
+        // These press a button.
+        keys("main d").app("TextEdit", EDITOR).dialog(&question),
+        keys("main backspace")
+            .app("TextEdit", EDITOR)
+            .dialog(&question),
+        keys("main shift d").app("TextEdit", EDITOR).dialog(&save),
+        keys("main g").app("TextEdit", EDITOR).dialog(&save),
+        keys("main r").app("TextEdit", EDITOR).dialog(&save),
+        keys("main alt shift g")
+            .app("TextEdit", EDITOR)
+            .dialog(&save),
+        // On Windows and in another language nobody knows what they do.
+        keys("main shift g")
+            .app("Notepad", "notepad.exe")
+            .dialog(&save),
+        keys("main shift g")
+            .app("TextEdit", EDITOR)
+            .dialog(&save)
+            .language(Some("de")),
+        // What comes after it is judged as before.
+        button("Replace").app("TextEdit", EDITOR).dialog(&[
+            "\u{201c}Budget\u{201d} already exists. Do you want to replace it?",
+            "Cancel",
+            "Replace",
+        ]),
+    ]);
+}
+
 /// The question must never say the opposite of what the button does.
 #[test]
 fn saving_and_forbidding_do_not_ask_in_a_dialog_about_the_loss() {
