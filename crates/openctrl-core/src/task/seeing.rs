@@ -9,7 +9,9 @@ use crate::drawing::{Drawing, Spot};
 use crate::privacy::MaskedPicture;
 use crate::screen::{ControlId, Picture, Place, Role, Word};
 use png::{BitDepth, ColorType, Decoder, Encoder};
+use std::cell::Cell;
 use std::io::Cursor;
+use std::time::Duration;
 
 fn place(x: f32, y: f32, width: f32, height: f32) -> Place {
     Place {
@@ -615,6 +617,215 @@ fn a_blinking_caret_does_not_keep_a_task_going() {
         "{:?}",
         report.outcome
     );
+}
+
+fn down(on_what: &'static str) -> Cue {
+    let down = || Keys {
+        key: "down".into(),
+        ..Keys::default()
+    };
+    on(on_what, move |id| Action::Key(id, down()))
+}
+
+/// The sheet of `sheet` on a page with a title, and a list beside it.
+fn board_on_a_page() -> Vec<Pane> {
+    let mut panes = sheet();
+    let mut page = thing(Role::Group, "Sliding numbers", Effect::Nothing);
+    page.control.place = place(0.0, 0.0, 100.0, 80.0);
+    let mut list = thing(Role::List, "Levels", Effect::Nothing);
+    list.control.place = place(0.0, 80.0, 100.0, 20.0);
+    panes[0].things.extend([page, list]);
+    panes[0].things.push(button("Rotate", Effect::Nothing));
+    panes
+}
+
+/// The place has another shade after every moment of this kind.
+fn moves(stage: &Stage, when: Moment, black: Place) {
+    let mut is_there = false;
+    stage.world.borrow_mut().chaos = Some(Box::new(move |moment, world| {
+        if moment == when {
+            is_there = !is_there;
+            world.picture = Some(if is_there { with_black(black) } else { white() });
+        }
+    }));
+}
+
+const ON_THE_BOARD: Place = Place {
+    x: 20.0,
+    y: 5.0,
+    width: 8.0,
+    height: 8.0,
+};
+/// On the page of `board_on_a_page`, but not on its board.
+const BESIDE_IT: Place = Place {
+    y: 50.0,
+    ..ON_THE_BOARD
+};
+
+/// Many painted games cannot have the keyboard themselves and listen to the keys of the whole page.
+#[test]
+fn a_game_that_the_page_plays_with_its_keys_goes_on() {
+    let plays = |on_what: &'static str, black: Place| {
+        let replies = [(); 6].map(|()| says([down(on_what)]));
+        let mut stage = seeing(board_on_a_page(), replies);
+        let last = says([done("You won.")]);
+        stage.ai.replies.borrow_mut().push_back(last);
+        moves(&stage, Moment::Act, black);
+        let outcome = stage.play("play the game in front").outcome;
+        (outcome, stage.told_ai(1))
+    };
+    let (outcome, told) = plays("Sliding numbers", ON_THE_BOARD);
+    assert_eq!(outcome, Outcome::Done("You won.".into()));
+    assert!(told.contains("done.") && !told.contains("change"), "{told}");
+    // Something else on the page that moves says nothing about the key.
+    let (outcome, told) = plays("Sliding numbers", BESIDE_IT);
+    assert!(matches!(outcome, Outcome::Stuck(_)), "{outcome:?}");
+    assert!(told.contains("nothing changed on the screen"), "{told}");
+    // And the board does not lie in this list.
+    let (_, told) = plays("Levels", ON_THE_BOARD);
+    assert!(
+        told.contains("The list of controls shows no change"),
+        "{told}"
+    );
+}
+
+/// The photo has turned, and no name, value or place in the list says so. Whoever hears that nothing changed turns it once more.
+#[test]
+fn an_edit_that_only_the_picture_shows_is_not_called_nothing() {
+    let edits = |black: Place| {
+        let replies = [
+            says([press("Rotate"), done("Turned.")]),
+            says([done("Turned.")]),
+        ];
+        let mut stage = seeing(board_on_a_page(), replies);
+        stage.at(Moment::Act, move |world| {
+            world.picture = Some(with_black(black))
+        });
+        let outcome = stage.play("turn this photo").outcome;
+        assert_eq!(stage.inputs().len(), 1);
+        (outcome, stage.told_ai(1), pictures(&stage))
+    };
+    let (outcome, told, pictures) = edits(ON_THE_BOARD);
+    let why = "The list of controls shows no change, but the picture does. Look at it before you do this again.";
+    assert!(told.contains(why), "{told}");
+    for wrong in ["nothing changed", "changed nothing", "not finished"] {
+        assert!(!told.contains(wrong), "{wrong}: {told}");
+    }
+    // It has to look once, and the person hears nothing of a doubt that is none.
+    assert_eq!(pictures, [true, true]);
+    assert_eq!(outcome, Outcome::Done("Turned.".into()));
+    // What moves beside the photo does not belong to it.
+    let (outcome, told, _) = edits(BESIDE_IT);
+    assert!(told.contains("nothing changed on the screen"), "{told}");
+    assert!(told.contains("The last step changed nothing"), "{told}");
+    let unsure = "Turned.\nopenctrl saw no change on the screen after the last step.";
+    assert_eq!(outcome, Outcome::Said(unsure.into()));
+}
+
+/// It is told to look at the picture, so there has to be one, also if nobody spoke of a picture.
+#[test]
+fn whoever_is_to_look_at_the_picture_gets_it() {
+    let replies = [
+        says([look()]),
+        says([press("Rotate")]),
+        says([done("Turned.")]),
+        says([done("Turned.")]),
+    ];
+    let mut stage = seeing(board_on_a_page(), replies);
+    stage.at(Moment::Act, |world| {
+        world.picture = Some(with_black(ON_THE_BOARD))
+    });
+    stage.play("turn it");
+    assert_eq!(pictures(&stage)[..3], [false, true, true]);
+}
+
+/// An advertisement can be a picture without a name, too.
+#[test]
+fn a_small_picture_that_moves_is_no_sign_of_an_edit() {
+    let mut panes = board_on_a_page();
+    panes[0].things[2] = thing(Role::Image, "", Effect::Nothing);
+    let mut stage = seeing(panes, [says([press("Rotate")]), says([done("Turned.")])]);
+    stage.at(Moment::Act, |world| {
+        world.picture = Some(with_black(BESIDE_IT))
+    });
+    stage.play("turn this photo");
+    let told = stage.told_ai(1);
+    assert!(told.contains("nothing changed on the screen"), "{told}");
+}
+
+/// Otherwise the third edit in a row would end the task with "Nothing changed on the screen any more".
+#[test]
+fn several_edits_that_only_the_picture_shows_do_not_look_like_a_standstill() {
+    let edits = |black: Place| {
+        let replies = [(); 6].map(|()| says([press("Rotate")]));
+        let mut stage = seeing(board_on_a_page(), replies);
+        let last = [says([done("Turned.")]), says([done("Turned.")])];
+        stage.ai.replies.borrow_mut().extend(last);
+        moves(&stage, Moment::Act, black);
+        stage.play("turn this photo").outcome
+    };
+    assert_eq!(edits(ON_THE_BOARD), Outcome::Done("Turned.".into()));
+    assert!(matches!(edits(BESIDE_IT), Outcome::Stuck(_)));
+}
+
+// The other side needs time
+
+/// Nothing in the list says that it has moved, so only a new picture helps.
+#[test]
+fn whoever_waits_for_something_painted_is_told_to_look_again() {
+    let replies = [says([look()]), says([done("Your turn.")])];
+    let mut stage = seeing(board_on_a_page(), replies);
+    stage.play("play a game of chess");
+    let told = stage.told_ai(1);
+    assert!(told.contains("use look again"), "{told}");
+    assert!(
+        told.contains("wait_for sees only the list of controls"),
+        "{told}"
+    );
+    assert!(pictures(&stage)[1], "a new one");
+}
+
+#[test]
+fn to_look_until_the_other_side_has_moved_is_no_standstill() {
+    let looks = |black: Place| {
+        let replies = [(); 6].map(|()| says([look()]));
+        let mut stage = seeing(board_on_a_page(), replies);
+        let last = says([done("Your turn.")]);
+        stage.ai.replies.borrow_mut().push_back(last);
+        moves(&stage, Moment::Think, black);
+        stage.play("play a game of chess");
+        stage.requests()
+    };
+    assert_eq!(looks(ON_THE_BOARD), 8, "done alone is asked back once");
+    assert!(looks(BESIDE_IT) < 6);
+}
+
+/// One wait for each move of the other side is not the same as one endless wait.
+#[test]
+fn the_waits_of_a_long_game_do_not_add_up() {
+    let plays = |own_move: fn() -> Cue, black: Place| {
+        let mut stage = seeing(board_on_a_page(), []);
+        let wait = || Action::WaitFor("Your turn".into(), Duration::from_secs(5));
+        let rounds = Cell::new(0);
+        stage.ai.otherwise = Some(Box::new(move |_| {
+            rounds.set(rounds.get() + 1);
+            match rounds.get() {
+                ..=15 => says([own_move(), step(Step::Do(wait()))]),
+                16 => says([own_move(), done("You won.")]),
+                _ => says([done("You won.")]),
+            }
+        }));
+        moves(&stage, Moment::Act, black);
+        stage.play("play a game of chess").outcome
+    };
+    let won = Outcome::Done("You won.".into());
+    assert_eq!(plays(|| click(50.0, 20.0), ON_THE_BOARD), won);
+    assert_eq!(plays(|| press("One"), BESIDE_IT), won);
+    // Such as "End turn" beside a painted table.
+    assert_eq!(plays(|| press("Rotate"), ON_THE_BOARD), won);
+    // These moves did nothing, so all of it is one wait.
+    let stuck = plays(|| press("Rotate"), BESIDE_IT);
+    assert!(matches!(stuck, Outcome::Stuck(_)), "{stuck:?}");
 }
 
 #[test]

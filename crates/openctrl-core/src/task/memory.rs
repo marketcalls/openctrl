@@ -54,7 +54,7 @@ pub struct Rest {
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
     pub(super) useless: u32,
-    /// Waits that ran out.
+    /// Waits that ran out since anything was done.
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
     pub(super) announced: bool,
@@ -93,6 +93,8 @@ pub(super) enum Last {
     Nothing,
     Changed,
     Unchanged,
+    /// No control shows a change, but something that an app paints itself is different.
+    Repainted,
     /// The screen could not be read afterwards.
     Unseen,
     Failed,

@@ -22,7 +22,14 @@ photo and draw it" and "play chess with me" need that.
 5. **Not every AI can see.** One that cannot is offered no picture. If a service refuses the first one, the task goes on without.
    A model on the person's own computer gets none, because many of those cannot see and only fail.
 6. **Did it work?** After a step in a painted area, openctrl compares the picture before and after, but only around the place where
-   the step was, and a blinking cursor is too little. What moves somewhere else says nothing about the step.
+   the step was, and a blinking cursor is too little. What moves somewhere else says nothing about the step. A key that goes to a
+   whole page counts for what is painted on that page, because many games listen there.
+7. **A button can change a photo, and no list shows it.** Then the AI is not told that nothing happened, or it would turn the photo
+   twice. It is told that only the picture shows a change, and has to look at it before it goes on. A task does not count as
+   standing still while something painted changes.
+8. **The other side of a game needs time.** The AI can look again as long as the board changes, or three times while it does not.
+   It can also wait, up to ten times after each of its own moves. A wait sees only the list of controls, so it always takes all of
+   its time when the answer is painted.
 
 ## Safety
 

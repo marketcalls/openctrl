@@ -389,11 +389,13 @@ impl World {
             height: 20.0,
             ..Place::default()
         };
+        // What other things lie in says where it is.
+        let its_own = |thing: &Thing| Some(thing.control.place).filter(|it| it.width > 0.0);
         things
             .map(|(line, thing)| Control {
                 // Other numbers in every look, so that a number from an old one leads nowhere.
                 id: ControlId(self.newest.number as u32 * 1000 + line as u32),
-                place: place(line),
+                place: its_own(thing).unwrap_or(place(line)),
                 ..thing.control.clone()
             })
             .collect()

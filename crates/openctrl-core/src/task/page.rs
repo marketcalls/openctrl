@@ -58,6 +58,14 @@ impl Seen {
         same(before, self, painted, !controls_of(action).any(is_slider))
     }
 
+    /// Whether something else is painted now in an area that the app paints itself, such as a photo or a board. Nobody can say
+    /// whether a step did that.
+    pub(super) fn is_repainted(&self, before: &Seen) -> bool {
+        let sheets: Vec<_> = sheets(&before.look).collect();
+        let pictures = before.look.picture.as_ref().zip(self.look.picture.as_ref());
+        pictures.is_some_and(|(then, now)| differ(then, now, &sheets))
+    }
+
     /// Why openctrl can do nothing in the front window, for the person.
     pub(super) fn in_the_way(&self) -> Option<Trouble> {
         Some(match self.hidden.as_ref()? {
@@ -68,8 +76,27 @@ impl Seen {
     }
 }
 
-/// Where this step can do something that no list shows, because the app paints it itself.
-pub(super) fn painted(action: &Action, target: &Target) -> Vec<Place> {
+/// The areas of a look that the app paints itself. What moves elsewhere can be an advertisement.
+fn sheets(look: &Look) -> impl Iterator<Item = Place> {
+    look.controls.iter().filter_map(|control| control.free)
+}
+
+/// Those of them that lie in this control, such as the board on a page.
+pub(super) fn sheets_in(around: &Control, look: &Look) -> Vec<Place> {
+    /// Of what the systems round.
+    const NEARLY: f32 = 1.0;
+    let is_in = |from: f32, length: f32, its_from: f32, its_length: f32| {
+        from - NEARLY <= its_from && its_from + its_length <= from + length + NEARLY
+    };
+    let all = around.place;
+    let lies_in = |it: &Place| {
+        is_in(all.x, all.width, it.x, it.width) && is_in(all.y, all.height, it.y, it.height)
+    };
+    sheets(look).filter(lies_in).collect()
+}
+
+/// Where this step can do something that no list shows, because the app paints it itself. `look` is the one before it.
+pub(super) fn painted(action: &Action, target: &Target, look: &Look) -> Vec<Place> {
     let around = |(x, y): Spot| Place {
         x: x - BLOCK / 2.0,
         y: y - BLOCK / 2.0,
@@ -84,6 +111,11 @@ pub(super) fn painted(action: &Action, target: &Target) -> Vec<Place> {
             vec![around(*from), around(*to)]
         }
         Action::ClickAt { .. } | Action::DragAt { .. } => vec![],
+        // A painted game often cannot have the keyboard, and the page that it lies in gets its keys.
+        Action::Key(..) if !is_painted(target.control.as_ref()) => {
+            let around = target.control.iter();
+            around.flat_map(|it| sheets_in(it, look)).collect()
+        }
         _ => {
             let area = target.control.iter();
             let area = area.filter(|control| is_painted(Some(control)));

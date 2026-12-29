@@ -16,8 +16,9 @@ pub(super) const NONE: &str = "There is no picture for you, so work with the lis
 const NOT_TAKEN: &str = "There is no picture, because openctrl could not take one of this window. Work with the list of controls.";
 const NOT_CERTAIN: &str = "There is no picture, because openctrl could not make certain that everything private in it is covered. \
     Work with the list of controls.";
-const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more, or \
-    use wait_for with some seconds if something needs time that only the picture will show.";
+const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more. If \
+    something needs time that only the picture will show, use look again: every look takes a new one, and wait_for sees only the \
+    list of controls.";
 const NOTHING_TO_KEEP: &str = "There is no picture that could be kept. Use look first.";
 const KEPT: &str = "The picture is kept. It comes with every message from now on.";
 const ONLY_KEPT: &str = "The picture that comes with this message is the one that you kept. It does not show this window.";
@@ -39,7 +40,10 @@ impl Run<'_, '_> {
         }
         let memory = &self.memory;
         let needs_one = memory.look_closer
-            || matches!(memory.last, Last::Failed | Last::Unchanged)
+            || matches!(
+                memory.last,
+                Last::Failed | Last::Unchanged | Last::Repainted
+            )
             || wants_to_see(&memory.told);
         let seen = self.look(needs_one)?;
         match !needs_one && shows_little(&seen) {

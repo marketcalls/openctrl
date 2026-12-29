@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// Longer than this, the AI should look again instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-/// So many waits of a task may run out, and the last of them ends it.
+/// So many waits may run out while nothing else is done, and the last of them ends the task.
 const WAITS: u32 = 10;
 
 enum Fate {
@@ -263,7 +263,7 @@ impl Run<'_, '_> {
             memory
                 .record
                 .begin(action, approved.target(), look, asked, foreign);
-            let places = page::painted(action, approved.target());
+            let places = page::painted(action, approved.target(), &memory.newest.look);
             self.memory.touched.extend(places);
             let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
@@ -402,10 +402,11 @@ impl Run<'_, '_> {
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
             _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
-            _ if seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
-                Last::Unchanged
+            _ if !seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
+                Last::Changed
             }
-            _ => Last::Changed,
+            _ if seen.is_repainted(&self.memory.newest) => Last::Repainted,
+            _ => Last::Unchanged,
         };
         if finishes(action, &self.shown.look, self.reply.risky) {
             self.memory.unfinished = match settled {
@@ -424,12 +425,18 @@ impl Run<'_, '_> {
         // Without this, a drawing in many replies would look like a task that stands still.
         self.memory.learned |= is_drawn || is_replaced;
         // To wait is not to do something, but it can show that the step before it worked after all.
-        if !matches!(action, Action::WaitFor(..)) || last == Last::Changed {
+        let waits = matches!(action, Action::WaitFor(..));
+        if !waits || last == Last::Changed {
             self.memory.last = last;
+        }
+        // In a long game the other side needs time after every move, so that is a new wait each time.
+        if !waits && matches!(last, Last::Changed | Last::Repainted) {
+            self.memory.waited = 0;
         }
         let mut result = match last {
             _ if asks => ASKS_FIRST,
             Last::Unchanged => "done, but nothing changed on the screen.",
+            Last::Repainted => ONLY_THE_PICTURE,
             Last::Unseen => "done, but the screen could not be read afterwards.",
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
             _ if is_drawn => "done. The list of controls does not show what is drawn.",
@@ -568,6 +575,8 @@ const WHY: usize = 500;
 const WORKED: &str = "Yes, it worked";
 const DID_NOT: &str = "No, it did not";
 
+const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but the picture does. Look at it before you do this \
+    again.";
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 const ADDED: &str = "not done, because the person has just added something. Read it first.";

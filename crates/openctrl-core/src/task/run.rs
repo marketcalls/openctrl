@@ -241,7 +241,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let is_same = |before: &Seen| before.same(seen, &painted);
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
-            Last::Unchanged => !is_same(&memory.newest),
+            Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
             Last::Unseen => changed && seen.hidden.is_none(),
             _ => false,
         };
@@ -249,7 +249,9 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.last = Last::Changed;
         }
         let learned = std::mem::take(&mut memory.learned);
-        memory.idle = if changed || learned {
+        // A photo that was turned, or a move of the other side.
+        let repainted = || before.is_some_and(|before| seen.is_repainted(&before));
+        memory.idle = if changed || learned || repainted() {
             0
         } else {
             memory.idle + 1
@@ -626,16 +628,20 @@ impl<'w, 'a> Run<'w, 'a> {
                 said.pop();
             }
             memory.remember(said);
-            self.note(format!("{why} {NOT_DONE}"));
+            let what_now = match memory.last {
+                Last::Repainted => SAY_AGAIN,
+                _ => NOT_DONE,
+            };
+            self.note(format!("{why} {what_now}"));
             return Ok(());
         }
         memory.remember(said);
-        let is_done = done.is_some() && memory.last == Last::Changed;
+        let is_done = done.is_some() && matches!(memory.last, Last::Changed | Last::Repainted);
         // An AI that only insists does not count as sure.
         memory
             .record
             .end(is_done && doubt.is_none() && !memory.doubted);
-        let notice = doubt.map(|(_, notice)| notice.to_owned());
+        let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
         let text: Vec<_> = memory.said.drain(..).chain(done).chain(notice).collect();
         let text = text.join("\n");
         Err(match is_done {
@@ -645,30 +651,33 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// Why the task may not be finished: for the AI, and for the person if the AI insists.
-    fn doubt(&self, only_done: bool) -> Option<(&'static str, &'static str)> {
+    fn doubt(&self, only_done: bool) -> Option<(&'static str, Option<&'static str>)> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
-        match self.memory.last {
-            Last::Nothing if only_done => Some((
+        let (why, notice) = match self.memory.last {
+            Last::Nothing if only_done => (
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",
-            )),
-            Last::Unchanged => Some((
+            ),
+            // The AI has to look once. The person sees for themselves that something is different.
+            Last::Repainted => return Some((ONLY_IN_THE_PICTURE, None)),
+            Last::Unchanged => (
                 "The last step changed nothing on the screen.",
                 "openctrl saw no change on the screen after the last step.",
-            )),
-            Last::Unseen => Some((
+            ),
+            Last::Unseen => (
                 "Nobody could see what came of the last step.",
                 "openctrl could not see what came of the last step.",
-            )),
-            Last::Failed => Some(("The last step did not work.", "The last step did not work.")),
-            Last::Changed if new_dialog.is_some() => Some((
+            ),
+            Last::Failed => ("The last step did not work.", "The last step did not work."),
+            Last::Changed if new_dialog.is_some() => (
                 "After the last step a dialog opened that you have not seen.",
                 "A dialog is open.",
-            )),
-            _ => None,
-        }
+            ),
+            _ => return None,
+        };
+        Some((why, Some(notice)))
     }
 
     pub(super) fn note(&mut self, text: String) {
@@ -834,6 +843,10 @@ impl<'w, 'a> Run<'w, 'a> {
 
 const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
     missing, say again that it is done.";
+const ONLY_IN_THE_PICTURE: &str =
+    "What came of the last step shows only in the picture, so look at it.";
+const SAY_AGAIN: &str =
+    "If something is missing, do that. If nothing is missing, say again that it is done.";
 const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \
     what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.";
 const ANSWERED_BETWEEN: &str = "The person gets your answer. They added that while you were doing something else for them. If \
