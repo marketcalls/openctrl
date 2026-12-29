@@ -237,6 +237,22 @@ pub fn fit(displays: &[Display], corner: Point<Pixels>, size: Size<Pixels>) -> B
     Bounds::new(inside(display.area, corner, size), size)
 }
 
+/// Puts a window at `wanted` once more if it is not there `now`.
+///
+/// When a window comes to a display with another scale, Windows makes it larger or smaller by itself. But `wanted` counts that
+/// in already, so the window would be cut off or too large. The second time it is on that display, and nothing more happens.
+#[cfg(any(target_os = "windows", test))]
+pub fn put_right(
+    wanted: Bounds<Pixels>,
+    now: Option<Bounds<Pixels>>,
+    put: impl FnOnce(Bounds<Pixels>),
+) {
+    let whole = wanted.map(|side| side.round()); // as Windows counts
+    if now.is_some_and(|now| now != whole) {
+        put(wanted);
+    }
+}
+
 /// What to remember after the person dragged the window to `corner`.
 pub fn moved(displays: &[Display], corner: Point<Pixels>) -> Moved {
     let display = display_of(displays, corner)?;
@@ -269,6 +285,7 @@ fn inside(area: Bounds<Pixels>, corner: Point<Pixels>, size: Size<Pixels>) -> Po
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     fn area(x: f32, y: f32, width: f32, height: f32) -> Display {
         Display {
@@ -470,6 +487,69 @@ mod tests {
         let high = size(px(433.0), px(2000.0));
         let window = fit(&displays(), at(100.0, 200.0), high);
         assert_eq!(window.origin, at(100.0, 30.0));
+    }
+
+    /// Like one on Windows.
+    struct Shown {
+        displays: [Display; 2],
+        window: Cell<Bounds<Pixels>>,
+        scale: Cell<f32>,
+        placed: Cell<usize>,
+    }
+
+    impl Shown {
+        /// It is on the first display.
+        fn new(scales: [f32; 2]) -> Shown {
+            let mut displays = displays();
+            displays[0].scale = scales[0];
+            displays[1].scale = scales[1];
+            Shown {
+                displays,
+                window: Cell::default(),
+                scale: Cell::new(scales[0]),
+                placed: Cell::new(0),
+            }
+        }
+
+        /// In whole pixels.
+        fn put(&self, at: Bounds<Pixels>) {
+            self.window.set(at.map(|side| side.round()));
+            self.placed.set(self.placed.get() + 1);
+        }
+
+        /// What Windows does to a window that is on another display than before.
+        fn hear_of_the_scale(&self) {
+            let at = self.window.get();
+            let here = |display: &&Display| display.area.contains(&at.center());
+            let new = self.displays.iter().find(here).expect("a display").scale;
+            let size = in_units(at.size, new / self.scale.replace(new));
+            self.window
+                .set(Bounds::new(at.origin, size.map(|side| side.round())));
+        }
+
+        fn put_right(&self, wanted: Bounds<Pixels>) {
+            put_right(wanted, Some(self.window.get()), |at| self.put(at));
+        }
+    }
+
+    #[test]
+    fn a_window_is_whole_on_a_display_with_another_scale() {
+        for scales in [[1.5, 1.0], [1.0, 1.5], [1.25, 1.75], [1.0, 1.0]] {
+            let shown = Shown::new(scales);
+            let corner = open_at(&shown.displays, at(1600.0, 0.0), None);
+            let wanted = fit(&shown.displays, corner, SMALLEST);
+            let whole = wanted.map(|side| side.round());
+            shown.put(wanted);
+            shown.hear_of_the_scale();
+            assert_eq!(shown.window.get() != whole, scales[0] != scales[1]);
+            shown.put_right(wanted);
+            shown.hear_of_the_scale();
+            assert_eq!(shown.window.get(), whole, "{scales:?}");
+            let placed = shown.placed.get();
+            shown.put_right(wanted);
+            assert_eq!(shown.placed.get(), placed, "it is there already");
+        }
+        put_right(Bounds::default(), None, |_| panic!("the window is gone"));
     }
 
     #[test]

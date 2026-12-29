@@ -1,5 +1,5 @@
-use crate::place::Display;
-use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb, size};
+use crate::place::{Display, put_right};
+use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
@@ -55,6 +55,8 @@ impl Panel {
         self.place(at);
         // SAFETY: our own window.
         let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
+        // Windows may tell a hidden window only now that its display has another scale.
+        put_right(at, self.bounds(), |at| self.put(at));
         if keyboard {
             self.take_keyboard();
         }
@@ -100,6 +102,11 @@ impl Panel {
     }
 
     pub fn place(&self, at: Bounds<Pixels>) {
+        self.put(at);
+        put_right(at, self.bounds(), |at| self.put(at));
+    }
+
+    fn put(&self, at: Bounds<Pixels>) {
         let round = |side: Pixels| f32::from(side).round() as i32;
         // SAFETY: our own window. If it fails, the window stays where it was.
         let _ = unsafe {
@@ -117,10 +124,14 @@ impl Panel {
 
     /// The top left corner.
     pub fn corner(&self) -> Option<Point<Pixels>> {
+        Some(self.bounds()?.origin)
+    }
+
+    fn bounds(&self) -> Option<Bounds<Pixels>> {
         let mut frame = RECT::default();
         // SAFETY: writes into `frame` only.
         unsafe { GetWindowRect(self.0, &mut frame) }.ok()?;
-        Some(at(frame.left, frame.top))
+        Some(bounds(frame))
     }
 
     /// Windows draws no shadow around a window that can be seen through.
@@ -154,13 +165,8 @@ fn display(monitor: HMONITOR) -> Option<(bool, Display)> {
         GetMonitorInfoW(monitor, &mut info).ok().ok()?;
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
     }
-    let area = info.rcWork;
-    let (width, height) = (area.right - area.left, area.bottom - area.top);
     let display = Display {
-        area: Bounds::new(
-            at(area.left, area.top),
-            size(px(width as f32), px(height as f32)),
-        ),
+        area: bounds(info.rcWork),
         corner: at(info.rcMonitor.left, info.rcMonitor.top),
         scale: dpi as f32 / 96.0,
     };
@@ -211,6 +217,10 @@ pub fn chosen_accent() -> Option<Rgba> {
     // The blue that every new computer has.
     let untouched = [rgb(0x0078d4), rgb(0x0078d7)];
     (!untouched.contains(&color)).then_some(color)
+}
+
+fn bounds(it: RECT) -> Bounds<Pixels> {
+    Bounds::from_corners(at(it.left, it.top), at(it.right, it.bottom))
 }
 
 fn at(x: i32, y: i32) -> Point<Pixels> {
