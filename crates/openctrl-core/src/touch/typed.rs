@@ -179,8 +179,11 @@ impl Typed {
         }
     }
 
-    /// With what was typed before it.
+    /// With what was typed before it. What the AI wrote in between, nobody here can take back in its turn.
     pub(super) fn after(mut self, before: Typed) -> Typed {
+        if before.is_followed {
+            return self;
+        }
         self.earlier = before.earlier;
         if !before.text.is_empty() {
             self.earlier.push((before.text, before.dot));

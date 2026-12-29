@@ -1794,15 +1794,19 @@ pub mod tests {
             .unwrap()
             .as_mut()
             .unwrap()
-            .push_str(" 5 Main Street");
+            .push_str(" 5 Main Street. ");
         desk.hears(NEXT);
         assert_eq!(desk.asks_about(), NEXT);
         desk.engine.press(NEITHER);
         desk.answer();
+        desk.hears("Type Bye");
+        desk.answer();
+        desk.hears("Scratch that.");
+        assert_eq!(desk.answer(), "Took it out");
         // Only the AI knows what it has written last.
         desk.hears("Scratch that.");
         assert_eq!(desk.answer(), "A new note is open");
-        let all = "Hi Sam, the old contract is wrong. 5 Main Street";
+        let all = "Hi Sam, the old contract is wrong. 5 Main Street.";
         assert_eq!((text(&tools).as_str(), asked(&tools)), (all, 2));
     }
 

@@ -24,13 +24,16 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command |
-| "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing |
+| "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
-| "insert a comma after Kim", "replace and with a comma" | Writes the sign. "The word comma" is the word |
+| "type Dear Sam comma new line thank you full stop" | Writes the signs and begins the line |
+| "insert a comma after Kim", "replace and with a comma" | Writes the sign, also a bracket, a quote, an at sign, a slash or an underscore. "The word comma" is the word |
+| "replace Sarah with S A R A", "type spelled S A R A" | Writes "Sara" |
+| "delete that", with something selected | Takes out just that. With nothing selected, it is the same as "scratch that" |
 | "mute", "unmute" | The sound. In a call, the own microphone |
 | "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
@@ -63,16 +66,25 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   "press command option V".
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
-- **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.
+- **"Type a reply to Sam"** is for the AI, which has to think of one first. "Type my name is Sam" is a sentence and is written.
+  "Type hello and send it" is for the AI, too. After "type I will sign it and send it back", openctrl asks "Write this, or do
+  it?", because only the person knows where the text ends.
 - **What is said after a text** may belong to it: "type Hi Sam, the contract is wrong", a breath, "delete the old version". For a
   minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
   sentence as an order. Clear commands such as "press enter" and "send it" are done without that question. Between two texts there
   is a space. The minute begins anew when the person starts to speak or answers. Whoever goes on speaking while the question comes
   up is asked about both sentences. "Thank you so much" can be the end of a message, too.
+- **Instead of an answer to that question,** the person can go on writing. Before a new line, a correction and the next "type …",
+  openctrl writes the sentences that wait. "Scratch that" leaves them out and changes nothing in the text. Before "send it",
+  "press enter" and "click send" it asks once more. Any other clear command drops them.
+- **Signs in a dictated text** are comma, full stop, question mark, exclamation mark, and open or close bracket and quote. After
+  "a", "the" or "this" they stay words, and so does "a new line of code". Period, colon and dash count only after "insert" and
+  "replace", because they are ordinary words, too. Whoever types the command into the bar gets the words as they are.
 - **Changing a text** works if its words are there exactly once. If they are there more often, openctrl asks for some of the words
-  around them. If they are not there, they may be the next sentence of the text or something else on the screen, so it asks, or the
-  AI gets them. "Delete the file" is never taken for a word: only "delete the word …" is. Afterwards the caret
-  is back where it was. So what is typed next comes behind the text, also if a name stands below it.
+  around them. If the same word was heard again, it says so and asks to spell it. If they are not there, they may be the next
+  sentence of the text or something else on the screen, so it asks, or the AI gets them. "Delete the file" is never taken for a
+  word: only "delete the word …" is. Afterwards the caret is back where it was. So what is typed next comes behind the text, also
+  if a name stands below it.
 - **"In the subject" at the end** names the field if one on the screen is called exactly that. If one is only called something like
   it, the AI decides. In a field for mail addresses, "sam at example dot com" gets its sign.
 - **Keys for pages** ("go back", "new tab") work only where a page or a folder is in front. Elsewhere the AI decides.
