@@ -52,6 +52,7 @@ $models = Join-Path $env:LOCALAPPDATA 'openctrl'
 $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\openctrl.lnk'
 $listed = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\openctrl_is1'
 $atLogin = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$switchedOff = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 
 function Must([bool]$Right, [string]$What) {
@@ -86,6 +87,7 @@ function Remove([string[]]$More = @()) {
   Must (-not (Test-Path $menu)) 'it is no longer in the Start menu'
   Must (-not (Test-Path $listed)) 'it is no longer in the list of installed apps'
   Must (-not (Get-ItemProperty $atLogin).openctrl) 'it no longer starts with Windows'
+  Must ($null -eq (Get-ItemProperty $switchedOff).openctrl) 'Windows forgot that it was switched off'
 }
 
 function Start-Both {
@@ -130,6 +132,8 @@ try {
     Must ([Keys]::Has($name)) "the key store has the key $name"
   }
   Set-ItemProperty $atLogin openctrl "`"$program`""
+  if (-not (Test-Path $switchedOff)) { New-Item -Force $switchedOff | Out-Null }
+  New-ItemProperty $switchedOff openctrl -PropertyType Binary -Value ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) | Out-Null
   New-Item -ItemType Directory -Force $models | Out-Null
   Set-Content (Join-Path $models 'a model') 'x'
   Set-Content (Join-Path $folder 'LICENSE.txt') 'of an old version'
@@ -140,7 +144,8 @@ try {
   WaitFor { $app.HasExited -and $agent.HasExited } 'the setup closed what was running'
   Must ((Get-Content (Join-Path $folder 'LICENSE.txt') -Raw) -match 'Apache License') 'the old files are replaced'
   Must (-not (Test-Path (Join-Path $folder '.update*'))) 'the rest of old updates is gone'
-  Must ($null -ne (Get-ItemProperty $atLogin).openctrl) 'it still starts with Windows'
+  Must ($null -ne (Get-ItemProperty $atLogin).openctrl) 'it is still among what starts with Windows'
+  Must ($null -ne (Get-ItemProperty $switchedOff).openctrl) 'and still switched off there'
   Must (Test-Path (Join-Path $models 'a model')) 'the speech models are still there'
 
   Start-Both

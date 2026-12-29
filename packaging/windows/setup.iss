@@ -49,6 +49,10 @@ Type: filesandordirs; Name: "{app}\.update*"
 ; openctrl writes this itself when it should start with Windows.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "openctrl"; \
   Flags: dontcreatekey uninsdeletevalue
+; Windows writes this when the person switches that off or on in the settings of Windows. If it stayed, openctrl would still not
+; start with Windows after it was removed and installed again.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; \
+  ValueName: "openctrl"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\openctrl.exe"; Description: "Open openctrl"; Flags: nowait postinstall skipifsilent
