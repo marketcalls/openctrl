@@ -8,7 +8,7 @@ use super::{
 use openctrl_core::Wish;
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_core::spoken::is_unfinished;
-use openctrl_desktop::microphone::Event;
+use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::Open;
 use std::any::Any;
@@ -36,22 +36,38 @@ const LOCKED: &str = if cfg!(target_os = "windows") {
 };
 const TOO_LONG: &str = "Two minutes are the most for one time.";
 
+/// What has ended the listening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The person did, or it takes them to change something.
+    ForGood,
+    /// The lock, or a fault after a while.
+    ForNow,
+    /// There is no microphone, or not any more.
+    Unplugged,
+}
+
 /// From opening the bar until it is closed. `changes` tells when nobody wants to be heard any more. Whoever presses the keys may
-/// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over. Returns
-/// whether only the lock has ended it.
+/// be about to hold them, and that needs the microphone for itself, so nothing is turned on before `wait` is over.
 pub fn listen_on<B: Body>(
     body: &mut B,
     changes: &Receiver<Change>,
     wait: Duration,
     show: &mut dyn FnMut(Moment),
-) -> bool {
+) -> Ended {
     let why = match changes.recv_timeout(wait) {
         Err(RecvTimeoutError::Timeout) => attend(body, changes, show).unwrap_or_default(),
         _ => String::new(),
     };
-    let is_locked = why == LOCKED;
+    let ended = if why == LOCKED {
+        Ended::ForNow
+    } else if Some(&why) == reason(no_sound(&Trouble::Gone)).as_ref() {
+        Ended::Unplugged
+    } else {
+        Ended::ForGood
+    };
     show(Moment::Closed { why });
-    is_locked
+    ended
 }
 
 /// Why it ended, if the person has to know that.
@@ -526,7 +542,6 @@ mod tests {
     use super::super::tests::{Next, World, asked, over, so_far};
     use super::*;
     use openctrl_core::hold::Cancel;
-    use openctrl_desktop::microphone::Trouble;
     use openctrl_speech::{Heard, Lost};
     use openctrl_ui::{Aside, Open};
     use std::sync::mpsc::channel;
@@ -1069,6 +1084,30 @@ mod tests {
         let (shown, did) = run(world);
         assert_eq!(shown, [closed(LOCKED)]);
         assert_eq!(did, [""; 0]);
+    }
+
+    /// A headset that ran empty comes back. What the person ended themselves does not, and neither does what needs their hand.
+    #[test]
+    fn whoever_listens_again_knows_what_ended_it() {
+        let without = |trouble| {
+            let mut world = world([]);
+            world.no_microphone = Some(trouble);
+            world
+        };
+        for (world, ended) in [
+            (world([Next::Room, STOP]), Ended::ForGood),
+            (world([Next::Room, Next::Locked]), Ended::ForNow),
+            (world([Next::Room, Next::Unplugged]), Ended::Unplugged),
+            (
+                world(voice(5).chain([so_far("see")]).chain([Next::Unplugged])),
+                Ended::Unplugged,
+            ),
+            (without(Trouble::Gone), Ended::Unplugged),
+            (without(Trouble::Busy), Ended::ForGood),
+            (without(Trouble::NotAllowed), Ended::ForGood),
+        ] {
+            assert_eq!(world.ends_hands_free(), ended);
+        }
     }
 
     /// The system takes speech for nobody being there, and would lock the computer in the middle of the work.

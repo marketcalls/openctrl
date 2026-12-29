@@ -483,7 +483,7 @@ check sends no ID, no version and nothing about the user. [Call]
 | Update fails or is damaged | Keep the current version, say so, and offer the download page |
 | Permission withdrawn | Stop the task and show how to turn it back on |
 | Stuck: the same step fails twice | Stop and say what was tried |
-| openctrl itself breaks off by a fault | Start once more by itself, bring the bar back to whoever spoke to it, and say that the work is not finished. Not within the first minute, or it would never end. If the system ends openctrl, such as for lack of memory, nothing starts it again yet |
+| openctrl itself breaks off by a fault | Start once more by itself, bring the bar back to whoever spoke to it, and say so if a task was cut off, also to somebody who types. Not within the first minute, or it would never end. If the system ends openctrl, such as for lack of memory, nothing starts it again yet |
 | The part that listens has a fault | Go on listening. If that happens at once again, the bar says so |
 
 ## Benchmark

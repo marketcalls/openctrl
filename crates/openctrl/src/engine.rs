@@ -20,7 +20,7 @@ use openctrl_core::{
 };
 use openctrl_ui::{Engine, Show, Suggestion};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Why something did not open, in words for the person.
@@ -236,6 +236,17 @@ impl<S: System> LocalEngine<S> {
         };
         engine.find_apps();
         engine
+    }
+
+    /// Whether something runs, for somebody who must not wait, such as while openctrl breaks off.
+    pub fn works(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let task = self.task.clone();
+        move || match task.try_lock() {
+            Ok(task) => task.is_at_work(),
+            Err(TryLockError::Poisoned(task)) => task.into_inner().is_at_work(),
+            // Whoever holds it is doing something.
+            Err(TryLockError::WouldBlock) => true,
+        }
     }
 
     /// Give it a thread of its own.
@@ -1217,6 +1228,19 @@ pub mod tests {
         desk.finish(Ok(()));
         assert!(!desk.engine.is_working());
         assert!(!Desk::submit("open studio").engine.is_working());
+    }
+
+    /// A fault can end openctrl while this very thread holds the task.
+    #[test]
+    fn whether_something_runs_is_known_without_waiting_for_anybody() {
+        let desk = Desk::submit("open calculator");
+        let works = desk.engine.works();
+        assert!(works());
+        let held = lock(&desk.engine.task);
+        assert!(works(), "whoever holds it is doing something");
+        drop(held);
+        desk.finish(Ok(()));
+        assert!(!works());
     }
 
     #[test]

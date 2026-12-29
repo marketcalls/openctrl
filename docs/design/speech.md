@@ -170,6 +170,7 @@ A person can choose Sarvam instead of the model on this computer, under Settings
 6. **The release of the key gets lost,** as with a locked screen or sleep: recording ends, and the words wait in the
    bubble.
 7. **The headset disconnects:** what was heard stays, and the bubble says that it stopped. It does not take another microphone.
+   Without a held key, openctrl listens again by itself if the same one is back within five minutes.
 8. **Too little memory, a slow computer, a crash of the helper:** openctrl says so and shows what it has.
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
 10. **The wrong language is set:** the text is nonsense. Settings shows which one it is, before the download too. The bubble could

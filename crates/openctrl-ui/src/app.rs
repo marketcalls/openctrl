@@ -50,17 +50,9 @@ pub fn run(
         }
         let for_overlay = preferences.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
-        if updater.comes_back() {
-            let back = if updater.had_a_fault() {
-                Back::AfterAFault
-            } else if updater.was_opened_again() {
-                Back::OpenedAgain
-            } else if updater.failed().is_some() {
-                Back::NotUpdated
-            } else {
-                Back::Updated(updater.version())
-            };
-            overlay.update(cx, |overlay, _| overlay.come_back(back));
+        if let Some(back) = Back::after(&updater) {
+            let listens = updater.comes_back();
+            overlay.update(cx, |overlay, _| overlay.come_back(back, listens));
         }
         let opened_again = updater.was_opened_again();
         let (for_updates, bar, ear) = (preferences.clone(), overlay.clone(), overlay.clone());

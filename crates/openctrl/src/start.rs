@@ -1,6 +1,6 @@
 //! What the words after `openctrl` mean.
 
-use crate::update::{AGAIN, Before, FAILED, FAULT, LISTENS};
+use crate::update::{AGAIN, Before, FAILED, FAULT, LISTENS, WORKED};
 use openctrl_ui::Options;
 use openctrl_update::UPDATED;
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ impl Start {
                 AGAIN => before.again = true,
                 FAULT => before.fault = true,
                 LISTENS => before.listened = true,
+                WORKED => before.worked = true,
                 #[cfg(feature = "benchmark")]
                 "--benchmark" => benchmark = true,
                 #[cfg(feature = "benchmark")]
@@ -73,8 +74,10 @@ impl Start {
             Start::UpdateFailed(options, before)
         } else if before.again || before.fault {
             Start::Again(options, before)
-        } else if before.listened {
-            return Err(format!("{LISTENS} is only for a start by openctrl itself"));
+        } else if before.listened || before.worked {
+            return Err(format!(
+                "{LISTENS} and {WORKED} are only for a start by openctrl itself"
+            ));
         } else {
             Start::App(options)
         })
@@ -159,6 +162,17 @@ mod tests {
             read("--after-fault --listens"),
             Ok(Start::Again(options, before))
         );
+        let before = Before {
+            worked: true,
+            fault: true,
+            ..Before::default()
+        };
+        let options = Options { events: false };
+        assert_eq!(
+            read("--after-fault --worked"),
+            Ok(Start::Again(options, before))
+        );
+        assert!(read("--worked").is_err());
     }
 
     /// Or any program could say yes for the person.

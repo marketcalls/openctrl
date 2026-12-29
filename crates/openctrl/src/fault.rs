@@ -1,10 +1,8 @@
 //! Starts openctrl once more after a fault that ends it. Somebody who only speaks could not do that.
 
-use crate::update::{FAULT, LISTENS};
+use crate::update::{FAULT, LISTENS, WORKED};
 use openctrl_update::{Installed, start};
 use std::ffi::OsStr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{panic, process, thread};
 
@@ -25,14 +23,11 @@ pub fn starts_anew(ran: Duration, next: impl Fn() + Send + Sync + 'static) {
     }));
 }
 
-/// `listens` says whether the person speaks to the bar without a key.
-pub fn start_the_next(listens: &Arc<AtomicBool>) {
+/// `listens` says whether the person speaks to the bar without a key, and `works` whether a task runs.
+pub fn start_the_next(listens: bool, works: bool) {
     let mut options = vec![OsStr::new(FAULT)];
-    options.extend(
-        listens
-            .load(Ordering::Relaxed)
-            .then_some(OsStr::new(LISTENS)),
-    );
+    options.extend(listens.then_some(OsStr::new(LISTENS)));
+    options.extend(works.then_some(OsStr::new(WORKED)));
     let started = Installed::this().map(|this| start(this.place(), &options));
     if !matches!(started, Ok(Ok(()))) {
         eprintln!("openctrl could not start itself again");
@@ -44,6 +39,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::process::Command;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::{env, fs};
 
     const FILE: &str = "OPENCTRL_TEST_FAULT_FILE";

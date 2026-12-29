@@ -49,6 +49,11 @@ pub trait Updater {
         false
     }
 
+    /// That one was in the middle of a task.
+    fn broke_off(&self) -> bool {
+        false
+    }
+
     fn open_download_page(&self);
 }
 
@@ -265,6 +270,10 @@ pub mod tests {
         pub installs: Result<(), String>,
         pub looked: Cell<bool>,
         pub failed: Option<String>,
+        pub comes_back: bool,
+        pub was_opened_again: bool,
+        pub had_a_fault: bool,
+        pub broke_off: bool,
         /// The system does not start it a second time.
         pub cannot_open_again: bool,
         /// Everything it did, in order.
@@ -278,6 +287,10 @@ pub mod tests {
                 installs: Ok(()),
                 looked: Cell::new(false),
                 failed: None,
+                comes_back: false,
+                was_opened_again: false,
+                had_a_fault: false,
+                broke_off: false,
                 cannot_open_again: false,
                 did: Arc::default(),
             }
@@ -291,6 +304,22 @@ pub mod tests {
 
         fn failed(&self) -> Option<String> {
             self.failed.clone()
+        }
+
+        fn comes_back(&self) -> bool {
+            self.comes_back
+        }
+
+        fn was_opened_again(&self) -> bool {
+            self.was_opened_again
+        }
+
+        fn had_a_fault(&self) -> bool {
+            self.had_a_fault
+        }
+
+        fn broke_off(&self) -> bool {
+            self.broke_off
         }
 
         fn looked_today(&self) -> bool {

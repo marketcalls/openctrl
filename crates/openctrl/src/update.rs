@@ -19,6 +19,8 @@ pub const AGAIN: &str = "--again";
 pub const FAULT: &str = "--after-fault";
 /// Comes after one of the others. The old version writes it and the new one reads it, so no version may drop it.
 pub const LISTENS: &str = "--listens";
+/// Comes after `FAULT`: a task ran at that moment. No version may drop it either.
+pub const WORKED: &str = "--worked";
 const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
 /// A little less than a day, or it would be a bit later every day.
 const DAY: Duration = Duration::from_secs(23 * 60 * 60);
@@ -37,8 +39,10 @@ pub struct Before {
     pub listened: bool,
     /// It is the same version once more.
     pub again: bool,
-    /// It broke off in the middle of its work.
+    /// It broke off.
     pub fault: bool,
+    /// In the middle of a task.
+    pub worked: bool,
 }
 
 pub struct Releases {
@@ -121,6 +125,10 @@ impl Updater for Releases {
 
     fn had_a_fault(&self) -> bool {
         self.before.fault
+    }
+
+    fn broke_off(&self) -> bool {
+        self.before.fault && self.before.worked
     }
 
     fn hand_over(&self, listens: bool) -> Job<()> {

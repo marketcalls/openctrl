@@ -9,7 +9,7 @@ use crate::numbers::{self, Numbers, TheBar};
 use crate::panel::{self, Panel};
 use crate::place::{self, Moved, SMALLEST};
 use crate::shortcut::ShortcutError;
-use crate::updates::News;
+use crate::updates::{News, Updater};
 use crate::voice::Moment;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -91,7 +91,8 @@ pub struct Overlay {
     news: Option<News>,
     /// The microphone was on for the bar, and nobody has turned it off.
     listened: bool,
-    comes_back: Option<Back>,
+    /// With whether it listens again.
+    comes_back: Option<(Back, bool)>,
 }
 
 /// Why the bar comes back by itself.
@@ -101,22 +102,45 @@ pub enum Back {
     /// The news say why.
     NotUpdated,
     AfterAFault,
+    /// The same in the middle of a task.
+    BrokeOff,
     /// The person knows why.
     OpenedAgain,
 }
 
 impl Back {
+    /// Nothing if nobody has to see the bar now.
+    pub fn after(updater: &dyn Updater) -> Option<Back> {
+        if updater.broke_off() {
+            return Some(Back::BrokeOff);
+        }
+        if !updater.comes_back() {
+            return None;
+        }
+        Some(if updater.had_a_fault() {
+            Back::AfterAFault
+        } else if updater.was_opened_again() {
+            Back::OpenedAgain
+        } else if updater.failed().is_some() {
+            Back::NotUpdated
+        } else {
+            Back::Updated(updater.version())
+        })
+    }
+
     fn says(self) -> Option<String> {
         match self {
             Back::Updated(version) => Some(format!("openctrl was updated to {version}")),
             Back::AfterAFault => Some(HAD_A_FAULT.into()),
+            Back::BrokeOff => Some(format!("{HAD_A_FAULT} {NOT_FINISHED}")),
             Back::NotUpdated | Back::OpenedAgain => None,
         }
     }
 }
 
-const HAD_A_FAULT: &str =
-    "openctrl had a fault and started again. What it was doing is not finished.";
+const HAD_A_FAULT: &str = "openctrl had a fault and started again.";
+const NOT_FINISHED: &str =
+    "What it was doing is not finished. Look at what is done already before you say it again.";
 
 /// The person wants to change something, perhaps something certain. Whoever shows it calls `settings_are_in_front` then.
 pub struct WantsSettings(pub Option<Part>);
@@ -234,8 +258,8 @@ impl Overlay {
 
     /// Call it before the window is there, after something that has ended the listening. The keyboard stays where it is: loading
     /// took a while, and the person may be writing somewhere else by now.
-    pub fn come_back(&mut self, back: Back) {
-        self.comes_back = Some(back);
+    pub fn come_back(&mut self, back: Back, listens: bool) {
+        self.comes_back = Some((back, listens));
     }
 
     /// The person speaks to the bar. Returns whether they can see that.
@@ -665,14 +689,16 @@ impl Overlay {
                     cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
                 }
-                if let Some(back) = self.comes_back.take() {
+                if let Some((back, listens)) = self.comes_back.take() {
                     self.want(State::Watching, cx);
                     let _ = window.update(cx, |bar, window, cx| {
                         if let Some(text) = back.says() {
                             bar.says(text, window, cx);
                         }
                     });
-                    cx.emit(Listens::WithTheBar);
+                    if listens {
+                        cx.emit(Listens::WithTheBar);
+                    }
                 }
             }
             Err(error) => {
@@ -763,6 +789,7 @@ mod tests {
     use super::*;
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, preferences};
+    use crate::updates::tests::FakeUpdater;
     use gpui::TestAppContext;
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{Action, Choice, Progress, State as StepState, Step as TaskStep, Weight};
@@ -1650,13 +1677,14 @@ mod tests {
         for (back, expected) in [
             (Back::Updated("0.1.1".into()), Some("0.1.1")),
             (Back::NotUpdated, None),
-            (Back::AfterAFault, Some("not finished")),
+            (Back::AfterAFault, Some("started again.")),
+            (Back::BrokeOff, Some("not finished")),
         ] {
             let desk = Desk::with(by_click(), Ok(()), cx);
             let wanted = wishes(&desk, cx);
             let news = Some(News::Failed("It did not start.".into()));
             desk.overlay.update(cx, |overlay, cx| {
-                overlay.come_back(back);
+                overlay.come_back(back, true);
                 overlay.tell(news.clone().filter(|_| expected.is_none()), cx);
             });
             assert!(
@@ -1697,6 +1725,55 @@ mod tests {
                 });
             });
         }
+    }
+
+    /// Whoever holds the keys to speak, or types, waits for what they wanted. Their microphone stays off.
+    #[gpui::test]
+    fn after_a_fault_everybody_hears_that_their_task_broke_off(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        let come_back = |overlay: &mut Overlay, _: &mut Context<Overlay>| {
+            overlay.come_back(Back::BrokeOff, false);
+        };
+        desk.overlay.update(cx, come_back);
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching);
+        let bar = desk.window(cx);
+        let scene = bar.read_with(cx, |bar, _| bar.scene().cloned()).unwrap();
+        let Some(Scene::Done { text, .. }) = scene else {
+            panic!("{scene:?}")
+        };
+        assert!(text.contains("not finished"), "{text}");
+        assert!(text.contains("what is done already"), "{text}");
+        assert!(
+            wanted.borrow().is_empty(),
+            "nobody asked for the microphone"
+        );
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    #[test]
+    fn the_bar_comes_back_only_to_somebody_who_misses_it() {
+        let says = |change: fn(&mut FakeUpdater)| {
+            let mut updater = FakeUpdater::default();
+            change(&mut updater);
+            Back::after(&updater).map(|back| back.says().unwrap_or_default())
+        };
+        assert_eq!(says(|_| {}), None);
+        assert_eq!(says(|it| it.had_a_fault = true), None, "nothing is missing");
+        let broke_off = says(|it| (it.had_a_fault, it.broke_off) = (true, true));
+        assert!(broke_off.unwrap().contains("not finished"));
+        let idle = says(|it| (it.had_a_fault, it.comes_back) = (true, true)).unwrap();
+        assert!(
+            idle.contains("fault") && !idle.contains("finished"),
+            "{idle}"
+        );
+        let updated = says(|it| it.comes_back = true);
+        assert_eq!(updated.unwrap(), "openctrl was updated to 0.1.0");
+        let again = says(|it| (it.comes_back, it.was_opened_again) = (true, true));
+        assert_eq!(again.unwrap(), "");
     }
 
     #[gpui::test]

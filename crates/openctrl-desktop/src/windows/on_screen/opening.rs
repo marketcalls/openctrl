@@ -103,11 +103,12 @@ fn an_app_that_asks_before_it_closes_is_noticed_wherever_it_asks() {
         // A question of its own is another window, one inside is not.
         assert_eq!(front != before, special == "asks_first", "{special}");
     }
-    // One that does nothing asks nothing.
+    // One that does nothing asks nothing, and the person learns how to end it.
     let mut bench = Bench::with("stays");
     let look = bench.look();
-    let close = Action::CloseApp(look.front.name.clone());
-    assert_eq!(bench.run(&look, close), Err(Trouble::Unclear));
+    let name = look.front.name.clone();
+    let still_open = Trouble::Failed(crate::closing::still_open(&name));
+    assert_eq!(bench.run(&look, Action::CloseApp(name)), Err(still_open));
 }
 
 /// Whoever only speaks has no other way to a window that openctrl has made small.

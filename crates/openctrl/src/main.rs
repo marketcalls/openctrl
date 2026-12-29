@@ -122,8 +122,10 @@ fn run(
     let (home, ears) = home_and_ears(folder, last_agent.clone(), computer);
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
-        let listens = ears.is_wanted();
-        fault::starts_anew(fault::RAN, move || fault::start_the_next(&listens));
+        let (listens, works) = (ears.is_wanted(), engine.works());
+        fault::starts_anew(fault::RAN, move || {
+            fault::start_the_next(listens.load(std::sync::atomic::Ordering::Relaxed), works());
+        });
     }
     let (start_again, started_again) = futures::channel::mpsc::unbounded();
     let agents = engine.agents(last_agent, move || {

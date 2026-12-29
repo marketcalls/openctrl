@@ -75,6 +75,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   open, nothing is called saved. If nothing was selected, openctrl says that nothing was copied.
 - **Files on a Mac** can be neither cut nor dragged by openctrl. Whoever tries hears what works: "copy", open the other folder, and
   "press command option V".
+- **A microphone that goes away,** such as a headset without power: the bar says so. If the same one is back within five minutes and
+  the bar is still open, openctrl listens again by itself. It never takes another one. A click on the microphone begins at once.
+  Not tried with a real headset yet.
 - **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
   openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. "Type my name is Sam" is a sentence and is written.

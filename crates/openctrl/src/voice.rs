@@ -3,7 +3,7 @@
 mod aside;
 mod hands_free;
 
-pub use hands_free::listen_on;
+pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
 use openctrl_core::{Part, Wish};
@@ -380,6 +380,13 @@ pub mod tests {
             listen(&mut self, aim, &changes, &mut |moment| shown.push(moment));
             let did = self.did.borrow().clone();
             (shown, did)
+        }
+
+        /// What has ended the listening without a key.
+        pub fn ends_hands_free(mut self) -> Ended {
+            let (keys, changes) = channel();
+            self.keys = Some(keys);
+            listen_on(&mut self, &changes, Duration::ZERO, &mut |_| {})
         }
 
         /// The same without a key being held.

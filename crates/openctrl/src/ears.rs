@@ -7,7 +7,7 @@ use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
 use crate::voice::{
-    Body, Microphone, Recognizer, listen, listen_on, missed, no_sound, password, problem,
+    Body, Ended, Microphone, Recognizer, listen, listen_on, missed, no_sound, password, problem,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_cloud_speech::{Before, Service};
@@ -45,8 +45,10 @@ const LOOK_AGAIN: Duration = Duration::from_secs(60);
 const WORKED: Duration = Duration::from_secs(20);
 /// How often to ask whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_millis(250);
-/// The same behind the lock, which can take all night.
+/// The same behind the lock, which can take all night, and whether the microphone is back.
 const UNLOCKED: Duration = Duration::from_secs(1);
+/// So long it waits for a microphone that went away, such as a headset that needs power.
+const BACK: Duration = Duration::from_secs(5 * 60);
 
 pub struct RealEars {
     /// Whether the person speaks to the bar without a key, also while nothing can hear them.
@@ -116,6 +118,7 @@ impl RealEars {
                 orders: mine,
                 show,
                 speech: None,
+                microphone: Arc::default(),
                 keys: Vec::new(),
                 watch: None,
             };
@@ -169,6 +172,8 @@ struct Listener {
     /// The language that the service heard last, and what the file for the next start says about it.
     before: Before,
     known_language: Option<String>,
+    /// The one that was on last while it listened without a key.
+    microphone: Arc<Mutex<Option<String>>>,
     /// Those that should be watched.
     keys: Vec<HoldKey>,
     watch: Option<HoldWatch>,
@@ -200,8 +205,7 @@ impl Listener {
                     number,
                 }) => {
                     if asked || self.understands() {
-                        let listen = || self.listen_safely(None, &changes);
-                        listen_between_locks(&changes, UNLOCKED, listen, session::is_locked);
+                        self.listen_hands_free(&changes, number);
                     }
                     self.router.is_done(number);
                 }
@@ -265,8 +269,40 @@ impl Listener {
         false
     }
 
+    fn listen_hands_free(&mut self, changes: &Receiver<Change>, number: u64) {
+        let (used, folder, router) = (
+            self.microphone.clone(),
+            self.folder.clone(),
+            self.router.clone(),
+        );
+        *lock(&used) = None;
+        let listen = || {
+            router.pauses(number, false);
+            let ended = self.listen_safely(None, changes);
+            router.pauses(number, true);
+            match ended {
+                // There was none from the beginning, so nobody knows for which one to wait.
+                Ended::Unplugged if lock(&used).is_none() => Ended::ForGood,
+                ended => ended,
+            }
+        };
+        let is_back = || {
+            let settings = home::look(&folder);
+            let wanted = settings.and_then(|settings| settings.speech.microphone);
+            let used = lock(&used).clone();
+            microphone::list().is_ok_and(|all| is_back(used.as_deref(), &all, wanted.as_deref()))
+        };
+        listen_again_and_again(
+            changes,
+            &Waits::default(),
+            listen,
+            session::is_locked,
+            is_back,
+        );
+    }
+
     /// The same after a fault. Without this thread, nobody would be heard any more until openctrl starts anew.
-    fn listen_safely(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> bool {
+    fn listen_safely(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> Ended {
         let mut goes_on = None;
         let result = unless_it_breaks(
             WORKED,
@@ -284,8 +320,8 @@ impl Listener {
         result
     }
 
-    /// Without a key it is hands-free. Returns whether only the lock has ended that.
-    fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> bool {
+    /// Without a key it is hands-free.
+    fn listen(&mut self, key: Option<HoldKey>, changes: &Receiver<Change>) -> Ended {
         if self.speech.is_none() {
             self.speech = Speech::new().ok();
         }
@@ -308,21 +344,22 @@ impl Listener {
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
             works: &self.router.works,
+            microphone: &self.microphone,
             locked: (None, false),
         };
         let show = &self.show;
         let mut show = |moment| {
             let _ = show.unbounded_send((aim, moment)); // the app is about to end
         };
-        let is_locked = match key {
+        let ended = match key {
             Some(_) => {
                 listen(&mut body, aim, changes, &mut show);
-                false
+                Ended::ForGood
             }
             None => listen_on(&mut body, changes, TAP, &mut show),
         };
         speech_service::keep_language(&self.folder, &self.before, &mut self.known_language);
-        is_locked
+        ended
     }
 }
 
@@ -340,15 +377,25 @@ fn broken(by_key: bool) -> Moment {
 /// Like `listen`, but after a fault it says that it was only a pause, unless it had just begun. `broke` hears that then.
 fn unless_it_breaks(
     worked: Duration,
-    listen: impl FnOnce() -> bool,
+    listen: impl FnOnce() -> Ended,
     broke: impl FnOnce(bool),
-) -> bool {
+) -> Ended {
     let since = Instant::now();
     catch_unwind(AssertUnwindSafe(listen)).unwrap_or_else(|_| {
         let goes_on = since.elapsed() >= worked;
         broke(goes_on);
-        goes_on
+        if goes_on {
+            Ended::ForNow
+        } else {
+            Ended::ForGood
+        }
     })
+}
+
+/// Whether the microphone that it listened with is the one that it would take now.
+fn is_back(used: Option<&str>, all: &[microphone::Microphone], wanted: Option<&str>) -> bool {
+    let now = microphone::choose(all, wanted).map(|choice| choice.microphone.id.as_str());
+    used.is_some() && used == now
 }
 
 /// Where the words go. Without a key it is hands-free, and that is only for the bar.
@@ -361,23 +408,59 @@ fn aim(key: Option<HoldKey>, settings: Option<&Settings>) -> Aim {
     }
 }
 
-/// Listens once more after each time that the computer was locked, because a task goes on then as well, and has to hear "stop".
-/// Ends when nobody wants to be heard any more. `listen` returns whether only the lock or a fault has ended it.
-fn listen_between_locks(
-    changes: &Receiver<Change>,
+/// How long it waits for what.
+struct Waits {
+    /// From one look to the next.
     every: Duration,
-    mut listen: impl FnMut() -> bool,
+    /// For a microphone that went away.
+    microphone: Duration,
+    /// Only one that lasted so long is waited for all over again.
+    worked: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Waits {
+            every: UNLOCKED,
+            microphone: BACK,
+            worked: WORKED,
+        }
+    }
+}
+
+/// Listens once more after each time that the computer was locked or the microphone away, because a task goes on then as well, and
+/// has to hear "stop". Ends when nobody wants to be heard any more.
+fn listen_again_and_again(
+    changes: &Receiver<Change>,
+    waits: &Waits,
+    mut listen: impl FnMut() -> Ended,
     mut is_locked: impl FnMut() -> bool,
+    mut is_back: impl FnMut() -> bool,
 ) {
-    // The microphone may also go away together with the screen.
-    while listen() || is_locked() {
+    // Since when it is away.
+    let mut away: Option<Instant> = None;
+    loop {
+        let began = Instant::now();
+        let ended = listen();
+        if began.elapsed() >= waits.worked {
+            away = None;
+        }
+        // The microphone may also go away together with the screen.
+        if ended == Ended::ForGood && !is_locked() {
+            return;
+        }
+        let mut since = away.unwrap_or_else(Instant::now);
         loop {
-            match changes.recv_timeout(every) {
-                Err(RecvTimeoutError::Timeout) if is_locked() => {}
-                Err(RecvTimeoutError::Timeout) => break,
-                _ => return, // the bar is closed, or somebody holds a key
+            match changes.recv_timeout(waits.every) {
+                Err(RecvTimeoutError::Timeout) if is_locked() => since = Instant::now(),
+                Err(RecvTimeoutError::Timeout) if ended != Ended::Unplugged => break,
+                Err(RecvTimeoutError::Timeout) if since.elapsed() > waits.microphone => return,
+                Err(RecvTimeoutError::Timeout) if is_back() => break,
+                Err(RecvTimeoutError::Timeout) => {}
+                _ => return, // the bar is closed, or somebody holds a key or clicks on the microphone
             }
         }
+        away = (ended == Ended::Unplugged).then_some(since);
     }
 }
 
@@ -394,6 +477,8 @@ struct ThisComputer<'a> {
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
     works: &'a AtomicBool,
+    /// The one that is on.
+    microphone: &'a Mutex<Option<String>>,
     /// Whether it was, and when that was asked.
     locked: (Option<Instant>, bool),
 }
@@ -466,7 +551,9 @@ impl Body for ThisComputer<'_> {
         let wanted = wanted.and_then(|settings| settings.speech.microphone.as_deref());
         let all = microphone::list()?;
         let choice = microphone::choose(&all, wanted).ok_or(Trouble::Gone)?;
-        Ok(Box::new(microphone::record(&choice.microphone.id)?))
+        let recording = microphone::record(&choice.microphone.id)?;
+        *lock(self.microphone) = Some(choice.microphone.id.clone());
+        Ok(Box::new(recording))
     }
 
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
@@ -539,6 +626,10 @@ impl Recognizer for openctrl_cloud_speech::Recording {
     }
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Passes what happens to a key on to whoever listens at that moment.
 #[derive(Clone, Default)]
 struct Router {
@@ -553,6 +644,8 @@ struct Held {
     number: u64,
     /// Nothing while it listens hands-free.
     key: Option<HoldKey>,
+    /// It only waits, such as for the microphone.
+    pauses: bool,
     changes: Sender<Change>,
 }
 
@@ -582,6 +675,7 @@ impl Router {
             if let Some(before) = current.replace(Held {
                 number: 0,
                 key: Some(key),
+                pauses: false,
                 changes: send,
             }) {
                 let _ = before.changes.send(CLOSE);
@@ -599,14 +693,19 @@ impl Router {
     /// Nothing if someone holds a key right now, or it listens already.
     fn hands_free(&self, asked: bool) -> Option<Order> {
         let mut current = self.current();
-        if current.is_some() {
-            return None;
+        match current.take_if(|held| held.pauses) {
+            Some(waits) => {
+                let _ = waits.changes.send(CLOSE); // this one begins at once
+            }
+            None if current.is_some() => return None,
+            None => {}
         }
         let (send, changes) = channel();
         let number = 1 + self.number.fetch_add(1, Ordering::Relaxed);
         *current = Some(Held {
             number,
             key: None,
+            pauses: false,
             changes: send,
         });
         Some(Order::HandsFree {
@@ -621,6 +720,13 @@ impl Router {
         let held = self.current().take_if(|held| held.key.is_none());
         if let Some(held) = held {
             let _ = held.changes.send(CLOSE);
+        }
+    }
+
+    /// Whether this one only waits until it can listen again.
+    fn pauses(&self, number: u64, pauses: bool) {
+        if let Some(held) = self.current().as_mut().filter(|it| it.number == number) {
+            held.pauses = pauses;
         }
     }
 
@@ -639,7 +745,7 @@ impl Router {
     }
 
     fn current(&self) -> MutexGuard<'_, Option<Held>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.held)
     }
 }
 
@@ -724,6 +830,7 @@ struct Now {
 
 #[cfg(test)]
 mod tests {
+    use super::Ended::{ForGood, ForNow, Unplugged};
     use super::*;
     use openctrl_core::Part;
     use openctrl_core::hold::End;
@@ -861,13 +968,21 @@ mod tests {
         let every = Duration::from_millis(5);
         // Whether each time of listening ended because of the lock, what the system says after it, and the times of listening.
         for (ends, locked, times) in [
-            (vec![true, false], vec![true, true, true, false, false], 2),
-            (vec![true, true, false], vec![true, false, true, false], 3),
+            (
+                vec![ForNow, ForGood],
+                vec![true, true, true, false, false],
+                2,
+            ),
+            (
+                vec![ForNow, ForNow, ForGood],
+                vec![true, false, true, false],
+                3,
+            ),
             // It was open again before anybody asked.
-            (vec![true, false], vec![false], 2),
-            // The microphone went away with the screen.
-            (vec![false, false], vec![true, true, false, false], 2),
-            (vec![false], vec![false], 1),
+            (vec![ForNow, ForGood], vec![false], 2),
+            // Something else ended it together with the screen.
+            (vec![ForGood, ForGood], vec![true, true, false, false], 2),
+            (vec![ForGood], vec![false], 1),
         ] {
             let (_wants, changes) = channel();
             let (mut ends, mut locked) = (ends.into_iter(), locked.into_iter());
@@ -877,9 +992,133 @@ mod tests {
                 ends.next().unwrap()
             };
             let is_locked = || locked.next().unwrap_or(false);
-            listen_between_locks(&changes, every, listen, is_locked);
+            let waits = Waits {
+                every,
+                ..Waits::default()
+            };
+            listen_again_and_again(&changes, &waits, listen, is_locked, || false);
             assert_eq!(listened, times);
         }
+    }
+
+    /// Whoever has only this headset could not say "stop" any more, although it is back after a moment.
+    #[test]
+    fn once_the_microphone_is_back_it_listens_again() {
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            microphone: Duration::from_millis(300),
+            worked: Duration::ZERO,
+        };
+        // What ended it each time, what the list of microphones says after that, and the times of listening.
+        for (ends, back, times) in [
+            (vec![Unplugged, ForGood], vec![false, false, true], 2),
+            (vec![Unplugged, Unplugged, ForGood], vec![true, true], 3),
+            // It never comes back.
+            (vec![Unplugged], vec![], 1),
+            (vec![ForGood], vec![true, true], 1),
+        ] {
+            let (_wants, changes) = channel();
+            let (mut ends, mut back) = (ends.into_iter(), back.into_iter());
+            let (mut listened, mut looks) = (0, 0);
+            let listen = || {
+                listened += 1;
+                ends.next().unwrap()
+            };
+            let is_back = || {
+                looks += 1;
+                assert!(looks < 200, "it looks for ever");
+                back.next().unwrap_or(false)
+            };
+            listen_again_and_again(&changes, &waits, listen, || false, is_back);
+            assert_eq!(listened, times);
+        }
+    }
+
+    /// It is in the list, but gives nothing. The reason would come up every second.
+    #[test]
+    fn a_microphone_that_goes_away_each_time_is_given_up() {
+        let (_wants, changes) = channel();
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            microphone: Duration::from_millis(60),
+            worked: Duration::from_secs(20),
+        };
+        let mut listened = 0;
+        let listen = || {
+            listened += 1;
+            assert!(listened < 200, "it begins for ever");
+            Unplugged
+        };
+        listen_again_and_again(&changes, &waits, listen, || false, || true);
+        assert!(listened > 1);
+    }
+
+    /// Nobody looks for it while the computer is locked, and that can take all night.
+    #[test]
+    fn the_time_behind_the_lock_does_not_count_for_the_microphone() {
+        let (_wants, changes) = channel();
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            microphone: Duration::from_millis(100),
+            worked: Duration::from_secs(20),
+        };
+        let since = Instant::now();
+        let is_locked = || since.elapsed() < Duration::from_millis(250);
+        let mut ends = vec![Unplugged, ForGood].into_iter();
+        let mut listened = 0;
+        let listen = || {
+            listened += 1;
+            ends.next().unwrap()
+        };
+        listen_again_and_again(&changes, &waits, listen, is_locked, || true);
+        assert_eq!(listened, 2);
+    }
+
+    #[test]
+    fn only_the_same_microphone_counts_as_back() {
+        let microphone = |id: &str, is_default| microphone::Microphone {
+            id: id.into(),
+            name: id.into(),
+            kind: microphone::Kind::Cable,
+            is_default,
+        };
+        let (desk, headset) = (microphone("desk", true), microphone("headset", false));
+        let both = [desk.clone(), headset];
+        let only_desk = [desk];
+        for (used, all, wanted, expected) in [
+            (Some("headset"), &both[..], Some("headset"), true),
+            // The other one is there, and nobody has chosen that.
+            (Some("headset"), &only_desk[..], Some("headset"), false),
+            (Some("headset"), &both[..], None, false),
+            (Some("desk"), &both[..], None, true),
+            (Some("desk"), &[], None, false),
+            (None, &both[..], None, false),
+        ] {
+            assert_eq!(is_back(used, all, wanted), expected, "{used:?} {wanted:?}");
+        }
+    }
+
+    /// Whoever clicks on it, or opens the bar anew, does not want to wait for the one that is away.
+    #[test]
+    fn a_click_does_not_wait_for_the_microphone() {
+        let router = Router::default();
+        let begin = |router: &Router| match router.hands_free(true) {
+            Some(Order::HandsFree {
+                changes, number, ..
+            }) => Some((changes, number)),
+            _ => None,
+        };
+        let (first, number) = begin(&router).unwrap();
+        router.pauses(number, true);
+        let (second, next) = begin(&router).expect("it begins at once");
+        assert_eq!(first.iter().collect::<Vec<_>>(), [CLOSE]);
+        // The first one still says something about itself.
+        router.pauses(number, true);
+        assert!(begin(&router).is_none(), "the second one listens");
+        router.pauses(next, true);
+        router.pauses(next, false);
+        assert!(begin(&router).is_none(), "it listens again");
+        assert!(second.try_recv().is_err());
     }
 
     /// Whoever has put the keyboard away could not even ask for help.
@@ -891,11 +1130,15 @@ mod tests {
             listened += 1;
             let hears = || {
                 assert!(listened == 3, "a fault");
-                false
+                ForGood
             };
             unless_it_breaks(Duration::ZERO, hears, |goes_on| told.push(goes_on))
         };
-        listen_between_locks(&changes, Duration::from_millis(5), listen, || false);
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            ..Waits::default()
+        };
+        listen_again_and_again(&changes, &waits, listen, || false, || false);
         assert_eq!((listened, told), (3, vec![true, true]));
 
         // It breaks every time, so it ends and says so.
@@ -905,7 +1148,7 @@ mod tests {
             let hears = || panic!("a fault");
             unless_it_breaks(STALE, hears, |goes_on| told.push(goes_on))
         };
-        listen_between_locks(&changes, Duration::from_millis(5), listen, || false);
+        listen_again_and_again(&changes, &waits, listen, || false, || false);
         assert_eq!((listened, told), (1, vec![false]));
     }
 
@@ -926,9 +1169,13 @@ mod tests {
         };
         let listen = || {
             listened += 1;
-            true
+            ForNow
         };
-        listen_between_locks(&changes, Duration::from_millis(5), listen, is_locked);
+        let waits = Waits {
+            every: Duration::from_millis(5),
+            ..Waits::default()
+        };
+        listen_again_and_again(&changes, &waits, listen, is_locked, || false);
         assert_eq!(listened, 1);
     }
 
