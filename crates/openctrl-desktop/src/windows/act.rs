@@ -41,7 +41,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
     IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL,
     SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WS_MAXIMIZEBOX, WS_THICKFRAME,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_THICKFRAME,
 };
 use windows::core::{BSTR, Interface, Result as Answer};
 
@@ -70,13 +71,17 @@ impl Desk {
             Action::Arrange(_, position) => match position {
                 Position::FullScreen => displays::full_screen(found, true, signal),
                 Position::NoFullScreen => displays::full_screen(found, false, signal),
-                Position::Minimized => arrange(found.window()?, *position, signal),
+                Position::Minimized => arrange(found.window()?, None, *position, signal),
                 _ if displays::is_full_screen(found.window()?) => Err(in_full_screen()),
                 Position::NextDisplay => displays::next_display(found, signal),
-                _ => arrange(found.window()?, *position, signal),
+                Position::RightOf(other) => {
+                    let other = self.windows.handle(*other).ok_or(Trouble::Gone)?;
+                    arrange(found.window()?, Some(other), Position::Right, signal)
+                }
+                _ => arrange(found.window()?, None, *position, signal),
             },
             Action::Adjust(dial) => dials::turn(*dial, signal),
-            Action::Photograph(_) => dials::photograph(&found.windows, signal).map(Some),
+            Action::Photograph(..) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::ShowMenu(_) => Err(Trouble::Gone),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
@@ -1000,7 +1005,8 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
     Ok(())
 }
 
-fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {
+/// On the display of the window `beside`, or on its own.
+fn arrange(window: HWND, beside: Option<HWND>, position: Position, signal: &Signal) -> Done {
     let has = |style: u32| system::style(window) & style != 0;
     let fixed = || Trouble::Failed("This window does not let itself be arranged.".into());
     signal.check()?;
@@ -1011,6 +1017,10 @@ fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {
     };
     match position {
         Position::Full if !has(WS_MAXIMIZEBOX.0) => return Err(fixed()),
+        // It has no button in the task bar, so nobody would find it again.
+        Position::Minimized if !has(WS_MINIMIZEBOX.0) && system::owner(window).is_some() => {
+            return Err(fixed());
+        }
         Position::Full => show(SW_MAXIMIZE),
         Position::Minimized => show(SW_MINIMIZE),
         Position::Left | Position::Right if is_full() || system::is_minimized(window) => {
@@ -1024,7 +1034,7 @@ fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {
         Position::Minimized => wait_until(SIGN * 2, || system::is_minimized(window)),
         _ => {
             wait_until(SIGN * 2, || !is_full() && !system::is_minimized(window))
-                && to_the_side(window, position, has(WS_THICKFRAME.0), signal)?
+                && to_the_side(window, beside, position, has(WS_THICKFRAME.0), signal)?
         }
     };
     if is_so { Ok(None) } else { Err(fixed()) }
@@ -1032,11 +1042,13 @@ fn arrange(window: HWND, position: Position, signal: &Signal) -> Done {
 
 fn to_the_side(
     window: HWND,
+    beside: Option<HWND>,
     position: Position,
     resizes: bool,
     signal: &Signal,
 ) -> Result<bool, Trouble> {
-    let (_, free) = system::areas(system::display(window)).ok_or(Trouble::Gone)?;
+    let display = system::display(beside.unwrap_or(window));
+    let (_, free) = system::areas(display).ok_or(Trouble::Gone)?;
     // The second time with the borders that the window has at its new place.
     for _ in 0..2 {
         signal.check()?;

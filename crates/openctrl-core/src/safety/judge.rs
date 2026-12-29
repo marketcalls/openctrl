@@ -56,7 +56,7 @@ impl Judge<'_> {
             | Action::Scroll { .. }
             | Action::WaitFor(..) => Decision::Go,
             Action::Adjust(dial) => self.adjust(*dial),
-            Action::Photograph(name) => self.photograph(name),
+            Action::Photograph(name, _) => self.photograph(name),
             Action::CloseApp(_) => self.close(),
             Action::EndApp(_) => self.end(),
             Action::OpenUrl(address) => self.open(address),

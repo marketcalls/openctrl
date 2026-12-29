@@ -192,7 +192,7 @@ fn display(monitor: HMONITOR) -> Option<(bool, Display)> {
     }
     let display = Display {
         area: bounds(info.rcWork),
-        corner: at(info.rcMonitor.left, info.rcMonitor.top),
+        all: bounds(info.rcMonitor),
         scale: dpi as f32 / 96.0,
     };
     Some((info.dwFlags & MONITORINFOF_PRIMARY != 0, display))

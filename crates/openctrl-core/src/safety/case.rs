@@ -205,7 +205,7 @@ pub fn end(name: &str, id: &str) -> Case {
 }
 
 pub fn photograph(name: &str, id: &str) -> Case {
-    let mut case = case(Action::Photograph(name.into())).app(name, id);
+    let mut case = case(Action::Photograph(name.into(), None)).app(name, id);
     case.target.window = None;
     case
 }

@@ -68,9 +68,24 @@ impl Mac {
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::EndApp(_) => end_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),
-            Action::Arrange(_, position) => arrange(found, *position, signal),
+            Action::Arrange(_, position) => {
+                let beside = match position {
+                    Position::RightOf(other) => {
+                        let other = self.windows.element(*other).ok_or(Trouble::Gone)?;
+                        Some(place_of(other))
+                    }
+                    _ => None,
+                };
+                arrange(found, beside, *position, signal)
+            }
             Action::Adjust(dial) => dials::turn(*dial, signal),
-            Action::Photograph(_) => dials::photograph(found.target.app.pid, signal).map(Some),
+            Action::Photograph(..) => {
+                let place = found.window.as_ref().map(place_of);
+                if place == Some(Place::default()) {
+                    return Err(Trouble::Gone);
+                }
+                dials::photograph(found.target.app.pid, place, signal).map(Some)
+            }
             Action::Menu(_) => {
                 found.has_same_focus()?;
                 found.ready(signal)?;
@@ -603,7 +618,8 @@ fn close_windows(found: &Found, signal: &Signal) -> Done {
     closed.then_some(None).ok_or(Trouble::Unclear)
 }
 
-fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
+/// `beside` is the place of the window whose display counts, if that is another one.
+fn arrange(found: &Found, beside: Option<Place>, position: Position, signal: &Signal) -> Done {
     let window = found.window.as_ref().ok_or(Trouble::Gone)?;
     if let Position::FullScreen | Position::NoFullScreen = position {
         return full_screen(found, position == Position::FullScreen, signal);
@@ -631,7 +647,8 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
         Position::NextDisplay => no_other_display(),
         _ => Trouble::Failed("There is no display for this window.".into()),
     };
-    let goal = places::goal(before, &places::displays(), position).ok_or_else(no_display)?;
+    let on = beside.unwrap_or(before);
+    let goal = places::goal(on, &places::displays(), position).ok_or_else(no_display)?;
     let size = Value::Size(goal.width.into(), goal.height.into());
     let corner = |x: f32| Value::Point(x.into(), goal.y.into());
     // The new size may only fit at the new place, and the new place only with the new size. Only the result counts.
@@ -639,13 +656,14 @@ fn arrange(found: &Found, position: Position, signal: &Signal) -> Done {
     let _ = window.set("AXPosition", &corner(goal.x));
     let _ = window.set("AXSize", &size);
     // Displays can stand above each other.
-    let is_high = |it: Place| position != Position::NextDisplay || (it.y - goal.y).abs() < NEAR;
+    let stays = !matches!(position, Position::NextDisplay | Position::RightOf(_));
+    let is_high = |it: Place| stays || (it.y - goal.y).abs() < NEAR;
     let is_there = |it: Place| is_near(it, goal) && is_high(it);
     let after = at_rest(now, before, is_there);
     let wide = after.width - goal.width;
     let x = match position {
         // It cannot get this narrow. Then it reaches over the middle and not over the edge.
-        Position::Right if wide > 1.0 => goal.x - wide,
+        Position::Right | Position::RightOf(_) if wide > 1.0 => goal.x - wide,
         _ => goal.x,
     };
     if after == before && !is_there(before) {

@@ -18,7 +18,7 @@ use objc2_core_audio::{
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventTapLocation};
 use objc2_foundation::{NSPoint, NSUserDefaults, ns_string};
 use openctrl_core::action::Dial;
-use openctrl_core::screen::{Signal, Trouble};
+use openctrl_core::screen::{Place, Signal, Trouble};
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::thread;
@@ -91,13 +91,21 @@ fn take_picture() -> Result<String, Trouble> {
     save(&pictures)
 }
 
-/// The same for the front window of this app alone, also where another one covers it.
-pub(super) fn photograph(pid: u32, signal: &Signal) -> Result<String, Trouble> {
+/// The same for one window of this app alone, also where another one covers it. Without a place, for its front window.
+pub(super) fn photograph(
+    pid: u32,
+    place: Option<Place>,
+    signal: &Signal,
+) -> Result<String, Trouble> {
     if !granted(Permission::RecordScreen) {
         return Err(Trouble::NotPermitted("Screen Recording".into()));
     }
     signal.check()?;
-    let window = front_window(&system::windows(), pid);
+    let listed = system::windows();
+    let window = match place {
+        Some(place) => window_at(&listed, pid, place),
+        None => front_window(&listed, pid),
+    };
     let window = window.ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
     let picture = picture::of_window(window)
         .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of this window.".into()))?;
@@ -109,6 +117,23 @@ pub(super) fn front_window(listed: &[Listed], pid: u32) -> Option<u32> {
     first_window(listed, pid, &[0])
 }
 
+/// The one that stands there, or nearest to it: the app and the system do not always agree about the edge of a window. In any
+/// layer, because a small video can stay above all other windows.
+fn window_at(listed: &[Listed], pid: u32, place: Place) -> Option<u32> {
+    let far = |it: &Listed| {
+        let ways = [
+            it.place.x - place.x,
+            it.place.y - place.y,
+            it.place.width - place.width,
+            it.place.height - place.height,
+        ];
+        ways.iter().map(|way| way.abs()).sum::<f32>()
+    };
+    let all = listed.iter().filter(|it| it.pid == pid && is_large(it));
+    let nearest = all.min_by(|a, b| far(a).total_cmp(&far(b)));
+    nearest.map(|it| it.number)
+}
+
 /// The same, or an alert that stands alone above it. Palettes have a layer between them, and they are there all the time.
 pub(super) fn window_with_the_keys(listed: &[Listed], pid: u32) -> Option<u32> {
     const ALERTS: i64 = 8;
@@ -116,11 +141,12 @@ pub(super) fn window_with_the_keys(listed: &[Listed], pid: u32) -> Option<u32> {
 }
 
 fn first_window(listed: &[Listed], pid: u32, layers: &[i64]) -> Option<u32> {
-    let is_one = |it: &&Listed| {
-        let is_large = it.place.width >= SMALLEST && it.place.height >= SMALLEST;
-        it.pid == pid && layers.contains(&it.layer) && is_large
-    };
+    let is_one = |it: &&Listed| it.pid == pid && layers.contains(&it.layer) && is_large(it);
     listed.iter().find(is_one).map(|it| it.number)
+}
+
+fn is_large(window: &Listed) -> bool {
+    window.place.width >= SMALLEST && window.place.height >= SMALLEST
 }
 
 fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
@@ -322,7 +348,6 @@ fn function(name: &std::ffi::CStr) -> Option<NonNull<c_void>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_core::screen::Place;
 
     #[test]
     fn what_has_two_states_is_set_and_not_switched() {
@@ -385,6 +410,43 @@ mod tests {
         ];
         assert_eq!(front_window(&listed, 7), Some(4));
         assert_eq!(front_window(&listed, 9), None);
+    }
+
+    /// A message stands above the windows, and a small video above everything.
+    #[test]
+    fn a_window_that_was_looked_at_is_found_in_any_layer() {
+        let window = |number, pid, layer, x: f32, width: f32| Listed {
+            number,
+            pid,
+            layer,
+            place: Place {
+                x,
+                y: 50.0,
+                width,
+                height: 200.0,
+            },
+        };
+        let listed = [
+            window(1, 7, 25, 0.0, 30.0),
+            window(2, 7, 3, 900.0, 320.0),
+            window(3, 8, 0, 100.0, 300.0),
+            window(4, 7, 8, 100.0, 300.0),
+            window(5, 7, 0, 0.0, 800.0),
+            window(6, 7, 0, 0.0, 800.0),
+        ];
+        let find = |place: &Listed| window_at(&listed, 7, place.place);
+        assert_eq!(find(&listed[3]), Some(4));
+        assert_eq!(find(&listed[1]), Some(2));
+        assert_eq!(find(&listed[4]), Some(5), "the one in front of the two");
+        // Not exactly there.
+        assert_eq!(find(&window(0, 7, 0, 98.0, 303.0)), Some(4));
+        // Never a bar, however near it is.
+        assert_eq!(find(&window(0, 7, 0, 0.0, 30.0)), Some(4));
+        assert_eq!(window_at(&listed, 9, listed[3].place), None);
+        // Two of the same size, one below the other.
+        let mut two = [window(1, 7, 0, 0.0, 300.0), window(2, 7, 0, 0.0, 300.0)];
+        two[1].place.y = 400.0;
+        assert_eq!(window_at(&two, 7, two[1].place), Some(2));
     }
 
     #[test]

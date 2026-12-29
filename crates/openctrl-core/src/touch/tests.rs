@@ -1702,6 +1702,86 @@ fn pages_turn_only_where_there_are_pages() {
     assert_eq!(says("go back", &mut files), done("Went back"));
 }
 
+/// Many keyboards of a Mac have no bracket without Option, and every one has arrows. In a text these move the caret.
+#[test]
+fn back_and_forward_take_keys_that_every_keyboard_has() {
+    let pressed = |text: &str, focused: bool, system: System| {
+        let mut desk = Desk::browser(controls(&[(Role::TextField, "Name"), (Role::Link, "News")]));
+        desk.controls[0].focused = focused;
+        let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+        carry_out(&read(text).unwrap(), &mut desk, Some(system), &go);
+        match &desk.did[..] {
+            [Action::Key(_, keys)] => (keys.main, keys.alt, keys.key.clone()),
+            did => panic!("{text}: {did:?}"),
+        }
+    };
+    let keys = |main: bool, key: &str| (main, !main, key.to_string());
+    for (text, arrow, bracket) in [
+        ("go back", "left", "["),
+        ("previous page", "left", "["),
+        ("go forward", "right", "]"),
+    ] {
+        assert_eq!(
+            pressed(text, false, System::Mac),
+            keys(true, arrow),
+            "{text}"
+        );
+        assert_eq!(
+            pressed(text, true, System::Mac),
+            keys(true, bracket),
+            "{text}"
+        );
+        assert_eq!(
+            pressed(text, true, System::Windows),
+            keys(false, arrow),
+            "{text}"
+        );
+    }
+    // Among files, the arrow does something else.
+    let mut desk = Desk::new(controls(&[(Role::Row, "Letters")]));
+    desk.app = "com.apple.finder";
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    carry_out(&read("go back").unwrap(), &mut desk, Some(System::Mac), &go);
+    let [Action::Key(_, back)] = &desk.did[..] else {
+        panic!("{:?}", desk.did)
+    };
+    assert_eq!(back.key, "[");
+    // Signs are elsewhere on many keyboards, and there these keys would go to another tab.
+    for (text, on_windows, on_a_mac) in [("zoom in", "plus", "+"), ("zoom out", "minus", "-")] {
+        assert_eq!(
+            pressed(text, false, System::Windows),
+            keys(true, on_windows)
+        );
+        assert_eq!(pressed(text, false, System::Mac), keys(true, on_a_mac));
+    }
+}
+
+/// There, the same keys delete cells or change the size of the letters. The AI finds the menu for it.
+#[test]
+fn nothing_is_zoomed_by_keys_that_do_something_else() {
+    for text in ["zoom in", "zoom out", "normal size"] {
+        for app in [
+            "EXCEL.EXE",
+            "com.microsoft.Excel",
+            "WINWORD.EXE",
+            "com.apple.TextEdit",
+        ] {
+            let mut desk = Desk::new(controls(&[(Role::TextArea, "Note")]));
+            desk.app = app;
+            assert_eq!(says(text, &mut desk), Touched::Nothing, "{text} in {app}");
+            assert!(desk.did.is_empty());
+        }
+        for app in ["notepad.exe", "com.example.photos"] {
+            let mut desk = Desk::new(controls(&[(Role::TextArea, "Note")]));
+            desk.app = app;
+            assert!(matches!(
+                says(text, &mut desk),
+                Touched::Over(Outcome::Done(_))
+            ));
+        }
+    }
+}
+
 /// Whoever has to say yes to "go back" uses the mouse again.
 #[test]
 fn everyday_keys_need_no_yes_and_what_they_press_is_judged() {

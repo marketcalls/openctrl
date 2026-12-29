@@ -111,7 +111,7 @@ fn an_app_that_calls_itself_something_else_when_it_runs_is_found() {
     let look = desk.look();
     for action in [
         Action::CloseApp("Example Code Editor".into()),
-        Action::Photograph("example code editor".into()),
+        Action::Photograph("example code editor".into(), None),
         Action::CloseApp("Code".into()),
     ] {
         let target = desk.mac.find(&action, &look);

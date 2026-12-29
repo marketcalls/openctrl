@@ -378,7 +378,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 None => one_of(&DIALS, &what)?,
             })
         }
-        "screenshot_app" => Action::Photograph(parts.words("app")?),
+        "screenshot_app" => Action::Photograph(parts.words("app")?, None),
         "wait_for" => Action::WaitFor(
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
@@ -689,7 +689,7 @@ mod tests {
             ),
             (
                 r#"{"n":1,"do":"screenshot_app","app":"Mail"}"#,
-                Step::Do(Action::Photograph("Mail".into())),
+                Step::Do(Action::Photograph("Mail".into(), None)),
             ),
             (
                 r#"{"n":1,"do":"wait_for","text":"Sent","seconds":2.5}"#,

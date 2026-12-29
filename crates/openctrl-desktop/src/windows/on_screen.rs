@@ -12,13 +12,13 @@ use super::pixels::Pixels;
 use super::post::pointer;
 use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, page, program};
-use super::{Windows, apps, permissions, system, text};
+use super::{Windows, apps, dials, permissions, system, text};
 use crate::seen::places::no_other_display;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
 use openctrl_core::safety::{Approved, Rules, Told, Verdict};
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, Look, Role, Settled, Signal, Target, Trouble,
+    Control, ControlId, Desktop, Look, Role, Settled, Signal, Target, Trouble, WindowId,
 };
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
@@ -488,7 +488,7 @@ fn a_picture_of_one_app_shows_its_window_and_nothing_around_it() {
     // SAFETY: only changes how the window of the test app is shown.
     let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
     let name = look.front.name.clone();
-    let taken = bench.run(&look, Action::Photograph(name));
+    let taken = bench.run(&look, Action::Photograph(name, None));
     assert_eq!(
         taken,
         Err(Trouble::Failed(crate::screenshot::NO_WINDOW.into()))
@@ -895,6 +895,44 @@ fn a_question_is_judged_with_all_its_words() {
     bench.expect("answered Cancel");
 }
 
+/// The app's own window is behind it, and that one can move while it waits.
+#[test]
+#[ignore = "needs a screen"]
+fn a_message_in_front_is_in_the_picture_and_its_window_moves() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.press(Role::Button, "Ask"), Ok(None));
+    bench.expect("pressed Ask");
+    bench.windows.settle(LONG);
+    let look = bench.look();
+    let message = look.window.as_ref().unwrap().id;
+    let area = system::seen(system::front_window().unwrap()).unwrap();
+    let pictures = || -> Vec<_> {
+        let folder = std::fs::read_dir(dials::folder().unwrap()).unwrap();
+        folder.map(|it| it.unwrap().path()).collect()
+    };
+    let before = pictures();
+    let name = look.front.name.clone();
+    let taken = bench.run(&look, Action::Photograph(name, Some(message)));
+    assert!(matches!(taken, Ok(Some(_))), "{taken:?}");
+    let mut new = pictures();
+    new.retain(|it| !before.contains(it));
+    let [file] = &new[..] else { panic!("{new:?}") };
+    let taken = Pixels::from_png(&std::fs::read(file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let size = (taken.width as i32, taken.height as i32);
+    assert_eq!(size, (area.width(), area.height()));
+
+    let left = Action::Arrange(message, Position::Left);
+    assert_eq!(bench.run(&look, left), Ok(None));
+    let (_, free) = system::areas(system::display(bench.handle)).unwrap();
+    let seen = system::seen(bench.handle).unwrap();
+    assert!(seen.left.abs_diff(free.left) <= 8, "{seen:?} of {free:?}");
+    let middle = free.left + free.width() / 2;
+    assert!(seen.right.abs_diff(middle) <= 8, "{seen:?} of {free:?}");
+    assert_eq!(bench.press(Role::Button, "Cancel"), Ok(None));
+    bench.expect("answered Cancel");
+}
+
 /// Such as the one to choose a file. It has no address of its own, and without one the rules let nothing happen in it.
 #[test]
 #[ignore = "needs a screen"]
@@ -1111,6 +1149,7 @@ fn a_window_goes_where_it_is_put() {
         Position::Right,
         Position::Full,
         Position::Left,
+        Position::RightOf(window),
     ] {
         assert_eq!(
             bench.run(&look, Action::Arrange(window, position)),
@@ -1123,7 +1162,7 @@ fn a_window_goes_where_it_is_put() {
         let near = |a: i32, b: i32| a.abs_diff(b) <= 8;
         let (left, right) = match position {
             Position::Left => (free.left, free.left + half),
-            Position::Right => (free.left + half, free.right),
+            Position::Right | Position::RightOf(_) => (free.left + half, free.right),
             _ => (free.left, free.right),
         };
         assert!(
@@ -1135,6 +1174,8 @@ fn a_window_goes_where_it_is_put() {
             "{position:?}: {seen:?}"
         );
     }
+    let gone = Action::Arrange(window, Position::RightOf(WindowId(4711)));
+    assert_eq!(bench.run(&look, gone), Err(Trouble::Gone));
     let small = Action::Arrange(window, Position::Minimized);
     assert_eq!(bench.run(&look, small), Ok(None));
     assert!(system::is_minimized(bench.handle));

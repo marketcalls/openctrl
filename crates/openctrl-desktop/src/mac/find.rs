@@ -10,6 +10,7 @@ use super::page::{inner_pages, inner_pages_at, is_for_selection, pages_around};
 use super::read::{Limits, Reading, read};
 use super::selected::{selected, selected_rows};
 use super::tree::{above, control, is_in_sheet, is_usable};
+use super::window::is_window;
 use super::{Front, MOST_NODES, Mac, Remembered, is_secret, keys, layout, menu, selection, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
@@ -86,6 +87,17 @@ pub struct Found {
     pub at: Instant,
 }
 
+/// A question stays on the window that it hangs on, so that one moves with it.
+fn that_moves(window: Element) -> Element {
+    match window.text("AXRole").as_deref() {
+        Some("AXSheet") => match window.one("AXParent").filter(is_window) {
+            Some(behind) => behind,
+            None => window,
+        },
+        _ => window,
+    }
+}
+
 /// Another app, the search of the system, or another desktop. In a text, Control with an arrow also moves the caret.
 fn belong_to_the_system(keys: &Keys, role: Role) -> bool {
     let is_arrow = matches!(keys.key.as_str(), "left" | "right" | "up" | "down");
@@ -111,7 +123,7 @@ impl Mac {
         let remembered = |id: &ControlId| self.remember(*id, look).map(Box::new);
         match action {
             Action::OpenApp(name) => self.installed(name).map(Aim::App),
-            Action::CloseApp(name) | Action::EndApp(name) | Action::Photograph(name) => {
+            Action::CloseApp(name) | Action::EndApp(name) | Action::Photograph(name, _) => {
                 Ok(Aim::Running(name.clone()))
             }
             Action::OpenUrl(_) => Ok(Aim::Page),
@@ -177,6 +189,22 @@ impl Mac {
             Aim::Computer => Ok(without_window(action, aim, Target::default(), None)),
             Aim::Running(name) => {
                 let mut apps = self.running(&name.clone());
+                let window = match action {
+                    Action::Photograph(_, Some(id)) => {
+                        Some(self.windows.element(*id).cloned().ok_or(Trouble::Gone)?)
+                    }
+                    _ => None,
+                };
+                // A question of the system belongs to another one. Then the front window of the app is meant.
+                let is_its = |it: &Running| {
+                    let window = window.as_ref().and_then(Element::pid);
+                    window == Some(it.pid)
+                };
+                let window = window.clone().filter(|_| apps.iter().any(is_its));
+                if window.is_some() {
+                    // The same app can run twice.
+                    apps.retain(is_its);
+                }
                 let is_me = |it: &Running| it.pid == std::process::id();
                 let was_me = apps.iter().any(is_me);
                 apps.retain(|it| !is_me(it) && self.only.is_none_or(|only| only == it.pid));
@@ -190,10 +218,16 @@ impl Mac {
                     app,
                     ..Target::default()
                 };
-                Ok(without_window(action, aim, target, None))
+                let mut found = without_window(action, aim, target, None);
+                found.window = window;
+                Ok(found)
             }
             Aim::Window(id) => {
                 let element = self.windows.element(*id).cloned().ok_or(Trouble::Gone)?;
+                let element = match action {
+                    Action::Arrange(..) => that_moves(element),
+                    _ => element,
+                };
                 self.window(action, aim, element)
             }
             Aim::Menu(names, here) => {

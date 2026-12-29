@@ -45,7 +45,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Its own pointer on screen shows where it is about to press | 1 |
 | After finishing, looks at the result once more if there is a sign that something was missed (built) | 1 |
 | Very long tasks pause, say what is left and offer Continue | 1 |
-| Several displays: sees and acts on the one in use; moves a window to the other one (built) | 1 |
+| Several displays: sees and acts on the one in use; moves a window or the bar to the other one, puts two windows side by side on one, and tells the AI on which side the others are (built) | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |
 | Find, read, move and reveal files; create folders; screenshots of an area; open and save dialogs | 5 |
 | Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |
@@ -77,6 +77,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned off (built) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
+| "Stop" is still heard while a task runs and the speech service drops out for a moment; if it is not heard, the bar says so (built) | 1 |
 | Stop, wait, go on and close the bar by voice, in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
@@ -119,6 +120,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| Knows the common buttons for this, one-time codes and passwords also in about 25 other languages (built, not checked by native speakers) | 1 |
 | Works without any yes or no for whoever switches the questions off; what they did not ask for is left out (built) | 1 |
 | Say or type what to change in a message before it goes out | 1 |
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |

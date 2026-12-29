@@ -133,7 +133,10 @@ pub fn displays() -> Vec<Display> {
                 point(px(area.origin.x as f32), px(top as f32)),
                 size(px(area.size.width as f32), px(area.size.height as f32)),
             ),
-            corner: point(px(all.origin.x as f32), px(all_top as f32)),
+            all: Bounds::new(
+                point(px(all.origin.x as f32), px(all_top as f32)),
+                size(px(all.size.width as f32), px(all.size.height as f32)),
+            ),
             scale: 1.0,
         }
     });

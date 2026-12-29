@@ -8,7 +8,7 @@ use crate::note::{self, Notes, Words};
 use crate::numbers::{self, Numbers, TheBar};
 use crate::own;
 use crate::panel::{self, Panel};
-use crate::place::{self, Display, Edge, Moved, SMALLEST};
+use crate::place::{self, Display, Edge, Moved, Over, SMALLEST, SentOver};
 use crate::shortcut::ShortcutError;
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
@@ -81,7 +81,7 @@ pub struct Overlay {
     placed: Point<Pixels>,
     moved: Moved,
     /// The same before the person sent it elsewhere.
-    was_at: Option<(Point<Pixels>, Moved)>,
+    was_at: Option<(Point<Pixels>, Moved, Option<SentOver>)>,
     /// An answer about something on the screen stands next to that, and not in the bar.
     notes: Entity<Notes>,
     numbers: Entity<Numbers>,
@@ -263,7 +263,7 @@ impl Overlay {
         let keep = self.preferences.read(cx).settings().keep_visible;
         self.leaving = (!keep).then(|| self.leave_after(DONE_STAYS, cx));
         // They open in the middle.
-        let below = |this: &mut Overlay, displays: &[Display]| {
+        let below = |this: &mut Overlay, displays: &[Display], _: &mut Context<Overlay>| {
             this.corner = place::sent(displays, this.corner, &[Edge::Bottom]).0;
         };
         self.place_after(below, cx);
@@ -453,12 +453,26 @@ impl Overlay {
             }
             BarEvent::Move(edges) => {
                 let edges = edges.clone();
-                let send = move |this: &mut Overlay, displays: &[Display]| {
-                    this.send_to(&edges, displays);
-                };
-                self.place_after(send, cx);
+                self.place_after(
+                    move |this, displays, cx| {
+                        this.send_to(&edges, displays, panel::pointer(), cx);
+                    },
+                    cx,
+                );
             }
-            BarEvent::MoveBack => self.place_after(|this, _| this.send_back(), cx),
+            BarEvent::Over(over) => {
+                let over = *over;
+                if over == Over::Next && panel::displays().len() < 2 {
+                    return self.says_that_there_is_one_display(cx);
+                }
+                self.place_after(
+                    move |this, displays, cx| {
+                        this.send_over(over, displays, panel::pointer(), cx);
+                    },
+                    cx,
+                );
+            }
+            BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers
                     .update(cx, |numbers, _| numbers.bar_was_clicked());
@@ -658,9 +672,9 @@ impl Overlay {
                         });
                         if let Ok((Some(panel), size)) = panel {
                             let displays = panel::displays();
-                            let place = this.update(cx, |this, _| {
-                                this.corner =
-                                    place::open_at(&displays, panel::pointer(), this.moved);
+                            let place = this.update(cx, |this, cx| {
+                                let pointer = place::pointer(&displays, panel::pointer(), cx);
+                                this.corner = place::open_at(&displays, pointer, this.moved);
                                 let place = place::fit(&displays, this.corner, size);
                                 this.placed = place.origin;
                                 place
@@ -694,7 +708,7 @@ impl Overlay {
                             Panel::of(window)
                         });
                         if let Ok(Some(panel)) = panel {
-                            let _ = this.update(cx, |this, _| this.notice_drag(&panel));
+                            let _ = this.update(cx, |this, cx| this.notice_drag(&panel, cx));
                             panel.hide();
                         }
                         let _ = this.update(cx, |this, cx| {
@@ -764,13 +778,13 @@ impl Overlay {
 
     /// The bar keeps its corner while what is below it grows and shrinks.
     fn place_again(&self, cx: &mut Context<Self>) {
-        self.place_after(|_, _| {}, cx);
+        self.place_after(|_, _, _| {}, cx);
     }
 
     /// `change` gets the displays and says where the corner is from now on.
     fn place_after(
         &self,
-        change: impl FnOnce(&mut Overlay, &[Display]) + 'static,
+        change: impl FnOnce(&mut Overlay, &[Display], &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -783,10 +797,10 @@ impl Overlay {
             let Ok((Some(panel), size)) = panel else {
                 return;
             };
-            let place = this.update(cx, |this, _| {
-                this.notice_drag(&panel);
+            let place = this.update(cx, |this, cx| {
+                this.notice_drag(&panel, cx);
                 let displays = panel::displays();
-                change(this, &displays);
+                change(this, &displays, cx);
                 let place = place::fit(&displays, this.corner, size);
                 this.placed = place.origin;
                 place
@@ -799,24 +813,72 @@ impl Overlay {
         .detach();
     }
 
-    fn send_to(&mut self, edges: &[Edge], displays: &[Display]) {
-        self.was_at = Some((self.corner, self.moved));
+    fn send_to(
+        &mut self,
+        edges: &[Edge],
+        displays: &[Display],
+        pointer: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let sent = SentOver::now(cx);
+        self.was_at = Some((self.corner, self.moved, sent));
+        // Its first place is on the display with the pointer.
+        if edges.is_empty() && sent.is_some() {
+            SentOver::set(None, cx);
+            (self.corner, self.moved) = (place::open_at(displays, pointer, None), None);
+            return;
+        }
         (self.corner, self.moved) = place::sent(displays, self.corner, edges);
     }
 
-    fn send_back(&mut self) {
-        if let Some(before) = self.was_at.take() {
-            (self.corner, self.moved) = before;
+    fn send_over(
+        &mut self,
+        over: Over,
+        displays: &[Display],
+        pointer: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(sent) = SentOver::to(displays, self.corner, over, pointer) else {
+            if let Some(edge) = over.edge() {
+                self.send_to(&[edge], displays, pointer, cx);
+            }
+            return;
+        };
+        self.was_at = Some((self.corner, self.moved, SentOver::now(cx)));
+        SentOver::set(Some(sent), cx);
+        self.corner = place::open_at(displays, sent.pointer(displays, pointer), self.moved);
+    }
+
+    fn send_back(&mut self, cx: &mut Context<Self>) {
+        if let Some((corner, moved, sent)) = self.was_at.take() {
+            (self.corner, self.moved) = (corner, moved);
+            SentOver::set(sent, cx);
         }
     }
 
-    fn notice_drag(&mut self, panel: &Panel) {
+    fn says_that_there_is_one_display(&self, cx: &mut Context<Self>) {
+        let Slot::Open { window, .. } = self.slot else {
+            return;
+        };
+        cx.spawn(async move |_, cx| {
+            let _ = window.update(cx, |bar, window, cx| bar.has_one_display(window, cx));
+        })
+        .detach();
+    }
+
+    fn notice_drag(&mut self, panel: &Panel, cx: &mut Context<Self>) {
         if let Some(corner) = panel.corner()
             && place::is_elsewhere(corner, self.placed)
         {
-            (self.corner, self.placed) = (corner, corner);
-            self.moved = place::moved(&panel::displays(), corner);
+            self.was_dragged(corner, &panel::displays(), cx);
         }
+    }
+
+    fn was_dragged(&mut self, corner: Point<Pixels>, displays: &[Display], cx: &mut Context<Self>) {
+        (self.corner, self.placed) = (corner, corner);
+        self.moved = place::moved(displays, corner);
+        // Now the pointer is where they want it.
+        SentOver::set(None, cx);
     }
 }
 
@@ -998,23 +1060,84 @@ mod tests {
     #[gpui::test]
     fn the_bar_goes_back_to_where_it_was(cx: &mut TestAppContext) {
         let desk = Desk::new(Ok(()), cx);
-        let display = Display {
-            area: Bounds::new(Point::default(), size(px(1920.0), px(1080.0))),
-            corner: Point::default(),
-            scale: 1.0,
-        };
+        let display = display(0.0);
         let first = point(px(700.0), px(300.0));
-        desk.overlay.update(cx, |it, _| {
+        desk.overlay.update(cx, |it, cx| {
             (it.corner, it.moved) = (first, Some(first));
-            it.send_to(&[Edge::Bottom], &[display]);
+            it.send_to(&[Edge::Bottom], &[display], first, cx);
             assert!(it.corner.y > first.y && it.moved != Some(first));
-            it.send_back();
+            it.send_back(cx);
             assert_eq!((it.corner, it.moved), (first, Some(first)));
             // Said twice, or after the person has dragged it.
             it.corner = point(px(20.0), px(20.0));
-            it.send_back();
+            it.send_back(cx);
             assert_eq!(it.corner, point(px(20.0), px(20.0)));
         });
+    }
+
+    fn display(left: f32) -> Display {
+        let corner = point(px(left), px(0.0));
+        let area = Bounds::new(corner, size(px(1920.0), px(1080.0)));
+        let (all, scale) = (area, 1.0);
+        Display { area, all, scale }
+    }
+
+    #[gpui::test]
+    fn the_bar_stays_on_the_display_that_they_sent_it_to(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let displays = [display(0.0), display(1920.0)];
+        let pointer = point(px(50.0), px(50.0));
+        let first = place::open_at(&displays, pointer, None);
+        let beside = first + point(px(1920.0), px(0.0));
+        desk.overlay.update(cx, |it, cx| {
+            (it.corner, it.moved) = (first, None);
+            it.send_over(Over::Next, &displays, pointer, cx);
+            assert_eq!((it.corner, it.moved), (beside, None));
+            // The next time, and the bubble: the pointer is still where it was.
+            let counts = place::pointer(&displays, pointer, cx);
+            assert_eq!(place::open_at(&displays, counts, it.moved), beside);
+            it.send_back(cx);
+            assert_eq!(it.corner, first);
+            assert_eq!(place::pointer(&displays, pointer, cx), pointer);
+            // "Move the bar up" is said about the display that it is on.
+            it.send_over(Over::Next, &displays, pointer, cx);
+            it.send_to(&[Edge::Top], &displays, pointer, cx);
+            let counts = place::pointer(&displays, pointer, cx);
+            assert!(displays[1].all.contains(&counts) && displays[1].all.contains(&it.corner));
+            // "Put the bar back" means its first place.
+            it.send_over(Over::Right, &displays, pointer, cx);
+            it.send_to(&[], &displays, pointer, cx);
+            assert_eq!(it.corner, first);
+            assert_eq!(place::pointer(&displays, pointer, cx), pointer);
+            // Whoever takes the mouse to the other one is there. Back on the first, the bar is there again.
+            it.send_over(Over::Next, &displays, pointer, cx);
+            let there = point(px(2000.0), px(50.0));
+            assert_eq!(place::pointer(&displays, there, cx), there);
+            assert_eq!(place::pointer(&displays, pointer, cx), pointer);
+            // Whoever drags it back has said where they want it.
+            it.corner = first;
+            it.send_over(Over::Next, &displays, pointer, cx);
+            it.was_dragged(point(px(80.0), px(90.0)), &displays, cx);
+            assert_eq!(place::pointer(&displays, pointer, cx), pointer);
+            // With one display, the right screen is the right side.
+            it.corner = first;
+            it.send_over(Over::Right, &displays[..1], pointer, cx);
+            assert_eq!(it.corner.x, px(1920.0 - 24.0 - 433.0));
+        });
+    }
+
+    #[gpui::test]
+    fn whoever_has_one_display_hears_that_there_is_no_other(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        let window = desk.window(cx);
+        let _ = window.update(cx, |_, _, cx| cx.emit(BarEvent::Over(Over::Next)));
+        cx.run_until_parked();
+        let shown = window.read_with(cx, |bar, _| bar.scene().cloned());
+        let Ok(Some(Scene::Answer { title, .. })) = shown else {
+            panic!("{shown:?}")
+        };
+        assert_eq!(title, "I see only one screen");
     }
 
     #[gpui::test]

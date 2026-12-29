@@ -14,14 +14,15 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number, also what stands in an open list, and files that are shown as icons |
 | "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
 | "full screen", "leave full screen" | Gives this window the whole display and takes it back. On Windows only for browsers and folders; for others openctrl says which key to name |
-| "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on |
+| "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on. "Put them side by side" uses the display of the window in front |
+| "take a screenshot of this window", "put this window on the left" | Means the window in front, also if it is a message or a small window of its app. A question moves together with the window that it hangs on |
 | "volume 40", "set the volume to forty percent" | Sets it at once, but not while the computer plays sound, because a film could say it. Then "louder" and "quieter" work |
 | "brightness 40" | Sets it on Windows. A Mac takes no number, so openctrl says to use "brighter" or "darker" |
 | "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, unless something in the window is called exactly so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
-| "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system |
+| "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system. In word processors, notes and sheets the AI zooms, because there the keys delete cells or change the letters |
 | "undo that" | Takes back what openctrl did last, if that was less than five minutes ago: opens the closed tab again, or takes out the text. For everything else the AI hears what was done. Answers and hints in between do not count. Right after "move the bar down" or "close the settings" it takes that back. If a coding agent did it, openctrl says so. "Undo" alone is always the key |
 | "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
 | "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
@@ -34,6 +35,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab. If a window of openctrl is in front, it is that one |
 | "open your settings", "openctrl settings" | Opens the settings of openctrl. "Open the settings" are those of the computer |
 | "move the bar down", "put the bar in the top right corner" | The bar goes there and opens there from now on. "Move the bar back" takes it to its first place |
+| "move the bar to the other screen" | It goes to the same place there, and opens there until the pointer leaves its display. "The right screen" is the one furthest to the right. With one display openctrl says so |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
@@ -149,6 +151,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **"In the subject" at the end** names the field if one on the screen is called exactly that. If one is only called something like
   it, the AI decides. In a field for mail addresses, "sam at example dot com" gets its sign.
 - **Keys for pages** ("go back", "new tab") work only where a page or a folder is in front. Elsewhere the AI decides.
+- **Keyboards differ.** openctrl uses the keys that every keyboard of the system has. If a sign is missing on this one, it says "This
+  keyboard does not have this key" and presses nothing. "Print" and "save", said once more, press the one button for it in about
+  25 languages. If there is no single such button, openctrl says how to choose one. Nobody has tried this on such keyboards yet.
 
 ## Next parts
 

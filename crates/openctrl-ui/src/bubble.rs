@@ -148,11 +148,14 @@ impl Bubbles {
             };
             match (shown, is_wanted) {
                 (_, true) => {
-                    let place = place::at_bottom(&panel::displays(), panel::pointer(), size);
+                    let displays = panel::displays();
+                    let pointer = panel::pointer();
+                    let pointer = cx.update(|cx| place::pointer(&displays, pointer, cx));
+                    let place = place::at_bottom(&displays, pointer, size);
                     if shown {
                         // It stays on its display, also if the pointer has left that.
                         let middle = panel.corner().unwrap_or(place.origin);
-                        panel.place(place::at_bottom(&panel::displays(), middle, size));
+                        panel.place(place::at_bottom(&displays, middle, size));
                         panel.renew_shadow();
                     } else {
                         panel.show(place, false);

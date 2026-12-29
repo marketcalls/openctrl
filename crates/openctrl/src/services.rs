@@ -241,6 +241,11 @@ pub mod tests {
             store
         }
 
+        /// From now on it gives nothing away.
+        pub fn close(&mut self) {
+            self.closed = true;
+        }
+
         fn is_open(&self) -> Result<(), String> {
             match self.closed {
                 true => Err("It is locked.".into()),

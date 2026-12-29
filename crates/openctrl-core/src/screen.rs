@@ -1,6 +1,6 @@
 //! What openctrl knows about the screen, and how it reaches the system. The same on all systems.
 
-use crate::action::Action;
+use crate::action::{Action, Direction};
 use crate::safety::Approved;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -62,6 +62,8 @@ pub struct Window {
     /// Put away by the person or by openctrl. Its place is the one that it comes back to, or nothing.
     pub minimized: bool,
     pub place: Place,
+    /// Where its display is, seen from the one with the window in front. Nothing if it is the same one.
+    pub away: Option<Direction>,
     /// Of the page, in a browser. Nothing if this is no browser. An error if it is one and the address cannot be read: then the
     /// window is treated as hidden.
     pub address: Option<Result<String, Unreadable>>,

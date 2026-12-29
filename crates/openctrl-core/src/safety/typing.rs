@@ -50,6 +50,18 @@ pub(crate) fn is_for_documents(app: &str) -> bool {
     APPS.iter().any(is)
 }
 
+/// Control and minus delete cells there, or whole rows. In other apps they only make everything smaller.
+pub(crate) fn is_for_sheets(app: &str) -> bool {
+    const APPS: [&str; 5] = [
+        "excel.exe",
+        "com.microsoft.excel",
+        "com.apple.iwork.numbers",
+        "soffice.bin",
+        "org.libreoffice.script",
+    ];
+    APPS.iter().any(|entry| places::is_app(app, entry))
+}
+
 impl Judge<'_> {
     pub fn set(&self, control: Option<&Control>, text: &str) -> Decision {
         let Some(control) = control else {
@@ -789,9 +801,7 @@ impl Judge<'_> {
             "backspace" | "delete" => {
                 let everything = keys.main && keys.shift;
                 if !everything && self.target.selected.is_empty() && self.is_whole(control) {
-                    let title = "Delete what is selected here?".into();
-                    let act = Act::of(Kind::Delete).without_a_name();
-                    return does(act, ask(title, self.place(""), "Delete", true));
+                    return self.delete_what_is_selected();
                 }
                 let name = if everything { "Empty trash" } else { "Delete" };
                 let item = Control {
@@ -810,6 +820,12 @@ impl Judge<'_> {
             key if !held && key.chars().count() == 1 => self.letter(control, keys, key, writes),
             key => self.shortcut(control, keys, key),
         })
+    }
+
+    fn delete_what_is_selected(&self) -> Decision {
+        let title = "Delete what is selected here?".into();
+        let act = Act::of(Kind::Delete).without_a_name();
+        does(act, ask(title, self.place(""), "Delete", true))
     }
 
     /// Whether this is all of a drawing or a page. Its name says nothing about what a key would do something to.
@@ -889,11 +905,15 @@ impl Judge<'_> {
         if on_windows && OF_WINDOWS.contains(&name) {
             return Decision::Go;
         }
+        if matches!(name, "main -" | "main minus" | "other -") && is_for_sheets(&self.target.app.id)
+        {
+            return self.delete_what_is_selected();
+        }
         let dialog = self.in_dialog();
         let opens = matches!(name, "main o" | "main down") && !types(control.role);
         if !self.in_english() {
             let unknown = self.not_english(&named(keys));
-            return match opens && !dialog {
+            return match opens {
                 true => self.opens(Some(control)).and(|| unknown),
                 false => unknown,
             };
@@ -981,7 +1001,7 @@ pub(crate) fn selects_much(action: &Action) -> Option<bool> {
         | Action::Hover(_)
         | Action::Scroll { .. }
         | Action::Adjust(_)
-        | Action::Photograph(_)
+        | Action::Photograph(..)
         | Action::Arrange(..) => None,
         _ => Some(false),
     }
@@ -1116,7 +1136,10 @@ const OF_WINDOWS: [&str; 7] = [
     "other t",
 ];
 
-const HARMLESS_ON_WINDOWS: [&str; 8] = [
+const HARMLESS_ON_WINDOWS: [&str; 10] = [
+    // Those of the block of numbers.
+    "main plus",
+    "main minus",
     "f2",
     "f6",
     "f11",

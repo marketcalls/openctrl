@@ -240,13 +240,51 @@ fn print_prints_in_the_window_for_it() {
     let mut desk = asking(&["Cancel", "Print"]);
     desk.then = Some((1, window(WindowId(10), true)));
     assert_eq!(says("print", &mut desk), wants(ASKS));
-    // The letter itself, and a window with two of them.
+    // The letter itself.
     let mut letter = asking(&["Print"]);
     letter.dialog = false;
-    for mut desk in [letter, asking(&["Print", "Print"])] {
-        let ready = "Ready to print. Say \u{201c}print\u{201d} once more to print it";
-        assert_eq!(says("print", &mut desk), done(ready));
-        assert!(matches!(desk.did[..], [Action::Key(..)]), "{:?}", desk.did);
+    let ready = "Ready to print. Say \u{201c}print\u{201d} once more to print it";
+    assert_eq!(says("print", &mut letter), done(ready));
+    assert!(
+        matches!(letter.did[..], [Action::Key(..)]),
+        "{:?}",
+        letter.did
+    );
+    // The keys would do nothing in the window, however often somebody says it.
+    for buttons in [["Print", "Print"], ["Cancel", "Skriv ut nu"]] {
+        let mut desk = asking(&buttons);
+        assert_eq!(says("print", &mut desk), wants(ASKS));
+        assert!(desk.did.is_empty(), "{:?}", desk.did);
+    }
+}
+
+#[test]
+fn print_and_save_know_their_buttons_in_other_languages() {
+    for (said, ends, names) in [
+        (
+            "print",
+            "Printing",
+            ["Drucken", "Imprimer", "प्रिंट करें", "印刷"],
+        ),
+        ("save", "Saved", ["Sichern", "Enregistrer", "सेव करें", "保存"]),
+    ] {
+        for name in names {
+            let mut desk = asking(&["Abbrechen", name]);
+            desk.then = Some((1, window(WindowId(1), false)));
+            assert_eq!(says(said, &mut desk), done(ends), "{name}");
+            assert_eq!(desk.pressed(), [name]);
+        }
+        for other in ["Abbrechen", "Speichern unter", "印刷設定"] {
+            let mut desk = asking(&[other]);
+            says(said, &mut desk);
+            assert!(
+                desk.did.iter().all(|did| !matches!(did, Action::Press(_))),
+                "{other}"
+            );
+        }
+        let mut two = asking(&[names[0], names[1]]);
+        assert_eq!(says(said, &mut two), wants(ASKS));
+        assert!(two.did.iter().all(|did| !matches!(did, Action::Press(_))));
     }
 }
 

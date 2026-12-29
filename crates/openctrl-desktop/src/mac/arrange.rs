@@ -1,13 +1,14 @@
 //! Where a window goes when it is put on one half of the display.
 
 use super::page::overlap;
+use crate::seen::places::side;
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::CGRect;
-use objc2_core_graphics::{CGDisplayBounds, CGMainDisplayID};
+use objc2_core_graphics::{CGDisplayBounds, CGError, CGGetActiveDisplayList, CGMainDisplayID};
 use openctrl_core::action::Position;
-use openctrl_core::screen::Place;
+use openctrl_core::screen::{Place, Window};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -16,16 +17,7 @@ const UI_ANSWERS: Duration = Duration::from_millis(500);
 
 /// On the display that shows most of the window. `displays` without the menu bar and the Dock.
 pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Place> {
-    let shown =
-        |display: &Place| overlap(window, *display).map_or(0.0, |part| part.width * part.height);
-    let first = *displays.first()?;
-    let display = displays.iter().fold(first, |best, display| {
-        if shown(display) > shown(&best) {
-            *display
-        } else {
-            best
-        }
-    });
+    let display = display_of(window, displays).or(displays.first().copied())?;
     let at = |it: &Place| *it == display;
     let left = (display.width / 2.0).floor();
     match position {
@@ -33,7 +25,7 @@ pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Pla
             width: left,
             ..display
         }),
-        Position::Right => Some(Place {
+        Position::Right | Position::RightOf(_) => Some(Place {
             x: display.x + left,
             width: display.width - left,
             ..display
@@ -45,6 +37,27 @@ pub fn goal(window: Place, displays: &[Place], position: Position) -> Option<Pla
         }
         Position::Minimized | Position::FullScreen | Position::NoFullScreen => None,
     }
+}
+
+/// Notes for every other window on which side its display is, seen from the one of the window in front.
+pub fn say_where(front: &Window, others: &mut [Window], displays: &[Place]) {
+    let Some(here) = display_of(front.place, displays) else {
+        return;
+    };
+    for window in others.iter_mut().filter(|it| !it.minimized) {
+        window.away = display_of(window.place, displays).and_then(|there| side(here, there));
+    }
+}
+
+/// The one that shows most of the window, if any does.
+fn display_of(window: Place, displays: &[Place]) -> Option<Place> {
+    let shown = |display: &Place| {
+        let part = overlap(window, *display)?;
+        Some((part.width * part.height, *display))
+    };
+    let all = displays.iter().filter_map(shown);
+    let most = all.reduce(|best, it| if it.0 > best.0 { it } else { best });
+    most.map(|it| it.1)
 }
 
 /// What was the left half stays the left half, however large the other display is.
@@ -98,6 +111,24 @@ pub fn displays() -> Vec<Place> {
     known
 }
 
+/// All of every display. This waits for nobody.
+pub fn whole_displays() -> Vec<Place> {
+    #[cfg(test)]
+    if let Some(displays) = super::fake::displays() {
+        return displays;
+    }
+    let (mut numbers, mut count) = ([0; 16], 0);
+    // SAFETY: the system writes at most as many numbers as there is room for, and how many it wrote.
+    let error =
+        unsafe { CGGetActiveDisplayList(numbers.len() as u32, numbers.as_mut_ptr(), &mut count) };
+    if error != CGError::Success {
+        return Vec::new();
+    }
+    let numbers = numbers.iter().take(count as usize);
+    let displays = numbers.map(|it| from_top(CGDisplayBounds(*it), None));
+    displays.collect()
+}
+
 fn areas(main: MainThreadMarker) -> Vec<Place> {
     let height = CGDisplayBounds(CGMainDisplayID()).size.height;
     let screens = NSScreen::screens(main);
@@ -125,6 +156,7 @@ fn from_top(area: CGRect, first: Option<f64>) -> Place {
 mod tests {
     use super::*;
     use objc2_core_foundation::{CGPoint, CGSize};
+    use openctrl_core::action::Direction::{Down, Left, Right, Up};
 
     fn place(x: f32, y: f32, width: f32, height: f32) -> Place {
         Place {
@@ -152,6 +184,44 @@ mod tests {
         let window = place(950.0, 100.0, 300.0, 200.0);
         let right = goal(window, &displays, Position::Right).unwrap();
         assert_eq!(right, place(1401.0, 0.0, 400.0, 600.0));
+    }
+
+    #[test]
+    fn whoever_looks_at_two_windows_hears_on_which_side_the_other_one_is() {
+        let display = |x: f32, y: f32| place(x, y, 1000.0, 700.0);
+        let first = display(0.0, 0.0);
+        let window = |x: f32, y: f32| Window {
+            place: place(x, y, 300.0, 200.0),
+            ..Window::default()
+        };
+        let front = window(100.0, 100.0);
+        for (second, there, away) in [
+            (display(1000.0, 0.0), window(1200.0, 100.0), Some(Right)),
+            (display(-1000.0, 300.0), window(-500.0, 400.0), Some(Left)),
+            (display(0.0, -700.0), window(100.0, -500.0), Some(Up)),
+            (display(200.0, 700.0), window(300.0, 900.0), Some(Down)),
+            // Beside and below.
+            (display(1000.0, 700.0), window(1200.0, 900.0), Some(Right)),
+            // Most of it is still here.
+            (display(1000.0, 0.0), window(800.0, 100.0), None),
+            // Nobody knows where that is.
+            (display(1000.0, 0.0), window(5000.0, 100.0), None),
+            // They lie on each other in part.
+            (display(0.0, 100.0), window(500.0, 600.0), None),
+            // The second one shows the same as the first.
+            (first, window(500.0, 100.0), None),
+        ] {
+            let mut others = [there.clone(), there];
+            others[1].minimized = true;
+            say_where(&front, &mut others, &[first, second]);
+            assert_eq!(others[0].away, away, "{second:?}");
+            assert_eq!(others[1].away, None, "it is nowhere");
+        }
+        // Seen from the other one.
+        let mut others = [front];
+        let displays = [first, display(1000.0, 0.0)];
+        say_where(&window(1200.0, 100.0), &mut others, &displays);
+        assert_eq!(others[0].away, Some(Left));
     }
 
     #[test]

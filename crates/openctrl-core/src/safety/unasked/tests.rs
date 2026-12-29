@@ -25,6 +25,28 @@ fn happens(case: &Case) -> bool {
     question(case).is_none_or(|it| it.unasked(&case.told) == Some(Unasked::Goes))
 }
 
+/// Everywhere else they make the page smaller.
+#[test]
+fn the_keys_that_delete_cells_delete() {
+    for (app, id) in [("Sheets", "excel.exe"), ("Sheets", "com.microsoft.Excel")] {
+        for keys in ["main -", "main minus", "other -"] {
+            let cell = || key(keys, Role::Cell, "B2").app(app, id);
+            assert_eq!(
+                cell().answer(),
+                "ask: Delete what is selected here?",
+                "{keys}"
+            );
+            assert!(!happens(&cell().said("Make it smaller")), "{keys}");
+            assert!(happens(&cell().said("Delete these rows")), "{keys}");
+        }
+        assert_eq!(key("main c", Role::Cell, "B2").app(app, id).answer(), "go");
+    }
+    let page = key("main -", Role::Group, "News").on("https://example.com");
+    assert_eq!(page.answer(), "go");
+    let notes = key("main minus", Role::TextArea, "Note").app("Notes", "notepad.exe");
+    assert_eq!(notes.answer(), "go");
+}
+
 /// They add it while openctrl works. Many whole sentences end in a word after which others take a breath.
 #[test]
 fn what_is_added_counts_as_a_sentence_of_its_own() {
@@ -709,6 +731,14 @@ fn a_program_is_no_file_in_other_languages_either() {
         "open the invoice"
     )));
     assert!(happens(&menu("\u{d6}ffnen", Some(true), "run it")));
+    // These have the same name in many languages, and start nothing.
+    for item in ["Quick Look", "Tags"] {
+        assert!(happens(&menu(item, Some(true), "what is this")), "{item}");
+    }
+    // In English, every command that opens something is known.
+    let mut stamps = menu("Stamp Twice", Some(true), "do it").language(Some("en"));
+    stamps.target.selected = vec!["Rechnung.pdf".into()];
+    assert!(happens(&stamps), "{}", stamps.answer());
     assert!(happens(&menu(
         "\u{d6}ffnen",
         Some(false),

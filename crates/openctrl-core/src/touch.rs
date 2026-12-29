@@ -26,6 +26,7 @@ use crate::answer;
 use crate::dictation::{self, chosen_cell};
 use crate::local;
 use crate::safety::Told;
+use crate::safety::typing::{is_for_documents, is_for_sheets};
 use crate::screen::{Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
@@ -681,10 +682,23 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
     if stroke.is_for_pages() && !has_pages {
         return None;
     }
+    if stroke.zooms() && !zooms_by_keys(&look.front.id) {
+        return None;
+    }
     // The keys go to whatever has the focus. If nothing has it, any control stands for the window.
     let has_focus = look.controls.iter().find(|it| it.focused);
     let control = has_focus.or_else(|| look.controls.first())?;
     let mut keys = instead::keys_in(control, look, stroke, system)?;
+    let arrow = match stroke {
+        Stroke::Wanted(Wanted::Back | Wanted::PreviousPage) => Some("left"),
+        Stroke::Wanted(Wanted::Forward) => Some("right"),
+        _ => None,
+    };
+    // Many keyboards of a Mac have the brackets only with Option. In a text, the arrows would move the caret. Elsewhere than on
+    // a Mac it is the arrow anyway.
+    if let Some(arrow) = arrow.filter(|_| is_browser && !is_writing(look)) {
+        keys.key = arrow.into();
+    }
     // There, the shorter one closes only the tab.
     keys.shift |= is_browser && keys.main && *stroke == Stroke::Wanted(Wanted::CloseWindow);
     if stroke.is_only_delete() && has_focus.is_some() && is_about_files(look) && !in_dialog(look) {
@@ -696,6 +710,12 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
         };
     }
     Some(Action::Key(control.id, keys))
+}
+
+/// In a document they can change the size of the letters, and in a sheet they delete cells.
+fn zooms_by_keys(app: &str) -> bool {
+    let is_plain = app.to_lowercase().contains("notepad");
+    is_plain || !is_for_documents(app) && !is_for_sheets(app)
 }
 
 /// All that a person could press, as they stand on the screen.

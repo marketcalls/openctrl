@@ -1,7 +1,7 @@
 //! What a person says about the windows of openctrl itself. Whatever else they say is for the app behind those.
 
 use crate::panel::Panel;
-use crate::place::Edge;
+use crate::place::{Edge, Over};
 use crate::settings::SettingsWindow;
 use crate::setup::SetupWindow;
 use gpui::{AnyWindowHandle, App};
@@ -14,6 +14,8 @@ pub enum Own {
     Settings,
     /// The bar goes to these edges, or back to where it was at first.
     Move(Vec<Edge>),
+    /// The bar goes to another display.
+    Over(Over),
 }
 
 /// `words` are in small letters, without signs and without "please" and "the".
@@ -31,7 +33,11 @@ pub fn read(words: &[String]) -> Option<Own> {
         {
             Some(Own::Settings)
         }
-        ["move" | "put", "bar", ref to @ ..] => edges(to).map(Own::Move),
+        ["move" | "put", "bar", ref to @ ..] => {
+            let over = over(to).map(Own::Over);
+            over.or_else(|| edges(to).map(Own::Move))
+        }
+        ["send" | "bring", "bar", ref to @ ..] => over(to).map(Own::Over),
         _ => None,
     }
 }
@@ -53,6 +59,25 @@ fn are_own_settings(what: &[&str]) -> bool {
             | ["settings", "of", "openctrl"]
             | ["open", "control", "settings"] // how it sounds
     )
+}
+
+/// "To the right screen", but "to the right side of the screen" is an edge.
+fn over(to: &[&str]) -> Option<Over> {
+    const BETWEEN: [&str; 6] = ["over", "to", "on", "onto", "at", "my"];
+    let words = to.iter().filter(|word| !BETWEEN.contains(word));
+    let words: Vec<_> = words.copied().collect();
+    let which = match words[..] {
+        [which, "screen" | "display" | "monitor"] | ["screen" | "display" | "monitor", which] => {
+            which
+        }
+        _ => return None,
+    };
+    match which {
+        "other" | "next" | "second" | "another" => Some(Over::Next),
+        "left" => Some(Over::Left),
+        "right" => Some(Over::Right),
+        _ => None,
+    }
 }
 
 fn edges(to: &[&str]) -> Option<Vec<Edge>> {
@@ -172,8 +197,22 @@ mod tests {
             ("move bar further down", vec![Bottom]),
             ("move bar back", vec![]),
             ("put bar in middle", vec![]),
+            ("move bar to right side of screen", vec![Right]),
+            ("put bar at left edge of screen", vec![Left]),
         ] {
             assert_eq!(own(text), Some(Own::Move(edges)), "{text}");
+        }
+        for (text, over) in [
+            ("move bar to other screen", Over::Next),
+            ("put bar on next display", Over::Next),
+            ("move bar over to second monitor", Over::Next),
+            ("send bar to other screen", Over::Next),
+            ("bring bar to my other screen", Over::Next),
+            ("put bar on right screen", Over::Right),
+            ("move bar to screen on left", Over::Left),
+            ("move bar to left monitor", Over::Left),
+        ] {
+            assert_eq!(own(text), Some(Own::Over(over)), "{text}");
         }
         for text in [
             "move bar",
@@ -184,6 +223,9 @@ mod tests {
             "move window down",
             "move bar chart down",
             "put sam in bar",
+            "move bar to other page",
+            "bring bar down to other side",
+            "move bar to screen",
         ] {
             assert_eq!(own(text), None, "{text}");
         }

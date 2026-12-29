@@ -325,7 +325,11 @@ impl Listener {
         let aim = aim(key, settings.as_ref());
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
-        let service = set.and_then(|set| speech_service::chosen(set, &Store));
+        let service = set.map_or(Ok(None), |set| speech_service::chosen(set, &Store));
+        let (service, locked_key) = match service {
+            Ok(service) => (service, None),
+            Err(why) => (None, Some(why)),
+        };
         let before = self.before.clone();
         let mut body = ThisComputer {
             service: service.map(|service| Service {
@@ -333,6 +337,7 @@ impl Listener {
                 translates: aim == Aim::Bar,
                 ..service
             }),
+            locked_key,
             installed: language.and_then(|language| self.models.ready_for(language)),
             language,
             settings,
@@ -466,6 +471,8 @@ struct ThisComputer<'a> {
     settings: Option<Settings>,
     /// Only if the person chose it and gave openctrl a key. Then nothing here recognizes the words.
     service: Option<Service>,
+    /// Why the system does not give the key of the service away.
+    locked_key: Option<String>,
     language: Option<&'static Language>,
     installed: Option<Installed>,
     speech: Option<&'a Speech>,
@@ -507,6 +514,7 @@ impl Body for ThisComputer<'_> {
         let by_service = self.by_service();
         let problem = missing(&Now {
             reads_settings: self.settings.is_some(),
+            locked_key: self.locked_key.clone(),
             has_key: !by_service || self.service.is_some(),
             has_engine: by_service || cfg!(feature = "engine") && self.speech.is_some(),
             knows_language: by_service || self.language.is_some(),
@@ -776,6 +784,11 @@ fn missing(now: &Now) -> Option<Moment> {
             "They say where I must not type. Please start openctrl again.",
             None,
         ),
+        // In the settings they would find the key and enter it once more for nothing.
+        Now {
+            locked_key: Some(why),
+            ..
+        } => (CANNOT, why.as_str(), None),
         Now { has_key: false, .. } => (
             CANNOT,
             "You chose Sarvam, and I have no key for it yet. Please enter it.",
@@ -821,6 +834,7 @@ fn missing(now: &Now) -> Option<Moment> {
 
 struct Now {
     reads_settings: bool,
+    locked_key: Option<String>,
     /// The one of the service, if the person chose it.
     has_key: bool,
     has_engine: bool,
@@ -1271,6 +1285,7 @@ mod tests {
     fn ready() -> Now {
         Now {
             reads_settings: true,
+            locked_key: None,
             has_key: true,
             has_engine: true,
             knows_language: true,
@@ -1294,6 +1309,14 @@ mod tests {
         };
         assert_eq!(part(now(|it| it.reads_settings = false)), None);
         assert_eq!(part(now(|it| it.has_key = false)), settings);
+        let locked = now(|it| {
+            it.has_key = false;
+            it.locked_key = Some("It is locked.".into());
+        });
+        let Some(Moment::Problem { text, fix, .. }) = missing(&locked) else {
+            panic!("no word of it")
+        };
+        assert_eq!((text.as_ref(), fix), ("It is locked.", None));
         assert_eq!(part(now(|it| it.has_engine = false)), None);
         assert_eq!(part(now(|it| it.knows_language = false)), settings);
         assert_eq!(part(now(|it| it.has_model = false)), settings);

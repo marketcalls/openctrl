@@ -144,7 +144,7 @@ impl Judge<'_> {
 
     /// The person gets a file, and no AI sees it. A text that was read on the way must not bring it up.
     fn may_photograph(&self, name: &str) -> bool {
-        let takes = matches!(self.action, Action::Photograph(_));
+        let takes = matches!(self.action, Action::Photograph(..));
         takes && self.told.words.is_some() && !self.is_planted(name)
     }
 
@@ -159,7 +159,7 @@ impl Judge<'_> {
             Action::OpenApp(name)
             | Action::CloseApp(name)
             | Action::EndApp(name)
-            | Action::Photograph(name) => related(name, &app.name),
+            | Action::Photograph(name, _) => related(name, &app.name),
             _ => true,
         };
         if reaches_none || (same && !app.id.trim().is_empty()) {
@@ -169,7 +169,7 @@ impl Judge<'_> {
             Action::OpenApp(name)
             | Action::CloseApp(name)
             | Action::EndApp(name)
-            | Action::Photograph(name) => name,
+            | Action::Photograph(name, _) => name,
             _ => &app.name,
         };
         ask(
@@ -333,7 +333,7 @@ impl Judge<'_> {
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
                 | Action::Adjust(_)
-                | Action::Photograph(_)
+                | Action::Photograph(..)
                 | Action::Hover(_)
                 | Action::ShowMenu(_)
                 | Action::Scroll { .. }
@@ -402,7 +402,7 @@ impl Judge<'_> {
         let leaves = navigates && goes_to.last().is_some_and(leads_out);
         let app = matches!(
             self.action,
-            Action::OpenApp(_) | Action::CloseApp(_) | Action::Photograph(_)
+            Action::OpenApp(_) | Action::CloseApp(_) | Action::Photograph(..)
         );
         if leaves || open || app {
             Decision::Go
@@ -1214,6 +1214,10 @@ mod tests {
             let case = ordner(case);
             assert!(!is_closed(&case), "{}", case.answer());
         }
+        // On a Mac, nothing starts by its address.
+        let mac = typing(Role::TextField, "Address", "12 Hill Road")
+            .app("Contacts", "com.example.people");
+        assert!(goes(&mac.dialog(&[]).fields(&[("Folder", "Friends")])));
         let speichern = typing(Role::TextField, "Adresse", "cmd");
         let speichern = speichern
             .app("Editor", "notepad.exe")

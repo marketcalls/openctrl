@@ -189,7 +189,8 @@ pub(crate) fn no_answer(trouble: LineTrouble, provider: &Provider) -> Failure {
     let words = match trouble {
         LineTrouble::Unsafe => {
             return Failure::told(format!(
-                "There is no safe connection to {name}, because its certificate is not valid here. Nothing was sent."
+                "There is no safe connection to {name}. If this Wi-Fi has a sign-in page, open it in the browser first. If the \
+                 date of this computer is wrong, set it. Nothing was sent."
             ));
         }
         _ if provider.is_local() => {

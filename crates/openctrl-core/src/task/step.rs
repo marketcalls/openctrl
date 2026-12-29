@@ -520,7 +520,7 @@ impl Run<'_, '_> {
         known: &str,
         text: Option<String>,
     ) -> Result<(), Outcome> {
-        let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(_));
+        let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(..));
         let is_drawn = matches!(action, Action::Draw(..));
         let is_selected = matches!(action, Action::Select(..));
         // Of a long text, the list shows only the beginning.
@@ -702,7 +702,7 @@ impl Run<'_, '_> {
                 let mut windows = look.window.iter().chain(&look.others);
                 windows.find(|w| w.id == *id)
             }
-            Action::Adjust(_) | Action::Photograph(_) => None,
+            Action::Adjust(_) | Action::Photograph(..) => None,
             _ => look.window.as_ref(),
         };
         Target {
@@ -809,7 +809,7 @@ pub(crate) fn can_commit(action: &Action) -> bool {
         | Action::FocusWindow(_)
         | Action::Arrange(..)
         | Action::Adjust(_)
-        | Action::Photograph(_)
+        | Action::Photograph(..)
         | Action::Hover(_)
         | Action::Scroll { .. }
         | Action::Select(..)
@@ -948,7 +948,7 @@ fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Acti
         }
         Action::OpenApp(name) => Action::OpenApp(fill(name)?),
         Action::CloseApp(name) => Action::CloseApp(fill(name)?),
-        Action::Photograph(name) => Action::Photograph(fill(name)?),
+        Action::Photograph(name, window) => Action::Photograph(fill(name)?, *window),
         Action::Menu(names) => {
             Action::Menu(names.iter().map(|name| fill(name)).collect::<Option<_>>()?)
         }

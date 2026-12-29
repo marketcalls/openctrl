@@ -10,7 +10,8 @@ use super::read::{Limits, Reading, Roots, is_busy, read};
 use super::system::{self, Programs};
 use super::uia::{ANSWER, Element, Uia, flag};
 use super::watch::listen;
-use openctrl_core::screen::{Unreadable, Window, WindowId};
+use crate::seen::places::side;
+use openctrl_core::screen::{Place, Unreadable, Window, WindowId};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{UIA_IsDialogPropertyId, UIA_WindowIsModalPropertyId};
@@ -36,6 +37,28 @@ pub struct Windows {
     /// The browsers behind others that have had the time to get their pages ready.
     asked: Vec<u32>,
     pub programs: Programs,
+}
+
+/// The window that waits for the answer to this one. It is switched off meanwhile.
+fn behind(question: HWND) -> Option<HWND> {
+    system::owner(question).filter(|it| system::is_visible(*it) && !system::is_enabled(*it))
+}
+
+/// A question stays with the window that waits for it, so that one goes where the person wants it.
+pub fn that_moves(window: HWND) -> HWND {
+    let all = std::iter::successors(Some(window), |it| behind(*it));
+    all.take(MOST_MENUS).last().unwrap_or(window)
+}
+
+/// Of the one that this window is on, in pixels of all displays together.
+fn whole_display(window: HWND) -> Option<Place> {
+    let (all, _) = system::areas(system::display(window))?;
+    Some(Place {
+        x: all.left as f32,
+        y: all.top as f32,
+        width: all.width() as f32,
+        height: all.height() as f32,
+    })
 }
 
 impl Windows {
@@ -66,9 +89,7 @@ impl Windows {
             let value = root.and_then(|it| it.now(property).ok());
             value.as_ref().and_then(flag) == Some(true)
         };
-        // A window that waits for an answer switches the one behind it off.
-        let waits = owner.is_some_and(|it| system::is_visible(it) && !system::is_enabled(it));
-        let dialog = waits
+        let dialog = behind(window).is_some()
             || system::class(window) == DIALOG
             || says(UIA_IsDialogPropertyId)
             || says(UIA_WindowIsModalPropertyId);
@@ -92,6 +113,7 @@ impl Windows {
             dialog,
             minimized,
             place: place.unwrap_or_default(),
+            away: None,
             address: None,
         }
     }
@@ -141,6 +163,7 @@ impl Windows {
         let mut found = Vec::new();
         let mut windows = system::app_windows();
         windows.sort_by_key(|it| system::is_minimized(*it));
+        let here = whole_display(front);
         for window in windows {
             let pid = system::app_of(window);
             let is_ours = only.map_or(!system::is_own(pid), |only| only == pid);
@@ -148,6 +171,10 @@ impl Windows {
                 continue;
             }
             let mut described = self.describe(window, None);
+            if !described.minimized {
+                let there = here.zip(whole_display(window));
+                described.away = there.and_then(|(here, there)| side(here, there));
+            }
             described.address = self.address_from_outside(uia, window, pid, end);
             found.push(((window, pid), described));
         }

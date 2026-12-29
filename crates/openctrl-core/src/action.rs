@@ -65,8 +65,9 @@ pub enum Action {
     Arrange(WindowId, Position),
     /// Turns something of the computer itself. Changes nothing in any window.
     Adjust(Dial),
-    /// Saves a picture of the front window of this app as a file, for the person. No AI gets it.
-    Photograph(String),
+    /// Saves a picture of the front window of this app as a file, for the person. No AI gets it. Or of this window of it: an app
+    /// can show a message in front of that one.
+    Photograph(String, Option<WindowId>),
     /// Waits for a control or a text with these words.
     WaitFor(String, Duration),
 }
@@ -96,6 +97,8 @@ pub enum Click {
 pub enum Position {
     Left,
     Right,
+    /// The right half of the display that shows this other window.
+    RightOf(WindowId),
     /// All of the display, but no full screen of its own.
     Full,
     Minimized,

@@ -11,13 +11,14 @@ use std::path::Path;
 /// Every key is kept under the address of its service.
 const WHOSE: &str = "https://api.sarvam.ai";
 
-/// Nothing if the person did not choose it, or did not give openctrl a key. Without that choice nobody looks for a key.
-pub fn chosen(set: &Speech, keys: &dyn Keys) -> Option<Service> {
+/// Nothing if the person did not choose it, or did not give openctrl a key. Without that choice nobody looks for a key. An error
+/// has words for the person: there may be a key, and the system does not give it away.
+pub fn chosen(set: &Speech, keys: &dyn Keys) -> Result<Option<Service>, String> {
     if set.by != SpeechBy::Sarvam {
-        return None;
+        return Ok(None);
     }
-    let key = keys.read(WHOSE).ok().flatten()?;
-    Some(Service::new(key, set.service_language.clone()))
+    let key = keys.read(WHOSE)?;
+    Ok(key.map(|key| Service::new(key, set.service_language.clone())))
 }
 
 /// Whether the person chose it and gave openctrl a key.
@@ -128,9 +129,9 @@ mod tests {
         assert!(about(&set, &store).has_key);
         let refused = connect("bad", &store, |_| Err(Lost::KeyRefused));
         assert_eq!(refused, Err("Sarvam does not take this key.".into()));
-        assert_eq!(chosen(&set, &store).unwrap().key, "good");
+        assert_eq!(service(&set, &store).unwrap().key, "good");
         forget(&store).unwrap();
-        assert!(chosen(&set, &store).is_none());
+        assert!(service(&set, &store).is_none());
     }
 
     /// openctrl looks every minute, and the system would ask the person for their password every minute.
@@ -145,13 +146,29 @@ mod tests {
         assert_eq!(store.reads.get(), 0);
     }
 
+    fn service(set: &Speech, store: &FakeStore) -> Option<Service> {
+        chosen(set, store).expect("the store is open")
+    }
+
+    /// Whoever hears that there is no key enters it again, and that cannot be kept either.
+    #[test]
+    fn a_locked_key_store_is_not_called_a_missing_key() {
+        let mut store = FakeStore::default();
+        connect("good", &store, |_| Ok(())).unwrap();
+        store.close();
+        let locked = chosen(&by(SpeechBy::Sarvam), &store);
+        assert_eq!(locked.err().as_deref(), Some("It is locked."));
+        // Whoever did not choose it hears nothing of that.
+        assert!(service(&by(SpeechBy::ThisComputer), &store).is_none());
+    }
+
     /// A key alone is no choice. The voice stays here until the person says otherwise.
     #[test]
     fn no_voice_goes_to_a_service_that_nobody_chose() {
         let store = FakeStore::default();
         connect("good", &store, |_| Ok(())).unwrap();
-        assert!(chosen(&Speech::default(), &store).is_none());
-        assert!(chosen(&by(SpeechBy::ThisComputer), &store).is_none());
+        assert!(service(&Speech::default(), &store).is_none());
+        assert!(service(&by(SpeechBy::ThisComputer), &store).is_none());
     }
 
     #[test]
@@ -160,9 +177,9 @@ mod tests {
         connect("good", &store, |_| Ok(())).unwrap();
         let mut set = by(SpeechBy::Sarvam);
         set.language = Some("en-US".into());
-        assert_eq!(chosen(&set, &store).unwrap().language, None);
+        assert_eq!(service(&set, &store).unwrap().language, None);
         set.service_language = Some("ta-IN".into());
-        let language = chosen(&set, &store).unwrap().language;
+        let language = service(&set, &store).unwrap().language;
         assert_eq!(language.as_deref(), Some("ta-IN"));
     }
 }

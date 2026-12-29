@@ -354,6 +354,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Judged by what it does, not by how.** A shortcut is looked up in the app's own menus and in a list of common ones. A line
   break in typed text counts as Return. Return and Space count as the button they would press. A drag counts as what the drop
   does. Return in a message field counts as sending.
+  In a sheet, Control or Command with minus deletes cells, so it counts as deleting.
 - **Unknown:** a control with no name, or a point with no control behind it, asks. So does a named button in a dialog, form or
   message window that is on neither list, such as "Continue" or "Accept". Kinds of control that tests have shown to be harmless
   are excepted. The AI can add a question, but never remove one.

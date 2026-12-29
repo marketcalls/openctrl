@@ -8,7 +8,7 @@ use crate::home::{Changed, Preferences};
 use crate::icon::{self, Icon};
 use crate::own::{self, Own};
 use crate::parts::{Button, Kind, SEMIBOLD, pressable, surface};
-use crate::place::{Edge, SMALLEST};
+use crate::place::{Edge, Over, SMALLEST};
 use crate::scene_view::{Pressed, SceneView, with_finished_steps};
 use crate::shortcut::{self, ShortcutError};
 use crate::text_input::{TextEvent, TextInput};
@@ -71,6 +71,8 @@ pub enum BarEvent {
     NoteRead,
     /// To these edges of the display, or back to where it was at first.
     Move(Vec<Edge>),
+    /// To another display.
+    Over(Over),
     /// To where it was before that.
     MoveBack,
     /// What is shown got higher or lower.
@@ -863,6 +865,7 @@ impl Bar {
         match about.clone() {
             Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
             Some(Own::Move(edges)) => cx.emit(BarEvent::Move(edges)),
+            Some(Own::Over(over)) => cx.emit(BarEvent::Over(over)),
             Some(does @ (Own::Close | Own::Minimize)) => {
                 let Some(window) = own::in_front(cx) else {
                     return false;
@@ -885,7 +888,7 @@ impl Bar {
             return false;
         };
         match own {
-            Own::Move(_) => cx.emit(BarEvent::MoveBack),
+            Own::Move(_) | Own::Over(_) => cx.emit(BarEvent::MoveBack),
             Own::Settings => {
                 if let Some(window) = own::in_front(cx) {
                     let _ = window.update(cx, |_, window, _| window.remove_window());
@@ -903,6 +906,17 @@ impl Bar {
             text: "I press nothing in it. Say \u{201c}close this window\u{201d} to go on.".into(),
             about: None,
             it: It::Window,
+        };
+        self.show(why, window, cx);
+    }
+
+    /// They want the bar on another display.
+    pub fn has_one_display(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let why = Scene::Answer {
+            title: "I see only one screen".into(),
+            text: "Say \u{201c}move the bar down\u{201d} if it is in the way here.".into(),
+            about: None,
+            it: It::Hint,
         };
         self.show(why, window, cx);
     }
@@ -2682,6 +2696,10 @@ pub mod tests {
         for (words, event) in [
             ("Open your settings.", BarEvent::WantsSettings(None)),
             ("Move the bar down.", BarEvent::Move(vec![Edge::Bottom])),
+            (
+                "Move the bar to the other screen.",
+                BarEvent::Over(Over::Next),
+            ),
         ] {
             let desk = Desk::new(cx);
             hear(&desk, [open(), says("o"), over(words)], cx);
@@ -2713,6 +2731,11 @@ pub mod tests {
         assert!(desk.has_said(BarEvent::MoveBack));
         that(&desk, cx);
         assert!(submitted(&desk).is_empty(), "said twice");
+        let other = Desk::new(cx);
+        let words = "Put the bar on the other screen.";
+        hear(&other, [open(), says("p"), over(words)], cx);
+        that(&other, cx);
+        assert!(other.has_said(BarEvent::MoveBack));
         // In the bar's own words of another language.
         let wish = Wish::spoken("அதை undo பண்ணு", Some("Undo that."));
         hear(&desk, [says("அதை"), Moment::Over(wish)], cx);

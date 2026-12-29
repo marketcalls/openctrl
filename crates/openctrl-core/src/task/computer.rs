@@ -55,7 +55,8 @@ makes a folder, `main+i` tells the size, and `main+backspace` puts into the Tras
 move some, select them, copy them with `main+c`, open the other folder and press `main+alt+v` there. `main+v` puts copies there.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `main+w` close the tab or window, `main+z` undo, \
 `main+shift+z` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, `main+p` print.
-- In browsers: `main+t` new tab, `main+l` address field, `main+r` load again, `main+[` back, `main+shift+t` the closed tab again.
+- In browsers: `main+t` new tab, `main+l` address field, `main+r` load again, `main+left` back where no \
+text has the caret, `main+shift+t` the closed tab again.
 - In a text: `main+left` and `main+right` go to the start and the end of the line, `main+up` and `main+down` to those of the text, \
 `alt+left` one word back. With shift they select.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is saved, `main+shift+g` chooses the \

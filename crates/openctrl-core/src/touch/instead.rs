@@ -44,11 +44,14 @@ pub(super) fn of_keys(
             Some(by_its_button(button, *wanted, look, told, hands))
         }
         Wanted::Save => {
-            let button = only_button("save", look)?;
+            let button = only_button(&SAVE, look)?;
             Some(by_its_button(button, *wanted, look, told, hands))
         }
         Wanted::Print => {
-            let button = only_button("print", look)?;
+            let Some(button) = only_button(&PRINT, look) else {
+                // The keys would do nothing in it, however often they are pressed.
+                return in_dialog(look).then(|| Touched::Over(Outcome::Said(ASKS.into())));
+            };
             let pressed = local::step(&Action::Press(button.id), look, told, hands);
             Some(Touched::Over(match pressed {
                 Err(end) => end,
@@ -219,10 +222,69 @@ fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
     look.controls.iter().filter(is_button)
 }
 
+/// The button that does it, in the languages of many people.
+const PRINT: [&str; 26] = [
+    "print",
+    "drucken",
+    "imprimer",
+    "imprimir",
+    "stampa",
+    "afdrukken",
+    "skriv ut",
+    "udskriv",
+    "tulosta",
+    "drukuj",
+    "tisk",
+    "vytisknout",
+    "nyomtatás",
+    "yazdır",
+    "cetak",
+    "печать",
+    "друк",
+    "طباعة",
+    "प्रिंट करें",
+    "प्रिंट",
+    "அச்சிடு",
+    "印刷",
+    "プリント",
+    "打印",
+    "列印",
+    "프린트",
+];
+const SAVE: [&str; 26] = [
+    "save",
+    "sichern",
+    "speichern",
+    "enregistrer",
+    "guardar",
+    "salva",
+    "salvar",
+    "opslaan",
+    "bewaar",
+    "spara",
+    "lagre",
+    "gem",
+    "tallenna",
+    "zapisz",
+    "uložit",
+    "mentés",
+    "kaydet",
+    "simpan",
+    "сохранить",
+    "зберегти",
+    "حفظ",
+    "सेव करें",
+    "सहेजें",
+    "சேமி",
+    "保存",
+    "저장",
+];
+
 /// A window that asks where to save something, or how to print it, does not know the keys for it. Nothing if it could be more
 /// than one.
-fn only_button<'a>(name: &str, look: &'a Look) -> Option<&'a Control> {
-    let mut found = buttons(look).filter(|it| names::is_whole(name, it));
+fn only_button<'a>(called: &[&str], look: &'a Look) -> Option<&'a Control> {
+    let is_one = |it: &&Control| called.iter().any(|name| names::is_whole(name, it));
+    let mut found = buttons(look).filter(is_one);
     let only = found.next().filter(|_| found.next().is_none());
     only.filter(|_| in_dialog(look))
 }

@@ -1,7 +1,8 @@
 //! The windows of all apps, and putting one of them somewhere else.
 
 use super::*;
-use openctrl_core::action::Position;
+use openctrl_core::action::{Direction, Position};
+use openctrl_core::screen::WindowId;
 
 const NOTES: u32 = fake::APP + 1_000_000;
 const OTHER: u32 = fake::APP + 2_000_000;
@@ -175,6 +176,10 @@ fn a_window_with_a_question_on_it_can_come_to_the_front() {
 
 /// The front window with this size, put on the right half. The display is 1000 wide and begins at 0 30.
 fn put_right(narrowest: f64, slow: Duration) -> Place {
+    put(|_| Position::Right, narrowest, slow)
+}
+
+fn put(position: impl Fn(WindowId) -> Position, narrowest: f64, slow: Duration) -> Place {
     let (mut desk, _) = Desk::new("");
     move_to(&desk.app.window, PLACE);
     let look = desk.look();
@@ -182,7 +187,7 @@ fn put_right(narrowest: f64, slow: Duration) -> Place {
     fake::stays_as_wide_as(narrowest);
     let window = look.window.unwrap().id;
     let look = desk.look();
-    let right = Action::Arrange(window, Position::Right);
+    let right = Action::Arrange(window, position(window));
     assert_eq!(desk.run(&look, right), Ok(None), "{narrowest} {slow:?}");
     let window = desk.app.window.clone();
     // Whatever is still on its way.
@@ -292,6 +297,94 @@ fn a_window_goes_to_the_other_display_and_back() {
     }
 }
 
+/// Each on the display that it is on would be as far from each other as possible.
+#[test]
+fn two_windows_side_by_side_share_the_display_of_the_first_one() {
+    let mut desk = screen();
+    fake::has_a_second_display(Place {
+        x: 1000.0,
+        y: -200.0,
+        width: 2000.0,
+        height: 1400.0,
+    });
+    let other = window(NOTES, "N", at(1500.0, 100.0));
+    fake::lists(&[(fake::APP, PLACE), (NOTES, at(1500.0, 100.0))]);
+    let look = desk.look();
+    assert_eq!(look.others[0].away, Some(Direction::Right));
+    let first = look.window.as_ref().unwrap().id;
+    let beside = Action::Arrange(look.others[0].id, Position::RightOf(first));
+    assert_eq!(desk.run(&look, beside.clone()), Ok(None));
+    let place = read::place(other.get("AXPosition").ok(), other.get("AXSize").ok());
+    let right = Place {
+        x: 500.0,
+        y: 30.0,
+        width: 500.0,
+        height: 700.0,
+    };
+    assert_eq!(place, right);
+    assert_eq!(desk.look().others[0].away, None);
+    // On a display below, on the same side already, and it cannot be moved.
+    fake::has_a_second_display(Place {
+        x: 0.0,
+        y: 730.0,
+        width: 1000.0,
+        height: 700.0,
+    });
+    move_to(&other, Place { y: 730.0, ..right });
+    fake::moves_slowly(Duration::from_secs(60));
+    let look = desk.look();
+    assert_eq!(look.others[0].away, Some(Direction::Down));
+    let done = desk.run(&look, beside);
+    assert!(matches!(done, Err(Trouble::Failed(_))), "{done:?}");
+    // The first one was closed meanwhile.
+    let gone = Position::RightOf(WindowId(4711));
+    let beside = Action::Arrange(look.others[0].id, gone);
+    assert_eq!(desk.run(&look, beside), Err(Trouble::Gone));
+}
+
+/// The same app can run twice, and then its name says nothing.
+#[test]
+fn a_picture_of_this_window_is_of_the_app_that_shows_it() {
+    let mut desk = screen();
+    fake::other_app(OTHER, "Notes");
+    window(NOTES, "N", at(200.0, 150.0));
+    window(OTHER, "O", at(300.0, 200.0));
+    fake::lists(&[
+        (fake::APP, PLACE),
+        (NOTES, at(200.0, 150.0)),
+        (OTHER, at(300.0, 200.0)),
+    ]);
+    let look = desk.look();
+    assert_eq!(look.others.len(), 2);
+    let picture = |window| Action::Photograph("Notes".into(), window);
+    for window in &look.others {
+        let target = desk.mac.find(&picture(Some(window.id)), &look);
+        assert_eq!(target.map(|it| it.app.pid), Ok(window.app.pid));
+    }
+    let any = desk.mac.find(&picture(None), &look);
+    assert_eq!(any, Err(Trouble::Several));
+    let gone = desk.mac.find(&picture(Some(WindowId(4711))), &look);
+    assert_eq!(gone, Err(Trouble::Gone));
+}
+
+/// A question hangs on it, and "put this window on the left" means both.
+#[test]
+fn a_window_goes_somewhere_with_the_question_on_it() {
+    let mut desk = screen();
+    let letter = window(fake::APP, "Letter", PLACE);
+    let app = desk.app.app.clone();
+    let sheet = fake::draw(&letter, "AXSheet\n  AXButton Save").remove(0);
+    fake::set(&sheet, "AXParent", Value::One(letter.clone()));
+    fake::set(&app, "AXFocusedWindow", Value::One(sheet));
+    let look = desk.look();
+    let question = look.window.as_ref().unwrap();
+    assert!(question.dialog);
+    let left = Action::Arrange(question.id, Position::Left);
+    assert_eq!(desk.run(&look, left), Ok(None));
+    let place = read::place(letter.get("AXPosition").ok(), letter.get("AXSize").ok());
+    assert_eq!((place.x, place.width), (0.0, 500.0));
+}
+
 #[test]
 fn a_window_that_glides_to_its_place_is_waited_for() {
     let half = Place {
@@ -310,6 +403,8 @@ fn a_wide_window_reaches_over_the_middle_and_not_over_the_edge() {
     for slow in [0, 200] {
         let place = put_right(560.0, Duration::from_millis(slow));
         assert_eq!((place.x, place.width), (440.0, 560.0), "{slow}");
+        let place = put(Position::RightOf, 560.0, Duration::from_millis(slow));
+        assert_eq!((place.x, place.width), (440.0, 560.0), "beside {slow}");
     }
 }
 

@@ -267,10 +267,10 @@ fn notes() {
         ("The total is 28", "", (20.0, 500.0, 660.0, 40.0)),
     ];
     let board = |_: &mut Window, cx: &mut gpui::App| {
-        let corner = gpui::Point::default();
+        let area = Bounds::new(gpui::Point::default(), size(px(700.0), px(640.0)));
         let display = Display {
-            area: Bounds::new(corner, size(px(700.0), px(640.0))),
-            corner,
+            area,
+            all: area,
             scale: 1.0,
         };
         let sides = [false, true].map(|dark| {
@@ -358,10 +358,10 @@ fn numbers() {
         height: 18.0,
     }));
     let board = |_: &mut Window, cx: &mut gpui::App| {
-        let corner = gpui::Point::default();
+        let area = Bounds::new(gpui::Point::default(), size(px(400.0), px(500.0)));
         let display = Display {
-            area: Bounds::new(corner, size(px(400.0), px(500.0))),
-            corner,
+            area,
+            all: area,
             scale: 1.0,
         };
         let marks = crate::place::marks(&[display], &places).remove(0);

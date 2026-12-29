@@ -111,7 +111,7 @@ fn save(png: Vec<u8>) -> Result<String, Trouble> {
     screenshot::save(&folder, &now, &[png])
 }
 
-fn folder() -> windows::core::Result<PathBuf> {
+pub(super) fn folder() -> windows::core::Result<PathBuf> {
     // SAFETY: Windows makes the text, and it is given back once.
     unsafe {
         let folder = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None)?;

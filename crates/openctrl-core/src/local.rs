@@ -47,13 +47,17 @@ impl Local {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
             Local::End(app) => vec![Action::EndApp(app.name.clone())],
-            Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone())],
+            Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone(), None)],
             Local::Photograph(None) => {
-                look.window.as_ref().ok_or(Missing::Window)?;
-                vec![Action::Photograph(look.front.name.clone())]
+                let window = look.window.as_ref().ok_or(Missing::Window)?;
+                let app = look.front.name.clone();
+                vec![Action::Photograph(app, Some(window.id))]
             }
             Local::Arrange(position) => {
-                let window = windows.next().ok_or(Missing::Window)?;
+                // Also a dialog: what is behind it can belong to another app.
+                let front = look.window.as_ref().filter(|window| !window.minimized);
+                let front = front.map(|window| window.id);
+                let window = front.or_else(|| windows.next()).ok_or(Missing::Window)?;
                 vec![Action::Arrange(window, *position)]
             }
             Local::SideBySide => {
@@ -61,7 +65,7 @@ impl Local {
                 let right = windows.next().ok_or(Missing::SecondWindow)?;
                 vec![
                     Action::Arrange(left, Position::Left),
-                    Action::Arrange(right, Position::Right),
+                    Action::Arrange(right, Position::RightOf(left)),
                 ]
             }
             Local::Scroll(direction) => {
@@ -156,7 +160,7 @@ impl Local {
             },
             Local::Photograph(_) => "The screenshot is saved",
             Local::Arrange(Position::Left) => "The window is on the left",
-            Local::Arrange(Position::Right) => "The window is on the right",
+            Local::Arrange(Position::Right | Position::RightOf(_)) => "The window is on the right",
             Local::Arrange(Position::Full) => "The window fills the screen",
             Local::Arrange(Position::Minimized) => "The window is minimized",
             Local::Arrange(Position::FullScreen) => "The window is in full screen",
@@ -947,7 +951,12 @@ mod tests {
             outcome,
             Outcome::Done("The screenshot is in Desktop".into())
         );
-        assert_eq!(desk.did, [Action::Photograph("Notes".into())]);
+        // An app can show a message in front of its window, and the person means the message.
+        assert_eq!(desk.did.len(), 1);
+        let Action::Photograph(app, Some(_)) = &desk.did[0] else {
+            panic!("{:?}", desk.did)
+        };
+        assert_eq!(app, "Notes");
 
         desk.windows = 0;
         let outcome = carry_out(text, &mut desk, &mut person, &go);
@@ -1251,12 +1260,19 @@ mod tests {
             Local::SideBySide.actions(&look),
             Ok(vec![
                 arrange(1, Position::Left),
-                arrange(3, Position::Right)
+                arrange(3, Position::RightOf(WindowId(1)))
             ])
         );
         look.others[1].minimized = true;
-        let right = arrange(4, Position::Right);
+        let right = arrange(4, Position::RightOf(WindowId(1)));
         assert_eq!(Local::SideBySide.actions(&look).unwrap()[1], right);
+        // One window is another matter. What is behind a dialog can belong to another app.
+        look.window = Some(window(5, true));
+        assert_eq!(left.actions(&look), Ok(vec![arrange(5, Position::Left)]));
+        // Windows can call one the front window that nobody sees any more.
+        look.window.as_mut().unwrap().minimized = true;
+        assert_eq!(left.actions(&look), Ok(vec![arrange(4, Position::Left)]));
+        look.window = Some(window(1, false));
         look.others.truncate(1);
         assert_eq!(Local::SideBySide.actions(&look), Err(Missing::SecondWindow));
         look.window = None;

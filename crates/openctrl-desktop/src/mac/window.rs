@@ -84,6 +84,7 @@ impl Windows {
             dialog: modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog,
             minimized: false,
             place,
+            away: None,
             address: None,
         })
     }

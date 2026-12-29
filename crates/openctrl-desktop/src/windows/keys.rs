@@ -17,7 +17,7 @@ pub const ESCAPE: u16 = 0x1b;
 pub const DELETE: u16 = 0x2e;
 
 /// Names, and the numbers that Windows has for them.
-const NAMED: [(&str, u16); 26] = [
+const NAMED: [(&str, u16); 28] = [
     ("return", RETURN),
     ("tab", TAB),
     ("space", 0x20),
@@ -32,6 +32,9 @@ const NAMED: [(&str, u16); 26] = [
     ("end", 0x23),
     ("page up", 0x21),
     ("page down", 0x22),
+    // Those of the block of numbers. Every keyboard knows them, also one without that block.
+    ("plus", 0x6b),
+    ("minus", 0x6d),
     ("f1", 0x70),
     ("f2", 0x71),
     ("f3", 0x72),
@@ -97,6 +100,15 @@ pub fn code(key: &str, layout: impl Fn(char) -> Option<(u16, bool)>) -> Option<(
     layout(character).or_else(latin)
 }
 
+/// The same for a shortcut. With Control, a digit is the key with its number, whatever else has to be held to write it.
+pub fn code_of(keys: &Keys, layout: impl Fn(char) -> Option<(u16, bool)>) -> Option<(u16, bool)> {
+    let is_plain = keys.main && !keys.shift && !keys.alt;
+    match keys.key.as_bytes() {
+        [digit @ b'0'..=b'9'] if is_plain => Some((u16::from(*digit), false)),
+        _ => code(&keys.key, layout),
+    }
+}
+
 /// Keys that also exist on the block of numbers. Without a mark, Windows would take them for those.
 pub fn is_extended(code: u16) -> bool {
     matches!(code, 0x21..=0x28 | DELETE | 0x2d | 0x5b | 0x5c)
@@ -138,7 +150,7 @@ pub fn is_shortcut(
     shortcut: &Keys,
     layout: impl Fn(char) -> Option<(u16, bool)>,
 ) -> bool {
-    let (Some(a), Some(b)) = (code(&pressed.key, &layout), code(&shortcut.key, &layout)) else {
+    let (Some(a), Some(b)) = (code_of(pressed, &layout), code_of(shortcut, &layout)) else {
         return false;
     };
     a.0 == b.0
@@ -251,6 +263,29 @@ pub mod tests {
         assert_eq!(code("no such key", german), None);
         assert_eq!(code("€", german), None);
         assert_eq!(code("", german), None);
+    }
+
+    /// Everywhere else, the sign on a key counts. In France, digits need Shift, and in Germany the equals sign is on the zero.
+    #[test]
+    fn digits_and_the_block_of_numbers_are_the_same_on_every_keyboard() {
+        let french = |character: char| match character {
+            '1' => Some((0x31, true)),
+            '-' => Some((0x36, false)),
+            _ => None,
+        };
+        assert_eq!(code_of(&keys("main+1"), french), Some((0x31, false)));
+        assert_eq!(code_of(&keys("main+0"), french), Some((0x30, false)));
+        for typed in ["1", "main+shift+1", "main+alt+1"] {
+            assert_eq!(code_of(&keys(typed), french), Some((0x31, true)), "{typed}");
+        }
+        assert_eq!(code_of(&keys("main+-"), french), Some((0x36, false)));
+        assert_eq!(code_of(&keys("main+plus"), french), Some((0x6b, false)));
+        assert_eq!(code_of(&keys("main+minus"), french), Some((0x6d, false)));
+        assert!(is_shortcut(
+            &keys("main+1"),
+            &shortcut("Ctrl+1").unwrap(),
+            french
+        ));
     }
 
     #[test]

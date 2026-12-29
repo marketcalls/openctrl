@@ -255,6 +255,9 @@ impl Mac {
         if others {
             let front_window = front.window.as_ref().map(|it| &it.0);
             look.others = self.windows.others(front_window, self.only);
+            if let (Some(window), false) = (&look.window, look.others.is_empty()) {
+                arrange::say_where(window, &mut look.others, &arrange::whole_displays());
+            }
         }
         self.keep(&look, elements, shot);
         Ok(look)

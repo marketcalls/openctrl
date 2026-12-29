@@ -30,14 +30,15 @@ impl Layout {
     }
 
     /// The key for this character, and whether it needs Shift. Shortcuts work by the Latin letters also where the keyboard has
-    /// others.
+    /// others. A keyboard with Latin letters has a sign that is missing here only with Option, and another key at its place.
     fn find(&self, character: char) -> Option<(u16, bool)> {
         let small = character.to_lowercase().next().unwrap_or(character);
         let on = |keys: &[(char, u16, bool)]| {
             let key = keys.iter().find(|key| key.0 == small);
             key.map(|key| (key.1, key.2))
         };
-        on(&self.0).or_else(|| on(&LATIN))
+        let has_latin = || self.0.iter().any(|key| key.0.is_ascii_alphabetic());
+        on(&self.0).or_else(|| on(&LATIN).filter(|_| small.is_ascii_alphanumeric() || !has_latin()))
     }
 }
 
@@ -296,6 +297,13 @@ mod tests {
         let russian = Layout::new([('\u{44f}', 6, false), ('\u{447}', 7, false)]);
         assert_eq!(code("z", &russian), Some((6, false)));
         assert_eq!(code("\u{44f}", &russian), Some((6, false)));
+        assert_eq!(code("[", &russian), Some((33, false)));
+        // On this one the bracket needs Option, and its place is another letter.
+        for sign in ["[", "]", "\u{44f}"] {
+            assert_eq!(code(sign, &german()), None, "{sign}");
+        }
+        // A digit can be missing, too, and its place is the same everywhere.
+        assert_eq!(code("5", &german()), Some((23, false)));
     }
 
     #[test]

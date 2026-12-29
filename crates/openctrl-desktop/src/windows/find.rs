@@ -22,6 +22,7 @@ use super::same::{Listed, Meant, meant, meant_to_end};
 use super::selected::{name, selected};
 use super::tree::{Node, above, control, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
+use super::window::that_moves;
 use super::{known, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
@@ -144,7 +145,7 @@ impl Desk {
         let remembered = |id: &ControlId| self.remember(*id, look).map(Box::new);
         match action {
             Action::OpenApp(name) => self.installed(name).map(Aim::App),
-            Action::CloseApp(name) | Action::EndApp(name) | Action::Photograph(name) => {
+            Action::CloseApp(name) | Action::EndApp(name) | Action::Photograph(name, _) => {
                 Ok(Aim::Running(name.clone()))
             }
             Action::OpenUrl(_) => Ok(Aim::Page),
@@ -195,6 +196,14 @@ impl Desk {
             Aim::Page => Ok(without_window(action, aim, system::chosen_browser())),
             Aim::Computer => Ok(without_window(action, aim, Running::default())),
             Aim::Running(name) => {
+                if let Action::Photograph(_, Some(id)) = action {
+                    let window = self.windows.handle(*id).ok_or(Trouble::Gone)?;
+                    let app = self.windows.programs.of(window);
+                    return Ok(Found {
+                        windows: vec![window],
+                        ..without_window(action, aim, app)
+                    });
+                }
                 let (app, windows) = self.running(name, matches!(action, Action::EndApp(_)))?;
                 Ok(Found {
                     windows,
@@ -203,6 +212,10 @@ impl Desk {
             }
             Aim::Window(id) => {
                 let window = self.windows.handle(*id).ok_or(Trouble::Gone)?;
+                let window = match action {
+                    Action::Arrange(..) => that_moves(window),
+                    _ => window,
+                };
                 self.window(action, aim, window)
             }
             Aim::Menu(names, here) => {

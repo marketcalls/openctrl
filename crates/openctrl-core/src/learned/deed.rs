@@ -99,7 +99,7 @@ impl Deed {
             Action::Replace { .. }
             | Action::Select(..)
             | Action::ReadText(_)
-            | Action::Photograph(_)
+            | Action::Photograph(..)
             | Action::Draw(..)
             | Action::ClickAt { .. }
             | Action::DragAt { .. }

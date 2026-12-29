@@ -243,6 +243,11 @@ impl Stroke {
         )
     }
 
+    pub(super) fn zooms(&self) -> bool {
+        use Wanted::*;
+        matches!(self, Stroke::Wanted(ZoomIn | ZoomOut | NormalSize))
+    }
+
     /// After anything that changes no text, the undo keys would take back something else.
     pub(super) fn taken_back_by(&self) -> Option<Wanted> {
         use Wanted::*;
@@ -303,6 +308,13 @@ impl Stroke {
                     printed.command
                 },
             },
+            // The signs are elsewhere on many keyboards, and there Control and 6 can be what these two press.
+            Stroke::Wanted(Wanted::ZoomIn) if system == Some(System::Windows) => {
+                spelled("main plus")
+            }
+            Stroke::Wanted(Wanted::ZoomOut) if system == Some(System::Windows) => {
+                spelled("main minus")
+            }
             Stroke::Wanted(wanted) => spelled(wanted.keys(is_mac)),
         })
     }

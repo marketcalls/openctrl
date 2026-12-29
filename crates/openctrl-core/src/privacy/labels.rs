@@ -166,20 +166,23 @@ static BY_WORD: LazyLock<Labels> = LazyLock::new(|| {
     all
 });
 
-/// The labels for codes that stand between other words without a space: "認証コードは".
+/// The labels for codes and passwords that stand between other words without a space: "認証コードは".
 static JOINED: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let codes = LABELS
-        .iter()
-        .filter(|(label, _)| matches!(label, Label::Code { .. } | Label::CardCheck));
-    let names = codes.flat_map(|(_, names)| names.split(", "));
+    let secrets = LABELS.iter().filter(|(label, _)| {
+        matches!(
+            label,
+            Label::Password | Label::Code { .. } | Label::CardCheck
+        )
+    });
+    let names = secrets.flat_map(|(_, names)| names.split(", "));
     names
         .filter(|name| has_no_spaces(name.as_bytes()))
         .collect()
 });
 
-/// Whether it begins with a letter of Japanese, Chinese or Korean.
-fn has_no_spaces(bytes: &[u8]) -> bool {
-    bytes.first().is_some_and(|b| matches!(b, 0xe3..=0xed))
+/// Whether it begins with a letter of Japanese, Chinese or Korean. Their wide signs are ordinary ones here.
+pub fn has_no_spaces(bytes: &[u8]) -> bool {
+    matches!(bytes, [0xe3..=0xed, ..])
 }
 
 /// All words. `dbPassword`, `DB_PASSWORD` and `db-password` are two each.

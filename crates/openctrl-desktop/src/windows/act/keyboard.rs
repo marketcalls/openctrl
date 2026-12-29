@@ -5,7 +5,7 @@ use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
 use super::super::input::letters::{Field, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, half_done, key};
-use super::super::keys::{OnlyByHand, Piece, code, only_by_hand, pieces};
+use super::super::keys::{OnlyByHand, Piece, code_of, only_by_hand, pieces};
 use super::super::post::{
     NextKey, hand_over, has_kept_up, has_taken, on_keyboard, post, takes_letters,
 };
@@ -494,7 +494,7 @@ impl Desk {
         }
         let window = found.window()?;
         let (thread, _) = system::thread_and_process(window);
-        let (code, needs_shift) = code(&keys.key, on_keyboard(thread))
+        let (code, needs_shift) = code_of(keys, on_keyboard(thread))
             .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
         match keys.key.to_lowercase().as_str() {
             "return" | "tab" | "escape" => drop(self.take_focus(found, true, signal)?),

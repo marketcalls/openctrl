@@ -2,7 +2,7 @@
 //! macOS, pixels on Windows. Sizes are always in points.
 
 use crate::scene_view::ECHO;
-use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+use gpui::{App, Bounds, Global, Pixels, Point, Size, point, px, size};
 use openctrl_core::{screen::Place, touch};
 
 /// Of the bar and of every card.
@@ -15,8 +15,8 @@ pub const SMALLEST: Size<Pixels> = size(px(433.0), px(63.0));
 pub struct Display {
     /// The part that no menu bar, dock or task bar covers.
     pub area: Bounds<Pixels>,
-    /// The top left corner of all of it.
-    pub corner: Point<Pixels>,
+    /// With those. An app in full screen covers them, and the pointer can rest there.
+    pub all: Bounds<Pixels>,
     /// Units of the system per point. Always 1 on macOS.
     pub scale: f32,
 }
@@ -31,10 +31,14 @@ pub fn is_elsewhere(now: Point<Pixels>, placed: Point<Pixels>) -> bool {
 /// Where a person dragged the bar, in points from the top left of the display it was on.
 pub type Moved = Option<Point<Pixels>>;
 
+fn with_pointer(displays: &[Display], pointer: Point<Pixels>) -> Option<&Display> {
+    let has_it = displays.iter().find(|d| d.all.contains(&pointer));
+    has_it.or(displays.first())
+}
+
 /// Where the window belongs when it opens: on the display with the pointer, or else on the first one.
 pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Point<Pixels> {
-    let with_pointer = displays.iter().find(|d| d.area.contains(&pointer));
-    let Some(display) = with_pointer.or(displays.first()) else {
+    let Some(display) = with_pointer(displays, pointer) else {
         return Point::default();
     };
     let area = display.area;
@@ -85,14 +89,104 @@ pub fn sent(displays: &[Display], corner: Point<Pixels>, edges: &[Edge]) -> (Poi
     (to, moved(displays, to))
 }
 
+/// Which of several displays the bar goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    Next,
+    Left,
+    Right,
+}
+
+impl Over {
+    /// The same words where there is only one display.
+    pub fn edge(self) -> Option<Edge> {
+        match self {
+            Over::Next => None,
+            Over::Left => Some(Edge::Left),
+            Over::Right => Some(Edge::Right),
+        }
+    }
+}
+
+/// The person has sent the bar to another display than the one with the pointer. Whoever works by voice does not move that, so the
+/// bar opens there until the pointer leaves its display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SentOver {
+    /// All of the display with the pointer.
+    from: Bounds<Pixels>,
+    to: Point<Pixels>,
+}
+
+/// The one that counts now.
+#[derive(Default)]
+struct Sent(Option<SentOver>);
+
+impl Global for Sent {}
+
+impl SentOver {
+    /// `corner` is that of the bar. Nothing if there is no other display.
+    pub fn to(
+        displays: &[Display],
+        corner: Point<Pixels>,
+        over: Over,
+        pointer: Point<Pixels>,
+    ) -> Option<SentOver> {
+        let here = display_of(displays, corner).filter(|_| displays.len() > 1)?;
+        let mut from_here = displays.iter().cycle().skip_while(|it| **it != here);
+        let left =
+            |a: &&Display, b: &&Display| f32::from(a.all.left()).total_cmp(&b.all.left().into());
+        let to = match over {
+            Over::Next => from_here.nth(1),
+            Over::Left => displays.iter().min_by(left),
+            Over::Right => displays.iter().max_by(left),
+        };
+        Some(SentOver {
+            from: with_pointer(displays, pointer)?.all,
+            to: to?.all.center(),
+        })
+    }
+
+    fn holds(&self, pointer: Point<Pixels>) -> bool {
+        self.from.contains(&pointer)
+    }
+
+    /// What counts as the pointer.
+    pub fn pointer(&self, displays: &[Display], pointer: Point<Pixels>) -> Point<Pixels> {
+        let is_there = displays.iter().any(|it| it.all.contains(&self.to));
+        match is_there && self.holds(pointer) {
+            true => self.to,
+            false => pointer,
+        }
+    }
+
+    pub fn now(cx: &App) -> Option<SentOver> {
+        cx.try_global::<Sent>()?.0
+    }
+
+    pub fn set(sent: Option<SentOver>, cx: &mut App) {
+        cx.set_global(Sent(sent));
+    }
+}
+
+/// The pointer, or a place on the display where the person wants the bar.
+pub fn pointer(displays: &[Display], pointer: Point<Pixels>, cx: &mut App) -> Point<Pixels> {
+    match SentOver::now(cx) {
+        Some(sent) if sent.holds(pointer) => sent.pointer(displays, pointer),
+        Some(_) => {
+            SentOver::set(None, cx);
+            pointer
+        }
+        None => pointer,
+    }
+}
+
 /// In the middle above the bottom of the display with the pointer, where it hides little of what a person writes.
 pub fn at_bottom(
     displays: &[Display],
     pointer: Point<Pixels>,
     size: Size<Pixels>,
 ) -> Bounds<Pixels> {
-    let with_pointer = displays.iter().find(|d| d.area.contains(&pointer));
-    let Some(display) = with_pointer.or(displays.first()) else {
+    let Some(display) = with_pointer(displays, pointer) else {
         return Bounds::new(Point::default(), size);
     };
     let (area, size) = (display.area, in_units(size, display.scale));
@@ -115,6 +209,8 @@ pub struct Spot {
     display: Display,
     /// In units of the system.
     about: Bounds<Pixels>,
+    /// Where the note may be.
+    area: Bounds<Pixels>,
     side: Side,
 }
 
@@ -139,10 +235,14 @@ impl Spot {
     pub fn next_to(displays: &[Display], about: Place, note: Size<Pixels>) -> Option<Spot> {
         let (display, about) = displays.iter().find_map(|display| {
             let about = on(display, about);
-            let is_there = display.area.contains(&about.center());
-            is_there.then(|| (*display, about.intersect(&display.area)))
+            let is_there = display.all.contains(&about.center());
+            is_there.then(|| (*display, about.intersect(&display.all)))
         })?;
-        let area = display.area;
+        // Otherwise the note would be pushed away from what it is about.
+        let area = match display.area.contains(&about.center()) {
+            true => display.area,
+            false => display.all,
+        };
         let needs = |side: Pixels| (side + GAP) * display.scale;
         let sides = [
             (Side::Left, about.left() - area.left(), needs(note.width)),
@@ -162,6 +262,7 @@ impl Spot {
         Some(Spot {
             display,
             about,
+            area,
             side,
         })
     }
@@ -179,7 +280,7 @@ impl Spot {
             Side::Below => point(about.left(), about.bottom() + gap),
             Side::Above => point(about.left(), about.top() - gap - size.height),
         };
-        Bounds::new(inside(self.display.area, corner, size), size)
+        Bounds::new(inside(self.area, corner, size), size)
     }
 
     /// Where the line meets what the note is about, if they stand side by side.
@@ -238,13 +339,13 @@ pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
     for (at, place) in places.iter().enumerate() {
         let here = found
             .iter_mut()
-            .find(|(display, _)| display.area.contains(&on(display, *place).center()));
+            .find(|(display, _)| display.all.contains(&on(display, *place).center()));
         let Some((display, marks)) = here else {
             continue;
         };
         let size = in_units(NUMBER, display.scale);
         let corner = on(display, *place).origin - point(size.width / 4.0, size.height / 2.0);
-        let mark = Bounds::new(inside(display.area, corner, size), size);
+        let mark = Bounds::new(inside(display.all, corner, size), size);
         marks.push((touch::number(at), mark));
     }
     let of_display = |(display, marks): OnDisplay| {
@@ -262,8 +363,8 @@ pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
 
 /// From points, as the core counts them, to units of the system.
 fn on(display: &Display, place: Place) -> Bounds<Pixels> {
-    let from_corner = point(px(place.x), px(place.y)) - display.corner;
-    let corner = display.corner + from_corner.map(|side| side * display.scale);
+    let first = display.all.origin;
+    let corner = first + (point(px(place.x), px(place.y)) - first).map(|side| side * display.scale);
     Bounds::new(
         corner,
         in_units(size(px(place.width), px(place.height)), display.scale),
@@ -332,9 +433,19 @@ mod tests {
     fn area(x: f32, y: f32, width: f32, height: f32) -> Display {
         Display {
             area: Bounds::new(point(px(x), px(y)), size(px(width), px(height))),
-            corner: point(px(x), px(y)),
+            all: Bounds::new(point(px(x), px(y)), size(px(width), px(height))),
             scale: 1.0,
         }
+    }
+
+    /// With a menu bar at the top and a task bar at the bottom.
+    fn with_bars() -> [Display; 2] {
+        let mut displays = displays();
+        for display in &mut displays {
+            display.all.origin.y -= px(30.0);
+            display.all.size.height += px(80.0);
+        }
+        displays
     }
 
     fn at(x: f32, y: f32) -> Point<Pixels> {
@@ -358,6 +469,54 @@ mod tests {
         assert_eq!(open_at(&displays(), at(1600.0, -200.0), None), second);
         // Between two displays, or while one is being unplugged.
         assert_eq!(open_at(&displays(), at(-50.0, 5000.0), None), first);
+    }
+
+    /// They have clicked there and left the pointer where it was.
+    #[test]
+    fn a_pointer_on_a_task_bar_is_on_that_display() {
+        let displays = with_bars();
+        let pointer = at(2000.0, 940.0);
+        assert!(!displays[1].area.contains(&pointer));
+        let second = open_at(&displays, at(1600.0, -200.0), None);
+        assert_eq!(open_at(&displays, pointer, None), second);
+        let bubble = at_bottom(&displays, pointer, size(px(360.0), px(60.0)));
+        assert!(displays[1].area.contains(&bubble.center()));
+    }
+
+    /// Whoever works by voice does not move the pointer to where they look.
+    #[test]
+    fn the_bar_goes_to_another_display_and_stays_there() {
+        let all = displays();
+        let (first, second) = (at(10.0, 40.0), at(1600.0, -200.0));
+        let on = |pointer| open_at(&all, pointer, None);
+        for (from, to, there) in [
+            (first, Over::Next, second),
+            (second, Over::Next, first),
+            (first, Over::Right, second),
+            (second, Over::Right, second),
+            (second, Over::Left, first),
+            (first, Over::Left, first),
+        ] {
+            let sent = SentOver::to(&all, on(from), to, first).unwrap();
+            assert_eq!(on(sent.pointer(&all, first)), on(there), "{from:?} {to:?}");
+            // The pointer moves a little on its display, and then to the other one.
+            assert_eq!(on(sent.pointer(&all, at(900.0, 700.0))), on(there));
+            assert_eq!(on(sent.pointer(&all, second)), on(second));
+            assert!(sent.holds(at(900.0, 700.0)) && !sent.holds(second));
+            // That display was unplugged.
+            let left = &all[..1];
+            assert_eq!(open_at(left, sent.pointer(left, first), None), on(first));
+        }
+        assert!(SentOver::to(&all[..1], on(first), Over::Next, first).is_none());
+        assert!(SentOver::to(&[], on(first), Over::Left, first).is_none());
+        // With three, the next one comes after the one that the bar is on.
+        let mut three = all.to_vec();
+        three.push(area(-1000.0, 0.0, 1000.0, 800.0));
+        let sent = SentOver::to(&three, on(second), Over::Next, first).unwrap();
+        assert!(three[2].area.contains(&sent.pointer(&three, first)));
+        // Without it, the bar comes to the pointer, and not to whatever display is named first.
+        let sent = SentOver::to(&three, on(second), Over::Next, second).unwrap();
+        assert_eq!(sent.pointer(&all, second), second);
     }
 
     /// Windows knows only whole pixels.
@@ -462,6 +621,32 @@ mod tests {
         assert_eq!(numbers[28..], [29, 31, 32, 33]);
     }
 
+    /// In full screen, the buttons of a player are where the task bar was.
+    #[test]
+    fn what_can_be_seen_has_a_number_and_a_note_also_beside_the_area_for_windows() {
+        let displays = with_bars();
+        let play = thing(700.0, 940.0);
+        assert!(!displays[0].area.contains(&at(740.0, 955.0)));
+        let marks = marks(&displays, &[play]);
+        assert_eq!(marks[0].window.origin, at(700.0 - 7.5, 940.0 - 9.0));
+        let spot = Spot::next_to(&displays, play, NOTE).expect("room for it");
+        let all_of_it = Bounds::new(at(700.0, 940.0), size(px(80.0), px(30.0)));
+        assert_eq!(spot.about, all_of_it);
+        let note = spot.note(NOTE);
+        assert!(displays[0].all.intersect(&note) == note, "{note:?}");
+        assert!(!note.intersects(&Bounds::new(at(700.0, 940.0), size(px(80.0), px(30.0)))));
+        let mark = spot.mark(note);
+        let line = Bounds::new(mark.window.origin + mark.line.origin, mark.line.size);
+        assert!(
+            line.dilate(px(1.0)).intersects(&note),
+            "{line:?} misses {note:?}"
+        );
+        // Everything else stays off the bars.
+        let spot = Spot::next_to(&displays, thing(700.0, 880.0), NOTE).unwrap();
+        let note = spot.note(NOTE);
+        assert!(displays[0].area.intersect(&note) == note, "{note:?}");
+    }
+
     #[test]
     fn a_number_at_the_edge_is_moved_inside_and_grows_with_the_display() {
         let mut one = [area(0.0, 30.0, 1500.0, 900.0)];
@@ -550,7 +735,7 @@ mod tests {
     fn on_a_large_scale_everything_grows_from_the_corner_of_the_display() {
         let display = Display {
             area: Bounds::new(at(1100.0, 0.0), size(px(1800.0), px(2000.0))),
-            corner: at(1000.0, 0.0),
+            all: Bounds::new(at(1000.0, 0.0), size(px(1900.0), px(2000.0))),
             scale: 2.0,
         };
         let about = place(1500.0, 300.0, 50.0, 40.0);

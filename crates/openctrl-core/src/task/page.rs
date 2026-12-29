@@ -5,7 +5,7 @@
 
 use super::memory::{control, controls_of};
 use super::same::is_same_title;
-use crate::action::Action;
+use crate::action::{Action, Direction};
 use crate::clock::is_the_same_but_for_clocks;
 use crate::drawing::Spot;
 use crate::pixels::{BLOCK, differ};
@@ -260,7 +260,14 @@ fn written(seen: &Seen, quote: &mut Quote) -> String {
     for window in &look.others {
         let title = quote(&window.title, NAME);
         let app = quote(&window.app.name, NAME);
-        let away = if window.minimized { " (minimized)" } else { "" };
+        let away = match (window.minimized, window.away) {
+            (true, _) => " (minimized)",
+            (false, None) => "",
+            (false, Some(Direction::Left)) => " (on the display to the left)",
+            (false, Some(Direction::Right)) => " (on the display to the right)",
+            (false, Some(Direction::Up)) => " (on the display above)",
+            (false, Some(Direction::Down)) => " (on the display below)",
+        };
         lines.push(format!("[window {}] {title} of {app}{away}", window.id.0));
     }
     lines.join("\n")
@@ -517,6 +524,30 @@ mod tests {
         assert!(!before.same(&look("9:59", "(3) Sent", "off"), &[]));
         // A number alone could be an amount.
         assert!(!look("3", "Inbox", "off").same(&look("4", "Inbox", "off"), &[]));
+    }
+
+    /// With a browser on each of them, nobody could tell which one "the other screen" means.
+    #[test]
+    fn a_window_on_another_display_is_named_as_one() {
+        use crate::action::Direction::{Down, Left, Right, Up};
+        for (away, words) in [
+            (Left, "to the left"),
+            (Right, "to the right"),
+            (Up, "above"),
+            (Down, "below"),
+        ] {
+            let mut seen = seen(vec![]);
+            seen.look.others = vec![window(1, "Letters", "Sam"), window(2, "Letters", "Ana")];
+            seen.look.others[1].away = Some(away);
+            let told = told(&seen);
+            let last: Vec<_> = told.lines().rev().take(2).collect();
+            let expected = format!("of \"Letters\" (on the display {words})");
+            assert!(last[0].ends_with(&expected), "{told}");
+            assert!(!last[1].contains("display"), "{told}");
+            // Nobody sees it anywhere.
+            seen.look.others[1].minimized = true;
+            assert!(self::told(&seen).ends_with("(minimized)"));
+        }
     }
 
     #[test]

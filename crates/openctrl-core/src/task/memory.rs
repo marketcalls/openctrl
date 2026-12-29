@@ -350,7 +350,7 @@ impl Key {
         let mut with = match action {
             Action::OpenApp(text)
             | Action::CloseApp(text)
-            | Action::Photograph(text)
+            | Action::Photograph(text, _)
             | Action::SetValue(_, text)
             | Action::Type(_, text)
             | Action::WaitFor(text, _) => text.clone(),
@@ -378,7 +378,7 @@ impl Key {
             action,
             Action::OpenApp(_)
                 | Action::CloseApp(_)
-                | Action::Photograph(_)
+                | Action::Photograph(..)
                 | Action::OpenUrl(_)
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
@@ -429,7 +429,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         Action::OpenApp(_)
         | Action::CloseApp(_)
         | Action::EndApp(_)
-        | Action::Photograph(_)
+        | Action::Photograph(..)
         | Action::OpenUrl(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)

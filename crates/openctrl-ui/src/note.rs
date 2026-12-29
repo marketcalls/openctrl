@@ -407,14 +407,9 @@ pub(crate) mod tests {
     pub fn system() -> System {
         System {
             displays: || {
-                let corner = Point::default();
-                let area = Bounds::new(corner, size(px(1500.0), px(900.0)));
-                let scale = 1.0;
-                vec![Display {
-                    area,
-                    corner,
-                    scale,
-                }]
+                let area = Bounds::new(Point::default(), size(px(1500.0), px(900.0)));
+                let (all, scale) = (area, 1.0);
+                vec![Display { area, all, scale }]
             },
             touches: || TOUCHES.get(),
             scrolls: || SCROLLS.get(),

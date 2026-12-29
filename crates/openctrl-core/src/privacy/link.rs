@@ -115,14 +115,18 @@ pub fn link(r: Reader, from: usize) -> Option<Link> {
             }
             b'(' if !link.signs => at = closing(r, at)?,
             b'#' | b'.' | b'-' | b']' | b')' | b'}' | b'|' | b'"' | b'\'' if !link.signs => {}
+            _ if !link.signs && b >= 0x80 && joined(&r, at).is_some() => {
+                link.said = true;
+                at += joined(&r, at)?;
+                continue;
+            }
             _ if !link.signs && (b.is_ascii_alphabetic() || b >= 0x80) => {
                 let word_end = r.run(at, 40, |r, at| {
                     r.at(at).is_ascii_alphabetic() || r.at(at) >= 0x80
                 });
                 let word = r.part(at, word_end).to_lowercase();
-                let is_joined = IS_JOINED.contains(&word.as_str());
                 let whole = !is_digit(&r, word_end) && r.at(word_end) != b'_';
-                if is_joined || (whole || word == "：") && IS.contains(&word.as_str()) {
+                if whole && IS.contains(&word.as_str()) {
                     link.said = true;
                 } else if !whole || link.said || !has(FILLERS, &word) {
                     link.value = at;
@@ -141,6 +145,16 @@ pub fn link(r: Reader, from: usize) -> Option<Link> {
         at += 1;
     }
     None
+}
+
+/// How long the word for "is" at this place is, if the value begins right behind it: "パスワードはhunter2", "密码是：hunter2".
+fn joined(r: &Reader, at: usize) -> Option<usize> {
+    let rest = &r.bytes[at..];
+    let is = IS_JOINED
+        .iter()
+        .find(|is| rest.starts_with(is.as_bytes()))?;
+    let begins = rest[is.len()..].first().is_none_or(u8::is_ascii);
+    begins.then_some(is.len())
 }
 
 /// The end of a short remark in parentheses.

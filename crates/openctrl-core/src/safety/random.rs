@@ -296,7 +296,7 @@ fn action(dice: &mut Dice) -> Action {
             old: dice.one_of(&TEXTS).into(),
             new: text,
         },
-        18 => Action::Photograph("Notes".into()),
+        18 => Action::Photograph("Notes".into(), None),
         0 => Action::OpenApp("Notes".into()),
         1 => Action::CloseApp("Notes".into()),
         21 => Action::EndApp("Notes".into()),
@@ -447,7 +447,7 @@ fn nothing_acts_where_commands_are_run() {
             Action::OpenApp(_)
                 | Action::FocusWindow(_)
                 | Action::Hover(_)
-                | Action::Photograph(_)
+                | Action::Photograph(..)
                 | Action::Scroll { .. }
                 | Action::ReadText(_)
                 | Action::WaitFor(..)

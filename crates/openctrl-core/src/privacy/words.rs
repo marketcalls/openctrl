@@ -1,7 +1,7 @@
 //! Values that only a word next to them gives away, such as "password: ..." or "482913 is your code".
 
 use super::find::{Found, Kind};
-use super::labels::{Label, label, words};
+use super::labels::{Label, has_no_spaces, label, words};
 use super::link::{Link, explained, far_links, has, link};
 use super::reader::{Reader, is_digit, is_letter_or_digit, is_mixed, is_space, is_wordy};
 use super::{keys, numbers};
@@ -253,6 +253,11 @@ fn value(r: Reader, link: Link) -> Option<Range<usize>> {
         let tag = r.at(at) == b'<' && r.at(at + 1) == b'/';
         !matches!(r.at(at), 0..=b' ' | b'"') && !written_out && !tag
     });
+    // "hunter2です": the sentence goes on without a space.
+    if r.at(start).is_ascii() {
+        let goes_on = |at: &usize| has_no_spaces(&r.bytes[*at..]);
+        end = (start..end).find(goes_on).unwrap_or(end);
+    }
     if link.equals {
         let next = r.bytes[start..end]
             .iter()
