@@ -248,3 +248,25 @@ fn the_pointer_does_not_go_to_something_else_that_lies_there() {
     assert_eq!(done, Err(Trouble::Stopped));
     assert_eq!(desk.sent(), [""; 0]);
 }
+
+/// Many pages begin to move a moment after the wheel. Whoever looks before that sees the old lines and scrolls again.
+#[test]
+fn after_scrolling_openctrl_waits_until_the_page_moves() {
+    let (mut desk, drawn) = board();
+    // Under the pointer.
+    lay(&drawn[2], (20.0, 180.0), (160.0, 40.0));
+    let look = desk.look();
+    let down = Action::Scroll {
+        control: Some(id(&look, "Open")),
+        direction: openctrl_core::action::Direction::Down,
+        pages: 0.5,
+    };
+    let moment = Duration::from_millis(250);
+    fake::set_after(moment, &drawn[2], "AXPosition", Value::Point(20.0, -20.0));
+    assert_eq!(desk.run(&look, down.clone()), Ok(None));
+    assert_eq!(super::super::act::place_of(&drawn[2]).y, -20.0);
+    // At the end of the page nothing moves any more.
+    let start = Instant::now();
+    assert_eq!(desk.run(&look, down), Ok(None));
+    assert!(start.elapsed() < Duration::from_secs(2));
+}

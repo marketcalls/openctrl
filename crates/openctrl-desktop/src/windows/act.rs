@@ -545,9 +545,15 @@ impl Desk {
         let turns = turns
             .into_iter()
             .map(|(down, right)| vec![Event::Move { x, y }, Event::Wheel { down, right }]);
-        found
-            .send(&turns.collect::<Vec<_>>(), is_there, signal)
-            .map(|()| None)
+        let under = || {
+            let it = self.uia.at(middle).ok()?;
+            Some((it.id().to_vec(), it.area()))
+        };
+        let before = under();
+        found.send(&turns.collect::<Vec<_>>(), is_there, signal)?;
+        // Many pages begin to move a moment later. At the end of a page nothing moves, so this is not for long.
+        wait_until(SIGN / 2, || under() != before);
+        Ok(None)
     }
 
     /// The nearest thing around it that says that it scrolls in this direction.
