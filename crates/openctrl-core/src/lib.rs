@@ -30,6 +30,6 @@ pub mod touch;
 mod wish;
 
 pub use address::{Address, Refused};
-pub use command::{App, Meaning, asks_for_the_browser, meant, suggest, understand};
+pub use command::{App, Meaning, asks_for_the_browser, bare, meant, suggest, understand};
 pub use scene::{Action, Choice, Fix, It, Part, Progress, Scene, State, Step, Way, Weight};
 pub use wish::Wish;

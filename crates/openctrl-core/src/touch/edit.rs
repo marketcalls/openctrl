@@ -5,6 +5,7 @@ use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
 use super::typed::content;
 use super::{Stroke, Touched, Typed, keys::Wanted, names, spelled};
 use crate::action::{Action, Keys};
+use crate::answer;
 use crate::local;
 use crate::passage::{NotOne, only_place};
 use crate::safety::Told;
@@ -318,7 +319,7 @@ impl Edit {
                 let there = &text[place.clone()];
                 let new = match spelled::joined(new) {
                     Some(word) => spelled_like(there, &word),
-                    None => as_large(there, said, new),
+                    None => as_large(there, said, &written_like(there, new)),
                 };
                 Ok((place, Some(new)))
             }
@@ -386,12 +387,32 @@ fn heard_in(text: &str, words: &str) -> Result<Range<usize>, NotOne> {
     }
     let mut found = there.windows(wanted.len()).filter(|there| {
         let words = there.iter().map(|(_, word)| word);
-        words.eq(&wanted)
+        words.zip(&wanted).all(|(one, other)| is_same(one, other))
     });
     match (found.next(), found.next()) {
         (Some(words), None) => Ok(words[0].0.start..words[words.len() - 1].0.end),
         (None, _) => Err(NotOne::Nowhere),
         _ => Err(NotOne::Several),
+    }
+}
+
+/// Speech to text writes "5" or "five", and nobody can hear which.
+fn is_same(one: &str, other: &str) -> bool {
+    let number = answer::one_number;
+    one == other || number(one).is_some_and(|it| number(other) == Some(it))
+}
+
+/// "Six" where a "five" stood, and "6" where a "5" did.
+fn written_like(there: &str, new: &str) -> String {
+    let number = |word: &str| answer::one_number(&word.to_lowercase());
+    let (Some(_), Some(number)) = (number(there), number(new)) else {
+        return new.into();
+    };
+    let has_digits = |text: &str| text.contains(char::is_numeric);
+    match (has_digits(there), has_digits(new)) {
+        (true, false) => number.to_string(),
+        (false, true) => answer::in_one_word(number).unwrap_or(new).into(),
+        _ => new.into(),
     }
 }
 
@@ -621,6 +642,44 @@ mod tests {
             ),
             Some("six!".into())
         );
+    }
+
+    /// Speech to text chooses which of the two it writes, and nobody can hear the difference.
+    #[test]
+    fn a_number_is_the_same_in_letters_and_in_digits() {
+        for (said, text, now) in [
+            ("replace five with six", "See you at 5.", "See you at 6."),
+            ("Replace 5 with 6.", "See you at five.", "See you at six."),
+            ("replace 5 with 6", "Five of us", "Six of us"),
+            ("replace fifteen with twenty", "15 people", "20 people"),
+            ("replace 15 with 20", "fifteen people", "twenty people"),
+            // Nobody writes this one in a single word.
+            ("replace 5 with 25", "five people", "25 people"),
+            (
+                "replace five with half past six",
+                "at 5",
+                "at half past six",
+            ),
+            ("replace five with noon", "at 5", "at noon"),
+            ("delete the word five", "at 5 today", "at today"),
+            ("insert people after five", "5 came", "5 people came"),
+            (
+                "select the words five people",
+                "5 people came",
+                "[5 people] came",
+            ),
+        ] {
+            assert_eq!(after(said, text).as_deref(), Some(now), "{said}: {text}");
+        }
+        let both = read("replace five with six").unwrap();
+        for text in ["five people at 5", "5 or five"] {
+            assert_eq!(
+                both.change(text, None).err(),
+                Some(NotOne::Several),
+                "{text}"
+            );
+        }
+        assert_eq!(both.change("at 15", None).err(), Some(NotOne::Nowhere));
     }
 
     /// Many names sound the same, and nobody can say which letters are in one but the person.

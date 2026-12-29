@@ -14,17 +14,21 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number, also what stands in an open list, and files that are shown as icons |
 | "click invoice", then "also click contract" | Selects the second file, message or row together with the first. "Command click" does the same, and on Windows "control click" |
 | "full screen", "leave full screen" | Gives this window the whole display and takes it back. On Windows only for browsers and folders; for others openctrl says which key to name |
-| "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on. "Put them side by side" uses the display of the window in front |
+| "move this window to the other screen" | The same part of the next display. "Left" and "right" stay on the display that the window is on. "Put them side by side" uses the display of the window in front. "Show them side by side" goes to the AI, because it can be about two products |
 | "take a screenshot of this window", "put this window on the left" | Means the window in front, also if it is a message or a small window of its app. A question moves together with the window that it hangs on |
 | "volume 40", "set the volume to forty percent" | Sets it at once, but not while the computer plays sound, because a film could say it. Then "louder" and "quieter" work |
+| "pause the music", then "continue" | Plays it again. If it plays already, or something else was said in between, "continue" means the task that stopped before. "Go on" always means the task |
 | "brightness 40" | Sets it on Windows. A Mac takes no number, so openctrl says to use "brighter" or "darker" |
+| "make it brighter" | The display. If the command before was about a photo, a picture or a drawing, the AI gets it |
 | "click File", "click the edit menu" | On a Mac, opens this menu of the menu bar, unless something in the window is called exactly so. Then its items have names and numbers, too: "click Duplicate", "show numbers" |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
 | "press enter", "press down three times", "press command shift p" | Presses these keys |
+| "press B", "press the letter F" | Presses a button with this name. Without one it is the key, as players and slide shows use them. Not in a text or a sheet, where only "press the B key" does it, and never in mail and chats, where one letter can delete |
+| "next slide", "previous photo" | Presses the button for it. Without one it is Page down or an arrow, but not in a text |
 | "go back", "new tab", "copy", "undo", "save", "zoom in" | Presses the shortcut of this system. In word processors, notes and sheets the AI zooms, because there the keys delete cells or change the letters |
 | "undo that" | Takes back what openctrl did last, if that was less than five minutes ago: opens the closed tab again, or takes out the text. For everything else the AI hears what was done. Answers and hints in between do not count. Right after "move the bar down" or "close the settings" it takes that back. If a coding agent did it, openctrl says so. "Undo" alone is always the key |
-| "go to top", "scroll to the bottom" | Scrolls there. In a large text the caret goes along |
+| "go to top", "scroll all the way down", "go to the end of this page" | Scrolls there. In a large text the caret goes along |
 | "open the browser", "new window" | Opens the browser that the person has chosen in the system, or another window of it. "New window" also works for folders |
 | "print", then "print" once more | Opens the window for printing, and then prints |
 | "find on this page", "address bar" | Opens the field for it. Then "type" and the words. A word alone is a new command. In a folder openctrl never types into the address, and says what works instead |
@@ -33,13 +37,13 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "new line", "new paragraph" | Begins one in a text with several lines, and sends nothing. In a word processor it is a real paragraph, or the next point of a list |
 | "force quit Notes", "kill Notes" | Ends an app that hangs, without asking it. What is not saved in it is lost. Not for openctrl itself, and not for the app that shows your files and your desktop. After "kill the" the word "app" has to follow, because "kill the music" means something else. On Windows a website that was installed as an app is ended only if the browser shows nothing else, because all of it goes with it. The AI cannot do it |
 | "close this window" | Presses the window's own button for it. "Close this tab" closes only the tab. If a window of openctrl is in front, it is that one |
-| "open your settings", "openctrl settings" | Opens the settings of openctrl. "Open the settings" are those of the computer |
+| "open your settings", "openctrl settings" | Opens the settings of openctrl. "Open the settings" are those of the computer. "Open your settings" is the safer one, because the name can be heard as something else |
 | "move the bar down", "put the bar in the top right corner" | The bar goes there and opens there from now on. "Move the bar back" takes it to its first place |
 | "move the bar to the other screen" | It goes to the same place there, and opens there until the pointer leaves its display. "The right screen" is the one furthest to the right. With one display openctrl says so |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
-| "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
+| "replace five with six" (also if "5" stands there), "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
 | "type Dear Sam comma new line thank you full stop" | Writes the signs and begins the line |
 | "insert a comma after Kim", "replace and with a comma" | Writes the sign, also a bracket, a quote, an at sign, a slash or an underscore. "The word comma" is the word |
 | "replace Sarah with S A R A", "type spelled S A R A" | Writes "Sara" |
@@ -124,13 +128,17 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   "press enter" and "click send" it asks once more. Any other clear command drops them.
 - **With the questions switched off,** nobody hears "Write this, or do it?". After a text, "open …", "search for …", "can you tell
   me …" and a question with "what" or "how" are for openctrl, and so are "attach …", "underline …" and "delete the last sentence".
+  "Delete the word …" and "capitalize …" are never written. If openctrl does not find the words, the AI gets the sentence.
   Everything else is written, also "delete the old version", because "scratch that" takes a text back and nothing takes back what
   was deleted. "Type I am late and send it to Sam" goes to the AI,
   "type I will sign it and send it back" is written. A number, a key or the whole name of a button is an order by itself.
-- **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
+- **A long answer** moves with "scroll down", "scroll up", "next page" and "more", as long as its card is there. If all of it is visible, these
   words are for the window behind it.
 - **A word that was said before the answer came,** such as "hmm" or "wait", leaves the answer there.
-- **"Previous page"** presses the page's own button for it. If there is none, it goes back.
+- **"Previous page"** presses the page's own button for it. If there is none, it goes back. **"Next page"** presses "Next page" or
+  "Next" in a browser. If there is none, or anywhere else, the AI decides.
+- **Polite words change nothing.** "Could you close this window?" and "okay, copy that for me" do what the short words do, also for
+  openctrl's own windows.
 - **"Copy that" and "close it"** mean the answer as long as it is shown, in the bar or as a note. "Hmm", "okay" and "I see" leave
   it there. "Close it" takes only the answer away, and openctrl goes on listening. "Close" alone is the button and closes the bar,
   too. If openctrl has just told about a window that came up, "close it" is that window. "Put that into my notes" means all of the
@@ -168,6 +176,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - Until a word can wake it, the first press of the shortcut needs a hand.
 - An app that shows its controls to nobody has no names and no numbers. There the grid helps, and an AI that can see. On a Mac,
   both need the permission for Screen Recording.
+- Loud sound from the computer itself covers the words. Then "stop" and "pause" are heard best in a quiet moment, and the held keys
+  always work. Taking the computer's own sound out of the recording is not built yet.
 - A dictated sentence that sounds like a clear command, such as "close the window", is still carried out. Whoever wants it written
   begins with "type".
 - Passwords stay a matter of hands. openctrl asks before it types into such a field.

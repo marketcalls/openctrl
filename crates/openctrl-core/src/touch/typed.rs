@@ -81,7 +81,9 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
     let is_in = |list: &str, word: &str| list.split_whitespace().any(|it| it == word);
     let said = said.iter().map(String::as_str);
     let said: Vec<_> = said.skip_while(|word| is_in(BEFORE, word)).collect();
-    if says_what_was_meant(&said) {
+    // "Delete the word maybe" is about the text itself, also if the word is not found in it.
+    let corrects = |words: &str| edit::read(words).is_some();
+    if says_what_was_meant(&said) || corrects(wish.in_english()) || corrects(&wish.words) {
         return true;
     }
     let is_question = || {

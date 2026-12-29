@@ -46,6 +46,38 @@ fn whoever_goes_to_the_end_turns_the_wheel() {
             assert_eq!(desk.did, vec![to_the_end(direction); 2], "{role:?} {text}");
         }
     }
+    for (text, direction) in [
+        ("Go to the top of the page.", Direction::Up),
+        ("scroll to the very top", Direction::Up),
+        ("Scroll all the way up", Direction::Up),
+        ("go to the top of this document", Direction::Up),
+        ("Scroll all the way down.", Direction::Down),
+        ("scroll to the very bottom", Direction::Down),
+        ("scroll all the way to the bottom", Direction::Down),
+        ("go to the end of the list", Direction::Down),
+    ] {
+        let mut desk = Desk::new(controls(&[(Role::Text, "Hello")]));
+        assert!(
+            matches!(says(text, &mut desk), Touched::Over(Outcome::Done(_))),
+            "{text}"
+        );
+        assert_eq!(desk.did, [to_the_end(direction)], "{text}");
+    }
+    for text in [
+        "scroll down to the comments",
+        "go to the end of the line",
+        "go to the top of the class",
+        "scroll to the bottom of the second page",
+        "go all the way",
+        // One page, or the next command. Only "scroll" says it, and that is no key.
+        "go down",
+        "go up",
+        // Whoever wants it once more says how often.
+        "undo again",
+        "close the tab once more",
+    ] {
+        assert_eq!(read(text), None, "{text}");
+    }
     // Some pages load more and more.
     let mut desk = Desk::browser(controls(&[(Role::Link, "Next")]));
     desk.moves = 1000;

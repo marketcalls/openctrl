@@ -146,12 +146,13 @@ pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. 
 pub const LOST: &str = "I could not make out the last words. Please say them again.";
 /// Beside sound or during a call, when they cannot simply say it again.
 pub const HEARS_NOTHING: &str = "I can’t recognize any words right now, not even “stop”.";
-pub const PLAYS: &str = "Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”. Or hold the keys \
-                         while you speak.";
-pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”. Or hold the \
-                                 keys while you speak.";
-pub const PLAYS_BUT_STOP: &str =
-    "Your computer plays sound, so I only hear “stop”. Or hold the keys while you speak.";
+/// Loud sound covers the words, and then nothing seems to happen.
+pub const PLAYS: &str = "Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”, and best in a quiet \
+                         moment. Or hold the keys while you speak.";
+pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”, and best in a \
+                                 quiet moment. Or hold the keys while you speak.";
+pub const PLAYS_BUT_STOP: &str = "Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys \
+                                  while you speak.";
 pub const TAKEN: &str =
     "Another app uses the microphone, so I don’t listen. Hold the keys while you speak.";
 pub const TAKEN_BUT_STOP: &str =

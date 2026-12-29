@@ -234,6 +234,10 @@ fn an_order_is_told_from_the_next_sentence() {
         "Oh no, I meant Friday",
         "no no I said Kim",
         "Actually I meant five o'clock",
+        "Delete the word maybe.",
+        "Remove the words at five",
+        "Capitalize Kim.",
+        "please capitalize the word monday",
     ] {
         assert!(sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
     }

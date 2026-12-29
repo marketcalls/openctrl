@@ -236,6 +236,12 @@ fn print_prints_in_the_window_for_it() {
         assert_eq!(says(said, &mut desk), done("Printing"), "{said}");
         assert!(matches!(desk.did[..], [Action::Press(_)]), "{:?}", desk.did);
     }
+    // As openctrl itself asks for it.
+    for said in ["Print once more.", "print it again", "print again"] {
+        let mut desk = asking(&["Cancel", "Print"]);
+        desk.then = Some((1, window(WindowId(1), false)));
+        assert_eq!(says(said, &mut desk), done("Printing"), "{said}");
+    }
     // Now it wants to know where to put the file.
     let mut desk = asking(&["Cancel", "Print"]);
     desk.then = Some((1, window(WindowId(10), true)));

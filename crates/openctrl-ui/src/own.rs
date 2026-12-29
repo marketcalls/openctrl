@@ -24,6 +24,7 @@ pub fn read(words: &[String]) -> Option<Own> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let words: Vec<_> = words.into_iter().filter(|word| *word != "s").collect();
     match words[..] {
+        ["openctrl", "settings"] => Some(Own::Settings),
         ["close", ref what @ ..] if is_window(what) => Some(Own::Close),
         ["minimize" | "minimise", ref what @ ..] if is_window(what) => Some(Own::Minimize),
         ["open", "up", ref what @ ..]
@@ -168,6 +169,8 @@ mod tests {
             "open openctrl s settings",
             "open settings of openctrl",
             "open open control settings",
+            "openctrl settings",
+            "openctrl s settings",
         ] {
             assert_eq!(own(text), Some(Own::Settings), "{text}");
         }

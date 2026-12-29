@@ -428,8 +428,9 @@ const THANKS: [&[&str]; 11] = [
     &["if", "you", "could"],
 ];
 
-/// "Can you open the calculator, please?" is "open the calculator". Alone, each of these words may be a name.
-fn bare(text: &str) -> String {
+/// "Can you open the calculator, please?" is "open the calculator". Alone, each of these words may be a name, and "next" begins
+/// "next page". So whoever uses this tries the words as they are first.
+pub fn bare(text: &str) -> String {
     let words: Vec<_> = text.split_whitespace().collect();
     let plain: Vec<_> = words
         .iter()

@@ -253,6 +253,14 @@ const PHRASES: &[(Short, &[&str])] = &[
     ),
 ];
 
+/// "Continue" after "pause", as people say it to a player. "Go on" is only for a task.
+pub fn goes_on_playing(text: &str) -> bool {
+    let words = plain_words(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let words = words.strip_suffix(&["please"]).unwrap_or(&words);
+    matches!(words, ["continue" | "resume"] | ["keep", "playing"])
+}
+
 pub fn short(text: &str) -> Option<Short> {
     let words = plain_words(text).join(" ");
     let words = words.replace("thank you so much", "thanks");

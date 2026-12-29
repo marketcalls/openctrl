@@ -27,9 +27,10 @@ use gpui::{
     Pixels, Render, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled, Task,
     Window, div, point, px,
 };
+use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
 use openctrl_core::touch::{says_no_thanks, says_thanks, takes_back};
-use openctrl_core::{Action, Fix, It, Part, Progress, Scene, Way, Weight, Wish};
+use openctrl_core::{Action, Fix, It, Part, Progress, Scene, Way, Weight, Wish, bare};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
@@ -193,7 +194,12 @@ fn says_button(wish: &Wish, label: &str) -> bool {
 
 fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-    texts.any(|text| are_meant(&without_fillers(text)))
+    texts.any(|text| ways(text).iter().any(|words| are_meant(words)))
+}
+
+/// As it was said, and then without what is only polite: "Could you copy that?"
+fn ways(text: &str) -> [Vec<String>; 2] {
+    [without_fillers(text), without_fillers(&bare(text))]
 }
 
 fn without_fillers(text: &str) -> Vec<String> {
@@ -861,7 +867,7 @@ impl Bar {
         if texts.clone().any(|text| takes_back(text)) {
             return self.takes_own_back(cx);
         }
-        let about = texts.find_map(|text| own::read(&without_fillers(text)));
+        let about = texts.find_map(|text| ways(text).iter().find_map(|words| own::read(words)));
         match about.clone() {
             Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
             Some(Own::Move(edges)) => cx.emit(BarEvent::Move(edges)),
@@ -962,7 +968,13 @@ impl Bar {
             "previous page",
         ];
         const STAYS: Pixels = px(42.0); // two lines, to find the place again
-        let says = |list: &[&str]| list.iter().any(|it| says_button(wish, it));
+        let says = |list: &[&str]| {
+            says(wish, |words| {
+                let words: Vec<_> = words.iter().map(String::as_str).collect();
+                let shorter = without_amount(&words).unwrap_or_default().join(" ");
+                list.contains(&words.join(" ").as_str()) || list.contains(&shorter.as_str())
+            })
+        };
         let most = self.read.max_offset().y;
         let is_down = says(&DOWN);
         if most <= px(0.0) || !is_down && !says(&UP) {
@@ -2607,6 +2619,8 @@ pub mod tests {
             "Copy the answer please",
             "copy this text",
             "copy the translation",
+            "Could you copy that?",
+            "Okay, copy it for me",
         ] {
             cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
             let desk = at_the_end(answer(), cx);
@@ -2696,6 +2710,12 @@ pub mod tests {
         for (words, event) in [
             ("Open your settings.", BarEvent::WantsSettings(None)),
             ("Move the bar down.", BarEvent::Move(vec![Edge::Bottom])),
+            ("Can you open your settings?", BarEvent::WantsSettings(None)),
+            ("openctrl settings", BarEvent::WantsSettings(None)),
+            (
+                "Okay, can you move the bar down?",
+                BarEvent::Move(vec![Edge::Bottom]),
+            ),
             (
                 "Move the bar to the other screen.",
                 BarEvent::Over(Over::Next),
@@ -2851,7 +2871,14 @@ pub mod tests {
         let first = read_to(&desk, cx);
         assert!(first > px(200.0), "{first}");
         assert!(shows(&desk, "Copy", cx));
-        for words in ["More", "go on reading", "Scroll down please"] {
+        for words in [
+            "More",
+            "go on reading",
+            "Scroll down please",
+            "Next page",
+            "Scroll down a bit",
+            "Can you scroll down a little more?",
+        ] {
             let before = read_to(&desk, cx);
             hear(&desk, [says("m"), over(words)], cx);
             assert!(read_to(&desk, cx) > before, "{words}");
@@ -3040,6 +3067,10 @@ pub mod tests {
                 text.contains("old the keys while you speak"),
                 "the way out: {text}"
             );
+        }
+        // Loud sound covers the words, and then nothing seems to happen.
+        for text in [PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP] {
+            assert!(text.contains("in a quiet moment"), "{text}");
         }
     }
 

@@ -2,7 +2,7 @@
 
 use super::asks::{ASKS, asks_about_it, asks_first, in_dialog};
 use super::keys::{Stroke, Wanted};
-use super::{How, Numbered, Touched, in_order, names};
+use super::{How, Numbered, Touched, in_order, is_writing, names};
 use crate::action::{Action, Direction, Keys};
 use crate::local;
 use crate::safety::Told;
@@ -29,12 +29,35 @@ pub(super) fn of_keys(
     let Stroke::Wanted(wanted) = stroke else {
         return None;
     };
+    // There the keys only move the caret.
+    let in_a_text = || is_writing(look).then_some(Touched::Nothing);
     match wanted {
         Wanted::Top if !is_in_document(look) => Some(to_the_end(Direction::Up, look, told, hands)),
         Wanted::Bottom if !is_in_document(look) => {
             Some(to_the_end(Direction::Down, look, told, hands))
         }
-        Wanted::PreviousPage => previous_page(look, told, hands),
+        // The keys for it would leave a form with several pages, and all that is filled in there.
+        Wanted::PreviousPage => {
+            let pressed = by_name(&["previous page", "previous", "prev"], look, told, hands);
+            pressed.or_else(|| has_pages(look).then_some(Touched::Nothing))
+        }
+        // How else a page turns here, only the AI can find out.
+        Wanted::NextPage => {
+            let is_browser = look.window.as_ref().is_some_and(|it| it.address.is_some());
+            let names = is_browser.then_some(&["next page", "next"]);
+            let pressed = names.and_then(|names| by_name(names, look, told, hands));
+            Some(pressed.unwrap_or(Touched::Nothing))
+        }
+        Wanted::NextSlide => by_name(&["next slide"], look, told, hands).or_else(in_a_text),
+        Wanted::PreviousSlide => by_name(&["previous slide"], look, told, hands).or_else(in_a_text),
+        Wanted::NextPhoto => {
+            let names = ["next photo", "next picture", "next image"];
+            by_name(&names, look, told, hands).or_else(in_a_text)
+        }
+        Wanted::PreviousPhoto => {
+            let names = ["previous photo", "previous picture", "previous image"];
+            by_name(&names, look, told, hands).or_else(in_a_text)
+        }
         Wanted::NewLine | Wanted::NewParagraph => only_one_line(look),
         Wanted::AddressField if look.front.id == "explorer.exe" => {
             Some(Touched::Over(Outcome::Said(NOT_INTO_A_FOLDER.into())))
@@ -68,20 +91,18 @@ pub(super) fn of_keys(
 const NOT_INTO_A_FOLDER: &str = "I do not type there.\nSay \u{201c}click Downloads\u{201d} for a folder in the list on the left, or \
                                  \u{201c}double click\u{201d} and the name of a folder.";
 
-/// The keys for it would leave a form with several pages, and all that is filled in there.
-fn previous_page(look: &Look, told: &Told, hands: &mut Hands) -> Option<Touched> {
-    const NAMES: [&str; 3] = ["previous page", "previous", "prev"];
+/// Presses the button or link of a page that is called so and nothing else. Nothing if there is none.
+fn by_name(names: &[&str], look: &Look, told: &Told, hands: &mut Hands) -> Option<Touched> {
     let is_one = |it: &&Control| {
         // Many have an arrow beside the word.
         let name = it.name.to_lowercase();
         let words = name.split(|c: char| !c.is_alphanumeric());
         let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-        let is_called_so = NAMES.contains(&words.join(" ").as_str());
+        let is_called_so = names.contains(&words.join(" ").as_str());
         matches!(it.role, Role::Button | Role::Link) && it.enabled && is_called_so
     };
     let found: Vec<_> = look.controls.iter().filter(is_one).collect();
     match found[..] {
-        [] if has_pages(look) => Some(Touched::Nothing),
         [] => None,
         [button] => {
             let pressed = local::step(&Action::Press(button.id), look, told, hands);

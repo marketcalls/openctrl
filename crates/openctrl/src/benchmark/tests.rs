@@ -43,6 +43,10 @@ impl System for Quick {
     fn private(&self, _: &App) -> Option<String> {
         None
     }
+
+    fn plays(&self) -> bool {
+        false
+    }
 }
 
 /// A folder for settings and saved tasks, gone at the end.

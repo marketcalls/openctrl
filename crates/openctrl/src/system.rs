@@ -5,7 +5,7 @@ use crate::home::Computer;
 use openctrl_cloud_speech::Before;
 use openctrl_core::safety::is_messenger;
 use openctrl_core::{Address, App};
-use openctrl_desktop::{apps, login};
+use openctrl_desktop::{apps, login, microphone};
 use openctrl_ui::{KnownApp, Permission};
 use std::path::PathBuf;
 
@@ -38,6 +38,10 @@ impl System for ThisComputer {
 
     fn private(&self, app: &App) -> Option<String> {
         apps::id(&app.path).filter(|id| is_messenger(id))
+    }
+
+    fn plays(&self) -> bool {
+        microphone::computer_plays()
     }
 }
 

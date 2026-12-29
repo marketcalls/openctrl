@@ -35,7 +35,7 @@ mod visited;
 #[cfg(test)]
 mod ways_around;
 
-use crate::action::{Action, Keys};
+use crate::action::{Action, Dial, Keys};
 use crate::address::Address;
 use crate::screen::{InFront, Running, Target, Window};
 pub use canvas::{Canvas, Painted, Written};
@@ -47,6 +47,22 @@ pub(crate) use places::asks_for_the_system;
 pub use places::{is_messenger, messenger_site, messenger_sites};
 pub(crate) use unasked::Unasked;
 pub use visited::Visited;
+
+/// Whether a window is one for mail or chats, as far as its app, its title and its address tell.
+pub(crate) fn is_for_messages(app: &Running, window: Option<&Window>) -> bool {
+    let target = Target {
+        app: app.clone(),
+        window: window.cloned(),
+        ..Target::default()
+    };
+    let judge = Judge {
+        rules: &Rules::default(),
+        action: &Action::Adjust(Dial::PlayOrPause),
+        target: &target,
+        told: &Told::default(),
+    };
+    judge.among_messages()
+}
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
 ///

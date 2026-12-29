@@ -8,11 +8,12 @@ use crate::job::{Ended, Job, Tools};
 use crate::services::LastAgent;
 use agents::Agents;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::safety::messenger_site;
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::Short;
+use openctrl_core::short::{Short, goes_on_playing};
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
 use openctrl_core::{
@@ -42,6 +43,8 @@ pub trait System: Send + Sync + 'static {
     fn not_understood(&self);
     /// Its id, if openctrl stays out of this app until the person allows it. Takes a moment.
     fn private(&self, app: &App) -> Option<String>;
+    /// Whether the computer plays sound right now. Takes a moment.
+    fn plays(&self) -> bool;
 }
 
 pub struct LocalEngine<S> {
@@ -501,6 +504,20 @@ impl<S: System> Engine for LocalEngine<S> {
         task.show = Some(show);
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
+        if task.is_about_what_plays(wish) {
+            let (system, begins) = (self.system.clone(), self.begins());
+            let plain = wish.clone();
+            // "Continue" itself would bring back the task.
+            let music = Wish {
+                words: "play or pause the music".into(),
+                english: None,
+                ..wish.clone()
+            };
+            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
+            // draws the window.
+            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
+            return;
+        }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
         let goes_on = short == Some(Short::GoOn) || short == Some(Short::Yes) && is_recent;
@@ -968,6 +985,9 @@ impl Task {
             }
             (Some(Short::Stop | Short::No), Now::Numbered(_)) => "Left as it is",
             (Some(Short::Stop | Short::Wait), Now::Working(_)) => "Stopped",
+            (Some(Short::Wait), _) if says_pause(wish) && !pauses_something(wish) => {
+                "Nothing is running. Say “press space” to pause a video"
+            }
             (short @ Some(Short::Stop | Short::Wait), _)
                 if short == Some(Short::Stop) || !pauses_something(wish) =>
             {
@@ -1017,6 +1037,17 @@ impl Task {
         let agent = self.agent_did.as_ref()?;
         let is_newest = self.last_done().is_none_or(|own| own.since < agent.since);
         (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
+    }
+
+    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
+    fn is_about_what_plays(&self, wish: &Wish) -> bool {
+        let pauses = |last: &Before| {
+            let meant = meant(&last.earlier.wish, &[]);
+            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
+            is_it && last.is_recent()
+        };
+        let is_free = matches!(self.now, Now::Finished);
+        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
     }
 
     /// Nothing if there is none, or if nobody means it any more.
@@ -1139,6 +1170,11 @@ impl Task {
         });
         before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
+}
+
+/// A film without sound seems to be nothing that plays.
+fn says_pause(wish: &Wish) -> bool {
+    wish.in_english().to_lowercase().contains("pause")
 }
 
 /// Whether they say what to pause. Without a task, that is something else, such as a film.
@@ -1404,9 +1440,14 @@ pub mod tests {
         pub not_understood: Mutex<usize>,
         /// Every app is this private one.
         private: Option<String>,
+        plays: Mutex<bool>,
     }
 
     impl System for FakeSystem {
+        fn plays(&self) -> bool {
+            *self.plays.lock().unwrap()
+        }
+
         fn private(&self, _: &App) -> Option<String> {
             self.private.clone()
         }
@@ -2055,6 +2096,10 @@ pub mod tests {
             ("Stop.", "Nothing is running"),
             ("No.", "What should I do instead?"),
             ("wait", "Nothing is running"),
+            (
+                "Pause.",
+                "Nothing is running. Say “press space” to pause a video",
+            ),
         ] {
             let mut desk = Desk::with(tools.clone(), text);
             assert_eq!(desk.shown(), [format!("done after 0: {says}")]);
@@ -3363,6 +3408,28 @@ pub mod tests {
         assert_eq!(asked(&tools), 0);
     }
 
+    /// Written into the letter, "Delete the word maybe" would go out with it.
+    #[test]
+    fn a_correction_that_finds_no_words_is_never_written() {
+        for said in ["Delete the word maybe.", "Capitalize Kim."] {
+            let done = vec![AiStep::Say("I changed it.".into())];
+            let (mut desk, tools) = dictates(MAIL, vec![done]);
+            *tools.0.no_questions.lock().unwrap() = true;
+            let before = text(&tools);
+            desk.hears(said);
+            assert_eq!(desk.answer(), "I changed it", "{said}");
+            assert_eq!(text(&tools), before, "{said}");
+
+            let (mut desk, tools) = dictates(MAIL, vec![]);
+            *tools.0.no_questions.lock().unwrap() = true;
+            *tools.0.no_ai.lock().unwrap() = true;
+            desk.hears(said);
+            let why = desk.answer();
+            assert!(why.contains("I do not find these words"), "{said}: {why}");
+            assert_eq!(text(&tools), before, "{said}");
+        }
+    }
+
     /// The field can be gone when the answer comes, and then something else has the caret.
     #[test]
     fn a_text_that_was_agreed_to_goes_nowhere_else() {
@@ -3524,6 +3591,44 @@ pub mod tests {
         );
         assert_eq!(says("mute the sound", call()), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
+    }
+
+    /// A brighter display makes the photo look finished, and it is as dark as before.
+    #[test]
+    fn it_is_the_photo_that_was_spoken_of() {
+        let says = |text: &str| vec![AiStep::Say(text.into())];
+        let replies = || [says("Here it is."), says("One step."), says("One more.")];
+        let photo = "show me the photo of the garden";
+        let mut desk = Desk::with(FakeTools::saying(replies()), photo);
+        desk.answer();
+        for (words, answer) in [
+            ("Make it brighter.", "One step"),
+            ("make it a bit darker", "One more"),
+            ("make the screen brighter", "The display is brighter"),
+            ("make it darker", "The display is darker"),
+        ] {
+            desk.hears(words);
+            assert_eq!(desk.answer(), answer, "{words}");
+        }
+        // After a while, nobody thinks of the photo any more.
+        let mut desk = Desk::with(FakeTools::saying(replies()), photo);
+        desk.answer();
+        lock(&desk.engine.task).before.last_mut().unwrap().since -= Duration::from_secs(6 * 60);
+        desk.hears("make it brighter");
+        assert_eq!(desk.answer(), "The display is brighter");
+        for first in ["what is the capital of France?", "play the video of Sam"] {
+            let mut desk = Desk::with(FakeTools::saying(replies()), first);
+            desk.answer();
+            desk.hears("make it brighter");
+            assert_eq!(desk.answer(), "The display is brighter", "{first}");
+        }
+        // Without an AI, the display is better than nothing.
+        let tools = FakeTools::saying(replies());
+        let mut desk = Desk::with(tools.clone(), photo);
+        desk.answer();
+        *tools.0.no_ai.lock().unwrap() = true;
+        desk.hears("make it brighter");
+        assert_eq!(desk.answer(), "The display is brighter");
     }
 
     /// Everything around the AI has to pass this on.
@@ -4029,6 +4134,60 @@ pub mod tests {
         desk.then("go on");
         assert_eq!(desk.answer(), "Ready");
         assert!(is_the_same_talk(&told(&tools, 2)));
+    }
+
+    /// The film stands still because of the last command, and the task stopped long before.
+    #[test]
+    fn continue_after_a_pause_is_about_the_music() {
+        for word in ["Continue.", "resume", "keep playing"] {
+            let (mut desk, tools) = broken_off([ready()]);
+            for said in ["pause the music", word] {
+                desk.hears(said);
+                assert_eq!(desk.answer(), "Pressed play or pause", "{word}");
+            }
+            // The task is still there for whoever means that.
+            desk.hears("go on");
+            assert_eq!(desk.answer(), "Ready", "{word}");
+            assert!(is_the_same_talk(&told(&tools, 2)), "{word}");
+        }
+        // Something else came in between, or the same key would stop what plays already.
+        for (between, plays) in [(Some("mute the sound"), false), (None, true)] {
+            let (mut desk, tools) = broken_off([ready()]);
+            desk.hears("pause the music");
+            desk.answer();
+            if let Some(between) = between {
+                desk.hears(between);
+                desk.answer();
+            }
+            *desk.engine.system.plays.lock().unwrap() = plays;
+            desk.hears("continue");
+            assert_eq!(desk.answer(), "Ready", "{between:?}");
+            assert!(is_the_same_talk(&told(&tools, 2)));
+        }
+        // Nobody thinks of yesterday's music.
+        let (mut desk, tools) = broken_off([ready()]);
+        desk.hears("pause the music");
+        desk.answer();
+        lock(&desk.engine.task).before.last_mut().unwrap().since -= 2 * STILL_MEANT;
+        desk.hears("continue");
+        assert_ne!(desk.answer(), "Pressed play or pause");
+        drop(tools);
+    }
+
+    #[test]
+    fn continue_is_not_about_the_music_while_a_task_runs() {
+        let tools = FakeTools::saying(vec![new_note()]);
+        let mut desk = Desk::with(tools.clone(), "pause the music");
+        desk.answer();
+        let thinking = tools.0.thinking.lock().unwrap();
+        desk.hears("make a new note");
+        while *tools.0.asked.lock().unwrap() == 0 {
+            std::thread::yield_now();
+        }
+        let wish = Wish::spoken("continue", None);
+        assert!(!lock(&desk.engine.task).is_about_what_plays(&wish));
+        drop(thinking);
+        eventually(|| *tools.0.pressed.lock().unwrap() == 1);
     }
 
     /// The first "okay" of the morning is not about the mail of last night.

@@ -49,7 +49,8 @@ Each part is useful without the next one, and goes to the owner to try.
    - While the computer plays sound itself, a video could give commands. So only a few words count, and only if nothing else is
      said: stop, wait, pause, play, louder, quieter, mute, unmute, next, and a yes with the number that the question shows, also
      "stop the music", "pause the video" and "गाना बंद करो". None of
-     them does harm if the video said it. The bar tells which ones count now, and the keys that are held always work.
+     them does harm if the video said it. The bar tells which ones count now, that a quiet moment is best, and that
+     the keys that are held always work.
    - After such a "wait" the task goes on with a click on Resume, or with "go on" once it is quiet. A video could say that, too.
    - A short sound, such as that of a new message, takes no sentence away that the person has already begun.
    - Only what is over within four seconds is recognized then, so a song or a film that talks on costs nothing.

@@ -58,13 +58,21 @@ pub enum Wanted {
     Start,
     /// Of a form or a document, and only without one the page from which they came.
     PreviousPage,
+    /// Only where the page has a button for it.
+    NextPage,
+    NextSlide,
+    PreviousSlide,
+    NextPhoto,
+    PreviousPhoto,
 }
 
 /// More than this is a mistake of the speech to text.
 const MOST_TIMES: u32 = 20;
 
 pub(super) fn read(words: &[&str]) -> Option<(Stroke, u8)> {
-    if let Some(wanted) = wanted(words) {
+    // As openctrl itself asks for it: "Say print once more".
+    let again = without_again(words).filter(|rest| wanted(rest) == Some(Wanted::Print));
+    if let Some(wanted) = wanted(again.unwrap_or(words)) {
         let times = if wanted == Wanted::NewParagraph { 2 } else { 1 };
         return Some((Stroke::Wanted(wanted), times));
     }
@@ -77,6 +85,12 @@ pub(super) fn read(words: &[&str]) -> Option<(Stroke, u8)> {
     };
     let keys = keys.strip_suffix(&["key"]).unwrap_or(keys);
     Some((Stroke::Keys(printed(keys)?), times))
+}
+
+/// Nothing if they do not say it.
+pub(super) fn without_again<'a, 'b>(words: &'b [&'a str]) -> Option<&'b [&'a str]> {
+    let once_more = || words.strip_suffix(&["once", "more"]);
+    words.strip_suffix(&["again"]).or_else(once_more)
 }
 
 fn times<'a>(words: &'a [&'a str]) -> (&'a [&'a str], u8) {
@@ -187,8 +201,7 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
         ["zoom", "in"] => ZoomIn,
         ["zoom", "out"] => ZoomOut,
         ["normal" | "actual", "size"] | ["reset", "zoom"] => NormalSize,
-        ["go" | "scroll", "to", "top"] => Top,
-        ["go" | "scroll", "to", "bottom" | "end"] => Bottom,
+        ["go" | "scroll", to @ ..] if let Some(end) = an_end(to) => end,
         ["delete", "word"] | ["delete", "last" | "that", "word"] => DeleteWord,
         ["close", "window"] | ["close", "this" | "current", "window"] => CloseWindow,
         ["open", "start"] | ["open" | "show", "start", "menu"] => Start,
@@ -197,7 +210,48 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
             "windows" | "win",
             "key" | "button",
         ] => Start,
-        words => return new_line(words),
+        words => return turned(words).or_else(|| new_line(words)),
+    })
+}
+
+/// "To the very top of this page", "all the way down". The end of a line is something else.
+fn an_end(to: &[&str]) -> Option<Wanted> {
+    let is_all = to.starts_with(&["all", "way"]);
+    let to = if is_all { &to[2..] } else { to };
+    match to {
+        ["up"] if is_all => return Some(Wanted::Top),
+        ["down"] if is_all => return Some(Wanted::Bottom),
+        _ => {}
+    }
+    let to = to.strip_prefix(&["to"])?;
+    let (end, of) = to.strip_prefix(&["very"]).unwrap_or(to).split_first()?;
+    let is_here = match of {
+        [] => true,
+        ["of", what] | ["of", "this" | "current", what] => {
+            ["page", "document", "list"].contains(what)
+        }
+        _ => false,
+    };
+    match *end {
+        "top" if is_here => Some(Wanted::Top),
+        "bottom" | "end" if is_here => Some(Wanted::Bottom),
+        _ => None,
+    }
+}
+
+/// "Go to the next slide", "show me the previous photo".
+fn turned(words: &[&str]) -> Option<Wanted> {
+    let words = match words {
+        ["go", "to", words @ ..] | ["show", "me", words @ ..] | ["show", words @ ..] => words,
+        words => words,
+    };
+    Some(match words {
+        ["next", "page"] => Wanted::NextPage,
+        ["next", "slide"] => Wanted::NextSlide,
+        ["previous", "slide"] => Wanted::PreviousSlide,
+        ["next", "photo" | "picture" | "image"] => Wanted::NextPhoto,
+        ["previous", "photo" | "picture" | "image"] => Wanted::PreviousPhoto,
+        _ => return None,
     })
 }
 
@@ -218,6 +272,20 @@ pub(super) fn new_line(words: &[&str]) -> Option<Wanted> {
 }
 
 impl Stroke {
+    /// The key with this letter or digit. "Five" is one, too.
+    pub(super) fn of_letter(word: &str) -> Option<Stroke> {
+        let digit = || answer::one_number(word).filter(|number| *number < 10);
+        let key = match is_letter(word) {
+            true => word.into(),
+            false => digit()?.to_string(),
+        };
+        let only = Printed {
+            key,
+            ..Printed::default()
+        };
+        Some(Stroke::Keys(only))
+    }
+
     pub(super) fn is_a_line(&self) -> bool {
         matches!(self, Stroke::Wanted(Wanted::NewLine | Wanted::NewParagraph))
     }
@@ -230,6 +298,7 @@ impl Stroke {
             self,
             Stroke::Wanted(
                 Back | PreviousPage
+                    | NextPage
                     | Forward
                     | Reload
                     | NewTab
@@ -451,6 +520,11 @@ impl Wanted {
             (CloseWindow, true) => "main w",
             (CloseWindow, false) => "alt f4",
             (Start, _) => "main escape",
+            // What the button in the hand of a speaker sends. The arrows would move a box on the slide.
+            (NextPage | NextSlide, _) => "page down",
+            (PreviousSlide, _) => "page up",
+            (NextPhoto, _) => "right",
+            (PreviousPhoto, _) => "left",
         }
     }
 
@@ -487,6 +561,11 @@ impl Wanted {
             NewParagraph => "New paragraph",
             CloseWindow => "Closed the window",
             Start => "Opened Start",
+            // Nobody knows whether there was another one.
+            NextPage | NextSlide => "Pressed Page down",
+            PreviousSlide => "Pressed Page up",
+            NextPhoto => "Pressed Right",
+            PreviousPhoto => "Pressed Left",
         }
     }
 }
@@ -513,16 +592,20 @@ impl Printed {
     }
 }
 
+/// The name of a key can have two words, such as "page down".
 fn spelled(text: &str) -> Keys {
     let mut keys = Keys::default();
-    for part in text.split(' ') {
-        match part {
+    let mut key = text;
+    while let Some((held, rest)) = key.split_once(' ') {
+        match held {
             "main" => keys.main = true,
             "shift" => keys.shift = true,
             "alt" => keys.alt = true,
             "other" => keys.other = true,
-            key => keys.key = key.into(),
+            _ => break,
         }
+        key = rest;
     }
+    keys.key = key.into();
     keys
 }

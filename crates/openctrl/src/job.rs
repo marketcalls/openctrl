@@ -5,7 +5,7 @@ use crate::face::{Face, Meant};
 use openctrl_core::action::Dial;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
-use openctrl_core::local::Local;
+use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal};
 use openctrl_core::task::{
@@ -20,6 +20,7 @@ use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use std::time::Duration;
 
 fn system() -> Option<System> {
     match std::env::consts::OS {
@@ -409,6 +410,9 @@ impl Job {
         let Some((local, told)) = &self.local else {
             return Ok(None);
         };
+        if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
+            return Ok(None);
+        }
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
         begins(false);
@@ -627,6 +631,25 @@ impl Job {
         (done, now)
     }
 
+    /// "Make it brighter", right after they spoke of a photo. A brighter display would only make it look finished.
+    fn is_about_a_photo(&self, local: &AtOnce) -> bool {
+        const STILL_MEANT: Duration = Duration::from_secs(5 * 60);
+        let is_dial = matches!(
+            local,
+            AtOnce::Local(Local::Adjust(Dial::Brighter | Dial::Darker))
+        );
+        let wish = self.fresh.as_ref().filter(|_| is_dial);
+        if !wish.is_some_and(|wish| says_it_is_brighter(wish.in_english())) {
+            return false;
+        }
+        let before = self.earlier.iter().rev();
+        let mut before = before
+            .take_while(|it| it.ago < STILL_MEANT)
+            .map(|it| it.wish.in_english());
+        let spoken_of = before.find(|words| !says_it_is_brighter(words));
+        spoken_of.is_some_and(speaks_of_a_photo)
+    }
+
     /// Whoever says "mute" while others hear them does not mean the loudspeaker.
     fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
         let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
@@ -683,7 +706,11 @@ impl Job {
         };
         let outcome = match meant {
             Some(Meant::Order) => {
+                // Without an AI, openctrl can still say that it does not find the words.
+                let is_edit = |it: &(AtOnce, _)| matches!(it.0, AtOnce::Touch(Touch::Edit(_)));
+                let edit = self.local.take().filter(is_edit);
                 self.is_for_the_ai(all);
+                self.local = edit;
                 return Ok(None);
             }
             Some(Meant::Text) => {
@@ -905,7 +932,7 @@ pub mod tests {
     use openctrl_ui::Show;
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]

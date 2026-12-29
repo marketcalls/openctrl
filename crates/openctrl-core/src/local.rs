@@ -6,6 +6,7 @@ use crate::answer::only_number;
 use crate::command::App;
 use crate::safety::{Question, Told, Unasked, Verdict};
 use crate::screen::{Look, Target, Trouble};
+use crate::spoken::plain_words;
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
 use crate::touch::HOW_TO_ANSWER;
 use std::time::Duration;
@@ -149,8 +150,8 @@ impl Local {
                 Dial::Quieter => "Quieter",
                 Dial::SoundOff => "The sound is off",
                 Dial::SoundOn => "The sound is on",
-                Dial::Brighter => "Brighter",
-                Dial::Darker => "Darker",
+                Dial::Brighter => "The display is brighter",
+                Dial::Darker => "The display is darker",
                 Dial::PlayOrPause => "Pressed play or pause",
                 Dial::NextTrack => "Next song",
                 Dial::PreviousTrack => "Previous song",
@@ -307,11 +308,39 @@ pub fn read(text: &str) -> Option<Local> {
     exactly(&words).or_else(|| exactly(&without_amount(&words)?).filter(is_step))
 }
 
+/// Something that can be brighter itself. Whoever watches a film means the display.
+pub fn speaks_of_a_photo(text: &str) -> bool {
+    const PHOTOS: [&str; 12] = [
+        "photo",
+        "photos",
+        "photograph",
+        "photographs",
+        "picture",
+        "pictures",
+        "image",
+        "images",
+        "drawing",
+        "painting",
+        "logo",
+        "icon",
+    ];
+    let words = plain_words(text);
+    words.iter().any(|word| PHOTOS.contains(&word.as_str()))
+}
+
+/// "Make it a bit brighter" is about the display, or about a photo that is spoken of. These words alone do not tell.
+pub fn says_it_is_brighter(text: &str) -> bool {
+    let words = plain_words(text);
+    let has = |word: &str| words.iter().any(|it| it == word);
+    has("it") && (has("brighter") || has("darker"))
+}
+
 /// "Scroll down a bit" and "louder again" are one more step, because there is only one size of them.
-fn without_amount<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    const AMOUNTS: [&[&str]; 9] = [
+pub fn without_amount<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    const AMOUNTS: [&[&str]; 10] = [
         &["a", "little", "bit", "more"],
         &["a", "little", "bit"],
+        &["a", "little", "more"],
         &["a", "bit", "more"],
         &["a", "little"],
         &["a", "bit"],
@@ -571,13 +600,14 @@ fn arrange(words: &[&str]) -> Option<Local> {
             Local::Arrange(Position::Minimized)
         }
         ["side", "by", "side"] => Local::SideBySide,
+        // "Show them side by side" can be about two products.
         [
-            "put" | "place" | "show" | "arrange",
+            does @ ("put" | "place" | "show" | "arrange"),
             windows @ ..,
             "side",
             "by",
             "side",
-        ] if two(windows) => Local::SideBySide,
+        ] if two(windows) || *does != "show" && them(windows) => Local::SideBySide,
         [side, "half"] | ["snap", side] => Local::Arrange(half(side)?),
         ["put" | "move" | "place" | "snap", rest @ ..] => {
             let rest = rest.strip_suffix(&["side"]).unwrap_or(rest);
@@ -651,6 +681,13 @@ fn two(windows: &[&str]) -> bool {
     matches!(
         windows,
         ["windows"] | ["these" | "both" | "two", "windows"] | ["these", "two", "windows"]
+    )
+}
+
+fn them(windows: &[&str]) -> bool {
+    matches!(
+        windows,
+        ["them" | "these" | "both"] | ["them", "both"] | ["both", "of", "them" | "these"]
     )
 }
 
@@ -1174,7 +1211,9 @@ mod tests {
             ),
             (
                 Local::SideBySide,
-                "side by side, put these two windows side by side, put my windows side by side",
+                "side by side, put these two windows side by side, put my windows side by side, Put them side by side., \
+                 put these side by side, place both side by side, arrange them both side by side, \
+                 put both of them side by side",
             ),
             (
                 Local::Adjust(Screenshot),
@@ -1222,6 +1261,9 @@ mod tests {
             "open the last screenshot",
             "do not take a screenshot",
             "make the video full screen",
+            "show them side by side",
+            "show both side by side",
+            "put the photos side by side",
             "why is this full screen",
             "move this file to the other screen",
             "move this to the other folder",

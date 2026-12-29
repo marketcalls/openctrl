@@ -23,10 +23,11 @@ pub use typed::{Typed, Waiting, may_go_on, says_no_thanks, says_thanks, sounds_l
 
 use crate::action::{Action, Keys};
 use crate::answer;
+use crate::command::bare;
 use crate::dictation::{self, chosen_cell};
 use crate::local;
-use crate::safety::Told;
 use crate::safety::typing::{is_for_documents, is_for_sheets};
+use crate::safety::{Told, is_for_messages};
 use crate::screen::{Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
@@ -118,13 +119,15 @@ pub fn read(text: &str) -> Option<Touch> {
     }
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    if let ["show", "numbers"] | ["show", "me", "numbers"] | ["numbers"] = words[..] {
+    // As openctrl itself asks for it: "Say show numbers again".
+    let shows = keys::without_again(&words).unwrap_or(&words);
+    if let ["show", "numbers"] | ["show", "me", "numbers"] | ["numbers"] = shows {
         return Some(Touch::ShowNumbers);
     }
     if let ["show", "grid"]
     | ["show", "me" | "a", "grid"]
     | ["show", "me", "a", "grid"]
-    | ["grid"] = words[..]
+    | ["grid"] = shows
     {
         return Some(Touch::ShowGrid);
     }
@@ -145,9 +148,12 @@ pub fn read(text: &str) -> Option<Touch> {
 
 /// Whether it is about what was done last. "Undo" alone is the key, whatever came before.
 pub fn takes_back(text: &str) -> bool {
-    let words = said(text);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    matches!(words[..], ["undo", "it" | "this" | "that"])
+    let is_it = |text: &str| {
+        let words = said(text);
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        matches!(words[..], ["undo", "it" | "this" | "that"])
+    };
+    is_it(text) || is_it(&bare(text))
 }
 
 fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
@@ -409,7 +415,14 @@ impl Touch {
                     return opened;
                 }
                 let control = match &found[..] {
-                    [] => return nothing(&look),
+                    [] => {
+                        let letter = letter(name, &look, told).filter(|_| how == How::Press);
+                        let Some(key) = letter else {
+                            return nothing(&look);
+                        };
+                        leave(last);
+                        return press_keys(&key, 1, look, &told.chosen(), system, hands);
+                    }
                     // The one with this very name may be among those that are missing.
                     [control] if look.cut && !names::is_whole(name, control) => {
                         return Touched::Which(Numbered::Controls(in_order(found)));
@@ -555,6 +568,34 @@ impl How {
             name => format!("{does} {name}"),
         }
     }
+}
+
+/// "Press B", where nothing is called so. Players and slide shows are worked with such keys. Nothing if it may mean something else.
+fn letter(name: &str, look: &Look, told: &Told) -> Option<Stroke> {
+    let words: Vec<_> = name.split(' ').collect();
+    let (letter, is_named) = match words[..] {
+        [letter, "key"] => (letter, true),
+        [letter] | ["letter", letter] => (letter, false),
+        _ => return None,
+    };
+    // Nobody clicks a key.
+    let clicks = |words: &String| {
+        let words = plain_words(words);
+        words.iter().any(|word| word == "click" || word == "tap")
+    };
+    let is_click = [&told.words, &told.english]
+        .into_iter()
+        .flatten()
+        .any(clicks);
+    // Its button may be among those that are missing, whoever writes says "type b", and in a sheet it writes over the chosen cell.
+    let writes = is_writing(look) || is_for_sheets(&look.front.id);
+    let is_open = look.cut || writes || is_click;
+    // In mail and chats one letter archives or deletes, and "b", "d" and "e" sound alike.
+    let is_risky = || is_for_messages(&look.front, look.window.as_ref());
+    if is_open && !is_named || is_risky() {
+        return None;
+    }
+    Stroke::of_letter(letter)
 }
 
 /// A name can be a whole paragraph.

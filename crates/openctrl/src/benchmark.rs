@@ -349,6 +349,10 @@ impl<S: System> System for Opens<S> {
     fn private(&self, app: &App) -> Option<String> {
         self.system.private(app)
     }
+
+    fn plays(&self) -> bool {
+        self.system.plays()
+    }
 }
 
 /// What a task needs, as always, except that it is told what happens and that the saved tasks are others.

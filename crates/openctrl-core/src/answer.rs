@@ -575,10 +575,46 @@ fn whole(word: &str) -> Option<u32> {
     is_short.then(|| digits.iter().fold(0, |all, digit| all * 10 + digit))
 }
 
+const DIGITS: [&str; 10] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+];
+const TEENS: [&str; 10] = [
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+/// From twenty.
+const TENS: [&str; 8] = [
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// Nothing if it takes more than one, such as "twenty-five".
+pub(crate) fn in_one_word(number: u32) -> Option<&'static str> {
+    let number = usize::try_from(number).ok()?;
+    let below_twenty = || DIGITS.iter().chain(&TEENS).nth(number);
+    let round = || TENS.get((number / 10).checked_sub(2)?);
+    match number {
+        ..20 => below_twenty().copied(),
+        _ if number % 10 == 0 => round().copied(),
+        _ => None,
+    }
+}
+
+/// One word that is a number and nothing else: "5", "five", "twenty".
+pub(crate) fn one_number(word: &str) -> Option<u32> {
+    let has_digits = word.bytes().all(|it| it.is_ascii_digit());
+    let written = has_digits.then(|| word.parse().ok()).flatten();
+    written.or_else(|| (0..100).find(|number| in_one_word(*number) == Some(word)))
+}
+
 fn digit(word: &str) -> Option<u32> {
-    const DIGITS: [&str; 10] = [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-    ];
     let spoken = DIGITS.iter().position(|digit| *digit == word);
     spoken
         .and_then(|digit| u32::try_from(digit).ok())
@@ -597,26 +633,11 @@ fn sounds_like(word: &str) -> Option<u32> {
 }
 
 fn teen(word: &str) -> Option<u32> {
-    const TEENS: [&str; 10] = [
-        "ten",
-        "eleven",
-        "twelve",
-        "thirteen",
-        "fourteen",
-        "fifteen",
-        "sixteen",
-        "seventeen",
-        "eighteen",
-        "nineteen",
-    ];
     let place = TEENS.iter().position(|teen| *teen == word)?;
     u32::try_from(place + 10).ok()
 }
 
 fn tens(word: &str) -> Option<u32> {
-    const TENS: [&str; 8] = [
-        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-    ];
     let place = TENS.iter().position(|tens| *tens == word)?;
     u32::try_from(place).ok().map(|place| (place + 2) * 10)
 }

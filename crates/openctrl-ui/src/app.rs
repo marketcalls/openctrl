@@ -712,6 +712,20 @@ mod tests {
             assert!(is_there(cx));
             assert!(say("close this window", cx).is_empty());
             assert!(!is_there(cx));
+            for polite in [
+                "Could you close this window?",
+                "Okay, close this window.",
+                "Close this window now",
+            ] {
+                desk.windows.update(cx, show);
+                cx.run_until_parked();
+                let all = cx.windows().into_iter();
+                let own = all.last().filter(|it| it.downcast::<Bar>().is_none());
+                own.unwrap().update(cx, to_the_front).unwrap();
+                assert!(say(polite, cx).is_empty(), "{polite}");
+                assert!(!is_there(cx), "{polite}");
+                assert_eq!(say(polite, cx), [polite], "now it is for the app");
+            }
         }
         assert!(!desk.listens.borrow().contains(&Listens::Not));
     }

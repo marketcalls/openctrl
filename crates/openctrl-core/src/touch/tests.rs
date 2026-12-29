@@ -1678,7 +1678,12 @@ fn what_a_key_takes_back_is_known() {
     ] {
         assert_eq!(by(text), None, "{text}");
     }
-    for text in ["undo that", "Undo it.", "please undo this"] {
+    for text in [
+        "undo that",
+        "Undo it.",
+        "please undo this",
+        "Okay, can you undo that for me?",
+    ] {
         assert!(takes_back(text), "{text}");
     }
     for text in ["undo", "redo that", "undo that change", "do that"] {
@@ -1700,6 +1705,168 @@ fn pages_turn_only_where_there_are_pages() {
     let mut files = Desk::new(one());
     files.app = "com.apple.finder";
     assert_eq!(says("go back", &mut files), done("Went back"));
+}
+
+/// After "it is not there any more, say show numbers again", people say exactly that.
+#[test]
+fn numbers_and_the_grid_come_again() {
+    for text in [
+        "Show numbers again.",
+        "show the numbers once more",
+        "numbers again",
+    ] {
+        assert_eq!(read(text), Some(Touch::ShowNumbers), "{text}");
+    }
+    for text in ["Show grid again.", "show the grid once more"] {
+        assert_eq!(read(text), Some(Touch::ShowGrid), "{text}");
+    }
+    for text in ["copy again", "again", "once more", "delete word again"] {
+        assert!(
+            !matches!(read(text), Some(Touch::ShowNumbers | Touch::ShowGrid)),
+            "{text}"
+        );
+    }
+}
+
+/// In a talk with forty slides, each of them would cost a reply of the AI.
+#[test]
+fn slides_and_photos_turn_by_their_keys() {
+    let one = || controls(&[(Role::Button, "Share")]);
+    for (text, key, pressed) in [
+        ("Next slide.", "page down", "Pressed Page down"),
+        (
+            "go to the next slide please",
+            "page down",
+            "Pressed Page down",
+        ),
+        ("previous slide", "page up", "Pressed Page up"),
+        ("next photo", "right", "Pressed Right"),
+        ("Show me the next picture", "right", "Pressed Right"),
+        ("previous image", "left", "Pressed Left"),
+    ] {
+        for mut desk in [Desk::new(one()), Desk::browser(one())] {
+            assert_eq!(says(text, &mut desk), done(pressed), "{text}");
+            let keys = Keys {
+                key: key.into(),
+                ..Keys::default()
+            };
+            assert_eq!(desk.did, [Action::Key(ControlId(1), keys)], "{text}");
+        }
+        // There the keys only move the caret.
+        let mut notes = Desk::new(controls(&[(Role::TextArea, "Notes")]));
+        notes.controls[0].focused = true;
+        assert_eq!(says(text, &mut notes), Touched::Nothing, "{text}");
+        assert!(notes.did.is_empty(), "{text}");
+        // Nothing is there that could get a key.
+        assert_eq!(says(text, &mut Desk::new(vec![])), Touched::Nothing);
+    }
+    // The page has a button for it.
+    let mut desk = Desk::browser(controls(&[
+        (Role::Link, "News"),
+        (Role::Button, "Next slide"),
+    ]));
+    says("next slide", &mut desk);
+    assert_eq!(desk.did, [Action::Press(ControlId(2))]);
+    for text in ["next slide is the last one", "last slide", "next"] {
+        assert_eq!(read(text), None, "{text}");
+    }
+}
+
+/// How else a page turns here, only the AI can find out.
+#[test]
+fn the_next_page_is_the_one_that_a_button_leads_to() {
+    for name in ["Next page", "Next", "Next \u{203a}"] {
+        for role in [Role::Button, Role::Link] {
+            let mut desk =
+                Desk::browser(controls(&[(role, name), (Role::Button, "Previous page")]));
+            let end = says("Next page.", &mut desk);
+            assert!(
+                matches!(end, Touched::Over(Outcome::Done(_))),
+                "{name}: {end:?}"
+            );
+            assert_eq!(desk.did, [Action::Press(ControlId(1))], "{name}");
+        }
+    }
+    let twice = controls(&[(Role::Button, "Next"), (Role::Link, "Next")]);
+    let mut two = Desk::browser(twice);
+    assert!(matches!(says("next page", &mut two), Touched::Which(_)));
+    assert!(two.did.is_empty());
+    let mut off = Desk::browser(controls(&[(Role::Button, "Next page")]));
+    off.controls[0].enabled = false;
+    let story = Desk::browser(controls(&[(Role::Link, "Next elections")]));
+    // In an app, "Next" can lead anywhere.
+    let app = Desk::new(controls(&[(Role::Button, "Next")]));
+    for mut desk in [off, story, app] {
+        assert_eq!(says("next page", &mut desk), Touched::Nothing);
+        assert!(desk.did.is_empty());
+    }
+}
+
+/// Players and slide shows are worked with single letters.
+#[test]
+fn a_letter_that_is_no_button_is_a_key() {
+    let one = || controls(&[(Role::Button, "Share")]);
+    for (text, key) in [
+        ("Press B.", "b"),
+        ("press the letter F", "f"),
+        ("hit k", "k"),
+        ("press the B key", "b"),
+        ("press 5", "5"),
+    ] {
+        let mut desk = Desk::browser(one());
+        let name = key.to_uppercase();
+        assert_eq!(
+            says(text, &mut desk),
+            done(&format!("Pressed {name}")),
+            "{text}"
+        );
+        let keys = Keys {
+            key: key.into(),
+            ..Keys::default()
+        };
+        assert_eq!(desk.did, [Action::Key(ControlId(1), keys)], "{text}");
+    }
+    // A button with this name comes first.
+    let mut quiz = Desk::browser(controls(&[(Role::Button, "A"), (Role::Button, "B")]));
+    says("press b", &mut quiz);
+    assert_eq!(quiz.did, [Action::Press(ControlId(2))]);
+    // It may be among those that are missing. Nobody clicks a key.
+    let mut cut = Desk::browser(one());
+    cut.cut = true;
+    assert_eq!(says("press b", &mut cut), Touched::NotInPart);
+    let clicked = Told {
+        words: Some("Click B.".into()),
+        ..Told::default()
+    };
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    let click = read("Click B.").unwrap();
+    let mut desk = Desk::browser(one());
+    let end = carry_out_as_told(&click, &mut desk, Some(System::Mac), &go, &clicked);
+    assert_eq!(end, Touched::Nothing);
+    // What is selected together with something else is no key.
+    let mut quiz = Desk::browser(one());
+    assert_eq!(says("also select b", &mut quiz), Touched::Nothing);
+    // Whoever writes says "type b".
+    let mut notes = Desk::new(controls(&[(Role::TextArea, "Notes")]));
+    notes.controls[0].focused = true;
+    assert_eq!(says("press b", &mut notes), Touched::Nothing);
+    // There a letter begins to write over the chosen cell.
+    let sheet = || Desk {
+        app: "com.apple.iwork.numbers",
+        ..Desk::new(one())
+    };
+    assert_eq!(says("press b", &mut sheet()), Touched::Nothing);
+    assert_eq!(says("press the b key", &mut sheet()), done("Pressed B"));
+    // One letter archives or deletes there, and many letters sound alike.
+    let mut mail = Desk::browser(one());
+    mail.address = Some("https://mail.example.com/inbox");
+    let mut chat = Desk::new(one());
+    chat.app = "com.tdesktop.telegram";
+    for mut desk in [mail, chat] {
+        assert_eq!(says("press e", &mut desk), Touched::Nothing);
+        assert_eq!(says("press the e key", &mut desk), Touched::Nothing);
+        assert!(desk.did.is_empty());
+    }
 }
 
 /// Many keyboards of a Mac have no bracket without Option, and every one has arrows. In a text these move the caret.
