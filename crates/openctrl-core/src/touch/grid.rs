@@ -139,7 +139,7 @@ impl Grid {
         }
         let mut told = told.chosen();
         let lines = hands.desktop.words(now).ok();
-        told.written_there = lines.and_then(|lines| written_for(&action, &lines));
+        told.written_there = lines.and_then(|lines| written_for(&action, &lines, look));
         told.points_there = true;
         let end = local::step(&action, look, &told, hands);
         if matches!(action, Action::DragAt { .. }) {

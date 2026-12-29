@@ -183,7 +183,8 @@ impl Reader<'_> {
             if understood.nameless && children.len() == 1 {
                 self.frames.push(self.nodes.len());
             }
-            let parent = Some(self.nodes.len());
+            let understood_at = self.nodes.len();
+            let parent = Some(understood_at);
             for (order, element) in children.into_iter().enumerate() {
                 let is_hidden =
                     is_list && limits.all && element.flag(UIA_IsOffscreenPropertyId) == Some(true);
@@ -201,6 +202,10 @@ impl Reader<'_> {
                     menu: false,
                 });
             }
+            let beyond = match is_list && !limits.all {
+                true => rows_beyond(&next.element),
+                false => Beyond::default(),
+            };
             self.nodes.push(Node {
                 parent: next.parent,
                 order: next.order,
@@ -208,6 +213,9 @@ impl Reader<'_> {
                 ..understood.node
             });
             self.elements.push(next.element);
+            if beyond.is_any() {
+                goes_on(&mut self.nodes, understood_at, beyond);
+            }
         }
         Ok(())
     }
@@ -251,6 +259,19 @@ fn has_unmade(rows: &[Element]) -> bool {
     match rows.iter().filter_map(count).max() {
         Some(all) => rows.iter().filter_map(count).count() < all.cast_unsigned() as usize,
         None => rows.iter().any(unmade),
+    }
+}
+
+/// How far a list is scrolled. Rows that are out of view often have no place that could say so, or do not exist yet.
+fn rows_beyond(list: &Element) -> Beyond {
+    /// Nearly at the end counts as the end, because some lists round.
+    const NEARLY: f64 = 0.5;
+    let scrolls = list.flag(UIA_ScrollVerticallyScrollablePropertyId) == Some(true);
+    let far = list.decimal(UIA_ScrollVerticalScrollPercentPropertyId);
+    let far = far.filter(|_| scrolls);
+    Beyond {
+        above: far.is_some_and(|it| it > NEARLY),
+        below: far.is_some_and(|it| (0.0..100.0 - NEARLY).contains(&it)),
     }
 }
 

@@ -46,19 +46,25 @@ impl Judge<'_> {
             let only = only.filter(|_| kind == Kind::Delete && self.target.selected.len() == 1);
             let act = Act::named(kind, name);
             let asked = needs_yes(act, name, Some(thing), self.place(&about));
+            let asked = self.unless_it_is_a_move(kind, name, asked);
             return deletes(asked, only.map(|names| names[0]));
         }
         let row = control.and_then(|control| control.row.as_deref());
         let thing = row.map(|row| format!(" \u{201c}{}\u{201d}", shown(row, 40)));
+        let is_delete = || name.is_some_and(|name| read(name).words == ["delete"]);
         let act = match kind {
             Kind::Share if self.is_way_out(name) => Act::way_out(name),
             Kind::Discard if self.loses_changes() => Act::in_dialog(kind, name),
+            // A button of this name can delete all of it, and the one in a menu needs something that is selected.
+            Kind::Delete if matches!(self.action, Action::Menu(_)) && is_delete() => {
+                Act::named(kind, name).without_a_name()
+            }
             _ => Act::named(kind, name),
         };
-        let plays = kind == Kind::Discard && self.plays_a_card(name);
         let asked = needs_yes(act, name, thing, self.about());
-        // Whoever asked for the game asked for its moves.
-        let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !plays));
+        let asked = self.unless_it_is_a_move(kind, name, asked);
+        let is_for_layers = control.is_some_and(|control| self.is_for_layers(control));
+        let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !is_for_layers));
         deletes(asked, row.filter(|_| kind == Kind::Delete))
     }
 
@@ -73,21 +79,54 @@ impl Judge<'_> {
         name.is_some_and(|name| read(name).words == ["share"]) && !self.is_written()
     }
 
-    /// "Discard" in a game of cards. With money in it, it is more than a move.
-    fn plays_a_card(&self, name: Option<&str>) -> bool {
-        const MOVES: [&str; 4] = ["discard", "discard card", "discard cards", "discard pile"];
+    /// Whoever asked for the game asked for its moves.
+    fn unless_it_is_a_move(&self, kind: Kind, name: Option<&str>, asked: Decision) -> Decision {
+        let is_move = self.is_a_move(kind, name);
+        decision::needs(asked, |needs| needs.acts.retain(|_| !is_move))
+    }
+
+    /// "Discard" in a game of cards, and "Submit" below the word of a puzzle. With money in it, it is more than a move.
+    fn is_a_move(&self, kind: Kind, name: Option<&str>) -> bool {
+        let moves: &[&str] = match kind {
+            Kind::Discard => &["discard", "discard card", "discard cards", "discard pile"],
+            Kind::Send => &["submit", "submit guess", "submit answer", "submit word"],
+            Kind::Delete => &["erase", "delete letter"],
+            _ => return false,
+        };
         let words = name.map(|name| read(name).words.join(" "));
         let costs = |text: &str| {
             meaning::names_a_price(text)
                 || says(&read(text).words, &["real money", "cash", "stake"])
         };
         let mut texts = self.target.around.iter().map(String::as_str);
-        words.is_some_and(|words| MOVES.contains(&words.as_str()))
+        words.is_some_and(|words| moves.contains(&words.as_str()))
             && self.canvas() == Some(Canvas::Game)
+            && (kind == Kind::Discard || self.target.selected.is_empty() && self.holds_a_guess())
             && !self.asks_something()
             && !self.among_messages()
             && !texts.any(costs)
             && !self.painted_around().any(costs)
+    }
+
+    /// The menu item "Order", for what lies in front and what behind. The letter of a shortcut can stand after it.
+    fn is_for_layers(&self, control: &Control) -> bool {
+        let words = read(&control.name).words;
+        let is_order = match words.as_slice() {
+            [order] => order == "order",
+            [order, key] => order == "order" && key.chars().count() == 1,
+            _ => false,
+        };
+        is_order && control.role == Role::MenuItem && self.told.request().sorts_layers()
+    }
+
+    /// Whether nothing stands in the fields there that could be meant for somebody.
+    fn holds_a_guess(&self) -> bool {
+        const GUESSES: [&str; 8] = [
+            "guess", "answer", "word", "letter", "clue", "square", "row", "column",
+        ];
+        self.target.fields.iter().all(|field| {
+            field.content.trim().chars().count() <= 1 || says(&read(&field.name).words, &GUESSES)
+        })
     }
 
     /// The person just said yes to deleting this one thing, and now the app itself asks whether to delete it. Anything more in its
@@ -200,6 +239,10 @@ impl Judge<'_> {
 
     /// `typed` is a text that was not in the field yet when it was looked up.
     pub fn send(&self, name: Option<&str>, typed: Option<&str>) -> Decision {
+        self.unless_it_is_a_move(Kind::Send, name, self.sends(name, typed))
+    }
+
+    fn sends(&self, name: Option<&str>, typed: Option<&str>) -> Decision {
         let plain = [
             "send",
             "send now",

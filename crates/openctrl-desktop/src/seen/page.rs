@@ -2,7 +2,7 @@
 
 use super::tree::{Node, above, is_usable, takes_text};
 use super::words::Part;
-use openctrl_core::screen::{Beyond, Place, Unreadable};
+use openctrl_core::screen::{Beyond, Place, Role, Unreadable};
 
 /// From the pages in one window that are not inside another page. `None` in the list is a page that tells no address.
 pub fn address(pages: &[Option<String>], browser: bool) -> Option<Result<String, Unreadable>> {
@@ -77,11 +77,18 @@ pub fn beyond(view: Place, place: Place) -> Option<Beyond> {
     (is_beside && can_be_seen && beyond.is_any()).then_some(beyond)
 }
 
-/// Notes at the page around this that it goes on there. The nodes can still be in any order.
+/// Notes at the page around this that it goes on there, or at the list in an app that is no page. The nodes can still be in any
+/// order.
 pub fn goes_on(nodes: &mut [Node], index: usize, beyond: Beyond) {
-    let page = pages_around(nodes, index).next();
-    if let Some(page) = page {
-        let known = &mut nodes[page].beyond;
+    let is_list = |it: &usize| matches!(nodes[*it].role, Role::List | Role::Table);
+    let list = || {
+        std::iter::once(index)
+            .chain(above(nodes, index))
+            .find(is_list)
+    };
+    let around = pages_around(nodes, index).next().or_else(list);
+    if let Some(around) = around {
+        let known = &mut nodes[around].beyond;
         known.above |= beyond.above;
         known.below |= beyond.below;
     }
@@ -172,6 +179,26 @@ mod tests {
         goes_on(&mut nodes, 2, above);
         assert_eq!(which(&nodes), ["Shop", "Reviews"]);
         assert!(nodes[1].beyond.above && nodes[1].beyond.below);
+    }
+
+    /// An app that is no page has its lists, and a page speaks for all that is on it.
+    #[test]
+    fn without_a_page_the_list_around_it_goes_on() {
+        let mut nodes = tree(
+            "group\n  list Folders\n    row Inbox\n  list Mails\n    row Lunch\n      text At 5\n  text Bar\n  \
+             page Shop\n    list Shoes\n      row Red",
+        );
+        let below = Beyond {
+            above: false,
+            below: true,
+        };
+        // The bar is in no list.
+        for from in [5, 3, 6, 9] {
+            goes_on(&mut nodes, from, below);
+        }
+        let on = nodes.iter().filter(|it| it.beyond.is_any());
+        let on: Vec<_> = on.map(|it| it.name.as_str()).collect();
+        assert_eq!(on, ["Mails", "Shop"]);
     }
 
     #[test]

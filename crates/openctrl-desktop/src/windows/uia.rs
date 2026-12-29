@@ -80,7 +80,7 @@ impl From<Failed> for Trouble {
 }
 
 /// Read with one question. The value is not among them, because it is not known yet whether this is a password field.
-const FIRST: [UIA_PROPERTY_ID; 31] = [
+const FIRST: [UIA_PROPERTY_ID; 33] = [
     UIA_RuntimeIdPropertyId,
     UIA_ControlTypePropertyId,
     UIA_NamePropertyId,
@@ -104,6 +104,8 @@ const FIRST: [UIA_PROPERTY_ID; 31] = [
     UIA_IsInvokePatternAvailablePropertyId,
     UIA_IsTextPatternAvailablePropertyId,
     UIA_IsScrollPatternAvailablePropertyId,
+    UIA_ScrollVerticallyScrollablePropertyId,
+    UIA_ScrollVerticalScrollPercentPropertyId,
     UIA_ToggleToggleStatePropertyId,
     UIA_ExpandCollapseExpandCollapseStatePropertyId,
     UIA_SelectionItemIsSelectedPropertyId,

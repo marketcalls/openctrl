@@ -204,6 +204,22 @@ impl Judge<'_> {
         }
     }
 
+    /// "Order Router" in a drawing that the person wants. The words on its boxes can be texts of the page, and then they look like
+    /// everything else there. So "Buy now" and "Delete this board" stay buttons.
+    pub fn labels_a_box(&self, text: &str) -> bool {
+        let name = names::read(text);
+        let warns = || meaning::hint([text].into_iter()).is_some_and(|hint| hint.warns);
+        self.canvas() == Some(Canvas::Drawing)
+            && !self.told.wants_more_than_a_drawing()
+            && !self.among_messages()
+            && !self.in_dialog()
+            && !name.foreign
+            && !name.disguised
+            && !meaning::names_a_price(text)
+            && meaning::risk(&name).is_some_and(|risk| !meaning::is_on_a_button(&name, &risk))
+            && !warns()
+    }
+
     /// As if the words there were the names of buttons. Only if there is something about them: most of what is painted is none.
     fn painted_button(&self) -> Decision {
         let nothing = Written::default();
@@ -247,6 +263,9 @@ impl Judge<'_> {
             || meaning::of(&name) == Meaning::NotEnglish
             || meaning::is_price(&button.name);
         if !warns && !is_unclear && meaning::risk(&name).is_none() {
+            return Decision::Go;
+        }
+        if is_painted(self.target.control.as_ref()) && self.labels_a_box(&button.name) {
             return Decision::Go;
         }
         // Nobody knows whether these are the words of a button, or what is said about it.
@@ -341,7 +360,7 @@ fn says_to_slide(text: &str) -> bool {
 }
 
 /// What a box in a diagram shows as, if its label is a text of its own.
-fn is_a_shape(control: &Control) -> bool {
+pub(super) fn is_a_shape(control: &Control) -> bool {
     let is_plain = matches!(
         control.role,
         Role::Image | Role::Group | Role::Other | Role::Text | Role::Heading

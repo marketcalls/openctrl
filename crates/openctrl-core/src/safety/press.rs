@@ -1,6 +1,7 @@
 //! What a button, a link, a menu item or a drop would set off.
 
 use super::decision::{Decision, ask, led, of_kind};
+use super::draw::is_a_shape;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
@@ -45,6 +46,9 @@ impl Judge<'_> {
         let calculates = CALCULATORS
             .iter()
             .any(|entry| places::is_app(&self.target.app.id, entry));
+        if is_a_shape(control) && self.labels_a_box(&control.name) {
+            return Decision::Go;
+        }
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
             return self.does(risk.kind, Some(control));
@@ -331,7 +335,13 @@ impl Judge<'_> {
         let keeps = last.words.first().is_some_and(|first| {
             matches!(first.as_str(), "export" | "download" | "save") || last.words == ["file"]
         });
-        let leads_on = |name: &Name| keeps && name.words == ["share"];
+        // In "Arrange", "Order" is the menu for what lies in front.
+        let layers = ["front", "back", "forward", "backward", "backwards"];
+        let sorts = names[0].words == ["arrange"] || says(&last.words, &layers);
+        let leads_on = |name: &Name| {
+            keeps && name.words == ["share"]
+                || sorts && name.words == ["order"] && !std::ptr::eq(name, last)
+        };
         let on_the_way = names[below..].iter().zip(&path[below..]);
         let risky = on_the_way
             .filter(|(name, _)| !leads_on(name))

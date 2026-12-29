@@ -142,12 +142,19 @@ fn whoever_wants_something_to_be_seen_or_drawn_is_understood_at_once() {
         "what is in this photo",
         "describe the picture",
         "play a game of chess",
+        "play 2048",
+        "play a round of falling blocks",
         "what does this chart say",
         "cut the video after ten seconds",
     ] {
         let mut stage = seeing(sheet(), [says([press("One"), done("On.")])]);
         stage.play(words);
         assert_eq!(pictures(&stage), [true], "{words}");
+    }
+    for words in ["play some music", "print the 2048 report"] {
+        let mut stage = seeing(sheet(), [says([press("One"), done("On.")])]);
+        stage.play(words);
+        assert_eq!(pictures(&stage), [false], "{words}");
     }
 }
 
@@ -690,6 +697,49 @@ fn a_game_that_the_page_plays_with_its_keys_goes_on() {
     );
 }
 
+/// Nobody can know every game by its name. Without a picture in every turn, each second key would look as if it had done nothing.
+#[test]
+fn a_game_that_openctrl_does_not_know_goes_on_too() {
+    let plays = |black: Place| {
+        let replies = [(); 8].map(|()| says([down("Sliding numbers")]));
+        let mut stage = seeing(board_on_a_page(), replies);
+        let last = says([done("You won.")]);
+        stage.ai.replies.borrow_mut().push_back(last);
+        moves(&stage, Moment::Act, black);
+        (stage.play("win this for me").outcome, pictures(&stage))
+    };
+    let (outcome, pictures) = plays(ON_THE_BOARD);
+    assert_eq!(outcome, Outcome::Done("You won.".into()));
+    // Only the first key is a step that nobody saw anything of.
+    assert!(!pictures[0]);
+    assert!(pictures[1..].iter().all(|it| *it), "{pictures:?}");
+    let (outcome, _) = plays(BESIDE_IT);
+    assert!(matches!(outcome, Outcome::Stuck(_)), "{outcome:?}");
+}
+
+/// Pictures cost money. Where the list shows what came of a step, the next turn needs none.
+#[test]
+fn a_step_that_the_list_shows_brings_no_picture() {
+    let replies = [says([look()]), says([press("One")]), says([done("On.")])];
+    let mut stage = seeing(board_on_a_page(), replies);
+    moves(&stage, Moment::Act, ON_THE_BOARD);
+    stage.play("switch it on");
+    assert_eq!(pictures(&stage), [false, true, false]);
+}
+
+/// What came of a line is in the picture and nowhere else, also for somebody who never spoke of a drawing.
+#[test]
+fn after_a_line_the_next_turn_has_a_picture() {
+    let line = on("", |id| {
+        Action::Draw(id, Drawing::read("M 20 5 L 60 5").unwrap())
+    });
+    let mut stage = seeing(sheet(), [says([line]), says([done("They are.")])]);
+    stage.person.yes = [true].into();
+    stage.play("connect the two");
+    assert_eq!(stage.inputs().len(), 1);
+    assert_eq!(pictures(&stage), [false, true]);
+}
+
 /// The photo has turned, and no name, value or place in the list says so. Whoever hears that nothing changed turns it once more.
 #[test]
 fn an_edit_that_only_the_picture_shows_is_not_called_nothing() {
@@ -918,6 +968,50 @@ fn the_rules_hear_the_next_words_in_the_row_if_there_are_none_at_the_point() {
     assert_eq!(near(30.0, &row), ["Back"]);
     assert_eq!(near(12.0, &row), [""; 0], "it stands on another one");
     assert_eq!(near(67.0, &row), [""; 0], "too far away");
+}
+
+/// The list says where the button ends that stands beside the board, so what lies beyond its edge is no part of it.
+#[test]
+fn the_name_of_a_button_in_the_list_counts_only_on_the_button() {
+    let near = |name: &'static str, role: Role, x: f32| {
+        let mut panes = sheet();
+        let mut beside = thing(role, name, Effect::Nothing);
+        beside.control.place = place(40.0, 5.0, 30.0, 10.0);
+        panes[0].things.push(beside);
+        let mut stage = seeing(panes, [says([click(x * 2.0, 20.0), done("Moved.")])]);
+        let mut word = word("Resign", 50.0, 9.0, 4.0);
+        word.place.height = 2.0;
+        stage.world.borrow_mut().written = Some(vec![vec![word]]);
+        stage.play("play a game of chess");
+        let world = stage.world.borrow();
+        world.judged_around.last().unwrap().near.clone()
+    };
+    assert_eq!(near("Resign", Role::Button, 35.0), [""; 0]);
+    // On its edge
+    assert_eq!(near("Resign", Role::Button, 43.0), ["Resign"]);
+    // A text may stand on something larger that the page paints.
+    assert_eq!(near("Resign", Role::Text, 35.0), ["Resign"]);
+}
+
+/// The same at both ends of a line.
+#[test]
+fn a_line_that_ends_beside_a_button_in_the_list_does_not_end_on_it() {
+    let near = |role: Role| {
+        let mut panes = sheet();
+        let mut beside = thing(role, "Resign", Effect::Nothing);
+        beside.control.place = place(70.0, 0.0, 25.0, 10.0);
+        panes[0].things.push(beside);
+        let line = on("", |id| {
+            Action::Draw(id, Drawing::read("M 20 5 L 60 5").unwrap())
+        });
+        let mut stage = seeing(panes, [says([line, done("Moved.")])]);
+        stage.world.borrow_mut().written = Some(vec![vec![word("Resign", 72.0, 0.0, 20.0)]]);
+        stage.play("play a game of chess");
+        let world = stage.world.borrow();
+        world.judged_around.last().unwrap().near.clone()
+    };
+    assert_eq!(near(Role::Button), [""; 0]);
+    assert_eq!(near(Role::Text), ["Resign"]);
 }
 
 /// Dragging a card begins and ends like a click. In a drawing only a signature matters.

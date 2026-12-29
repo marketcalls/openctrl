@@ -485,12 +485,16 @@ impl Run<'_, '_> {
         let settled = self.settle()?;
         let seen = self.look_after(action)?;
         self.end_step(State::Done(self.began.elapsed()));
+        // Then the next turn needs a picture, too, to see what came of the next step.
+        let mut only_painted = is_drawn;
         let last = match seen.hidden {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
             _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
+            _ if !seen.same_after(&self.memory.newest, action, &[]) => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
+                only_painted = true;
                 Last::Changed
             }
             _ if seen.is_repainted(&self.memory.newest) => Last::Repainted,
@@ -510,6 +514,7 @@ impl Run<'_, '_> {
             self.memory.filled.push(field);
         }
         self.memory.see(seen);
+        self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
         self.memory.learned |= is_drawn || is_replaced;
         if last == Last::Changed {

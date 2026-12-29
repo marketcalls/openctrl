@@ -112,8 +112,11 @@ fn plays(words: &[String], at: usize) -> bool {
     /// Only after "play": "delete the game" is something else.
     const GAMES: &str = "game games chess checkers draughts sudoku solitaire minesweeper tac puzzle crossword cards rummy ludo \
                          carrom";
+    /// "Solve this problem" is something else.
+    const PUZZLES: &str = "puzzle sudoku crossword";
     let after = &words[at + 1..words.len().min(at + 1 + NEAR)];
-    words[at] == "play" && after.iter().any(|word| is_in(GAMES, word))
+    let about = |list: &str| after.iter().any(|word| is_in(list, word));
+    words[at] == "play" && about(GAMES) || words[at] == "solve" && about(PUZZLES)
 }
 
 /// Whether the word at this place asks for a drawing. What is only said about one does not count: it switches off that openctrl

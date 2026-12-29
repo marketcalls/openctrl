@@ -48,6 +48,8 @@ impl Needs {
 pub(super) struct Act {
     pub kind: Kind,
     by: By,
+    /// It is about what is selected, and nothing says what that is. It can be a part of a video.
+    has_no_name: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +157,7 @@ impl Act {
         Act {
             kind,
             by: By::Itself,
+            has_no_name: false,
         }
     }
 
@@ -182,6 +185,14 @@ impl Act {
         Act {
             kind,
             by: By::Perhaps,
+            has_no_name: false,
+        }
+    }
+
+    pub fn without_a_name(self) -> Act {
+        Act {
+            has_no_name: true,
+            ..self
         }
     }
 
@@ -190,6 +201,7 @@ impl Act {
         Act {
             kind,
             by: name.map_or(By::Itself, |name| by(name.into())),
+            has_no_name: false,
         }
     }
 
@@ -255,7 +267,11 @@ impl Act {
         let otherwise = || match self.by {
             By::Switch(_) => request.orders(&SWITCHES),
             By::WayOut(_) => request.orders(&EXPORTS),
-            _ => false,
+            _ => {
+                self.has_no_name
+                    && request.keeps_only_a_part()
+                    && !request.holds_back(&self.kind.asked_with())
+            }
         };
         by_kind() || otherwise()
     }

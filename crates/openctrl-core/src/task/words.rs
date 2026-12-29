@@ -121,9 +121,13 @@ pub(super) fn is_about_pictures(request: &str) -> bool {
     const SEEN: &str = "photo photos photograph photographs picture pictures image images drawing drawings painting icon logo \
         chart charts graph graphs map game games chess checkers sudoku solitaire minesweeper puzzle crossword video videos clip \
         clips movie film timeline canvas color colour colors colours screen screenshot";
-    plain_words(request)
-        .iter()
-        .any(|word| SEEN.split_whitespace().any(|it| it == word))
+    /// Said after "play", these are games.
+    const PLAYED: &str =
+        "2048 snake blocks bricks tiles balls bubbles jewels board level round match cards words";
+    let words = plain_words(request);
+    let has = |list: &str, word: &String| list.split_whitespace().any(|it| it == word);
+    let mut after_play = words.iter().skip_while(|word| *word != "play");
+    words.iter().any(|word| has(SEEN, word)) || after_play.any(|word| has(PLAYED, word))
 }
 
 /// Whether an AI only says what it is about to do. It never asks more than one request too much, so it may be wrong at times.

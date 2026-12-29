@@ -9,7 +9,8 @@ photo and draw it" and "play chess with me" need that.
 
 1. **A picture goes along only when it helps,** because it costs time and money: when the person asks about something to see, to
    draw or to play, when the AI asks for one, after a step that failed or changed nothing, and in a window that shows almost no
-   controls. The design wanted one with nearly every request. That can still come, if the benchmark shows that it helps.
+   controls. If only the picture showed what a step did, the next turn gets one, too, so a game that openctrl does not know goes on.
+   The design wanted one with nearly every request. That can still come, if the benchmark shows that it helps.
    A large photo goes along as a JPEG. The smooth pictures that come with macOS shrank from 1.5–1.7 MB to 0.12–0.2 MB that way.
 2. **What is private is black in it.** The computer recognizes the words in the picture by itself, and they are masked like every
    other text. Fields for passwords and controls with something private are covered as a whole. If openctrl cannot be certain,
@@ -55,7 +56,14 @@ photo and draw it" and "play chess with me" need that.
   could delete the next message.
 - In a game that the person asked for, a card goes onto a card without a question, also where each card is a control with a name.
   "Upload", "Trash", "Buy", "OK", something from a list, and mail and chats still ask.
-- In a drawing that the person asked for, words are a part of it. A box called "Order Router" is no button.
+- In a drawing that the person asked for, words are a part of it. A box called "Order Router" is no button, also where the page
+  lists its words as a text. "Buy now", "Cancel order" and "Share board" stay buttons. A field without a name is a label there and
+  no message.
+- "Submit" and "Erase" below the word or the numbers of a puzzle are moves, and so is "Discard" in a game of cards. Not in a dialog
+  or beside a price, and "Submit" not while a longer text stands in a field.
+- A button that the list knows counts only where it really is. "Resign" beside the board says nothing about a square of it.
+- "Keep only the first minute of this video" orders deleting the rest of it, with the key or the menu item for what is selected.
+  A button called "Delete" could take the whole video, so it needs that word.
 - Deleting something in a drawing asks "Delete what is selected here?" and no longer names the whole drawing.
 - A field for a signature always asks, and so does a line beside the words "Sign here" or "Signature" in a picture, such as in a
   scanned form.

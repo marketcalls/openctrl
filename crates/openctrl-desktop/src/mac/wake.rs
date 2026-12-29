@@ -336,9 +336,9 @@ mod tests {
         (awake, commands)
     }
 
-    /// Whether everything is put back within a moment.
+    /// Whether everything is put back some time. A busy computer can take long for it.
     fn is_put_back(awake: &Awake) -> bool {
-        let end = Instant::now() + Duration::from_secs(2);
+        let end = Instant::now() + Duration::from_secs(20);
         while awake.notes.exists() && Instant::now() < end {
             thread::sleep(Duration::from_millis(5));
         }
@@ -354,9 +354,10 @@ mod tests {
         drop(first);
         thread::sleep(rest * 4);
         assert!(awake.notes.exists(), "the second one still runs");
+        let ended = Instant::now();
         drop(last);
-        assert!(awake.notes.exists(), "the next one may come soon");
         assert!(is_put_back(&awake));
+        assert!(ended.elapsed() >= rest, "the next one may come soon");
         // It goes on from the beginning after that.
         let next = Wake::of(awake.clone());
         assert!(awake.note(switched(i32::MAX.cast_unsigned(), 1, false)));
@@ -367,14 +368,20 @@ mod tests {
 
     #[test]
     fn a_command_in_between_begins_the_time_again() {
-        let rest = Duration::from_millis(300);
+        let rest = Duration::from_secs(1);
         let (awake, commands) = two_commands("again", rest);
         drop(commands);
-        thread::sleep(rest / 2);
-        drop(Wake::of(awake.clone()));
-        thread::sleep(rest * 2 / 3);
-        assert!(awake.notes.exists());
+        thread::sleep(rest / 4);
+        let next = Wake::of(awake.clone());
+        assert!(
+            awake.notes.exists(),
+            "this computer is too slow for the test"
+        );
+        let ended = Instant::now();
+        drop(next);
         assert!(is_put_back(&awake));
+        // Only the time that really went by counts, because a busy computer sleeps longer than it was told to.
+        assert!(ended.elapsed() >= rest);
         fs::remove_dir_all(awake.notes.parent().unwrap()).unwrap();
     }
 

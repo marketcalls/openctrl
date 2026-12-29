@@ -1,6 +1,7 @@
 use super::*;
 use crate::action::Click;
 use crate::wish::Wish;
+use std::{cell::RefCell, rc::Rc};
 
 /// 800 by 600 points, and nothing in it has a name. `shows` stands for what it looks like.
 pub fn board(shows: u8) -> Desk {
@@ -237,6 +238,38 @@ fn a_yes_ends_with_another_price_in_the_picture() {
         let end = carry_out_with(&mut Willing, &touch, &mut desk, Some(System::Mac), &judge);
         assert_eq!(desk.did.len(), clicks, "{shows} {price}: {end:?}");
         assert_eq!(end == done("Clicked there"), clicks == 1, "{end:?}");
+    }
+}
+
+/// "Resign" stands beside the board. It is a button that the list knows, and nobody clicks on it here.
+#[test]
+fn a_listed_button_beside_the_point_says_nothing_about_it() {
+    let mut desk = board(1);
+    let coarse = grid("show grid", &mut desk);
+    let at = coarse.places()[11];
+    let mut resign = controls(&[(Role::Button, "Resign")]);
+    resign[0].place = Place {
+        x: at.x + 15.0,
+        y: at.y - 10.0,
+        width: 60.0,
+        height: 20.0,
+    };
+    let near = Rc::new(RefCell::new(Vec::new()));
+    let heard = near.clone();
+    let judge = move |action: &Action, target: &Target, told: &Told| {
+        let near = told.written_there.clone().unwrap().near;
+        heard.borrow_mut().push(near.clone());
+        fake::ask(action, target, &near.join(" "))
+    };
+    for (listed, expected) in [(resign, vec![]), (vec![], vec!["Resign".to_owned()])] {
+        desk.controls = listed;
+        desk.written = Some(vec![word("Resign", at.x + 20.0, at.y - 6.0)]);
+        let touch = read_number("click 12", &coarse).unwrap();
+        let end = carry_out_with(&mut Willing, &touch, &mut desk, Some(System::Mac), &judge);
+        assert_eq!(end, done("Clicked there"));
+        // Before the question and after the yes.
+        let heard = std::mem::take(&mut *near.borrow_mut());
+        assert_eq!(heard, [expected.clone(), expected]);
     }
 }
 

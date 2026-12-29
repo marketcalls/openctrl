@@ -241,7 +241,7 @@ fn still_asks(
     }
     let now = hands.desktop.look(true).map_err(stuck)?;
     let lines = read_after_question(hands.desktop, action, target, look, &now);
-    let Some(written) = lines.and_then(|lines| written_for(action, &lines)) else {
+    let Some(written) = lines.and_then(|lines| written_for(action, &lines, &now)) else {
         return Ok(false);
     };
     let mut told = told.clone();

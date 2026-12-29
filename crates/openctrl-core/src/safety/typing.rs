@@ -1,9 +1,10 @@
 //! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
 
+use super::Canvas;
 use super::decision::{Decision, ask, does, gives_away, led, never, of_kind};
 use super::judge::{Judge, is_secret, says};
 use super::known;
-use super::meaning::Kind;
+use super::meaning::{self, Kind};
 use super::names::{self, capital, shown};
 use super::opening::types;
 use super::ordered::{About, Verbs};
@@ -599,8 +600,16 @@ impl Judge<'_> {
             ],
         );
         let writes = self.is_for_writing(&words);
-        let unnamed = words.is_empty() && self.in_context() && !writes;
-        let beside_send = several_lines && self.shows_around(&["send", "post", "reply"]);
+        // On a drawing site, the label of a box is such a field.
+        let labels = self.canvas() == Some(Canvas::Drawing) && !self.among_messages();
+        let unnamed = words.is_empty() && self.in_context() && !writes && !labels;
+        // "Send to back" stands beside every box that is selected.
+        let sends = |text: &String| {
+            let name = names::read(text);
+            says(&name.words, &["post", "reply"])
+                || says(&name.words, &["send"]) && meaning::risk(&name).is_some()
+        };
+        let beside_send = several_lines && self.target.around.iter().any(sends);
         !mail && (named || unnamed || beside_send)
     }
 
@@ -754,7 +763,8 @@ impl Judge<'_> {
                 let everything = keys.main && keys.shift;
                 if !everything && self.target.selected.is_empty() && self.is_whole(control) {
                     let title = "Delete what is selected here?".into();
-                    return of_kind(Kind::Delete, ask(title, self.place(""), "Delete", true));
+                    let act = Act::of(Kind::Delete).without_a_name();
+                    return does(act, ask(title, self.place(""), "Delete", true));
                 }
                 let name = if everything { "Empty trash" } else { "Delete" };
                 let item = Control {

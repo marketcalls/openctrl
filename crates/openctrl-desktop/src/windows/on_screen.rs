@@ -626,15 +626,18 @@ fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
 /// Nothing came to the front, so the AI must not hear that. It would try the same once more.
 #[test]
 #[ignore = "needs a screen"]
-fn a_text_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
+fn a_control_that_cannot_have_the_focus_is_named_together_with_what_has_it() {
     let mut bench = Bench::new();
     let look = bench.look();
-    let escape = Action::Key(id(&look, Role::Text, "Here"), keys("escape", false));
+    // Even a classic text can have it, but not a button in the title of the window.
+    let button = id(&look, Role::Button, "Minimize window");
+    let escape = Action::Key(button, keys("escape", false));
     let result = bench.run(&look, escape);
     let Err(Trouble::Failed(why)) = result else {
         panic!("{result:?}");
     };
-    let expected = "\u{201c}Here\u{201d} cannot have the keyboard. \u{201c}Name\u{201d} has it.";
+    let expected =
+        "\u{201c}Minimize window\u{201d} cannot have the keyboard. \u{201c}Name\u{201d} has it.";
     assert!(why.starts_with(expected), "{why}");
     assert_eq!(bench.rest(), [""; 0]);
 }
@@ -979,6 +982,13 @@ fn an_item_is_chosen_from_a_menu_that_opened() {
 fn a_list_scrolls_and_the_mouse_goes_where_it_should() {
     let mut bench = Bench::new();
     let look = bench.look();
+    // Otherwise an AI takes the lines that it sees for all of them.
+    let list = |look: &Look| {
+        let mut lists = look.controls.iter().filter(|it| it.role == Role::List);
+        let list = lists.next().unwrap_or_else(|| panic!("{look:#?}"));
+        (list.beyond.above, list.beyond.below)
+    };
+    assert_eq!(list(&look), (false, true));
     let down = Action::Scroll {
         control: Some(id(&look, Role::Row, "Line 3")),
         direction: Direction::Down,
@@ -993,6 +1003,7 @@ fn a_list_scrolls_and_the_mouse_goes_where_it_should() {
         look.controls
     );
     assert!(look.controls.iter().any(|it| it.role == Role::Row));
+    assert!(list(&look).0);
 
     let send = control(&look, Role::Button, "Send").place;
     let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);

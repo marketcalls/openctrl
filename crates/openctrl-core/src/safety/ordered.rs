@@ -429,6 +429,33 @@ impl Request {
         })
     }
 
+    /// "Bring the title to the front", "put the box behind the text"
+    pub(super) fn sorts_layers(&self) -> bool {
+        const VERBS: &str = "bring put move send place";
+        const PLACES: &str = "front forward forwards behind back backward backwards";
+        let mut both =
+            (VERBS.split(' ')).flat_map(|verb| PLACES.split(' ').map(move |place| [verb, place]));
+        both.any(|words| self.says_to(&words) == Some(true))
+    }
+
+    /// "Keep only the first minute of this video" and "make this clip shorter": the rest of it is to be deleted. "Make a short
+    /// video from my clips" is not about deleting anything.
+    pub(super) fn keeps_only_a_part(&self) -> bool {
+        const RECORDINGS: &str = "video clip recording movie film song audio";
+        const LONG: &str = "shorter long seconds minutes";
+        let says = |words: &[&str]| self.says_to(words) == Some(true);
+        let keeps = || says(&["keep", "only"]) || says(&["keep", "just"]);
+        let makes_it = |at: usize| {
+            self.text(at) == "make"
+                && is_in("this the that my", self.text(at + 1))
+                && is_in(RECORDINGS, self.text(at + 2))
+        };
+        let shortens = || {
+            (0..self.words.len()).any(makes_it) && LONG.split(' ').any(|word| says(&["make", word]))
+        };
+        self.has_any(RECORDINGS) && (keeps() || shortens())
+    }
+
     pub(super) fn has_any(&self, list: &str) -> bool {
         self.words.iter().any(|word| is_in(list, &word.text))
     }

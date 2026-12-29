@@ -361,6 +361,52 @@ fn a_dialog_with_more_files_than_openctrl_reads_can_be_used_but_is_not_complete(
     assert!(target.around.contains(&"Open which one?".into()));
 }
 
+/// Otherwise an AI says that there is no mail from the landlord, although it only saw the newest ones.
+#[test]
+fn a_list_says_where_it_goes_on() {
+    let rows = "  AXRow\n    AXStaticText =Mail\n".repeat(6);
+    // What stands behind the rows is none.
+    let drawing = format!("AXTable Mails\n{rows}  AXColumn From\n  AXGroup Header");
+    let sides = |visible: std::ops::Range<usize>| {
+        let (mut desk, all) = Desk::new(&drawing);
+        let visible = visible.map(|it| all[1 + 2 * it].clone()).collect();
+        fake::set(&all[0], "AXVisibleRows", Value::Many(visible));
+        let look = desk.look();
+        let list = look.controls.iter().find(|it| it.name == "Mails").unwrap();
+        (list.beyond.above, list.beyond.below)
+    };
+    assert_eq!(sides(0..2), (false, true));
+    assert_eq!(sides(2..4), (true, true));
+    assert_eq!(sides(4..6), (true, false));
+    assert_eq!(sides(0..6), (false, false));
+}
+
+/// Not every list says which rows can be seen. It may have no name either, and has to be in the list of controls all the same.
+#[test]
+fn a_list_goes_on_where_its_rows_are_out_of_view() {
+    let rows = "    AXGroup\n      AXStaticText =Mail\n".repeat(6);
+    let put = |element: &Element, y: f64, height: f64| {
+        fake::set(element, "AXPosition", Value::Point(0.0, y));
+        fake::set(element, "AXSize", Value::Size(200.0, height));
+    };
+    for (kind, role) in [("AXList", Role::List), ("AXTable", Role::Table)] {
+        let (mut desk, all) = Desk::new(&format!("AXScrollArea\n  {kind}\n{rows}"));
+        put(&all[0], 100.0, 40.0);
+        put(&all[1], 80.0, 120.0);
+        for (at, parts) in (0u8..).zip(all[2..].chunks(2)) {
+            for part in parts {
+                put(part, 80.0 + 20.0 * f64::from(at), 20.0);
+            }
+        }
+        let look = desk.look();
+        let on = look.controls.iter().filter(|it| it.beyond.is_any());
+        let on: Vec<_> = on.collect();
+        let [list] = on[..] else { panic!("{on:?}") };
+        assert_eq!((list.role, list.name.as_str()), (role, ""));
+        assert!(list.beyond.above && list.beyond.below);
+    }
+}
+
 #[test]
 fn a_person_who_is_scrolled_out_of_view_still_gets_the_message() {
     let drawing = "

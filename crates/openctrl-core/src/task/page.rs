@@ -333,7 +333,11 @@ fn line(control: &Control, quote: &mut Quote) -> String {
         line += ", cannot be used now";
     }
     if !side.is_empty() {
-        line += &format!(", goes on {side}: read_text on it also gives what is not in view");
+        let rest = match control.role {
+            Role::List | Role::Table => "scroll it or use the search field to see more",
+            _ => "read_text on it also gives what is not in view",
+        };
+        line += &format!(", goes on {side}: {rest}");
     }
     line
 }
@@ -568,6 +572,20 @@ mod tests {
                 format!("[1] group \"Flights\", goes on {wanted}: {rest}")
             );
         }
+    }
+
+    /// Reading a long list gives no more than its visible rows on some systems, so nobody promises that.
+    #[test]
+    fn a_list_that_goes_on_says_how_to_see_more_of_it() {
+        for (role, said) in [(Role::List, "list"), (Role::Table, "table")] {
+            let mut list = control(1, role, "Mails");
+            list.beyond.below = true;
+            let text = told(&seen(vec![list]));
+            let line = text.lines().find(|it| it.starts_with("[1]")).unwrap();
+            let rest = "goes on below: scroll it or use the search field to see more";
+            assert_eq!(line, format!("[1] {said} \"Mails\", {rest}"));
+        }
+        assert!(super::super::rules::RULES.contains("Of a page or a list that goes on"));
     }
 
     #[test]

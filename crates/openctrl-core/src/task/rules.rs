@@ -29,8 +29,8 @@ carried out. After that you see what happened and the controls as they are then.
 - Prefer the control that does it directly. Fill in a field rather than typing key by key. Use menus and shortcuts where they \
 are shorter.
 - Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
-- Of a page that goes on, the list shows only what is in view. Before you sum it up, compare what is on it or say that something \
-is not there, use read_text on the page.
+- Of a page or a list that goes on, you see only what is in view. Before you sum it up, count or compare what is on it, say that \
+something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list.
 - A cell of a sheet takes one value. Type it, press tab or return, and go on in the next cell.
 - In a list, a press selects this one and nothing else. For several, such as files or messages, press the first one, and press \
 each other one with also. Then do what they are selected for.

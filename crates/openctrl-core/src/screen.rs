@@ -122,7 +122,7 @@ pub struct Control {
     pub in_list: bool,
     /// Only for a large area in which nothing can be read or pressed: the part of it that nothing covers. One can draw there.
     pub free: Option<Place>,
-    /// Only for a web page: where it goes on out of view.
+    /// Only for a web page, and for a list in an app that is none: where it goes on out of view.
     pub beyond: Beyond,
     /// The window itself, a web page, a dialog or a bar, and not something in it. A click would land on whatever lies in its middle.
     pub frame: bool,

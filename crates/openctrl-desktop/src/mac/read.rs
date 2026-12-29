@@ -295,6 +295,7 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
     let address = (part == Part::Page).then(|| next.element.get("AXURL"));
     gap = gap.or(address.as_ref().and_then(|it| failure(it.as_ref().err())));
     let rows = rows.map_or(Vec::new(), Value::many);
+    let mut beyond = Beyond::default();
     let is_plain_field =
         role == "AXTextField" && role_here == Role::TextField && part == Part::Plain;
     let holds_more = is_plain_field && value.as_deref().is_none_or(kind::stands_for_more);
@@ -305,6 +306,9 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
         Vec::new()
     } else {
         let children = children.map_or(Vec::new(), Value::many);
+        if !all {
+            beyond = rows_beyond(&children, &rows);
+        }
         in_order(children, rows, all)
     };
     let node = Node {
@@ -318,6 +322,7 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
         address: address.and_then(Result::ok).and_then(Value::text),
         disabled,
         place,
+        beyond,
         ..Node::default()
     };
     Ok(Understood {
@@ -326,6 +331,21 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
         role,
         gap,
     })
+}
+
+/// Whether other rows stand before the ones that can be seen, or after them. Columns and a header can stand there, too.
+fn rows_beyond(children: &[Element], visible: &[Element]) -> Beyond {
+    let is_row = |at: Option<usize>| {
+        let child = at.and_then(|at| children.get(at));
+        let role = child.and_then(|it| it.get("AXRole").ok()?.text());
+        role.as_deref() == Some("AXRow")
+    };
+    let at = |row: Option<&Element>| children.iter().position(|it| Some(it) == row);
+    let (first, last) = (at(visible.first()), at(visible.last()));
+    Beyond {
+        above: is_row(first.and_then(|it| it.checked_sub(1))),
+        below: is_row(last.map(|it| it + 1)),
+    }
 }
 
 /// A list with many rows says which ones can be seen. Without `all` the others do not matter.

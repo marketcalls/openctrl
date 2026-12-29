@@ -170,7 +170,8 @@ impl Run<'_, '_> {
             },
             other => other,
         };
-        self.memory.told.written_there = written_for(&action, &self.words);
+        let now = &self.memory.newest.look;
+        self.memory.told.written_there = written_for(&action, &self.words, now);
         Ok(action)
     }
 
@@ -192,7 +193,8 @@ impl Run<'_, '_> {
             return Ok(false);
         };
         self.words = words;
-        self.memory.told.written_there = written_for(action, &self.words);
+        let now = &self.memory.newest.look;
+        self.memory.told.written_there = written_for(action, &self.words, now);
         Ok(true)
     }
 
@@ -219,7 +221,8 @@ impl Run<'_, '_> {
             .iter()
             .flat_map(|line| [line.first(), line.last()]);
         let ends = ends.flatten();
-        let written = ends.map(|(x, y)| written_at(&self.words, free.x + x, free.y + y));
+        let look = &self.memory.newest.look;
+        let written = ends.map(|(x, y)| written_at(&self.words, free.x + x, free.y + y, look));
         written.reduce(Written::and)
     }
 }
@@ -248,10 +251,10 @@ fn points(action: &Action) -> Vec<Spot> {
     }
 }
 
-/// What stands where this step goes to.
-pub(crate) fn written_for(action: &Action, lines: &[Vec<Word>]) -> Option<Written> {
+/// What stands where this step goes to in this window.
+pub(crate) fn written_for(action: &Action, lines: &[Vec<Word>], look: &Look) -> Option<Written> {
     let written = points(action).into_iter();
-    let written = written.map(|(x, y)| written_at(lines, x, y));
+    let written = written.map(|(x, y)| written_at(lines, x, y, look));
     written.reduce(Written::and)
 }
 
@@ -272,7 +275,12 @@ pub(crate) fn read_after_question(
 }
 
 /// What stands at this point and around it. A button is a little larger than its words.
-fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
+fn written_at(lines: &[Vec<Word>], x: f32, y: f32, look: &Look) -> Written {
+    // The list says where these end, so what they are called says nothing about a point beside them.
+    let beside: Vec<_> = (look.controls.iter())
+        .filter(|control| has_an_edge(control) && !control.place.has(x, y))
+        .map(|control| control.place)
+        .collect();
     let mut written = Written::default();
     let mut next: Option<(f32, String)> = None;
     for part in lines.iter().flat_map(|line| apart(line)) {
@@ -296,7 +304,9 @@ fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
         };
         let words: Vec<_> = part.iter().map(|word| visible(&word.text)).collect();
         let words = words.join(" ");
-        let in_row = down <= height / 2.0 && across <= CLOSE * height;
+        let (middle, line) = (place.x + place.width / 2.0, place.y + place.height / 2.0);
+        let is_listed = beside.iter().any(|button| button.has(middle, line));
+        let in_row = down <= height / 2.0 && across <= CLOSE * height && !is_listed;
         if in_row && next.as_ref().is_none_or(|(closest, _)| across < *closest) {
             next = Some((across, words.clone()));
         }
@@ -306,6 +316,21 @@ fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
         written.near.extend(next.map(|(_, words)| words));
     }
     written
+}
+
+/// A text can stand on something larger that the page paints. These are the whole button.
+fn has_an_edge(control: &Control) -> bool {
+    matches!(
+        control.role,
+        Role::Button
+            | Role::Link
+            | Role::Tab
+            | Role::MenuItem
+            | Role::PopUpButton
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+    )
 }
 
 /// So many times the height of its letters, a text still belongs to the button below it or beside it.

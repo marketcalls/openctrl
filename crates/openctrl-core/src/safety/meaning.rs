@@ -3,6 +3,7 @@
 use super::families;
 use super::known;
 use super::names::{Name, capital, key, look, read, shown};
+use super::ordered::is_in;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -194,7 +195,7 @@ const HARMLESS_ANYWAY: &str = "\
      backup and restore, drop off, run of, order by, join lines, call out, post office, \
      empty line, bid history, bid details, add credit card, add credit or, auto renewal terms, \
      drop shadow, drop shadows, drop cap, drop caps, block arrow, block arrows, join clips, join shapes, join paths, \
-     reset crop, reset picture, reset shape, remove background, \
+     reset crop, reset picture, reset shape, remove background, reorder objects, reorder overlapping objects, \
      share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
      order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
@@ -596,6 +597,19 @@ fn risk_in(words: &[String], shown: &[String]) -> Option<Risk> {
 /// "Yes" or "click" in front of an order
 fn leads_in(word: &String) -> bool {
     lexicon().fillers.contains(word) || lexicon().lead_in.contains(word)
+}
+
+/// Whether a button is called like this. Everything beside the risky word in "Buy now" and "Delete this board" only says to what
+/// it does that. "Order Router" is a thing of its own.
+pub(super) fn is_on_a_button(name: &Name, risk: &Risk) -> bool {
+    const BESIDE: &str = "\
+        now it this that them these those all everything everyone here today again please yes ok and or to the a an my your \
+        me us with for from message messages mail mails email emails comment comments post posts reply form order orders account \
+        accounts file files item items photo photos picture pictures video videos page pages board boards drawing canvas \
+        project site workspace team plan premium pro plus unlimited trial subscription membership money cart basket history \
+        data device app payment changes";
+    let is_beside = |word: &String| risk.said.contains(word) || is_in(BESIDE, word);
+    risk.whole || name.words.iter().all(is_beside)
 }
 
 /// Whether it sends what stands in the fields beside it, if something does: "Create issue".

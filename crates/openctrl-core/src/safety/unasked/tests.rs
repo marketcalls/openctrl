@@ -739,3 +739,242 @@ fn every_order_that_openctrl_suggests_is_one() {
         assert!(goes(button(name).said(words)), "{name}");
     }
 }
+
+const BOARD: &str = "https://sketch.example.com/board";
+
+/// Its field often has no name, and the whole page counts as what stands around it.
+#[test]
+fn the_label_of_a_box_is_no_message() {
+    let labels = |around: &[&str]| {
+        let label = control(Role::TextArea, "");
+        let text = typing(Role::TextArea, "", "Order Management\nSystem");
+        [text, key("return", Role::TextArea, "").with(label)].map(|case| {
+            let case = case.on(BOARD).around(around);
+            case.said("draw an architecture diagram of a trading system")
+        })
+    };
+    let site = ["Rectangle", "Send to back", "Send backward", "Untitled"];
+    for case in labels(&site) {
+        assert!(happens(&case), "{:?}", case.action);
+        // Whoever wants to be asked still is.
+        assert!(question(&case).is_some(), "{:?}", case.action);
+        let named = case.clone();
+        assert!(!happens(&named.with(control(Role::TextArea, "Message"))));
+        assert!(!happens(&case.clone().titled("Team chat")));
+        assert!(!happens(&case.said("look at it")));
+    }
+    for case in labels(&["Rectangle", "Send"]) {
+        assert!(!happens(&case), "{:?}", case.action);
+    }
+}
+
+/// Every guess of a word puzzle ends with one of these.
+#[test]
+fn the_buttons_of_a_puzzle_belong_to_the_game() {
+    let site = "https://games.example.com/";
+    let on_page = |name: &str| button(name).on(site);
+    let play = "play the word puzzle on this page";
+    for name in [
+        "Submit",
+        "Submit guess",
+        "Submit answer",
+        "Submit word",
+        "Erase",
+        "Delete letter",
+    ] {
+        assert!(happens(&on_page(name).said(play)), "{name}");
+        assert!(happens(&on_page(name).said("solve this sudoku")), "{name}");
+        assert!(question(&on_page(name).said(play)).is_some(), "{name}");
+        for other in [
+            on_page(name).said("look at it"),
+            on_page(name).said("solve this problem"),
+            on_page(name)
+                .said(play)
+                .dialog(&["Delete your account?", "No"]),
+            on_page(name).said(play).around(&["Entry fee: ₹499"]),
+            on_page(name)
+                .said(play)
+                .fields(&[("Your review", "Very good")]),
+            on_page(name).said(play).selected(&["Save 1"]),
+            on_page(name).said(play).on("https://chat.example.com/"),
+        ] {
+            assert!(!happens(&other), "{name}: {other:?}");
+        }
+    }
+    for name in ["Delete", "Clear", "Submit payment", "Submit order", "Send"] {
+        assert!(!happens(&on_page(name).said(play)), "{name}");
+    }
+    // What stands in a puzzle is letters and guesses.
+    for fields in [
+        [("Cell 1", "S"), ("Cell 2", "")],
+        [("Your guess", "crane"), ("", "")],
+    ] {
+        assert!(
+            happens(&on_page("Submit").said(play).fields(&fields)),
+            "{fields:?}"
+        );
+    }
+    // A card that is chosen is to go, whatever else is written there.
+    let discards = on_page("Discard").said("play solitaire");
+    assert!(happens(&discards.selected(&["Queen of Hearts"])));
+    let discards = on_page("Discard").said("play solitaire");
+    assert!(happens(
+        &discards.fields(&[("Name of the table", "Friday round")])
+    ));
+}
+
+/// On some drawing sites the labels are texts of their own, so nothing there says that it is painted.
+#[test]
+fn a_box_with_a_risky_word_in_its_name_is_no_button() {
+    let draws = "draw an architecture diagram of a trading system";
+    let at_the_point = |name: &str| {
+        let point = case(click_at(9.0, 9.0)).on(BOARD);
+        point.said(draws).over(name).called(name)
+    };
+    let in_the_list = |role, name: &str| press(role, name).on(BOARD).said(draws);
+    for name in [
+        "Order Router",
+        "Order Book",
+        "Order Management System",
+        "Send Queue",
+        "Delete Handler",
+        "Cancel Service",
+    ] {
+        assert_eq!(question(&at_the_point(name)), None, "{name}");
+        for role in [Role::Text, Role::Group, Role::Image] {
+            let case = in_the_list(role, name);
+            assert_eq!(question(&case), None, "{name}: {role:?}");
+        }
+        // There it can be one.
+        assert!(!happens(&in_the_list(Role::Button, name)), "{name}");
+        for other in [
+            at_the_point(name).said("look at it"),
+            at_the_point(name).titled("Team chat"),
+            in_the_list(Role::Text, name).said("look at it"),
+            in_the_list(Role::Text, name).titled("Team chat"),
+            in_the_list(Role::Text, name).row("Lunch"),
+            in_the_list(Role::Text, name).dialog(&["Are you sure?", "No"]),
+        ] {
+            assert!(question(&other).is_some(), "{name}: {other:?}");
+        }
+    }
+    for name in [
+        "Send",
+        "Buy now",
+        "Order now",
+        "Send message",
+        "Delete account",
+        "Delete this board",
+        "Share board",
+        "Buy Premium",
+        "Cancel order",
+        "₹499",
+        "Order for ₹499",
+        "Order Router ₹499",
+        "D\u{435}lete Handler",
+        "Order Überweisung",
+        "Delete the whole router, this cannot be undone",
+        "Comprar ahora",
+    ] {
+        assert!(!happens(&at_the_point(name)), "{name}");
+        assert!(!happens(&in_the_list(Role::Text, name)), "{name}");
+    }
+    let sends = "draw a diagram and send it to Sam";
+    assert!(question(&at_the_point("Send Queue").said(sends)).is_some());
+    // Below the point is a real button, and these are its words.
+    let on_a_button = at_the_point("Send Queue").with(control(Role::Button, "Next"));
+    assert!(!happens(&on_a_button));
+}
+
+/// People say what is to stay, and the key deletes the rest.
+#[test]
+fn whoever_keeps_only_a_part_of_a_video_wants_the_rest_deleted() {
+    let timeline = || {
+        key("delete", Role::Group, "")
+            .with(draw("Timeline").target.control.unwrap())
+            .app("Video Editor", "com.example.video")
+    };
+    let item = || menu(&["Edit", "Delete"]).app("Video Editor", "com.example.video");
+    for words in [
+        "keep only the first 30 seconds of this video",
+        "only keep the first minute of the clip",
+        "keep just the part of the recording with the dog",
+        "make this video shorter",
+        "make the clip 30 seconds long",
+        "make my recording two minutes long",
+        "make this song 30 seconds",
+    ] {
+        assert!(happens(&timeline().said(words)), "{words}");
+        assert!(happens(&item().said(words)), "{words}");
+        let not = format!("{words}, but don't delete anything");
+        assert!(!happens(&timeline().said(&not)), "{not}");
+        // A button can delete the whole video.
+        assert!(!happens(&button("Delete").said(words)), "{words}");
+        assert!(!happens(&item().selected(&["Holiday.mov"]).said(words)));
+        assert!(!happens(&button("Delete").row("Holiday.mov").said(words)));
+    }
+    for words in [
+        "make a 30 second video from my clips",
+        "make a video 30 seconds long from these clips",
+        "keep the video",
+        "keep only the first page",
+        "make this page shorter",
+        "don't keep only the first minute of this video",
+        "tell me how long this video is",
+    ] {
+        assert!(!happens(&timeline().said(words)), "{words}");
+        assert!(!happens(&item().said(words)), "{words}");
+    }
+}
+
+/// "Order" is the menu for what lies in front and what behind.
+#[test]
+fn the_order_of_shapes_buys_nothing() {
+    for path in [
+        &["Arrange", "Order", "Bring to Front"][..],
+        &["Arrange", "Order", "Flip"],
+        &["Format", "Order", "Send to Back"],
+        &["Shape", "Order", "Move Forward"],
+        &["Shape", "Order", "Send Backward"],
+        &["Arrange", "Reorder objects"],
+        &["Arrange", "Reorder overlapping objects"],
+    ] {
+        let case = menu(path).said("put the box behind the text");
+        assert!(happens(&case), "{path:?}");
+    }
+    for path in [
+        &["Shop", "Order", "Pizza"][..],
+        &["Shop", "Order"],
+        &["Arrange", "Order"],
+        &["Arrange", "Delete", "Bring to Front"],
+        &["Arrange", "Order", "Buy", "Bring to Front"],
+        &["Arrange", "Order now", "Bring to Front"],
+    ] {
+        let case = menu(path).said("put the box behind the text");
+        assert!(!happens(&case), "{path:?}");
+    }
+    for name in ["Order", "Order o"] {
+        for words in [
+            "bring the title to the front",
+            "bring the box forward",
+            "put the box behind the text",
+            "move the logo to the front",
+            "move the photo behind the text",
+            "send the box backward",
+        ] {
+            let item = press(Role::MenuItem, name).on(BOARD);
+            assert!(happens(&item.clone().said(words)), "{name}: {words}");
+            assert!(!happens(&item.said("look at it")), "{name}");
+        }
+    }
+    for other in [
+        press(Role::MenuItem, "Order now"),
+        press(Role::MenuItem, "Order 12"),
+        // In a shop
+        button("Order"),
+        press(Role::Link, "Order"),
+    ] {
+        let case = other.on(BOARD).said("bring the title to the front");
+        assert!(!happens(&case), "{case:?}");
+    }
+}
