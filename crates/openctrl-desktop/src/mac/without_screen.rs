@@ -488,7 +488,8 @@ fn keys_that_belong_to_the_system_are_not_pressed() {
         other: true,
         ..keys(key, false)
     };
-    let (mut desk, drawn) = Desk::new("AXTextArea Body=Dear Sam\nAXButton Send\nAXSlider Volume");
+    let (mut desk, drawn) =
+        Desk::new("AXTextArea Body=Dear Sam\nAXCell B2\nAXButton Send\nAXSlider Volume");
     let look = desk.look();
     let mut press =
         |name: &str, keys: Keys| desk.mac.find(&Action::Key(id(&look, name), keys), &look);
@@ -507,6 +508,7 @@ fn keys_that_belong_to_the_system_are_not_pressed() {
     // In a text they go to the beginning or the end of a line if the person has turned the others off.
     for (name, keys) in [
         ("Body", with_control("left")),
+        ("B2", with_control("left")),
         ("Send", keys("tab", false)),
         ("Send", keys("space", false)),
         ("Send", with_control("tab")),
