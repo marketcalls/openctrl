@@ -151,6 +151,7 @@ fn is_hidden(place: &Path) -> bool {
 }
 
 /// An openctrl that runs, although nobody has installed it.
+#[cfg(target_os = "macos")]
 #[derive(Debug, PartialEq, Eq)]
 pub struct NotInstalled {
     /// Where the person can find the app. Nothing if only the system knows.
