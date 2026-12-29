@@ -31,13 +31,35 @@ impl Desk {
             return Ok(None);
         }
         let before = self.uia.selected(&list)?;
+        let tell = |when: &str| {
+            let now = self.uia.selected(&list).unwrap_or_default();
+            let names: Vec<_> = now
+                .iter()
+                .map(|it| unsafe { it.raw.CurrentName() }.map(|it| it.to_string()))
+                .collect();
+            let same: Vec<_> = before.iter().map(|it| now.contains(it)).collect();
+            let ids: Vec<_> = now.iter().map(|it| it.id().to_vec()).collect();
+            println!(
+                "  {when}: {names:?}, the ones before are still there {same:?}, this one {}, ids {ids:?}",
+                is_selected()
+            );
+        };
+        tell("before");
         let of_list: IUIAutomationSelectionPattern = pattern(&list, UIA_SelectionPatternId)?;
         let takes_several = unsafe { of_list.CurrentCanSelectMultiple() };
         if !before.is_empty() && takes_several.is_ok_and(|it| !it.as_bool()) {
             return Err(not_kept());
         }
         found.ready(signal)?;
-        after_sending(sent(unsafe { item.AddToSelection() }), found.window()?)?;
+        let added = unsafe { item.AddToSelection() };
+        println!("  added {added:?}, several {:?}", unsafe {
+            of_list.CurrentCanSelectMultiple()
+        });
+        after_sending(sent(added), found.window()?)?;
+        for wait in [0u64, 50, 100, 200, 400, 800] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            tell(&format!("after {wait} more ms"));
+        }
         let has_all = || {
             let now = self.uia.selected(&list).unwrap_or_default();
             is_selected() && before.iter().all(|it| now.contains(it))

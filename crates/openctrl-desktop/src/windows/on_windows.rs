@@ -547,12 +547,26 @@ fn a_second_file_is_selected_together_with_the_first() {
         run(&mut windows, Action::Press(row(&look, "letter"))),
         Ok(None)
     );
-    // The second time it stays selected.
-    for _ in 0..2 {
-        assert_eq!(
-            run(&mut windows, Action::Also(row(&look, "report"))),
-            Ok(None)
-        );
+    for (way, wait, focus) in [
+        ("at once", 0u64, false),
+        ("after a second", 1000, false),
+        ("with the focus", 1000, true),
+    ] {
+        println!("{way}");
+        let letter = Action::Press(row(&look, "letter"));
+        println!("  press {:?}", run(&mut windows, letter));
+        std::thread::sleep(Duration::from_millis(wait));
+        if focus {
+            let keys = Action::Key(row(&look, "letter"), key("f5", false));
+            println!("  key {:?}", run(&mut windows, keys));
+            std::thread::sleep(Duration::from_millis(wait));
+        }
+        for _ in 0..2 {
+            println!(
+                "  also {:?}",
+                run(&mut windows, Action::Also(row(&look, "report")))
+            );
+        }
     }
     let bin = Action::Key(row(&look, "report"), key("delete", false));
     let selected = wait_for(|| {

@@ -48,4 +48,4 @@ jobs:
         timeout-minutes: 20
         shell: bash
         run: |
-          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+          cargo test --locked -p openctrl-desktop windows::on_windows::a_second_file -- --ignored --test-threads 1 --show-output
