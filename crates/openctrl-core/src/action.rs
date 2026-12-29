@@ -28,6 +28,9 @@ pub enum Action {
     Select(ControlId, String),
     /// The names from the menu bar down, such as `["File", "Save"]`.
     Menu(Vec<String>),
+    /// Opens this menu of the menu bar on a Mac and leaves it open, for a person who wants to see what is in it. Without a name
+    /// it closes the one that is open. No AI gets this step.
+    ShowMenu(Vec<String>),
     Drag {
         from: ControlId,
         to: ControlId,

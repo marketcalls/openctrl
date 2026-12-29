@@ -30,6 +30,7 @@ impl Judge<'_> {
             Action::OpenApp(_)
             | Action::FocusWindow(_)
             | Action::Hover(_)
+            | Action::ShowMenu(_)
             | Action::Arrange(..)
             | Action::Scroll { .. }
             | Action::WaitFor(..) => Decision::Go,

@@ -30,6 +30,10 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
             Some(item) => format!("Choosing {}", name(Some(item))),
             None => format!("Choosing {}", short(&names.join(", "), NAME)),
         },
+        Action::ShowMenu(names) => match names.last() {
+            Some(name) => format!("Opening the menu {}", short(name, NAME)),
+            None => "Closing the menu".into(),
+        },
         Action::Drag { .. } => format!("Dragging {control} to {}", name(target.drop.as_ref())),
         Action::Draw(..) => format!("Drawing in {}", window(target)),
         Action::Scroll { direction, .. } => format!("Scrolling {}", way(*direction)),

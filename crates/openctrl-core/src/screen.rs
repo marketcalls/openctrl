@@ -114,6 +114,16 @@ pub struct Control {
     pub free: Option<Place>,
 }
 
+/// Something in a menu that is open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MenuItem {
+    /// The names from the menu bar down, with its own at the end.
+    pub path: Vec<String>,
+    /// Another menu opens beside it.
+    pub is_menu: bool,
+    pub control: Control,
+}
+
 /// The front window at one moment.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
@@ -126,6 +136,9 @@ pub struct Look {
     pub controls: Vec<Control>,
     /// There were more controls than fit.
     pub cut: bool,
+    /// What the open menu of the menu bar shows, on a Mac. Only for the person: an AI has the menu step, and some menus list pages
+    /// and files that are nobody else's business.
+    pub menu: Vec<MenuItem>,
     pub selection: Option<String>,
     pub picture: Option<Picture>,
 }

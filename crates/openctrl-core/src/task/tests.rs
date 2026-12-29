@@ -8,7 +8,7 @@ use crate::ai::Step;
 use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
-use crate::screen::{ControlId, Look, Role, Unreadable};
+use crate::screen::{ControlId, Look, MenuItem, Role, Unreadable};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -1385,6 +1385,28 @@ fn an_ai_that_calls_a_menu_item_by_a_wrong_name_hears_which_ones_there_are() {
     task.at(Moment::Think, |w| w.not_in_menu = Some(FILE.into()));
     task.play("export this");
     contains_not(&task.ai.asked.borrow().join("\n"), "Export As");
+}
+
+/// The rules could not see what is selected behind it, and some menus list what the person opened last.
+#[test]
+fn a_menu_that_was_left_open_closes_before_an_ai_does_anything() {
+    let trash = vec!["File".into(), "Move to Trash".into()];
+    let mut task = stage(
+        page(),
+        [
+            says([step(Step::Do(Action::Menu(trash)))]),
+            says([done("Done")]),
+        ],
+    );
+    let item = MenuItem {
+        path: vec!["File".into(), "letter to the doctor".into()],
+        control: thing(Role::MenuItem, "letter to the doctor", Effect::Nothing).control,
+        ..Default::default()
+    };
+    task.world.borrow_mut().menu = vec![item];
+    task.play("move this to the trash");
+    contains(&task.inputs()[0], "Show the menu  in");
+    contains_not(&task.ai.asked.borrow().join("\n"), "doctor");
 }
 
 #[test]

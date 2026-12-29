@@ -284,6 +284,8 @@ impl Desk {
             cut: cut || read.cut,
             selection: selection(&front),
             picture: shot.as_ref().map(|it| it.picture.clone()),
+            // An open menu is a part of the window here.
+            menu: Vec::new(),
         };
         self.keep(&look, elements, shot);
         Ok(look)

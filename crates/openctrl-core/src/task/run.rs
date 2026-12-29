@@ -5,11 +5,12 @@ use super::memory::{Key, Last, Rest};
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::words;
-use super::{Outcome, Report, SoFar, Worker};
+use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::Action;
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
+use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{Verdict, place_of};
 use crate::scene::{self, Scene, State};
@@ -721,6 +722,11 @@ impl<'w, 'a> Run<'w, 'a> {
         loop {
             self.hold()?;
             match self.worker.desktop.look(picture) {
+                // A person left it open. See `local::without_menu`.
+                Ok(look) if !look.menu.is_empty() && !tried => {
+                    tried = true;
+                    self.close_menu(&look)?;
+                }
                 Ok(look) => return Ok(self.without_private(look)),
                 Err(Trouble::Paused) => {}
                 Err(Trouble::Locked) => self.wait_while_locked(),
@@ -746,9 +752,25 @@ impl<'w, 'a> Run<'w, 'a> {
         }
     }
 
+    fn close_menu(&mut self, look: &Look) -> Result<(), Outcome> {
+        let mut hands = Hands {
+            desktop: &mut *self.worker.desktop,
+            person: &mut *self.worker.person,
+            judge: self.worker.judge,
+            signal: self.worker.signal,
+        };
+        let close = Action::ShowMenu(vec![]);
+        match local::step(&close, look, &self.memory.told, &mut hands) {
+            Err(Outcome::Stopped) => Err(Outcome::Stopped),
+            // Then the next steps fail and say why.
+            _ => self.settle().map(|_| ()),
+        }
+    }
+
     /// Nothing of a window that is out of reach for openctrl gets any further than here.
     fn without_private(&self, mut look: Look) -> Seen {
         let front = self.private(&look.front, look.window.as_ref());
+        look.menu.clear();
         look.others
             .retain(|w| self.private(&w.app, Some(w)).is_none());
         if front.is_some() {

@@ -188,6 +188,8 @@ pub struct World {
     pub written: Option<Vec<Vec<Word>>>,
     /// What the menus have instead, if a step names something that is not in them.
     pub not_in_menu: Option<String>,
+    /// What a menu shows that the person left open.
+    pub menu: Vec<MenuItem>,
     /// So many tries to read a picture bring no answer.
     pub slow_to_read: u32,
     /// What the rules heard about the points that were clicked, each only once.
@@ -240,6 +242,7 @@ impl World {
             picture: None,
             written: None,
             not_in_menu: None,
+            menu: vec![],
             slow_to_read: 0,
             left: 0,
             looks: Vec::new(),
@@ -413,6 +416,7 @@ impl World {
             others: others.iter().map(|p| p.window.clone()).collect(),
             controls,
             selection: self.selection.clone(),
+            menu: self.menu.clone(),
             ..Look::default()
         };
         if self.without_ai {
@@ -545,6 +549,10 @@ impl World {
                 return Ok(self.asks_before_closing.then(|| "asks".into()));
             }
             Action::Adjust(_) => self.arrived("Adjust", "the computer"),
+            Action::ShowMenu(names) => {
+                self.arrived("Show the menu", &names.join(", "));
+                self.menu.clear();
+            }
             Action::Menu(names) => self.arrived("Choose", &names.join(", ")),
             Action::WaitFor(words, _) => {
                 let there = |c: &Control| c.name.contains(words.as_str());

@@ -576,14 +576,40 @@ pub fn actions(element: &Element) -> Option<Vec<String>> {
     let role = get(element, "AXRole")?.ok().and_then(Value::text);
     let pressed = matches!(
         role.as_deref(),
-        Some("AXButton" | "AXMenuItem" | "AXCheckBox")
+        Some("AXButton" | "AXMenuItem" | "AXMenuBarItem" | "AXCheckBox")
     );
     Some(pressed.then(|| "AXPress".into()).into_iter().collect())
 }
 
 pub fn perform(element: &Element, action: &str) -> Option<Result<(), Failed>> {
     screen(|it| it.done.push((action.into(), element.clone())))?;
+    match (action, element.text("AXRole").as_deref()) {
+        ("AXPress", Some("AXMenuBarItem" | "AXMenuItem")) => press_in_menu(element),
+        ("AXCancel", Some("AXMenu")) => close_menus(),
+        _ => {}
+    }
     Some(Ok(()))
+}
+
+/// It opens the menu that it leads to. Without one, all menus close.
+fn press_in_menu(item: &Element) {
+    if item.many("AXChildren").is_empty() {
+        return close_menus();
+    }
+    let beside = item.one("AXParent").map(|it| it.many("AXChildren"));
+    for other in beside.unwrap_or_default() {
+        set(&other, "AXSelected", Value::Flag(other == *item));
+    }
+}
+
+fn close_menus() {
+    let things = screen(|it| it.things.keys().cloned().collect::<Vec<_>>());
+    for thing in things.unwrap_or_default() {
+        let role = thing.text("AXRole");
+        if matches!(role.as_deref(), Some("AXMenuBarItem" | "AXMenuItem")) {
+            set(&thing, "AXSelected", Value::Flag(false));
+        }
+    }
 }
 
 pub fn can_set(element: &Element, name: &str) -> Option<bool> {

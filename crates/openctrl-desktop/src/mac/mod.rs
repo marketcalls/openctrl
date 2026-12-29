@@ -43,8 +43,8 @@ use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
-    Control, ControlId, Desktop, Look, Picture, Place, Running, Settled, Signal, Target, Trouble,
-    Window, Word,
+    Control, ControlId, Desktop, Look, MenuItem, Picture, Place, Role, Running, Settled, Signal,
+    Target, Trouble, Window, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -253,6 +253,7 @@ impl Desktop for Mac {
             look.controls = chosen.into_iter().map(|(_, control)| control).collect();
             look.cut = cut || read.cut;
         }
+        look.menu = open_menu(&front.element, &look.controls);
         let shot = shot.and_then(|it| it.join().ok().flatten());
         look.picture = shot.as_ref().map(|it| it.picture.clone());
         look.selection = front.focus.as_ref().and_then(selection);
@@ -368,6 +369,30 @@ fn menus(app: &Element) -> Vec<Element> {
     let mut children = app.many("AXChildren");
     children.retain(|it| it.text("AXRole").as_deref() == Some("AXMenu"));
     children
+}
+
+/// What the open menu of the menu bar shows. Its items get numbers that no control of the window has.
+fn open_menu(app: &Element, controls: &[Control]) -> Vec<MenuItem> {
+    // Without an answer nothing is lost: a menu command also works as long as no menu is open.
+    let items = menu::shown(app, Instant::now() + LOOK).unwrap_or_default();
+    let first = controls.iter().map(|it| it.id.0 + 1).max().unwrap_or(0);
+    let control = |item: &menu::Item, id| Control {
+        id: ControlId(id),
+        role: Role::MenuItem,
+        name: item.path.last().cloned().unwrap_or_default(),
+        enabled: item.enabled,
+        place: item.place(),
+        ..Control::default()
+    };
+    let items = items.into_iter().zip(first..).map(|(item, id)| MenuItem {
+        control: control(&item, id),
+        is_menu: item.is_menu(),
+        path: item.path,
+    });
+    // The lines between the items have no name.
+    let mut items: Vec<_> = items.collect();
+    items.retain(|it| !it.control.name.is_empty() && it.control.place.height > 0.0);
+    items
 }
 
 /// What is selected, unless it is in a password field.

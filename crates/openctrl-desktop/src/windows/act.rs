@@ -65,6 +65,7 @@ impl Desk {
             Action::Adjust(dial) => dials::turn(*dial, signal),
             Action::Photograph(_) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
+            Action::ShowMenu(_) => Err(Trouble::Gone),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => self.drag_at(found, *from, *to, signal),

@@ -4,6 +4,7 @@
 mod edit;
 mod grid;
 mod keys;
+mod menus;
 mod names;
 mod text;
 mod typed;
@@ -218,6 +219,14 @@ impl Touch {
             Ok(look) => look,
             Err(trouble) => return Touched::Over(local::stuck(trouble)),
         };
+        if let Some(chosen) = self.in_open_menu(&look, told, hands) {
+            leave(last);
+            return chosen;
+        }
+        let look = match local::without_menu(look, told, hands) {
+            Ok(look) => look,
+            Err(end) => return Touched::Over(end),
+        };
         let (action, done) = match self {
             Touch::ShowGrid => return grid::over(&look, system),
             Touch::InGrid(grid, chosen) => {
@@ -268,7 +277,10 @@ impl Touch {
             Touch::Named(name, how) => {
                 let found = names::called(name, &look.controls);
                 let control = match &found[..] {
-                    [] => return nothing(&look),
+                    [] => {
+                        let opened = self.open_menu(system, &look, told, hands);
+                        return opened.unwrap_or_else(|| nothing(&look));
+                    }
                     // The one with this very name may be among those that are missing.
                     [control] if look.cut && !names::is_whole(name, control) => {
                         return Touched::Which(Numbered::Controls(in_order(found)));

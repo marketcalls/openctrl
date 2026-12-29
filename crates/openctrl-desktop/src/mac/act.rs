@@ -71,6 +71,7 @@ impl Mac {
                 found.ready(signal)?;
                 after_sending(found.element()?.perform("AXPress"), &found.owner())
             }
+            Action::ShowMenu(names) => show_menu(found, !names.is_empty(), signal),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => {
@@ -226,7 +227,7 @@ impl Mac {
 pub(super) fn give_way(found: &Found, signal: &Signal) -> Result<(), Trouble> {
     let is_sent = matches!(
         found.aim,
-        Aim::Control(..) | Aim::Point(..) | Aim::Menu(..) | Aim::Front(_)
+        Aim::Control(..) | Aim::Point(..) | Aim::Menu(..) | Aim::Bar(..) | Aim::Front(_)
     );
     let pid = found.target.app.pid;
     if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_behind_us(pid) {
@@ -646,6 +647,27 @@ fn at_rest(now: impl Fn() -> Place, before: Place, goal: Place) -> Place {
         }
     }
     last
+}
+
+fn show_menu(found: &Found, opens: bool, signal: &Signal) -> Done {
+    let menu = found.element()?;
+    found.ready(signal)?;
+    if opens {
+        after_sending(menu.perform("AXPress"), &found.owner())?;
+    } else {
+        for inside in menu.many("AXChildren") {
+            after_sending(inside.perform("AXCancel"), &found.owner())?;
+        }
+    }
+    let is_open = || menu.flag("AXSelected") == Some(true);
+    if wait_until(SIGN, || is_open() == opens) {
+        return Ok(None);
+    }
+    let why = match opens {
+        true => "The menu did not open.",
+        false => "The open menu did not close.",
+    };
+    Err(Trouble::Failed(why.into()))
 }
 
 fn press(found: &Found, signal: &Signal) -> Done {

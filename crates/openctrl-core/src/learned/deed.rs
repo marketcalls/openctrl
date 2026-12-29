@@ -101,6 +101,7 @@ impl Deed {
             | Action::Draw(..)
             | Action::ClickAt { .. }
             | Action::DragAt { .. }
+            | Action::ShowMenu(_)
             | Action::Arrange(..) => return None,
         })
     }

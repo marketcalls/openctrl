@@ -292,6 +292,7 @@ impl Judge<'_> {
                 | Action::Adjust(_)
                 | Action::Photograph(_)
                 | Action::Hover(_)
+                | Action::ShowMenu(_)
                 | Action::Scroll { .. }
                 | Action::ReadText(_)
                 | Action::WaitFor(..)

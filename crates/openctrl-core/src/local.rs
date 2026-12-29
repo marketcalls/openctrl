@@ -104,7 +104,8 @@ impl Local {
 
     fn try_once(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let look = if self.needs_look() {
-            hands.desktop.look(false).map_err(stuck)?
+            let look = hands.desktop.look(false).map_err(stuck)?;
+            without_menu(look, told, hands)?
         } else {
             Look::default()
         };
@@ -194,6 +195,20 @@ pub(crate) fn step(
             Err(trouble) => return Err(stuck(trouble)),
         }
     }
+}
+
+/// At most this long for a menu to close.
+const CLOSES: Duration = Duration::from_millis(500);
+
+/// Closes the menu of the menu bar that is still open. What comes next would go to it, and nobody could tell what is selected in
+/// the window.
+pub(crate) fn without_menu(look: Look, told: &Told, hands: &mut Hands) -> Result<Look, Outcome> {
+    if look.menu.is_empty() {
+        return Ok(look);
+    }
+    step(&Action::ShowMenu(vec![]), &look, told, hands)?;
+    hands.desktop.settle(CLOSES);
+    hands.desktop.look(false).map_err(stuck)
 }
 
 pub(crate) fn stuck(trouble: Trouble) -> Outcome {

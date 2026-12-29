@@ -147,6 +147,8 @@ impl Desk {
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
+            // Here an open menu is a part of the window.
+            Action::ShowMenu(_) => Err(Trouble::Gone),
             Action::Scroll { control: None, .. } => Ok(Aim::Front(here)),
             Action::WaitFor(..) => Ok(Aim::Now),
             Action::ClickAt { x, y, .. } => Ok(Aim::Point((*x, *y), None, here)),

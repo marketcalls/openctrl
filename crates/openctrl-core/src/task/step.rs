@@ -629,6 +629,7 @@ fn can_commit(action: &Action) -> bool {
         | Action::Hover(_)
         | Action::Scroll { .. }
         | Action::Select(..)
+        | Action::ShowMenu(_)
         | Action::ReadText(_)
         | Action::WaitFor(..) => false,
         Action::CloseApp(_)

@@ -40,6 +40,8 @@ pub enum Aim {
     Window(WindowId),
     /// The menu and the app and window it was meant for.
     Menu(Vec<String>, Here),
+    /// A menu that opens, or without a name the one that closes.
+    Bar(Vec<String>, Here),
     /// Whatever the window shows.
     Front(Here),
     /// Whatever is in front now. Only for what sends nothing, so that it cannot go to the wrong place.
@@ -98,6 +100,7 @@ impl Mac {
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
+            Action::ShowMenu(names) => Ok(Aim::Bar(names.clone(), here)),
             Action::Scroll { control: None, .. } => Ok(Aim::Front(here)),
             // The step before it may have opened just that.
             Action::WaitFor(..) => Ok(Aim::Now),
@@ -187,6 +190,25 @@ impl Mac {
                 found.element = Some(item.element);
                 found.target.selected = in_focus(&front)?;
                 see_what_runs(&mut found, &front, None);
+                Ok(found)
+            }
+            Aim::Bar(names, here) => {
+                let (names, front) = (names.clone(), self.expect(here)?);
+                let menu = match names.is_empty() {
+                    true => menu::open(&front.element)?.ok_or(Trouble::Gone)?,
+                    false => {
+                        let end = Instant::now() + MENUS;
+                        let menu = menu::leading_to(&front.element, &names, end)?;
+                        if !menu.enabled {
+                            return Err(switched_off());
+                        }
+                        menu.element
+                    }
+                };
+                let mut found = self.whole_window(action, aim, &front)?;
+                // An open menu can have it.
+                found.focus = None;
+                found.element = Some(menu);
                 Ok(found)
             }
             Aim::Front(here) => {

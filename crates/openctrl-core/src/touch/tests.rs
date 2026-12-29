@@ -1,5 +1,6 @@
 mod cut;
 mod grid;
+mod menus;
 
 use super::keys::Wanted;
 use super::*;
@@ -34,7 +35,12 @@ struct Desk {
     then: Option<(usize, Window)>,
     /// How often something was copied, and whether anything is selected.
     copies: Option<u64>,
-    selected: bool,
+    can_copy: bool,
+    /// The menu bar, each menu with its items, and which one is open.
+    bar: Vec<(&'static str, Vec<&'static str>)>,
+    open: Option<usize>,
+    /// What is selected in the window.
+    selected: Vec<String>,
 }
 
 impl Desk {
@@ -100,6 +106,7 @@ impl Desktop for Desk {
             window: Some(then.map_or_else(|| self.window(), |(_, window)| window.clone())),
             controls: self.controls.clone(),
             cut: self.cut,
+            menu: self.open_items(),
             picture: self.picture.clone().filter(|_| picture),
             ..Look::default()
         })
@@ -110,13 +117,16 @@ impl Desktop for Desk {
     }
 
     fn find(&mut self, action: &Action, _: &Look) -> Result<Target, Trouble> {
+        if let Action::Menu(names) | Action::ShowMenu(names) = action {
+            return self.find_menu(names);
+        }
         let id = match action {
             Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
             Action::Key(id, _) | Action::Type(id, _) => *id,
             Action::Replace { control: id, .. } | Action::Select(id, _) => *id,
             Action::ReadText(id) | Action::Drag { from: id, .. } | Action::SetValue(id, _) => *id,
             // Nothing in the list is there.
-            Action::ClickAt { .. } | Action::DragAt { .. } => ControlId(0),
+            Action::ClickAt { .. } | Action::DragAt { .. } | Action::Scroll { .. } => ControlId(0),
             other => panic!("{other:?}"),
         };
         Ok(Target {
@@ -132,6 +142,7 @@ impl Desktop for Desk {
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
         let action = approved.action().clone();
+        self.change_menu(&action);
         // As a field does it.
         if let Action::Type(id, new) = &action {
             let field = self.controls.iter_mut().find(|it| it.id == *id);
@@ -145,7 +156,7 @@ impl Desktop for Desk {
             let value = field.value.as_deref().unwrap();
             field.value = crate::passage::replaced(value, old, new);
         }
-        if self.selected
+        if self.can_copy
             && matches!(&action, Action::Key(_, keys) if ["c", "x"].contains(&keys.key.as_str()))
         {
             self.copies = self.copies.map(|copies| copies + 1);
@@ -304,9 +315,9 @@ fn nothing_is_called_saved_while_the_app_still_asks() {
 
 #[test]
 fn nothing_is_called_copied_if_nothing_was() {
-    let desk = |copies, selected| Desk {
+    let desk = |copies, can_copy| Desk {
         copies,
-        selected,
+        can_copy,
         ..Desk::new(controls(&[(Role::TextArea, "Note")]))
     };
     let nothing = wants("Nothing was copied.\nSelect something first.");

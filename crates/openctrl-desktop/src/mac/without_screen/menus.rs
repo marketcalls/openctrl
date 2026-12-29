@@ -1,4 +1,4 @@
-//! The menus of an app: what an AI hears of them.
+//! The menus of an app: what an AI hears of them, and opening one for a person.
 
 use super::*;
 
@@ -101,4 +101,97 @@ fn nobody_hears_what_the_person_opened_last() {
     desk.mac.english.clear();
     let heard = hears(&mut desk, &["Verlauf", "Zur\u{fc}ck"]);
     assert_eq!(heard, "There is no such item in the menu Verlauf.");
+}
+
+fn show(names: &[&str]) -> Action {
+    Action::ShowMenu(names.iter().map(|it| it.to_string()).collect())
+}
+
+/// The path of everything that the open menu shows.
+fn shown(look: &Look) -> Vec<String> {
+    look.menu.iter().map(|it| it.path.join(" > ")).collect()
+}
+
+#[test]
+fn a_menu_opens_and_shows_what_is_in_it_and_nothing_that_is_still_closed() {
+    let (mut desk, menus) = desk();
+    let look = desk.look();
+    assert_eq!(shown(&look), [""; 0]);
+    let controls = look.controls.len();
+    desk.run(&look, show(&["file"])).unwrap();
+    let look = desk.look();
+    let file = [
+        "File > New",
+        "File > Open Recent",
+        "File > Export As\u{2026}",
+        "File > Print",
+    ];
+    assert_eq!(shown(&look), file);
+    assert_eq!(look.menu.iter().filter(|it| it.is_menu).count(), 2);
+    // The window stays as it is, and no number stands for two things.
+    assert_eq!(look.controls.len(), controls);
+    let mut ids: Vec<_> = look.menu.iter().map(|it| it.control.id).collect();
+    ids.extend(look.controls.iter().map(|it| it.id));
+    ids.sort_by_key(|it| it.0);
+    ids.dedup();
+    assert_eq!(ids.len(), controls + 4);
+
+    desk.run(&look, show(&["File", "Export As\u{2026}"]))
+        .unwrap();
+    let look = desk.look();
+    assert_eq!(shown(&look)[..4], file);
+    assert_eq!(
+        shown(&look)[4..],
+        [
+            "File > Export As\u{2026} > PDF",
+            "File > Export As\u{2026} > Picture"
+        ]
+    );
+
+    desk.run(&look, show(&[])).unwrap();
+    assert_eq!(shown(&desk.look()), [""; 0]);
+    let file = called(&menus, "File").many("AXChildren").remove(0);
+    assert_eq!(desk.app.done().last(), Some(&("AXCancel".into(), file)));
+}
+
+#[test]
+fn only_menus_open_and_never_the_one_of_the_system() {
+    let (mut desk, menus) = desk();
+    let look = desk.look();
+    for names in [
+        &["System"][..],
+        &["Datei"],
+        &["File", "New"],
+        &["File", "Edit"],
+    ] {
+        assert_eq!(
+            desk.mac.find(&show(names), &look),
+            Err(Trouble::Gone),
+            "{names:?}"
+        );
+    }
+    assert!(desk.sent().is_empty());
+    // The person opened that one.
+    fake::set(&menus[0], "AXSelected", Value::Flag(true));
+    assert_eq!(shown(&desk.look()), [""; 0]);
+}
+
+/// Somebody presses Stop, or another app comes to the front.
+#[test]
+fn no_menu_opens_after_a_stop_or_in_another_app() {
+    let (mut desk, _) = desk();
+    let look = desk.look();
+    let target = desk.mac.find(&show(&["File"]), &look).unwrap();
+    let approved = approve(&show(&["File"]), &target);
+    let signal = Signal::default();
+    signal.stop();
+    assert_eq!(desk.mac.act(approved, &signal), Err(Trouble::Stopped));
+
+    let app = desk.app.app.clone();
+    let target = desk.mac.find(&show(&["File"]), &look).unwrap();
+    let approved = approve(&show(&["File"]), &target);
+    fake::set(&app, "AXFrontmost", Value::Flag(false));
+    let end = desk.mac.act(approved, &Signal::default());
+    assert!(matches!(end, Err(Trouble::LostFocus(_))), "{end:?}");
+    assert!(desk.sent().is_empty());
 }

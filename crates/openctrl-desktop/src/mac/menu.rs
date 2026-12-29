@@ -4,8 +4,9 @@ use super::ax::{Answer, Element, Failed, Names, Value, is_late, sure};
 use super::keys::{Layout, Shortcut, is_shortcut};
 use super::kind::tidy;
 use super::menus::{self, Entry};
+use super::read::place;
 use openctrl_core::action::Keys;
-use openctrl_core::screen::Trouble;
+use openctrl_core::screen::{Place, Trouble};
 use std::time::Instant;
 
 const ITEM: [&str; 6] = [
@@ -28,6 +29,21 @@ pub struct Item {
     pub enabled: bool,
     shortcut: Shortcut,
     below: Vec<Element>,
+}
+
+impl Item {
+    fn leads_on(&self) -> bool {
+        !self.below.is_empty() && self.path.len() < DEEPEST
+    }
+
+    pub fn is_menu(&self) -> bool {
+        !self.below.is_empty()
+    }
+
+    pub fn place(&self) -> Place {
+        let ask = |name| self.element.get(name).ok();
+        place(ask("AXPosition"), ask("AXSize"))
+    }
 }
 
 struct Reader {
@@ -164,6 +180,51 @@ pub fn with_names(app: &Element, names: &[String], until: Instant) -> Result<Ite
         is_english(&item.path),
         inside.into_iter().map(entry),
     ))
+}
+
+/// The menu with these names, from the menu bar down. Never the first one, see `with_shortcut`.
+pub fn leading_to(app: &Element, names: &[String], until: Instant) -> Result<Item, Trouble> {
+    let reader = Reader::new(until);
+    let mut here = reader.items(in_bar(app)?.into_iter().skip(1).collect(), &[])?;
+    let (last, menus) = names.split_last().ok_or(Trouble::Gone)?;
+    for name in menus {
+        here = reader.inside(&only(here, name, |_| Trouble::Gone)?)?;
+    }
+    let menu = only(here, last, |_| Trouble::Gone)?;
+    match menu.below.is_empty() {
+        true => Err(Trouble::Gone),
+        false => Ok(menu),
+    }
+}
+
+/// The one in the menu bar that is open.
+pub fn open(app: &Element) -> Result<Option<Element>, Trouble> {
+    let mut menus = in_bar(app)?.into_iter().skip(1);
+    Ok(menus.find(is_open))
+}
+
+fn is_open(menu: &Element) -> bool {
+    menu.flag("AXSelected") == Some(true)
+}
+
+/// What the open menu of the menu bar shows, together with the menus that are open beside it. Empty if none is open.
+pub fn shown(app: &Element, until: Instant) -> Result<Vec<Item>, Trouble> {
+    let Some(menu) = open(app)? else {
+        return Ok(Vec::new());
+    };
+    let reader = Reader::new(until);
+    let mut all: Vec<Item> = Vec::new();
+    let mut here = reader.items(vec![menu], &[])?;
+    while let Some(menu) = here.iter().find(|it| is_open(&it.element) && it.leads_on()) {
+        let inside = reader.inside(menu)?;
+        // The menu bar itself is not a part of it.
+        if menu.path.len() > 1 {
+            all.append(&mut here);
+        }
+        here = inside;
+    }
+    all.append(&mut here);
+    Ok(all)
 }
 
 fn entry(mut item: Item) -> Entry {

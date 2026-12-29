@@ -363,6 +363,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::Arrange(..)
         | Action::Adjust(_)
         | Action::Menu(_)
+        | Action::ShowMenu(_)
         | Action::ClickAt { .. }
         | Action::DragAt { .. }
         | Action::WaitFor(..) => (None, None),
