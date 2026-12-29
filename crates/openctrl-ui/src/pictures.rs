@@ -8,6 +8,7 @@ use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::bubble::Bubble;
 use crate::events::Events;
+use crate::hint::{self, Hint, HintWindow};
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
 use crate::home::{
     AboutMicrophone, Commands, Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel,
@@ -623,6 +624,48 @@ fn first_start() {
             let window = cx.open_window(setup::SIZE, shown).unwrap();
             cx.run_until_parked();
             save(&mut cx, window.into(), &format!("setup-{name}-{look}.png"));
+        }
+    }
+}
+
+/// What can stand in the way before openctrl runs.
+#[test]
+#[ignore = "draws pictures to look at"]
+fn hints() {
+    let text = Arc::new(AppleTextSystem::new());
+    let renderer = gpui_platform::current_headless_renderer;
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
+    let hints = [
+        (
+            "not-installed",
+            "openctrl is not installed yet",
+            "Drag it to Applications and open it there.",
+            Some("Show it in the Finder"),
+            "Quit",
+        ),
+        (
+            "older-runs",
+            "An older openctrl is still running",
+            "Quit it in the menu bar, then open this one again.",
+            None,
+            "Close",
+        ),
+    ];
+    for (name, title, text, help, close) in hints {
+        for (look, dark) in [("light", false), ("dark", true)] {
+            let nothing = || -> Box<dyn Fn()> { Box::new(|| {}) };
+            let hint = Hint {
+                title,
+                text,
+                help: help.map(|label| (label, nothing())),
+                close,
+            };
+            let shown = |window: &mut Window, cx: &mut gpui::App| {
+                cx.new(|cx| HintWindow::new(hint, window, cx).with_look(dark))
+            };
+            let window = cx.open_window(hint::SIZE, shown).unwrap();
+            cx.run_until_parked();
+            save(&mut cx, window.into(), &format!("hint-{name}-{look}.png"));
         }
     }
 }

@@ -15,6 +15,8 @@ mod ending;
 mod engine;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod face;
+#[cfg(target_os = "macos")]
+mod hint;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod home;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -66,6 +68,11 @@ fn main() -> std::process::ExitCode {
     match Start::read(std::env::args().skip(1)) {
         // This is how tests start it, next to the openctrl that the person uses.
         Ok(Start::App(options)) if options.events => run(options, None, no_update, || {}),
+        // Before anything else, and without the line, so that the one in the right place can start.
+        #[cfg(target_os = "macos")]
+        Ok(Start::App(_)) if let Some(found) = openctrl_update::not_installed() => {
+            openctrl_ui::say(hint::not_installed(found));
+        }
         Ok(Start::App(options)) => match Place::usual().map(|place| running::begin(&place)) {
             Ok(Begin::Shown) => {}
             Ok(Begin::Alone(line)) => run(options, Some(line), no_update, || {}),

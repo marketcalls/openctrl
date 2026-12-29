@@ -10,6 +10,8 @@ mod web;
 pub use handover::{Signs, UPDATED, hand_over, start};
 pub use list::{Genuine, News, key, read};
 pub use place::{Installed, Previous};
+#[cfg(target_os = "macos")]
+pub use place::{NotInstalled, not_installed};
 pub use version::Version;
 pub use web::Web;
 

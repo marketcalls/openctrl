@@ -125,14 +125,70 @@ impl Previous {
 
 #[cfg(target_os = "macos")]
 fn installed(program: &Path) -> Option<Installed> {
-    let place = program.ancestors().nth(3)?;
-    let is_app = place.extension().is_some_and(|kind| kind == "app");
-    // The system runs an app from such places when nobody has put it into a folder yet.
-    let borrowed =
-        place.starts_with("/Volumes") || place.iter().any(|part| part == "AppTranslocation");
-    (is_app && !borrowed).then(|| Installed {
+    let place = app(program)?;
+    let borrowed = place.starts_with(DISKS) || is_hidden(place);
+    (!borrowed).then(|| Installed {
         place: place.into(),
     })
+}
+
+/// Nothing for a build that is no app, such as the one that `cargo run` starts.
+#[cfg(target_os = "macos")]
+fn app(program: &Path) -> Option<&Path> {
+    let place = program.ancestors().nth(3)?;
+    let is_app = place.extension().is_some_and(|kind| kind == "app");
+    is_app.then_some(place)
+}
+
+/// The window of the downloaded file is here, and so is every disk with a cable.
+#[cfg(target_os = "macos")]
+const DISKS: &str = "/Volumes";
+
+/// The system runs an app from such a place when nobody has moved it out of the downloads yet.
+#[cfg(target_os = "macos")]
+fn is_hidden(place: &Path) -> bool {
+    place.iter().any(|part| part == "AppTranslocation")
+}
+
+/// An openctrl that runs, although nobody has installed it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotInstalled {
+    /// Where the person can find the app. Nothing if only the system knows.
+    pub app: Option<PathBuf>,
+}
+
+/// It would be gone after the next start of the computer, with everything that was set up around it.
+#[cfg(target_os = "macos")]
+pub fn not_installed() -> Option<NotInstalled> {
+    let program = env::current_exe().and_then(fs::canonicalize).ok()?;
+    from_download(&program, is_read_only)
+}
+
+#[cfg(target_os = "macos")]
+fn from_download(program: &Path, is_read_only: impl Fn(&Path) -> bool) -> Option<NotInstalled> {
+    let app = app(program)?;
+    if is_hidden(app) {
+        return Some(NotInstalled { app: None });
+    }
+    // Some people keep their apps on a disk with a cable, and those are installed.
+    let is_image = app.starts_with(DISKS) && is_read_only(app);
+    is_image.then(|| NotInstalled {
+        app: Some(app.into()),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn is_read_only(place: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(place) = std::ffi::CString::new(place.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut disk = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: the text ends with a zero, and there is room for the whole answer.
+    let known = unsafe { libc::statfs(place.as_ptr(), disk.as_mut_ptr()) } == 0;
+    // SAFETY: the system has filled it, and all zeros are a valid value too.
+    let disk = unsafe { disk.assume_init() };
+    known && disk.f_flags & libc::MNT_RDONLY as u32 != 0
 }
 
 /// The installer puts it there, and nobody needs the rights of an administrator for it.
@@ -292,6 +348,37 @@ pub(crate) mod tests {
         fs::set_permissions(&installed.place, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(replaced.unwrap_err(), Trouble::CannotReplace);
         assert_eq!(running(&installed), "old");
+    }
+
+    /// Whoever sets everything up there finds nothing after the next start of the computer.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_that_was_only_downloaded_is_noticed() {
+        let look = |app: &str, is_read_only: bool| {
+            let program = Path::new(app).join("Contents/MacOS/openctrl");
+            from_download(&program, |_| is_read_only)
+        };
+        let image = "/Volumes/openctrl/openctrl.app";
+        let found = Some(NotInstalled {
+            app: Some(image.into()),
+        });
+        assert_eq!(look(image, true), found);
+        assert_eq!(look("/Volumes/Work/Apps/openctrl.app", false), None);
+        let hidden = "/private/var/folders/x/AppTranslocation/1/d/openctrl.app";
+        for is_read_only in [true, false] {
+            assert!(look(hidden, is_read_only).is_some());
+            assert_eq!(look("/Applications/openctrl.app", is_read_only), None);
+            assert_eq!(look("/Volumes/openctrl/target", is_read_only), None);
+        }
+        assert_eq!(not_installed(), None, "a test is no app");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_disk_that_nobody_can_write_on_is_known() {
+        assert!(is_read_only(Path::new("/")), "the system guards its own");
+        assert!(!is_read_only(&env::temp_dir()));
+        assert!(!is_read_only(Path::new("/nowhere")));
     }
 
     #[cfg(target_os = "macos")]

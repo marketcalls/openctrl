@@ -245,6 +245,44 @@ fn allowed(theme: &Theme) -> Div {
         .child("Allowed")
 }
 
+/// What a page of a small window is about.
+pub fn heading(
+    title: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    theme: &Theme,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .text_size(px(20.0))
+                .line_height(px(26.0))
+                .font_weight(FontWeight::BOLD)
+                .child(title.into()),
+        )
+        .child(
+            div()
+                .text_size(px(14.0))
+                .line_height(px(21.0))
+                .text_color(theme.muted)
+                .child(text.into()),
+        )
+}
+
+/// They stand below such a page.
+pub fn buttons(list: Vec<Button>) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .gap(px(8.0))
+        .px(px(32.0))
+        .pt(px(18.0))
+        .pb(px(28.0))
+        .children(list)
+}
+
 /// Something to know, not to press.
 pub fn notice(
     icon: AnyElement,

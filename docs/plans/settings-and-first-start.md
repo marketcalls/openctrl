@@ -18,6 +18,9 @@ The windows ask everything through one trait, `Home`, so they are tested without
 - [x] Seeing the screen counts only after a new start on a Mac. So after a click on Allow, the button becomes "Open openctrl
       again", in the welcome and in Settings. It carries on where the person was, also without an AI. It waits for nobody: while a
       task runs, or something typed would be lost, it says so and does nothing.
+- [x] Whoever opens openctrl in the window of the downloaded file reads that it is not installed yet, before anything is set up.
+      The page has a button that shows the file in the Finder. Then openctrl quits, or the one in Applications could not start.
+- [ ] By hand on a Mac: open it from the disk image, before and after it was dragged to Applications.
 - [ ] By hand on a Mac: allow the screen, choose "Later" in the question of the system, and click "Open openctrl again".
 - [ ] Updates, with the way back to the version before.
 - [ ] Saved tasks and Activity, together with learned tasks.

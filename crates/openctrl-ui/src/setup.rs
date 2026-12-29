@@ -1,7 +1,7 @@
 //! The first start: choose an AI, connect it, allow what the system asks for, and try something.
 
 use crate::ai_form::{AiForm, UNKNOWN_COSTS, Works};
-use crate::controls::{choice_row, notice, permission_rows, row, rows, small};
+use crate::controls::{buttons, choice_row, heading, notice, permission_rows, row, rows, small};
 use crate::home::{Changed, KnownAgent, KnownApp, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, key_cap};
@@ -9,9 +9,9 @@ use crate::shortcut;
 use crate::theme::Theme;
 use gpui::{
     App, AppContext, ClickEvent, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
-    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
-    Size, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
-    WindowOptions, div, point, px, size,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Size,
+    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
+    div, point, px, size,
 };
 use std::time::Duration;
 
@@ -583,39 +583,11 @@ impl Render for SetupWindow {
                     .flex()
                     .flex_col()
                     .gap(px(18.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(20.0))
-                                    .line_height(px(26.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(page.title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(14.0))
-                                    .line_height(px(21.0))
-                                    .text_color(theme.muted)
-                                    .child(page.text),
-                            ),
-                    )
+                    .child(heading(page.title, page.text, &theme))
                     .children(problem)
                     .child(page.content),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap(px(8.0))
-                    .px(px(32.0))
-                    .pt(px(18.0))
-                    .pb(px(28.0))
-                    .children(page.buttons),
-            )
+            .child(buttons(page.buttons))
     }
 }
 
