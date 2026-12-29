@@ -258,6 +258,11 @@ pub trait Desktop {
     /// text says that the app asks something first and is still open.
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble>;
 
+    /// Another number as soon as anything was copied, by any app. It says nothing about what was copied. Nothing if nobody can tell.
+    fn copies(&mut self) -> Option<u64> {
+        None
+    }
+
     /// Waits until nothing moves any more, and never longer than `limit`.
     fn settle(&mut self, limit: Duration) -> Settled;
 

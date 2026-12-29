@@ -254,6 +254,11 @@ pub fn drags() -> isize {
     NSPasteboard::pasteboardWithName(unsafe { NSPasteboardNameDrag }).changeCount()
 }
 
+/// Another number as soon as any app copies something.
+pub fn copies() -> isize {
+    NSPasteboard::generalPasteboard().changeCount()
+}
+
 /// Asks the app to quit, as its own menu does. Gives back whether it took the request.
 pub fn quit(pid: u32) -> Option<bool> {
     #[cfg(test)]

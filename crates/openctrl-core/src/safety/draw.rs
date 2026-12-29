@@ -19,7 +19,7 @@ impl Judge<'_> {
         }
         let canvas = self.canvas();
         if canvas == Some(Canvas::Drawing) {
-            return Decision::Go;
+            return self.button_beside_the_drawing();
         }
         // A line begins and ends like a click, so in a game it can press what is painted there.
         self.painted_button().and(|| {
@@ -42,7 +42,7 @@ impl Judge<'_> {
         }
         let canvas = self.canvas();
         if canvas == Some(Canvas::Drawing) && control.is_some_and(|area| area.free.is_some()) {
-            return Decision::Go;
+            return self.button_beside_the_drawing();
         }
         self.painted_button().and(|| {
             if canvas.is_some() || self.agreed_here() || self.points_there() {
@@ -72,7 +72,7 @@ impl Judge<'_> {
         // A row or a button that is taken along is no part of a drawing.
         let is_drawn = control.is_none_or(|it| is_painted(Some(it)) || is_a_shape(it));
         if canvas == Some(Canvas::Drawing) && is_drawn {
-            return Decision::Go;
+            return self.button_beside_the_drawing();
         }
         self.painted_button()
             .and(|| self.drops_into_something())
@@ -104,12 +104,37 @@ impl Judge<'_> {
         })
     }
 
-    /// Whether something that shows as a control is only moved around in a drawing that the person wants, such as a box with a
-    /// label.
+    /// Whether something that shows as a control is only moved around, such as a box with a label, in a drawing that the person
+    /// wants.
     pub fn is_moved_in_a_drawing(&self, onto: &Control) -> bool {
+        self.canvas() == Some(Canvas::Drawing) && self.moves_a_shape(onto)
+    }
+
+    /// The same where they only said yes to a click on something painted. A yes to the site itself is none to this.
+    pub fn is_moved_where_they_clicked(&self, onto: &Control) -> bool {
+        let clicked = self.told.painted_in(self.here().as_deref()).is_some();
+        clicked && self.moves_a_shape(onto)
+    }
+
+    fn moves_a_shape(&self, onto: &Control) -> bool {
         let from = self.target.control.as_ref();
-        let wants = self.canvas() == Some(Canvas::Drawing) || self.agreed_here();
-        wants && from.is_some_and(is_a_shape) && is_a_shape(onto)
+        from.is_some_and(is_a_shape) && is_a_shape(onto)
+    }
+
+    /// In a drawing, words belong to it. But whoever also wants it sent or deleted gets to a painted "Send" the same way. Only the
+    /// word alone is one: "Delete old orders" is the label of a box.
+    fn button_beside_the_drawing(&self) -> Decision {
+        let mut there = self
+            .told
+            .written_there
+            .iter()
+            .flat_map(|written| &written.there);
+        let is_button =
+            |text: &String| meaning::risk(&names::read(text)).is_some_and(|it| it.whole);
+        match self.told.wants_more_than_a_drawing() && there.any(is_button) {
+            true => self.painted_button(),
+            false => Decision::Go,
+        }
     }
 
     /// As if the words there were the names of buttons. Only if there is something about them: most of what is painted is none.

@@ -13,7 +13,7 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::task::{Budget, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press};
+use openctrl_desktop::{Press, apps, keys, last_press, microphone};
 use openctrl_drivers::{Connection, Provider};
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -83,6 +83,14 @@ impl Tools for RealTools {
 
     fn app_of(&self, process: u32) -> Option<Running> {
         apps::of_process(process)
+    }
+
+    fn call(&self) -> Option<Vec<String>> {
+        let programs = microphone::who_records();
+        let ids = programs
+            .iter()
+            .filter_map(|pid| Some(apps::of_process(*pid)?.id));
+        (!programs.is_empty()).then(|| ids.collect())
     }
 
     fn budget(&self) -> Budget {

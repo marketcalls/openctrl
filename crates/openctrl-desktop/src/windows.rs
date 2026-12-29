@@ -82,6 +82,7 @@ mod desktop {
     use openctrl_core::screen::{Desktop, Look, Picture, Settled, Signal, Target, Trouble, Word};
     use std::path::Path;
     use std::time::Duration;
+    use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
     /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
     const LIMIT: Duration = Duration::from_secs(12);
@@ -154,6 +155,12 @@ mod desktop {
                 Err(Silence::Ended) => Err(Trouble::Unclear),
                 Err(silence) => Err(silence.into()),
             }
+        }
+
+        fn copies(&mut self) -> Option<u64> {
+            // SAFETY: only asks for a number. It is zero if this program may not know it.
+            let copies = unsafe { GetClipboardSequenceNumber() };
+            (copies != 0).then(|| copies.into())
         }
 
         fn settle(&mut self, limit: Duration) -> Settled {

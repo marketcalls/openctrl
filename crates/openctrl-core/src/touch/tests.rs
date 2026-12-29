@@ -27,6 +27,11 @@ struct Desk {
     picture: Option<Picture>,
     /// What stands in the picture. Nothing if nobody can read it.
     written: Option<Vec<Vec<Word>>>,
+    /// The window that comes up after so many looks.
+    then: Option<(usize, Window)>,
+    /// How often something was copied, and whether anything is selected.
+    copies: Option<u64>,
+    selected: bool,
 }
 
 impl Desk {
@@ -86,9 +91,10 @@ impl Desk {
 impl Desktop for Desk {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.looked += 1;
+        let then = self.then.as_ref().filter(|(looks, _)| self.looked > *looks);
         Ok(Look {
             front: self.app(),
-            window: Some(self.window()),
+            window: Some(then.map_or_else(|| self.window(), |(_, window)| window.clone())),
             controls: self.controls.clone(),
             picture: self.picture.clone().filter(|_| picture),
             ..Look::default()
@@ -104,7 +110,7 @@ impl Desktop for Desk {
             Action::Press(id) | Action::DoubleClick(id) | Action::RightClick(id) => *id,
             Action::Key(id, _) | Action::Type(id, _) => *id,
             Action::Replace { control: id, .. } | Action::Select(id, _) => *id,
-            Action::ReadText(id) | Action::Drag { from: id, .. } => *id,
+            Action::ReadText(id) | Action::Drag { from: id, .. } | Action::SetValue(id, _) => *id,
             // Nothing in the list is there.
             Action::ClickAt { .. } | Action::DragAt { .. } => ControlId(0),
             other => panic!("{other:?}"),
@@ -135,12 +141,21 @@ impl Desktop for Desk {
             let value = field.value.as_deref().unwrap();
             field.value = crate::passage::replaced(value, old, new);
         }
+        if self.selected
+            && matches!(&action, Action::Key(_, keys) if ["c", "x"].contains(&keys.key.as_str()))
+        {
+            self.copies = self.copies.map(|copies| copies + 1);
+        }
         let text = matches!(action, Action::ReadText(_)).then(|| self.long.clone());
         self.did.push(action);
         match text {
             Some(text) if text.is_empty() => Err(Trouble::Failed("It has no text.".into())),
             text => Ok(text),
         }
+    }
+
+    fn copies(&mut self) -> Option<u64> {
+        self.copies
     }
 
     fn settle(&mut self, _: Duration) -> Settled {
@@ -239,6 +254,247 @@ fn a_click_is_understood_in_the_ways_that_people_say_it() {
     for text in ["show numbers", "Show me the numbers.", "Numbers"] {
         assert_eq!(read(text), Some(Touch::ShowNumbers), "{text}");
     }
+}
+
+fn wants(text: &str) -> Touched {
+    Touched::Over(Outcome::Said(text.into()))
+}
+
+/// Nobody who only listens would notice that nothing was saved.
+#[test]
+fn nothing_is_called_saved_while_the_app_still_asks() {
+    let asks = wants("It asks something first.\nWhat should I answer?");
+    let page = || Desk::browser(controls(&[(Role::Button, "Reload")]));
+    for (said, done_text) in [("save", "Saved"), ("close tab", "Closed the tab")] {
+        // It comes up a moment later.
+        for looks in [1, 3] {
+            let mut desk = page();
+            let dialog = Window {
+                id: WindowId(9),
+                dialog: true,
+                ..desk.window()
+            };
+            desk.then = Some((looks, dialog));
+            assert_eq!(says(said, &mut desk), asks, "{said}");
+        }
+        assert_eq!(says(said, &mut page()), done(done_text));
+        // Another tab is there, or the title says that it is saved.
+        let mut desk = page();
+        let next = Window {
+            title: "Weather".into(),
+            ..desk.window()
+        };
+        desk.then = Some((1, next));
+        assert_eq!(says(said, &mut desk), done(done_text));
+        assert_eq!(desk.looked, 2, "it does not wait any longer");
+    }
+    // It was there before, and "save" is said to it.
+    let mut desk = page();
+    let dialog = Window {
+        dialog: true,
+        ..desk.window()
+    };
+    desk.then = Some((0, dialog));
+    assert_eq!(says("save", &mut desk), done("Saved"));
+}
+
+#[test]
+fn nothing_is_called_copied_if_nothing_was() {
+    let desk = |copies, selected| Desk {
+        copies,
+        selected,
+        ..Desk::new(controls(&[(Role::TextArea, "Note")]))
+    };
+    let nothing = wants("Nothing was copied.\nSelect something first.");
+    for (said, done_text) in [("copy", "Copied"), ("cut that", "Cut")] {
+        assert_eq!(says(said, &mut desk(Some(7), false)), nothing);
+        assert_eq!(says(said, &mut desk(Some(7), true)), done(done_text));
+        assert_eq!(
+            says(said, &mut desk(None, false)),
+            done(done_text),
+            "nobody can tell"
+        );
+    }
+    assert_eq!(says("paste", &mut desk(Some(7), false)), done("Pasted"));
+}
+
+#[test]
+fn a_choice_is_made_with_the_words_that_people_use() {
+    let form = || {
+        let mut controls = controls(&[
+            (Role::MenuItem, "India"),
+            (Role::MenuItem, "Indian Ocean Territory"),
+            (Role::CheckBox, "I agree"),
+            (Role::Switch, "Dark mode"),
+            (Role::Button, "Choose file"),
+            (Role::Link, "Weather"),
+            (Role::Button, "Off"),
+        ]);
+        controls[6].enabled = false;
+        Desk::new(controls)
+    };
+    let tick = |id, value: &str| Action::SetValue(ControlId(id), value.into());
+    let press = |id| Action::Press(ControlId(id));
+    for (said, action, answer) in [
+        ("select India", press(1), "Pressed India"),
+        ("choose India, please", press(1), "Pressed India"),
+        ("tick I agree", tick(3, "on"), "Pressed I agree"),
+        ("check the I agree box", tick(3, "on"), "Pressed I agree"),
+        ("uncheck I agree", tick(3, "off"), "Pressed I agree"),
+        ("untick dark mode", tick(4, "off"), "Pressed Dark mode"),
+        ("choose file", press(5), "Pressed Choose file"),
+    ] {
+        let mut desk = form();
+        assert_eq!(says(said, &mut desk), done(answer), "{said}");
+        assert_eq!(desk.did, [action], "{said}");
+    }
+    // Only a whole name, and only what has a tick gets one. All of this can mean something else.
+    for said in [
+        "select Ocean",
+        "check the weather",
+        "pick a restaurant",
+        "select off",
+        "tick the box",
+    ] {
+        let mut desk = form();
+        assert_eq!(says(said, &mut desk), Touched::Nothing, "{said}");
+        assert!(desk.did.is_empty());
+    }
+    let mut one = Desk::new(controls(&[
+        (Role::CheckBox, "I agree"),
+        (Role::Button, "Send"),
+    ]));
+    assert_eq!(says("tick the box", &mut one), done("Pressed I agree"));
+    assert_eq!(read("select"), None);
+}
+
+/// The others would go silent, and still hear everything.
+#[test]
+fn in_a_call_mute_means_the_own_microphone() {
+    let call = |said: &str, names: &[(Role, &str)], apps: &[&str]| {
+        let mut desk = Desk::new(controls(names));
+        let apps = apps.iter().map(|app| app.to_string()).collect();
+        let touch = in_a_call(said, apps).unwrap_or_else(|| panic!("{said}"));
+        let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+        let end = carry_out(&touch, &mut desk, Some(System::Mac), &go);
+        (end, desk.did)
+    };
+    const HERE: [&str; 1] = ["com.example.notes"];
+    let press = |id| vec![Action::Press(ControlId(id))];
+    let set = |id, value: &str| vec![Action::SetValue(ControlId(id), value.into())];
+    use Role::{Button, CheckBox, Switch};
+    for (said, names, action) in [
+        ("Mute.", vec![(Button, "Leave"), (Button, "Mute")], press(2)),
+        (
+            "mute it please",
+            vec![(Button, "Turn off microphone (Ctrl+D)")],
+            press(1),
+        ),
+        (
+            "unmute",
+            vec![(Button, "Unmute my microphone, currently muted")],
+            press(1),
+        ),
+        ("mute", vec![(Switch, "Microphone")], set(1, "off")),
+        ("unmute", vec![(Switch, "Microphone")], set(1, "on")),
+        ("mute", vec![(CheckBox, "Mute")], set(1, "on")),
+        ("unmute", vec![(CheckBox, "Mute")], set(1, "off")),
+    ] {
+        let (end, did) = call(said, &names, &HERE);
+        assert!(
+            matches!(end, Touched::Over(Outcome::Done(_))),
+            "{said}: {end:?}"
+        );
+        assert_eq!(did, action, "{said} {names:?}");
+    }
+    // Nobody can tell which one it is, or whether it is the call at all.
+    for (names, apps) in [
+        (vec![(Button, "Mute"), (Button, "Mute")], &HERE[..]),
+        (vec![(Button, "Mute all"), (Button, "Turn off")], &HERE),
+        (vec![(Button, "Unmute")], &HERE),
+        (vec![(Button, "Mute")], &["com.example.call"]),
+        (vec![(Button, "Mute")], &[]),
+    ] {
+        let (end, did) = call("mute", &names, apps);
+        let Touched::Over(Outcome::Said(why)) = end else {
+            panic!("{names:?}: {end:?}")
+        };
+        assert!(why.contains("mute the sound"), "{why}");
+        assert!(did.is_empty(), "{names:?}");
+    }
+    let mut off = controls(&[(Role::Button, "Mute"), (Role::Button, "Mute")]);
+    off[0].enabled = false;
+    let (found, _) = names::of_microphone(false, &off).unwrap();
+    assert_eq!(found.id, off[1].id, "the other one cannot be pressed");
+    for other in ["mute the sound", "mute my computer", "louder", "click mute"] {
+        assert_eq!(in_a_call(other, vec![]), None, "{other}");
+    }
+}
+
+/// They may have looked at the question for a while, or speak slowly.
+#[test]
+fn a_text_stays_open_while_the_person_answers_or_speaks() {
+    let hello = || {
+        let mut controls = controls(&[(Role::TextArea, "Note")]);
+        (controls[0].focused, controls[0].value) = (true, Some(String::new()));
+        let mut desk = Desk::new(controls);
+        assert_eq!(says("type See you at five", &mut desk), done("Typed it"));
+        desk
+    };
+    let long_ago = |typed: &mut Typed| typed.since -= Duration::from_secs(61);
+    let mut desk = hello();
+    let mut last = desk.last.take().unwrap();
+    long_ago(&mut last);
+    let judge = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    let mut hands = Hands {
+        desktop: &mut desk,
+        person: &mut Nobody,
+        judge: &judge,
+        signal: &Signal::default(),
+    };
+    let (outcome, _) = last.go_on("and bring Kim", &Told::default(), &mut hands);
+    assert_eq!(outcome, Outcome::Done("Typed it".into()));
+    assert_eq!(
+        desk.controls[0].value.as_deref(),
+        Some("See you at five and bring Kim")
+    );
+
+    let mut last = hello().last.unwrap();
+    last.since -= Duration::from_secs(40);
+    last.begins_to_go_on();
+    last.since -= Duration::from_secs(40);
+    assert!(
+        last.is_recent(),
+        "forty seconds of thinking, and then a long sentence"
+    );
+    long_ago(&mut last);
+    last.begins_to_go_on();
+    assert!(!last.is_recent());
+}
+
+#[test]
+fn a_message_can_end_with_thanks() {
+    let spoken = |words: &str| crate::Wish::spoken(words, None);
+    for words in ["Thank you so much.", "Thanks a lot!", "Thank you."] {
+        assert!(
+            says_thanks(&spoken(words)) && may_go_on(&spoken(words)),
+            "{words}"
+        );
+    }
+    for words in [
+        "Great.",
+        "Okay.",
+        "No thanks.",
+        "Hmm.",
+        "Good night.",
+        "Stop.",
+    ] {
+        assert!(
+            !says_thanks(&spoken(words)) && !may_go_on(&spoken(words)),
+            "{words}"
+        );
+    }
+    assert!(!says_thanks(&spoken("Thank Kim for the tickets.")));
 }
 
 #[test]

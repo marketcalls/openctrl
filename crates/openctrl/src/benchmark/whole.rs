@@ -518,6 +518,10 @@ impl Tools for Stage {
         None
     }
 
+    fn call(&self) -> Option<Vec<String>> {
+        None
+    }
+
     fn budget(&self) -> Budget {
         Budget::default()
     }

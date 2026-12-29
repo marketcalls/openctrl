@@ -221,7 +221,7 @@ impl Face {
             about: words.into(),
             choices,
             write: false,
-            by_voice: ByVoice::Plainly,
+            by_voice: ByVoice::WhileDictating,
             takes: Takes::Nothing,
             is_a_yes: true,
         };

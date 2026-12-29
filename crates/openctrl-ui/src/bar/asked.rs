@@ -5,6 +5,7 @@ use crate::voice::{Listening, Moment, PLAYS_BUT_STOP};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
 use openctrl_core::short::Short;
+use openctrl_core::touch::says_thanks;
 use openctrl_core::{Action, Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -44,10 +45,15 @@ impl Asked {
     fn takes(&self, by_voice: ByVoice, beside: bool) -> ByVoice {
         match (self.wrong, by_voice) {
             (TRIES.., _) => ByVoice::Never,
-            (_, ByVoice::Plainly) if beside => ByVoice::WithNumber,
+            (_, ByVoice::Plainly | ByVoice::WhileDictating) if beside => ByVoice::WithNumber,
             _ => by_voice,
         }
     }
+}
+
+/// Whether this can be the next sentence of a text.
+fn goes_on(wish: &Wish) -> bool {
+    wish.short().is_none() || says_thanks(wish)
 }
 
 /// Two different digits from 2 to 9. A one and a zero sound like too many other words.
@@ -139,6 +145,9 @@ impl Bar {
             }
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
+            Said::Other if *by_voice == ByVoice::WhileDictating && goes_on(&wish) => {
+                self.start(wish, window, cx);
+            }
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
             Said::Other => {
                 // They want something else than what they were asked about.
@@ -152,6 +161,24 @@ impl Bar {
                 }
             }
         }
+    }
+
+    /// The words began before the question was there, so they are no answer to it. Gives back whether they went on with a text.
+    pub(super) fn goes_on_dictating(
+        &mut self,
+        wish: &Wish,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let by_voice = match &self.scene {
+            Some(Scene::Question { by_voice, .. }) => *by_voice,
+            _ => return false,
+        };
+        let is_next = by_voice == ByVoice::WhileDictating && !wish.is_empty() && goes_on(wish);
+        if is_next {
+            self.start(wish.clone(), window, cx);
+        }
+        is_next
     }
 
     fn number_was_wrong(&mut self) {
@@ -237,8 +264,12 @@ impl Bar {
         }
         Some(match takes {
             _ if *write => "Say it or type it".into(),
-            ByVoice::Plainly if !is_yes_or_no => "Say which one, or something else".into(),
-            ByVoice::Plainly => "Say “yes”, “no”, or what to do instead".into(),
+            ByVoice::Plainly | ByVoice::WhileDictating if !is_yes_or_no => {
+                "Say which one, or something else".into()
+            }
+            ByVoice::Plainly | ByVoice::WhileDictating => {
+                "Say “yes”, “no”, or what to do instead".into()
+            }
             ByVoice::WithNumber => format!("Say {}, “no”, or what to do instead", self.yes()),
             ByVoice::Never => format!("You can say “no”. A yes needs {needs}"),
         })

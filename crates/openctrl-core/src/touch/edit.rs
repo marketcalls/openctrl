@@ -48,8 +48,8 @@ pub(super) fn read(text: &str) -> Option<Edit> {
     let word = without_the_word(rest);
     let named = word.unwrap_or(rest);
     let edit = match plain_words(verb).first()?.as_str() {
-        "replace" => Edit::Replace(ways(named, &[" with ", " by "])),
-        "change" => Edit::Replace(ways(word?, &[" to ", " into "])),
+        "replace" => Edit::Replace(replaced_by(ways(named, &[" with ", " by "]))),
+        "change" => Edit::Replace(replaced_by(ways(word?, &[" to ", " into "]))),
         "insert" => {
             let sides = [
                 (" before ", Side::Before),
@@ -58,7 +58,13 @@ pub(super) fn read(text: &str) -> Option<Edit> {
             ];
             let ways = sides.iter().flat_map(|(between, side)| {
                 let ways = ways(named, &[between]).into_iter();
-                ways.map(|(new, at)| (without_the_word(&at).unwrap_or(&at).into(), new, *side))
+                ways.filter_map(|(new, at)| {
+                    let new = match word {
+                        Some(_) => new,
+                        None => new_words(&new, describes_what_to_insert)?,
+                    };
+                    Some((without_the_word(&at).unwrap_or(&at).into(), new, *side))
+                })
             });
             Edit::Insert(ways.collect())
         }
@@ -74,6 +80,74 @@ pub(super) fn read(text: &str) -> Option<Edit> {
         _ => true,
     };
     is_something.then_some(edit)
+}
+
+fn replaced_by(ways: Vec<(String, String)>) -> Vec<(String, String)> {
+    let ways = ways.into_iter();
+    ways.filter_map(|(old, new)| Some((old, new_words(&new, describes_better_words)?)))
+        .collect()
+}
+
+/// What to write if somebody says this. Nothing if they only describe it, because then somebody has to think of the words.
+fn new_words(said: &str, describes: fn(&[&str]) -> bool) -> Option<String> {
+    // Whoever says "the word comma" wants the word.
+    if let Some(word) = without_the_word(said) {
+        return Some(word.into());
+    }
+    let words = plain_words(said);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    if let Some(sign) = sign(without_article(&words)) {
+        return Some(sign.into());
+    }
+    (!describes(&words)).then(|| said.into())
+}
+
+fn without_article<'a>(words: &'a [&'a str]) -> &'a [&'a str] {
+    match words {
+        ["a" | "an", rest @ ..] => rest,
+        _ => words,
+    }
+}
+
+fn sign(words: &[&str]) -> Option<&'static str> {
+    Some(match words {
+        ["comma"] => ",",
+        ["full", "stop"] | ["period"] => ".",
+        ["question", "mark"] => "?",
+        ["exclamation", "mark" | "point"] => "!",
+        ["colon"] => ":",
+        ["semicolon"] | ["semi", "colon"] => ";",
+        ["dash"] => "-",
+        _ => return None,
+    })
+}
+
+/// The signs that stand right behind a word.
+const BEHIND_A_WORD: [char; 6] = [',', '.', '?', '!', ':', ';'];
+
+fn stands_behind_a_word(new: &str) -> bool {
+    let mut letters = new.chars();
+    matches!((letters.next(), letters.next()), (Some(sign), None) if BEHIND_A_WORD.contains(&sign))
+}
+
+/// "A short apology", "my address". A new line is no text either: in a chat it can send the message.
+fn describes_what_to_insert(words: &[&str]) -> bool {
+    const BEGINS: [&str; 7] = ["a", "an", "some", "another", "something", "my", "the"];
+    matches!(
+        words,
+        ["new", "line" | "paragraph"] | ["newline" | "space"] | ["line", "break"]
+    ) || matches!(words, [first, _, ..] if BEGINS.contains(first))
+}
+
+/// "A better word", "something shorter". But "a bike" can be just what belongs there.
+fn describes_better_words(words: &[&str]) -> bool {
+    match words {
+        ["something" | "another", _, ..] => true,
+        ["a" | "an", .., last] => {
+            matches!(*last, "word" | "words" | "phrase" | "sentence" | "name")
+        }
+        _ => false,
+    }
 }
 
 /// "The word five", "the words at five".
@@ -209,6 +283,12 @@ impl Edit {
             Edit::Replace(ways) => {
                 let ways = ways.iter().map(|(old, new)| (old, (old, new)));
                 let (place, (said, new)) = longest(text, ways)?;
+                if stands_behind_a_word(new) {
+                    return Ok((
+                        behind_word_before(text, place.start)?..place.end,
+                        Some(new.clone()),
+                    ));
+                }
                 let new = as_large(&text[place.clone()], said, new);
                 Ok((place, Some(new)))
             }
@@ -216,6 +296,22 @@ impl Edit {
                 let ways = ways.iter().map(|(at, new, side)| (at, (new, side)));
                 let (place, (new, side)) = longest(text, ways)?;
                 let there = &text[place.clone()];
+                if stands_behind_a_word(new) {
+                    return Ok(match side {
+                        Side::Before => {
+                            let gap = behind_word_before(text, place.start)?..place.end;
+                            (gap, Some(format!("{new} {there}")))
+                        }
+                        Side::Behind => {
+                            // Another sign is there already, such as the dot of a question.
+                            let sign = text[place.end..].starts_with(BEHIND_A_WORD);
+                            (
+                                place.start..place.end + usize::from(sign),
+                                Some(format!("{there}{new}")),
+                            )
+                        }
+                    });
+                }
                 let new = match side {
                     Side::Before => format!("{new} {there}"),
                     Side::Behind => format!("{there} {new}"),
@@ -259,6 +355,13 @@ fn longest<'a, T>(
         }
     }
     best
+}
+
+/// Where a sign goes that belongs in front of this place. Instead of the one that is there, if there is any.
+fn behind_word_before(text: &str, place: usize) -> Result<usize, NotOne> {
+    let before = text[..place].trim_end_matches(' ');
+    let end = before.strip_suffix(BEHIND_A_WORD).unwrap_or(before).len();
+    (end > 0).then_some(end).ok_or(NotOne::Nowhere)
 }
 
 /// With one of the spaces around it, and with one of two commas. Otherwise both would stay side by side.
@@ -426,6 +529,65 @@ mod tests {
         assert_eq!(change("scratch that", "Hi Kim"), Some(NotOne::Nowhere));
     }
 
+    /// The most usual correction of a dictated text.
+    #[test]
+    fn a_sign_is_written_as_the_sign() {
+        for (said, text, now) in [
+            (
+                "insert a comma after Kim",
+                "Hi Kim we meet at five",
+                "Hi Kim, we meet at five",
+            ),
+            (
+                "insert comma before we",
+                "Hi Kim we meet at five",
+                "Hi Kim, we meet at five",
+            ),
+            (
+                "Insert a question mark after five.",
+                "Is it at five. Bye",
+                "Is it at five? Bye",
+            ),
+            (
+                "insert a full stop before we",
+                "Hi Kim, we meet",
+                "Hi Kim. we meet",
+            ),
+            ("insert an exclamation mark after Kim", "Hi Kim", "Hi Kim!"),
+            (
+                "insert a dash after Kim",
+                "Hi Kim we meet",
+                "Hi Kim - we meet",
+            ),
+            ("replace and with a comma", "Kim and Sam", "Kim, Sam"),
+            (
+                "replace the word and with a semicolon",
+                "Kim and Sam",
+                "Kim; Sam",
+            ),
+            // Whoever wants the word says so.
+            (
+                "insert the word comma after the",
+                "the means a pause",
+                "the comma means a pause",
+            ),
+            ("replace sign with the word comma", "the sign", "the comma"),
+            // Words with an article can be just what belongs there.
+            ("replace the car with a bike", "by the car", "by a bike"),
+            ("insert a after with", "with friend", "with a friend"),
+        ] {
+            let change = read(said)
+                .unwrap_or_else(|| panic!("{said}"))
+                .change(text, None);
+            let changed = change.ok().map(|(place, new)| {
+                [&text[..place.start], &new.unwrap(), &text[place.end..]].concat()
+            });
+            assert_eq!(changed.as_deref(), Some(now), "{said}");
+        }
+        let first = read("insert a comma before Hi").unwrap();
+        assert_eq!(first.change("Hi Kim", None).err(), Some(NotOne::Nowhere));
+    }
+
     #[test]
     fn what_can_mean_something_else_is_left_to_the_ai() {
         for said in [
@@ -446,6 +608,14 @@ mod tests {
             "replace five with six and send it",
             "insert a picture",
             "insert a table",
+            "insert a short apology before Best regards",
+            "insert the date after Hi",
+            "insert my address after at",
+            "insert a new line after Kim",
+            "insert new paragraph after Kim",
+            "insert a space before five",
+            "replace five with a better word",
+            "replace five with something shorter",
             "capitalize it",
             "capitalize",
             "how do I replace five with six",

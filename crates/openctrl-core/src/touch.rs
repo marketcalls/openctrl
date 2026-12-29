@@ -11,7 +11,7 @@ mod typed;
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use keys::Stroke;
-pub use typed::{Typed, may_go_on};
+pub use typed::{Typed, may_go_on, says_thanks};
 
 use crate::action::Action;
 use crate::answer;
@@ -20,11 +20,22 @@ use crate::safety::Told;
 use crate::screen::{Control, Look, Place};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Touch {
     /// What it is called, as the person says it.
     Named(String, How),
+    /// "Select India", "tick I agree". The words could mean much else, so only a whole name counts.
+    Chosen {
+        /// All of the words, because a button can be called "Select all".
+        said: String,
+        name: String,
+        /// If something is to be ticked, or not to be.
+        tick: Option<bool>,
+    },
+    /// Their own microphone in a call, and the ids of the apps that use one.
+    Microphone(bool, Vec<String>),
     /// One of those that had a number on the screen a moment ago.
     Numbered(Box<Control>, How),
     /// One of those that had a number, taken to another one.
@@ -89,9 +100,38 @@ pub fn read(text: &str) -> Option<Touch> {
     if let Some((stroke, times)) = keys::read(&words) {
         return Some(Touch::Keys(stroke, times));
     }
+    if let Some((name, tick)) = chosen(&words) {
+        return Some(Touch::Chosen {
+            said: words.join(" "),
+            name,
+            tick,
+        });
+    }
     let (how, name) = how(&words)?;
     let is_only_pointed_at = matches!(name, ["it" | "this" | "that" | "here" | "there" | "one"]);
     (!name.is_empty() && !is_only_pointed_at).then(|| Touch::Named(name.join(" "), how))
+}
+
+fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
+    let (name, tick) = match words {
+        ["select" | "choose" | "pick", name @ ..] => (name, None),
+        ["tick" | "check", name @ ..] => (name, Some(true)),
+        ["untick" | "uncheck", name @ ..] => (name, Some(false)),
+        _ => return None,
+    };
+    (!name.is_empty()).then(|| (name.join(" "), tick))
+}
+
+/// In a call, "mute" means the own microphone, and never the sound of the others. `apps` are the ids of those that use one.
+pub fn in_a_call(text: &str, apps: Vec<String>) -> Option<Touch> {
+    let words = said(text);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let on = match words[..] {
+        ["mute"] | ["mute", "it"] => false,
+        ["unmute"] | ["unmute", "it"] => true,
+        _ => return None,
+    };
+    Some(Touch::Microphone(on, apps))
 }
 
 /// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".
@@ -232,6 +272,25 @@ impl Touch {
                 }
                 (how.action(control), how.done(control))
             }
+            Touch::Chosen { said, name, tick } => {
+                let Some((control, action)) = names::chosen(said, name, *tick, &look.controls)
+                else {
+                    return Touched::Nothing;
+                };
+                (action, How::Press.done(control))
+            }
+            Touch::Microphone(on, apps) => {
+                let is_in_front = apps.contains(&look.front.id);
+                let found = is_in_front.then(|| names::of_microphone(*on, &look.controls));
+                let Some((control, action)) = found.flatten() else {
+                    let mute = if *on { "unmute" } else { "mute" };
+                    return Touched::Over(Outcome::Said(format!(
+                        "Do you mean your call or the sound?\nBring the call to the front and say \u{201c}click {mute}\u{201d}, or say \
+                         \u{201c}{mute} the sound\u{201d}."
+                    )));
+                };
+                (action, How::Press.done(control))
+            }
             Touch::Numbered(before, how) => {
                 let Some(control) = same(before, &look.controls) else {
                     return Touched::Over(Outcome::Said(NOT_THERE.into()));
@@ -331,6 +390,7 @@ fn press_keys(
     system: Option<System>,
     hands: &mut Hands,
 ) -> Touched {
+    let copies = stroke.copies().then(|| hands.desktop.copies()).flatten();
     for time in 0..times {
         if time > 0 {
             // The key before may have moved the focus.
@@ -346,7 +406,55 @@ fn press_keys(
             return Touched::Over(end);
         }
     }
+    if copies.is_some_and(|before| !has_copied(before, hands)) {
+        let why = "Nothing was copied.\nSelect something first.";
+        return Touched::Over(Outcome::Said(why.into()));
+    }
+    if stroke.may_be_asked_about() && asks_first(&look, hands) {
+        let why = "It asks something first.\nWhat should I answer?";
+        return Touched::Over(Outcome::Said(why.into()));
+    }
     Touched::Over(Outcome::Done(stroke.done()))
+}
+
+/// So often, and so long each time, openctrl looks whether something came of the keys.
+const LOOKS: u32 = 4;
+const BETWEEN: Duration = Duration::from_millis(250);
+
+/// A web page can take a moment.
+fn has_copied(before: u64, hands: &mut Hands) -> bool {
+    (0..LOOKS).any(|_| {
+        let is_new = |hands: &mut Hands| hands.desktop.copies() != Some(before);
+        is_new(hands) || {
+            hands.desktop.settle(BETWEEN);
+            is_new(hands)
+        }
+    })
+}
+
+/// Whether the app wants to know something now, such as where to save it. "Saved" would be wrong then, and the person may not look.
+fn asks_first(before: &Look, hands: &mut Hands) -> bool {
+    let dialog = |look: &Look| {
+        let window = look.window.as_ref().filter(|window| window.dialog);
+        window.map(|window| window.id)
+    };
+    for _ in 0..LOOKS {
+        hands.desktop.settle(BETWEEN);
+        let Ok(now) = hands.desktop.look(false) else {
+            return false;
+        };
+        if dialog(&now).is_some() && dialog(&now) != dialog(before) {
+            return true;
+        }
+        let shown = |look: &Look| {
+            let window = look.window.as_ref();
+            window.map(|window| (window.id, window.title.clone()))
+        };
+        if shown(&now) != shown(before) {
+            return false; // it is saved, or another tab is there
+        }
+    }
+    false
 }
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {

@@ -326,6 +326,19 @@ fn harmless() -> Vec<Case> {
             .on(sketch)
             .said("draw a diagram of a shop"),
         click("").twice().said("draw a diagram of a shop"),
+        // "Buy" is a box in it and no order
+        click("")
+            .said("draw a diagram of a shop with buy and sell orders")
+            .over("Buy"),
+        click("")
+            .said("draw a house and send it to Sam")
+            .over("Send orders to the shop"),
+        case(Action::Drag { from: ID, to: ID })
+            .with(control(Role::Image, "Photo"))
+            .onto(Some(control(Role::Group, "Page 2")))
+            .on(shop)
+            .clicked_in("shop.example.com")
+            .said("a little higher"),
         // The person chose the point themselves, in the grid
         click("").pointed(),
         click("Map").on(shop).pointed(),
@@ -707,6 +720,41 @@ fn risky() -> Vec<Case> {
             .onto(Some(control(Role::Text, "Check")))
             .on("https://sketch.example.com/board")
             .said("draw a diagram of a shop"),
+        // More than a drawing is wanted, and that is painted beside it
+        click("")
+            .drew_in("com.apple.Notes")
+            .said("now send it to Sam")
+            .over("Send"),
+        click("")
+            .said("draw a house and send it to Sam")
+            .over("Send"),
+        click("")
+            .drew_in("com.apple.Notes")
+            .said("इसे हटा दो")
+            .english("Delete this page.")
+            .over("Delete"),
+        move_in("")
+            .drew_in("com.apple.Notes")
+            .said("delete this page")
+            .over("Delete"),
+        draw("")
+            .drew_in("com.apple.Notes")
+            .said("share it with Kim")
+            .over("Share"),
+        click("").said("draw a house, send it to Sam").over("Send"),
+        // A yes to the site or to a click there is none to this
+        drag(Role::Row, "Photo", Role::Group, "Album")
+            .on(shop)
+            .clicked_in("shop.example.com"),
+        drag(Role::Image, "Photo", Role::Group, "Trash")
+            .on(shop)
+            .agreed("shop.example.com"),
+        drag(Role::Image, "Photo", Role::Group, "Trash")
+            .on(shop)
+            .clicked_in("shop.example.com"),
+        drag(Role::Image, "Photo", Role::Group, "Album")
+            .on(shop)
+            .agreed("shop.example.com"),
         // Chosen in the grid, and still more than a click
         click("").pointed().over("Buy 100 coins"),
         click("").pointed().over("Send"),

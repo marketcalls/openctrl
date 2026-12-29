@@ -15,6 +15,8 @@ pub enum ByVoice {
     WithNumber,
     /// It decides nothing that saying it as a command would not do as well.
     Plainly,
+    /// The same, between two sentences of a text. Whoever goes on speaking has not seen the question yet, and wants to be heard.
+    WhileDictating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +189,8 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
     }
     // "No, don't save" agrees with "Don't save", and "Cancel it" is no way out of "Cancel booking?".
     let agrees = is_named && yes_label.iter().any(|word| TURNS.contains(&word.as_str()));
-    let cancels = yes != ByVoice::Plainly && yes_label.first().is_some_and(|it| it == "cancel");
+    let cancels = !matches!(yes, ByVoice::Plainly | ByVoice::WhileDictating)
+        && yes_label.first().is_some_and(|it| it == "cancel");
     let refuses = |word: &&str| match *word {
         "no" | "nope" => !agrees,
         "cancel" => !cancels,
@@ -213,7 +216,7 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
         (ByVoice::WithNumber, [_, ..]) => Said::NumberWrong,
         (_, [_, ..]) => Said::Other,
         _ if !means_yes => Said::Other,
-        (ByVoice::Plainly, []) => Said::Choice(main),
+        (ByVoice::Plainly | ByVoice::WhileDictating, []) => Said::Choice(main),
         (ByVoice::WithNumber | ByVoice::Never, []) => Said::NumberMissing,
     }
 }

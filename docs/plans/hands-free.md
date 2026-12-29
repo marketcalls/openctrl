@@ -10,6 +10,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | Say | What happens |
 |---|---|
 | "click Save", "right click the report", "double click notes" | Presses what has this name in the window in front |
+| "select India", "choose file", "tick I agree", "uncheck newsletter" | The same, but only if exactly that is there. Otherwise the AI gets the words |
 | "show numbers", then "7" or "right click 7" | Everything that can be pressed gets a number |
 | "drag 3 to 7", while the numbers are there | Takes one thing to the other |
 | "show grid", then "42", then "7" | For places without names: numbers over the whole window, then finer ones around 42, then a click. "Click 42" clicks at once, "drag 3 to 40" draws a line or moves something |
@@ -17,6 +18,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "go back", "new tab", "copy", "undo", "save", "zoom in", "go to top" | Presses the shortcut of this system |
 | "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
 | "replace five with six", "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
+| "insert a comma after Kim", "replace and with a comma" | Writes the sign. "The word comma" is the word |
+| "mute", "unmute" | The sound. In a call, the own microphone |
 | "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
@@ -26,11 +29,16 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **A click by the grid** asks nothing by itself, because the person has just chosen that very point. What is written there still
   asks: "Buy", "Send", "Delete", a field for a signature. So does a button without a name. If it looks different there by then,
   nothing is clicked.
+- **"Saved", "Closed the tab" and "Copied"** are only said if it is so. If the app asks something first, such as where to save it,
+  openctrl passes the question on. If nothing was selected, it says that nothing was copied.
+- **"Mute" while another app uses a microphone** presses the button for it, if the call is in front and has exactly one. Otherwise
+  openctrl changes nothing and asks what is meant. "Mute the sound" is always the sound.
 - **"Type a reply to Sam"** is for the AI, which has to think of one first. So is everything that goes on after the text.
 - **What is said after a text** may belong to it: "type Hi Sam, the contract is wrong", a breath, "delete the old version". For a
   minute, as long as the caret stays in the field with that text, openctrl asks "Write this, or do it?" before it takes such a
   sentence as an order. Clear commands such as "press enter" and "send it" are done without that question. Between two texts there
-  is a space.
+  is a space. The minute begins anew when the person starts to speak or answers. Whoever goes on speaking while the question comes
+  up is asked about both sentences. "Thank you so much" can be the end of a message, too.
 - **Changing a text** works if its words are there exactly once. If they are there more often, openctrl asks for some of the words
   around them. If they are not there, they may be the next sentence of the text or something else on the screen, so it asks, or the
   AI gets them. "Delete the file" is never taken for a word: only "delete the word …" is. Afterwards, what is typed next comes

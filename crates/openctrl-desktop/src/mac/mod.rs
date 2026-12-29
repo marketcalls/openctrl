@@ -299,6 +299,10 @@ impl Desktop for Mac {
         done
     }
 
+    fn copies(&mut self) -> Option<u64> {
+        u64::try_from(system::copies()).ok()
+    }
+
     fn settle(&mut self, limit: Duration) -> Settled {
         let start = Instant::now();
         let end = start + limit;

@@ -221,6 +221,15 @@ impl Stroke {
         })
     }
 
+    pub(super) fn copies(&self) -> bool {
+        matches!(self, Stroke::Wanted(Wanted::Copy | Wanted::Cut))
+    }
+
+    /// Where to save it, or whether to leave the page.
+    pub(super) fn may_be_asked_about(&self) -> bool {
+        matches!(self, Stroke::Wanted(Wanted::Save | Wanted::CloseTab))
+    }
+
     pub(super) fn done(&self) -> String {
         match self {
             Stroke::Keys(printed) => format!("Pressed {}", printed.name()),

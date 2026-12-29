@@ -8,6 +8,7 @@ use crate::local;
 use crate::passage::replaced;
 use crate::safety::Told;
 use crate::screen::{Control, Look, Role, WindowId};
+use crate::short::Short;
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome};
 use std::time::{Duration, Instant};
@@ -25,7 +26,8 @@ pub struct Typed {
     earlier: Vec<(String, Option<char>)>,
     /// The dot at the end of what the person said, if it was left out.
     dot: Option<char>,
-    since: Instant,
+    /// When it was typed, or when the person last had to do with it.
+    pub since: Instant,
     /// Keys or a click came after it, so nobody knows where the caret is.
     pub(super) is_left: bool,
     /// What the person said after it. They went on before they had said whether it belongs to the text.
@@ -35,7 +37,15 @@ pub struct Typed {
 /// Whether these words could belong to the text before them, as far as they tell. They are no command that openctrl knows.
 pub fn may_go_on(wish: &Wish) -> bool {
     let is_order = |words: &str| text::says_type(words) || only_sends(words);
-    wish.spoken && wish.short().is_none() && !is_order(wish.in_english()) && !is_order(&wish.words)
+    let is_short = wish.short().is_some() && !says_thanks(wish);
+    wish.spoken && !is_short && !is_order(wish.in_english()) && !is_order(&wish.words)
+}
+
+/// Said to openctrl it needs no answer, but many messages end with it.
+pub fn says_thanks(wish: &Wish) -> bool {
+    let words = plain_words(wish.in_english());
+    let has = |word: &str| words.iter().any(|it| it == word);
+    wish.short() == Some(Short::Kind) && (has("thank") || has("thanks")) && !has("no")
 }
 
 /// "Send it", "send the message now". Before anything is sent, openctrl asks anyway.
@@ -81,7 +91,7 @@ impl Typed {
             None => !self.is_left && (field.role, &field.name) == (self.role, &self.name),
         };
         let is_meant = is_same && has_text && field.role != Role::PasswordField;
-        (is_meant && self.since.elapsed() < STILL_MEANT).then_some(field)
+        (is_meant && self.is_recent()).then_some(field)
     }
 
     /// What stands before the caret, as far as anybody can tell.
@@ -133,6 +143,18 @@ impl Typed {
         self.dot.filter(|_| is_sentence && follows && is_next)
     }
 
+    /// Whether the person may still go on with it, as far as the time tells.
+    pub fn is_recent(&self) -> bool {
+        self.since.elapsed() < STILL_MEANT
+    }
+
+    /// They begin to speak, and a long sentence takes its time.
+    pub fn begins_to_go_on(&mut self) {
+        if self.is_recent() {
+            self.since = Instant::now();
+        }
+    }
+
     /// The person was asked about these words and went on speaking.
     pub fn is_unanswered(&mut self, wish: Wish) {
         self.unanswered = Some(wish);
@@ -140,7 +162,13 @@ impl Typed {
     }
 
     /// The person said that these words belong to the text. By the same rules as everything else.
-    pub fn go_on(self, words: &str, told: &Told, hands: &mut Hands) -> (Outcome, Option<Typed>) {
+    pub fn go_on(
+        mut self,
+        words: &str,
+        told: &Told,
+        hands: &mut Hands,
+    ) -> (Outcome, Option<Typed>) {
+        self.since = Instant::now(); // they may have read the question for a while
         let look = match hands.desktop.look(false) {
             Ok(look) => look,
             Err(trouble) => return (local::stuck(trouble), Some(self)),

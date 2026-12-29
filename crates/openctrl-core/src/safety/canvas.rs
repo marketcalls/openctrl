@@ -217,6 +217,22 @@ impl Told {
         said.or_else(meant).or(self.canvas)
     }
 
+    /// "Draw a house and send it to Sam", or after a drawing "now delete this page". In "a shop with buy orders" it is no order.
+    pub(crate) fn wants_more_than_a_drawing(&self) -> bool {
+        const ORDERS: &str =
+            "send share delete erase buy pay publish submit post mail email upload";
+        const BEFORE: &str = "and then now please just to also";
+        let mut texts = [&self.words, &self.english].into_iter().flatten();
+        texts.any(|text| {
+            let words = words_of(text);
+            let begins = |at: usize| {
+                let before = at.checked_sub(1).map(|at| &words[at]);
+                before.is_none_or(|before| before == BREAK || is_in(BEFORE, before))
+            };
+            (0..words.len()).any(|at| is_in(ORDERS, &words[at]) && begins(at))
+        })
+    }
+
     /// The same in this place, where a command directly before this one may have asked for it.
     pub(crate) fn canvas_in(&self, place: Option<&str>) -> Option<Canvas> {
         self.canvas().or_else(|| self.painted_in(place)?.canvas)

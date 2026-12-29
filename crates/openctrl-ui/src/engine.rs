@@ -32,6 +32,11 @@ pub trait Engine {
         false
     }
 
+    /// Whether a text was typed for them a moment ago, so that their next words can belong to it.
+    fn has_typed(&self) -> bool {
+        false
+    }
+
     /// The numbers are gone from the screen. From now on a number is only a number.
     fn numbers_left(&self) {}
 

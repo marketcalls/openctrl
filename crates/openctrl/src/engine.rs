@@ -411,7 +411,18 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn is_used(&self, used: bool) {
-        lock(&self.task).is_used = used;
+        let mut task = lock(&self.task);
+        task.is_used = used;
+        if let Some(typed) = task.typed.as_mut().filter(|_| used) {
+            typed.begins_to_go_on();
+        }
+    }
+
+    fn has_typed(&self) -> bool {
+        lock(&self.task)
+            .typed
+            .as_ref()
+            .is_some_and(Typed::is_recent)
     }
 
     fn is_unfinished(&self) -> bool {
@@ -1485,6 +1496,47 @@ pub mod tests {
         }
     }
 
+    #[test]
+    fn a_message_ends_with_thanks_and_openctrl_is_thanked() {
+        const THANKS: &str = "Thank you so much.";
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        assert!(desk.engine.has_typed());
+        desk.hears(THANKS);
+        assert_eq!(desk.asks_about(), THANKS);
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        let all = "Hi Sam, the old contract is wrong. Thank you so much.";
+        assert_eq!(text(&tools), all);
+        // It is sent.
+        *tools.0.text.lock().unwrap() = Some(String::new());
+        desk.hears(THANKS);
+        assert_eq!(
+            (desk.answer().as_str(), asked(&tools)),
+            ("You are welcome", 0)
+        );
+    }
+
+    /// Thinking for a while and then a long sentence take more than a minute together.
+    #[test]
+    fn the_time_for_the_next_sentence_ends_when_it_begins() {
+        let (mut desk, _) = dictates(MAIL, vec![]);
+        let later = |desk: &Desk| {
+            let mut task = lock(&desk.engine.task);
+            task.typed.as_mut().unwrap().since -= Duration::from_secs(40);
+        };
+        later(&desk);
+        desk.engine.is_used(true);
+        later(&desk);
+        desk.engine.is_used(false);
+        desk.hears(NEXT);
+        assert_eq!(desk.asks_about(), NEXT);
+        desk.engine.press(NEITHER);
+        desk.answer();
+        later(&desk);
+        later(&desk);
+        assert!(!desk.engine.has_typed());
+    }
+
     /// Alone, "type hello." is written without the dot.
     #[test]
     fn a_sentence_gets_its_dot_back_when_another_one_follows() {
@@ -1645,6 +1697,24 @@ pub mod tests {
         let mut desk = Desk::with(tools.clone(), "click new note");
         assert_eq!(desk.answer(), "Pressed New note");
         assert_eq!((pressed(&tools), *tools.0.asked.lock().unwrap()), (1, 0));
+    }
+
+    #[test]
+    fn mute_is_about_the_microphone_only_in_a_call() {
+        let says = |words: &str, call: Option<Vec<String>>| {
+            let tools = FakeTools::default();
+            *tools.0.call.lock().unwrap() = call;
+            Desk::with(tools, words).answer()
+        };
+        assert_eq!(says("mute", None), "The sound is off");
+        let call = || Some(vec!["com.example.call".to_string()]);
+        assert_eq!(says("mute", call()), "Do you mean your call or the sound?");
+        assert_eq!(
+            says("Unmute it.", Some(vec![])),
+            "Do you mean your call or the sound?"
+        );
+        assert_eq!(says("mute the sound", call()), "The sound is off");
+        assert_eq!(says("louder", call()), "Louder");
     }
 
     /// Everything around the AI has to pass this on.

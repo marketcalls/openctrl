@@ -2,6 +2,7 @@
 
 use crate::ending::{self, Problem, problem};
 use crate::face::{Face, Meant};
+use openctrl_core::action::Dial;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::Local;
@@ -10,7 +11,7 @@ use openctrl_core::screen::{Desktop, Look, Running, Signal};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Words, Worker,
 };
-use openctrl_core::touch::{How, Numbered, Touch, Touched, Typed, may_go_on};
+use openctrl_core::touch::{self, Numbered, Touch, Touched, Typed, may_go_on, says_thanks};
 use openctrl_core::{Part, Progress, Scene, State, Way, Wish};
 use openctrl_desktop::Press;
 use std::any::Any;
@@ -47,6 +48,9 @@ pub trait Tools: Send + Sync + 'static {
     fn agents(&self) -> bool;
     /// The app that a program belongs to, such as the terminal that a coding agent runs in.
     fn app_of(&self, process: u32) -> Option<Running>;
+    /// The ids of the apps that use a microphone besides openctrl, such as for a call. Nothing if none does. An app that nobody knows
+    /// is not in the list.
+    fn call(&self) -> Option<Vec<String>>;
     /// With what was spent today.
     fn budget(&self) -> Budget;
     /// Adds it to what was spent today. Less than nothing takes something back.
@@ -198,6 +202,10 @@ impl Job {
         {
             return Ok(ended);
         }
+        // The text is not there any more, so they said it to openctrl.
+        if self.fresh.as_ref().is_some_and(says_thanks) {
+            return Ok(self.over(Outcome::Done("You are welcome".into()), tools));
+        }
         if let Some((AtOnce::Touch(touch), _)) = &self.local
             && let Some(why) = not_here(touch)
             && tools.ai()?.is_none()
@@ -318,7 +326,10 @@ impl Job {
             signal,
         };
         let touched = match local {
-            AtOnce::Local(local) => Touched::Over(local.carry_out(told, &mut hands)),
+            AtOnce::Local(local) => match self.about_a_call(local, tools) {
+                Some(touch) => touch.carry_out(told, computer().system, &mut hands, typed),
+                None => Touched::Over(local.carry_out(told, &mut hands)),
+            },
             AtOnce::Touch(touch) => touch.carry_out(told, computer().system, &mut hands, typed),
         };
         let outcome = match touched {
@@ -338,6 +349,17 @@ impl Job {
         };
         forget_the_question(typed);
         Ok(Some(self.over(outcome, tools)))
+    }
+
+    /// Whoever says "mute" while others hear them does not mean the loudspeaker.
+    fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
+        let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
+        let wish = self.fresh.as_ref().filter(|_| is_mute)?;
+        let is_meant = |text: &str| touch::in_a_call(text, vec![]).is_some();
+        let words = [wish.in_english(), &wish.words]
+            .into_iter()
+            .find(|it| is_meant(it))?;
+        touch::in_a_call(words, tools.call()?)
     }
 
     /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for
@@ -528,10 +550,17 @@ fn done_so_far(progress: &Progress) -> End {
 /// What helps a person who has no AI.
 fn not_here(touch: &Touch) -> Option<String> {
     match touch {
-        Touch::Named(name, How::Press) => Some(format!(
+        Touch::Named(name, _) | Touch::Chosen { name, .. } => Some(format!(
             "I see nothing called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and everything that I can press gets a \
              number."
         )),
+        Touch::Type(_, Some(name)) => Some(format!(
+            "I see no field called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and then the number of the field."
+        )),
+        Touch::Type(_, None) => Some(
+            "The caret is in no text field.\nSay \u{201c}click\u{201d} and the name of the field first, or \u{201c}show numbers\u{201d}."
+                .into(),
+        ),
         Touch::Edit(_) => Some(
             "I do not find these words where the caret is.\nPut it into the text, and say them as they stand there.".into(),
         ),
@@ -542,7 +571,8 @@ fn not_here(touch: &Touch) -> Option<String> {
 fn no_ai() -> Problem {
     problem(
         "This needs an AI",
-        "Without one I open apps and websites, arrange windows and set the sound. For everything else, choose one in the settings.",
+        "Without one I open apps and websites, arrange windows and set the sound. I also click, type and press keys: say \u{201c}show \
+         numbers\u{201d} to see what I can click. For everything else, choose one in the settings.",
         Some(("Choose an AI", Way::Settings(Part::Ai))),
     )
 }
@@ -586,6 +616,8 @@ pub mod tests {
         /// What the day had cost each time the AI was asked.
         pub day: Mutex<Vec<f64>>,
         pub no_ai: Mutex<bool>,
+        /// The apps that use a microphone.
+        pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
         pub told: Mutex<Vec<String>>,
         /// The private apps that the person said yes to.
@@ -666,6 +698,10 @@ pub mod tests {
                 id: "com.example.terminal".into(),
                 pid: 2,
             })
+        }
+
+        fn call(&self) -> Option<Vec<String>> {
+            self.0.call.lock().unwrap().clone()
         }
 
         fn budget(&self) -> Budget {

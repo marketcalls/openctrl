@@ -1,5 +1,6 @@
 //! Which control a person means by the name that they say.
 
+use crate::action::Action;
 use crate::screen::{Control, Role};
 use crate::spoken::plain_words;
 
@@ -81,6 +82,93 @@ pub(super) fn named<'a>(name: &str, controls: &'a [Control]) -> Result<Option<&'
         [] => Ok(None),
         [(fit, control)] if fit < CLASSES => Ok(Some(control)),
         _ => Err(()),
+    }
+}
+
+/// What "select India" or "tick I agree" means here, and what to do with it. Nothing if that is not certain.
+pub(super) fn chosen<'a>(
+    said: &str,
+    name: &str,
+    tick: Option<bool>,
+    controls: &'a [Control],
+) -> Option<(&'a Control, Action)> {
+    let usable = |it: &&Control| it.enabled && can_be_pressed(it.role);
+    let usable: Vec<_> = controls.iter().filter(usable).cloned().collect();
+    let place = |found: &Control| controls.iter().find(|it| it.id == found.id);
+    if let Some(button) = named(said, &usable).ok()? {
+        return Some((place(button)?, Action::Press(button.id)));
+    }
+    let Some(on) = tick else {
+        let control = named(name, &usable).ok()??;
+        return Some((place(control)?, Action::Press(control.id)));
+    };
+    let boxes = usable.iter().filter(|it| has_a_tick(it.role));
+    let boxes: Vec<_> = boxes.cloned().collect();
+    let found = match (&boxes[..], heard(name).join(" ").as_str()) {
+        ([only], "box" | "checkbox" | "check box" | "it") => only,
+        _ => match named(name, &boxes).ok()? {
+            Some(found) => found,
+            None => {
+                let (name, _) = without_kind(&heard(name))?;
+                named(&name.join(" "), &boxes).ok()??
+            }
+        },
+    };
+    Some((place(found)?, set(found, on)))
+}
+
+fn has_a_tick(role: Role) -> bool {
+    matches!(role, Role::CheckBox | Role::Switch)
+}
+
+/// If it is so already, nothing happens.
+fn set(control: &Control, on: bool) -> Action {
+    Action::SetValue(control.id, if on { "on" } else { "off" }.into())
+}
+
+/// What turns the own microphone on or off in the window of a call. In some, everybody has a button to mute them, and then nobody can
+/// tell which one it is.
+pub(super) fn of_microphone(on: bool, controls: &[Control]) -> Option<(&Control, Action)> {
+    const MICROPHONE: [&str; 6] = [
+        "microphone",
+        "my microphone",
+        "mic",
+        "my mic",
+        "audio",
+        "my audio",
+    ];
+    // Behind the name there can be its keys or how it is set: "Mute (Ctrl+D)".
+    let name = |control: &Control| {
+        let name = control.name.split(['(', ',', '[']).next();
+        heard(name.unwrap_or_default()).join(" ")
+    };
+    let is_about = |name: &str, begins: [&str; 3]| {
+        let mut begins = begins.iter();
+        begins.any(|begin| {
+            let rest = name.strip_prefix(begin).map(str::trim);
+            rest.is_some_and(|rest| {
+                MICROPHONE.contains(&rest) || rest.is_empty() && !begin.contains(' ')
+            })
+        })
+    };
+    let action = |control: &Control| {
+        let name = name(control);
+        let mutes = is_about(&name, ["mute", "turn off", "switch off"]);
+        let unmutes = is_about(&name, ["unmute", "turn on", "switch on"]);
+        match has_a_tick(control.role) {
+            true if MICROPHONE.contains(&name.as_str()) || unmutes => Some(set(control, on)),
+            true => mutes.then(|| set(control, !on)),
+            false => {
+                let is_meant = control.role == Role::Button && if on { unmutes } else { mutes };
+                is_meant.then_some(Action::Press(control.id))
+            }
+        }
+    };
+    let usable = controls.iter().filter(|it| it.enabled);
+    let mut found = usable.filter_map(|control| Some((control, action(control)?)));
+    match (found.next(), found.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
     }
 }
 

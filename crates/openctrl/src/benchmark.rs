@@ -25,7 +25,9 @@ use futures::executor::block_on;
 use openctrl_core::ai::Ai;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::{Approved, Rules};
-use openctrl_core::screen::{Desktop, Look, Running, Settled, Signal, Target, Trouble};
+use openctrl_core::screen::{
+    Desktop, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
+};
 use openctrl_core::settings::Settings;
 use openctrl_core::task::{Budget, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
@@ -298,6 +300,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.asked_back()
     }
 
+    fn has_typed(&self) -> bool {
+        self.engine.has_typed()
+    }
+
     fn numbers_left(&self) {
         self.engine.numbers_left();
     }
@@ -389,6 +395,10 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.app_of(process)
     }
 
+    fn call(&self) -> Option<Vec<String>> {
+        self.tools.call()
+    }
+
     fn budget(&self) -> Budget {
         self.tools.budget()
     }
@@ -440,6 +450,18 @@ impl Desktop for Acting {
             (self.tell)(&Event::Acted);
         }
         self.desktop.act(approved, signal)
+    }
+
+    fn words(&mut self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        self.desktop.words(picture)
+    }
+
+    fn copies(&mut self) -> Option<u64> {
+        self.desktop.copies()
+    }
+
+    fn person_left(&mut self) {
+        self.desktop.person_left();
     }
 
     fn settle(&mut self, limit: Duration) -> Settled {

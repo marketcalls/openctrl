@@ -76,14 +76,31 @@ pub fn computer_plays() -> bool {
 
 /// Whether some other program uses a microphone right now, such as for a call. Never openctrl itself.
 pub fn others_record() -> bool {
+    !who_records().is_empty()
+}
+
+/// These programs.
+pub fn who_records() -> Vec<u32> {
     let program = |pid| others::Program {
         pid,
         file: system::file(pid),
         id: None,
     };
     let own = program(std::process::id());
-    let mut recorders = system::recorders().into_iter();
-    recorders.any(|(pid, id)| others::is_another(&others::Program { id, ..program(pid) }, &own))
+    let recorders = system::recorders().into_iter();
+    recorders
+        .filter(|(pid, id)| {
+            let id = id.clone();
+            others::is_another(
+                &others::Program {
+                    id,
+                    ..program(*pid)
+                },
+                &own,
+            )
+        })
+        .map(|(pid, _)| pid)
+        .collect()
 }
 
 /// Why there is no sound, or no more of it.

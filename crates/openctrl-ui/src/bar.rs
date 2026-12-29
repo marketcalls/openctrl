@@ -26,6 +26,7 @@ use gpui::{
     Pixels, Render, SharedString, Size, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use openctrl_core::short::Short;
+use openctrl_core::touch::says_thanks;
 use openctrl_core::{Action, Fix, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -314,7 +315,10 @@ impl Bar {
         self.speaks_to = (!is_last).then_some(to);
         match to {
             To::Nobody => {
-                if matches!(&moment, Moment::Over(wish) if !wish.is_empty()) {
+                if let Moment::Over(wish) = &moment
+                    && !wish.is_empty()
+                    && !self.goes_on_dictating(wish, window, cx)
+                {
                     self.asked.say_again();
                 }
                 return cx.notify();
@@ -815,6 +819,8 @@ impl Bar {
         }
         let asks_for_nothing = match wish.short() {
             Some(Short::Yes) => !self.engine.asked_back(),
+            // It can be the end of a message.
+            Some(Short::Kind) if says_thanks(&wish) && self.engine.has_typed() => false,
             Some(Short::Kind | Short::Leave) => true,
             _ => false,
         };
@@ -827,6 +833,10 @@ impl Bar {
             self.ask_for(self.invites(), cx);
             return cx.notify();
         }
+        self.start(wish, window, cx);
+    }
+
+    fn start(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.events
             .send_chars("submitted", wish.words.graphemes(true).count());
         self.input.update(cx, |input, cx| input.clear(cx));
@@ -1483,6 +1493,7 @@ pub mod tests {
         pub visits: RefCell<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
         pub works: std::cell::Cell<bool>,
         pub asked_back: std::cell::Cell<bool>,
+        pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
@@ -1536,6 +1547,10 @@ pub mod tests {
 
         fn asked_back(&self) -> bool {
             self.asked_back.get()
+        }
+
+        fn has_typed(&self) -> bool {
+            self.has_typed.get()
         }
 
         fn numbers_left(&self) {
@@ -1958,6 +1973,19 @@ pub mod tests {
         assert!(!desk.has_said(BarEvent::Dismissed), "it goes on listening");
         hear(&desk, [open(), over("Thanks, that's all.")], cx);
         assert_eq!(submitted(&desk), ["plan it"]);
+        assert!(desk.has_said(BarEvent::Dismissed));
+    }
+
+    #[gpui::test]
+    fn thanks_can_be_the_end_of_a_message(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.engine.has_typed.set(true);
+        hear(&desk, [open(), over("Thank you so much.")], cx);
+        assert_eq!(submitted(&desk), ["Thank you so much."]);
+        hear(&desk, [open(), over("Okay."), over("Great.")], cx);
+        assert_eq!(submitted(&desk).len(), 1, "that is for openctrl");
+        hear(&desk, [open(), over("Good night.")], cx);
+        assert_eq!(submitted(&desk).len(), 1);
         assert!(desk.has_said(BarEvent::Dismissed));
     }
 
@@ -2654,6 +2682,57 @@ pub mod tests {
         // The next time they know what they are asked.
         hear(&desk, [Moment::Starting, over("Shopping")], cx);
         assert_eq!(*desk.engine.answered.borrow(), ["Shopping"]);
+    }
+
+    /// The question about the second sentence comes while they say the third one.
+    #[gpui::test]
+    fn who_goes_on_dictating_loses_no_sentence(cx: &mut TestAppContext) {
+        let asked = || Scene::Question {
+            progress: Progress::default(),
+            title: "Write this, or do it?".into(),
+            about: "I need the new one.".into(),
+            choices: ["Write it", "Do it"]
+                .map(|label| Choice {
+                    label: label.into(),
+                    weight: Weight::Quiet,
+                })
+                .into(),
+            write: false,
+            by_voice: ByVoice::WhileDictating,
+        };
+        for (words, is_kept) in [
+            ("Please send it to Kim.", true),
+            ("Thank you.", true),
+            ("Write it", true),
+            // They answer nothing that the person has seen.
+            ("Yes.", false),
+            ("Good night.", false),
+        ] {
+            let desk = Desk::new(cx);
+            hear(&desk, [open(), over("I need the new one.")], cx);
+            hear(&desk, [Moment::Starting], cx);
+            desk.show(asked(), cx);
+            hear(&desk, [says(words), over(words)], cx);
+            assert_eq!(
+                submitted(&desk).len(),
+                if is_kept { 2 } else { 1 },
+                "{words}"
+            );
+            assert!(desk.engine.pressed.borrow().is_empty(), "{words}");
+            assert!(!desk.has_said(BarEvent::Dismissed), "{words}");
+            // From now on they have seen it.
+            desk.show(asked(), cx);
+            hear(&desk, [over("Thank you very much.")], cx);
+            assert_eq!(submitted(&desk).last().unwrap(), "Thank you very much.");
+            hear(&desk, [], cx);
+            desk.show(asked(), cx);
+            hear(&desk, [over("Write it.")], cx);
+            assert_eq!(
+                *desk.engine.pressed.borrow(),
+                [Action::Choose(0)],
+                "{words}"
+            );
+        }
     }
 
     #[gpui::test]

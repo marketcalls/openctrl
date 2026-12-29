@@ -384,6 +384,9 @@ impl Judge<'_> {
         if !matches!(started, Decision::Go) {
             return started;
         }
+        if self.is_moved_where_they_clicked(onto) {
+            return Decision::Go;
+        }
         // What was read there may have asked for it as well, but there it stays among the same things.
         let elsewhere = !self.reaches_only(|place| !self.told.read_elsewhere(place));
         let led = self.told.read_foreign_text && elsewhere && !self.told.names(&onto.name);
