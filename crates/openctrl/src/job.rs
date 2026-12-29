@@ -97,6 +97,8 @@ pub struct Job {
     earlier: Vec<Earlier>,
     /// Comes before the AI, or instead of it. With the person's words.
     local: Option<(AtOnce, Told)>,
+    /// Nothing fit, but there is more in the window than the list showed.
+    in_part: bool,
     /// Dollars of this task that were already added to the day.
     counted: f64,
     /// Dollars that the person allowed in addition.
@@ -119,6 +121,7 @@ impl Job {
             fresh: Some(wish),
             earlier: Vec::new(),
             local: None,
+            in_part: false,
             counted: 0.0,
             more: 0.0,
             end: End::nothing(),
@@ -206,6 +209,9 @@ impl Job {
         if self.fresh.as_ref().is_some_and(says_thanks) {
             return Ok(self.over(Outcome::Done("You are welcome".into()), tools));
         }
+        if std::mem::take(&mut self.in_part) && tools.ai()?.is_none() {
+            return Ok(self.over(Outcome::Said(IN_PART.into()), tools));
+        }
         if let Some((AtOnce::Touch(touch), _)) = &self.local
             && let Some(why) = not_here(touch)
             && tools.ai()?.is_none()
@@ -283,6 +289,7 @@ impl Job {
             fresh: None,
             earlier: Vec::new(),
             local: None,
+            in_part: false,
             counted: meter.counted.get(),
             more: match report.outcome {
                 Outcome::TooExpensive => first.per_command + over_the_limits(meter.counted.get()),
@@ -306,7 +313,7 @@ impl Job {
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
     /// person allowed openctrl to notice keys. Nothing if the AI has to do it.
     fn at_once(
-        &self,
+        &mut self,
         tools: &dyn Tools,
         face: &mut Face,
         signal: &Signal,
@@ -335,6 +342,10 @@ impl Job {
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
             Touched::Nothing => return Ok(None),
+            Touched::NotInPart => {
+                self.in_part = true;
+                return Ok(None);
+            }
             Touched::Which(numbered) => {
                 forget_the_question(typed);
                 let places = numbered.places();
@@ -547,6 +558,9 @@ fn done_so_far(progress: &Progress) -> End {
     })
 }
 
+/// An AI can scroll by itself.
+const IN_PART: &str = "There is more here than I can list.\nScroll a little, and say it again.";
+
 /// What helps a person who has no AI.
 fn not_here(touch: &Touch) -> Option<String> {
     match touch {
@@ -639,6 +653,8 @@ pub mod tests {
         pub thinking: Mutex<()>,
         /// What stands in the field with the caret. Without it, there is no field.
         pub text: Mutex<Option<String>>,
+        /// There is more in the window than the list shows.
+        pub cut: Mutex<bool>,
     }
 
     impl FakeTools {
@@ -830,6 +846,7 @@ pub mod tests {
                 .into_iter()
                 .chain(field)
                 .collect(),
+                cut: *self.0.cut.lock().unwrap(),
                 ..Look::default()
             })
         }

@@ -227,14 +227,17 @@ fn a_look_shows_what_is_in_the_window_and_never_a_password() {
 
 #[test]
 #[ignore = "needs a screen"]
-fn of_too_many_controls_the_useful_ones_come_first() {
+fn of_many_controls_the_useful_ones_come_first() {
     let mut desk = Desk::new(&["--many"]);
     let look = desk.look();
-    assert!(look.cut);
-    assert_eq!(look.controls.len(), MOST_CONTROLS);
+    assert!(!look.cut && look.controls.len() <= MOST_CONTROLS);
     assert!(control(&look, Role::TextField, "Name").focused);
-    let texts = look.controls.iter().filter(|it| it.role == Role::Text);
-    assert_eq!(texts.count(), 0, "texts pushed out things that can be used");
+    let is_text = |it: &Control| it.role == Role::Text;
+    let texts = look.controls.iter().position(is_text).unwrap();
+    // An AI gets only the first ones, and no text may push out something that can be used.
+    assert!(texts > 150, "{texts}");
+    let is_button = |it: &Control| it.role == Role::Button;
+    assert!(!look.controls[texts..].iter().any(is_button));
 }
 
 #[test]

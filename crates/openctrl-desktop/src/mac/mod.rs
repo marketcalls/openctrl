@@ -61,8 +61,8 @@ use window::Windows;
 
 pub use input::marker;
 
-/// As many as the AI gets at once.
-const MOST_CONTROLS: usize = 150;
+/// As many as can get a number. An AI gets fewer of them, and the task loop sees to that.
+const MOST_CONTROLS: usize = 400;
 /// For one look at a window, whatever is in it.
 const LOOK: Duration = Duration::from_secs(1);
 const MOST_NODES: usize = 3000;

@@ -73,10 +73,12 @@ pub enum Touched {
     Which(Numbered),
     /// Nothing here fits the words.
     Nothing,
+    /// The same, but there is more in the window than the list shows.
+    NotInPart,
 }
 
-/// Up to this number. More would cover each other, and nobody can read them.
-const MOST_NUMBERS: usize = 200;
+/// Up to this number, which is as many as a look holds. More would cover each other, and nobody can read them.
+const MOST_NUMBERS: usize = 400;
 
 pub fn read(text: &str) -> Option<Touch> {
     if let Some((text, field)) = text::read(text) {
@@ -241,7 +243,11 @@ impl Touch {
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
                 let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
                 let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
-                    return Touched::Nothing;
+                    let is_there = |name: &String| !names::called(name, &fields).is_empty();
+                    return match field {
+                        Some(name) if !is_there(name) => nothing(&look),
+                        _ => Touched::Nothing,
+                    };
                 };
                 let is_same = |it: &Typed| it.field(&look).is_some_and(|it| it.id == field.id);
                 let before = last.take().filter(is_same);
@@ -262,7 +268,11 @@ impl Touch {
             Touch::Named(name, how) => {
                 let found = names::called(name, &look.controls);
                 let control = match &found[..] {
-                    [] => return Touched::Nothing,
+                    [] => return nothing(&look),
+                    // The one with this very name may be among those that are missing.
+                    [control] if look.cut && !names::is_whole(name, control) => {
+                        return Touched::Which(Numbered::Controls(in_order(found)));
+                    }
                     [control] => *control,
                     _ => return Touched::Which(Numbered::Controls(in_order(found))),
                 };
@@ -313,6 +323,14 @@ impl Touch {
 
 const NOT_THERE: &str = "It is not there any more. Say \u{201c}show numbers\u{201d} again.";
 const MOVED: &str = "Dragged it there";
+
+/// Nothing with this name.
+fn nothing(look: &Look) -> Touched {
+    match look.cut {
+        true => Touched::NotInPart,
+        false => Touched::Nothing,
+    }
+}
 
 fn typed_it() -> Outcome {
     Outcome::Done("Typed it".into())

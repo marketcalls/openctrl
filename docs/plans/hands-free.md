@@ -23,6 +23,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
+- **If a window holds more than openctrl can list** (400 things that can be seen), it says so: "Scroll a little, and say it again."
+  Then a part of a name is not enough either, and what fits gets a number.
 - **The same rules as everywhere.** "Click Send" asks like a click by the AI, because a video in the room could say it, too.
 - **A number counts only while it is on the screen.** After a click, after scrolling and after a minute it is gone. The control is
   looked for again before it is pressed, and has to have the same name in the same place.

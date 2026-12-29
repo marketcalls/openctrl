@@ -1754,6 +1754,19 @@ pub mod tests {
         assert!(matches!(numbers, Scene::Numbers(places) if places.len() == 3));
     }
 
+    #[test]
+    fn if_the_window_holds_more_than_the_list_it_says_so() {
+        let tools = FakeTools::saying([new_note()]);
+        *tools.0.cut.lock().unwrap() = true;
+        *tools.0.no_ai.lock().unwrap() = true;
+        let said = Desk::with(tools.clone(), "click pink elephant").answer();
+        assert!(said.contains("more here than I can list"), "{said}");
+        // An AI scrolls by itself.
+        *tools.0.no_ai.lock().unwrap() = false;
+        let scene = Desk::with(tools.clone(), "click pink elephant").after_the_pause();
+        assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
+    }
+
     /// The person adds something while a click has turned into a task.
     #[test]
     fn a_click_that_the_ai_takes_over_hears_what_is_added() {

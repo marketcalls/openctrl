@@ -1,3 +1,4 @@
+mod cut;
 mod grid;
 
 use super::keys::Wanted;
@@ -24,6 +25,8 @@ struct Desk {
     /// All of a text of which the list shows only the beginning.
     long: String,
     window: u64,
+    /// There is more in the window than the list shows.
+    cut: bool,
     picture: Option<Picture>,
     /// What stands in the picture. Nothing if nobody can read it.
     written: Option<Vec<Vec<Word>>>,
@@ -96,6 +99,7 @@ impl Desktop for Desk {
             front: self.app(),
             window: Some(then.map_or_else(|| self.window(), |(_, window)| window.clone())),
             controls: self.controls.clone(),
+            cut: self.cut,
             picture: self.picture.clone().filter(|_| picture),
             ..Look::default()
         })

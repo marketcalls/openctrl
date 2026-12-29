@@ -76,6 +76,15 @@ pub(super) fn called<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control
     whole.into_iter().map(|(_, control)| control).collect()
 }
 
+/// Whether the person has said all of its name.
+pub(super) fn is_whole(name: &str, control: &Control) -> bool {
+    let words = heard(name);
+    let is_called = |words: &[String]| fit(words, &heard(&control.name)) == Some(0);
+    let of_its_kind =
+        |(words, roles): (Vec<String>, &[Role])| roles.contains(&control.role) && is_called(&words);
+    is_called(&words) || without_kind(&words).is_some_and(of_its_kind)
+}
+
 /// The only one with exactly this name. An error if something else fits, too, so that nobody can tell.
 pub(super) fn named<'a>(name: &str, controls: &'a [Control]) -> Result<Option<&'a Control>, ()> {
     match best(&heard(name), controls, None)[..] {

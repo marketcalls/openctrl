@@ -253,6 +253,24 @@ fn a_control_from_a_look_that_is_long_gone_is_not_looked_for_by_its_name() {
     assert_eq!(desk.mac.find(&send, &first), Err(Trouble::Gone));
 }
 
+/// A list of mails on a large display, with a tick box, a star and a link for each.
+#[test]
+fn what_stands_lowest_in_a_full_window_can_be_pressed_too() {
+    let mail = |number: u32| {
+        format!(
+            "AXGroup\n  AXCheckBox Choose {number}\n  AXButton Star {number}\n  AXLink Mail {number}\n"
+        )
+    };
+    let mails: String = (1..=80).map(mail).collect();
+    let (mut desk, _) = Desk::new(&mails);
+    fake::set(&desk.app.window, "AXSize", Value::Size(900.0, 20_000.0));
+    let look = desk.look();
+    assert!(!look.cut);
+    let last = Action::Press(id(&look, "Star 80"));
+    assert_eq!(desk.run(&look, last), Ok(None));
+    assert_eq!(desk.sent(), ["AXPress"]);
+}
+
 // What is around it
 
 #[test]
