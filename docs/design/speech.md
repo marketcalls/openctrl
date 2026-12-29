@@ -87,7 +87,9 @@ All of this is a [Call].
   release page, so that it cannot vanish, is still to do. It lands in the app's data folder. A broken download continues. The
   SHA-256 of every file is built into the app. Only expected files are unpacked,
   and a wrong one is deleted and never loaded. Settings has "Delete". It needs 1.3 GB free at first, then 0.7 GB.
-- **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes.
+- **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. English
+  has a model of its own that knows nothing else, so Settings shows the language above "Download" and says there what gets loaded.
+  It also says that short commands without AI work in English only, and in Hindi just open, close and stop.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
   starts when listening starts and ends 60 s after the last use. Then all its memory is back, and a crash stays in there.
 - **Key for the bar.** Hold Option + Space (Windows: the shortcut of the bar there) and speak. A tap opens the bar as before.
@@ -101,7 +103,8 @@ All of this is a [Call].
 - **Recording.** The crate `cpal` 0.18.2 (Apache 2.0), one channel, 16,000 samples a second for the model, with 0.4 s of quiet
   added before and 1 s after. 2 minutes at most, with a warning 10 s before. No noise filter: the models ignored noise.
 - **Microphone.** If the system's choice is a Bluetooth headset, openctrl takes the built-in one, because the headset would
-  switch its music to telephone quality. If there is no other, it uses the headset. The person can choose.
+  switch its music to telephone quality. If there is no other, it uses the headset. The person can choose. Settings names the
+  microphone that openctrl uses instead of the headset, and says when the music gets worse.
 - **Permission.** Asked for in Settings, or at the first use. macOS may deliver plain silence without it,
   so the state is checked first. On Windows openctrl leads to the switch for desktop apps in the privacy settings.
 - **What the person sees.** The bar, or for a field a small bubble at the bottom of the screen that never takes the keyboard: a
@@ -169,7 +172,8 @@ A person can choose Sarvam instead of the model on this computer, under Settings
 7. **The headset disconnects:** what was heard stays, and the bubble says that it stopped. It does not take another microphone.
 8. **Too little memory, a slow computer, a crash of the helper:** openctrl says so and shows what it has.
 9. **Silence or a fan:** nothing is typed. Other people's voices can be written down, but the bubble shows it, and Esc drops it.
-10. **The wrong language is set:** the text is nonsense. Settings shows which one it is. The bubble could name it, too.
+10. **The wrong language is set:** the text is nonsense. Settings shows which one it is, before the download too. The bubble could
+    name it, too.
 11. **A misheard command,** such as "delete": the rules judge the real button, and deleting always asks.
 
 ## Tasks

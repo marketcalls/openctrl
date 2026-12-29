@@ -80,7 +80,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Stop, wait, go on and close the bar by voice, in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
-| Choice of microphone and language for it | 1 |
+| Choice of microphone and language for it; Settings names the microphone that it uses instead of a headset (built) | 1 |
 | Voice scrolling, also steady until the user speaks | 4 |
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |
 | Optional cloud transcription for all speech, with the user's own key, for 22 Indian languages and English, which it notices by itself; commands in any of them are understood through their English; never while a password field is active (built) | 1 |

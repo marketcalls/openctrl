@@ -9,7 +9,10 @@ use crate::bar::tests::FakeEngine;
 use crate::bubble::Bubble;
 use crate::events::Events;
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
-use crate::home::{Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel};
+use crate::home::{
+    AboutMicrophone, Commands, Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel,
+    Understands,
+};
 use crate::note::{Card, Frame, Words};
 use crate::numbers::Sheet;
 use crate::place::{Display, Mark, Spot};
@@ -571,6 +574,7 @@ fn first_start() {
         ("2-key", Step::Key),
         ("2-agent", Step::Agent),
         ("3-allow", Step::Allow),
+        ("3-allow-again", Step::Allow),
         ("4-try", Step::Try),
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
@@ -605,17 +609,29 @@ fn first_start() {
             let shown = |window: &mut Window, cx: &mut gpui::App| {
                 let shortcuts = Box::new(FakeShortcuts::default());
                 let preferences = cx.new(|_| Preferences::new(Rc::new(home), shortcuts));
-                cx.new(|cx| {
-                    let mut setup = SetupWindow::new(preferences, window, cx);
+                let shown = preferences.clone();
+                let setup = cx.new(|cx| {
+                    let mut setup = SetupWindow::new(shown, window, cx);
                     setup.show_step(step, window, cx);
                     setup
-                })
+                });
+                if name.ends_with("-again") {
+                    preferences.update(cx, wants_new_start);
+                }
+                setup
             };
             let window = cx.open_window(setup::SIZE, shown).unwrap();
             cx.run_until_parked();
             save(&mut cx, window.into(), &format!("setup-{name}-{look}.png"));
         }
     }
+}
+
+/// The person has allowed the screen, and a task is in the way of the new start.
+fn wants_new_start(preferences: &mut Preferences, cx: &mut Context<Preferences>) {
+    preferences.ask_for(2, cx);
+    let why = "A task still runs. Stop it or wait for its end, then click again.";
+    preferences.set_not_again(Some(why), cx);
 }
 
 fn saved_tasks() -> Vec<SavedTask> {
@@ -650,7 +666,9 @@ fn settings_pages() {
         ("ai-key", View::Page(Page::Ai)),
         ("ai-search", View::Page(Page::Ai)),
         ("speech", View::Page(Page::Speech)),
+        ("speech-hindi", View::Page(Page::Speech)),
         ("speech-ready", View::Page(Page::Speech)),
+        ("speech-headset", View::Page(Page::Speech)),
         ("speech-service", View::Page(Page::Speech)),
         ("speech-service-key", View::Page(Page::Speech)),
         ("saved", View::Page(Page::Saved)),
@@ -658,6 +676,7 @@ fn settings_pages() {
         ("privacy", View::Page(Page::Privacy)),
         ("updates", View::Page(Page::Updates)),
         ("permissions", View::Permissions),
+        ("permissions-again", View::Permissions),
         ("apps", View::HiddenApps),
         ("sites", View::HiddenSites),
         ("messengers", View::Messengers),
@@ -718,6 +737,25 @@ fn settings_pages() {
                 speech.model = SpeechModel::Ready;
                 speech.microphone_allowed = false;
             }
+            if name == "speech-hindi" {
+                home.first.speech.language = Some("hi-IN".into());
+                let mut speech = home.speech.borrow_mut();
+                speech.model = SpeechModel::Missing {
+                    size: 475_271_763,
+                    here: 0,
+                };
+                speech.understands = Some(Understands {
+                    language: "Hindi".into(),
+                    others: 27,
+                    commands: Commands::Few,
+                });
+            }
+            if name == "speech-headset" {
+                let mut speech = home.speech.borrow_mut();
+                speech.model = SpeechModel::Ready;
+                speech.about_microphone =
+                    Some(AboutMicrophone::InsteadOfHeadset("Built-in".into()));
+            }
             if name.starts_with("speech-service") {
                 home.first.speech.by = SpeechBy::Sarvam;
                 home.speech.borrow_mut().service.has_key = name == "speech-service";
@@ -733,13 +771,22 @@ fn settings_pages() {
                 };
                 let updates = updates(Rc::new(updater), &preferences, cx);
                 updates.update(cx, |updates, cx| updates.look(cx));
-                cx.new(|cx| {
-                    let mut settings = SettingsWindow::new(preferences, updates, window, cx);
+                let shown = preferences.clone();
+                let settings = cx.new(|cx| {
+                    let mut settings = SettingsWindow::new(shown, updates, window, cx);
                     settings.show(page, window, cx);
                     settings
-                })
+                });
+                if name.ends_with("-again") {
+                    preferences.update(cx, wants_new_start);
+                }
+                settings
             };
-            let window = cx.open_window(settings::SIZE, shown).unwrap();
+            let mut size = settings::SIZE;
+            if name == "speech-headset" {
+                size.height = px(900.0); // or the row for the microphone is out of view
+            }
+            let window = cx.open_window(size, shown).unwrap();
             cx.run_until_parked();
             if name == "ai-search" {
                 let search = window.update(&mut cx, |settings, window, cx| {

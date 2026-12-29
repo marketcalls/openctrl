@@ -82,6 +82,7 @@ pub struct SpeechNow {
     /// Those that can be held to speak into a field, the best one first.
     pub keys: Vec<HoldKey>,
     pub microphones: Vec<Choice>,
+    pub about_microphone: Option<AboutMicrophone>,
     pub languages: Vec<Choice>,
     /// The name of the language of the system, if openctrl understands it.
     pub system_language: Option<String>,
@@ -93,6 +94,15 @@ pub struct SpeechNow {
 pub struct SpeechService {
     pub has_key: bool,
     pub languages: Vec<Choice>,
+}
+
+/// What the person would not expect of the microphone that openctrl uses now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AboutMicrophone {
+    /// The system uses a headset, and openctrl this one, so that the music stays good.
+    InsteadOfHeadset(String),
+    /// The music of the headset gets worse meanwhile.
+    OnlyHeadset,
 }
 
 /// What is on this computer, or can be loaded, understands these languages.
@@ -444,6 +454,7 @@ pub mod tests {
                 microphones: [("inside", "Built-in"), ("cable", "Headset")]
                     .map(choice)
                     .into(),
+                about_microphone: None,
                 languages: languages.map(choice).into(),
                 system_language: Some("English".into()),
                 service: SpeechService {

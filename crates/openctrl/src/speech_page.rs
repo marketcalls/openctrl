@@ -6,10 +6,12 @@ use crate::services::Store;
 use crate::speech_service;
 use openctrl_core::settings::Speech;
 use openctrl_desktop::hold::CHOICES;
-use openctrl_desktop::microphone::{self, Microphone, Permission};
+use openctrl_desktop::microphone::{self, Microphone, Permission, Why, choose};
 use openctrl_desktop::{apps, language as system, permissions};
 use openctrl_speech::{LANGUAGES, Language, Model};
-use openctrl_ui::{Choice, Commands, SpeechModel, SpeechNow, SpeechService, Understands};
+use openctrl_ui::{
+    AboutMicrophone, Choice, Commands, SpeechModel, SpeechNow, SpeechService, Understands,
+};
 use std::collections::HashSet;
 
 #[derive(Clone)]
@@ -37,6 +39,7 @@ impl SpeechPage {
             language,
             system.as_deref(),
             microphone::list().unwrap_or_default(),
+            set.microphone.as_deref(),
             microphone::permission(),
             permissions::granted(permissions::Permission::WatchInput),
         );
@@ -115,6 +118,7 @@ fn about(
     language: Option<&Language>,
     system: Option<&str>,
     microphones: Vec<Microphone>,
+    wanted: Option<&str>,
     microphone: Permission,
     keys_allowed: bool,
 ) -> SpeechNow {
@@ -123,6 +127,14 @@ fn about(
         format!("{}. {}.", model.name, model.license)
     });
     let system = system.and_then(Language::read);
+    let about_microphone = choose(&microphones, wanted).and_then(|used| match used.why {
+        Why::Wanted | Why::System => None,
+        Why::InsteadOfHeadset => {
+            let name = used.microphone.name.clone();
+            Some(AboutMicrophone::InsteadOfHeadset(name))
+        }
+        Why::OnlyHeadset => Some(AboutMicrophone::OnlyHeadset),
+    });
     let microphones = microphones.into_iter().map(|one| Choice {
         id: one.id,
         name: one.name,
@@ -139,6 +151,7 @@ fn about(
         keys_allowed,
         keys: CHOICES.to_vec(),
         microphones: microphones.collect(),
+        about_microphone,
         languages: languages.collect(),
         system_language: system.map(|language| language.name.into()),
         service: SpeechService::default(),
@@ -164,6 +177,7 @@ mod tests {
             Language::read(language),
             Some(system),
             vec![cable],
+            None,
             microphone,
             true,
         )
@@ -176,6 +190,40 @@ mod tests {
         assert!(page("en-US").contains(MODELS[0].name));
         assert!(page("hi-IN").contains(MODELS[1].license));
         assert_eq!(page("ta-IN"), "", "nothing would be loaded");
+    }
+
+    /// Nobody would find out why they are hard to understand.
+    #[test]
+    fn a_microphone_that_is_not_the_one_of_the_system_is_named() {
+        let microphone = |id: &str, kind, is_default| Microphone {
+            id: id.into(),
+            name: format!("{id} microphone"),
+            kind,
+            is_default,
+        };
+        let headset = || microphone("Headset", Kind::Bluetooth, true);
+        let inside = |is_default| microphone("Inside", Kind::BuiltIn, is_default);
+        let told = |all, wanted| {
+            let page = about(
+                SpeechModel::Ready,
+                None,
+                None,
+                all,
+                wanted,
+                Permission::Allowed,
+                true,
+            );
+            page.about_microphone
+        };
+        let another = AboutMicrophone::InsteadOfHeadset("Inside microphone".into());
+        assert_eq!(told(vec![headset(), inside(false)], None), Some(another));
+        assert_eq!(told(vec![headset(), inside(false)], Some("Headset")), None);
+        assert_eq!(
+            told(vec![headset()], None),
+            Some(AboutMicrophone::OnlyHeadset)
+        );
+        assert_eq!(told(vec![inside(true)], None), None);
+        assert_eq!(told(vec![], None), None);
     }
 
     #[test]

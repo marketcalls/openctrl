@@ -818,7 +818,7 @@ pub mod tests {
     use super::ai::limits;
     use super::*;
     use crate::home::tests::{FakeHome, FakeShortcuts};
-    use crate::home::{Commands, OpenAgain, SpeechModel, Understands};
+    use crate::home::{AboutMicrophone, Commands, OpenAgain, SpeechModel, Understands};
     use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -1350,14 +1350,35 @@ pub mod tests {
         let mut top = |name: &'static str| desk.view(cx).debug_bounds(name).expect(name).top();
         assert!(top("What understands speech") < top("Language"));
         assert!(top("Language") < top("Download"));
-        const HINDI: &str = "464 MB to load once, for Hindi and 27 other languages, English too.";
-        desk.home.speech.borrow_mut().understands = Some(Understands {
-            language: "Hindi".into(),
-            others: 27,
-            commands: Commands::Few,
-        });
-        look_again(cx);
-        assert!(desk.shows(HINDI, cx));
+        const OTHER: &str = "464 MB to load once, for Hindi and 27 other languages, English too.";
+        const FEW: &str = "Short commands without AI work in English only, except open, close and stop. For Tamil and other \
+                           Indian languages choose Sarvam above.";
+        const NOTHING: &str = "Short commands without AI work in English only.";
+        for (commands, about) in [(Commands::Few, FEW), (Commands::Nothing, NOTHING)] {
+            assert!(!desk.shows(about, cx));
+            desk.home.speech.borrow_mut().understands = Some(Understands {
+                language: "Hindi".into(),
+                others: 27,
+                commands,
+            });
+            look_again(cx);
+            assert!(desk.shows(OTHER, cx) && desk.shows(about, cx), "{about}");
+        }
+    }
+
+    #[gpui::test]
+    fn whoever_wears_a_headset_reads_which_microphone_hears_them(cx: &mut TestAppContext) {
+        const INSTEAD: &str = "Uses “Built-in”, so that the music in your headset stays good. To speak into the headset, \
+                               choose it here.";
+        const ONLY: &str = "Your music sounds worse while openctrl listens.";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.shows(INSTEAD, cx) && !desk.shows(ONLY, cx));
+        let instead = AboutMicrophone::InsteadOfHeadset("Built-in".into());
+        for (about, text) in [(instead, INSTEAD), (AboutMicrophone::OnlyHeadset, ONLY)] {
+            desk.home.speech.borrow_mut().about_microphone = Some(about);
+            look_again(cx);
+            assert!(desk.shows(text, cx), "{text}");
+        }
     }
 
     #[gpui::test]

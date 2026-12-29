@@ -1,7 +1,7 @@
 //! Speaking to openctrl: what understands it, the keys, the microphone and the language.
 
 use super::*;
-use crate::home::{Choice, Commands, SpeechModel, SpeechNow, Understands};
+use crate::home::{AboutMicrophone, Choice, Commands, SpeechModel, SpeechNow, Understands};
 use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{Speech, SpeechBy};
 
@@ -163,6 +163,19 @@ fn about_language(by: SpeechBy, set: &Speech, here: Option<&Understands>) -> &'s
     }
 }
 
+/// Or nobody would know why they are hard to understand, or why their music sounds worse.
+fn about_microphone(now: &SpeechNow) -> String {
+    match &now.about_microphone {
+        None => String::new(),
+        Some(AboutMicrophone::InsteadOfHeadset(name)) => format!(
+            "Uses “{name}”, so that the music in your headset stays good. To speak into the headset, choose it here."
+        ),
+        Some(AboutMicrophone::OnlyHeadset) => {
+            "Your music sounds worse while openctrl listens.".into()
+        }
+    }
+}
+
 fn languages(now: &SpeechNow, by: SpeechBy) -> Options<Option<String>> {
     if by == SpeechBy::Sarvam {
         let any = ("Whatever you speak".into(), None);
@@ -295,16 +308,10 @@ impl SettingsWindow {
             self.speech.by.clone(),
         )];
         // Before the download, because it depends on the language.
-        first.push(row(
-            "Language",
-            about_language(
-                by,
-                &self.preferences.read(cx).settings().speech,
-                now.understands.as_ref(),
-            ),
-            theme,
-            self.speech.language.clone(),
-        ));
+        let set = &self.preferences.read(cx).settings().speech;
+        let text = about_language(by, set, now.understands.as_ref());
+        let language = row("Language", text, theme, self.speech.language.clone());
+        first.push(language.debug_selector(|| text.into()));
         first.push(match by {
             SpeechBy::ThisComputer => self.speech_model(now, cx),
             SpeechBy::Sarvam => self.speech_key(now, cx),
@@ -351,6 +358,7 @@ impl SettingsWindow {
                 switch(NAME, hands_free, theme, change_hands_free),
             )
         });
+        let about_microphone = about_microphone(now);
         let mut list: Vec<_> = listens.into_iter().collect();
         list.extend([
             row(
@@ -371,7 +379,13 @@ impl SettingsWindow {
                 theme,
                 self.speech.key.clone(),
             ),
-            row("Microphone", "", theme, self.speech.microphone.clone()),
+            row(
+                "Microphone",
+                about_microphone.clone(),
+                theme,
+                self.speech.microphone.clone(),
+            )
+            .debug_selector(|| about_microphone),
         ]);
         const WHEN: &str = "only while you hold the key or the bar shows that it listens";
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);
