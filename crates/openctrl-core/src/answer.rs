@@ -1,6 +1,8 @@
 //! What a person says to a question on the screen, so that nobody needs a hand to answer one.
 
+use crate::indian;
 use crate::scene::{Choice, Weight};
+use crate::short::{Short, short};
 use crate::spoken::plain_words;
 
 /// How a yes can be spoken.
@@ -91,15 +93,44 @@ const PLACES: [[&str; 3]; 5] = [
 
 /// `number` is the one that the question shows now.
 pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said {
+    // Who says "one second" does not want the second one.
+    let waits = short(words) == Some(Short::Wait);
     let words = without_do(plain_words(words));
+    let judge = |words: &[String]| {
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        if words.is_empty() {
+            return Said::Other;
+        }
+        if let Some(place) = picked(&words, choices, waits) {
+            return Said::Choice(place);
+        }
+        yes_or_no(&words, choices).unwrap_or_else(|| for_a_button(&words, choices, yes, number))
+    };
+    match judge(&words) {
+        Said::Other => in_english(&words).map_or(Said::Other, |words| judge(&words)),
+        said => said,
+    }
+}
+
+/// "Yes 47" for "हाँ 47". Nothing if there is more in the words than a yes or a no and numbers. The words count only as a whole,
+/// because one of them can be a part of something else, such as "हो" in "हो गया".
+fn in_english(words: &[String]) -> Option<Vec<String>> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    if words.is_empty() {
-        return Said::Other;
-    }
-    if let Some(place) = picked(&words, choices) {
-        return Said::Choice(place);
-    }
-    yes_or_no(&words, choices).unwrap_or_else(|| for_a_button(&words, choices, yes, number))
+    let (numbers, mut rest) = numbers(&words);
+    rest.dedup();
+    let rest = rest.join(" ");
+    let mut known = indian::SHORT.iter();
+    let (short, _) = known.find(|(_, phrases)| phrases.contains(&rest.as_str()))?;
+    let word = match short {
+        Short::Yes => "yes",
+        Short::No => "no",
+        _ => return None,
+    };
+    // Two numbers stay two.
+    let numbers = numbers
+        .iter()
+        .flat_map(|number| ["and".into(), number.to_string()]);
+    Some([word.into()].into_iter().chain(numbers).collect())
 }
 
 /// To a question with one button that does it and one that does not.
@@ -297,67 +328,134 @@ fn can_mean(words: &[&str], label: &str) -> bool {
     plain == words || (!opposite && same)
 }
 
-/// One of the answers that are as good as each other, by its name or its place.
-fn picked(words: &[&str], choices: &[Choice]) -> Option<usize> {
+/// One of the answers that are as good as each other, by its name or its place. Nothing if the name says another one than the
+/// place, because then nobody can tell.
+fn picked(words: &[&str], choices: &[Choice], waits: bool) -> Option<usize> {
+    let labels: Vec<_> = quiet(choices)
+        .map(|(at, choice)| (at, &choice.label, in_digits(&plain_words(&choice.label))))
+        .collect();
     let only = |is: &dyn Fn(&[String]) -> bool| {
-        let can = quiet(choices).filter(|(_, choice)| can_mean(words, &choice.label));
-        let mut found = can.filter(|(_, choice)| is(&plain_words(&choice.label)));
+        let can = labels.iter().filter(|(_, label, _)| can_mean(words, label));
+        let mut found = can.filter(|(.., label)| is(label));
         let first = found.next()?.0;
         found.next().is_none().then_some(first)
     };
-    let short: Vec<_> = words
+    let same = |said: &[String]| {
+        only(&|label| label.len() == said.len() && label.iter().zip(said).all(|(a, b)| is_it(a, b)))
+    };
+    let part = |said: &[String]| {
+        only(&|label| {
+            said.iter()
+                .all(|word| label.iter().any(|it| is_it(it, word)))
+        })
+    };
+    let says_nothing = |words: &[String]| words.iter().all(|word| POINTS.contains(&word.as_str()));
+    let all = in_digits(words);
+    if says_nothing(&all) {
+        return None;
+    }
+    if let Some(place) = same(&all) {
+        return Some(place);
+    }
+    if waits {
+        return part(&all);
+    }
+    let mut short = all.clone();
+    short.retain(|word| !PICKS.contains(&word.as_str()));
+    let points = ["number", "option"].iter().any(|it| words.contains(it))
+        || !short.is_empty() && words.contains(&"one");
+    if short.is_empty() && words.contains(&"one") {
+        short.push("one".into());
+    }
+    let name = part(&all).or_else(|| {
+        let short = Some(&short).filter(|short| !says_nothing(short))?;
+        same(short).or_else(|| part(short))
+    });
+    // Between "3 pm" and "4 pm", "three" is no place.
+    let has_numbers = labels.iter().any(|(.., label)| counts(label));
+    let place = place(&short, labels.len()).and_then(|(place, is_number)| {
+        let (at, ..) = labels.get(place)?;
+        Some((*at, is_number && has_numbers))
+    });
+    match (name, place) {
+        (Some(name), Some((place, _))) if points && name != place => None,
+        (None, Some((place, false))) => Some(place),
+        (name, _) => name,
+    }
+}
+
+/// The place that the words say, from 0, and whether they say it with a mere number.
+fn place(words: &[String], count: usize) -> Option<(usize, bool)> {
+    let [word] = words else {
+        return None;
+    };
+    if word == "last" {
+        return Some((count.checked_sub(1)?, false));
+    }
+    let number = digit(word).map(|digit| digit.to_string());
+    let word = number.as_ref().unwrap_or(word);
+    let place = PLACES
         .iter()
-        .copied()
-        .filter(|word| !PICKS.contains(word))
-        .collect();
-    for words in [words, &short] {
-        if words.iter().all(|word| POINTS.contains(word)) {
+        .position(|names| names.contains(&word.as_str()))?;
+    Some((place, number.is_some()))
+}
+
+/// "One" and "1" are the same, but only "one" can also count nothing, as in "the red one".
+fn is_it(one: &str, other: &str) -> bool {
+    one == other || [one, other].iter().all(|it| ["one", "1"].contains(it))
+}
+
+/// Whether there is a number in the name of an answer.
+fn counts(label: &[String]) -> bool {
+    label.first().is_some_and(|word| word == "one")
+        || label.iter().any(|word| word.starts_with(char::is_numeric))
+}
+
+/// With every number in digits, whether it was said or written, and alone, as in "3 pm" for "3pm". Only "one" stays.
+fn in_digits(words: &[impl AsRef<str>]) -> Vec<String> {
+    let is_place = |word: &str| {
+        let ending = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        ending.len() < word.len() && ["st", "nd", "rd", "th"].contains(&ending)
+    };
+    let mut pieces: Vec<String> = Vec::new();
+    for word in words.iter().map(AsRef::as_ref) {
+        if is_place(word) {
+            pieces.push(word.into());
             continue;
         }
-        let same = |label: &[String]| label == words;
-        let part = |label: &[String]| words.iter().all(|word| label.iter().any(|it| it == word));
-        if let Some(place) = only(&same).or_else(|| only(&part)) {
-            return Some(place);
-        }
+        let letters: Vec<_> = word.chars().collect();
+        let parts = letters.chunk_by(|a, b| a.is_numeric() == b.is_numeric());
+        pieces.extend(parts.map(|part| part.iter().collect::<String>()));
     }
-    let place = match short[..] {
-        [] if words.contains(&"one") => 0,
-        ["last"] => quiet(choices).count().checked_sub(1)?,
-        [word] => {
-            let word = digit(word).map_or_else(|| word.to_owned(), |digit| digit.to_string());
-            PLACES
-                .iter()
-                .position(|names| names.contains(&word.as_str()))?
-        }
-        _ => return None,
-    };
-    quiet(choices).nth(place).map(|(at, _)| at)
+    let mut all: Vec<String> = Vec::new();
+    let mut words = pieces.iter().map(String::as_str).peekable();
+    while let Some(word) = words.next() {
+        let number = if let Some(tens) = tens(word) {
+            let one = words.next_if(|next| digit(next).is_some_and(|it| it > 0));
+            Some(tens + one.and_then(digit).unwrap_or_default())
+        } else {
+            teen(word).or_else(|| digit(word)).or_else(|| whole(word))
+        };
+        let place = PLACES.iter().find(|names| names[0] == word);
+        all.push(match (number, place) {
+            (Some(number), _) if word != "one" => number.to_string(),
+            (_, Some([_, place, _])) => (*place).into(),
+            _ => word.into(),
+        });
+    }
+    all
 }
 
 /// Nothing if there is more in the words than one number, or none.
 pub(crate) fn only_number(words: &[&str]) -> Option<u32> {
-    const TEENS: [&str; 10] = [
-        "ten",
-        "eleven",
-        "twelve",
-        "thirteen",
-        "fourteen",
-        "fifteen",
-        "sixteen",
-        "seventeen",
-        "eighteen",
-        "nineteen",
-    ];
     let words = match words {
         ["number", words @ ..] => words,
         words => words,
     };
-    if let [word] = words {
-        let teen = TEENS.iter().position(|teen| teen == word);
-        let teen = teen.and_then(|teen| u32::try_from(teen + 10).ok());
-        if let Some(number) = teen.or_else(|| sounds_like(word)) {
-            return Some(number);
-        }
+    if let [word] = words
+        && let Some(number) = teen(word).or_else(|| sounds_like(word))
+    {
+        return Some(number);
     }
     match (numbers(words), words) {
         ((found, rest), _) if rest.is_empty() && found.len() == 1 => found.first().copied(),
@@ -435,6 +533,23 @@ fn sounds_like(word: &str) -> Option<u32> {
         "ate" => Some(8),
         _ => None,
     }
+}
+
+fn teen(word: &str) -> Option<u32> {
+    const TEENS: [&str; 10] = [
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    let place = TEENS.iter().position(|teen| *teen == word)?;
+    u32::try_from(place + 10).ok()
 }
 
 fn tens(word: &str) -> Option<u32> {
@@ -654,6 +769,172 @@ mod tests {
             answer("skip", &worked, ByVoice::Plainly, 47),
             Said::Choice(2)
         );
+    }
+
+    /// If "three" counted as a place here, the meeting would be at four.
+    #[test]
+    fn a_number_in_the_answers_counts_more_than_a_place() {
+        let said = |words: &str, labels: &[&str]| {
+            let labels: Vec<_> = labels.iter().map(|label| (*label, Weight::Quiet)).collect();
+            let mut labels = choices(&labels);
+            labels.extend(choices(&[("Skip", Weight::No)]));
+            match answer(words, &labels, ByVoice::Plainly, 47) {
+                Said::Choice(place) => Some(place),
+                Said::Other => None,
+                other => panic!("{words}: {other:?}"),
+            }
+        };
+        let times = ["2 pm", "3 pm", "4 pm"];
+        let joined = ["2pm", "3pm", "4pm"];
+        let tickets = ["Two tickets", "Three tickets", "Four tickets"];
+        for labels in [&times, &joined, &tickets] {
+            for (words, place) in [
+                ("Three.", Some(1)),
+                ("3", Some(1)),
+                ("३", Some(1)),
+                ("the third one", Some(2)),
+                ("The third.", Some(2)),
+                ("the last one", Some(2)),
+                ("the first one", Some(0)),
+                ("one", None),
+                ("five", None),
+                ("5", None),
+                // It could be the name or the place.
+                ("number three", None),
+                ("option 3", None),
+            ] {
+                assert_eq!(said(words, labels), place, "{words} of {labels:?}");
+            }
+        }
+        for words in ["three pm", "3 pm", "at 3pm please", "the three pm one"] {
+            let expected = (!words.starts_with("at")).then_some(1);
+            assert_eq!(said(words, &times), expected, "{words}");
+            assert_eq!(said(words, &joined), expected, "{words}");
+        }
+        assert_eq!(said("three tickets", &["2 tickets", "3 tickets"]), Some(1));
+
+        let halves = ["3 pm", "3:30 pm", "4 pm"];
+        assert_eq!(said("three", &halves), None, "two of them begin with it");
+        assert_eq!(said("3", &halves), None);
+        assert_eq!(said("three thirty", &halves), Some(1));
+        assert_eq!(said("four", &halves), Some(2));
+
+        let rooms = ["Room 12", "Room 14", "Room 21", "Room 20"];
+        for (words, place) in [
+            ("twelve", Some(0)),
+            ("fourteen", Some(1)),
+            ("room twenty one", Some(2)),
+            ("twenty", Some(3)),
+            ("two", None),
+            ("twenty two", None),
+            ("the second one", Some(1)),
+        ] {
+            assert_eq!(said(words, &rooms), place, "{words}");
+        }
+        let one = ["2 rooms", "1 room"];
+        assert_eq!(said("one", &one), Some(1));
+        assert_eq!(said("the second one", &one), Some(1));
+
+        let floors = ["3rd floor", "4th floor", "5th floor"];
+        assert_eq!(said("third", &floors), Some(0));
+        assert_eq!(said("the fourth floor", &floors), Some(1));
+        assert_eq!(said("the third one", &floors), None, "or the fifth floor");
+        // Here a number can only be a place, also beside a "one" that counts nothing.
+        let colors = ["The red one", "The blue one", "The green one"];
+        assert_eq!(said("number two", &colors), Some(1));
+        assert_eq!(said("two", &colors), Some(1));
+        assert_eq!(said("option 1", &["Option 2", "Option 1"]), Some(1));
+    }
+
+    /// "One second" is no wish for the second answer.
+    #[test]
+    fn whoever_asks_for_a_moment_chooses_nothing() {
+        let which = choices(&[
+            ("Photo Studio", Weight::Quiet),
+            ("Sound Studio", Weight::Quiet),
+            ("Second Hand Shop", Weight::Quiet),
+            ("Cancel", Weight::No),
+        ]);
+        for words in [
+            "One second.",
+            "a second",
+            "Just a second",
+            "one second please",
+        ] {
+            let said = answer(words, &which, ByVoice::Plainly, 47);
+            assert_eq!(said, Said::Other, "{words}");
+        }
+        let long = choices(&[("5 minutes", Weight::Quiet), ("One minute", Weight::Quiet)]);
+        let said = answer("one minute", &long, ByVoice::Plainly, 47);
+        assert_eq!(said, Said::Choice(1), "that is what it is called");
+    }
+
+    /// The model on this computer says nothing in English.
+    #[test]
+    fn a_yes_and_a_no_count_in_indian_languages_too() {
+        let said = |words: &str| answer(words, &send(), ByVoice::WithNumber, 47);
+        for words in [
+            "हाँ 47",
+            "हां, ४७।",
+            "जी हाँ 47",
+            "ठीक है 47",
+            "47 हाँ",
+            "हाँ 4 7",
+            "haan 47",
+            "ஆமாம் 47",
+            "சரி, 47.",
+            "అవును 47",
+            "ಹೌದು 47",
+            "അതെ 47",
+            "হ্যাঁ 47",
+            "હા 47",
+            "हो 47",
+            "ਹਾਂ 47",
+            "ہاں 47",
+        ] {
+            assert_eq!(said(words), YES, "{words}");
+            let by_hand = answer(words, &send(), ByVoice::Never, 47);
+            assert_eq!(by_hand, Said::HandMissing, "{words}");
+        }
+        for words in ["हाँ", "ठीक है।", "ஆமாம்", "हाँ हाँ"]
+        {
+            assert_eq!(said(words), Said::NumberMissing, "{words}");
+        }
+        for words in ["हाँ 48", "ஆமாம் 74", "हाँ 47 48", "47 हाँ 48", "हाँ 7"]
+        {
+            assert_eq!(said(words), Said::NumberWrong, "{words}");
+        }
+        for words in [
+            "नहीं",
+            "नहीं नहीं",
+            "नहीं 47",
+            "जी नहीं",
+            "இல்லை",
+            "కాదు",
+            "ಬೇಡ",
+            "അല്ല",
+            "না",
+            "ના",
+            "ਨਹੀਂ",
+            "نہیں",
+        ] {
+            for yes in [ByVoice::Never, ByVoice::WithNumber, ByVoice::Plainly] {
+                assert_eq!(answer(words, &send(), yes, 47), NO, "{words}");
+            }
+        }
+        // A yes to something else, and a word for "yes" that is only a part of another one here.
+        for words in [
+            "हाँ 47 पर नहीं",
+            "हो गया 47",
+            "हाँ लेकिन Sam को",
+            "जी नहीं हाँ 47",
+        ] {
+            assert_eq!(said(words), Said::Other, "{words}");
+        }
+        let plainly = |words: &str| answer(words, &did_it(), ByVoice::Plainly, 47);
+        assert_eq!(plainly("हाँ"), YES);
+        assert_eq!(plainly("नहीं"), NO);
+        assert_eq!(plainly("இல்லை"), NO);
     }
 
     #[test]
