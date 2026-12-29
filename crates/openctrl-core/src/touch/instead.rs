@@ -110,11 +110,13 @@ fn to_the_end(direction: Direction, look: &Look, told: &Told, hands: &mut Hands)
 fn only_one_line(look: &Look) -> Option<Touched> {
     let why = match focused(look).map(|it| it.role) {
         Some(Role::TextArea) => return None,
-        Some(Role::TextField | Role::PasswordField) => "This field has only one line.",
+        Some(Role::TextField | Role::PasswordField) => ONLY_ONE_LINE,
         _ => "The caret is in no text.\nPut it where the new line belongs, and say it again.",
     };
     Some(Touched::Over(Outcome::Said(why.into())))
 }
+
+pub(super) const ONLY_ONE_LINE: &str = "This field has only one line.";
 
 fn buttons(look: &Look) -> impl Iterator<Item = &Control> {
     let is_button = |it: &&Control| it.role == Role::Button && it.enabled;

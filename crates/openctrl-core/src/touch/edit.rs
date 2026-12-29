@@ -1,5 +1,6 @@
 //! "Replace five with six", "delete the word maybe": changes what stands in the field with the caret, and nothing else.
 
+use super::signs::{self, Stands};
 use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
 use super::typed::content;
 use super::{Stroke, Touched, Typed, keys::Wanted, names, spelled};
@@ -104,7 +105,7 @@ fn new_words(said: &str, describes: fn(&[&str]) -> bool) -> Option<String> {
     }
     let words = plain_words(said);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    if let Some(sign) = sign(without_article(&words)) {
+    if let Some(sign) = signs::sign(without_article(&words)) {
         return Some(sign.into());
     }
     (!describes(&words)).then(|| said.into())
@@ -115,27 +116,6 @@ fn without_article<'a>(words: &'a [&'a str]) -> &'a [&'a str] {
         ["a" | "an", rest @ ..] => rest,
         _ => words,
     }
-}
-
-fn sign(words: &[&str]) -> Option<&'static str> {
-    Some(match words {
-        ["comma"] => ",",
-        ["full", "stop"] | ["period"] => ".",
-        ["question", "mark"] => "?",
-        ["exclamation", "mark" | "point"] => "!",
-        ["colon"] => ":",
-        ["semicolon"] | ["semi", "colon"] => ";",
-        ["dash"] => "-",
-        _ => return None,
-    })
-}
-
-/// The signs that stand right behind a word.
-const BEHIND_A_WORD: [char; 6] = [',', '.', '?', '!', ':', ';'];
-
-fn stands_behind_a_word(new: &str) -> bool {
-    let mut letters = new.chars();
-    matches!((letters.next(), letters.next()), (Some(sign), None) if BEHIND_A_WORD.contains(&sign))
 }
 
 /// "A short apology", "my address". A new line is no text either: in a chat it can send the message.
@@ -332,11 +312,8 @@ impl Edit {
             Edit::Replace(ways) => {
                 let ways = ways.iter().map(|(old, new)| (old, (old, new)));
                 let (place, (said, new)) = longest(text, ways)?;
-                if stands_behind_a_word(new) {
-                    return Ok((
-                        behind_word_before(text, place.start)?..place.end,
-                        Some(new.clone()),
-                    ));
+                if let Some(stands) = signs::stands(new) {
+                    return with_sign(text, place, signs::as_typed(new), stands, None);
                 }
                 let there = &text[place.clone()];
                 let new = match spelled::joined(new) {
@@ -348,23 +325,10 @@ impl Edit {
             Edit::Insert(ways) => {
                 let ways = ways.iter().map(|(at, new, side)| (at, (new, side)));
                 let (place, (new, side)) = longest(text, ways)?;
-                let there = &text[place.clone()];
-                if stands_behind_a_word(new) {
-                    return Ok(match side {
-                        Side::Before => {
-                            let gap = behind_word_before(text, place.start)?..place.end;
-                            (gap, Some(format!("{new} {there}")))
-                        }
-                        Side::Behind => {
-                            // Another sign is there already, such as the dot of a question.
-                            let sign = text[place.end..].starts_with(BEHIND_A_WORD);
-                            (
-                                place.start..place.end + usize::from(sign),
-                                Some(format!("{there}{new}")),
-                            )
-                        }
-                    });
+                if let Some(stands) = signs::stands(new) {
+                    return with_sign(text, place, signs::as_typed(new), stands, Some(*side));
                 }
+                let there = &text[place.clone()];
                 let new = spelled::joined(new).unwrap_or_else(|| new.clone());
                 let new = match side {
                     Side::Before => format!("{new} {there}"),
@@ -448,10 +412,55 @@ fn longest<'a, T>(
     best
 }
 
+/// Puts a sign beside the words at this place, or instead of them. It takes the spaces that do not belong around it.
+fn with_sign(
+    text: &str,
+    place: Range<usize>,
+    sign: &str,
+    stands: Stands,
+    side: Option<Side>,
+) -> Result<(Range<usize>, Option<String>), NotOne> {
+    let there = &text[place.clone()];
+    let start = text[..place.start].trim_end_matches(' ').len();
+    let end = text.len() - text[place.end..].trim_start_matches(' ').len();
+    let (place, new) = match (stands, side) {
+        (Stands::Ends, None) => (
+            behind_word_before(text, place.start)?..place.end,
+            sign.into(),
+        ),
+        (Stands::Ends, Some(Side::Before)) => {
+            let place = behind_word_before(text, place.start)?..place.end;
+            (place, format!("{sign} {there}"))
+        }
+        (Stands::Ends, Some(Side::Behind)) => {
+            // Another sign is there already, such as the dot of a question.
+            let is_there = text[place.end..].starts_with(ENDS);
+            let place = place.start..place.end + usize::from(is_there);
+            (place, format!("{there}{sign}"))
+        }
+        (Stands::Closes, None) => (start..place.end, sign.into()),
+        (Stands::Closes, Some(Side::Before)) => (start..place.end, format!("{sign} {there}")),
+        (Stands::Opens, None) => (place.start..end, sign.into()),
+        (Stands::Opens, Some(Side::Behind)) => (place.start..end, format!("{there} {sign}")),
+        (Stands::Joins, None) => (start..end, sign.into()),
+        (Stands::Joins, Some(Side::Behind)) => (place.start..end, format!("{there}{sign}")),
+        // "@Kim" is a word of its own.
+        (Stands::Joins, Some(Side::Before)) if sign != "@" => {
+            (start..place.end, format!("{sign}{there}"))
+        }
+        (Stands::Opens | Stands::Joins, Some(Side::Before)) => (place, format!("{sign}{there}")),
+        (Stands::Closes, Some(Side::Behind)) => (place, format!("{there}{sign}")),
+    };
+    Ok((place, Some(new)))
+}
+
+/// The signs of which only one stands behind a word.
+const ENDS: [char; 6] = [',', '.', '?', '!', ':', ';'];
+
 /// Where a sign goes that belongs in front of this place. Instead of the one that is there, if there is any.
 fn behind_word_before(text: &str, place: usize) -> Result<usize, NotOne> {
     let before = text[..place].trim_end_matches(' ');
-    let end = before.strip_suffix(BEHIND_A_WORD).unwrap_or(before).len();
+    let end = before.strip_suffix(ENDS).unwrap_or(before).len();
     (end > 0).then_some(end).ok_or(NotOne::Nowhere)
 }
 
@@ -707,6 +716,47 @@ mod tests {
                 "replace the word and with a semicolon",
                 "Kim and Sam",
                 "Kim; Sam",
+            ),
+            ("insert open bracket before Sam", "Kim Sam", "Kim (Sam"),
+            ("insert an open bracket after Kim", "Kim Sam", "Kim (Sam"),
+            (
+                "insert a close bracket after Sam",
+                "(Sam. Bye",
+                "(Sam). Bye",
+            ),
+            (
+                "insert close bracket before and",
+                "(Sam and Kim",
+                "(Sam) and Kim",
+            ),
+            (
+                "insert open quote before hello",
+                "he said hello to me",
+                "he said \"hello to me",
+            ),
+            (
+                "insert a close quote after hello",
+                "he said \"hello to me",
+                "he said \"hello\" to me",
+            ),
+            ("replace at with at sign", "sam at example", "sam@example"),
+            ("insert an at sign before Kim", "ask Kim", "ask @Kim"),
+            (
+                "insert a slash after and",
+                "Kim and or Sam",
+                "Kim and/or Sam",
+            ),
+            (
+                "insert a slash before or",
+                "Kim and or Sam",
+                "Kim and/or Sam",
+            ),
+            ("replace space with underscore", "my space plan", "my_plan"),
+            ("replace and with open bracket", "Kim and Sam", "Kim (Sam"),
+            (
+                "replace and with close bracket",
+                "(Kim, and Sam",
+                "(Kim,) Sam",
             ),
             // Whoever wants the word says so.
             (

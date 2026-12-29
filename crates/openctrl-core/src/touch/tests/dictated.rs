@@ -1,0 +1,131 @@
+//! Signs and new lines that are said in the middle of a text.
+
+use super::*;
+
+/// Said aloud. Whoever types into the bar has the signs on the keyboard.
+fn hears(text: &str, desk: &mut Desk) -> Touched {
+    let touch = read(text).unwrap_or_else(|| panic!("{text}"));
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    let told = Told {
+        words: Some(text.into()),
+        spoken: true,
+        ..Told::default()
+    };
+    carry_out_as_told(&touch, desk, Some(System::Mac), &go, &told)
+}
+
+fn value(desk: &Desk) -> &str {
+    desk.controls[0].value.as_deref().unwrap()
+}
+
+fn typed(text: &str) -> Action {
+    Action::Type(ControlId(1), text.into())
+}
+
+fn new_line() -> Action {
+    let keys = Keys {
+        key: "return".into(),
+        shift: true,
+        ..Keys::default()
+    };
+    Action::Key(ControlId(1), keys)
+}
+
+#[test]
+fn a_letter_can_be_dictated_in_one_breath() {
+    let mut desk = writing("");
+    let said = "Type Dear Sam comma new paragraph thank you for your letter full stop.";
+    assert_eq!(hears(said, &mut desk), done("Typed it"));
+    assert_eq!(value(&desk), "Dear Sam,\n\nthank you for your letter.");
+    // In a chat, a line break within the text would send the first part.
+    let steps = [
+        typed("Dear Sam,"),
+        new_line(),
+        new_line(),
+        typed("thank you for your letter."),
+    ];
+    assert_eq!(desk.did, steps);
+    // What comes next is behind it, and all of it is one text.
+    hears("Type See you soon", &mut desk);
+    assert!(value(&desk).ends_with("your letter. See you soon"));
+    hears("scratch that", &mut desk);
+    hears("scratch that", &mut desk);
+    assert_eq!(value(&desk), "");
+}
+
+#[test]
+fn a_text_can_end_with_a_new_line() {
+    let mut desk = writing("");
+    hears("Type Milk new line", &mut desk);
+    hears("Type Eggs", &mut desk);
+    assert_eq!(value(&desk), "Milk\nEggs");
+    // Its dot is not lost, but no second sign gets one.
+    let mut desk = writing("");
+    hears("Type Dear Sam and Kim comma.", &mut desk);
+    hears("Type Thank you", &mut desk);
+    assert_eq!(value(&desk), "Dear Sam and Kim, Thank you");
+}
+
+#[test]
+fn a_new_line_goes_only_where_there_are_lines() {
+    for role in [Role::TextField, Role::Cell] {
+        let mut desk = writing("");
+        desk.controls[0].role = role;
+        desk.controls[0].name = "B7".into();
+        let said = hears("type Milk new line Eggs", &mut desk);
+        let only_one = "This field has only one line.";
+        assert_eq!(said, Touched::Over(Outcome::Said(only_one.into())));
+        assert!(desk.did.is_empty(), "nothing of it is written");
+        assert_eq!(hears("type Milk comma Eggs", &mut desk), done("Typed it"));
+        assert_eq!(desk.did, [typed("Milk, Eggs")], "{role:?}");
+    }
+}
+
+#[test]
+fn a_field_that_is_named_gets_all_of_it() {
+    let mut desk = writing("");
+    desk.controls[0].focused = false;
+    desk.controls[1].focused = true;
+    hears("type Milk new line Eggs in the note", &mut desk);
+    assert_eq!(value(&desk), "Milk\nEggs");
+    assert_eq!(desk.controls[1].value, None);
+    // Also if it begins with the key.
+    let mut desk = writing("Milk");
+    desk.controls[0].focused = false;
+    desk.controls[1].focused = true;
+    hears("type new line Eggs in the note", &mut desk);
+    assert_eq!(desk.did.first(), Some(&new_line()));
+}
+
+/// Something else can come to the front between two lines.
+#[test]
+fn nothing_more_is_typed_once_the_field_is_gone() {
+    let go_on = |change: fn(&mut Desk)| {
+        let mut desk = writing("");
+        desk.after_the_first = Some(change);
+        (hears("type Milk new line Eggs", &mut desk), desk)
+    };
+    for change in [
+        |desk: &mut Desk| desk.window = 9,
+        |desk: &mut Desk| desk.app = "com.example.other",
+        |desk: &mut Desk| {
+            desk.controls[0].focused = false;
+            desk.controls[1].focused = true;
+        },
+    ] {
+        let (end, desk) = go_on(change);
+        assert_eq!(end, Touched::Over(Outcome::Stuck(Trouble::Gone)));
+        assert_eq!(desk.did, [typed("Milk")]);
+    }
+    // Some fields are called "Write a message" only as long as they are empty.
+    let (end, desk) = go_on(|desk| desk.controls[0].name.clear());
+    assert_eq!(end, done("Typed it"));
+    assert_eq!(value(&desk), "Milk\nEggs");
+}
+
+#[test]
+fn who_types_the_command_gets_the_words() {
+    let mut desk = writing("");
+    says("type Milk comma new line Eggs", &mut desk);
+    assert_eq!(value(&desk), "Milk comma new line Eggs");
+}

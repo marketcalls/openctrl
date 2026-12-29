@@ -506,7 +506,7 @@ impl Job {
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
         };
-        let (outcome, now) = last.go_on(&words.words, &told(words), &mut hands);
+        let (outcome, now) = last.go_on(&words.words, &told(words), computer().system, &mut hands);
         let done = match outcome {
             Outcome::Done(_) => Ok(outcome),
             outcome => {

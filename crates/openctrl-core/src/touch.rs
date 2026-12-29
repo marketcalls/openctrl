@@ -8,6 +8,7 @@ mod instead;
 mod keys;
 mod menus;
 mod names;
+mod signs;
 mod spelled;
 mod text;
 mod typed;
@@ -308,9 +309,10 @@ impl Touch {
                     if let Some(cell) = chosen_cell(&look).filter(|_| is_only_text) {
                         // The next value belongs into another one.
                         *last = None;
-                        let action = Action::Type(cell.id, text.clone());
-                        let typed = local::step(&action, &look, told, hands);
-                        return Touched::Over(typed.map_or_else(|end| end, |_| typed_it()));
+                        let pieces = signs::dictated(text, told);
+                        let told = (told, system);
+                        let typed = typed::write(&pieces, "", (&look, cell), None, told, hands);
+                        return Touched::Over(typed.map_or_else(|end| end, |()| typed_it()));
                     }
                     let is_there = |name: &String| !names::called(name, &fields).is_empty();
                     return match field {
@@ -320,15 +322,13 @@ impl Touch {
                 };
                 let is_same = |it: &Typed| it.field(&look).is_some_and(|it| it.id == field.id);
                 let before = last.take().filter(is_same);
-                let whole = typed::next(&look, field, before.as_ref(), &text);
-                if let Err(end) = local::step(&Action::Type(field.id, whole), &look, told, hands) {
+                let pieces = signs::dictated(&text, told);
+                let place = (&look, field);
+                let by = (told, system);
+                if let Err(end) = typed::write(&pieces, "", place, before.as_ref(), by, hands) {
                     return Touched::Over(end);
                 }
-                let typed = Typed::new(&look, field, &text, told);
-                *last = match before {
-                    Some(before) => typed.map(|it| it.after(before)),
-                    None => typed,
-                };
+                *last = Typed::of(&pieces, &look, field, told, before);
                 return Touched::Over(typed_it());
             }
             Touch::Named(name, how) => {

@@ -1,5 +1,6 @@
 mod asks;
 mod cut;
+mod dictated;
 mod files;
 mod front;
 mod grid;
@@ -61,6 +62,8 @@ struct Desk {
     /// Whether the app says what is selected in a text, and the words.
     tells_selection: bool,
     marked: Option<String>,
+    /// What happens after the first step.
+    after_the_first: Option<fn(&mut Desk)>,
 }
 
 impl Desk {
@@ -197,6 +200,9 @@ impl Desktop for Desk {
                 value.insert_str(at, new);
                 self.caret = self.caret.map(|at| at + new.len());
             }
+            for control in &mut self.controls {
+                control.focused = control.id == *id;
+            }
         }
         let begins_a_line = |keys: &Keys| keys.key == "return" && keys.shift;
         if let Action::Key(id, keys) = &action
@@ -243,6 +249,9 @@ impl Desktop for Desk {
         let text = matches!(action, Action::ReadText(_)).then(|| self.long.clone());
         let is_back = matches!(action, Action::Replace { .. }) && self.caret.is_some();
         self.did.push(action);
+        if let Some(change) = self.after_the_first.take() {
+            change(self);
+        }
         if is_back {
             return Ok(Some(String::new()));
         }
@@ -294,6 +303,31 @@ fn carry_out_with(
     system: Option<System>,
     judge: &Judge,
 ) -> Touched {
+    let told = Told {
+        words: Some("as I said".into()),
+        ..Told::default()
+    };
+    ask_for(touch, &told, person, desk, system, judge)
+}
+
+fn carry_out_as_told(
+    touch: &Touch,
+    desk: &mut Desk,
+    system: Option<System>,
+    judge: &Judge,
+    told: &Told,
+) -> Touched {
+    ask_for(touch, told, &mut Nobody, desk, system, judge)
+}
+
+fn ask_for(
+    touch: &Touch,
+    told: &Told,
+    person: &mut dyn Person,
+    desk: &mut Desk,
+    system: Option<System>,
+    judge: &Judge,
+) -> Touched {
     let mut last = desk.last.take();
     let mut hands = Hands {
         desktop: desk,
@@ -301,11 +335,7 @@ fn carry_out_with(
         judge,
         signal: &Signal::default(),
     };
-    let told = Told {
-        words: Some("as I said".into()),
-        ..Told::default()
-    };
-    let end = touch.carry_out(&told, system, &mut hands, &mut last);
+    let end = touch.carry_out(told, system, &mut hands, &mut last);
     desk.last = last;
     end
 }
@@ -622,7 +652,7 @@ fn a_text_stays_open_while_the_person_answers_or_speaks() {
         judge: &judge,
         signal: &Signal::default(),
     };
-    let (outcome, _) = last.go_on("and bring Kim", &Told::default(), &mut hands);
+    let (outcome, _) = last.go_on("and bring Kim", &Told::default(), None, &mut hands);
     assert_eq!(outcome, Outcome::Done("Typed it".into()));
     assert_eq!(
         desk.controls[0].value.as_deref(),

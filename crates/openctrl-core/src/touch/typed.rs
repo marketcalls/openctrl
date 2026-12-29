@@ -1,5 +1,8 @@
 //! What was typed for the person a moment ago. They may go on with it: "type Hi Sam", and after a breath "the contract is wrong".
 
+use super::instead::ONLY_ONE_LINE;
+use super::keys::{Stroke, Wanted};
+use super::signs::{self, Piece};
 use super::{Edit, Touch, edit, names, text};
 use crate::Wish;
 use crate::action::Action;
@@ -7,10 +10,10 @@ use crate::dictation::behind;
 use crate::local;
 use crate::passage::replaced;
 use crate::safety::Told;
-use crate::screen::{Control, Look, Role, WindowId};
+use crate::screen::{Control, Look, Role, Trouble, WindowId};
 use crate::short::Short;
 use crate::spoken::plain_words;
-use crate::task::{Hands, Outcome};
+use crate::task::{Hands, Outcome, System};
 use std::time::{Duration, Instant};
 
 /// After a longer time, nobody goes on with the same text.
@@ -86,7 +89,9 @@ impl Typed {
         let window = look.window.as_ref()?;
         let end = |text: &str| text.trim().chars().next_back();
         let said = told.words.as_deref().and_then(end);
-        let dot = said.filter(|dot| ['.', '\u{964}'].contains(dot) && end(text) != Some(*dot));
+        // Not behind another sign.
+        let is_open = !end(text).is_some_and(|end| ".\u{964},?!:;".contains(end));
+        let dot = said.filter(|dot| ['.', '\u{964}'].contains(dot) && is_open);
         (field.role != Role::PasswordField).then(|| Typed {
             app: window.app.id.clone(),
             window: window.id,
@@ -121,6 +126,28 @@ impl Typed {
             unanswered: None,
             ..self
         })
+    }
+
+    /// After these were written, with what was typed before them.
+    pub(super) fn of(
+        pieces: &[Piece],
+        look: &Look,
+        field: &Control,
+        told: &Told,
+        before: Option<Typed>,
+    ) -> Option<Typed> {
+        let all: String = pieces.iter().map(Piece::text).collect();
+        let lines = all.len() - all.trim_end_matches('\n').len();
+        let is_only_lines = all.trim().is_empty();
+        let mut typed = match before {
+            Some(before) if is_only_lines => before,
+            Some(before) => Typed::new(look, field, &all, told)?.after(before),
+            None => Typed::new(look, field, &all, told)?,
+        };
+        if lines > 0 {
+            typed.begins_a_line(u8::try_from(lines).unwrap_or(u8::MAX));
+        }
+        Some(typed)
     }
 
     /// The field with the text, if the caret is still there. The person may have sent the text, deleted it or gone on elsewhere.
@@ -255,6 +282,7 @@ impl Typed {
         mut self,
         words: &str,
         told: &Told,
+        system: Option<System>,
         hands: &mut Hands,
     ) -> (Outcome, Option<Typed>) {
         self.since = Instant::now(); // they may have read the question for a while
@@ -268,13 +296,14 @@ impl Typed {
         };
         // Sentences that came one by one. In a chat, a new line would send the first one.
         let words = words.lines().collect::<Vec<_>>().join(" ");
-        let dot = self.missing_dot(field, &words).map(String::from);
-        let text = dot.unwrap_or_default() + &next(&look, field, Some(&self), &words);
-        let action = Action::Type(field.id, text);
-        match local::step(&action, &look, told, hands) {
-            Ok(_) => {
-                let typed = Typed::new(&look, field, &words, told);
-                (super::typed_it(), typed.map(|it| it.after(self)))
+        let pieces = signs::dictated(&words, told);
+        let dot = self.missing_dot(field, pieces.first().map_or("", Piece::text));
+        let dot = dot.map(String::from).unwrap_or_default();
+        let told = (told, system);
+        match write(&pieces, &dot, (&look, field), Some(&self), told, hands) {
+            Ok(()) => {
+                let typed = Typed::of(&pieces, &look, field, told.0, Some(self));
+                (super::typed_it(), typed)
             }
             Err(end) => (end, Some(self)),
         }
@@ -299,6 +328,62 @@ fn may_send(touch: Option<&Touch>, wish: &Wish) -> bool {
         Some(_) => false,
         None => only_sends(&wish.words) || only_sends(wish.in_english()),
     }
+}
+
+/// Types all of it into this field. `begin` comes right in front of it, and `last` is what was typed there before. A new line is a
+/// key of its own, because in a text it would be Return, and that can send.
+pub(super) fn write(
+    pieces: &[Piece],
+    begin: &str,
+    (look, field): (&Look, &Control),
+    last: Option<&Typed>,
+    (told, system): (&Told, Option<System>),
+    hands: &mut Hands,
+) -> Result<(), Outcome> {
+    let line = Stroke::Wanted(Wanted::NewLine);
+    if pieces.contains(&Piece::Line) && field.role != Role::TextArea {
+        return Err(Outcome::Said(ONLY_ONE_LINE.into()));
+    }
+    let mut now = None;
+    for (at, piece) in pieces.iter().enumerate() {
+        if at > 0 {
+            // The step before may have changed what has the focus.
+            let next = hands.desktop.look(false).map_err(local::stuck)?;
+            let same = still_there(field, look, &next, &pieces[..at]).cloned();
+            now = Some((next, same.ok_or(Outcome::Stuck(Trouble::Gone))?));
+        }
+        let (look, field) = now
+            .as_ref()
+            .map_or((look, field), |(look, field)| (look, field));
+        let action = match piece {
+            Piece::Text(words) if at == 0 => Action::Type(
+                field.id,
+                format!("{begin}{}", next(look, field, last, words)),
+            ),
+            Piece::Text(words) => Action::Type(field.id, words.clone()),
+            Piece::Line => {
+                let keys = line.keys(system).ok_or(Outcome::Stuck(Trouble::Gone))?;
+                Action::Key(field.id, keys)
+            }
+        };
+        local::step(&action, look, told, hands)?;
+    }
+    Ok(())
+}
+
+/// The field with the caret, if it is the one from before. Some lose their name as soon as something is written in them.
+fn still_there<'a>(
+    field: &Control,
+    before: &Look,
+    now: &'a Look,
+    written: &[Piece],
+) -> Option<&'a Control> {
+    let window = |look: &Look| look.window.as_ref().map(|it| (it.app.id.clone(), it.id));
+    let written: String = written.iter().map(Piece::text).collect();
+    let has_it = |it: &Control| content(it).is_some_and(|content| holds(content, &written));
+    let mut focused = now.controls.iter().filter(|it| it.focused && it.enabled);
+    let same = focused.find(|it| it.role == field.role && (it.name == field.name || has_it(it)));
+    same.filter(|_| window(before) == window(now))
 }
 
 /// What to type into this field next, with a space in front if it needs one. `last` is what was typed there before.

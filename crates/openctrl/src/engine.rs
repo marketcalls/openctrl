@@ -1714,6 +1714,22 @@ pub mod tests {
         }
     }
 
+    #[test]
+    fn signs_and_lines_in_the_next_sentence_are_written_as_such() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears("New paragraph. I need the new one comma please. Full stop.");
+        desk.asks_about();
+        desk.engine.press(WRITE);
+        assert_eq!(desk.answer(), "Typed it");
+        let all = "Hi Sam, the old contract is wrong.\n\nI need the new one, please.";
+        assert_eq!(text(&tools), all);
+        desk.hears("new line");
+        desk.answer();
+        desk.hears("Type Bye");
+        desk.answer();
+        assert_eq!(text(&tools), format!("{all}\nBye"));
+    }
+
     /// With or without a text before it.
     #[test]
     fn where_a_text_ends_is_asked_if_it_can_be_both() {
