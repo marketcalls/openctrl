@@ -2,7 +2,7 @@
 
 use crate::ai_form::{AiForm, UNKNOWN_COSTS, Works};
 use crate::controls::{choice_row, notice, permission_rows, row, rows, small};
-use crate::home::{Changed, KnownAgent, Permission, Preferences};
+use crate::home::{Changed, KnownAgent, KnownApp, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, key_cap};
 use crate::shortcut;
@@ -20,12 +20,23 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 pub const SIZE: Size<gpui::Pixels> = size(px(520.0), px(540.0));
 
-/// Commands that need no AI, first as a person reads them and then as they are typed.
-pub const EXAMPLES: [(&str, &str); 3] = [
-    ("Open the calculator", "open calculator"),
-    ("Turn on dark mode", "dark mode"),
-    ("Put two windows side by side", "side by side"),
-];
+/// Commands that need no AI, first as a person reads them and then as they are typed. An app opens only by its name, so
+/// `calculator` is what it is called on this computer.
+fn examples(calculator: Option<&str>) -> Vec<(&'static str, String)> {
+    let open = calculator.map(|name| ("Open the calculator", format!("open {name}")));
+    let others = [
+        ("Turn on dark mode", "dark mode"),
+        ("Put two windows side by side", "side by side"),
+    ];
+    let others = others.map(|(name, command)| (name, command.into()));
+    open.into_iter().chain(others).collect()
+}
+
+/// The one that comes with the system, whatever its name is there.
+fn is_calculator(app: &KnownApp) -> bool {
+    let id = app.id.to_lowercase();
+    id == "com.apple.calculator" || id.starts_with("microsoft.windowscalculator_")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -55,9 +66,12 @@ pub struct SetupWindow {
     connected: Option<String>,
     ai: Entity<AiForm>,
     permissions: Vec<Permission>,
+    /// Its name on this computer. Nothing until it is found, and if there is none.
+    calculator: Option<String>,
     theme: Theme,
     focus: FocusHandle,
     _looking: Task<()>,
+    _finding: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,6 +107,7 @@ impl SetupWindow {
         let has_ai = settings.ai.is_some() || settings.agents;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let finding = Self::find_calculator(&preferences, cx);
         let mut setup = SetupWindow {
             permissions: preferences.read(cx).home().permissions(),
             preferences,
@@ -103,9 +118,11 @@ impl SetupWindow {
             copied: false,
             connected: None,
             ai,
+            calculator: None,
             theme,
             focus,
             _looking: Self::look(cx),
+            _finding: finding,
             _subscriptions: subscriptions,
         };
         if has_ai {
@@ -138,6 +155,17 @@ impl SetupWindow {
                     return; // the window is gone
                 }
             }
+        })
+    }
+
+    fn find_calculator(preferences: &Entity<Preferences>, cx: &mut Context<Self>) -> Task<()> {
+        let find = preferences.read(cx).home().apps();
+        cx.spawn(async move |this, cx| {
+            let apps = cx.background_spawn(async move { find() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.calculator = apps.into_iter().find(is_calculator).map(|app| app.name);
+                cx.notify();
+            });
         })
     }
 
@@ -451,9 +479,10 @@ impl SetupWindow {
         let theme = &self.theme;
         let shortcut = self.preferences.read(cx).settings().shortcut;
         let keys = shortcut::name(shortcut);
-        let examples = EXAMPLES.into_iter().map(|(name, command)| {
+        let examples = examples(self.calculator.as_deref());
+        let examples = examples.into_iter().map(|(name, command)| {
             let open = self.button("Try it", cx, move |this, window, cx| {
-                this.finish(Some(Wants::Bar(command.into())), window, cx);
+                this.finish(Some(Wants::Bar(command.clone())), window, cx);
             });
             row(name, "", theme, open.named(format!("Try {name}")))
         });
@@ -694,7 +723,11 @@ pub mod tests {
 
     #[gpui::test]
     fn openctrl_can_be_tried_without_an_ai(cx: &mut TestAppContext) {
-        let desk = Desk::new(cx);
+        let home = FakeHome {
+            known: vec![calculator("com.apple.calculator", "Calculator")],
+            ..FakeHome::default()
+        };
+        let desk = Desk::with(home, cx);
         assert_eq!(desk.count(cx).as_deref(), Some("1 of 3"));
         desk.click("Try it without AI first", cx);
         assert_eq!(desk.step(cx), Step::Allow);
@@ -703,7 +736,7 @@ pub mod tests {
         assert_eq!((desk.step(cx), desk.count(cx)), (Step::Try, None));
         assert!(!desk.settings(cx).first_start_done);
         desk.click("Try Open the calculator", cx);
-        assert_eq!(*desk.wants.borrow(), [Wants::Bar("open calculator".into())]);
+        assert_eq!(*desk.wants.borrow(), [Wants::Bar("open Calculator".into())]);
         let settings = desk.settings(cx);
         assert!(settings.first_start_done && settings.ai.is_none() && !settings.agents);
         assert!(!desk.is_open(cx));
@@ -844,16 +877,78 @@ pub mod tests {
         assert!(!desk.settings(cx).first_start_done);
     }
 
+    pub fn calculator(id: &str, name: &str) -> KnownApp {
+        KnownApp {
+            id: id.into(),
+            name: name.into(),
+            messenger: false,
+        }
+    }
+
+    /// In every language the system calls it something else.
+    #[gpui::test]
+    fn the_calculator_opens_by_the_name_that_it_has_here(cx: &mut TestAppContext) {
+        for (id, name) in [
+            ("com.apple.calculator", "Rechner"),
+            (
+                "microsoft.windowscalculator_8wekyb3d8bbwe!app",
+                "Calculatrice",
+            ),
+        ] {
+            let home = FakeHome {
+                known: vec![
+                    calculator("com.example.calculator", "Calculator"),
+                    calculator(id, name),
+                ],
+                ..FakeHome::default()
+            };
+            home.granted.set([true; 3]);
+            let desk = Desk::with(home, cx);
+            desk.click("Try it without AI first", cx);
+            desk.click("Try Open the calculator", cx);
+            let wanted = Wants::Bar(format!("open {name}"));
+            assert_eq!(*desk.wants.borrow(), [wanted]);
+        }
+    }
+
+    #[gpui::test]
+    fn without_a_calculator_nobody_is_told_to_open_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Try it without AI first", cx);
+        desk.click("I’ll do this later", cx);
+        assert!(!desk.shows("Try Open the calculator", cx));
+        assert!(desk.shows("Try Turn on dark mode", cx));
+    }
+
     /// They are for people who have no AI yet.
     #[test]
     fn every_example_works_without_an_ai() {
-        let calculator = openctrl_core::App {
-            name: "Calculator".into(),
-            path: "Calculator".into(),
-        };
-        for (_, command) in EXAMPLES {
-            let meaning = openctrl_core::understand(command, std::slice::from_ref(&calculator));
-            assert_ne!(meaning, openctrl_core::Meaning::Unknown, "{command}");
+        use openctrl_core::{App, Meaning, understand};
+        let names = [
+            "Calculator",
+            "Rechner",
+            "Máy tính",
+            "Калькулятор",
+            "कैलकुलेटर",
+            "கால்குலேட்டர்",
+            "电子计算器",
+        ];
+        for name in names {
+            let calculator = App {
+                name: name.into(),
+                path: "Calculator".into(),
+            };
+            let apps = [calculator.clone()];
+            let commands = examples(Some(name));
+            let mut meant = commands
+                .iter()
+                .map(|(_, command)| understand(command, &apps));
+            assert_eq!(meant.next(), Some(Meaning::Open(calculator)));
+            assert_eq!(meant.clone().count(), 2);
+            assert!(
+                meant.all(|meaning| matches!(meaning, Meaning::Do(_))),
+                "{commands:?}"
+            );
         }
     }
 

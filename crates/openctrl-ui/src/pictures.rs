@@ -16,6 +16,7 @@ use crate::place::{Display, Mark, Spot};
 use crate::scene_view::SceneView;
 use crate::settings::tests::known_apps;
 use crate::settings::{self, Page, SettingsWindow, View};
+use crate::setup::tests::calculator;
 use crate::setup::{self, SetupWindow, Step};
 use crate::theme::Theme;
 use crate::updates::News;
@@ -584,6 +585,7 @@ fn first_start() {
                     }),
                     ..Settings::default()
                 },
+                known: vec![calculator("com.apple.calculator", "Calculator")],
                 ..FakeHome::default()
             };
             home.granted.set([true, false, false]);
