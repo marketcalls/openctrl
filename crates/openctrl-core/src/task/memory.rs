@@ -7,7 +7,7 @@ use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
-use crate::safety::{Told, place_of};
+use crate::safety::{Painted, Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, Look, Role, WindowId};
 use std::collections::HashSet;
@@ -58,6 +58,8 @@ pub struct Rest {
     pub(super) look_closer: bool,
     /// The picture that the AI wants to go on seeing.
     pub(super) kept: Option<MaskedPicture>,
+    /// Where it drew, played or clicked on what an app paints itself, and the person let it.
+    pub(super) painted: Vec<Painted>,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -119,7 +121,9 @@ impl Rest {
         for place in earlier.iter().flat_map(|earlier| earlier.end.read_in()) {
             self.told.has_read(Some(place.clone()));
         }
-        self.told.canvas = earlier.iter().rev().find_map(Earlier::canvas);
+        // The newest one knows best what they do there, and the first one counts.
+        let painted = earlier.iter().rev().flat_map(Earlier::painted);
+        self.told.painted.extend(painted.cloned());
         self.earlier = earlier;
         self
     }
@@ -145,6 +149,7 @@ impl Rest {
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),
+            painted: Vec::new(),
             broken: Vec::new(),
             last: Last::Nothing,
             doubted: false,

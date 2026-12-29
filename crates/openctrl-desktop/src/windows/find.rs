@@ -4,7 +4,7 @@ use super::apps;
 use super::around::{self, Said};
 use super::aside::{self, Aside};
 use super::desk::{AROUND, Desk, Front, MOST_NODES, Remembered, no_app};
-use super::drawing::{beside, fits, no_sheet, still_fits};
+use super::drawing::{beside, fits, no_sheet, still_fits, under};
 use super::files::{self, FILE_MANAGER, Which};
 use super::habits::{is_english, own_names, scrolled_part};
 use super::keys::{Piece, may_be_a_shortcut, pieces};
@@ -361,8 +361,13 @@ impl Desk {
             let role = read.nodes[it].role;
             is_usable(role) || role == Role::Row
         });
-        found.target.control = usable.map(|it| control(&read.nodes, it, ControlId(0)));
-        self.fill(&mut found, front, &read, usable.unwrap_or(index))?;
+        let sheet = || under(&read.nodes, (x, y));
+        let reached = usable.or_else(sheet);
+        found.target.control = reached.map(|it| control(&read.nodes, it, ControlId(0)));
+        self.fill(&mut found, front, &read, reached.unwrap_or(index))?;
+        if let (None, Some(sheet)) = (usable, reached) {
+            found.target.around.extend(beside(&read.nodes, sheet));
+        }
         if hit.is_none() {
             // Nobody knows what is there, but it may well belong to these.
             let dot = Place {

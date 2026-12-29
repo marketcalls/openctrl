@@ -743,6 +743,10 @@ fn a_drawing_arrives_as_it_was_meant() {
     let look = bench.look();
     let sheet = look.controls.iter().find(|it| it.free.is_some());
     let sheet = sheet.unwrap_or_else(|| panic!("no area in {:#?}", look.controls));
+    // The rules have to know that a click there is one on a sheet.
+    let (x, y) = sheet.free.map(|it| (it.x + 9.0, it.y + 9.0)).unwrap();
+    let click = bench.windows.find(&Action::ClickAt { x, y }, &look);
+    assert!(click.unwrap().control.unwrap().free.is_some());
     let lines = Drawing::read("M 20 30 L 220 30 L 220 130 M 300 40 h 100").unwrap();
     let drawing = Action::Draw(sheet.id, lines);
     let scale = system::scale(bench.handle).factor;

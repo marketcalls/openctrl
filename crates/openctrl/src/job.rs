@@ -424,7 +424,7 @@ fn done_so_far(progress: &Progress) -> End {
     End::NotDone(Words {
         text: done.join("\n"),
         read_in: vec![String::new()], // it may have been anywhere
-        canvas: None,
+        painted: vec![],
     })
 }
 

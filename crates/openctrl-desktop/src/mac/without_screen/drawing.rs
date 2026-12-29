@@ -56,6 +56,26 @@ fn a_drawing_arrives_line_by_line() {
     );
 }
 
+/// The rules have to know that the point is on a sheet, and what is written beside it.
+#[test]
+fn a_click_at_a_point_of_the_sheet_reaches_the_sheet() {
+    let (mut desk, drawn) = Desk::new(
+        "
+AXImage
+AXButton Pencil
+AXStaticText =Sign here",
+    );
+    lay_out(&drawn);
+    lay(&drawn[2], (0.0, 510.0), (100.0, 20.0));
+    let look = desk.look();
+    let at = |x, y| Action::ClickAt { x, y };
+    let target = desk.mac.find(&at(300.0, 300.0), &look).unwrap();
+    assert!(target.control.unwrap().free.is_some());
+    assert!(target.around.iter().any(|text| text == "Sign here"));
+    let target = desk.mac.find(&at(50.0, 60.0), &look).unwrap();
+    assert_eq!(target.control.unwrap().name, "Pencil");
+}
+
 #[test]
 fn a_dot_is_a_click() {
     let (mut desk, _) = sheet();

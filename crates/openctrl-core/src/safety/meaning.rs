@@ -875,6 +875,10 @@ pub(super) fn names_a_total<'a>(mut texts: impl Iterator<Item = &'a str> + Clone
     texts.clone().any(costs) && texts.any(is_total)
 }
 
+pub(super) fn names_a_price(text: &str) -> bool {
+    costs(text)
+}
+
 fn sentences(text: &str) -> impl Iterator<Item = &str> {
     // A dot inside a word belongs to the name of a file.
     let mut ends: Vec<_> = text

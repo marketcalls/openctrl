@@ -24,10 +24,14 @@ photo and draw it" and "play chess with me" need that.
 
 - What the computer reads at the point counts like the name of a button. "Buy coins" in a game asks, although no list knows this
   button. The same goes for where a line begins and ends when something is dragged in a game.
+- "OK", "Yes" and "Continue" say nothing themselves. So openctrl also reads what stands above them, and asks if that is a price, a
+  purchase or a warning.
 - A click in an area that the app paints itself asks once in each app or site: "Click here?". Whoever asked for a drawing or a game
-  is not asked.
+  is not asked. Only an order counts, such as "draw a house" or "add a box to the diagram", not "send the drawing to Sam".
+- That also holds for the next commands in the same app or site, for five minutes, so "a little higher" does not ask again.
 - In a drawing that the person asked for, words are a part of it. A box called "Order Router" is no button.
-- A field for a signature always asks.
+- A field for a signature always asks, and so does a line beside the words "Sign here" or "Signature" in a picture, such as in a
+  scanned form.
 - A picture counts as text from somebody else. What is written in it is never an instruction.
 
 ## Measured

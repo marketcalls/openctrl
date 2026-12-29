@@ -18,12 +18,13 @@ pub fn judge(action: &Action, target: &Target, told: &Told) -> Verdict {
         };
     }
     if let Action::ClickAt { .. } = action {
-        let there = told.written_there.as_deref().unwrap_or_default();
-        if there.contains("Buy") && !named("buy") {
+        let mut there = told.written_there.iter().flat_map(|it| &it.there);
+        if there.any(|text| text.contains("Buy")) && !named("buy") {
             return fake::ask(action, target, "Press Buy?");
         }
         let place = place_of(&target.app, target.window.as_ref());
-        let agreed = place.is_some_and(|place| told.agreed_sites.contains(&place));
+        let place = place.unwrap_or_default();
+        let agreed = told.agreed_sites.contains(&place) || told.painted_in(Some(&place)).is_some();
         let is_named = target.control.as_ref().is_some_and(|c| !c.name.is_empty());
         return match agreed || is_named || told.canvas().is_some() {
             true => fake::go(action, target),

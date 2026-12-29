@@ -3,7 +3,8 @@
 
 use super::decision::{Decision, ask, never};
 use super::judge::Judge;
-use super::{Canvas, meaning, names, place_of};
+use super::meaning::Meaning;
+use super::{Canvas, Written, meaning, names, place_of};
 use crate::screen::{Control, Role};
 
 impl Judge<'_> {
@@ -11,17 +12,17 @@ impl Judge<'_> {
         let Some(area) = control.filter(|area| area.free.is_some()) else {
             return never("openctrl only draws where there is nothing else.");
         };
-        if self.is_to_be_signed(area) {
+        if self.is_to_be_signed(area) || self.is_beside_a_signature() {
             let about = self.place("A drawn signature can count as much as one on paper.");
             return ask("Draw a signature?".into(), about, "Sign", true);
         }
-        if self.told.canvas() == Some(Canvas::Drawing) {
+        let canvas = self.canvas();
+        if canvas == Some(Canvas::Drawing) {
             return Decision::Go;
         }
         // A line begins and ends like a click, so in a game it can press what is painted there.
-        let there = self.told.written_there.as_deref();
-        self.painted_button(there.unwrap_or_default()).and(|| {
-            if self.agreed_here() || there.is_some() && self.told.canvas().is_some() {
+        self.painted_button().and(|| {
+            if self.agreed_here() || self.told.written_there.is_some() && canvas.is_some() {
                 return Decision::Go;
             }
             let about = self.place("openctrl cannot tell what a drawing does there.");
@@ -38,12 +39,11 @@ impl Judge<'_> {
             let about = self.place("A click can count as much as a signature on paper.");
             return ask("Click in this field?".into(), about, "Click", true);
         }
-        let canvas = self.told.canvas();
+        let canvas = self.canvas();
         if canvas == Some(Canvas::Drawing) && control.is_some_and(|area| area.free.is_some()) {
             return Decision::Go;
         }
-        let there = self.told.written_there.as_deref().unwrap_or_default();
-        self.painted_button(there).and(|| {
+        self.painted_button().and(|| {
             if canvas.is_some() || self.agreed_here() {
                 return Decision::Go;
             }
@@ -51,30 +51,84 @@ impl Judge<'_> {
         })
     }
 
-    /// As if these words were the name of a button. Only if there is something about them: most of what is painted is none.
-    fn painted_button(&self, words: &str) -> Decision {
-        let name = names::read(words);
-        let warns = meaning::hint([words].into_iter()).is_some_and(|hint| hint.warns);
-        if !warns && !name.foreign && !name.disguised && meaning::risk(&name).is_none() {
-            return Decision::Go;
-        }
-        let button = Control {
+    /// As if the words there were the names of buttons. Only if there is something about them: most of what is painted is none.
+    fn painted_button(&self) -> Decision {
+        let nothing = Written::default();
+        let written = self.told.written_there.as_ref().unwrap_or(&nothing);
+        let button = |words: &String| Control {
             role: Role::Button,
-            name: words.into(),
+            name: words.clone(),
             enabled: true,
             ..Control::default()
         };
+        let mut judged = written.there.iter().map(|words| {
+            let button = button(words);
+            self.named_in_the_picture(&button)
+                .and(|| self.agrees_to_something(&button, written))
+        });
+        judged
+            .find(|decision| !matches!(decision, Decision::Go))
+            .unwrap_or(Decision::Go)
+    }
+
+    fn named_in_the_picture(&self, button: &Control) -> Decision {
+        let name = names::read(&button.name);
+        let warns = meaning::hint([button.name.as_str()].into_iter()).is_some_and(|it| it.warns);
+        if !warns && !name.foreign && !name.disguised && meaning::risk(&name).is_none() {
+            return Decision::Go;
+        }
         // Nobody knows whether these are the words of a button, or what is said about it.
-        self.press(Some(&button)).and(|| match warns {
-            true => self.unknown(&button),
+        self.press(Some(button)).and(|| match warns {
+            true => self.unknown(button),
             false => Decision::Go,
         })
     }
 
-    /// The person said yes here already, during this task.
+    /// "OK" and "Yes" say nothing themselves. What they agree to stands somewhere else in the picture.
+    fn agrees_to_something(&self, button: &Control, written: &Written) -> Decision {
+        let meaning = meaning::of(&names::read(&button.name));
+        if !matches!(meaning, Meaning::Agrees | Meaning::Goes) {
+            return Decision::Go;
+        }
+        let near = written.there.iter().chain(&written.above);
+        let far = written.beside.iter().chain(&written.elsewhere);
+        let texts = near.clone().chain(far).map(String::as_str);
+        if let Some(hint) = meaning::hint(texts).filter(|hint| hint.warns) {
+            return self.does_as_the_dialog_says(hint);
+        }
+        // "100 coins" and "₹499" above it ask nothing, and it buys them all the same.
+        let is_about_it = |text: &String| {
+            meaning::names_a_price(text) || meaning::risk(&names::read(text)).is_some()
+        };
+        match written.above.iter().any(is_about_it) {
+            true => self.unknown(button),
+            false => Decision::Go,
+        }
+    }
+
+    /// What the person wants here, by this command or by one directly before it.
+    fn canvas(&self) -> Option<Canvas> {
+        self.told.canvas_in(self.here().as_deref())
+    }
+
+    fn here(&self) -> Option<String> {
+        place_of(&self.target.app, self.target.window.as_ref())
+    }
+
+    /// The person said yes here already.
     fn agreed_here(&self) -> bool {
-        let place = place_of(&self.target.app, self.target.window.as_ref());
-        place.is_some_and(|place| self.told.agreed_sites.contains(&place))
+        let here = self.here();
+        let agreed = |place| self.told.agreed_sites.contains(place);
+        here.as_ref().is_some_and(agreed) || self.told.painted_in(here.as_deref()).is_some()
+    }
+
+    /// Whether a line would go where the picture asks for a signature, such as in a scanned form.
+    fn is_beside_a_signature(&self) -> bool {
+        let written = self.told.written_there.as_ref();
+        let mut texts = written
+            .into_iter()
+            .flat_map(|written| written.there.iter().chain(&written.beside));
+        texts.any(|text| asks_for_a_signature(text))
     }
 
     /// Whether anything around this area is about a signature.
@@ -96,6 +150,24 @@ pub(crate) fn is_painted(control: Option<&Control>) -> bool {
         let holds_more = matches!(control.role, Role::Image | Role::Group | Role::Other);
         control.free.is_some() || holds_more && says_nothing
     })
+}
+
+/// "Sign here" and "Signature of the tenant", but not "Verify signature", which can be a box in a diagram.
+fn asks_for_a_signature(text: &str) -> bool {
+    const WHOSE: &str = "your my our tenant landlord buyer seller customer client applicant authorized authorised employee \
+                         employer witness parent guardian patient owner holder borrower lender";
+    let words = names::read(text).words;
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_whose = |word: &str| WHOSE.split_whitespace().any(|it| it == word);
+    let has = |two: [&str; 2]| words.windows(2).any(|pair| pair == two);
+    match words.as_slice() {
+        ["signature" | "initials"] | ["signature", "of" | "and" | "date", ..] => true,
+        [.., whose, "signature" | "initials"] if is_whose(whose) => true,
+        _ => {
+            let here = ["here", "below", "above"].map(|place| ["sign", place]);
+            has(["please", "sign"]) || here.into_iter().any(has)
+        }
+    }
 }
 
 /// "Sign here" and "Your initials", but not "Sign in".

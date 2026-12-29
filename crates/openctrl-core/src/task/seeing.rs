@@ -517,7 +517,37 @@ fn what_is_painted_under_a_click_is_told_to_the_rules() {
     assert_eq!(world.judged_over, ["Your turn", "Buy coins"]);
 }
 
-/// Dragging a card begins and ends like a click. In a drawing the words are a part of it, so nobody has to read them.
+/// "OK" alone says nothing, so the rules hear what stands above it. And buttons beside each other are several.
+#[test]
+fn the_rules_hear_what_stands_around_a_click_too() {
+    let mut stage = seeing(sheet(), [says([click(100.0, 200.0), done("Pressed.")])]);
+    let line = |words: &[(&str, f32)], y| {
+        let words = words.iter().map(|&(it, x)| word(it, x, y, 10.0));
+        words.collect::<Vec<_>>()
+    };
+    stage.world.borrow_mut().written = Some(vec![
+        line(&[("Coins", 80.0), ("12", 91.0)], 0.0),
+        line(&[("Buy", 40.0), ("coins?", 51.0)], 70.0),
+        line(
+            &[
+                ("Back", 10.0),
+                ("OK", 45.0),
+                ("then", 56.0),
+                ("Withdraw", 85.0),
+            ],
+            95.0,
+        ),
+    ]);
+    stage.play("play a game of chess");
+    let world = stage.world.borrow();
+    let written = world.judged_around.last().unwrap();
+    assert_eq!(written.there, ["OK then"]);
+    assert_eq!(written.beside, ["Back", "Withdraw"]);
+    assert_eq!(written.above, ["Coins 12", "Buy coins?"]);
+    assert_eq!(written.elsewhere, [""; 0]);
+}
+
+/// Dragging a card begins and ends like a click. In a drawing only a signature matters.
 #[test]
 fn what_is_painted_under_a_line_is_told_to_the_rules_in_a_game() {
     let line = || {
@@ -534,7 +564,28 @@ fn what_is_painted_under_a_line_is_told_to_the_rules_in_a_game() {
         world.judged_over.clone()
     };
     assert_eq!(over("play solitaire"), ["Queen\nBuy"]);
-    assert_eq!(over("draw a line"), [""; 0]);
+    assert_eq!(over("draw a line"), ["Queen\nBuy"]);
+}
+
+/// The first card that is moved uncovers something else.
+#[test]
+fn before_the_next_move_in_a_game_the_picture_is_read_again() {
+    let line = || {
+        on("", |id| {
+            Action::Draw(id, Drawing::read("M 20 5 L 60 5").unwrap())
+        })
+    };
+    let mut stage = seeing(sheet(), [says([line(), line(), done("Moved.")])]);
+    let written = |text| Some(vec![vec![word(text, 15.0, 0.0, 10.0)]]);
+    stage.world.borrow_mut().written = written("Queen");
+    stage.at(Moment::Act, move |world| {
+        world.written = written("Buy");
+        let mut other = white();
+        other.png = other.png.iter().copied().chain([0]).collect();
+        world.picture = Some(other);
+    });
+    stage.play("play solitaire");
+    assert_eq!(stage.world.borrow().judged_over, ["Queen", "Buy"]);
 }
 
 /// The request is a yes to the first one, as with every other button.
@@ -560,7 +611,19 @@ fn a_yes_to_a_click_in_a_painted_area_holds_for_this_place() {
     ];
     let mut stage = seeing(sheet(), replies);
     stage.person.yes = [true].into();
-    stage.play("sort the cards");
+    let report = stage.play("sort the cards");
     assert_eq!(stage.person.questions, ["Click here?"]);
     assert_eq!(stage.inputs().len(), 2);
+    assert_eq!(report.painted.len(), 1, "the next command goes on with it");
+}
+
+/// What did not work begins nothing that the next command could go on with.
+#[test]
+fn a_click_that_did_not_work_is_no_beginning() {
+    let replies = [says([look()]), says([click(60.0, 20.0)]), says([done("-")])];
+    let mut stage = seeing(sheet(), replies);
+    let covered = Trouble::Failed("Something else covers it.".into());
+    stage.world.borrow_mut().reports = vec![covered];
+    stage.person.yes = [true].into();
+    assert_eq!(stage.play("sort the cards").painted, []);
 }

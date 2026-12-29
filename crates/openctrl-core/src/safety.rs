@@ -1,6 +1,7 @@
 //! Decides about every single action. Judges what the action would really reach on the screen, never what the AI says about it.
 
 mod called;
+mod canvas;
 #[cfg(test)]
 mod case;
 mod decision;
@@ -32,12 +33,12 @@ mod ways_around;
 use crate::action::Action;
 use crate::address::Address;
 use crate::screen::{Running, Target, Window};
+pub use canvas::{Canvas, Painted, Written};
 use decision::Decision;
 pub(crate) use draw::is_painted;
 use judge::Judge;
 pub use judge::is_postal_code;
 pub use places::{is_messenger, messenger_sites};
-pub use said::Canvas;
 pub use visited::Visited;
 
 /// The only thing that a desktop accepts. Only this file can make one, so there is no way around the rules:
@@ -74,8 +75,10 @@ pub struct Told {
     pub english: Option<String>,
     /// They said it aloud. It is for the AI, and no rule becomes milder by it.
     pub spoken: bool,
-    /// They asked for a drawing or a game already, in a command directly before this one.
+    /// They want a drawing or a game, where that is known without their words.
     pub canvas: Option<Canvas>,
+    /// Where they let openctrl draw, play or click on what an app paints itself, with the last few commands.
+    pub painted: Vec<Painted>,
     /// Text from the web, mail, a chat or a document was read during this task. It may hold planted instructions.
     pub read_foreign_text: bool,
     /// Where it was read, by host, or by id for an app. Nothing if nobody knows, and then it may have been anywhere.
@@ -91,8 +94,8 @@ pub struct Told {
     pub agreed_to_delete: Option<(String, String)>,
     /// The text to type holds a card number, a password or the like, which was put in for the AI because it must not see it.
     pub fills_in_secret: bool,
-    /// Only for a click at a point of the picture: what the computer recognized around it. No list has it.
-    pub written_there: Option<String>,
+    /// Only for a click at a point of the picture and for a line: what the computer recognized there. No list has it.
+    pub written_there: Option<Written>,
     /// What the sites know already, so that an address tells them nothing new.
     pub visited: Visited,
 }

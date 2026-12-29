@@ -1,6 +1,6 @@
 //! One situation for the tests, written down in a line.
 
-use super::{Canvas, Rules, Told, Verdict};
+use super::{Canvas, Painted, Rules, Told, Verdict};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::drawing::Drawing;
@@ -310,13 +310,47 @@ impl Case {
 
     /// What the computer recognized in the picture around the point.
     pub fn over(mut self, words: &str) -> Case {
-        self.told.written_there = Some(words.into());
+        let written = self.told.written_there.get_or_insert_default();
+        written.there = words.lines().map(Into::into).collect();
         self
     }
 
-    /// The command before this one asked for a drawing.
-    pub fn goes_on_drawing(mut self) -> Case {
-        self.told.canvas = Some(Canvas::Drawing);
+    /// What stands above that.
+    pub fn below(mut self, words: &str) -> Case {
+        let written = self.told.written_there.get_or_insert_default();
+        written.above = words.lines().map(Into::into).collect();
+        self
+    }
+
+    /// What stands in the same row, further away.
+    pub fn beside(mut self, words: &str) -> Case {
+        let written = self.told.written_there.get_or_insert_default();
+        written.beside = words.lines().map(Into::into).collect();
+        self
+    }
+
+    /// What stands somewhere else in the picture.
+    pub fn far_from(mut self, words: &str) -> Case {
+        let written = self.told.written_there.get_or_insert_default();
+        written.elsewhere = words.lines().map(Into::into).collect();
+        self
+    }
+
+    /// The command before this one drew in this place.
+    pub fn drew_in(mut self, place: &str) -> Case {
+        self.told.painted.push(Painted {
+            place: place.into(),
+            canvas: Some(Canvas::Drawing),
+        });
+        self
+    }
+
+    /// With the command before this one, the person said yes to a click in this place.
+    pub fn clicked_in(mut self, place: &str) -> Case {
+        self.told.painted.push(Painted {
+            place: place.into(),
+            canvas: None,
+        });
         self
     }
 

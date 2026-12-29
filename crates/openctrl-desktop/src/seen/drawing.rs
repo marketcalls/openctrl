@@ -68,6 +68,12 @@ pub fn free(nodes: &[Node], index: usize) -> Option<Place> {
     largest_free(seen, &over).filter(is_large)
 }
 
+/// The area in whose free part this point is. What the mouse hits there is often a layer over it that says nothing.
+pub fn under(nodes: &[Node], (x, y): Spot) -> Option<usize> {
+    let holds = |&it: &usize| free(nodes, it).is_some_and(|free| free.has(x, y));
+    areas(nodes).into_iter().find(holds)
+}
+
 fn is_sheet(nodes: &[Node], index: usize) -> bool {
     let is_plain = |node: &Node| {
         node.part == Part::Plain && matches!(node.role, Role::Image | Role::Group | Role::Other)
@@ -266,6 +272,20 @@ mod tests {
         assert_eq!(free(&nodes, 1), Some(at(0.0, 150.0, 1000.0, 600.0)));
         assert_eq!(free(&nodes, 0), None, "everything lies in it");
         assert_eq!(areas(&nodes), [1]);
+    }
+
+    /// Beside it is the bar, and there a click reaches something else.
+    #[test]
+    fn a_point_of_the_free_part_belongs_to_the_area() {
+        let nodes = window(&[
+            ("group", WINDOW),
+            ("  image", at(0.0, 100.0, 1000.0, 700.0)),
+            ("  bar", at(300.0, 110.0, 400.0, 40.0)),
+            ("    button Pencil", at(300.0, 110.0, 200.0, 40.0)),
+        ]);
+        assert_eq!(under(&nodes, (500.0, 400.0)), Some(1));
+        assert_eq!(under(&nodes, (400.0, 120.0)), None);
+        assert_eq!(under(&nodes, (500.0, 50.0)), None);
     }
 
     #[test]

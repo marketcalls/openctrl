@@ -3,7 +3,7 @@
 
 use super::rules::judge;
 use crate::action::{Action, Direction};
-use crate::safety::{Approved, Canvas, Rules, Told, Verdict, fake, is_painted, place_of};
+use crate::safety::{Approved, Canvas, Rules, Told, Verdict, Written, fake, is_painted, place_of};
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -188,6 +188,8 @@ pub struct World {
     pub slow_to_read: u32,
     /// What the rules heard about the points that were clicked, each only once.
     pub judged_over: Vec<String>,
+    /// The same with everything around it.
+    pub judged_around: Vec<Written>,
     /// For each look, whether it was to bring a picture.
     pub looks: Vec<bool>,
     /// What the last yes was for, if it was to delete one thing.
@@ -234,6 +236,7 @@ impl World {
             slow_to_read: 0,
             looks: Vec::new(),
             judged_over: Vec::new(),
+            judged_around: Vec::new(),
             deletes: None,
             happenings: Vec::new(),
         }

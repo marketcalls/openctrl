@@ -4,7 +4,7 @@ use super::page::{passage, quote};
 use super::{Outcome, Report, words};
 use crate::Wish;
 use crate::privacy::Masker;
-use crate::safety::Canvas;
+use crate::safety::Painted;
 use std::time::Duration;
 
 /// A command that is over.
@@ -32,16 +32,14 @@ pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
         if !words.read_in.is_empty() {
             *words = Words::default();
         }
-        words.canvas = None;
+        words.painted.clear();
     }
     earlier
 }
 
 impl Earlier {
-    pub(super) fn canvas(&self) -> Option<Canvas> {
-        let fresh = self.ago < FRESH;
-        let asked = || Canvas::wanted_in(self.wish.in_english()).filter(|_| fresh);
-        self.end.words().canvas.or_else(asked)
+    pub(super) fn painted(&self) -> &[Painted] {
+        &self.end.words().painted
     }
 }
 
@@ -60,8 +58,8 @@ pub enum End {
 pub struct Words {
     pub text: String,
     pub read_in: Vec<String>,
-    /// The person wanted a drawing or a game, so what comes next may well be about it.
-    pub canvas: Option<Canvas>,
+    /// Where the person let openctrl draw, play or click, as `Report` has it. What comes next may well go on there.
+    pub painted: Vec<Painted>,
 }
 
 impl<T: Into<String>> From<T> for Words {
@@ -78,7 +76,7 @@ impl From<&Report> for End {
         let words = |text: &String| Words {
             text: text.clone(),
             read_in: report.read_in.clone(),
-            canvas: report.canvas,
+            painted: report.painted.clone(),
         };
         match &report.outcome {
             Outcome::Done(text) => End::Done(words(text)),

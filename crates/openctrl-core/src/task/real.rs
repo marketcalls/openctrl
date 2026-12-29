@@ -8,7 +8,7 @@ use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::ai::Step;
 use crate::drawing::Drawing;
-use crate::safety::{Canvas, Rules, Told};
+use crate::safety::{Canvas, Painted, Rules, Told};
 use crate::screen::{Place, Role, Trouble, WindowId};
 use std::time::Duration;
 
@@ -118,8 +118,8 @@ fn sheet() -> Thing {
     sheet
 }
 
-/// Two steps of drawing in the same sheet.
-fn draws(words: &str, before: Vec<Earlier>) -> Stage {
+/// Two steps of drawing in the same sheet. The questions, and what the next command gets to know.
+fn draws(words: &str, before: Vec<Earlier>) -> (Vec<String>, Vec<Painted>) {
     let line = || {
         on("Sheet", |id| {
             Action::Draw(id, Drawing::read("M 10 10 H 90").unwrap())
@@ -140,7 +140,7 @@ fn draws(words: &str, before: Vec<Earlier>) -> Stage {
     let lines = stage.inputs();
     let lines = lines.iter().filter(|it| it.starts_with("Draw ")).count();
     assert_eq!(lines, 2, "{words}");
-    stage
+    (stage.person.questions, report.painted)
 }
 
 /// No control shows any of it. So it must not look as if the task stood still.
@@ -167,51 +167,82 @@ fn a_drawing_can_take_many_replies() {
 
 #[test]
 fn who_asks_for_a_drawing_gets_no_question() {
-    let stage = draws("draw a house", vec![]);
-    assert!(stage.person.questions.is_empty());
+    assert_eq!(draws("draw a house", vec![]).0, [""; 0]);
 }
 
 #[test]
 fn one_yes_counts_for_all_lines_of_a_task() {
-    let stage = draws("make it nicer", vec![]);
-    assert_eq!(stage.person.questions, ["Draw here?"]);
+    assert_eq!(draws("make it nicer", vec![]).0, ["Draw here?"]);
+}
+
+/// The place comes from the task itself, so this is what the next command really gets.
+#[test]
+fn who_goes_on_with_a_drawing_gets_no_question() {
+    let earlier = |end: End| Earlier {
+        wish: "draw a house".into(),
+        end,
+        ago: Duration::ZERO,
+    };
+    let after = |words: &str, painted: Vec<Painted>| {
+        let end = End::Done(Words {
+            painted,
+            ..Words::from("Drawn.")
+        });
+        draws(words, vec![earlier(end)])
+    };
+    let (_, first) = draws("draw a house", vec![]);
+    assert_eq!(first[0].canvas, Some(Canvas::Drawing));
+    // Directly after it, and after a command that already went on with it.
+    let (questions, second) = after("now a red roof", first.clone());
+    assert_eq!(questions, [""; 0]);
+    assert_eq!(second, first);
+    assert_eq!(after("and a door", second).0, [""; 0]);
+    // Somewhere else, nobody has asked for anything.
+    let mut elsewhere = first;
+    elsewhere[0].place = "com.example.other".into();
+    assert_eq!(after("a door", elsewhere).0, ["Draw here?"]);
+    // Nothing was drawn there, so nothing goes on.
+    let stopped = vec![earlier(End::nothing())];
+    assert_eq!(draws("a red roof", stopped).0, ["Draw here?"]);
+}
+
+/// "Move it a little higher" would otherwise ask again and again.
+#[test]
+fn a_yes_in_a_painted_place_counts_for_the_next_commands_too() {
+    let (_, painted) = draws("make it nicer", vec![]);
+    assert_eq!(painted.len(), 1);
+    assert_eq!(painted[0].canvas, None);
+    let earlier = |minutes: u64| Earlier {
+        wish: "make it nicer".into(),
+        end: End::Done(Words {
+            painted: painted.clone(),
+            ..Words::from("Drawn.")
+        }),
+        ago: Duration::from_secs(minutes * 60),
+    };
+    let asked = |minutes| draws("and nicer still", vec![earlier(minutes)]).0.len();
+    assert_eq!((asked(1), asked(6)), (0, 1));
+    // And for the one after those.
+    assert_eq!(draws("and nicer still", vec![earlier(1)]).1, painted);
 }
 
 #[test]
-fn who_goes_on_with_a_drawing_gets_no_question() {
-    let before = |wish: &str, canvas| Earlier {
-        wish: wish.into(),
+fn what_the_person_did_last_in_a_painted_place_counts() {
+    let place = draws("draw a house", vec![]).1[0].place.clone();
+    let earlier = |canvas| Earlier {
+        wish: "go on".into(),
         end: End::Done(Words {
-            canvas,
-            ..Words::from("Drawn.")
+            painted: vec![Painted {
+                place: place.clone(),
+                canvas: Some(canvas),
+            }],
+            ..Words::from("Done.")
         }),
         ago: Duration::ZERO,
     };
-    // Directly after it, and after a command that already went on with it.
-    let drawing = Some(Canvas::Drawing);
-    for earlier in [
-        before("draw a house", drawing),
-        before("add a door", drawing),
-    ] {
-        let stage = draws("now a red roof", vec![earlier]);
-        assert!(stage.person.questions.is_empty());
-    }
-    let stopped = Earlier {
-        wish: "draw a house".into(),
-        end: End::nothing(),
-        ago: Duration::ZERO,
-    };
-    assert!(
-        draws("a red roof", vec![stopped])
-            .person
-            .questions
-            .is_empty()
-    );
-    let other = before("what time is it", None);
-    assert_eq!(
-        draws("now a red roof", vec![other]).person.questions.len(),
-        1
-    );
+    let before = vec![earlier(Canvas::Drawing), earlier(Canvas::Game)];
+    let (_, now) = draws("a little more", before);
+    assert_eq!(now[0].canvas, Some(Canvas::Game));
 }
 
 // What is private

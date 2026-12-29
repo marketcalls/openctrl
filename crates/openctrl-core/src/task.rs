@@ -36,7 +36,7 @@ use crate::Wish;
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
 use crate::learned::Record;
-use crate::safety::{Canvas, Question, Told, Verdict};
+use crate::safety::{Painted, Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 use std::fmt;
@@ -156,8 +156,8 @@ pub struct Report {
     pub about: Option<Place>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
     pub read_in: Vec<String>,
-    /// The person wanted a drawing or a game, as `Told` has it.
-    pub canvas: Option<Canvas>,
+    /// Where this task drew, played or clicked on what an app paints itself, as `Told` has it.
+    pub painted: Vec<Painted>,
     pub so_far: SoFar,
     /// Requests to the AI.
     pub turns: u32,

@@ -8,7 +8,7 @@ use super::words;
 use super::{Consent, Outcome};
 use crate::action::Action;
 use crate::address::Address;
-use crate::safety::{Question, Told, Verdict, is_painted, only_shows, place_of};
+use crate::safety::{Painted, Question, Told, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -259,8 +259,14 @@ impl Run<'_, '_> {
             memory
                 .record
                 .begin(action, approved.target(), look, asked, foreign);
+            let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
             let result = self.worker.desktop.act(approved, self.worker.signal);
+            if let (Some(painted), Ok(_)) = (painted, &result) {
+                let all = &mut self.memory.painted;
+                all.retain(|it| it.place != painted.place);
+                all.push(painted);
+            }
             let may_have_run = matches!(
                 result,
                 Ok(_) | Err(Trouble::Paused | Trouble::Unclear | Trouble::NoAnswer)
@@ -289,6 +295,21 @@ impl Run<'_, '_> {
         let look = seen.hidden.is_none().then_some(&seen.look);
         let expected = self.expected.as_ref();
         Ok(expected.is_none_or(|expected| expected.is_in(look)))
+    }
+
+    /// The place, if this step reaches something that an app paints itself and the person wants that there. The next commands may
+    /// go on with it.
+    fn painted_by(&self, action: &Action, target: &Target, agreed: bool) -> Option<Painted> {
+        let on_canvas = match action {
+            Action::Draw(..) => true,
+            Action::ClickAt { .. } => is_painted(target.control.as_ref()),
+            _ => false,
+        };
+        let place = place_of(&target.app, target.window.as_ref()).filter(|_| on_canvas)?;
+        let told = &self.memory.told;
+        let canvas = told.canvas_in(Some(&place));
+        let lets = agreed || canvas.is_some() || told.painted_in(Some(&place)).is_some();
+        lets.then_some(Painted { place, canvas })
     }
 
     fn forbidden(&self, why: String, target: &Target) -> Fate {
@@ -327,6 +348,7 @@ impl Run<'_, '_> {
             nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
             nobody_said.canvas = told.canvas();
+            nobody_said.painted = told.painted.clone();
             nobody_said.written_there = told.written_there.clone();
         }
         match (self.worker.judge)(action, target, &nobody_said) {

@@ -8,7 +8,7 @@ use super::words::is_about_pictures;
 use crate::action::Action;
 use crate::drawing::Drawing;
 use crate::privacy::Masker;
-use crate::safety::{Canvas, Told};
+use crate::safety::{Canvas, Told, Written};
 use crate::screen::{Control, ControlId, Look, Place, Role, Trouble, Word, visible};
 use std::ops::ControlFlow;
 
@@ -160,29 +160,41 @@ impl Run<'_, '_> {
         Some(())
     }
 
-    /// Where the lines begin and end. Nothing if nobody knows, or if it is a drawing, where words mean nothing.
-    fn written_under(&mut self, area: ControlId, drawing: &Drawing) -> Option<String> {
-        if self.picture.is_none() || self.memory.told.canvas() == Some(Canvas::Drawing) {
-            return None;
-        }
+    /// Where the lines begin and end. Nothing if nobody knows.
+    fn written_under(&mut self, area: ControlId, drawing: &Drawing) -> Option<Written> {
+        self.picture.as_ref()?;
         let mut controls = self.shown.look.controls.iter();
         let free = controls.find(|control| control.id == area)?.free?;
-        self.read_again()?;
+        // In a drawing only a signature matters, and that place was there before it. To read again after every line takes long.
+        if self.memory.told.canvas() != Some(Canvas::Drawing) {
+            self.read_again()?;
+        }
         let ends = drawing
             .lines()
             .iter()
             .flat_map(|line| [line.first(), line.last()]);
-        let texts = ends
-            .flatten()
-            .map(|(x, y)| written_at(&self.words, free.x + x, free.y + y));
-        let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
-        Some(texts.join("\n"))
+        let ends = ends.flatten();
+        let written = ends.map(|(x, y)| written_at(&self.words, free.x + x, free.y + y));
+        written.reduce(|mut all, more| {
+            let add = |all: &mut Vec<String>, more: Vec<String>| {
+                for text in more {
+                    if !all.contains(&text) {
+                        all.push(text);
+                    }
+                }
+            };
+            add(&mut all.there, more.there);
+            add(&mut all.beside, more.beside);
+            add(&mut all.above, more.above);
+            add(&mut all.elsewhere, more.elsewhere);
+            all
+        })
     }
 }
 
 fn wants_to_see(told: &Told) -> bool {
     let mut texts = [&told.words, &told.english].into_iter().flatten();
-    told.canvas().is_some() || texts.any(|text| is_about_pictures(text))
+    told.canvas().is_some() || !told.painted.is_empty() || texts.any(|text| is_about_pictures(text))
 }
 
 /// An app that paints everything itself. A question of the system says all it has to say in its texts.
@@ -195,30 +207,57 @@ fn shows_little(seen: &Seen) -> bool {
         && seen.look.controls.iter().filter(|it| !is_text(it)).count() < FEW
 }
 
-/// The lines on which this point is, or beside which. A button is a little larger than its words.
-fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> String {
-    let is_near = |line: &&Vec<Word>| {
-        line.iter().any(|word| {
-            let edge = word.place.height;
-            let around = Place {
-                x: word.place.x - edge,
-                y: word.place.y - edge,
-                width: word.place.width + 2.0 * edge,
-                height: 3.0 * edge,
-            };
-            around.has(x, y)
-        })
-    };
-    let near = lines.iter().filter(is_near);
-    let texts = near.map(|line| {
-        line.iter()
-            .map(|word| visible(&word.text))
-            .collect::<Vec<_>>()
-    });
-    texts
-        .map(|words| words.join(" "))
-        .collect::<Vec<_>>()
-        .join("\n")
+/// What stands at this point and around it. A button is a little larger than its words.
+fn written_at(lines: &[Vec<Word>], x: f32, y: f32) -> Written {
+    let mut written = Written::default();
+    for part in lines.iter().flat_map(|line| apart(line)) {
+        let Some(place) = around(part) else {
+            continue;
+        };
+        let height = part.iter().map(|word| word.place.height);
+        let height = height.fold(0.0, f32::max);
+        // How far the point is outside of it, to both sides.
+        let across = (place.x - x).max(x - place.x - place.width).max(0.0);
+        let below = y - place.y - place.height;
+        let down = (place.y - y).max(below).max(0.0);
+        let list = if across <= height && down <= height {
+            &mut written.there
+        } else if down <= height / 2.0 {
+            &mut written.beside
+        } else if below > 0.0 && down <= CLOSE * height && across <= CLOSE * height {
+            &mut written.above
+        } else {
+            &mut written.elsewhere
+        };
+        let words: Vec<_> = part.iter().map(|word| visible(&word.text)).collect();
+        list.push(words.join(" "));
+    }
+    written
+}
+
+/// So many times the height of its letters, a text still belongs to the button below it.
+const CLOSE: f32 = 10.0;
+
+/// "Fold", "Call" and "Raise" stand in one line, and are three buttons.
+fn apart(line: &[Word]) -> impl Iterator<Item = &[Word]> {
+    line.chunk_by(|one, next| {
+        let gap = next.place.x - one.place.x - one.place.width;
+        gap <= 1.2 * one.place.height.max(next.place.height)
+    })
+}
+
+fn around(words: &[Word]) -> Option<Place> {
+    words.iter().map(|word| word.place).reduce(|one, other| {
+        let (x, y) = (one.x.min(other.x), one.y.min(other.y));
+        let right = (one.x + one.width).max(other.x + other.width);
+        let bottom = (one.y + one.height).max(other.y + other.height);
+        Place {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        }
+    })
 }
 
 /// Where the list of controls has something private. The recognizer may have missed it.

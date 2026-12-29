@@ -2,7 +2,7 @@
 
 use super::around::{self, Said};
 use super::ax::{Element, Failed, Value};
-use super::drawing::{beside, fits, no_sheet, still_fits};
+use super::drawing::{beside, fits, no_sheet, still_fits, under};
 use super::files::{self, FILE_MANAGER};
 use super::matching::{self, Focus, Seen, Wanted};
 use super::near::near;
@@ -347,8 +347,13 @@ impl Mac {
             let role = read.nodes[it].role;
             is_usable(role) || role == Role::Row
         });
-        found.target.control = usable.map(|it| control(&read.nodes, it, ControlId(0)));
-        self.fill(&mut found, front, &read, usable.unwrap_or(index), shown)?;
+        let sheet = || under(&read.nodes, (x, y));
+        let reached = usable.or_else(sheet);
+        found.target.control = reached.map(|it| control(&read.nodes, it, ControlId(0)));
+        self.fill(&mut found, front, &read, reached.unwrap_or(index), shown)?;
+        if let (None, Some(sheet)) = (usable, reached) {
+            found.target.around.extend(beside(&read.nodes, sheet));
+        }
         if hit.is_none() {
             // Nobody knows what is there, but it may well belong to these.
             found.target.inner_pages = inner_pages_at(&read.nodes, dot);

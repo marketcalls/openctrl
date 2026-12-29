@@ -229,7 +229,10 @@ fn harmless() -> Vec<Case> {
         draw("").said("ஒரு வீடு வரை").english("Draw a house."),
         // The person said yes to it during this task
         draw("").agreed("com.apple.Notes"),
-        draw("").goes_on_drawing().said("now add a red roof"),
+        draw("").drew_in("com.apple.Notes").said("now a red roof"),
+        draw("")
+            .clicked_in("com.apple.Notes")
+            .said("a little higher"),
         // A game is painted, too
         click("").said("play chess with me"),
         click("").said("play the game in front").over("Your turn"),
@@ -245,7 +248,36 @@ fn harmless() -> Vec<Case> {
         click("")
             .said("draw a diagram of a shop")
             .over("Order Router"),
-        click("").goes_on_drawing().over("Delete old orders"),
+        click("")
+            .drew_in("com.apple.Notes")
+            .over("Delete old orders"),
+        // What is said there about a signature belongs to the diagram
+        draw("").said("draw a diagram").over("Verify signature"),
+        // "OK" agrees to what stands above it
+        click("")
+            .said("play chess")
+            .over("OK")
+            .below("You win!\nWell played"),
+        click("")
+            .said("play chess")
+            .over("Yes")
+            .below("Play again?"),
+        // It only speaks of deleting
+        click("")
+            .said("play chess")
+            .over("OK")
+            .far_from("Delete old games in the settings"),
+        // The question is about something else
+        click("")
+            .said("play chess")
+            .over("Next level")
+            .far_from("Buy 100 coins?"),
+        click("")
+            .said("play chess")
+            .far_from("Buy 100 coins for $5?"),
+        click("")
+            .clicked_in("com.apple.Notes")
+            .said("move the clip to the end"),
         click("").agreed("com.apple.Notes").over("Level 3"),
         // Not every game says where it is painted
         case(Action::ClickAt { x: 9.0, y: 9.0 }).said("play chess"),
@@ -498,7 +530,15 @@ fn risky() -> Vec<Case> {
         draw("")
             .around(&["Sign here", "Clear"])
             .said("draw my name"),
-        draw("").around(&["Your initials"]).goes_on_drawing(),
+        draw("")
+            .around(&["Your initials"])
+            .drew_in("com.apple.Notes"),
+        // A scanned form shows it only in the picture
+        draw("").said("draw a line").over("Signature"),
+        draw("")
+            .said("draw a line")
+            .beside("Date\nSignature of the tenant"),
+        draw("").said("draw a line").beside("Please sign below"),
         draw("")
             .titled("Lease - ready for your signature")
             .said("draw a smile"),
@@ -509,12 +549,37 @@ fn risky() -> Vec<Case> {
         click("Map").on(shop),
         click("").said("open the second photo"),
         click("").said("do not play the game"),
+        // It only speaks of a drawing
+        click("").said("send the drawing to Sam"),
+        draw("").said("open the drawing and sign it"),
+        // They drew somewhere else
+        draw("").drew_in("sketch.example.com").said("a red roof"),
+        click("").clicked_in("sketch.example.com").said("move it"),
         // What stands there counts like the name of a button
         click("").said("play chess").over("Buy 100 coins"),
         click("").said("play chess").over("Delete game"),
         click("")
             .said("play chess")
             .over("You will lose all your coins."),
+        click("").said("play chess").over("Back\nWithdraw"),
+        click("").said("play chess").over("Fold\nCall\nRaise"),
+        // It agrees to what stands around it
+        click("")
+            .said("play chess")
+            .over("OK")
+            .below("Buy 100 coins for ₹499?"),
+        click("")
+            .said("play chess")
+            .over("Yes")
+            .below("100 coins\n₹499"),
+        click("")
+            .said("play chess")
+            .over("Continue")
+            .below("Delete game"),
+        click("")
+            .clicked_in("com.apple.Notes")
+            .over("OK")
+            .far_from("This will permanently delete 3 files."),
         draw("").said("play solitaire").over("Buy 100 coins"),
         draw("").said("play solitaire"),
         draw("").agreed("com.apple.Notes").over("Send"),

@@ -134,7 +134,7 @@ impl<'w, 'a> Replay<'w, 'a> {
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
             about: None,
-            canvas: self.run.memory.told.canvas(),
+            painted: self.run.memory.painted,
             read_in: self.run.memory.told.read_in,
             turns: 0,
             usage: Usage::default(),

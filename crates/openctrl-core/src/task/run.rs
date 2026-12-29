@@ -187,7 +187,7 @@ impl<'w, 'a> Run<'w, 'a> {
         );
         Report {
             read_in: self.memory.told.read_in.clone(),
-            canvas: self.memory.told.canvas(),
+            painted: self.memory.painted.clone(),
             about: self.about.filter(|_| matches!(outcome, Outcome::Said(_))),
             so_far: SoFar {
                 did: self.memory.did(),

@@ -4,7 +4,7 @@ use super::Told;
 use super::judge::says;
 use super::names::{key, read};
 use super::places::{is_same, is_site};
-use super::refused::{Parts, REFUSALS};
+use super::refused::Parts;
 use crate::address::Address;
 
 /// With one of these in the request, a name in it may stand for the opposite.
@@ -19,75 +19,7 @@ pub(super) fn doubtful(text: &str) -> bool {
     words.iter().any(|word| DOUBTS.contains(&word.as_str()))
 }
 
-/// What a person wants on an area that an app paints itself. No list of controls says what is there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Canvas {
-    /// The words on it belong to the drawing.
-    Drawing,
-    /// The words on it can be buttons.
-    Game,
-}
-
-impl Canvas {
-    /// What this asks for: "draw a cat without a tail" and "play a game of chess", but not "do not draw".
-    pub(crate) fn wanted_in(text: &str) -> Option<Canvas> {
-        const DRAWS: [&str; 8] = [
-            "draw",
-            "drawing",
-            "sketch",
-            "paint",
-            "doodle",
-            "scribble",
-            "diagram",
-            "flowchart",
-        ];
-        /// Only after "play": "delete the game" is something else.
-        const GAMES: [&str; 14] = [
-            "game",
-            "games",
-            "chess",
-            "checkers",
-            "draughts",
-            "sudoku",
-            "solitaire",
-            "minesweeper",
-            "tac",
-            "puzzle",
-            "crossword",
-            "cards",
-            "ludo",
-            "carrom",
-        ];
-        /// So many words before it can turn it around: "I do not want you to draw".
-        const NEAR: usize = 5;
-        let words = read(text).words;
-        let is_one_of = |list: &[&str], word: &String| list.contains(&word.as_str());
-        let is_meant = |at: usize| {
-            let before = &words[at.saturating_sub(NEAR)..at];
-            !before.iter().any(|word| is_one_of(&REFUSALS, word))
-        };
-        let plays = |at: usize| {
-            let after = &words[at + 1..words.len().min(at + 1 + NEAR)];
-            words[at] == "play" && after.iter().any(|word| is_one_of(&GAMES, word))
-        };
-        let mut all = 0..words.len();
-        if all.clone().any(|at| plays(at) && is_meant(at)) {
-            return Some(Canvas::Game);
-        }
-        all.any(|at| is_one_of(&DRAWS, &words[at]) && is_meant(at))
-            .then_some(Canvas::Drawing)
-    }
-}
-
 impl Told {
-    /// Whether the person wants a drawing or a game, by this command or one directly before it.
-    pub(crate) fn canvas(&self) -> Option<Canvas> {
-        let wanted = |text: &Option<String>| text.as_deref().and_then(Canvas::wanted_in);
-        let said = wanted(&self.words);
-        let meant = || self.words.as_ref().and_then(|_| wanted(&self.english));
-        said.or_else(meant).or(self.canvas)
-    }
-
     /// Whether the request may mean the opposite of the names in it.
     pub(super) fn doubts(&self) -> bool {
         self.words.as_deref().is_some_and(doubtful) || self.doubts_in_english()
