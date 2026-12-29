@@ -289,7 +289,7 @@ impl Typed {
         hands: &mut Hands,
     ) -> (Outcome, Option<Typed>) {
         self.since = Instant::now(); // they may have read the question for a while
-        let look = match hands.desktop.look(false) {
+        let look = match hands.desktop.look_at_front(false) {
             Ok(look) => look,
             Err(trouble) => return (local::stuck(trouble), Some(self)),
         };
@@ -351,7 +351,7 @@ pub(super) fn write(
     for (at, piece) in pieces.iter().enumerate() {
         if at > 0 {
             // The step before may have changed what has the focus.
-            let next = hands.desktop.look(false).map_err(local::stuck)?;
+            let next = hands.desktop.look_at_front(false).map_err(local::stuck)?;
             let same = still_there(field, look, &next, &pieces[..at]).cloned();
             now = Some((next, same.ok_or(Outcome::Stuck(Trouble::Gone))?));
         }

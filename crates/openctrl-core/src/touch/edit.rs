@@ -524,7 +524,7 @@ fn rest(text: &str, typed: &str, place: Range<usize>, new: &str) -> Option<(Stri
 
 /// Whether it worked.
 fn to_the_end(told: &Told, system: Option<System>, hands: &mut Hands) -> bool {
-    let Ok(look) = hands.desktop.look(false) else {
+    let Ok(look) = hands.desktop.look_at_front(false) else {
         return false;
     };
     let field = look

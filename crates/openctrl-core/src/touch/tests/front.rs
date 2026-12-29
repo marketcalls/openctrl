@@ -27,3 +27,33 @@ fn a_command_for_the_window_in_front_asks_no_other_app() {
         assert_eq!(desk.looked_around, 0, "{text}");
     }
 }
+
+#[test]
+fn writing_asks_no_other_app_either() {
+    let told = Told {
+        words: Some("as I said".into()),
+        spoken: true,
+        ..Told::default()
+    };
+    let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+    for (caret, text) in [
+        (None, "type hello"),
+        (None, "type hello new line good morning"),
+        (Some(3), "replace Sam with Kim"),
+        (None, "replace Sam with Kim"),
+    ] {
+        let mut desk = writing("Dear Sam");
+        desk.caret = caret;
+        let touch = read(text).unwrap();
+        let end = carry_out_as_told(&touch, &mut desk, Some(System::Mac), &go, &told);
+        assert!(matches!(end, Touched::Over(Outcome::Done(_))), "{text}");
+        assert!(desk.looked > 0, "{text}");
+        assert_eq!(desk.looked_around, 0, "{text}");
+    }
+    // The next words belong behind a text that was just typed.
+    let mut desk = writing("");
+    says("type Dear Sam", &mut desk);
+    says("replace Sam with Kim", &mut desk);
+    assert!(matches!(desk.did.last(), Some(Action::Key(..))));
+    assert_eq!(desk.looked_around, 0);
+}

@@ -1553,6 +1553,19 @@ pub mod tests {
         }
     }
 
+    /// To ask every app for its windows takes time, and here nobody needs them.
+    #[test]
+    fn writing_asks_no_other_app_for_its_windows() {
+        let (mut desk, tools) = dictates(MAIL, vec![]);
+        desk.hears("Delete the old version.");
+        desk.asks_about();
+        desk.hears("New paragraph.");
+        assert_eq!(desk.answer(), "New paragraph");
+        desk.hears("Type the new one is right and send it back.");
+        desk.asks_about();
+        assert_eq!(*tools.0.looked_around.lock().unwrap(), 0);
+    }
+
     /// Nobody who goes on writing has given up what still waits for an answer.
     #[test]
     fn sentences_that_wait_are_written_before_the_text_goes_on() {

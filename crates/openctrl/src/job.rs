@@ -391,7 +391,7 @@ impl Job {
             return Ok(None);
         }
         let mut desktop = tools.desktop()?;
-        let Ok(look) = desktop.look(false) else {
+        let Ok(look) = desktop.look_at_front(false) else {
             return Ok(None);
         };
         let Some(mut last) = typed.take() else {
@@ -453,7 +453,7 @@ impl Job {
         else {
             return Ok(None);
         };
-        let Ok(look) = tools.desktop()?.look(false) else {
+        let Ok(look) = tools.desktop()?.look_at_front(false) else {
             return Ok(None);
         };
         let Some(text) = touch.text_with_an_order(&look) else {
@@ -549,7 +549,7 @@ impl Job {
         };
         let mut desktop = tools.desktop()?;
         let is_there = |look: Look| last.field(&look).is_some();
-        if !desktop.look(false).is_ok_and(is_there) {
+        if !desktop.look_at_front(false).is_ok_and(is_there) {
             return Ok(None);
         }
         if wish.translated_from.is_some() {
@@ -798,6 +798,8 @@ pub mod tests {
     pub struct Inside {
         /// The threads on which the line to the AI was opened.
         pub warmed: Mutex<Vec<std::thread::ThreadId>>,
+        /// How often it was asked for all windows.
+        pub looked_around: Mutex<usize>,
         pub replies: Mutex<VecDeque<Result<Vec<Step>, AiTrouble>>>,
         /// What one reply costs.
         pub price: Mutex<f64>,
@@ -985,6 +987,11 @@ pub mod tests {
         }
 
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
+            *self.0.looked_around.lock().unwrap() += 1;
+            self.look_at_front(picture)
+        }
+
+        fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,
