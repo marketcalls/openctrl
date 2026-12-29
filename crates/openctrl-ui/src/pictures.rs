@@ -8,7 +8,7 @@ use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::bubble::Bubble;
 use crate::events::Events;
-use crate::hint::{self, Hint, HintWindow};
+use crate::hint::{self, Help, Hint, HintWindow};
 use crate::home::tests::{FakeHome, FakeShortcuts, preferences};
 use crate::home::{
     AboutMicrophone, Commands, Connected, Model, NotConnected, Preferences, SavedTask, SpeechModel,
@@ -653,11 +653,13 @@ fn hints() {
     ];
     for (name, title, text, help, close) in hints {
         for (look, dark) in [("light", false), ("dark", true)] {
-            let nothing = || -> Box<dyn Fn()> { Box::new(|| {}) };
             let hint = Hint {
                 title,
                 text,
-                help: help.map(|label| (label, nothing())),
+                help: help.map(|label| Help {
+                    label,
+                    press: Box::new(|| {}),
+                }),
                 close,
             };
             let shown = |window: &mut Window, cx: &mut gpui::App| {

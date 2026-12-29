@@ -1,5 +1,7 @@
 //! What a person reads if openctrl was opened where or when it cannot run.
 
+#[cfg(target_os = "macos")]
+use openctrl_ui::Help;
 use openctrl_ui::Hint;
 
 /// The person has opened a new version, and would believe that the old one is the new one. Nobody ends that one from here, because
@@ -19,8 +21,9 @@ pub const OLDER_RUNS: Hint = Hint {
 /// nothing opens openctrl any more, and the line for a coding agent leads nowhere.
 #[cfg(target_os = "macos")]
 pub fn not_installed(found: openctrl_update::NotInstalled) -> Hint {
-    let show = |app: std::path::PathBuf| -> (&'static str, Box<dyn Fn()>) {
-        let show = move || {
+    let show = |app: std::path::PathBuf| Help {
+        label: "Show it in the Finder",
+        press: Box::new(move || {
             let finder = std::process::Command::new("/usr/bin/open")
                 .arg("-R")
                 .arg(&app)
@@ -28,8 +31,7 @@ pub fn not_installed(found: openctrl_update::NotInstalled) -> Hint {
             if let Err(error) = finder {
                 eprintln!("openctrl could not show its file: {error}");
             }
-        };
-        ("Show it in the Finder", Box::new(show))
+        }),
     };
     Hint {
         title: "openctrl is not installed yet",

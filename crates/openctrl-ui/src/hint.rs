@@ -17,9 +17,14 @@ pub const SIZE: Size<gpui::Pixels> = size(px(460.0), px(210.0));
 pub struct Hint {
     pub title: &'static str,
     pub text: &'static str,
-    /// What helps, and the words for its button. Afterwards nothing is left to say, so the window closes.
-    pub help: Option<(&'static str, Box<dyn Fn()>)>,
+    pub help: Option<Help>,
     pub close: &'static str,
+}
+
+/// A button that helps. Afterwards nothing is left to say, so the window closes.
+pub struct Help {
+    pub label: &'static str,
+    pub press: Box<dyn Fn()>,
 }
 
 /// Shows it, and comes back when the person has closed it.
@@ -84,8 +89,8 @@ impl HintWindow {
     }
 
     fn help(&mut self, window: &mut Window, _: &mut Context<Self>) {
-        if let Some((_, help)) = &self.hint.help {
-            help();
+        if let Some(help) = &self.hint.help {
+            (help.press)();
         }
         window.remove_window();
     }
@@ -134,8 +139,8 @@ impl Render for HintWindow {
             |_: &mut Self, window: &mut Window, _: &mut Context<Self>| window.remove_window();
         let close = Self::button(self.hint.close, &theme, cx, close);
         let list = match &self.hint.help {
-            Some((label, _)) => {
-                let help = Self::button(*label, &theme, cx, Self::help);
+            Some(help) => {
+                let help = Self::button(help.label, &theme, cx, Self::help);
                 vec![help.main().shortcut("↩"), close]
             }
             None => vec![close.main().shortcut("↩")],
@@ -179,11 +184,14 @@ pub mod tests {
     fn open(with_help: bool, cx: &mut TestAppContext) -> (WindowHandle<HintWindow>, Rc<Cell<u32>>) {
         let helped = Rc::new(Cell::new(0));
         let count = helped.clone();
-        let help: Box<dyn Fn()> = Box::new(move || count.set(count.get() + 1));
+        let help = Help {
+            label: HELP,
+            press: Box::new(move || count.set(count.get() + 1)),
+        };
         let hint = Hint {
             title: "openctrl is not installed yet",
             text: "Drag it to Applications.",
-            help: with_help.then_some((HELP, help)),
+            help: with_help.then_some(help),
             close: "Quit",
         };
         let window = cx.add_window(|window, cx| HintWindow::new(hint, window, cx));

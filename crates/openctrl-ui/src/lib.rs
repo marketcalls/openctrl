@@ -33,7 +33,7 @@ mod voice;
 pub use app::run;
 pub use engine::{Engine, Show, Suggestion};
 pub use events::Events;
-pub use hint::{Hint, say};
+pub use hint::{Help, Hint, say};
 pub use home::{
     AboutMicrophone, Choice, Commands, Connected, Connecting, Home, KnownAgent, KnownApp, Model,
     NotConnected, Permission, SavedTask, Service, ServiceAt, SpeechModel, SpeechNow, SpeechService,
