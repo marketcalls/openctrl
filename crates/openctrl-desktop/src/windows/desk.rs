@@ -234,7 +234,8 @@ impl Desk {
         if self.awake.contains(&front.app.pid) {
             return Ok(read);
         }
-        let end = Instant::now() + WAKING;
+        // Counted from the first question on, so that a slow app cannot make the look longer than it may be.
+        let end = (front.waking + WAKING).min(Instant::now() + WAKING);
         while !is_ready(&read.nodes, front.browser) && Instant::now() < end {
             match &self.watch {
                 Some(watch) => drop(watch.listen(Duration::from_millis(100))),
