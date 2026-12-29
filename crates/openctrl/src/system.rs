@@ -35,6 +35,10 @@ impl System for ThisComputer {
     fn not_understood(&self) {
         self.spoken.not_understood();
     }
+
+    fn private(&self, app: &App) -> Option<String> {
+        apps::id(&app.path).filter(|id| is_messenger(id))
+    }
 }
 
 impl Computer for ThisComputer {

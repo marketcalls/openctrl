@@ -4,6 +4,7 @@ mod called;
 mod canvas;
 #[cfg(test)]
 mod case;
+mod chosen;
 mod decision;
 mod draw;
 mod families;
@@ -42,7 +43,7 @@ pub(crate) use draw::is_painted;
 use judge::Judge;
 pub use judge::is_postal_code;
 pub(crate) use places::asks_for_the_system;
-pub use places::{is_messenger, messenger_sites};
+pub use places::{is_messenger, messenger_site, messenger_sites};
 pub(crate) use unasked::Unasked;
 pub use visited::Visited;
 
@@ -323,6 +324,7 @@ mod tests {
     fn only_this_file_makes_an_approval() {
         for source in [
             include_str!("safety/called.rs"),
+            include_str!("safety/chosen.rs"),
             include_str!("safety/decision.rs"),
             include_str!("safety/families.rs"),
             include_str!("safety/formula.rs"),

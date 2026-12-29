@@ -1,6 +1,6 @@
 //! What a button, a link, a menu item or a drop would set off.
 
-use super::decision::{Decision, ask, is_no_message, led, never, of_kind};
+use super::decision::{Decision, ask, is_no_message, led, never, of_kind, orders_nothing};
 use super::draw::is_a_shape;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
@@ -51,7 +51,11 @@ impl Judge<'_> {
         }
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
-            return self.does(risk.kind, Some(control));
+            let does = self.does(risk.kind, Some(control));
+            return match self.only_opens(control, &name, &risk) {
+                true => orders_nothing(does),
+                false => does,
+            };
         }
         let chooses = matches!(
             control.role,
@@ -67,7 +71,11 @@ impl Judge<'_> {
             _ => self.in_browser() && meaning::is_only_price(&control.name),
         };
         if costs {
-            return self.does(Kind::Buy, Some(control));
+            let buys = self.does(Kind::Buy, Some(control));
+            return match self.only_chooses(control) {
+                true => orders_nothing(buys),
+                false => buys,
+            };
         }
         if self.sends_what_is_written(control, &name, meaning) {
             return self.does(Kind::Send, Some(control));

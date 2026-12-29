@@ -327,6 +327,15 @@ fn a_no_with_a_condition_is_no_exception() {
     }
 }
 
+/// "Let me know when Sam is in" lets nobody in.
+#[test]
+fn let_me_is_an_order_only_for_a_button_that_says_so_too() {
+    let says = |words: &str, button: &[&str]| Request::of(words).says_to(button);
+    assert_eq!(says("let me in", &["let", "me", "in"]), Some(true));
+    assert_eq!(says("let Sam in", &["let", "in"]), Some(true));
+    assert_eq!(says("let me know when Sam is in", &["let", "in"]), None);
+}
+
 /// The words on a button need no verb of their own, so what forbids them can stand further away.
 #[test]
 fn a_no_reaches_the_words_of_the_button() {
@@ -353,6 +362,9 @@ fn what_has_to_wait_is_no_order_yet() {
          write a reply to Sam and wait for my okay
          write to Sam, but not yet
          write to Sam, but not until Friday
+         send it to Sam, but don't do it yet
+         send it to Sam. No, don't do it
+         send it to Sam / stop, do not do that now
          send it to Sam, not now, I want to read it
          write to Sam and then wait for me
          write to Sam and wait until I have read it
@@ -410,6 +422,9 @@ fn what_has_to_wait_is_no_order_yet() {
          tell Sam to show me the list first
          do not wait, send it
          send it to Sam and do not wait for my okay
+         send it to Sam and don't do anything else
+         tell Sam: don't do it
+         send it to Sam. Don't do it. Now send it
          send it to Sam and show me the first
          tell them when I arrive
          tell Sam that the parcel is not yet here

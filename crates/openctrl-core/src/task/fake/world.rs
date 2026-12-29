@@ -149,6 +149,8 @@ pub struct World {
     pub panes: Vec<Pane>,
     /// The first window of each app that is not running yet.
     pub apps: Vec<Pane>,
+    /// As the system says it.
+    pub in_front: Option<InFront>,
     /// The real ones, instead of the stand-ins.
     pub rules: Option<Rules>,
     pub signal: Signal,
@@ -246,6 +248,7 @@ impl World {
             risky: 0,
             meant: None,
             without_ai: false,
+            in_front: None,
             touched: Vec::new(),
             selection: None,
             lax: false,
@@ -842,6 +845,10 @@ impl Desktop for FakeDesktop {
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
         self.0.borrow_mut().looked_around += 1;
         self.look_at(picture)
+    }
+
+    fn in_front(&mut self) -> Option<InFront> {
+        self.0.borrow().in_front
     }
 
     fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {

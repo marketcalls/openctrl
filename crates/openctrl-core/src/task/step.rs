@@ -14,6 +14,7 @@ use crate::safety::typing::selects_much;
 use crate::safety::{Painted, Question, Told, Unasked, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
 use crate::screen::{Control, Look, Role, Settled, Target, Trouble, visible};
+use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -29,7 +30,7 @@ enum Fate {
     /// It did not work or was not allowed. For the person, and for the AI.
     Not(Trouble, String),
     /// The same, on purpose, for a person who wants no questions. Then what the AI should do now.
-    LeftOut(Trouble, String, &'static str),
+    LeftOut(Trouble, String, Cow<'static, str>),
     Refused,
     /// The person took the mouse or locked the computer while it ran.
     Interrupted,
@@ -170,8 +171,8 @@ impl Run<'_, '_> {
         let doing = self.memory.progress.now().to_owned();
         self.end_step(State::Failed);
         let what_now = match fate {
-            Fate::LeftOut(_, _, what_now) => what_now,
-            _ => "",
+            Fate::LeftOut(_, _, ref what_now) => what_now.clone(),
+            _ => "".into(),
         };
         match fate {
             Fate::Ran(_) => {}
@@ -261,14 +262,15 @@ impl Run<'_, '_> {
                     if let Unasked::LeftOut(why) = answer {
                         self.memory.left_out = Some(why.clone());
                         let known = self.for_the_ai(&why, &target);
-                        let what_now = no_questions::STAYS_UNDONE;
+                        let instead = question.instead(&self.memory.told).map(Cow::from);
+                        let what_now = instead.unwrap_or(no_questions::STAYS_UNDONE.into());
                         return Ok(Fate::LeftOut(Trouble::Failed(why), known, what_now));
                     }
                     let what = (question.title.clone(), question.about.clone());
                     if question.counts() && self.memory.unasked.contains(&what) {
                         let why = Trouble::Failed(no_questions::TWICE.into());
                         let known = no_questions::DONE_ALREADY.into();
-                        return Ok(Fate::LeftOut(why, known, no_questions::NOT_TWICE));
+                        return Ok(Fate::LeftOut(why, known, no_questions::NOT_TWICE.into()));
                     }
                     unasked = question.counts().then_some(what);
                     was_a_question = true;

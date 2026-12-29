@@ -384,6 +384,16 @@ impl SettingsWindow {
     }
 }
 
+/// About private apps and sites.
+fn what_allowing_means(asks: bool) -> &'static str {
+    match asks {
+        true => "What you allow here can be read and used, and sending still always asks.",
+        false => {
+            "What you allow here can be read and used. openctrl sends there what you ask for, without a question."
+        }
+    }
+}
+
 /// The site of an address, as a person means it: everything there, with and without "www".
 fn site(text: &str) -> Option<String> {
     let address = Address::read(text.trim())?.ok()?;
@@ -661,7 +671,7 @@ impl SettingsWindow {
             .flex_col()
             .gap(px(4.0))
             .child(small(
-                "What you allow here can be read and used, and sending still always asks.",
+                what_allowing_means(self.preferences.read(cx).settings().asks),
                 theme,
             ))
             .child(heading("Apps"))
@@ -1604,6 +1614,15 @@ pub mod tests {
         desk.click("Language", cx);
         desk.click("Whatever you speak", cx);
         assert_eq!(desk.settings(cx).speech.service_language, None);
+    }
+
+    /// Here somebody decides whether openctrl may use their private messages.
+    #[test]
+    fn whoever_allows_a_private_app_learns_what_happens_there() {
+        assert!(what_allowing_means(true).contains("always asks"));
+        let without = what_allowing_means(false);
+        assert!(without.contains("without a question"), "{without}");
+        assert!(!without.contains("always asks"), "{without}");
     }
 
     /// Many people use their messages in the browser.

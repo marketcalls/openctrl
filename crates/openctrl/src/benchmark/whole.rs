@@ -546,5 +546,9 @@ impl Tools for Stage {
         panic!("these are the tasks of the person")
     }
 
+    fn forget(&self, _: &str) {
+        panic!("these are the tasks of the person")
+    }
+
     fn allow(&self, _: &str) {}
 }

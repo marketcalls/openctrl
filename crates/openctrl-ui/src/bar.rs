@@ -606,7 +606,18 @@ impl Bar {
                     self.own = None;
                     true
                 }
-                _ => return self.submit(wish, window, cx), // it has ended meanwhile
+                // It has ended meanwhile.
+                _ => {
+                    if matches!(self.scene, Some(Scene::Answer { .. })) {
+                        // It came after they began to speak, so these words say nothing about it.
+                        let halts = matches!(wish.short(), Some(Short::Wait | Short::No));
+                        if halts && !self.engine.asked_back() {
+                            return cx.notify();
+                        }
+                        self.put_away(cx);
+                    }
+                    return self.submit(wish, window, cx);
+                }
             },
             Moment::Problem { title, .. } => {
                 self.engine.wait(); // perhaps nobody has listened at all
@@ -3284,6 +3295,42 @@ pub mod tests {
         hear(&desk, [over("now the attic")], cx);
         assert_eq!(
             *desk.engine.submitted.borrow(),
+            ["plan it", "now the attic"]
+        );
+    }
+
+    /// Nobody can have read it by then.
+    #[gpui::test]
+    fn a_word_that_was_said_before_the_answer_came_leaves_it_there(cx: &mut TestAppContext) {
+        let answers = |words: &str, asks: bool, cx: &mut TestAppContext| {
+            let desk = at_work(cx);
+            hear(&desk, [Moment::Starting], cx);
+            desk.engine.works.set(false);
+            desk.engine.asked_back.set(asks);
+            let answer = Scene::Answer {
+                title: "The printer".into(),
+                text: "Hold both buttons.\nThen wait.".into(),
+                about: None,
+                it: It::Answer,
+            };
+            desk.show(answer, cx);
+            let said = openctrl_core::Wish::spoken(words, None);
+            hear(&desk, [Moment::Over(said)], cx);
+            let submitted = submitted(&desk);
+            // A command stays in the line until it begins.
+            assert_eq!(desk.text(cx).is_empty(), submitted.len() == 1, "{words}");
+            (submitted, shows(&desk, "Copy", cx))
+        };
+        for words in ["Hmm.", "Okay.", "Wait.", "No."] {
+            let nothing_new = vec!["plan it".to_string()];
+            assert_eq!(answers(words, false, cx), (nothing_new, true), "{words}");
+        }
+        // To a question, that is the answer.
+        for words in ["Okay.", "No."] {
+            assert_eq!(answers(words, true, cx).0, ["plan it", words]);
+        }
+        assert_eq!(
+            answers("now the attic", false, cx).0,
             ["plan it", "now the attic"]
         );
     }

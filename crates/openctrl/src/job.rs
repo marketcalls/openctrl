@@ -12,7 +12,7 @@ use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{
-    self, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
+    self, INTO_A_FIELD, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
@@ -75,6 +75,8 @@ pub trait Tools: Send + Sync + 'static {
     fn learned(&self, words: &str) -> Option<Task>;
     /// For the next time, if it can be done again without the AI.
     fn learn(&self, report: &Report);
+    /// What came of these words was not what the person wanted.
+    fn forget(&self, words: &str);
     /// The person said yes to a private app or site, by id or by host. That counts from now on.
     fn allow(&self, place: &str);
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
@@ -119,6 +121,10 @@ pub struct Job {
     earlier: Vec<Earlier>,
     /// Comes before the AI, or instead of it. With the person's words.
     local: Option<(AtOnce, Told)>,
+    /// What was in front when they began to speak.
+    said_to: Option<InFront>,
+    /// They say it to openctrl, so it is no part of the text before it.
+    is_no_text: bool,
     /// Nothing fit, but there is more in the window than the list showed.
     in_part: bool,
     /// Dollars of this task that were already added to the day.
@@ -143,6 +149,8 @@ impl Job {
             fresh: Some(wish),
             earlier: Vec::new(),
             local: None,
+            said_to: None,
+            is_no_text: false,
             in_part: false,
             counted: 0.0,
             more: 0.0,
@@ -179,6 +187,27 @@ impl Job {
         if let Some((_, told)) = self.local.as_mut().filter(|(_, told)| told.spoken) {
             told.said_to = front;
         }
+        if self.fresh.as_ref().is_some_and(|wish| wish.spoken) {
+            self.said_to = front;
+            self.rest.was_said_to(front);
+        }
+    }
+
+    /// It says what openctrl should have done instead.
+    pub fn corrects(self) -> Job {
+        Job {
+            is_no_text: true,
+            ..self
+        }
+    }
+
+    /// Whether it has an end that everybody can wait for. A letter or a row of keys that is cut in the middle helps nobody.
+    pub fn finishes(&self) -> bool {
+        let touch = match &self.local {
+            Some((AtOnce::Touch(touch), _)) => touch,
+            _ => return false,
+        };
+        matches!(touch, Touch::Keys(..) | Touch::Type(..))
     }
 
     /// What came of it until now, for the next request.
@@ -330,6 +359,8 @@ impl Job {
             fresh: None,
             earlier: Vec::new(),
             local: None,
+            said_to: None,
+            is_no_text: false,
             in_part: false,
             counted: meter.counted.get(),
             more: match report.outcome {
@@ -531,6 +562,7 @@ impl Job {
 
     fn is_for_the_ai(&mut self, wish: Wish) {
         self.rest = Rest::new(told(&wish)).after(self.earlier.clone());
+        self.rest.was_said_to(self.said_to);
         self.fresh = Some(wish);
         self.local = None;
     }
@@ -553,6 +585,7 @@ impl Job {
                 return (Err(Ended { scene, ..ended }), Some(last));
             }
         };
+        face.finishes();
         let mut hands = Hands {
             desktop,
             person: face,
@@ -600,7 +633,8 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Result<Option<Ended>, Problem> {
-        let Some(wish) = self.fresh.clone().filter(may_go_on) else {
+        let goes_on = |wish: &Wish| !self.is_no_text && may_go_on(wish);
+        let Some(wish) = self.fresh.clone().filter(goes_on) else {
             *typed = self
                 .fresh
                 .as_ref()
@@ -627,7 +661,11 @@ impl Job {
         };
         begins(false);
         let mut wrote = false;
-        let outcome = match face.text_or_order(&all, signal) {
+        let meant = match !tools.asks() && last.is_corrected_by(&all) {
+            true => Some(Meant::Order),
+            false => face.text_or_order(&all, signal),
+        };
+        let outcome = match meant {
             Some(Meant::Order) => {
                 self.is_for_the_ai(all);
                 return Ok(None);
@@ -810,13 +848,12 @@ fn not_here(touch: &Touch) -> Option<String> {
         Touch::Type(_, Some(name)) => Some(format!(
             "I see no field called \u{201c}{name}\u{201d} here.\nSay \u{201c}show numbers\u{201d}, and then the number of the field."
         )),
-        Touch::Type(_, None) => Some(
-            "The caret is in no text field.\nSay \u{201c}click\u{201d} and the name of the field first, or \u{201c}show numbers\u{201d}."
-                .into(),
-        ),
-        Touch::Edit(_) => Some(
-            "I do not find these words where the caret is.\nPut it into the text, and say them as they stand there.".into(),
-        ),
+        Touch::Type(_, None) => Some(format!(
+            "The caret is in no text field.\n{INTO_A_FIELD}"
+        )),
+        Touch::Edit(_) => Some(format!(
+            "I do not find these words where the caret is.\nSay them as they stand there. If the caret is not in that text: {INTO_A_FIELD}"
+        )),
         Touch::TakeBack => Some(
             "I cannot take that back without an AI.\nSay \u{201c}undo\u{201d}, and I press the undo keys in the window in front."
                 .into(),
@@ -897,6 +934,8 @@ pub mod tests {
         /// As many as run at the same moment.
         pub watching: Arc<()>,
         pub memory: Mutex<Memory>,
+        /// The words of the tasks that were not what the person wanted.
+        pub forgotten: Mutex<Vec<String>>,
         /// Of the window, if it is not "Notes".
         pub title: Mutex<String>,
         /// The window shows a web page.
@@ -920,6 +959,8 @@ pub mod tests {
         pub covered_after: Mutex<Option<usize>>,
         /// Nobody knows what the person has hidden.
         pub unreadable: Mutex<bool>,
+        /// The app in front does not answer.
+        pub cannot_look: Mutex<bool>,
     }
 
     impl FakeTools {
@@ -1023,6 +1064,10 @@ pub mod tests {
             memory.learn(report, SystemTime::now());
         }
 
+        fn forget(&self, words: &str) {
+            self.0.forgotten.lock().unwrap().push(words.into());
+        }
+
         fn allow(&self, place: &str) {
             self.0.allowed.lock().unwrap().push(place.into());
         }
@@ -1088,6 +1133,9 @@ pub mod tests {
         }
 
         fn look_at_front(&mut self, picture: bool) -> Result<Look, Trouble> {
+            if *self.0.cannot_look.lock().unwrap() {
+                return Err(Trouble::NoAnswer);
+            }
             let place = |y, width, height| Place {
                 x: 0.0,
                 y,

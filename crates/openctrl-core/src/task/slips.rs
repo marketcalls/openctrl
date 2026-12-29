@@ -7,8 +7,82 @@ use crate::Wish;
 use crate::action::Keys;
 use crate::ai::Step;
 use crate::scene::Scene;
-use crate::screen::ControlId;
+use crate::screen::{ControlId, InFront};
 use std::time::Duration;
+
+/// Windows come to the front by themselves, also while somebody speaks.
+#[test]
+fn the_ai_hears_what_was_in_front_when_they_began_to_speak() {
+    let of = |pid: u32, mut pane: Pane| {
+        pane.window.app.pid = pid;
+        pane
+    };
+    let mail = || {
+        of(
+            3,
+            pane(2, "Mail", "Kim", vec![button("Reply", Effect::Nothing)]),
+        )
+    };
+    let chat = || of(4, pane(3, "Chat", "Sam", vec![field("Message", "")]));
+    let question = || {
+        of(
+            3,
+            dialog(
+                4,
+                "Mail",
+                "New mail",
+                vec![button("Later", Effect::Nothing)],
+            ),
+        )
+    };
+    let play = |panes: Vec<Pane>, before: InFront, now: InFront| {
+        let refused = Says {
+            end: Err(AiTrouble::KeyRefused),
+            ..says([])
+        };
+        let mut stage = stage(panes, [refused]);
+        stage.world.borrow_mut().in_front = Some(now);
+        let mut rest = Rest::new(Told {
+            words: Some("answer this".into()),
+            spoken: true,
+            ..Told::default()
+        });
+        rest.was_said_to(Some(before));
+        let report = stage.with(|worker| worker.go_on(rest));
+        let rest = report.rest.expect("it can go on");
+        (stage.told_ai(0), rest.told.began_in.unwrap_or_default())
+    };
+    let at = |pid, window| InFront { pid, window };
+    const CAME_UP: &str = "came up while they spoke";
+    let (told, began_in) = play(vec![mail(), chat()], at(3, 1), at(4, 1));
+    contains(&told, CAME_UP);
+    contains(&told, "the window of \"Mail\"");
+    assert_eq!(began_in, "example.mail");
+    // A question of the same app is new, but its next window often comes from a click of their own.
+    let (told, _) = play(vec![mail(), question()], at(3, 1), at(3, 2));
+    contains(&told, CAME_UP);
+    let next = of(3, pane(4, "Mail", "Sam", vec![]));
+    let same = [
+        (vec![chat(), mail()], at(3, 1)),
+        (vec![mail(), next], at(3, 2)),
+        (vec![mail(), question()], at(3, 1)),
+    ];
+    for (panes, now) in same {
+        let (told, began_in) = play(panes, at(3, 1), now);
+        assert!(!told.contains(CAME_UP), "{told}");
+        assert_eq!(began_in, "example.mail");
+    }
+    // Nobody knows which of two windows it was.
+    let other = of(3, pane(5, "Mail", "Drafts", vec![]));
+    let (told, began_in) = play(vec![other, mail(), chat()], at(3, 1), at(4, 1));
+    contains(&told, "the window of \"Mail\"");
+    assert_eq!(began_in, "");
+    // It is gone, or private. Nobody can say any more where they were.
+    let (told, began_in) = play(vec![chat()], at(3, 1), at(4, 1));
+    contains(&told, CAME_UP);
+    contains(&told, "not open any more");
+    assert_eq!(began_in, "");
+}
 
 fn page() -> Vec<Pane> {
     let next = pane(3, "Notes", "Second", vec![field("Title", "")]);

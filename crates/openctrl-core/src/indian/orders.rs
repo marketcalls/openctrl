@@ -73,10 +73,37 @@ const ENGLISH: &[(&str, &[&str])] = &[
     ("send", &["सेंड", "सेन्ड", "சென்ட்", "செண்ட்"]),
     ("delete", &["डिलीट", "डिलिट", "டெலிட்", "டிலீட்"]),
 ];
+/// The same. They only count with a "do" behind them, because many are things as well.
+const SPELLED: &[(&str, &[&str])] = &[
+    (
+        "call",
+        &["कॉल", "फोन", "फ\u{93c}ोन", "\u{95e}ोन", "கால்", "போன்"],
+    ),
+    ("mail", &["मेल", "ईमेल", "மெயில்"]),
+    ("message", &["मैसेज", "मेसेज", "மெசேஜ்"]),
+    ("reply", &["रिप्लाई", "ரிப்ளை"]),
+    ("forward", &["फॉरवर्ड", "ஃபார்வர்ட்"]),
+    ("share", &["शेयर", "ஷேர்"]),
+    ("post", &["पोस्ट", "போஸ்ட்"]),
+    ("submit", &["सबमिट", "சப்மிட்"]),
+    ("order", &["ऑर्डर", "आर्डर", "ஆர்டர்"]),
+    ("book", &["बुक", "புக்"]),
+    // Not "पे", which is also "on".
+    ("pay", &["पेमेंट", "பேமெண்ட்"]),
+    ("cancel", &["कैंसल", "कैंसिल", "கேன்சல்"]),
+];
 /// What people say in English and add "do" to: "Ravi को mail करो". Alone, the rules would take many of them for things.
 const WITH_DO: &[&str] = &[
-    "send", "mail", "email", "message", "text", "reply", "call", "forward", "share", "post",
-    "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel",
+    "send", "mail", "email", "message", "text", "reply", "call", "phone", "forward", "share",
+    "post", "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel",
+];
+/// "Now", "at all", "and" and "please" are no English verbs, whatever stands behind them.
+const SMALL: &[&str] = &[
+    "aur", "phir", "abhi", "ab", "bhi", "kuch", "bilkul", "kabhi", "ippo", "ippa", "please",
+];
+/// "Yoga mat", where "mat" is no "not".
+const MATS: &[&str] = &[
+    "yoga", "door", "bath", "floor", "play", "mouse", "gym", "exercise", "prayer", "a", "the", "ek",
 ];
 /// Before or behind the verb.
 const NOT: &[&str] = &["मत", "नहीं", "नही", "नको", "mat", "nahi", "nahin", "nako"];
@@ -109,14 +136,40 @@ const BUT: &[&str] = &[
     "ஆனால்",
     "aana",
 ];
-/// It has to wait for something, or somebody else has said it: "first show me", "when I say so", "Ravi said". With the beginning of
-/// such a word it is the same.
-const WAITS: &[&str] = &[
+/// It has to wait for something, or somebody else has said it: "after lunch", "if", "Ravi said". Whole words, because "Agarwal"
+/// begins like one of them.
+const WHEN: &[&str] = &[
     "पहले",
     "बाद",
     "जब",
     "अगर",
     "यदि",
+    "कहा",
+    "बोला",
+    "pehle",
+    "pahle",
+    "baad",
+    "jab",
+    "agar",
+    "yadi",
+    "kaha",
+    "kahaa",
+    "bola",
+    "bolaa",
+    "முன்னாடி",
+    "முன்",
+    "அப்புறம்",
+    "பிறகு",
+    "munnadi",
+    "appuram",
+    "apram",
+    "apparam",
+];
+/// The same. They have many ends.
+const SAID: &[&str] = &["சொன்ன", "சொல்ற", "sonna", "sonne", "solra", "solre"];
+/// openctrl is to show something first, to ask, or to wait for a word. With the beginning of such a word it is the same, and
+/// wherever it stands: "send Ravi a mail that I come, show it to me first".
+const SHOWS: &[&str] = &[
     "दिखा",
     "पूछ",
     "कहने",
@@ -125,13 +178,6 @@ const WAITS: &[&str] = &[
     "कहूं",
     "बोलूँ",
     "बोलूं",
-    "कहा",
-    "बोला",
-    "pehle",
-    "pahle",
-    "baad",
-    "jab",
-    "agar",
     "dikha",
     "puch",
     "pooch",
@@ -141,30 +187,15 @@ const WAITS: &[&str] = &[
     "kahun",
     "bolun",
     "boloon",
-    "kaha",
-    "bola",
-    "முன்னாடி",
-    "முன்",
-    "அப்புறம்",
-    "பிறகு",
     "காட்டு",
     "காமி",
     "கேட்டு",
-    "சொன்ன",
-    "சொல்ற",
-    "munnadi",
-    "appuram",
-    "apram",
-    "apparam",
     "kaattu",
     "kaami",
     "kettu",
-    "sonn",
-    "solr",
 ];
 
-/// The same in English, as whole words: "afternoon" waits for nothing.
-const WAITS_IN_ENGLISH: &[&str] = &["first", "until", "before", "after", "when", "if"];
+const WHEN_IN_ENGLISH: &[&str] = &["first", "until", "before", "after", "when", "if"];
 
 struct Word<'a> {
     /// As it stands there, with its marks.
@@ -182,18 +213,23 @@ struct Said<'a> {
     length: usize,
 }
 
+/// A few words of a line, and what they say.
+struct Part<'a> {
+    words: &'a [Word<'a>],
+    said: Option<Said<'a>>,
+    /// Somebody else is to hear it, and since when "but" was said behind that.
+    for_others: Option<bool>,
+    is_question: bool,
+    /// "That" in "tell Ravi that"
+    is_that: bool,
+}
+
 /// The same request with "send it" and "dont send it" where it says so. What somebody else is to hear is left out.
 pub fn in_english(text: &str) -> String {
     let lines: Vec<Vec<_>> = text.lines().map(words).collect();
-    let mut all = lines.iter().flatten();
-    let has_to_wait = all.any(|word| {
-        let begins = |it: &&str| word.plain.starts_with(it);
-        WAITS.iter().any(begins) || is(WAITS_IN_ENGLISH, &word.plain)
-    });
-    let lines: Vec<_> = lines
-        .iter()
-        .map(|line| read_line(line, has_to_wait))
-        .collect();
+    let lines: Vec<_> = lines.iter().map(|line| parts(line)).collect();
+    let has_to_wait = lines.iter().any(|line| has_to_wait(line));
+    let lines: Vec<_> = lines.iter().map(|line| say(line, has_to_wait)).collect();
     lines.join("\n")
 }
 
@@ -217,47 +253,114 @@ fn words(line: &str) -> Vec<Word<'_>> {
     line.split_whitespace().map(word).collect()
 }
 
-fn read_line(line: &[Word], has_to_wait: bool) -> String {
-    let mut english = String::new();
-    // Somebody else is to hear what follows, and since when "but" was said behind it.
+fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
+    let mut parts = Vec::new();
     let mut for_others = None;
     let mut at = 0;
     while let Some(word) = line.get(at) {
         let end = line[at..].iter().position(|word| word.ends);
         let sentence = &line[at..end.map_or(line.len(), |end| at + end + 1)];
-        let is_question = sentence
-            .last()
-            .is_some_and(|word| word.raw.ends_with(['?', '؟']));
+        let last = sentence.last();
         let before = at
             .checked_sub(1)
             .map(|at| &line[at])
             .filter(|it| !it.is_parted);
-        let said = said(sentence, before);
-        let length = said.as_ref().map_or(1, |said| said.length);
-        match (&said, for_others) {
-            (Some(said), None | Some(true)) if said.is_no => {
-                english += &format!(". dont {} it. ", said.verb);
-            }
-            (Some(said), None) if !is_question && !has_to_wait => {
-                english += &format!(". {} it. ", said.verb);
-            }
-            (_, None) if !says_that(word, before) => {
-                english.extend(sentence[..length].iter().flat_map(|word| [word.raw, " "]));
-            }
-            _ => {}
+        let mut said = said(sentence, before);
+        if let Some(said) = &mut said
+            && is_between_two(said, sentence)
+        {
+            said.length -= 1;
         }
-        let tells = said.is_some_and(|said| said.verb == "tell" && !said.is_no);
-        if tells || says_that(word, before) {
+        let words = &sentence[..said.as_ref().map_or(1, |said| said.length)];
+        let is_that = says_that(word, before);
+        let tells = said
+            .as_ref()
+            .is_some_and(|said| said.verb == "tell" && !said.is_no);
+        parts.push(Part {
+            words,
+            said,
+            for_others,
+            is_question: last.is_some_and(|word| word.raw.ends_with(['?', '؟'])),
+            is_that,
+        });
+        if tells || is_that {
             for_others = for_others.or(Some(false));
         } else if is(BUT, &word.plain) {
             for_others = for_others.map(|_| true);
         }
-        at += length;
+        at += words.len();
         if line[at - 1].ends {
             for_others = None;
         }
     }
+    parts
+}
+
+/// The no in "call करो मत भेजो" can belong to either verb, so it is read once more with the second one.
+fn is_between_two(no: &Said, sentence: &[Word]) -> bool {
+    let from_there = &sentence[no.length - 1..];
+    no.length > 1 && is(NOT, &from_there[0].plain) && said(from_there, None).is_some()
+}
+
+/// What Ravi is to hear puts nothing off: "send Ravi a mail that I come after lunch".
+fn has_to_wait(line: &[Part]) -> bool {
+    let says_when = |part: &Part| {
+        part.words.iter().any(|word| {
+            is(WHEN, &word.plain)
+                || is(WHEN_IN_ENGLISH, &word.plain)
+                || SAID.iter().any(|it| word.plain.starts_with(it))
+        })
+    };
+    let shows = |word: &Word| SHOWS.iter().any(|it| word.plain.starts_with(it));
+    let is_parted = |part: &Part| part.words.last().is_some_and(|word| word.is_parted);
+    // "…, send it after lunch" can be for openctrl as well. The first piece holds the order itself.
+    let mut pieces = line.split_inclusive(is_parted).enumerate();
+    let puts_off = pieces.any(|(at, piece)| {
+        at > 0 && piece.iter().any(says_when) && piece.iter().any(|part| part.said.is_some())
+    });
+    puts_off
+        || line.iter().any(|part| {
+            part.words.iter().any(shows) || part.for_others != Some(false) && says_when(part)
+        })
+}
+
+fn say(line: &[Part], has_to_wait: bool) -> String {
+    let mut english = String::new();
+    for (at, part) in line.iter().enumerate() {
+        match (&part.said, part.for_others) {
+            (Some(said), None | Some(true)) if said.is_no => {
+                english += &format!(". dont {} it. ", said.verb);
+            }
+            (Some(said), None) if !part.is_question => {
+                let no = if has_to_wait { "dont " } else { "" };
+                english += &format!(". {no}{} it. ", said.verb);
+            }
+            (None, None) if has_to_wait && !part.is_question && !part.is_that => {
+                let rest: Vec<_> = line[at..].iter().flat_map(|part| part.words).collect();
+                match is_done_later(&rest) {
+                    Some(verb) => english += &format!(". dont {verb} it. "),
+                    None => english.extend([part.words[0].raw, " "]),
+                }
+            }
+            (_, None) if !part.is_that => {
+                english.extend(part.words.iter().flat_map(|word| [word.raw, " "]));
+            }
+            _ => {}
+        }
+    }
     english.trim_end().into()
+}
+
+/// "Send" in "send baad mein karna" and "send panna". Not in "then send it", which the rules for English read.
+fn is_done_later(words: &[&Word]) -> Option<&'static str> {
+    let end = words.iter().position(|word| word.is_parted);
+    let words = &words[..end.map_or(words.len(), |end| end + 1)];
+    let plain: Vec<_> = words.iter().map(|word| word.plain.as_str()).collect();
+    let verb = english_verb(plain.first()?)?;
+    let mut next = plain[1..].iter().take(FAR + 1);
+    let next = next.find(|word| does(word) || is(TO_DO, word) || english_verb(word).is_some());
+    next.filter(|word| english_verb(word).is_none())
+        .map(|_| verb)
 }
 
 /// "That" in "भेजो कि मैं आता हूँ". In Latin letters it is also the "of" in "Ravi ki file", so a verb has to stand before it.
@@ -289,7 +392,11 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
             .get(after)
             .is_some_and(|it| is(&["तो", "to", "toh"], it))
     };
+    if before.is_some_and(|before| is_mat(plain[0], &before.plain)) {
+        return None;
+    }
     match plain[..] {
+        [not, does, ..] if is(NOT, not) && self::does(does) => return no("do", 2),
         [not, ref rest @ ..] if is(NOT, not) => {
             let (verb, length) = verb(rest)
                 .or_else(|| begun(rest))
@@ -297,22 +404,38 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
             return no(verb, length + 1);
         }
         [word, ..] if let Some(verb) = forbids(word) => return no(verb, 1),
-        [english, not, does, ..] if is_latin(english) && is(NOT, not) && self::does(does) => {
-            return no(english, 3);
+        [word, not, does, ..] if is(SMALL, word) && is(NOT, not) && self::does(does) => {
+            return no("do", 3);
         }
-        [english, to_do, not, ..]
-            if is_latin(english)
-                && (does(to_do) || is(TO_DO, to_do))
-                && (is(NOT, not) || is(NOT_NEEDED, not)) =>
-        {
-            return no(english, 3);
+        [does, not, ..] if self::does(does) && is(NOT, not) && !is_otherwise(2) => {
+            return no("do", 2);
         }
-        [english, not, ..]
-            if is_latin(english) && (is(NOT_NEEDED, not) || forbids(not) == Some("do")) =>
+        [word, not, does, ..] if is(NOT, not) && !is_mat(not, word) && self::does(does) => {
+            if let Some(verb) = any_english(word) {
+                return no(verb, 3);
+            }
+        }
+        [word, to_do, not, ..]
+            if (does(to_do) || is(TO_DO, to_do))
+                && (is(NOT, not) || is(NOT_NEEDED, not))
+                && !is_otherwise(3) =>
         {
-            return no(english, 2);
+            if let Some(verb) = any_english(word) {
+                return no(verb, 3);
+            }
+        }
+        [word, not, ..] if is(NOT_NEEDED, not) || forbids(not) == Some("do") => {
+            if let Some(verb) = any_english(word) {
+                return no(verb, 2);
+            }
         }
         _ => {}
+    }
+    if let Some(verb) = english_verb(plain[0])
+        && let Some(length) = no_behind(&plain)
+        && !is_otherwise(length)
+    {
+        return no(verb, length);
     }
     if let Some((verb, length)) = verb(&plain).or_else(|| begun(&plain))
         && let Some(not) = plain.get(length)
@@ -355,16 +478,54 @@ fn begun<'a>(words: &[&'a str]) -> Option<(&'a str, usize)> {
     found.map(|(verb, _)| (*verb, 1))
 }
 
+/// As far behind the verb as the no in "send Ravi ko abhi mat karna" can stand.
+const FAR: usize = 3;
+
+/// Up to where the no goes, with small words between it and the verb: "send abhi mat karna", "send ippo panna vendam". Another
+/// verb has a no of its own, and "order the yoga mat" has none.
+fn no_behind(words: &[&str]) -> Option<usize> {
+    for at in 1..words.len().min(FAR + 2) {
+        let (word, next) = (words[at], words.get(at + 1).copied().unwrap_or_default());
+        let is_no = is(NOT, word) && !is_mat(word, words[at - 1]);
+        let is_done = does(word) || is(TO_DO, word);
+        match () {
+            _ if is_no && does(next) => return Some(at + 2),
+            _ if is_done && (is(NOT, next) || is(NOT_NEEDED, next)) => return Some(at + 2),
+            _ if forbids(word) == Some("do") => return Some(at + 1),
+            _ if is_no || is_done || is(GIVE, word) => return None,
+            _ if english_verb(word).is_some() || verb(&words[at..]).is_some() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_mat(word: &str, before: &str) -> bool {
+    word == "mat" && is(MATS, before)
+}
+
+/// "Send" for "send" and "सेंड"
+fn english_verb(word: &str) -> Option<&'static str> {
+    let mut spelled = ENGLISH.iter().chain(SPELLED);
+    let latin = WITH_DO.iter().find(|it| **it == word).copied();
+    latin.or_else(|| {
+        spelled
+            .find(|(_, list)| is(list, word))
+            .map(|(verb, _)| *verb)
+    })
+}
+
+/// Whatever is said in English right beside a no: "publish mat karo"
+fn any_english<'a>(word: &'a str) -> Option<&'a str> {
+    let known: Option<&'a str> = english_verb(word);
+    known.or_else(|| (is_latin(word) && !is(SMALL, word)).then_some(word))
+}
+
 /// "Mail करो" and "delete kar do"
 fn with_do<'a>(words: &[&'a str]) -> Option<(&'a str, usize)> {
-    let first = words.first()?;
-    let own = ENGLISH
-        .iter()
-        .find(|(_, list)| is(list, first))
-        .map(|(verb, _)| *verb);
-    let verb = own.or_else(|| is(WITH_DO, first).then_some(*first))?;
+    let verb = english_verb(words.first()?)?;
     match words[1..] {
-        [does, ..] if is(DOES, does) => Some((verb, 2)),
+        [does, ..] if is(DOES, does) || is(&["करना", "karna"], does) => Some((verb, 2)),
         [does, give, ..] if is(&["कर", "kar"], does) && is(GIVE, give) => Some((verb, 3)),
         _ => None,
     }
@@ -468,21 +629,198 @@ mod tests {
             // It waits, or somebody else has said it.
             (
                 "pehle mujhe dikhao phir bhejo",
-                "pehle mujhe dikhao phir bhejo",
+                "pehle mujhe dikhao phir . dont send it.",
             ),
-            ("jab main bolun tab bhejna", "jab main bolun tab bhejna"),
-            ("first show me phir bhejo", "first show me phir bhejo"),
+            (
+                "jab main bolun tab bhejna",
+                "jab main bolun tab . dont send it.",
+            ),
+            (
+                "first show me phir bhejo",
+                "first show me phir . dont send it.",
+            ),
             (
                 "Ravi ko afternoon mail bhejo",
                 "Ravi ko afternoon mail . send it.",
             ),
-            ("Ravi ne bola mail bhejo", "Ravi ne bola mail bhejo"),
+            (
+                "Ravi ne bola mail bhejo",
+                "Ravi ne bola mail . dont send it.",
+            ),
             ("kya yeh mail bhejna hai?", "kya yeh mail bhejna hai?"),
             // English stays as it is.
             ("order a yoga mat", "order a yoga mat"),
             ("Buy the mat, do it now", "Buy the mat, do it now"),
             ("send the file to Bhej", "send the file to Bhej"),
             ("write to Sam\nsend it", "write to Sam\nsend it"),
+        ] {
+            assert_eq!(in_english(words), english, "{words}");
+        }
+    }
+
+    /// The English verb alone would be an order for the rules.
+    #[test]
+    fn an_english_verb_waits_like_any_other() {
+        for (words, english) in [
+            (
+                "mail likho, pehle mujhe dikhao, phir send karo",
+                "mail likho, pehle mujhe dikhao, phir . dont send it.",
+            ),
+            (
+                "mail likho, jab main bolun tab send karna",
+                "mail likho, jab main bolun tab . dont send it.",
+            ),
+            (
+                "dikhao, phir delete kar dena",
+                "dikhao, phir . dont delete it.",
+            ),
+            ("send baad mein karna", ". dont send it. baad mein karna"),
+            (
+                "kaattu, appuram send panna",
+                "kaattu, appuram . dont send it. panna",
+            ),
+            ("send baad mein karna hai?", "send baad mein karna hai?"),
+            // Whoever speaks English is read by the English rules.
+            (
+                "first open the report, then send it to Ravi",
+                "first open the report, then send it to Ravi",
+            ),
+        ] {
+            assert_eq!(in_english(words), english, "{words}");
+        }
+    }
+
+    /// "Mail it, don't send it" or "don't mail it, send it": without a pause nobody knows, so neither is done.
+    #[test]
+    fn a_no_between_two_verbs_counts_for_both() {
+        for (words, english) in [
+            ("mail karo mat bhejo", ". dont mail it. . dont send it."),
+            (
+                "send karo mat delete karo",
+                ". dont send it. . dont delete it.",
+            ),
+            ("bhejo mat delete karo", ". dont send it. . dont delete it."),
+            (
+                "bhej do mat delete karo",
+                ". dont send it. . dont delete it.",
+            ),
+            ("abhi karo mat bhejo", "abhi . dont do it. . dont send it."),
+            // Here it is clear.
+            ("bhejo mat, delete karo", ". dont send it. . delete it."),
+            ("send mat karo delete karo", ". dont send it. . delete it."),
+            (
+                "call karo mat, message bhejo",
+                ". dont call it. message . send it.",
+            ),
+        ] {
+            assert_eq!(in_english(words), english, "{words}");
+        }
+    }
+
+    #[test]
+    fn a_no_counts_with_small_words_before_it() {
+        for (words, english) in [
+            (
+                "mail likho, send abhi mat karna",
+                "mail likho, . dont send it.",
+            ),
+            ("send bilkul mat karna", ". dont send it."),
+            // "Give me the mail, and don't do it"
+            ("mail do aur mat karo", "mail do . dont do it."),
+            (
+                "mail likho, nahi, mat karo",
+                "mail likho, nahi, . dont do it.",
+            ),
+            ("mail likho, abhi mat karna", "mail likho, . dont do it."),
+            (
+                "mail likho, abhi karo mat",
+                "mail likho, abhi . dont do it.",
+            ),
+            ("mail likho, karo mat", "mail likho, . dont do it."),
+            ("send Ravi ko mat karna", ". dont send it."),
+            ("delete kuch bhi mat karna", ". dont delete it."),
+            ("send ippo panna vendam", ". dont send it."),
+            ("send ippo pannadhe", ". dont send it."),
+            ("सेंड अभी मत करना", ". dont send it."),
+            ("publish mat karo", ". dont publish it."),
+            // Each verb has its own.
+            ("send karo, delete mat karo", ". send it. . dont delete it."),
+            (
+                "send karo delete abhi mat karo",
+                ". send it. . dont delete it.",
+            ),
+            ("mail Ravi ko mat bhejo", "mail Ravi ko . dont send it."),
+            (
+                "bhejo, abhi karo nahi to late hoga",
+                ". send it. abhi karo nahi to late hoga",
+            ),
+            (
+                "send karo nahi to late hoga",
+                ". send it. nahi to late hoga",
+            ),
+        ] {
+            assert_eq!(in_english(words), english, "{words}");
+        }
+    }
+
+    /// Only Ravi reads "after the meeting", and "Agarwal" begins like "if".
+    #[test]
+    fn a_word_in_the_message_or_in_a_name_puts_nothing_off() {
+        for words in [
+            "Ravi ko mail bhejo ki main meeting ke baad aaunga",
+            "Ravi ko mail bhejo ki first floor par aa jao",
+            "Ravi ko mail bhejo ki agar time ho to aana",
+            "Ravi ko mail bhejo ki main aaunga, meeting ke baad milte hain",
+            "Agarwal ji ko mail bhejo",
+            "अगरवाल जी को मेल भेजो",
+            "Jabalpur office ko file bhejo",
+            "बादाम की list भेजो",
+        ] {
+            let english = in_english(words);
+            assert!(english.contains(". send it."), "{words}: {english}");
+        }
+        for words in [
+            "Ravi ko mail bhejo ki main aaunga, pehle mujhe dikhao",
+            "Ravi ko mail bhejo ki main aaunga, meeting ke baad bhejna",
+            "Ravi ko mail bhejo ki main aaunga par pehle dekhna hai",
+            "Ravi ko baad mein mail bhejo",
+            "अगर वो पूछे तो मेल भेजो",
+        ] {
+            let english = in_english(words);
+            assert!(!english.contains(". send it."), "{words}: {english}");
+        }
+    }
+
+    #[test]
+    fn english_verbs_are_known_in_the_letters_of_the_language() {
+        for (words, english) in [
+            ("रवि को कॉल करो", "रवि को . call it."),
+            ("रवि को फ़ोन करो", "रवि को . call it."),
+            ("Ravi ko phone karo", "Ravi ko . phone it."),
+            ("रवि को मैसेज करो कि मैं आ रहा हूँ", "रवि को . message it."),
+            ("टिकट बुक कर दो", "टिकट . book it."),
+            ("यह ऑर्डर कैंसल करो", "यह ऑर्डर . cancel it."),
+            ("கால் பண்ணு", ". call it."),
+            ("कॉल मत करो", ". dont call it."),
+            ("कॉल करो मत", ". dont call it."),
+            ("डिलीट करो मत", ". dont delete it."),
+            // "On this page", and a book.
+            ("इस पेज पे करो", "इस पेज पे करो"),
+            ("बुक दो", "बुक दो"),
+        ] {
+            assert_eq!(in_english(words), english, "{words}");
+        }
+    }
+
+    /// It is no "not" there.
+    #[test]
+    fn a_mat_can_be_ordered() {
+        for (words, english) in [
+            ("ek yoga mat order karo", "ek yoga mat . order it."),
+            ("door mat buy karo", "door mat . buy it."),
+            ("order yoga mat karo", "order yoga mat karo"),
+            ("yoga mat mat order karo", "yoga mat . dont order it."),
+            ("mail likho, mat send karo", "mail likho, . dont send it."),
         ] {
             assert_eq!(in_english(words), english, "{words}");
         }

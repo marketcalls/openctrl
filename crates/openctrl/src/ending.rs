@@ -114,6 +114,46 @@ fn with_what_was_done(scene: Scene, so_far: &SoFar, goes_on: bool) -> Scene {
     }
 }
 
+/// They asked for more in the meantime, and it would have happened in the wrong place.
+pub fn with_what_waits(scene: Scene, words: &[String]) -> Scene {
+    let quoted: Vec<_> = words.iter().map(|it| format!("“{}”", it.trim())).collect();
+    let (all, them) = match &quoted[..] {
+        [] => return scene,
+        [one] => (one.clone(), "it"),
+        [first @ .., last] => (format!("{} and {last}", first.join(", ")), "them"),
+    };
+    let left = format!("I have not done {all} yet. Say {them} once more.");
+    let with = |text: String| format!("{text}\n\n{left}").trim_start().into();
+    match scene {
+        Scene::Done {
+            progress,
+            text,
+            undo,
+        } => Scene::Done {
+            progress,
+            text: format!("{text}. {left}"),
+            undo,
+        },
+        Scene::Answer {
+            title,
+            text,
+            about,
+            it,
+        } => Scene::Answer {
+            title,
+            text: with(text),
+            about,
+            it,
+        },
+        Scene::Problem { title, text, fix } => Scene::Problem {
+            title,
+            text: with(text),
+            fix,
+        },
+        scene => scene,
+    }
+}
+
 fn what_was_sent(so_far: &SoFar) -> Option<String> {
     let messages = so_far.for_good.iter().filter(|it| it.is_message);
     let (sent, perhaps): (Vec<_>, Vec<_>) = messages.partition(|it| it.is_certain);
@@ -163,7 +203,7 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::NotPermitted(what) => {
             // Windows has nothing to switch on for this.
             let fix = (!cfg!(windows)).then_some(("Open the settings", Way::Settings(Part::Permissions)));
-            return problem("The system does not let me do this yet", &what, fix);
+            return problem("The system does not let me do this yet", &permission(what), fix);
         }
         Trouble::Unclear => "I did something, but I cannot tell for certain what came of it. Please have a look yourself.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
@@ -172,12 +212,34 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
         Trouble::Locked => "The computer is locked.".into(),
         Trouble::Failed(why) if why == NOT_FILLED => {
-            "Something private was only on the screen, and I do not copy that. Please type it there yourself.".into()
+            "Something private was only on the screen, and I do not copy that. Say \u{201c}click\u{201d} and the name of the field, \
+             and then \u{201c}type\u{201d} and the value."
+                .into()
         }
         Trouble::Failed(why) | Trouble::OutOfReach(why) => why,
         Trouble::Stopped | Trouble::Paused => String::new(),
     };
     problem("I got stuck", &text, None)
+}
+
+/// As the settings of openctrl call them.
+pub const SEE_THE_SCREEN: &str = "See the screen";
+pub const CONTROL_APPS: &str = "Control other apps";
+
+/// The settings of openctrl have words of their own for what a Mac asks about, and a person needs both.
+fn permission(what: String) -> String {
+    let (own, system) = match what.as_str() {
+        // Since macOS 15 it has the longer name.
+        "Screen Recording" => (
+            SEE_THE_SCREEN,
+            "Screen Recording or Screen & System Audio Recording",
+        ),
+        "Accessibility" => (CONTROL_APPS, "Accessibility"),
+        _ => return what,
+    };
+    format!(
+        "I need the permission \u{201c}{own}\u{201d}. Your Mac calls it {system}, under Privacy & Security."
+    )
 }
 
 pub fn ai_failed(trouble: AiTrouble) -> Problem {
@@ -294,6 +356,34 @@ mod tests {
     use openctrl_core::task::ForGood;
 
     /// Such as the invitation to a whole list, when the person says "stop".
+    #[test]
+    fn whatever_ends_names_what_waits() {
+        let texts = |scene: Scene, words: &[&str]| {
+            let words: Vec<_> = words.iter().map(|it| it.to_string()).collect();
+            match with_what_waits(scene, &words) {
+                Scene::Answer { text, .. }
+                | Scene::Problem { text, .. }
+                | Scene::Done { text, .. } => text,
+                other => panic!("{other:?}"),
+            }
+        };
+        let problem = |text: &str| Scene::from(super::problem("I got stuck", text, None));
+        assert_eq!(texts(problem("Why"), &[]), "Why");
+        let one = "I have not done “open notes” yet. Say it once more.";
+        assert_eq!(texts(problem(""), &["open notes"]), one);
+        assert_eq!(
+            texts(problem("Why"), &["open notes"]),
+            format!("Why\n\n{one}")
+        );
+        let done = Scene::Done {
+            progress: Progress::default(),
+            text: "Stopped".into(),
+            undo: None,
+        };
+        let three = "Stopped. I have not done “a”, “b” and “c” yet. Say them once more.";
+        assert_eq!(texts(done, &["a", "b ", "c"]), three);
+    }
+
     #[test]
     fn a_task_that_ended_early_says_what_was_done() {
         let step = |step: &str, is_message, is_certain| ForGood {
@@ -490,8 +580,20 @@ mod tests {
                 ai,
             ),
             (
+                Outcome::Stuck(Trouble::NotPermitted("Screen Recording".into())),
+                "the permission “See the screen”. Your Mac calls it Screen Recording",
+                (!cfg!(windows)).then_some(Way::Settings(Part::Permissions)),
+            ),
+            (
+                Outcome::Stuck(Trouble::NotPermitted(
+                    "The app runs as administrator.".into(),
+                )),
+                "The app runs as administrator.",
+                (!cfg!(windows)).then_some(Way::Settings(Part::Permissions)),
+            ),
+            (
                 Outcome::Stuck(Trouble::NotPermitted("Accessibility".into())),
-                "Accessibility",
+                "“Control other apps”. Your Mac calls it Accessibility",
                 (!cfg!(windows)).then_some(Way::Settings(Part::Permissions)),
             ),
             (Outcome::Stuck(Trouble::NoAnswer), "did not answer", None),
@@ -503,7 +605,7 @@ mod tests {
             (Outcome::Stuck(Trouble::Unclear), "certain", None),
             (
                 Outcome::Stuck(Trouble::Failed(NOT_FILLED.into())),
-                "type it there yourself",
+                "and then “type” and the value",
                 None,
             ),
         ] {

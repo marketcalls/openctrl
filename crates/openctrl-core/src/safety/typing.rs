@@ -1,7 +1,7 @@
 //! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
 
 use super::Canvas;
-use super::decision::{Decision, ask, does, gives_away, led, never, of_kind};
+use super::decision::{Decision, ask, does, gives_away, led, never, of_kind, orders_nothing};
 use super::judge::{Judge, is_secret, says};
 use super::known;
 use super::meaning::{self, Kind};
@@ -218,6 +218,10 @@ impl Judge<'_> {
             true => self.told.names(&self.target.app.name),
             false => foreign.is_none(),
         };
+        let page = !hosts.is_empty();
+        let is_here =
+            |place: &str| self.told.writes_into(place, page) || self.told.fills_in_the_form(place);
+        let named = named || self.reaches_only(is_here);
         if !self.told.fills_in_secret || (named && !self.told.doubts()) {
             return Decision::Go;
         }
@@ -490,14 +494,17 @@ impl Judge<'_> {
             return Decision::Go;
         }
         if self.is_message_field(control) {
-            if text.trim().contains(is_break) && Some(text) != control.value.as_deref() {
+            let is_new = Some(text) != control.value.as_deref();
+            let sends = if text.trim().contains(is_break) && is_new {
                 let title = "Send this in several messages?".into();
-                return of_kind(Kind::Send, ask(title, self.place(text), "Send", false));
-            }
-            return self.send(
-                None,
-                Some(text).filter(|text| Some(*text) != control.value.as_deref()),
-            );
+                of_kind(Kind::Send, ask(title, self.place(text), "Send", false))
+            } else {
+                self.send(None, is_new.then_some(text))
+            };
+            return match self.may_only_hold_text(control) {
+                true => does(Act::perhaps(Kind::Send), orders_nothing(sends)),
+                false => sends,
+            };
         }
         if says(&words, &["search", "find", "filter"]) && !self.in_launcher() {
             return Decision::Go;
@@ -611,6 +618,26 @@ impl Judge<'_> {
         };
         let beside_send = several_lines && self.target.around.iter().any(sends);
         !mail && (named || unnamed || beside_send)
+    }
+
+    /// Only its missing name makes it a message field, nothing beside it speaks of messages, and they want something written down.
+    fn may_only_hold_text(&self, control: &Control) -> bool {
+        const WRITES: Verbs = Verbs {
+            all: "write, make, add, put, note, list, create, type, enter, fill, insert",
+            on_buttons: "write make add put note create type enter fill insert",
+            weak: "",
+            about: About::Anything,
+            can_wait: true,
+        };
+        let named = Control {
+            name: "Text".into(),
+            ..control.clone()
+        };
+        names::read(&control.name).words.is_empty()
+            && !self.in_messenger()
+            && !self.is_message_field(&named)
+            && !self.among_messages()
+            && self.told.request().orders(&WRITES)
     }
 
     /// After a text from outside was read, it may want to be passed on.

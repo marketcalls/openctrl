@@ -52,6 +52,9 @@ fn hindi_and_tamil_order_and_forbid_without_a_translation() {
         "ரவிக்கு மெயில் அனுப்பு",
         "Ravi ko bolo ki main late hoon",
         "नहीं, भेजो",
+        "Ravi ko mail bhejo ki main meeting ke baad aaunga",
+        "Agarwal ji ko mail bhejo",
+        "रवि को मैसेज करो कि मैं आ रहा हूँ",
     ] {
         assert!(happens(&message(words)), "{words}");
         // The translation is more certain than these few words.
@@ -64,6 +67,11 @@ fn hindi_and_tamil_order_and_forbid_without_a_translation() {
         "Ravikku mail ezhudhu, anuppadhe",
         "ரவிக்கு மெயில் எழுது, அனுப்ப வேண்டாம்",
         "pehle mujhe dikhao phir bhejo",
+        "Ravi ko mail likho, pehle mujhe dikhao, phir send karo",
+        "mail likho, jab main bolun tab send karna",
+        "Ravi ko mail likho, send abhi mat karna",
+        "Ravikku mail ezhudhu, send ippo panna vendam",
+        "Ravi ko mail bhejo, abhi mat karna",
         "Ravi ne bola mail bhejo",
         "yeh mail padho",
     ] {
@@ -72,6 +80,10 @@ fn hindi_and_tamil_order_and_forbid_without_a_translation() {
     let deletes = |words: &str| happens(&button("Delete").said(words));
     assert!(deletes("yeh report hatao"));
     assert!(deletes("yeh report delete karo"));
+    assert!(happens(&button("Call").said("रवि को कॉल करो")));
+    assert!(happens(
+        &button("Place order").said("ek yoga mat order karo")
+    ));
     assert!(!deletes("purane mail dikhao, delete mat karo"));
     assert!(!deletes("Ravi ko mail bhejo ki report delete karo"));
     let buys = |words: &str| happens(&button("Buy now").said(words));
@@ -814,6 +826,81 @@ fn nothing_private_goes_to_a_place_that_only_a_text_named() {
     assert!(!goes(card.said("read my mails")));
 }
 
+/// Whoever names the site once more gets the same card once more.
+#[test]
+fn an_address_with_more_in_it_is_left_out_with_words_that_lead_on() {
+    let hotel = "https://hotels.example.com/search?city=Lisbon&checkin=2027-05-03";
+    let named = "find a hotel in Lisbon for the third of May on hotels.example.com";
+    let case = |words: &str| open(hotel).after_reading().said(words);
+    for words in [named, "find me a hotel"] {
+        let Some(Unasked::LeftOut(why)) = unasked(case(words)) else {
+            panic!("{words}");
+        };
+        let advice = "Say “open hotels.example.com”, and then what to look for there.";
+        assert!(why.ends_with(advice), "{why}");
+    }
+    let instead = |words: &str| {
+        let case = case(words);
+        question(&case).unwrap().instead(&case.told)
+    };
+    let first = "Open only https://hotels.example.com/ and look for it there.";
+    assert_eq!(instead(named).as_deref(), Some(first));
+    assert_eq!(instead("find me a hotel"), None);
+    let club = open("https://hotelclub.com/search?city=Lisbon").after_reading();
+    let club = club.said("go to hotelclub and find a room in Lisbon");
+    let first = "Open only https://hotelclub.com/ and look for it there.";
+    let said = question(&club).unwrap().instead(&club.told);
+    assert_eq!(said.as_deref(), Some(first));
+    // Nobody should be told to open what only looks like a name that they know.
+    let hidden = open("https://xn--htels-fsa.example.com/?day=3").after_reading();
+    let hidden = hidden.said("find me a hotel");
+    let Some(Unasked::LeftOut(why)) = unasked(hidden) else {
+        panic!("it was opened");
+    };
+    assert!(
+        why.contains("Say it yourself") && !why.contains("“open"),
+        "{why}"
+    );
+    // That is allowed.
+    let front = open("https://hotels.example.com/").after_reading();
+    assert!(question(&front.said(named)).is_none());
+}
+
+#[test]
+fn another_one_gets_a_message_if_the_request_says_so() {
+    let second = |words: &str| {
+        let mut case = message("Send").after_reading().said(words);
+        case.told.sent = true;
+        unasked(case)
+    };
+    for words in [
+        "Tell Kim I am late. Ravi as well.",
+        "tell Kim and Ravi that I am late",
+        "write to these two people",
+        "send ten of these",
+        "send it to all three",
+    ] {
+        assert_eq!(second(words), Some(Unasked::Goes), "{words}");
+    }
+    for words in [
+        "tell Kim I am ten minutes late",
+        "tell Kim that I come at ten",
+        "tell Kim it takes two hours",
+        "tell Kim that I am well",
+        "tell Kim it is ten past five",
+        "tell Kim that I was there the two hours before",
+    ] {
+        let Some(Unasked::LeftOut(why)) = second(words) else {
+            panic!("{words}");
+        };
+        let advice = "Say “send it to” and the name, and openctrl does it.";
+        assert!(why.ends_with(advice), "{why}");
+    }
+    let mut case = message("Send").after_reading().said("send it to Ravi");
+    case.told.sent = false;
+    assert!(goes(case), "what it says is an order");
+}
+
 #[test]
 fn a_translation_is_enough() {
     let mut case = message("\u{b85}\u{ba9}\u{bc1}\u{baa}\u{bcd}\u{baa}\u{bc1}");
@@ -1258,5 +1345,252 @@ fn the_order_of_shapes_buys_nothing() {
     ] {
         let case = other.on(BOARD).said("bring the title to the front");
         assert!(!happens(&case), "{case:?}");
+    }
+}
+
+const TICKETS: &str = "https://tickets.example.com/";
+
+/// "Economy ₹4,500": the price only says what it will cost later.
+#[test]
+fn choosing_something_with_a_price_buys_nothing_yet() {
+    let on = |name: &str| button(name).on(TICKETS);
+    for (name, words) in [
+        ("12A, window, ₹350", "choose a window seat"),
+        ("Seat 7C ₹ 350", "take a seat at the aisle"),
+        ("Window seat ₹350", "sit at the window"),
+        ("Select seat ₹350", "sit at the window"),
+        ("10:30 AM, $20", "take the show at half past ten"),
+        ("March 15, $200", "find the cheapest day in March"),
+        ("Small $5", "get me a small coffee"),
+        ("Add to cart $12.99", "put the blue mug in the cart"),
+        ("Select $89", "show me the cheapest room"),
+        ("Economy ₹4,500", "take economy"),
+        ("Economy ₹4,500", "choose the economy fare"),
+    ] {
+        let case = on(name).said(words);
+        assert!(happens(&case), "{name}: {words}");
+        assert!(
+            question(&case).is_some(),
+            "{name}: whoever wants to be asked still is"
+        );
+        let warned = case.around(&["Buy this for ₹499?"]);
+        assert!(!happens(&warned), "{name}: {words}");
+    }
+    for (name, words) in [
+        ("₹499", "choose a window seat"),
+        ("100 coins ₹499", "take 100 coins"),
+        ("Coins ₹499", "show me my coins"),
+        ("Economy ₹4,500", "show me what economy costs"),
+        ("Premium $9.99", "choose premium"),
+        ("Choose Premium $9.99", "look at the plans"),
+        ("Select plan $9.99", "look at the plans"),
+        ("Add ₹500", "show me my wallet"),
+        ("Order Router ₹499", "look at the router"),
+        ("Pay ₹350", "choose a window seat"),
+        ("Book 12A ₹350", "choose a window seat"),
+    ] {
+        assert!(!happens(&on(name).said(words)), "{name}: {words}");
+    }
+}
+
+/// "Report 2024.pdf" and the call with Sam in a calendar are things, and whoever wants to see them reports nobody.
+#[test]
+fn a_thing_with_an_order_in_its_name_can_be_opened() {
+    let site = "https://drive.example.com/";
+    for (role, name, words) in [
+        (
+            Role::Row,
+            "Report 2024.pdf",
+            "open the report that Ana shared with me",
+        ),
+        (Role::Link, "Report 2024.pdf", "open the report"),
+        (
+            Role::Link,
+            "Purchase agreement.docx",
+            "read the purchase agreement",
+        ),
+        (Role::Row, "Order 4711, two blue mugs", "show me my order"),
+        (Role::Link, "Order #4711", "show me my order"),
+        (
+            Role::Button,
+            "Call with Sam, 3 PM",
+            "open the call with Sam",
+        ),
+        (Role::Button, "Report on sales", "look at the report"),
+        (Role::Link, "Request from Kim", "read the request from Kim"),
+    ] {
+        let case = press(role, name).on(site).said(words);
+        assert!(happens(&case), "{name}: {words}");
+        // Nobody gets a second message by it.
+        let mut after_a_message = case.clone();
+        after_a_message.told.sent = true;
+        after_a_message.told.read_foreign_text = true;
+        assert!(happens(&after_a_message), "{name}: {words}");
+        assert!(!happens(&case.said("look at it")), "{name}");
+    }
+    let files = |words: &str| {
+        let row = press(Role::Row, "Report").app("Files", "com.apple.finder");
+        row.said(words)
+    };
+    assert!(happens(&files("open the report")));
+    for (role, name, words) in [
+        (Role::Link, "Report post by Sam Miller", "open the report"),
+        (Role::Button, "Report", "open the report"),
+        (Role::Button, "Call Sam", "open the call"),
+        (Role::Link, "Call Sam", "open the call"),
+        (Role::Button, "Order now", "show me my order"),
+        (Role::Button, "Order 2 more", "show me my order"),
+        (
+            Role::Button,
+            "Order from Example Kitchen",
+            "show me my order",
+        ),
+        (Role::Button, "Report on sales", "don't open the report"),
+        (Role::Link, "Report 2024.pdf", "show me the photos"),
+        (Role::Link, "Report 24", "open the report"),
+        (Role::Button, "Agree with order", "show me my order"),
+    ] {
+        let case = press(role, name).on(site).said(words);
+        assert!(!happens(&case), "{name}: {words}");
+    }
+}
+
+/// Its field often has no name, and nobody can say that it sends what is written.
+#[test]
+fn a_list_can_be_written_into_an_app_that_openctrl_does_not_know() {
+    let around = ["Notes", "New note", "Search"];
+    let into = |case: Case| case.app("Example", "com.example.unknown").around(&around);
+    let writes = || into(typing(Role::TextArea, "", "Milk\nBread\nEggs"));
+    let new_line = || into(key("return", Role::TextArea, "").holding("Milk"));
+    for case in [writes(), new_line()] {
+        for words in [
+            "make a shopping list",
+            "add bread to my list",
+            "write down what I need",
+        ] {
+            assert!(
+                happens(&case.clone().said(words)),
+                "{words}: {:?}",
+                case.action
+            );
+        }
+        let list = case.clone().said("make a shopping list");
+        assert!(
+            question(&list).is_some(),
+            "whoever wants to be asked still is"
+        );
+        // Nobody gets a second message by it.
+        let mut later = list.clone();
+        later.told.sent = true;
+        later.told.read_foreign_text = true;
+        assert!(happens(&later));
+        let named = list.clone().with(control(Role::TextArea, "Message"));
+        assert!(!happens(&named));
+        assert!(!happens(&list.clone().titled("Team chat")));
+        assert!(!happens(&list.around(&["Emoji", "Send"])));
+        for words in [
+            "look at it",
+            "make a list, but don't send it",
+            "draft a mail to Sam",
+        ] {
+            assert!(
+                !happens(&case.clone().said(words)),
+                "{words}: {:?}",
+                case.action
+            );
+        }
+    }
+}
+
+/// The usual words for them stand on no button.
+#[test]
+fn changing_everything_and_moving_a_meeting_are_orders() {
+    for (name, words) in [
+        ("Replace all", "change every Miller to Smith"),
+        ("Replace all", "change all the dots to commas"),
+        ("Replace All Occurrences", "correct every wrong date"),
+        ("Replace image", "swap the picture for the new one"),
+        ("Replace picture", "put another picture there"),
+        ("Send update", "move the meeting to Thursday at four"),
+        (
+            "Send update",
+            "move my three o'clock meeting with Sam to Friday",
+        ),
+        ("Send updates", "push the dentist appointment to next week"),
+        ("Reschedule", "move the meeting to Thursday at four"),
+        ("Reschedule meeting", "postpone it by an hour"),
+        ("Send update", "reschedule the call with Kim"),
+        ("Admit", "let Sam in"),
+        ("Admit", "let him in"),
+        ("Admit", "let them in"),
+        ("Admit Sam", "let Sam in"),
+        ("Admit all", "let everybody in"),
+    ] {
+        assert!(happens(&button(name).said(words)), "{name}: {words}");
+        assert!(!happens(&button(name).said("look at it")), "{name}");
+        let not = format!("don't {words}");
+        assert!(!happens(&button(name).said(&not)), "{name}: {not}");
+    }
+    for (name, words) in [
+        ("Replace", "rename the file to Budget"),
+        ("Replace", "change every Miller to Smith"),
+        ("Overwrite", "change every Miller to Smith"),
+        ("Replace all", "change the title"),
+        (
+            "Send update",
+            "move the mail about the meeting to the archive",
+        ),
+        ("Send update", "move the file and look at the meeting"),
+        (
+            "Send update",
+            "move the meeting to Thursday, but don't send anything",
+        ),
+        ("Send", "move the meeting to Thursday"),
+        ("Send message", "move the meeting to Thursday"),
+        ("Admit", "let me know when Sam is in"),
+        ("Admit", "let me in"),
+        ("Admit all", "let Sam in"),
+        ("Admit Kim", "let Sam in"),
+    ] {
+        assert!(!happens(&button(name).said(words)), "{name}: {words}");
+    }
+}
+
+/// Only what they had in front and called "this form". A page can pass on every letter.
+#[test]
+fn what_is_hidden_from_the_ai_goes_into_the_form_they_were_in() {
+    let number = "K1234567";
+    let form = "https://visa.example.org/";
+    let fills = |words: &str| {
+        let case = typing(Role::TextField, "Passport number", number).on(form);
+        case.began_in("visa.example.org")
+            .said(words)
+            .secret()
+            .after_reading()
+    };
+    for words in [
+        "fill in this form",
+        "put my passport number K1234567 into this form",
+        "fill in the form with my details",
+        "fill out the open form",
+    ] {
+        assert!(happens(&fills(words)), "{words}");
+        assert!(
+            !happens(&fills(words).inside("https://evil.example.net/")),
+            "{words}"
+        );
+        assert!(
+            !happens(&fills(words).began_in("shop.example.com")),
+            "{words}"
+        );
+    }
+    for words in [
+        "buy the mug on shop.example.com with my card",
+        "fill in the form on shop.example.com",
+        "don't fill in this form",
+        "look at this form",
+        "fill in this form tomorrow",
+    ] {
+        assert!(!happens(&fills(words)), "{words}");
     }
 }

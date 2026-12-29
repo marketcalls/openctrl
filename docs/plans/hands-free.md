@@ -77,6 +77,15 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   nothing is clicked.
 - **A window that comes up while somebody speaks** gets nothing of it. openctrl says "Calendar came to the front. Say it once more if
   you mean this window." The same goes for a new question of the same app. A choice by number is not held up by that.
+- **What is said while openctrl types or presses keys** waits until that is done, and so does everything that is said while an app
+  opens. "Press down ten times" and then "press enter" are two commands, one after the other. If the first one does not work,
+  openctrl names what it has not done. "Stop", "no" and "wait" end all of it. A task with the AI hears new words at once, as
+  before.
+- **"No, I meant Kim"** right after a text is a correction and is not written into it. After "no", openctrl asks "What should I do
+  instead?", and what is said within a minute is the answer. "Sorry, I meant to call you" stays a sentence for Sam. What was wrong
+  is not done from memory again.
+- **"Don't do it"** also counts at the end: "send it to Sam. No, don't do it" sends nothing. "मत करो" after a comma is the same.
+- **"This"** means the window that was in front when the person began to speak. If another one came up meanwhile, the AI is told so.
 - **"Try again"** repeats a short command that did not work. If a part of it may have been done already, openctrl says that instead,
   because a second time could be one too many. "Go on" is about the task before it.
 - **"Saved", "Closed the tab" and "Copied"** are only said if it is so, and so is "Went back", or "Pasted" and "Dragged it there"
@@ -113,6 +122,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   "type I will sign it and send it back" is written. A number, a key or the whole name of a button is an order by itself.
 - **A long answer** moves with "scroll down", "scroll up" and "more", as long as its card is there. If all of it is visible, these
   words are for the window behind it.
+- **A word that was said before the answer came,** such as "hmm" or "wait", leaves the answer there.
+- **"Previous page"** presses the page's own button for it. If there is none, it goes back.
 - **"Copy that" and "close it"** mean the answer as long as it is shown, in the bar or as a note. "Hmm", "okay" and "I see" leave
   it there. "Close it" takes only the answer away, and openctrl goes on listening. "Close" alone is the button and closes the bar,
   too. If openctrl has just told about a window that came up, "close it" is that window. "Put that into my notes" means all of the

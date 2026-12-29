@@ -103,6 +103,29 @@ fn nobody_waits_for_ever() {
     }
 }
 
+/// The bar has shown that it heard them, and "try again" goes on from here.
+#[test]
+fn what_they_say_while_the_service_is_silent_is_not_lost() {
+    let mut stage = stage(page(), [fails(needs(8)), light_on()]);
+    stage.person.adds = [vec![], vec!["and leave the text alone".into()]].into();
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+    assert_eq!(stage.requests(), 2);
+    contains(&stage.told_ai(1), "leave the text alone");
+
+    // It gives up, and later the person says "try again".
+    let costs = AiTrouble::TooLong("Too many words.".into());
+    for trouble in [needs(90), AiTrouble::KeyRefused, costs] {
+        let mut stage = self::stage(page(), [fails(trouble.clone()), light_on()]);
+        stage.person.adds = [vec![], vec!["and leave the text alone".into()]].into();
+        let report = stage.play("light");
+        assert_eq!(report.outcome, Outcome::AiFailed(trouble));
+        assert!(stage.person.adds.is_empty());
+        let rest = report.rest.expect("it can go on");
+        stage.with(|worker| worker.go_on(rest));
+        contains(&stage.told_ai(1), "leave the text alone");
+    }
+}
+
 /// Each try can cost money, also if nothing comes back.
 #[test]
 fn a_service_that_says_nothing_gets_one_more_try() {

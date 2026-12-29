@@ -56,6 +56,8 @@ pub enum Wanted {
     CloseWindow,
     /// The Windows key alone. Only Windows has it.
     Start,
+    /// Of a form or a document, and only without one the page from which they came.
+    PreviousPage,
 }
 
 /// More than this is a mistake of the speech to text.
@@ -162,7 +164,8 @@ fn wanted(words: &[&str]) -> Option<Wanted> {
             )
     };
     Some(match words {
-        ["back"] | ["go", "back"] | ["go", "back", "one", "page"] | ["previous", "page"] => Back,
+        ["back"] | ["go", "back"] | ["go", "back", "one", "page"] => Back,
+        ["previous", "page"] => PreviousPage,
         ["go", "forward"] | ["go", "forward", "one", "page"] => Forward,
         ["reload" | "refresh", rest @ ..] if is_page(rest) => Reload,
         ["new", "tab"] | ["open", "new", "tab"] | ["open", "a", "new", "tab"] => NewTab,
@@ -222,7 +225,8 @@ impl Stroke {
         matches!(
             self,
             Stroke::Wanted(
-                Back | Forward
+                Back | PreviousPage
+                    | Forward
                     | Reload
                     | NewTab
                     | NewWindow
@@ -322,7 +326,7 @@ impl Stroke {
         use Wanted::*;
         matches!(
             self,
-            Stroke::Wanted(Save | CloseTab | CloseWindow | Back | Forward | Reload)
+            Stroke::Wanted(Save | CloseTab | CloseWindow | Back | PreviousPage | Forward | Reload)
         )
     }
 
@@ -355,7 +359,7 @@ impl Stroke {
 
 impl Wanted {
     #[cfg(test)]
-    pub(super) const ALL: [Wanted; 27] = {
+    pub(super) const ALL: [Wanted; 28] = {
         use Wanted::*;
         [
             Back,
@@ -385,6 +389,7 @@ impl Wanted {
             DeleteWord,
             CloseWindow,
             Start,
+            PreviousPage,
         ]
     };
 
@@ -392,8 +397,8 @@ impl Wanted {
     fn keys(self, is_mac: bool) -> &'static str {
         use Wanted::*;
         match (self, is_mac) {
-            (Back, true) => "main [",
-            (Back, false) => "alt left",
+            (Back | PreviousPage, true) => "main [",
+            (Back | PreviousPage, false) => "alt left",
             (Forward, true) => "main ]",
             (Forward, false) => "alt right",
             (Reload, _) => "main r",
@@ -436,7 +441,7 @@ impl Wanted {
     pub(super) fn done(self) -> &'static str {
         use Wanted::*;
         match self {
-            Back => "Went back",
+            Back | PreviousPage => "Went back",
             Forward => "Went forward",
             Reload => "Loaded again",
             NewTab => "Opened a new tab",

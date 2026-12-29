@@ -153,6 +153,9 @@ impl Agents {
         if guest.may == May::Never {
             return Err(NOT_WANTED.into());
         }
+        if self.is_dictating() {
+            return Err(BUSY.into());
+        }
         let signal = Signal::default();
         let (number, mut face) = self.begin(&signal, &mut guest)?;
         guest.last = Instant::now();
@@ -233,13 +236,23 @@ impl Agents {
         guest
     }
 
+    /// Somebody who dictates takes a breath between two sentences. It is over once the text is gone from there, because they sent
+    /// it, perhaps to this very agent.
+    fn is_dictating(&self) -> bool {
+        let typed = lock(&self.task).typed.clone();
+        let Some(typed) = typed.filter(Typed::is_recent) else {
+            return false;
+        };
+        let look = (self.worker.tools.desktop().ok())
+            .and_then(|mut desktop| desktop.look_at_front(false).ok());
+        look.is_none_or(|look| typed.field(&look).is_some())
+    }
+
     /// Takes the bar, unless the person is in the middle of something there.
     fn begin(&self, signal: &Signal, guest: &mut Guest) -> Result<(u64, Face), String> {
         let mut task = lock(&self.task);
-        // Somebody who dictates takes a breath between two sentences.
-        let dictates = task.typed.as_ref().is_some_and(Typed::is_recent);
         let is_free = matches!(task.now, Now::Finished | Now::Unfinished(_));
-        if task.is_used || dictates || !is_free {
+        if task.is_used || !is_free {
             return Err(BUSY.into());
         }
         if guest.may == May::Work && task.agents_stopped.is_some_and(|at| guest.last < at) {
@@ -935,13 +948,26 @@ mod tests {
         let desk = Desk::allowed();
         *desk.tools.0.text.lock().unwrap() = Some(String::new());
         assert_eq!(desk.says("type hello"), "Typed it");
+        for _ in 0..2 {
+            let reply = desk.call(steps([press()])).join().unwrap();
+            assert!(
+                reply.failed && reply.text.contains("later"),
+                "{}",
+                reply.text
+            );
+            assert_eq!(desk.pressed(), 0);
+            // The text is still there, and can go on.
+            desk.says("press down");
+        }
+        // Or nobody knows.
+        *desk.tools.0.cannot_look.lock().unwrap() = true;
         let reply = desk.call(steps([press()])).join().unwrap();
-        assert!(
-            reply.failed && reply.text.contains("later"),
-            "{}",
-            reply.text
-        );
-        assert_eq!(desk.pressed(), 0);
+        assert!(reply.text.contains("later"), "{}", reply.text);
+        *desk.tools.0.cannot_look.lock().unwrap() = false;
+        // Now it was sent, perhaps to this very agent.
+        *desk.tools.0.text.lock().unwrap() = Some(String::new());
+        let see = desk.call(Wants::See { picture: false }).join().unwrap();
+        assert!(!see.failed, "{}", see.text);
     }
 
     #[test]

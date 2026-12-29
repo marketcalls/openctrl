@@ -112,6 +112,11 @@ pub(super) fn is_no_message(decision: Decision) -> Decision {
     needs(decision, |needs| needs.is_message = false)
 }
 
+/// The same question, but nobody has to order it.
+pub(super) fn orders_nothing(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.acts.clear())
+}
+
 pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {
     if let Decision::Ask(asked) = &mut decision {
         change(&mut asked.needs);

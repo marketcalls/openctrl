@@ -11,7 +11,7 @@ use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
 use crate::safety::{Painted, Told, place_of};
 use crate::scene::{Progress, State};
-use crate::screen::{Control, ControlId, Look, Place, Role, Target, Window, WindowId};
+use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
 use std::fmt;
 use std::mem::{Discriminant, discriminant};
@@ -147,6 +147,11 @@ impl Rest {
         self.told.painted.extend(painted.cloned());
         self.earlier = earlier;
         self
+    }
+
+    /// What was in front when they began to say it.
+    pub fn was_said_to(&mut self, front: Option<InFront>) {
+        self.told.said_to = front;
     }
 
     pub fn new(told: Told) -> Rest {

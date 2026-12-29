@@ -259,9 +259,7 @@ impl Judge<'_> {
             }
             Some(Place::Messengers) if self.may_ask_for(host) => {
                 // As the settings list it, so that it can be taken back there.
-                let mut sites = places::messenger_sites().into_iter();
-                let listed = sites.find(|site| places::is_site(host, site));
-                listed.map_or_else(
+                places::messenger_site(host).map_or_else(
                     || refused(Some(Place::Messengers)),
                     |it| ask_to_allow(it, it),
                 )

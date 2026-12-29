@@ -345,6 +345,10 @@ impl<S: System> System for Opens<S> {
     fn not_understood(&self) {
         self.system.not_understood();
     }
+
+    fn private(&self, app: &App) -> Option<String> {
+        self.system.private(app)
+    }
 }
 
 /// What a task needs, as always, except that it is told what happens and that the saved tasks are others.
@@ -439,6 +443,11 @@ impl<T: Tools> Tools for Measured<T> {
         if self.learns() {
             self.learned.learn(report);
         }
+    }
+
+    fn forget(&self, words: &str) {
+        // If the disk is full, it stays, and they can still delete it in the settings.
+        let _ = self.learned.forget(Some(words));
     }
 
     /// The benchmark says yes by itself, and that is no yes of the person.

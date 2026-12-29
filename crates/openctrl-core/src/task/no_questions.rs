@@ -186,11 +186,11 @@ mod played {
     use super::super::fake::*;
     use super::super::stage::{Stage, stage};
     use super::super::{Outcome, Report};
-    use crate::Wish;
     use crate::action::{Action, Keys};
     use crate::ai::Step;
     use crate::safety::{Rules, Told};
     use crate::screen::{Role, Trouble};
+    use crate::{Address, Wish};
 
     fn page() -> Vec<Pane> {
         let things = vec![
@@ -515,6 +515,25 @@ mod played {
         }
     }
 
+    #[test]
+    fn the_ai_hears_where_a_site_can_still_be_searched() {
+        let far = "https://hotels.example.org/search?city=Lisbon&day=3";
+        let address = Address::read(far).unwrap().unwrap();
+        let replies = [
+            says([step(Step::Do(Action::OpenUrl(address)))]),
+            says([done("I could not look there.")]),
+            says([done("I could not look there.")]),
+        ];
+        let mut stage = wants_none(replies);
+        let mut page = pane(2, "Browser", "A page", vec![text("Hotels in Lisbon")]);
+        page.window.address = Some(Ok("https://travel.example.net/".into()));
+        stage.world.borrow_mut().panes = vec![page];
+        stage.play("find a hotel in Lisbon on hotels.example.org");
+        let told = stage.told_ai(1);
+        contains(&told, "Open only https://hotels.example.org/");
+        assert!(!told.contains("do not try it again"), "{told}");
+    }
+
     /// Below a comment, "Reply" opens the form, and in the form "Reply" sends it.
     #[test]
     fn a_reply_that_only_opened_the_form_is_no_message_yet() {
@@ -634,6 +653,25 @@ mod played {
             assert_eq!(sent(&stage), 1, "{same}");
             contains(&stage.told_ai(2), "name at the end what is missing");
         }
+    }
+
+    #[test]
+    fn a_no_that_came_while_the_service_was_silent_still_counts() {
+        let silent = Says {
+            end: Err(crate::ai::AiTrouble::KeyRefused),
+            ..says([])
+        };
+        let mut stage = mail(
+            "Come?",
+            [silent, says([press("Send")]), says([done("Ready.")])],
+        );
+        stage.world.borrow_mut().thing("Message").control.value = Some("At five".into());
+        stage.person.adds = [vec![], vec!["don't send it".into()]].into();
+        let report = stage.play("write to Sam that I come at five and send it");
+        stage.person.adds.clear(); // "try again" comes to a new one
+        let rest = report.rest.expect("it can go on");
+        stage.with(|worker| worker.go_on(rest));
+        assert_eq!(sent(&stage), 0);
     }
 
     #[test]

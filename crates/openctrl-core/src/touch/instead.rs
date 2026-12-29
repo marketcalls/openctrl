@@ -2,7 +2,7 @@
 
 use super::asks::{ASKS, asks_about_it, asks_first, in_dialog};
 use super::keys::{Stroke, Wanted};
-use super::{Touched, names};
+use super::{How, Numbered, Touched, in_order, names};
 use crate::action::{Action, Direction, Keys};
 use crate::local;
 use crate::safety::Told;
@@ -34,6 +34,7 @@ pub(super) fn of_keys(
         Wanted::Bottom if !is_in_document(look) => {
             Some(to_the_end(Direction::Down, look, told, hands))
         }
+        Wanted::PreviousPage => previous_page(look, told, hands),
         Wanted::NewLine | Wanted::NewParagraph => only_one_line(look),
         Wanted::AddressField if look.front.id == "explorer.exe" => {
             Some(Touched::Over(Outcome::Said(NOT_INTO_A_FOLDER.into())))
@@ -63,6 +64,50 @@ pub(super) fn of_keys(
 /// Whatever is typed there can also start a program.
 const NOT_INTO_A_FOLDER: &str = "I do not type there.\nSay \u{201c}click Downloads\u{201d} for a folder in the list on the left, or \
                                  \u{201c}double click\u{201d} and the name of a folder.";
+
+/// The keys for it would leave a form with several pages, and all that is filled in there.
+fn previous_page(look: &Look, told: &Told, hands: &mut Hands) -> Option<Touched> {
+    const NAMES: [&str; 3] = ["previous page", "previous", "prev"];
+    let is_one = |it: &&Control| {
+        // Many have an arrow beside the word.
+        let name = it.name.to_lowercase();
+        let words = name.split(|c: char| !c.is_alphanumeric());
+        let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+        let is_called_so = NAMES.contains(&words.join(" ").as_str());
+        matches!(it.role, Role::Button | Role::Link) && it.enabled && is_called_so
+    };
+    let found: Vec<_> = look.controls.iter().filter(is_one).collect();
+    match found[..] {
+        [] if has_pages(look) => Some(Touched::Nothing),
+        [] => None,
+        [button] => {
+            let pressed = local::step(&Action::Press(button.id), look, told, hands);
+            let done = |_| Outcome::Done(How::Press.done(button));
+            Some(Touched::Over(pressed.map_or_else(|end| end, done)))
+        }
+        _ => Some(Touched::Which(Numbered::Controls(in_order(found)))),
+    }
+}
+
+/// Of its own, such as a document or a form: "Next page", "Page 3 of 7", "3 / 7".
+fn has_pages(look: &Look) -> bool {
+    let is_number = |word: &str| !word.is_empty() && word.bytes().all(|it| it.is_ascii_digit());
+    let counts = |control: &Control| {
+        let name = control.name.replace('/', " of ").to_lowercase();
+        let words: Vec<_> = name.split_whitespace().collect();
+        match words[..] {
+            ["next", "page"] => true,
+            ["page", at, "of", all] | [at, "of", all] => is_number(at) && is_number(all),
+            _ => false,
+        }
+    };
+    let address = look.window.as_ref().and_then(|it| it.address.as_ref());
+    let is_paper = address.and_then(|it| it.as_ref().ok()).is_some_and(|it| {
+        let page = it.split(['?', '#']).next().unwrap_or_default();
+        page.to_lowercase().ends_with(".pdf")
+    });
+    is_paper || look.controls.iter().any(counts)
+}
 
 fn focused(look: &Look) -> Option<&Control> {
     look.controls.iter().find(|it| it.focused)
@@ -129,11 +174,15 @@ fn to_the_end(direction: Direction, look: &Look, told: &Told, hands: &mut Hands)
 fn only_one_line(look: &Look) -> Option<Touched> {
     let why = match focused(look).map(|it| it.role) {
         Some(Role::TextArea) => return None,
-        Some(Role::TextField | Role::PasswordField) => ONLY_ONE_LINE,
-        _ => "The caret is in no text.\nPut it where the new line belongs, and say it again.",
+        Some(Role::TextField | Role::PasswordField) => ONLY_ONE_LINE.into(),
+        _ => format!("The caret is in no text.\n{INTO_A_FIELD}"),
     };
-    Some(Touched::Over(Outcome::Said(why.into())))
+    Some(Touched::Over(Outcome::Said(why)))
 }
+
+/// How somebody without a mouse gets the caret there.
+pub const INTO_A_FIELD: &str =
+    "Say \u{201c}click\u{201d} and the name of the field first, or \u{201c}show numbers\u{201d}.";
 
 pub(super) const ONLY_ONE_LINE: &str = "This field has only one line.";
 

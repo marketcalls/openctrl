@@ -118,6 +118,14 @@ impl Waits {
     }
 }
 
+/// Whether the person can let it go on after that.
+fn goes_on(outcome: &Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
+    )
+}
+
 fn is_about_windows(action: &Action) -> bool {
     matches!(
         action,
@@ -219,7 +227,12 @@ impl<'w, 'a> Run<'w, 'a> {
                     }
                     // They saw it going wrong and said what to do. It gets stuck only without them.
                     Err(Outcome::Stuck(_)) if self.hear_added() => {}
-                    Err(outcome) => break outcome,
+                    Err(outcome) => {
+                        if goes_on(&outcome) {
+                            self.hear_added(); // it goes on from here, and then nobody else knows them
+                        }
+                        break outcome;
+                    }
                 }
             }
         };
@@ -227,10 +240,7 @@ impl<'w, 'a> Run<'w, 'a> {
             self.memory.record.spoil();
         }
         self.count();
-        let goes_on = matches!(
-            outcome,
-            Outcome::TooLong | Outcome::TooExpensive | Outcome::AiFailed(_)
-        );
+        let goes_on = goes_on(&outcome);
         Report {
             read_in: self.memory.told.read_in.clone(),
             painted: self.memory.painted.clone(),
@@ -254,6 +264,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut seen = self.look_for_ai()?;
         self.hear_added();
         self.check_progress(&seen)?;
+        self.look_who_came_up(&seen);
         self.tell(&seen);
         if self.picture.is_none() {
             seen.look.picture = None;
@@ -262,6 +273,42 @@ impl<'w, 'a> Run<'w, 'a> {
         self.memory.see(seen);
         self.memory.unfinished = None; // now it sees that itself
         self.ask()
+    }
+
+    /// Whoever says "answer this" means what was in front when they began to speak, and windows come to the front by themselves.
+    fn look_who_came_up(&mut self, seen: &Seen) {
+        let told = &mut self.memory.told;
+        let Some(before) = told.said_to.take() else {
+            return;
+        };
+        let Some(now) = self.worker.desktop.in_front() else {
+            return;
+        };
+        let look = &seen.look;
+        let asks = look.window.as_ref().is_some_and(|window| window.dialog);
+        // Its next window often comes from a click of their own.
+        if now.pid == before.pid && (now.window == before.window || !asks) {
+            return;
+        }
+        let mut theirs = look.others.iter().filter(|it| it.app.pid == before.pid);
+        let window = theirs.next();
+        let only = window.filter(|_| theirs.next().is_none());
+        let place = only.and_then(|window| place_of(&window.app, Some(window)));
+        told.began_in = Some(place.unwrap_or_default());
+        let meant = match window {
+            Some(window) => {
+                let app = window.app.name.replace('"', "");
+                format!(
+                    "With \u{201c}this\u{201d} and \u{201c}here\u{201d} they mean the window of \"{app}\" that was in front before."
+                )
+            }
+            None => "What was in front before is not open any more, or it is private. If they speak of \u{201c}this\u{201d} or \
+                     \u{201c}here\u{201d}, end with done, tell them so, and do nothing in the window that came up."
+                .into(),
+        };
+        self.note(format!(
+            "The window in front came up while they spoke. {meant}"
+        ));
     }
 
     /// Stops the task when it stands still.
@@ -382,8 +429,11 @@ impl<'w, 'a> Run<'w, 'a> {
         };
         let mut tried = false;
         let mut waits = Waits::default();
+        let mut is_first = true;
         loop {
-            if self.hold()? && self.hear_added() {
+            // The turn has just heard them.
+            let may_say_more = !std::mem::take(&mut is_first);
+            if (self.hold()? || may_say_more) && self.hear_added() {
                 return Ok(()); // the request does not know it yet
             }
             self.may_ask()?;

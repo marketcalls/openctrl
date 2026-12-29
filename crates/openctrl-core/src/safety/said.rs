@@ -131,14 +131,25 @@ impl Told {
             && INTO.iter().chain(more).any(|to| points(to))
     }
 
+    /// "Fill in the form" was said with this one in front, and no other site is named.
+    pub(super) fn fills_in_the_form(&self, place: &str) -> bool {
+        const FORM: [&str; 6] = [
+            "fill in the form",
+            "fill in the open form",
+            "fill out the form",
+            "fill out the open form",
+            "into the form",
+            "into the open form",
+        ];
+        let words = self.words.as_deref().unwrap_or_default();
+        self.began_in.as_deref() == Some(place)
+            && !self.refuses()
+            && says(&read(words).words, &FORM)
+            && sites_in(words).next().is_none()
+    }
+
     pub(super) fn names_site(&self, host: &str) -> bool {
-        self.wants(|text| {
-            let mut sites = text.split_whitespace().filter_map(|word| {
-                let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
-                Address::read(word)?.ok()
-            });
-            sites.any(|site| is_site(host, site.host()))
-        })
+        self.wants(|text| sites_in(text).any(|site| is_site(host, site.host())))
     }
 
     /// Whether the person wrote exactly this somewhere in the request.
@@ -177,6 +188,13 @@ impl Told {
                     && strings.iter().all(known)
             })
     }
+}
+
+fn sites_in(text: &str) -> impl Iterator<Item = Address> {
+    text.split_whitespace().filter_map(|word| {
+        let word = word.trim_matches(|c: char| c.is_ascii_punctuation() && c != '/');
+        Address::read(word)?.ok()
+    })
 }
 
 /// What stands in every message window and says nothing about this message.

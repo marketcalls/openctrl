@@ -19,6 +19,7 @@ use std::time::{Duration, SystemTime};
 /// After a longer time, nobody goes on with the same text.
 const STILL_MEANT: Duration = Duration::from_secs(60);
 
+#[derive(Clone)]
 pub struct Typed {
     app: String,
     window: WindowId,
@@ -80,6 +81,9 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
     let is_in = |list: &str, word: &str| list.split_whitespace().any(|it| it == word);
     let said = said.iter().map(String::as_str);
     let said: Vec<_> = said.skip_while(|word| is_in(BEFORE, word)).collect();
+    if says_what_was_meant(&said) {
+        return true;
+    }
     let is_question = || {
         [wish.in_english(), &wish.words]
             .iter()
@@ -101,6 +105,25 @@ pub fn sounds_like_an_order(wish: &Wish) -> bool {
         ["delete" | "remove", ref what @ ..] => names_a_part_of_the_text(what),
         [first, ..] => is_in(ASKS, first) && is_question() || is_in(VERBS, first),
         [] => false,
+    }
+}
+
+/// "No, I meant Kim", but not "Sorry, I meant to call you", which can be the next sentence for Sam.
+fn says_what_was_meant(said: &[&str]) -> bool {
+    const TAKES_BACK: [&str; 7] = ["no", "sorry", "oh", "wait", "actually", "wrong", "nope"];
+    const NO_NAME: [&str; 16] = [
+        "to", "that", "it", "this", "so", "i", "we", "you", "he", "she", "they", "yes", "no",
+        "what", "every", "well",
+    ];
+    let rest = said.iter().position(|word| !TAKES_BACK.contains(word));
+    let (before, rest) = said.split_at(rest.unwrap_or(said.len()));
+    let is_named = |what: &[&str]| what.first().is_some_and(|it| !NO_NAME.contains(it));
+    match rest {
+        ["i", "meant", what @ ..] => !before.is_empty() && is_named(what),
+        ["i", "said", what @ ..] => {
+            before.iter().any(|it| ["no", "nope", "wrong"].contains(it)) && is_named(what)
+        }
+        _ => false,
     }
 }
 
@@ -184,6 +207,25 @@ impl Typed {
         let mut fields = look.controls.iter().filter(|it| names::takes_text(it.role));
         let field = fields.find(|it| it.focused && it.enabled)?;
         Typed::new(look, field, "", &Told::default())
+    }
+
+    /// "Not Sam, Kim", if Sam stands in the text. "Not today, but tomorrow" can be its next sentence.
+    pub fn is_corrected_by(&self, wish: &Wish) -> bool {
+        let words = wish.in_english();
+        let Some((not, _)) = words
+            .split_once(',')
+            .filter(|(_, so)| !so.trim().is_empty())
+        else {
+            return false;
+        };
+        let not = plain_words(not);
+        let what = not.strip_prefix(&["no".into()]).unwrap_or(&not);
+        let Some(what) = what.strip_prefix(&["not".into()]) else {
+            return false;
+        };
+        let earlier = self.earlier.iter().map(|(text, _)| text.as_str());
+        let mut texts = earlier.chain([self.text.as_str()]).map(plain_words);
+        !what.is_empty() && texts.any(|text| text.windows(what.len()).any(|it| it == what))
     }
 
     /// The AI does now what the person said. If that is about the text, what they say next can still belong to it.

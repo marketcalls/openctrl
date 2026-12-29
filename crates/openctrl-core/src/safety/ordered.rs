@@ -297,9 +297,12 @@ impl Request {
             let end = end.map_or(self.words.len(), |end| end + 1);
             (at + 1..end).all(|next| is_in(SAYS_NOTHING_MORE, self.text(next)))
         };
+        let has_me = rest.iter().any(|word| is_in("me us", word));
         let mut says = None;
         for at in 0..self.words.len() {
-            let is_verb = self.is_verb(at, first);
+            // "Let me know when Sam is in"
+            let is_for_me = *first == "let" && is_in("me us", self.after(at)) && !has_me;
+            let is_verb = self.is_verb(at, first) && !is_for_me;
             let is_first = is_verb && has_all(at, rest);
             let does = !rest.is_empty() && is_in(DOES, self.text(at)) && has_all(at, phrase);
             let is_whole = is_first || does;
@@ -461,6 +464,29 @@ impl Request {
         both.any(|words| self.says_to(&words) == Some(true))
     }
 
+    /// "Move my three o'clock meeting to Friday", but not "move the mail about the meeting". Nothing if it is about neither.
+    pub(super) fn moves_a_meeting(&self) -> Option<bool> {
+        const VERBS: &str = "move push shift change put";
+        const MEETINGS: &str = "meeting appointment event booking reservation";
+        const OTHERS: &str = "mail mails email emails message messages file files folder note notes document documents photo \
+                              link title name color text list";
+        let is_moved = |verb: &str, meeting: &str| {
+            (0..self.words.len()).any(|at| {
+                let mut next = (at + 1..self.words.len())
+                    .take_while(|&next| self.is_together(at, next))
+                    .map(|next| self.text(next));
+                self.is_verb(at, verb)
+                    && next.find(|word| *word == meeting || is_in(OTHERS, word)) == Some(meeting)
+            })
+        };
+        let both = VERBS
+            .split(' ')
+            .flat_map(|verb| MEETINGS.split(' ').map(move |meeting| [verb, meeting]));
+        both.filter(|[verb, meeting]| is_moved(verb, meeting))
+            .filter_map(|words| self.says_to(&words))
+            .max()
+    }
+
     /// "Keep only the first minute of this video" and "make this clip shorter": the rest of it is to be deleted. "Make a short
     /// video from my clips" is not about deleting anything.
     pub(super) fn keeps_only_a_part(&self) -> bool {
@@ -477,6 +503,29 @@ impl Request {
             (0..self.words.len()).any(makes_it) && LONG.split(' ').any(|word| says(&["make", word]))
         };
         self.has_any(RECORDINGS) && (keeps() || shortens())
+    }
+
+    /// Whether it can mean more than one message.
+    pub(super) fn is_for_several(&self) -> bool {
+        // No "team", which is one group.
+        const SEVERAL: &str = "all every everyone everybody each both them they and also too others list group several many \
+                               messages mails emails texts replies answers comments invitations invites reminders people \
+                               customers clients guests participants members friends colleagues students parents contacts";
+        // "I come at ten" and "ten minutes late" are one message, and so is everything with digits.
+        const NUMBERS: &str = "two three four five six seven eight nine ten";
+        const BEFORE: &str = "these those the my our your other";
+        const TIMES: &str = "o oclock clock am pm past minute minutes hour hours day days week weeks month months year years \
+                             percent rupees dollars euros pounds kilometers miles";
+        let counts = |at: usize| {
+            let next = self.text(at + 1);
+            let is_after = at > 0 && is_in(BEFORE, self.text(at - 1));
+            next == "of" || is_after && !is_in(TIMES, next)
+        };
+        (0..self.words.len()).any(|at| match self.text(at) {
+            "as" => self.text(at + 1) == "well",
+            word if is_in(NUMBERS, word) => counts(at),
+            word => is_in(SEVERAL, word),
+        })
     }
 
     pub(super) fn has_any(&self, list: &str) -> bool {
@@ -661,6 +710,16 @@ impl Request {
             self.text(at) == "not" && is_later
         };
         if (by + 1..sentence).any(|at| is_request(at) && not_now(at)) {
+            return true;
+        }
+        // "Send it to Sam. No, don't do it"
+        let dont_do_it = |at: usize| {
+            is_in("dont never", self.text(at))
+                && self.after(at) == "do"
+                && is_in("it that this", self.after(at + 1))
+                && matches!(self.after(at + 2), "" | "now" | "yet" | "today" | "please")
+        };
+        if (by + 1..self.words.len()).any(|at| is_request(at) && dont_do_it(at)) {
             return true;
         }
         if is_in(MAKES, self.text(by)) {

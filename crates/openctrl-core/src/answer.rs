@@ -772,6 +772,27 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_a_button_count_only_for_that_button() {
+        let plainly = |words: &str, all: &[Choice]| answer(words, all, ByVoice::Plainly, 47);
+        // "No" agrees with a button that says no itself, but only together with its name.
+        let close = choices(&[("Don’t save", Weight::Main), ("Back", Weight::No)]);
+        assert_eq!(plainly("no, don't save", &close), YES);
+        assert_eq!(plainly("no", &close), NO);
+        // Only its name chooses such a button. "Cancel it" alone can mean the question as well.
+        let cancel = choices(&[("Cancel booking", Weight::Main), ("Back", Weight::No)]);
+        assert_eq!(plainly("cancel the booking", &cancel), YES);
+        assert_eq!(plainly("cancel it", &cancel), NO);
+        // Another thing that they want to cancel.
+        let send = choices(&[("Send", Weight::Main), ("Cancel", Weight::No)]);
+        assert_eq!(plainly("cancel", &send), NO);
+        assert_eq!(plainly("cancel the meeting with Sam", &send), Said::Other);
+        // A name that says nothing is not named by a word that says nothing.
+        let go = choices(&[("Go ahead", Weight::Main), ("Back", Weight::No)]);
+        assert_eq!(plainly("please", &go), Said::Other);
+        assert_eq!(plainly("go ahead", &go), YES);
+    }
+
+    #[test]
     fn a_choice_is_taken_by_its_name_or_its_place() {
         let which = choices(&[
             ("Photo Studio", Weight::Quiet),

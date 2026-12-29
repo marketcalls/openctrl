@@ -145,7 +145,8 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
   it first hears which steps had run, because many agents send the same list again.
 - One call takes at most 52 seconds. Then it ends and says which steps ran, and the agent sends the rest in a new one. A question
   that would have less than its 45 seconds waits for the next call.
-- Between two sentences of a dictation, agents are told to come back later. Otherwise the next sentence would go to them.
+- Between two sentences of a dictation, agents are told to come back later. Otherwise the next sentence would go to them. As soon
+  as the text is gone from its field, because it was sent, they may begin.
 - The agent runs under its own sign-in, which openctrl never sees.
 - A question that needs a yes appears in openctrl's own window. No answer within 45 seconds counts as no, because an agent may
   give up after 60 and try again.
@@ -341,8 +342,8 @@ Rules live in `core` and judge the real control found on screen, never the model
     task pauses and says why
 - **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. If their own command opens one,
   openctrl asks, and a yes counts from then on. It does not ask if a text that was read brought it up, or for a coding agent. Then
-  the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat". Sending there always asks.
-  [Call]
+  the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat" or "open
+  Chat", and it stays allowed. Sending there always asks, unless the questions are switched off: then their order is the yes. [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
 - **Ask unless the user already said it:** send, post, submit. No question when the request itself names the action and the

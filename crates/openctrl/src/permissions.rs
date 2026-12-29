@@ -1,5 +1,6 @@
 //! `openctrl --permissions`: what a person has to allow, and whether it really works.
 
+use crate::ending;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSString, NSURL};
 use openctrl_desktop::permissions::{Permission, ask, can_control, granted, wait};
@@ -61,7 +62,7 @@ fn stop_text(stop: Option<StopProof>) -> &'static str {
 pub fn all() -> Vec<openctrl_ui::Permission> {
     let words = |permission| match permission {
         Permission::ControlApps => (
-            "Control other apps",
+            ending::CONTROL_APPS,
             "So it can press buttons and type for you.",
         ),
         Permission::WatchInput => (
@@ -69,7 +70,7 @@ pub fn all() -> Vec<openctrl_ui::Permission> {
             "So you can stop it at any moment, and speak while you hold a key.",
         ),
         Permission::RecordScreen => (
-            "See the screen",
+            ending::SEE_THE_SCREEN,
             "So it can find things. openctrl has to be opened again after this one.",
         ),
     };

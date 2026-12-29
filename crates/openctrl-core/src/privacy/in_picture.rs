@@ -346,11 +346,22 @@ mod tests {
             "4111 l111 1111 11O2",
             "4111111111111112",
             "4111-1111-1111-1112",
+            "4111 1g11 1111 1B12",
+            "४१११ ११११ ११११ ११२२",
+            "41111111\u{200b}11111112",
+            // The shortest one.
+            "5O18 0000 0009",
         ] {
             let after = covered(&[&format!("No {number} x")], &[]);
             let black = number.replace(|letter| letter != ' ', "#");
             assert_eq!(after, [format!("No {black} x")]);
         }
+        // Another number in front of it, further away.
+        let after = covered(&["12    5O18 0000 0009"], &[]);
+        assert_eq!(after, ["12    #### #### ####"]);
+        // One that is too short for a card.
+        let short = ["No 5O18 0000 009 x"];
+        assert_eq!(covered(&short, &[]), short);
     }
 
     #[test]
@@ -406,6 +417,24 @@ mod tests {
             ("Home", 30.0, 2.0),
         ]);
         assert_eq!(black(&lines, &[], (60, 10)), ["482913"]);
+        // The nearest one below it counts, and what stands in another column does not.
+        let lines = apart(&[
+            ("Verification code", 0.0, 0.0),
+            ("Phone", 30.0, 0.0),
+            ("Home", 30.0, 1.9),
+            ("482913", 0.0, 2.0),
+            ("Resend it", 0.0, 4.0),
+        ]);
+        assert_eq!(black(&lines, &[], (60, 10)), ["482913"]);
+        let lines = apart(&[
+            ("Verification code", 0.0, 0.0),
+            ("Phone", 30.0, 0.0),
+            ("Home", 30.0, 2.0),
+            ("Work", 30.0, 4.0),
+            ("Orders", 30.0, 6.0),
+            ("482913", 0.0, 20.0),
+        ]);
+        assert_eq!(black(&lines, &[], (60, 24)), [""; 0]);
         // A box for each digit, and another column beside them.
         let mut boxes = vec![("Verification code", 0.0, 0.0)];
         let digits = ["4", "8", "2", "9", "1", "3"];

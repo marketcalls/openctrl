@@ -116,7 +116,21 @@ const CALLED: &[(&str, &str)] = &[
         "send cancellation, cancel meeting, cancel event",
         "cancel meeting, cancel appointment, cancel event, call off",
     ),
+    (MOVED, "reschedule, postpone"),
+    // Not "Replace" alone: in "Budget is there already", that overwrites a file.
+    (
+        "replace all, replace all occurrences",
+        "change all, change every, change each, change everywhere, correct all, correct every, swap all, swap every",
+    ),
+    (
+        "replace image, replace picture, replace photo, replace video",
+        "swap image, swap picture, swap photo, swap video, exchange, change image, change picture, change photo, change video, \
+         put another image, put another picture, put another photo, put another video",
+    ),
 ];
+
+/// The last button after a meeting got another time, in a calendar that tells the guests.
+const MOVED: &str = "send update, send updates, reschedule, reschedule meeting, reschedule event, reschedule appointment";
 
 /// "Cancel the meeting" deletes it from a calendar. The mail about an order is not deleted by "cancel the order".
 const CANCELLED: &str = "cancel meeting, cancel appointment, cancel event, cancel reminder, cancel alarm, cancel invitation, call off";
@@ -158,6 +172,12 @@ const MORE_THAN_ONE_THING: &[(&str, &str)] = &[
 ];
 
 const EVERYBODY: &str = "all everyone everybody";
+
+/// "Premium" and "Annual plan"
+pub(super) fn costs_again(words: &[String]) -> bool {
+    let mut lists = OF_ITS_OWN.iter().map(|(on_button, _)| on_button);
+    lists.any(|list| words.iter().any(|word| is_in(list, word)))
+}
 
 impl Act {
     pub fn of(kind: Kind) -> Act {
@@ -295,9 +315,32 @@ impl Act {
             matches!(self.by, By::Button(_)) && name.as_ref().is_some_and(is_name)
         });
         let others = same.chain(called.map(|(_, words)| *words));
-        let others = others.flat_map(|list| list.split(", "));
+        let lets_in = self.admits(request).then_some("let in");
+        let others = others.flat_map(|list| list.split(", ")).chain(lets_in);
         let says = |words: &str| request.says_to(&words.split_whitespace().collect::<Vec<_>>());
-        others.chain([said.as_str()]).filter_map(says).max()
+        let own = says(&said);
+        if own == Some(false) {
+            return own;
+        }
+        let moves = || {
+            let is_last = |name: &String| has(MOVED, name);
+            name.as_ref().filter(|name| is_last(name))?;
+            request.moves_a_meeting()
+        };
+        others.filter_map(says).chain(own).chain(moves()).max()
+    }
+
+    /// "Admit" and "Admit Sam", if they spoke of Sam. Behind "Admit all" can be strangers.
+    fn admits(&self, request: &Request) -> bool {
+        const ALL: &str = "all everyone everybody them";
+        let words = self.name().map(|name| names::read(name).words);
+        let is_meant = |word: &String| match is_in(EVERYBODY, word) {
+            true => request.has_any(ALL),
+            false => request.has_any(word),
+        };
+        words.is_some_and(|words| {
+            words.first().is_some_and(|first| first == "admit") && words[1..].iter().all(is_meant)
+        })
     }
 
     /// "Delete account" for "delete the mail", and "Reply all" for whoever said not to.
@@ -381,6 +424,23 @@ fn starts(file: &str, request: &Request) -> bool {
 }
 
 impl Question {
+    /// What the AI can do in place of a step that is left out.
+    pub(crate) fn instead(&self, told: &Told) -> Option<String> {
+        let host = self.site()?;
+        let is_theirs = told.names_site(host) || told.calls_site(host);
+        is_theirs.then(|| format!("Open only https://{host}/ and look for it there."))
+    }
+
+    /// Where an address leads, if its name says so plainly.
+    fn site(&self) -> Option<&str> {
+        let Action::OpenUrl(address) = &self.pending.action else {
+            return None;
+        };
+        let host = address.host();
+        let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
+        (!hides_letters).then_some(host)
+    }
+
     /// Nothing for a coding agent, because then nobody knows what the person asked for.
     pub(crate) fn unasked(&self, told: &Told) -> Option<Unasked> {
         /// What an order to change something can begin with, if a text may have asked for the change as well.
@@ -394,11 +454,6 @@ impl Question {
             about: About::Anything,
             can_wait: false,
         };
-        // No numbers in digits, because "I come at 12" is one message, and no "team", which is one group.
-        const SEVERAL: &str = "all every everyone everybody each both them they and also too others list group several many two \
-                               three four five six seven eight nine ten messages mails emails texts replies answers comments \
-                               invitations invites reminders people customers clients guests participants members friends \
-                               colleagues students parents contacts";
         told.words.as_ref()?;
         if let Some(place) = &self.allows {
             return self.stays_private(place, told);
@@ -443,14 +498,21 @@ impl Question {
         }
         const LED: &str = "a text that openctrl read may have asked for it";
         Some(match () {
-            _ if needs.is_message && told.sent && !request.has_any(SEVERAL) => left_out(
+            _ if needs.is_message && told.sent && !request.is_for_several() => left_out(
                 "one message went out already, and a text that openctrl read may have asked for another one",
-                "Say who else should get one, and openctrl does it.",
+                "Say \u{201c}send it to\u{201d} and the name, and openctrl does it.",
             ),
-            _ if needs.gives_away => left_out(
-                LED,
-                "Say it yourself, with the name of the site or the app, and openctrl does it.",
-            ),
+            _ if needs.gives_away => {
+                let advice = match self.site() {
+                    // With the name alone they would get the same words again.
+                    Some(host) => format!(
+                        "Say \u{201c}open {}\u{201d}, and then what to look for there.",
+                        shown(host, 60)
+                    ),
+                    None => "Say it yourself, with the name of the site or the app, and openctrl does it.".into(),
+                };
+                left_out(LED, &advice)
+            }
             _ if needs.led && !request.orders(&CHANGES) => {
                 left_out(LED, "Say \u{201c}change it\u{201d}, and openctrl does it.")
             }

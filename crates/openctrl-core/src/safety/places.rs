@@ -209,6 +209,12 @@ pub fn messenger_sites() -> Vec<&'static str> {
     found
 }
 
+/// The one of them that a host belongs to, as the settings list it.
+pub fn messenger_site(host: &str) -> Option<&'static str> {
+    let mut sites = messenger_sites().into_iter();
+    sites.find(|site| is_site(host, site))
+}
+
 /// Whether an app is this one or belongs to it, such as a helper or another app of the same package.
 pub(super) fn is_app(id: &str, entry: &str) -> bool {
     let (id, entry) = (id.trim().to_lowercase(), entry.trim().to_lowercase());

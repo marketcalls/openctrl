@@ -249,3 +249,54 @@ fn print_prints_in_the_window_for_it() {
         assert!(matches!(desk.did[..], [Action::Key(..)]), "{:?}", desk.did);
     }
 }
+
+/// In a form, the keys for "back" would leave all of it.
+#[test]
+fn the_page_before_is_the_one_that_a_button_leads_to() {
+    for name in ["Previous page", "Previous", "Prev", "\u{2039} Previous"] {
+        for role in [Role::Button, Role::Link] {
+            let mut desk = Desk::browser(controls(&[(role, name), (Role::Button, "Next page")]));
+            let end = says("previous page", &mut desk);
+            assert!(
+                matches!(end, Touched::Over(Outcome::Done(_))),
+                "{name}: {end:?}"
+            );
+            assert_eq!(desk.pressed(), [name]);
+            assert!(matches!(desk.did[..], [Action::Press(_)]), "{:?}", desk.did);
+        }
+    }
+    let mut two = Desk::browser(controls(&[
+        (Role::Button, "Previous"),
+        (Role::Link, "Previous"),
+    ]));
+    assert!(matches!(says("previous page", &mut two), Touched::Which(_)));
+    assert!(two.did.is_empty());
+    // How to turn the page here, only the AI can find out.
+    for pages in ["Next page", "Page 3 of 7", "3 / 7"] {
+        let mut desk = Desk::browser(controls(&[(Role::Text, pages)]));
+        assert_eq!(
+            says("previous page", &mut desk),
+            Touched::Nothing,
+            "{pages}"
+        );
+        assert!(desk.did.is_empty());
+    }
+    let mut paper = Desk::browser(controls(&[(Role::Text, "A paper")]));
+    paper.address = Some("https://example.com/paper.pdf#page=3");
+    assert_eq!(says("previous page", &mut paper), Touched::Nothing);
+    // On an ordinary page, it is the one from which they came.
+    let mut off = Desk::browser(controls(&[
+        (Role::Button, "Previous"),
+        (Role::Text, "News"),
+    ]));
+    off.controls[0].enabled = false;
+    let story = Desk::browser(controls(&[
+        (Role::Text, "Previous governments"),
+        (Role::Text, "3"),
+    ]));
+    for mut desk in [off, story] {
+        assert_eq!(says("previous page", &mut desk), done("Went back"));
+    }
+    let mut desk = Desk::browser(controls(&[(Role::Button, "Previous page")]));
+    assert_eq!(says("go back", &mut desk), done("Went back"));
+}

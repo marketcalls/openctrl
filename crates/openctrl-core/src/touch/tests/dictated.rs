@@ -54,6 +54,40 @@ fn a_letter_can_be_dictated_in_one_breath() {
     assert_eq!(value(&desk), "");
 }
 
+/// "Not today, but tomorrow" can be the next sentence, and "not Sam" is one only if Sam is in the text.
+#[test]
+fn what_is_not_meant_has_to_stand_in_the_text() {
+    let mut desk = writing("");
+    says("type Hi Sam", &mut desk);
+    says("type I am late", &mut desk);
+    let typed = desk.last.as_ref().unwrap();
+    let corrects = |words: &str| typed.is_corrected_by(&Wish::spoken(words, None));
+    for words in ["Not Sam, Kim.", "No, not Sam, Kim", "not late, early"] {
+        assert_eq!(corrects(words), !words.starts_with("No,"), "{words}");
+    }
+    for words in [
+        "Not today, but tomorrow.",
+        "Not Sam,",
+        "Not, Kim",
+        "Sam, not Kim",
+    ] {
+        assert!(!corrects(words), "{words}");
+    }
+}
+
+#[test]
+fn a_new_line_outside_of_a_text_leads_into_one() {
+    let mut desk = writing("");
+    desk.controls[0].focused = false;
+    let Touched::Over(Outcome::Said(why)) = says("new line", &mut desk) else {
+        panic!("it was pressed");
+    };
+    assert!(
+        why.contains("Say “click” and the name of the field"),
+        "{why}"
+    );
+}
+
 #[test]
 fn a_text_can_end_with_a_new_line() {
     let mut desk = writing("");
@@ -195,6 +229,11 @@ fn an_order_is_told_from_the_next_sentence() {
         "Delete the second paragraph",
         "Remove the previous sentence",
         "Remove the last two sentences",
+        "No, I meant Kim.",
+        "Sorry, I meant the 14th",
+        "Oh no, I meant Friday",
+        "no no I said Kim",
+        "Actually I meant five o'clock",
     ] {
         assert!(sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
     }
@@ -217,6 +256,15 @@ fn an_order_is_told_from_the_next_sentence() {
         "Do you know Sam?",
         "Do you know what I mean",
         "Can I tell you something?",
+        "No, I can't come.",
+        "I meant to call you.",
+        "I meant Kim.",
+        "Sorry, I said Friday.",
+        "Sorry, I meant to call you.",
+        "I meant every word.",
+        "No, I said that already.",
+        "I said Friday.",
+        "Sorry, I am late.",
     ] {
         assert!(!sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
     }

@@ -51,6 +51,8 @@ pub struct Buttons {
     shared: Arc<Shared>,
     /// Whether anyone asks for words that the person adds.
     pub hears: bool,
+    /// What the bar shows until the task itself says more.
+    pub progress: Progress,
 }
 
 #[derive(Default)]
@@ -66,6 +68,10 @@ struct Now {
     answer: Option<Answer>,
     /// What the person said meanwhile, until the task asks for it.
     added: Vec<Wish>,
+    /// It types or presses keys, and that has an end. Then the next command waits for it.
+    finishes: bool,
+    /// Where the person looks since they said the next thing.
+    show: Option<Show>,
 }
 
 /// What the words of the person mean while a question waits, if they are no answer to it.
@@ -98,6 +104,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         signal: signal.clone(),
         shared: shared.clone(),
         hears: true,
+        progress: Progress::default(),
     };
     let face = Face {
         show,
@@ -129,6 +136,17 @@ impl Buttons {
         if self.hears {
             self.signal.pause();
         }
+    }
+
+    /// Whether it is over soon by itself. Not while it waits for an answer.
+    pub fn finishes(&self) -> bool {
+        let now = self.shared.now();
+        now.finishes && now.asking.is_none() && !self.hears
+    }
+
+    /// Somebody who said the next thing looks there from now on.
+    pub fn goes_on_in(&self, show: Show) {
+        self.shared.now().show = Some(show);
     }
 
     /// Returns whether the task can hear it.
@@ -185,6 +203,27 @@ impl Shared {
 }
 
 impl Face {
+    /// What it does now has an end, so the next command can wait for it.
+    pub fn finishes(&mut self) {
+        self.shared.now().finishes = true;
+    }
+
+    /// Where the person looks now. Returns whether anybody does.
+    fn shows(&mut self, scene: Scene) -> bool {
+        loop {
+            let newer = self.shared.now().show.take();
+            let is_newer = newer.is_some();
+            self.show = newer.unwrap_or_else(|| self.show.clone());
+            if self.show.scene(scene.clone()) {
+                return true;
+            }
+            // They can have said the next thing right now.
+            if !is_newer && self.shared.now().show.is_none() {
+                return false;
+            }
+        }
+    }
+
     /// Of the last scene that showed any.
     pub fn progress(&self) -> &Progress {
         &self.progress
@@ -305,7 +344,7 @@ impl Face {
             write: question.write,
             by_voice: question.by_voice,
         };
-        if !self.show.scene(scene) {
+        if !self.shows(scene) {
             signal.stop();
         }
         let until = Instant::now() + self.patience;
@@ -349,7 +388,7 @@ impl Person for Face {
         if let Scene::Working(progress) | Scene::Paused(progress) = &scene {
             self.progress = progress.clone();
         }
-        if !self.show.scene(scene) {
+        if !self.shows(scene) {
             self.signal.stop();
         }
     }
@@ -489,6 +528,44 @@ mod tests {
             Verdict::Ask(question) => question,
             other => panic!("{other:?}"),
         }
+    }
+
+    /// Nobody looks at the old place any more as soon as something new is said, and that alone must not stop what runs.
+    #[test]
+    fn whoever_says_the_next_thing_goes_on_looking() {
+        let mut desk = Desk::new(PATIENCE);
+        let (show, mut later) = Show::new();
+        desk.buttons.goes_on_in(show);
+        drop(desk.scenes);
+        desk.face.show(Scene::Working(Progress::default()));
+        assert!(desk.signal.check().is_ok());
+        assert!(matches!(later.try_recv(), Ok(Scene::Working(_))));
+        drop(later);
+        desk.face.show(Scene::Working(Progress::default()));
+        assert!(desk.signal.check().is_err(), "now nobody looks");
+    }
+
+    #[test]
+    fn the_next_command_waits_only_for_what_ends_by_itself() {
+        let mut desk = Desk::new(PATIENCE);
+        desk.buttons.hears = false;
+        assert!(!desk.buttons.finishes());
+        desk.face.finishes();
+        assert!(desk.buttons.finishes());
+        let mut with_ai = desk.buttons.clone();
+        with_ai.hears = true;
+        assert!(!with_ai.finishes());
+        // What they say then is the answer.
+        let during = Arc::new(Mutex::new(None));
+        let said = during.clone();
+        desk.then(move |buttons, _| {
+            *said.lock().unwrap() = Some(buttons.finishes());
+            buttons.press(Action::Choose(1));
+        });
+        let signal = desk.signal.clone();
+        desk.face.allows(&question(), false, &signal);
+        assert_eq!(*during.lock().unwrap(), Some(false));
+        assert!(desk.buttons.finishes());
     }
 
     #[test]

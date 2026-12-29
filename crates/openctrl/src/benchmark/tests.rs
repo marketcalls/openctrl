@@ -39,6 +39,10 @@ impl System for Quick {
     }
 
     fn not_understood(&self) {}
+
+    fn private(&self, _: &App) -> Option<String> {
+        None
+    }
 }
 
 /// A folder for settings and saved tasks, gone at the end.

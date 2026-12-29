@@ -126,6 +126,11 @@ impl Tools for RealTools {
         }
     }
 
+    fn forget(&self, words: &str) {
+        // If the disk is full, it stays, and they can still delete it in the settings.
+        let _ = self.learned.forget(Some(words));
+    }
+
     fn allow(&self, place: &str) {
         home::allow(&self.folder, place);
     }
