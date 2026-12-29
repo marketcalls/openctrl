@@ -559,6 +559,10 @@ impl Found {
 
     /// Everything in the dialog, form or message around the thing at `index`.
     fn surround(&mut self, seen: &Reading, index: usize, window: &Window) -> Result<(), Trouble> {
+        if matches!(self.action, Action::Scroll { .. } | Action::WaitFor(..)) {
+            // They send and change nothing, whatever stands there. A page that never looks the same can still be scrolled.
+            return Ok(());
+        }
         let limits = || Limits::new(AROUND, MOST_NODES, true);
         let near = near(seen, index, window.dialog, |part| {
             read(part, None, &limits())

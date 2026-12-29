@@ -1,6 +1,6 @@
 //! What a control belongs to: the dialog, the form, the message. The safety rules read all of it.
 
-use super::clock::is_the_same_but_for_clocks;
+use super::clock::{clock_in_pieces, is_the_same_but_for_clocks};
 use super::tree::{Node, above, is_secret, is_usable, takes_text, told_by};
 use super::words::{self, Part};
 use openctrl_core::screen::{Field, Role};
@@ -211,16 +211,30 @@ pub fn is_the_same<'a>(
     now: &'a [Said],
     passed: Duration,
 ) -> bool {
-    let may_be_clock = |it: &Said| it.plain && it.row.is_none() && it.field.is_none();
-    let mut now = now.iter();
-    let is_same = |before: &Said, now: &Said| {
-        before.text == now.text
-            || may_be_clock(before)
-                && may_be_clock(now)
-                && is_the_same_but_for_clocks(&before.text, &now.text, passed)
+    let before = with_whole_clocks(&before.into_iter().collect::<Vec<_>>());
+    let now = with_whole_clocks(&now.iter().collect::<Vec<_>>());
+    let is_same = |(before, now): (&(String, bool), &(String, bool))| {
+        before.0 == now.0
+            || before.1 && now.1 && is_the_same_but_for_clocks(&before.0, &now.0, passed)
     };
-    let mut before = before.into_iter();
-    before.all(|before| now.next().is_some_and(|now| is_same(before, now))) && now.next().is_none()
+    before.len() == now.len() && before.iter().zip(&now).all(is_same)
+}
+
+/// The texts, with the pieces of a clock as one, and whether each may be a clock.
+fn with_whole_clocks(said: &[&Said]) -> Vec<(String, bool)> {
+    let may_be_clock = |it: &&&Said| it.plain && it.row.is_none() && it.field.is_none();
+    let mut all = Vec::new();
+    let mut rest = said;
+    while let Some(first) = rest.first() {
+        let texts = rest.iter().take_while(may_be_clock);
+        let texts: Vec<_> = texts.map(|it| it.text.as_str()).collect();
+        let whole = clock_in_pieces(&texts).map(|(text, count)| ((text, true), count));
+        let single = || ((first.text.clone(), !texts.is_empty()), 1);
+        let (text, count) = whole.unwrap_or_else(single);
+        all.push(text);
+        rest = &rest[count..];
+    }
+    all
 }
 
 /// What stands around a message, from the top down.

@@ -34,8 +34,25 @@ enum Part<'a> {
     Span(Span),
 }
 
+/// The longest clock that these texts begin with, and of how many of them it is made. Many pages write each number of a
+/// countdown, and each ":" between them, as a text of its own.
+pub fn clock_in_pieces(texts: &[&str]) -> Option<(String, usize)> {
+    const MOST: usize = 8;
+    let is_piece = |text: &&str| {
+        let is_number = (1..=2).contains(&text.len()) && text.bytes().all(|it| it.is_ascii_digit());
+        is_number || *text == ":" || text.bytes().all(|it| it.is_ascii_alphabetic())
+    };
+    let pieces = texts.iter().map(|text| text.trim());
+    let pieces: Vec<_> = pieces.take(MOST).take_while(is_piece).collect();
+    let mut counts = (2..=pieces.len()).rev();
+    counts.find_map(|count| {
+        let whole = pieces[..count].join(" ").replace(" : ", ":");
+        is_only_a_clock(&whole).then_some((whole, count))
+    })
+}
+
 /// Whether there is nothing else in it than one clock.
-pub(crate) fn is_only_a_clock(text: &str) -> bool {
+fn is_only_a_clock(text: &str) -> bool {
     matches!(
         parts(text)[..],
         [
@@ -199,6 +216,16 @@ mod tests {
 
     fn went_on(then: &str, now: &str, seconds: f64) -> bool {
         is_the_same_but_for_clocks(then, now, Duration::from_secs_f64(seconds))
+    }
+
+    #[test]
+    fn the_longest_clock_in_pieces_counts() {
+        let clock = |texts: &[&str]| clock_in_pieces(texts);
+        let whole = clock(&["1", ":", "07", ":", "31", "left", "in", "stock"]);
+        assert_eq!(whole, Some(("1:07:31".into(), 5)));
+        assert_eq!(clock(&["12", "17"]), None);
+        assert_eq!(clock(&["12", "of", "17"]), None);
+        assert_eq!(clock(&["10:45"]), None, "it needs no help");
     }
 
     #[test]

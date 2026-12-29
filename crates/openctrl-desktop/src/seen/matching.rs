@@ -811,9 +811,59 @@ mod tests {
         said[row].text = "Sam 10:46".into();
         target.around[row] = "Sam 10:46".into();
         assert!(!counts(5, &(target, said)));
+        // Something to press is no clock, whether it was one before or becomes one.
+        let pressed = |clock: &str| {
+            let (target, mut said) = timed(clock, "Delete 3 files?");
+            said.iter_mut().find(|it| it.text == clock).unwrap().plain = false;
+            (target, said)
+        };
+        assert!(!counts(5, &pressed("0:12")));
+        let (before, now) = (pressed("0:07"), timed("0:12", "Delete 3 files?"));
+        assert!(!counts_after(5, (&before.0, &before.1), (&now.0, &now.1)));
         // The target alone does not say what is a clock.
         let (target, _) = timed("0:12", "Delete 3 files?");
         assert!(!counts(5, &(target, Vec::new())));
+    }
+
+    /// Many pages write a countdown like this. Two numbers beside each other are no clock.
+    #[test]
+    fn a_clock_in_pieces_does_not_end_a_yes_either() {
+        let page = |clock: [&str; 3], price: &str| {
+            let [hours, between, minutes] = clock;
+            let nodes = tree(&format!(
+                "group\n  text Offer ends in\n  text {hours}\n  text {between}\n  text {minutes}\n  text {price}\n  button Buy"
+            ));
+            let said = around::said(&nodes, 0);
+            let target = Target {
+                around: said.iter().map(|it| it.text.clone()).collect(),
+                ..target()
+            };
+            (target, said)
+        };
+        let before = page(["07", ":", "31"], "12");
+        let counts =
+            |now: (Target, Vec<Said>)| counts_after(5, (&before.0, &before.1), (&now.0, &now.1));
+        assert!(counts(page(["07", ":", "26"], "12")));
+        assert!(!counts(page(["07", ":", "26"], "17")));
+        assert!(!counts(page(["07", ":", "51"], "12")));
+        assert!(!counts(page(["07", "of", "26"], "12")));
+        // One of the pieces is something to press, before or after.
+        let (target, mut said) = page(["07", ":", "26"], "12");
+        said.iter_mut().find(|it| it.text == "26").unwrap().plain = false;
+        assert!(!counts((target, said)));
+        let (_, mut said) = page(["07", ":", "31"], "12");
+        said.iter_mut().find(|it| it.text == "31").unwrap().plain = false;
+        let now = page(["07", ":", "26"], "12");
+        assert!(!counts_after(5, (&before.0, &said), (&now.0, &now.1)));
+        // Something more at the end.
+        let (mut target, mut said) = page(["07", ":", "26"], "12");
+        let more = Said {
+            text: "Buy again every week".into(),
+            ..said[0].clone()
+        };
+        target.around.push(more.text.clone());
+        said.push(more);
+        assert!(!counts((target, said)));
     }
 
     #[test]

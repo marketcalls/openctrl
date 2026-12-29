@@ -3,7 +3,7 @@
 //! A clock goes on, somebody types, and new mail comes in, all of it while a question waits. If each of them ended the yes, no
 //! question on such a page could ever be answered. Everything else that is different ends it.
 
-use crate::clock::{is_only_a_clock, is_the_same_but_for_clocks};
+use crate::clock::{clock_in_pieces, is_the_same_but_for_clocks};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq)]
@@ -45,28 +45,11 @@ pub(super) fn is_same_title(then: &str, now: &str, passed: Duration) -> bool {
     is_the_same_but_for_clocks(without_count(then), without_count(now), passed)
 }
 
-/// Many pages write each number of a countdown, and each ":" between them, as a text of its own.
 fn with_whole_clocks(texts: &[&str]) -> Vec<String> {
-    const MOST: usize = 8;
-    let clock = |texts: &[&str]| {
-        let is_piece = |text: &&str| {
-            let is_number =
-                (1..=2).contains(&text.len()) && text.bytes().all(|it| it.is_ascii_digit());
-            is_number || *text == ":" || text.bytes().all(|it| it.is_ascii_alphabetic())
-        };
-        let pieces = texts.iter().map(|text| text.trim());
-        let whole = pieces.clone().all(|text| is_piece(&text)).then(|| {
-            let whole: Vec<_> = pieces.collect();
-            whole.join(" ").replace(" : ", ":")
-        });
-        whole.filter(|whole| is_only_a_clock(whole))
-    };
     let mut all = Vec::new();
     let mut rest = texts;
     while let Some(text) = rest.first() {
-        let mut counts = (2..=MOST.min(rest.len())).rev();
-        let found = counts.find_map(|count| Some((clock(&rest[..count])?, count)));
-        let (text, count) = found.unwrap_or_else(|| ((*text).to_owned(), 1));
+        let (text, count) = clock_in_pieces(rest).unwrap_or_else(|| ((*text).to_owned(), 1));
         all.push(text);
         rest = &rest[count..];
     }

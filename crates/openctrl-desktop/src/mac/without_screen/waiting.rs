@@ -60,6 +60,29 @@ fn only_waiting_goes_along_with_what_is_in_front() {
     }
 }
 
+/// It sends and changes nothing, and some pages never look the same twice.
+#[test]
+fn a_page_that_changes_all_the_time_can_be_scrolled() {
+    let drawing = "AXSheet\n  AXScrollArea List\n    AXStaticText =Price 11\n  AXButton Buy";
+    let (mut desk, drawn) = Desk::new(drawing);
+    let look = desk.look();
+    let scroll = |control| Action::Scroll {
+        control,
+        direction: openctrl_core::action::Direction::Down,
+        pages: 1.0,
+    };
+    let list = id(&look, "List");
+    let buy = Action::Press(id(&look, "Buy"));
+    for (action, price) in [(scroll(None), 12), (scroll(Some(list)), 13), (buy, 14)] {
+        let is_scroll = matches!(action, Action::Scroll { .. });
+        let target = desk.mac.find(&action, &look).unwrap();
+        let price = fake::text(&format!("Price {price}"));
+        fake::set(&drawn[2], "AXValue", price);
+        let done = desk.mac.act(approve(&action, &target), &Signal::default());
+        assert_eq!(done != Err(Trouble::Gone), is_scroll, "{action:?}");
+    }
+}
+
 #[test]
 fn a_page_that_nobody_can_name_stays_hidden_while_openctrl_waits() {
     let (mut desk, _) = Desk::new("AXStaticText =Working");
