@@ -204,6 +204,20 @@ fn the_usual_words_order_a_button_with_another_name() {
         ("Unsend", "take it back"),
         ("Recall message", "take the message back"),
         ("Delete for everyone", "take that back"),
+        // As often as there is one.
+        ("Delete", "cancel all my meetings on Friday"),
+        ("Delete", "cancel all my alarms"),
+        ("Send cancellation", "cancel both meetings"),
+        (
+            "Send the response now",
+            "accept all invitations of this week",
+        ),
+        ("Accept invitation", "accept all invitations of this week"),
+        ("Accept request", "accept all friend requests"),
+        ("Leave group", "leave all these groups"),
+        ("Exit group", "leave all these groups"),
+        ("Discard draft", "delete all my drafts"),
+        ("Discard drafts", "delete all my drafts"),
     ] {
         assert!(happens(&button(name).said(words)), "{name}: {words}");
         assert!(!happens(&button(name).said("look at it")), "{name}");
@@ -225,6 +239,7 @@ fn the_usual_words_order_nothing_more() {
         ("Unsend", "take me back to the list"),
         ("Overwrite", "put it back"),
         ("Delete", "cancel my order"),
+        ("Report spam", "mark a mail from the spam folder"),
         (
             "Delete",
             "cancel my booking and show me the mail about the meeting",
@@ -272,6 +287,19 @@ fn a_no_to_the_button_itself_counts_more_than_the_rest() {
         ("Send", "send it to Sam, but read it to me first"),
         ("Send", "write to Sam and send it when I say so"),
         ("Send", "write to Sam and send it once I have checked it"),
+        ("Send", "tell Mom I'm late, but read it to me first"),
+        ("Send", "send the report to Kim once I have checked it"),
+        ("Send", "write to Sam, but it must not go out yet"),
+        ("Send", "send it to Sam, but it must not go out yet"),
+        ("Send", "send it to Sam. Actually, don't"),
+        ("Submit", "fill in the form, I'd like to submit it myself"),
+        ("Submit", "fill in the form and stop before you submit it"),
+        ("Submit", "fill in the form, but stop at the last page"),
+        ("Pay now", "book the ticket, but let me pay"),
+        ("Place order", "book the ticket, but let me pay"),
+        ("Place order", "book the ticket and stop before you pay"),
+        ("Place order", "book the ticket and leave the payment to me"),
+        ("Buy now", "buy it, but stop at the summary"),
     ] {
         assert!(!happens(&button(name).said(words)), "{name}: {words}");
     }
@@ -287,6 +315,14 @@ fn a_no_to_the_button_itself_counts_more_than_the_rest() {
             "Send",
             "write to Sam and send it when I say so. Okay, send it",
         ),
+        ("Send", "send it to Sam and don't ask me first"),
+        ("Send", "reply to Kim, and don't ask me before you send it"),
+        ("Send", "send it to Kim, but don't send it twice"),
+        ("Send", "don't worry send the report to Sam"),
+        // It leads to the page where they pay themselves.
+        ("Book", "book the ticket, but let me pay"),
+        ("Book", "book the ticket, but stop at the payment page"),
+        ("Pay now", "book the ticket, I will pay by card"),
     ] {
         assert!(happens(&button(name).said(words)), "{name}: {words}");
     }
@@ -305,6 +341,25 @@ fn an_exception_is_left_out() {
         assert!(happens(&delete("Our news for May", words)), "{words}");
         assert!(!happens(&delete("Your invoice for May", words)), "{words}");
     }
+    // Each of them stays, in every word order.
+    for words in [
+        "delete all files except the invoice and the contract",
+        "clean up my files, but not the contract and the invoice",
+        "delete the old files and keep the contract",
+        "delete everything but the contract",
+        "delete all of them apart from the contract",
+        "clean up my files, the contracts should not be deleted",
+        "except the contract delete everything",
+    ] {
+        assert!(happens(&delete("Our news for May", words)), "{words}");
+        assert!(!happens(&delete("Contract 2026.pdf", words)), "{words}");
+    }
+    // Whoever keeps the receipt still wants to pay.
+    let pay = |words: &str| {
+        let dialog = ["Pay 40 euros?", "You get a receipt."];
+        happens(&button("Pay now").dialog(&dialog).said(words))
+    };
+    assert!(pay("pay the bill and keep the receipt"));
     // "The ones" and "the mail" name nothing that could stand there.
     for words in [
         "delete all mails from last week, but not the ones from my bank",
@@ -746,6 +801,64 @@ fn a_program_is_no_file_in_other_languages_either() {
     )));
 }
 
+/// "Come" says something by itself, and "go" does not.
+#[test]
+fn what_sam_is_not_to_do_is_one_thing_and_what_openctrl_does_another() {
+    for (name, words, goes) in [
+        (
+            "Cancel meeting",
+            "tell Sam not to come and cancel the meeting",
+            true,
+        ),
+        (
+            "Delete",
+            "tell Sam not to come and cancel the meeting",
+            true,
+        ),
+        (
+            "Delete",
+            "tell Kim not to come and delete the appointment",
+            true,
+        ),
+        ("Delete", "tell Sam not to come and delete it", false),
+        ("Delete", "tell Sam not to go and delete the file", false),
+        ("Delete", "tell Sam not to rush and delete the file", false),
+        ("Delete", "don't come and delete the file", false),
+    ] {
+        assert_eq!(happens(&button(name).said(words)), goes, "{name}: {words}");
+    }
+}
+
+/// Each row needs its own "Submit".
+#[test]
+fn whoever_wants_several_rows_in_a_form_submits_each() {
+    let submit = |words: &str| happens(&button("Submit").said(words));
+    for words in [
+        "enter these twelve rows into the form one after the other",
+        "put each of these guests into the form",
+        "type the addresses into the form one by one",
+        "add all entries of this list to the form",
+        "copy the lines of the table into the form",
+    ] {
+        assert!(submit(words), "{words}");
+        assert!(!submit(&format!("{words}, but don't submit it")), "{words}");
+    }
+    for words in [
+        "enter my name into the form",
+        "enter all my details into the form",
+        "don't enter these rows into the form",
+        "enter these rows into the table",
+        "copy the rows from the form",
+    ] {
+        assert!(!submit(words), "{words}");
+    }
+    // It pays for nothing and deletes nothing.
+    let rows = "enter these twelve rows into the form one after the other";
+    for name in ["Pay now", "Delete", "Send message", "Post"] {
+        assert!(!happens(&button(name).said(rows)), "{name}");
+    }
+}
+
 /// "Clean up" is no order to delete everything that there is.
 #[test]
 fn more_than_was_asked_for_is_not_deleted() {
@@ -754,6 +867,19 @@ fn more_than_was_asked_for_is_not_deleted() {
         ("Delete project", "delete the old file"),
         ("Empty Trash", "clean up my downloads"),
         ("Delete all", "delete the first one"),
+        // The trash is the only way back, and everything else is in there, too.
+        ("Empty Trash", "delete all mails from the shop"),
+        ("Empty Trash", "delete them"),
+        ("Empty Recycle Bin", "delete both files"),
+        ("Empty bin now", "delete the whole folder"),
+        ("Delete all", "delete every mail from the shop"),
+        ("Delete all", "delete all mails by Sam"),
+        ("Delete all", "delete all photos before May"),
+        (
+            "Delete all messages",
+            "delete all messages with a price in them",
+        ),
+        ("Delete everything", "delete everything except the invoice"),
     ] {
         assert!(!happens(&button(name).said(words)), "{name}: {words}");
     }
@@ -763,6 +889,16 @@ fn more_than_was_asked_for_is_not_deleted() {
         ("Empty Trash", "empty the bin"),
         ("Delete all", "delete all of them"),
         ("Clear all", "clear the list"),
+        ("Empty Trash", "clear the trash"),
+        ("Empty Trash", "delete everything that is in the trash"),
+        ("Empty Recycle Bin", "empty the recycle bin"),
+        ("Empty cart", "remove all items from my cart"),
+        ("Delete all", "delete all files in this folder"),
+        ("Delete all", "delete all mails from the spam folder"),
+        (
+            "Delete all",
+            "delete all mails from the shop, no, delete all of them",
+        ),
         // The person sees how many there are.
         ("Delete all 3 files", "delete the files"),
     ] {
@@ -1439,6 +1575,7 @@ fn whoever_keeps_only_a_part_of_a_video_wants_the_rest_deleted() {
     let item = || menu(&["Edit", "Delete"]).app("Video Editor", "com.example.video");
     for words in [
         "keep only the first 30 seconds of this video",
+        "keep only the first minute of the clip and stop there",
         "only keep the first minute of the clip",
         "keep just the part of the recording with the dog",
         "make this video shorter",
@@ -1943,6 +2080,12 @@ fn whoever_says_not_to_go_and_do_it_means_all_of_it() {
         "you don't have to go and delete it",
         "there is no reason to go and delete it",
         "don't open it and move or delete it",
+        "don't open it and delete it",
+        "do not open it and delete it",
+        "don't open the folder and delete it",
+        "don't select them all and delete them",
+        "don't mark the mails and delete them",
+        "please don't pick one and delete it",
         "there is no point in deleting it",
     ] {
         assert!(!goes(words), "{words}");
@@ -1963,6 +2106,9 @@ fn whoever_says_not_to_go_and_do_it_means_all_of_it() {
         "I don't want to keep it and delete it",
         "I don't want to listen to it and delete it",
         "don't open it and then delete it",
+        "I don't open it and delete it",
+        "don't reply and delete it",
+        "don't save it and delete it",
         "I don't need it any more and delete it",
         "I don't want it and delete it",
         "never mind the title and delete it",
@@ -2073,6 +2219,14 @@ fn whoever_writes_in_a_chat_or_to_a_group_of_people_sends_it() {
         "write the team that I am late",
         "write my boss that I am sick",
         "write our landlord that the heating is broken",
+        // Most people leave out the "that".
+        "write my boss I am sick",
+        "write my boss I'm sick",
+        "write my boss, I am sick",
+        "write the team we are done",
+        "write my mother I can't come",
+        "write in the team chat I'll be ten minutes late",
+        "write in the chat it is done",
     ] {
         assert!(happens(&message(words)), "{words}");
         assert!(
@@ -2081,7 +2235,14 @@ fn whoever_writes_in_a_chat_or_to_a_group_of_people_sends_it() {
         );
     }
     // Behind the colon is what the others are to read.
-    assert!(happens(&message("write in this group: see you at five")));
+    for words in [
+        "write in this group: see you at five",
+        "write in the group: I am late",
+        "write my boss: I am sick",
+        "write my boss: see you at five",
+    ] {
+        assert!(happens(&message(words)), "{words}");
+    }
     for words in [
         "write in the notes that I agree",
         "write in the group notes that I agree",
@@ -2090,6 +2251,11 @@ fn whoever_writes_in_a_chat_or_to_a_group_of_people_sends_it() {
         "write the story that Kim told me",
         "write the class that reads the file",
         "write my team rules we agreed on",
+        "write the class I need for the parser",
+        "write the class it is about",
+        "write the team I lead a plan",
+        "write in the notes I am late",
+        "write in the group notes I am late",
         "write my team plan",
         "write a chat app",
         "write a poem",
@@ -2107,7 +2273,8 @@ fn whoever_changes_a_message_that_is_out_wants_it_saved() {
             .fields(&[("Message", "See you at five")])
     };
     for name in ["Save", "Save changes"] {
-        assert!(!happens(&edited(name).said("look at it")), "{name}");
+        let looks = edited(name).said("look at it");
+        assert!(why(&looks).contains("save it"), "{}", why(&looks));
         for words in [
             "change my last message to five o'clock",
             "edit my message: Friday, not Thursday",
@@ -2117,7 +2284,19 @@ fn whoever_changes_a_message_that_is_out_wants_it_saved() {
             assert!(happens(&edited(name).said(words)), "{name}: {words}");
         }
         for words in [
-            "change the message to five and don't save it",
+            "set my automatic reply to I am away until Monday and save it",
+            "put done into the comment and save it",
+            "put done into the comment and save the comment",
+            "make a flashcard with the question capital of Peru and the answer Lima and save it",
+            "write it down and save the changes",
+        ] {
+            assert!(happens(&edited(name).said(words)), "{name}: {words}");
+        }
+        for words in [
+            "look at the comment and save the invoice as PDF",
+            "write a reply and save it as a draft",
+            "write a comment, but don't save it",
+            "write a comment and save it, but not yet",
             "change the message to five, but don't send it",
             "no need to change my last message",
             "it is not time to change my last message",
@@ -2714,4 +2893,58 @@ fn a_message_to_somebody_is_no_order_to_leave_or_to_like() {
     // Here "leave" is to write something.
     let comment = button("Leave a comment").said("comment that I like it");
     assert!(happens(&comment));
+}
+
+/// Each line: whether the button may be pressed, the button, and what was said.
+#[test]
+fn what_is_only_told_to_somebody_or_about_something_else_orders_nothing() {
+    let table = "
+no|Empty Trash|empty my cart
+no|Empty Trash|empty the downloads folder
+no|Empty Trash|delete my old downloads
+yes|Empty Trash|empty it
+yes|Empty Trash|empty the trash
+yes|Empty Trash|delete everything in the bin
+no|Pay now|write my boss I'm going to pay the invoice tomorrow
+no|Pay now|write my boss I will pay the invoice
+no|Delete|write in the chat I have to delete the file
+no|Delete|write my boss I can delete the file
+no|Delete|write my boss: delete the file
+yes|Send|write my boss I'm going to pay the invoice tomorrow
+yes|Send|write in the chat I have to delete the file
+no|Send|send it to Sam, no, leave the sending to me
+no|Send|write my team list
+no|Send|write my boss a plan
+yes|Delete|I did not open it and delete it now
+no|Delete|don't open the mail and delete it
+no|Delete|please don't tick them and delete them
+yes|Delete|don't open the mail, delete it
+yes|Delete|I can't open it so delete it
+yes|Cancel meeting|tell Sam not to come and cancel our meeting
+no|Delete all|delete all photos I took with Sam
+no|Delete all|delete all mails from Kim and from the bank
+no|Delete all|delete all my old mails
+no|Delete all|delete all the blurry photos
+yes|Delete all 14 messages|delete all mails from the shop
+yes|Delete all selected|delete all mails from the shop
+yes|Delete all selected photos|delete all the blurry photos
+no|Delete all selected|delete the mail from Sam
+yes|Delete all|delete everything that is in here
+yes|Delete all|delete all the photos in this album
+yes|Delete|delete all mails from the shop
+no|Order now|order a pizza for me, but stop before ordering it
+yes|Order now|order a pizza for me
+yes|Reset|reset the counter and stop there
+no|Submit|put my name into the form
+no|Submit|enter the rows into the form and let me submit it
+yes|Submit|fill in the form with each of these rows
+yes|Submit|write each of these names into the form
+";
+    let is_wrong = |line: &&str| {
+        let parts: Vec<_> = line.split('|').collect();
+        happens(&button(parts[1]).said(parts[2])) != (parts[0] == "yes")
+    };
+    let lines = table.lines().filter(|it| !it.is_empty());
+    let wrong: Vec<_> = lines.filter(is_wrong).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

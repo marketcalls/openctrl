@@ -312,8 +312,17 @@ impl<'w, 'a> Run<'w, 'a> {
         let meant = match window {
             Some(window) => {
                 let app = window.app.name.replace('"', "");
+                // The list goes from the front to the back. A private one is missing in it, so this is not certain.
+                let which = match window.minimized {
+                    true => String::new(),
+                    false => {
+                        let title = page::quote(&window.title, page::NAME, &mut self.memory.masker);
+                        format!(", most likely [window {}] {title}", window.id.0)
+                    }
+                };
                 format!(
-                    "With \u{201c}this\u{201d} and \u{201c}here\u{201d} they mean the window of \"{app}\" that was in front before."
+                    "With \u{201c}this\u{201d} and \u{201c}here\u{201d} they mean the window of \"{app}\" that was in front \
+                     before{which}."
                 )
             }
             None => "What was in front before is not open any more, or it is private. If they speak of \u{201c}this\u{201d} or \

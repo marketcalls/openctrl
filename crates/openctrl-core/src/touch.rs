@@ -28,7 +28,9 @@ use crate::dictation::{self, chosen_cell};
 use crate::local;
 use crate::safety::typing::{is_for_documents, is_for_sheets};
 use crate::safety::{Told, is_for_messages};
-use crate::screen::{Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble};
+use crate::screen::{
+    Control, Desktop, FILE_MANAGERS, Look, NEEDS_POINTER, Place, Trouble, shortened,
+};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
@@ -447,6 +449,7 @@ impl Touch {
             Touch::Named(name, how) => {
                 let how = how.on(system);
                 let controls = how.among(&look.controls);
+                let controls = in_sight(name, controls, &look, hands.desktop);
                 let found = names::to_click(name, &controls);
                 let is_called_so = found.iter().any(|it| names::is_whole(name, it));
                 if !is_called_so && let Some(opened) = self.open_menu(system, &look, told, hands) {
@@ -639,12 +642,7 @@ fn letter(name: &str, look: &Look, told: &Told) -> Option<Stroke> {
 /// A name can be a whole paragraph.
 fn shown(control: &Control) -> String {
     const LONGEST: usize = 40;
-    let name = control.name.trim();
-    if name.chars().count() <= LONGEST {
-        return name.into();
-    }
-    let short: String = name.chars().take(LONGEST).collect();
-    format!("{}\u{2026}", short.trim_end())
+    shortened(control.name.trim(), LONGEST)
 }
 
 fn press_keys(
@@ -794,6 +792,31 @@ fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {
 fn zooms_by_keys(app: &str) -> bool {
     let is_plain = app.to_lowercase().contains("notepad");
     is_plain || !is_for_documents(app) && !is_for_sheets(app)
+}
+
+/// Without those of this name that something else covers, such as a pop-up of the page. If there is nothing else, the app does not
+/// tell the truth.
+fn in_sight(
+    name: &str,
+    controls: Vec<Control>,
+    look: &Look,
+    desktop: &mut dyn Desktop,
+) -> Vec<Control> {
+    const TRIES: usize = 4;
+    let mut left = controls.clone();
+    for _ in 0..TRIES {
+        let found = names::to_click(name, &left);
+        let ids: Vec<_> = found.iter().map(|it| it.id).collect();
+        if ids.is_empty() {
+            break;
+        }
+        let hidden = desktop.out_of_sight(look, &ids);
+        if !ids.iter().any(|id| hidden.contains(id)) {
+            return left;
+        }
+        left.retain(|it| !(ids.contains(&it.id) && hidden.contains(&it.id)));
+    }
+    controls
 }
 
 /// All that a person could press, as they stand on the screen.

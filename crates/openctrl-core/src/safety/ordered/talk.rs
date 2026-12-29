@@ -114,8 +114,28 @@ impl Request {
         self.after(at) == "in"
             && places.any(|it| {
                 is_in(PLACES, self.text(it))
-                    && (self.after(it).is_empty() || self.after(it) == "that")
+                    && (self.after(it).is_empty()
+                        || self.after(it) == "that"
+                        || self.is_small_sentence(it + 1))
             })
+    }
+
+    /// Where the message begins in "write my boss I am sick" and "write in the chat I am late". `at` is the place of "write".
+    pub(super) fn message_behind(&self, at: usize) -> Option<usize> {
+        const LONGEST: usize = 6;
+        if !self.writes_to_people(at) && !self.writes_in_a_chat(at) {
+            return None;
+        }
+        let mut all = (at + 3..self.words.len()).take(LONGEST);
+        all.find(|&it| self.is_small_sentence(it))
+    }
+
+    /// "I am late", "we can't come". Whoever speaks leaves out the "that" before it.
+    fn is_small_sentence(&self, at: usize) -> bool {
+        const BEGINS: &str = "im ive ill id were weve well hes shes its theyre theres youre";
+        const WHO: &str = "i we he she it they there you";
+        const DOES: &str = "am is are was were will would have has had can cant cannot could couldnt wont need must";
+        is_in(BEGINS, self.text(at)) || is_in(WHO, self.text(at)) && is_in(DOES, self.after(at))
     }
 
     /// "Write the team that I am late", but not "write the story that Kim told me".
@@ -124,10 +144,92 @@ impl Request {
                               mum dad brother sister son daughter doctor neighbor neighbour neighbors neighbours parents \
                               friends colleagues";
         const SAYS: &str = "i im ill we were he she they the my our it its there";
+        let who = at + 2;
+        // "Write the class I need" is about a program.
+        let says_it_at_once = || {
+            let is_quoted = |it: usize| {
+                self.after(who).is_empty()
+                    && self
+                        .words
+                        .get(it)
+                        .is_some_and(|word| word.within == Within::Quote)
+            };
+            self.text(who) != "class" && (self.is_small_sentence(who + 1) || is_quoted(who + 1))
+        };
         is_in("the my our", self.after(at))
             && is_in(PEOPLE, self.after(at + 1))
-            && self.after(at + 2) == "that"
-            && is_in(SAYS, self.after(at + 3))
+            && (self.after(who) == "that" && is_in(SAYS, self.after(who + 1)) || says_it_at_once())
+    }
+
+    /// "Save it", "save the changes", "save my comment", and not "save the invoice as PDF"
+    pub(in crate::safety) fn saves_it(&self) -> bool {
+        const LITTLE: &str = "it this that the my changes now please";
+        let is_it = |at: usize| {
+            self.rest(at)
+                .all(|it| is_in(LITTLE, self.text(it)) || is_in(MESSAGES, self.text(it)))
+        };
+        let mut all = (0..self.words.len()).filter(|&at| self.is_verb(at, "save") && is_it(at));
+        all.any(|at| self.is_told(at) == Some(true))
+    }
+
+    /// "Enter these twelve rows into the form one after the other". Each of them needs its own "Submit".
+    pub(in crate::safety) fn enters_several_forms(&self) -> bool {
+        const ENTERS: &str = "enter put type copy add log write insert";
+        const ROWS: &str = "rows lines entries records";
+        let is_many = || {
+            let is_each = |at: usize| match (self.text(at), self.after(at)) {
+                ("each", "of" | "row" | "line" | "entry" | "record") => true,
+                ("one", "after" | "by") => is_in("the another one", self.after(at + 1)),
+                (word, _) => is_in(ROWS, word),
+            };
+            (0..self.words.len()).any(is_each)
+        };
+        let into_form = |at: usize| {
+            let form = self.rest(at).find(|&it| is_in("form forms", self.text(it)));
+            form.is_some_and(|form| {
+                let mut before = (at + 1..form).rev().take(3).map(|it| self.text(it));
+                before
+                    .find(|word| !is_in("the this that my online web", word))
+                    .is_some_and(|word| is_in("into in to", word))
+            })
+        };
+        let enters = |at: &usize| is_in(ENTERS, self.text(*at)) && into_form(*at);
+        let mut all = (0..self.words.len()).filter(enters);
+        is_many() && all.any(|at| self.is_told(at) == Some(true))
+    }
+
+    /// "Empty the trash", "empty it", "delete everything in the bin", but not "empty my cart"
+    pub(in crate::safety) fn speaks_of_the_trash(&self) -> bool {
+        let mut all = (0..self.words.len()).map(|at| (self.text(at), at));
+        all.any(|(word, at)| match word {
+            "empty" => self
+                .rest(at)
+                .all(|it| is_in("it this that now please", self.text(it))),
+            word => is_in("trash bin bins recycle", word),
+        })
+    }
+
+    /// "All mails from the shop", "every photo before May": not all that there is. Nothing in it if "all" stands alone somewhere.
+    pub(in crate::safety) fn means_only_some(&self) -> bool {
+        const ALL: &str = "all every everything whole entire";
+        const LIMITS: &str = "by older newer before after since about with without named called except excluding old unread \
+                              large big blurry duplicate duplicated unused expired temporary";
+        const PLACES: &str = "folder folders cart basket list trash bin spam junk chat history album page inbox sheet table \
+                              document desktop downloads calendar";
+        let is_place = |at: usize| self.rest(at).take(4).any(|it| is_in(PLACES, self.text(it)));
+        let is_limit = |at: usize| match self.text(at) {
+            "from" => !is_place(at),
+            // "Everything that is in here"
+            "that" | "which" => {
+                !(is_in("is are", self.after(at))
+                    && is_in("in on here there left", self.after(at + 1)))
+            }
+            word => is_in(LIMITS, word),
+        };
+        let mut all = (0..self.words.len())
+            .filter(|&at| is_in(ALL, self.text(at)))
+            .peekable();
+        all.peek().is_some() && all.all(|at| self.rest(at).any(is_limit))
     }
 
     /// Whether a letter at this place is a new one. "Make the mail friendlier", "give the mail a nicer tone" and "add a greeting

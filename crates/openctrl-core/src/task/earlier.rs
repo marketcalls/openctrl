@@ -6,6 +6,7 @@ use crate::Wish;
 use crate::privacy::Masker;
 use crate::safety::Painted;
 use crate::scene::{Progress, State};
+use crate::screen::shortened;
 use crate::touch::{HOW_TO_ANSWER, IF_THIS_WINDOW};
 use std::time::Duration;
 
@@ -339,11 +340,7 @@ pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Optio
 fn quoted(text: &str) -> String {
     let words: Vec<_> = text.split_whitespace().collect();
     let line = words.join(" ").replace('"', "'");
-    let end = line.char_indices().nth(LONGEST).map(|(end, _)| end);
-    match end {
-        Some(end) => format!("\"{}…\"", &line[..end]),
-        None => format!("\"{line}\""),
-    }
+    format!("\"{}\"", shortened(&line, LONGEST + 1))
 }
 
 #[cfg(test)]
@@ -368,6 +365,17 @@ mod tests {
             end,
             ago: Duration::ZERO,
         }
+    }
+
+    /// It is masked afterwards, and nobody recognizes half a card number.
+    #[test]
+    fn a_long_wish_is_not_cut_within_a_number() {
+        let text = format!(
+            "{}4111 1111 1111 1111 please",
+            "very ".repeat(LONGEST / 5 - 2)
+        );
+        let said = quoted(&text);
+        assert!(said.ends_with("very\u{2026}\""), "{said}");
     }
 
     /// "Put that into my notes." The person has read all of it, line by line.

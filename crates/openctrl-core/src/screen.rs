@@ -26,6 +26,47 @@ pub fn visible(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Not longer than this. What was left out can be the rest of a number, and then the part before it goes, too: private data is
+/// hidden after this, and nobody recognizes half a card number.
+pub fn shortened(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        None => text.into(),
+        Some(_) => format!("{}\u{2026}", before(text, most.saturating_sub(1))),
+    }
+}
+
+/// The first letters of a text: so many, or fewer if there would be half a number at the end.
+pub fn before(text: &str, most: usize) -> &str {
+    /// No number has more, also not with its dashes. An address of a page can.
+    const LONGEST_NUMBER: usize = 40;
+    let Some((end, _)) = text.char_indices().nth(most) else {
+        return text;
+    };
+    let last = |text: &str| {
+        text.split_whitespace()
+            .next_back()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let without = |text: &str, word: &str| text.trim_end().len() - word.len();
+    let has_digit = |word: &str| word.chars().any(char::is_numeric);
+    // The word at the cut, or the next one. "4111 - 1111" goes on behind the dash.
+    let next = text[end..].find(char::is_alphanumeric);
+    let next = next.map_or(text.len(), |it| end + it);
+    let next_end = text[next..].find(char::is_whitespace);
+    let next_end = next_end.map_or(text.len(), |it| next + it);
+    let mut start = &text[..next_end];
+    let mut word = last(start);
+    if !has_digit(&word) || word.len() > LONGEST_NUMBER {
+        return text[..end].trim_end();
+    }
+    while !word.is_empty() && (has_digit(&word) || !word.chars().any(char::is_alphabetic)) {
+        start = &start[..without(start, &word)];
+        word = last(start);
+    }
+    start.trim_end()
+}
+
 /// Not the two joiners, because some languages are written with them.
 fn is_invisible(c: char) -> bool {
     matches!(c,
@@ -406,6 +447,56 @@ impl Signal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Private data is hidden after this, and nobody recognizes half a card number.
+    #[test]
+    fn a_text_is_never_cut_within_a_number() {
+        for (text, most, expected) in [
+            ("Save", 10, "Save"),
+            ("Save this file now", 10, "Save this\u{2026}"),
+            (
+                "Pay with card 4111 1111 1111 1111",
+                26,
+                "Pay with card\u{2026}",
+            ),
+            (
+                "Pay with card 4111-1111-1111-1111",
+                26,
+                "Pay with card\u{2026}",
+            ),
+            (
+                "Pay with card 4111 1111 1111 1111 now",
+                34,
+                "Pay with card 4111 1111 1111 1111\u{2026}",
+            ),
+            (
+                "Pay with card 4111 1111 1111 1111 now",
+                33,
+                "Pay with card\u{2026}",
+            ),
+            (
+                "Pay with card 4111 1111 1111 1111 and close it",
+                38,
+                "Pay with card 4111 1111 1111 1111 and\u{2026}",
+            ),
+            ("Account DL-14 2011 0012345 of Sam", 20, "Account\u{2026}"),
+            ("4111 1111 1111 1111", 12, "\u{2026}"),
+            ("Card 4111 - 1111 - 1111 - 1111", 17, "Card\u{2026}"),
+            // Nobody has to guess what a year was.
+            ("Report 2026 for everybody", 16, "Report 2026 for\u{2026}"),
+        ] {
+            assert_eq!(shortened(text, most), expected, "{text} {most}");
+            assert!(shortened(text, most).chars().count() <= most);
+        }
+        // An address is no number.
+        let address = format!("example.com/{}", "a1".repeat(40));
+        assert_eq!(
+            shortened(&address, 20),
+            format!("{}\u{2026}", &address[..19])
+        );
+        // A word that has no end is cut anywhere.
+        assert_eq!(shortened("abcdefghij", 5), "abcd\u{2026}");
+    }
 
     /// The numbers are those that the service itself gives for these shapes.
     #[test]

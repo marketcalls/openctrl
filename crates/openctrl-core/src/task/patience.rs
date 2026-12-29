@@ -277,6 +277,56 @@ fn a_talk_that_has_grown_too_long_is_shortened_by_itself() {
     contains(last, "left out");
 }
 
+/// Nine buttons "Download" look the same, also afterwards. Without the row, the AI would have to guess where it was.
+#[test]
+fn the_ai_knows_which_row_was_done_when_the_old_screens_are_gone() {
+    let row = "Statement March 2026";
+    let mut stage = long_task(usize::MAX);
+    stage.world.borrow_mut().front_mut().things[0].control.row = Some(row.into());
+    stage.play("read it aloud");
+    let most = stage.ai.asked.borrow().last().unwrap().len() / 2;
+    let mut stage = long_task(most);
+    stage.world.borrow_mut().front_mut().things[0].control.row = Some(row.into());
+    stage.play("read it aloud");
+    let asked = stage.ai.asked.borrow();
+    let last = asked.last().unwrap();
+    contains(last, "left out");
+    let known = format!("\"Pressing Light in row {row}\": done");
+    assert_eq!(last.matches(&known).count(), 11, "{last}");
+    // The person sees where it is.
+    assert!(stage.scenes().iter().all(|it| !it.contains("in row")));
+}
+
+/// What failed has its row as well, and a row that says no more than the name is left out.
+#[test]
+fn a_step_that_did_not_work_names_its_row() {
+    let things = vec![
+        button("Broken", Effect::Nothing).in_row("Statement April 2026"),
+        button("Light", Effect::Switch).in_row("Light"),
+        button("Next", Effect::Nothing)
+            .in_row("Payment of March with the card of the company 4111 1111 1111 1111"),
+    ];
+    let replies = [
+        says([press("Light"), press("Next"), press("Broken")]),
+        says([done("No.")]),
+    ];
+    let mut stage = stage(vec![pane(2, "Notes", "First", things)], replies);
+    stage.after(1, Moment::Think, |w| {
+        w.thing("Broken").control.name = "Mended".into();
+    });
+    stage.play("load the statement of April");
+    contains(&stage.told_ai(1), "\"Pressing Light\": done");
+    contains(
+        &stage.told_ai(1),
+        "\"Pressing Broken in row Statement April 2026\": not done",
+    );
+    // Nobody recognizes half a card number, so it would not be hidden.
+    contains(
+        &stage.told_ai(1),
+        "\"Pressing Next in row Payment of March with the card of the company…\": done",
+    );
+}
+
 #[test]
 fn what_cannot_be_shortened_ends_it() {
     let mut stage = long_task(100);

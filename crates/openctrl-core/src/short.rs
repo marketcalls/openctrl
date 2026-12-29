@@ -280,6 +280,7 @@ pub fn short(text: &str) -> Option<Short> {
     let only_kind = || rest.is_empty().then_some(Short::Kind);
     known(&words)
         .or_else(|| known(&rest))
+        .or_else(|| takes_back(&words).then_some(Short::Stop))
         .or_else(|| stops(&words).then_some(Short::Stop))
         .or_else(|| waits(&words).then_some(Short::Wait))
         .or_else(only_kind)
@@ -306,6 +307,27 @@ pub fn says_again(text: &str) -> bool {
     let mut rest = words.clone();
     rest.retain(|word| !FILLERS.contains(&word.as_str()));
     is(&words) || is(&rest)
+}
+
+/// "Actually, don't", "no wait, don't", "no, better not"
+fn takes_back(words: &[&str]) -> bool {
+    const TURNS: [&str; 8] = [
+        "no", "wait", "actually", "sorry", "stop", "oops", "hold", "on",
+    ];
+    let is_turn = |word: &&str| TURNS.contains(word) || FILLERS.contains(word);
+    let words = words.strip_suffix(&["please"]).unwrap_or(words);
+    let ends: [&[&str]; 6] = [
+        &["dont"],
+        &["better", "not"],
+        &["id", "rather", "not"],
+        &["i", "would", "rather", "not"],
+        &["i", "changed", "my", "mind"],
+        &["ive", "changed", "my", "mind"],
+    ];
+    ends.iter().any(|end| {
+        let before = words.strip_suffix(*end);
+        before.is_some_and(|before| before.iter().all(is_turn))
+    })
 }
 
 fn stops(words: &[&str]) -> bool {
@@ -405,6 +427,16 @@ mod tests {
                 "Oh, just stop.",
                 "Can you stop?",
                 "Could you stop that, please?",
+                "Actually, don't.",
+                "No wait, don't!",
+                "Oh no, please don't",
+                "Sorry, don't.",
+                "Actually don't, please.",
+                "No, better not.",
+                "Better not",
+                "I'd rather not.",
+                "I changed my mind.",
+                "Actually I changed my mind",
                 "Stop right now.",
                 "stop right there",
                 "Stop immediately!",

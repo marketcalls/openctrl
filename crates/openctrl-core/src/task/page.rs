@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 /// So many controls get to the AI.
 pub(super) const CONTROLS: usize = 150;
 
-const NAME: usize = 200;
+pub(super) const NAME: usize = 200;
 const VALUE: usize = 500;
 const SELECTION: usize = 2_000;
 pub(super) const READ: usize = 20_000;
@@ -340,7 +340,9 @@ fn all_lines(controls: &[Control], at_start: bool, quote: &mut Quote) -> Vec<Str
                 | Role::PopUpButton
                 | Role::TextField
                 | Role::TextArea
-        );
+                | Role::Row
+                | Role::Tab
+        ) || control.in_list && control.role.can_be_selected();
         if is_worked && !control.name.trim().is_empty() {
             let looks = (control.role, &control.name, &control.row, &control.under);
             let first = *seen.entry(looks).or_insert(control.id);

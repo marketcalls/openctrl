@@ -1,6 +1,7 @@
 //! What the texts and parts of a window mean, whichever system it is on.
 
 use openctrl_core::safety::is_postal_code;
+use openctrl_core::screen::before;
 
 /// What something is for the things inside and around it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,8 +72,8 @@ pub fn tidy(text: &str, most: usize) -> String {
 
 /// The beginning, with a sign that there is more.
 pub fn cut(text: &str, most: usize) -> String {
-    match text.char_indices().nth(most) {
-        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
+    match text.chars().nth(most) {
+        Some(_) => format!("{}\u{2026}", before(text, most)),
         None => text.into(),
     }
 }
@@ -87,6 +88,15 @@ fn is_hidden(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is private is hidden after this, and nobody recognizes half a card number.
+    #[test]
+    fn a_text_is_not_cut_within_a_number() {
+        let text = "Paid with 4111 1111 1111 1111 in May";
+        assert_eq!(tidy(text, 24), "Paid with\u{2026}");
+        assert_eq!(tidy(text, 32), "Paid with 4111 1111 1111 1111 in\u{2026}");
+        assert_eq!(tidy(text, 40), text);
+    }
 
     #[test]
     fn a_field_for_something_secret_is_known_by_its_name() {

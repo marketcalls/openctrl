@@ -77,6 +77,13 @@ fn the_ai_hears_what_was_in_front_when_they_began_to_speak() {
     let (told, began_in) = play(vec![other, mail(), chat()], at(3, 1), at(4, 1));
     contains(&told, "the window of \"Mail\"");
     assert_eq!(began_in, "");
+    // The first one in the list was most likely the one in front.
+    contains(&told, "most likely [window 5] \"Drafts\"");
+    let mut asleep = of(3, pane(5, "Mail", "Drafts", vec![]));
+    asleep.window.minimized = true;
+    let (told, _) = play(vec![asleep, mail(), chat()], at(3, 1), at(4, 1));
+    contains(&told, "the window of \"Mail\"");
+    assert!(!told.contains("most likely [window"), "{told}");
     // It is gone, or private. Nobody can say any more where they were.
     let (told, began_in) = play(vec![chat()], at(3, 1), at(4, 1));
     contains(&told, CAME_UP);

@@ -30,7 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+/// The first start of a browser on a new machine took more than 20 seconds. Only a test that fails waits so long.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A window that was not there before. It closes again at the end.
 struct Opened(HWND, #[expect(dead_code)] Sender<()>);
@@ -75,7 +76,7 @@ impl Program {
 fn limit() -> Sender<()> {
     let (end, ended) = channel();
     thread::spawn(move || {
-        if ended.recv_timeout(PATIENCE * 5) == Err(RecvTimeoutError::Timeout) {
+        if ended.recv_timeout(PATIENCE * 3) == Err(RecvTimeoutError::Timeout) {
             eprintln!("this test hangs");
             std::process::abort();
         }

@@ -5,9 +5,11 @@ use super::known;
 use super::names::read;
 use crate::address::Address;
 
+mod kept;
 mod talk;
 #[cfg(test)]
 mod tests;
+mod wait;
 
 /// How a word is parted from the next one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
@@ -196,6 +198,7 @@ impl Request {
         let mut request = Request { words: words(text) };
         request.leave_out_phrases();
         request.find_quotes_and_questions();
+        request.end_messages();
         request
     }
 
@@ -227,6 +230,8 @@ impl Request {
         let mut stays_a_draft = false;
         for at in 0..self.words.len() {
             stays_a_draft |= self.is_only_a_draft(at, &asked);
+            let is_ordered = asked.iter().any(|verb| on_button(verb));
+            held.extend(self.ends_before(at, verbs.on_buttons, is_ordered));
             let Some(verb) = phrases.iter().find(|verb| self.has(at, verb)) else {
                 continue;
             };
@@ -277,7 +282,13 @@ impl Request {
         };
         // "Turn on the lamp and turn off the camera" are two wishes.
         let is_next_wish = |at: usize| self.text(at) == "and" && is_in(DOES, self.after(at));
+        // "Cancel all my meetings" is said of each "meeting". Not in "as" and "is".
+        let one = |word: &str| match word.strip_suffix('s') {
+            Some(one) if word.len() > 3 => one.to_owned(),
+            _ => word.to_owned(),
+        };
         let near = |at: usize, word: &str| {
+            let word = one(word);
             let end = self.words.len().min(at + 1 + NEAR);
             let is_one = |next: &usize| !is_next_wish(*next);
             let after = (at..end).take_while(|&next| self.is_together(at, next));
@@ -285,8 +296,8 @@ impl Request {
             let before = (0..at).rev().take(NEAR);
             let before = before.take_while(|&next| self.is_together(next, at));
             let mut before = before.take_while(is_one);
-            after.any(|next| self.words[next].text == word)
-                || before.any(|next| self.words[next].text == word)
+            after.any(|next| one(self.text(next)) == word)
+                || before.any(|next| one(self.text(next)) == word)
         };
         let has_all = |at: usize, words: &[&str]| words.iter().all(|word| near(at, word));
         let is_meant = |at: usize| {
@@ -323,7 +334,10 @@ impl Request {
                 Some(Found::Ordered | Found::Forbidden(_)) | None => {}
             }
         }
-        says
+        // "Buy it, but stop at the summary". "Book" may still lead there.
+        let is_last_step = is_in("buy purchase order pay send submit", first);
+        let ends_before = || self.stops_short_of("pay") || self.stops_short_of(first);
+        says.map(|says| says && !(is_last_step && ends_before()))
     }
 
     /// "Type hello and press enter", and not if it says not to press it.
@@ -353,54 +367,6 @@ impl Request {
         says
     }
 
-    /// What is to stay as it is: "delete the old mails, but not the invoice", "except the invoice", "but don't delete the invoice".
-    /// Each with the words that name it.
-    pub(super) fn exceptions(&self) -> Vec<Vec<&str>> {
-        let named = |at: usize| {
-            let from = match (self.text(at), self.after(at)) {
-                ("except", "for") => at + 1,
-                ("except", _) => at,
-                ("but", "not" | "keep" | "leave") => at + 1,
-                (verb, _) if !verb.is_empty() => {
-                    let no = self.forbidding(at)?;
-                    self.is_exception(no, at, at).then_some(at)?
-                }
-                _ => return None,
-            };
-            let thing = self.thing(from);
-            let named: Vec<_> = thing
-                .iter()
-                .copied()
-                .filter(|word| !is_in(NAMES_NOTHING, word))
-                .collect();
-            let thing = if named.is_empty() { thing } else { named };
-            (!thing.is_empty()).then_some(thing)
-        };
-        (0..self.words.len()).filter_map(named).collect()
-    }
-
-    /// The words that name what the verb at this place is about.
-    fn thing(&self, at: usize) -> Vec<&str> {
-        const ENDS: &str = "and but then because so if when or";
-        const SAYS_LITTLE: &str = "from in on of for to with by please";
-        let mut thing = Vec::new();
-        let mut at = at;
-        while !self.after(at).is_empty()
-            && !is_in(ENDS, self.after(at))
-            && !self.begins_a_condition(at + 1)
-        {
-            at += 1;
-            let word = self.text(at);
-            let is_little = [POINTS, OBJECTS, SAYS_LITTLE]
-                .iter()
-                .any(|list| is_in(list, word));
-            if !is_little {
-                thing.push(word);
-            }
-        }
-        thing
-    }
-
     /// "Right away", "without asking me", "unless I say so": when or how something is not to be done, and not what.
     fn begins_a_condition(&self, at: usize) -> bool {
         let next = self.after(at);
@@ -423,7 +389,7 @@ impl Request {
 
     /// "Trial" in "don't start the free trial", but not "delete" in "I don't need it so delete it"
     fn is_behind_a_no(&self, at: usize) -> bool {
-        const ENDS: &str = "and then but instead just so please";
+        const ENDS: &str = "and then but instead just so please before";
         const WHO: &str = "i we he she it they";
         /// "I don't want people to delete it", "I don't know who should delete it"
         const LED_BY: &str =
@@ -446,8 +412,14 @@ impl Request {
             .iter()
             .any(|list| is_in(list, led_by))
             || self.words[at - 1].is_name;
-        let is_order = is_in("it them this that", self.after(at)) && !is_led;
-        !(is_order && is_in(WHO, self.before(no)))
+        let next = self.after(at);
+        let is_name = self.words.get(at + 1).is_some_and(|word| word.is_name);
+        let has_object = !next.is_empty() && (is_in(OBJECTS, next) || is_name);
+        // "Don't worry send the report", "I don't have time send it"
+        let is_idle = is_in("worry mind bother hesitate", self.after(no))
+            || self.after(no) == "have" && self.after(no + 1) == "time";
+        let is_order = is_in("it them this that", next) && is_in(WHO, self.before(no));
+        !(!is_led && (is_order || is_idle && has_object))
     }
 
     /// "Don't reply to all", "only to Sam, not to everyone"
@@ -613,7 +585,8 @@ impl Request {
         let stem = word.strip_suffix("ing").unwrap_or_default();
         let bare = verb.strip_suffix('e').unwrap_or(verb);
         let doubled = verb.chars().last().map(|last| format!("{verb}{last}"));
-        word == verb || (!stem.is_empty() && (stem == bare || Some(stem) == doubled.as_deref()))
+        self.bare(at) == verb
+            || (!stem.is_empty() && (stem == bare || Some(stem) == doubled.as_deref()))
     }
 
     fn has(&self, at: usize, verb: &[&str]) -> bool {
@@ -708,6 +681,7 @@ impl Request {
             }
             let how = match () {
                 _ if self.is_exception(no, by, end) => No::ForAnother,
+                _ if !self.is_kept_passive(by).is_empty() => No::ForAnother,
                 _ if is_for_another => No::ForSomebody,
                 _ => No::All,
             };
@@ -735,169 +709,15 @@ impl Request {
         (Some(Found::Ordered), begins)
     }
 
-    /// "Read it to me first", "wait for my okay", "send it when I say so"
-    fn is_put_off(&self, by: usize, end: usize) -> bool {
-        /// "Cut the first ten seconds and show it to me first" is about the video, and they can take it back.
-        const MAKES: &str = "cut trim crop shorten clean say";
-        const CHECKS: &str =
-            "show read let see check ask hear look listen tell approve review confirm play run";
-        const THINGS_SENT: &str = "send submit post publish share forward pay buy order book reserve sign transfer delete remove";
-        const AGREES: &str = "say agree like want tell approve confirm okay ok fine happy ready";
-        const DAYS: &str = "monday tuesday wednesday thursday friday saturday sunday tomorrow next";
-        let is_request = |at: usize| self.words[at].within == Within::Request;
-        let sentence = (by..self.words.len()).find(|&at| self.words[at].gap >= Gap::Stop);
-        let sentence = sentence.map_or(self.words.len(), |last| last + 1);
-        // "But not now", "not yet", "not until Friday", "not before next week"
-        let not_now = |at: usize| {
-            let is_later = match self.after(at) {
-                "now" | "yet" => self.after(at + 1).is_empty(),
-                "until" | "till" => true,
-                "before" => is_in(DAYS, self.after(at + 1)),
-                _ => false,
-            };
-            self.text(at) == "not" && is_later
-        };
-        if (by + 1..sentence).any(|at| is_request(at) && not_now(at)) {
-            return true;
-        }
-        /// "Send Kim a message that I have to check it first" says what the message says.
-        const LETTERS: &str = "message mail email text note letter";
-        let is_said = |at: usize, part: usize, ends: &str| {
-            let before = (part..at).rev();
-            let mut before = before.take_while(|&at| !is_in(ends, self.text(at)));
-            before.any(|at| self.text(at) == "that" && is_in(LETTERS, self.before(at)))
-        };
-        // "Send it to Sam. No, don't do it"
-        let dont_do_it = |at: usize| {
-            /// Whoever speaks makes no pause before it: "a message that I am late no don't do it".
-            const TURNS: &str = "and but then no stop wait sorry actually";
-            let part = self.start(at, Gap::Comma).max(by);
-            // "Book it. If they want a deposit, don't do it"
-            let sentence = self.start(at, Gap::Stop);
-            let depends = sentence > by && is_in("if unless", self.text(sentence));
-            is_in("dont never", self.text(at))
-                && self.after(at) == "do"
-                && is_in("it that this", self.after(at + 1))
-                && matches!(self.after(at + 2), "" | "now" | "yet" | "today" | "please")
-                && !depends
-                && !is_said(at, part, TURNS)
-        };
-        if (by + 1..self.words.len()).any(|at| is_request(at) && dont_do_it(at)) {
-            return true;
-        }
-        if is_in(MAKES, self.text(by)) {
-            return false;
-        }
-        let is_first = |at: usize| {
-            let part = self.start(at, Gap::Comma).max(by);
-            let has = |list: &str| (part..at).any(|at| is_in(list, self.text(at)));
-            is_in("first beforehand", self.text(at))
-                && !is_said(at, part, "and but then")
-                && (self.after(at).is_empty() || is_in("and then before so please", self.after(at)))
-                && !is_in("the my at your", self.before(at))
-                && has("me i")
-                && has(CHECKS)
-        };
-        let waits = |at: usize| {
-            const HAS_TO: &str = "have need must should can could to please first do be sure make";
-            let mut from = at;
-            while is_in(HAS_TO, self.before(from)) {
-                from -= 1;
-            }
-            // Not in "a message that she should wait for me", and Kim is to read "write to Kim you have to wait".
-            let is_you = || {
-                let you = from.saturating_sub(1);
-                self.before(from) == "you"
-                    && (self.begins(you) != Begins::No || is_in("want like need", self.before(you)))
-            };
-            let is_told = self.begins(from) != Begins::No || is_you();
-            let mut what = at;
-            while is_in("it off on this that", self.after(what)) {
-                what += 1;
-            }
-            is_in("wait hold", self.text(at))
-                && is_told
-                && !is_in(FORBIDS, self.before(at))
-                && !is_in(FORBIDS, self.before(from))
-                && match self.after(what) {
-                    "for" => is_in("me my", self.after(what + 1)),
-                    "until" | "till" => is_in("i ive im", self.after(what + 1)),
-                    _ => false,
-                }
-        };
-        // "Let me check it", "let me have a look at the reply"
-        let lets_them_see = |at: usize| {
-            const SEES: &str = "see read check hear review approve look have";
-            const IT: &str = "it this that these them a the your look at over through please reply answer letter mail email \
-                              message text draft";
-            let mut last = at + 2;
-            while is_in(IT, self.after(last)) {
-                last += 1;
-            }
-            self.text(at) == "let"
-                && self.after(at) == "me"
-                && is_in(SEES, self.after(at + 1))
-                && (self.after(last).is_empty() || is_in("first before and but", self.after(last)))
-        };
-        // "Until I say so", "ask me before it goes out"
-        let says_when = |at: usize| match self.text(at) {
-            "until" | "till" => {
-                self.after(at) == "i"
-                    && is_in(AGREES, self.after(at + 1))
-                    && self.after(at + 2) != "stop"
-            }
-            "before" => {
-                self.before(at) == "me"
-                    && is_in("it this that", self.after(at))
-                    && is_in("goes leaves gets is", self.after(at + 1))
-            }
-            _ => false,
-        };
-        // "Leave it open", "keep it in the window"
-        let stays_open = |at: usize| {
-            let is_letter = SAME_VERBS[1]
-                .split_whitespace()
-                .any(|verb| self.is_verb(by, verb));
-            let place = (self.after(at + 1), self.after(at + 2), self.after(at + 3));
-            is_letter
-                && is_in("leave keep", self.text(at))
-                && self.begins(at) != Begins::No
-                && is_in("it this that", self.after(at))
-                && (is_in("open unsent there ready", place.0)
-                    || matches!(place, ("in", "the", "window") | ("on", "the", "screen")))
-        };
-        let is_later = || {
-            let mut when = end;
-            while is_in("it this that them these those the my", self.after(when))
-                || when > end
-                    && when < end + 3
-                    && !self.after(when).is_empty()
-                    && !is_in("when once after if", self.after(when))
-            {
-                when += 1;
-            }
-            // "If I have enough credit" is something to look up.
-            let is_theirs = || {
-                let mut said = when + 3;
-                while is_in("am okay really still", self.text(said)) && !self.after(said).is_empty()
-                {
-                    said += 1;
-                }
-                is_in(AGREES, self.text(said))
-            };
-            is_in("when once after if", self.after(when))
-                && is_in("i ive im id", self.after(when + 1))
-                && (self.after(when) != "if" || is_theirs())
-        };
-        let has_to_wait = |at: usize| {
-            is_first(at) || waits(at) || lets_them_see(at) || says_when(at) || stays_open(at)
-        };
-        (by + 1..sentence).any(|at| is_request(at) && has_to_wait(at))
-            || is_in(THINGS_SENT, self.text(end)) && is_later()
-    }
-
-    /// "Don't pay more than 300" is no "don't pay".
+    /// "Don't pay more than 300" is no "don't pay", and "don't send it twice" is no "don't send it".
     fn is_a_limit(&self, at: usize) -> bool {
+        let end = self.end(at, Gap::Comma);
+        let is_twice = |at: usize| {
+            self.text(at) == "twice" || self.text(at) == "two" && self.after(at) == "times"
+        };
+        if (at + 1..end).any(is_twice) {
+            return true;
+        }
         let mut at = at;
         while is_in("it them him her me this that", self.after(at)) {
             at += 1;
@@ -921,11 +741,11 @@ impl Request {
         const TAKES_BACK: &str = "no stop wait sorry oops actually";
         const ALL_OF_IT: &str = "any anything anyone nothing none all everything";
         let start = self.start(no, Gap::Stop);
-        let is_same = |earlier: &usize| {
-            self.is_verb(*earlier, self.text(at)) || self.is_verb(at, self.text(*earlier))
-        };
+        let verb = self.bare(at);
+        let is_same =
+            |earlier: &usize| self.is_verb(*earlier, verb) || self.is_verb(at, self.text(*earlier));
         let means_the_same = |earlier: &usize| {
-            let both = |list: &&str| is_in(list, self.text(*earlier)) && is_in(list, self.text(at));
+            let both = |list: &&str| is_in(list, self.text(*earlier)) && is_in(list, verb);
             SAME_VERBS.iter().any(both)
         };
         let same = (start..no).rev().find(is_same);
@@ -1001,6 +821,10 @@ impl Request {
             return false;
         }
         let before = self.before(at);
+        // "I'll pay"
+        if is_in(SUBJECTS, before) {
+            return false;
+        }
         if before.is_empty() {
             return is_in("orders calls booking reservation appointment payment", word);
         }
@@ -1071,6 +895,9 @@ impl Request {
 
     /// The place of the word that forbids it.
     fn forbidding(&self, at: usize) -> Option<usize> {
+        if let Some(no) = self.forbids_passive(at) {
+            return Some(no);
+        }
         let mut at = at;
         // "Don't send or delete anything"
         let mut lists = false;
@@ -1081,6 +908,10 @@ impl Request {
                 _ if is_in(FORBIDS, before) => return Some(at - 1),
                 "no" if self.text(at).ends_with("ing") => return Some(at - 1),
                 "to" if at > 2 && self.has_no_reason(at - 2) => return Some(at - 3),
+                // "There is no point in sending it"
+                "of" | "in" if at > 2 && self.has_no_reason(at - 2) => return Some(at - 3),
+                "off" | "back" if at > 1 && self.before(at - 1) == "hold" => return Some(at - 2),
+                "bother" if self.text(at) == "to" || self.text(at).ends_with("ing") => {}
                 "or" => lists = true,
                 "and" if !lists => return self.forbids_both(at - 1),
                 _ if lists || is_in(BETWEEN, before) => {}
@@ -1093,7 +924,8 @@ impl Request {
 
     /// "No need", "no reason". `at` is the place of the second word.
     fn has_no_reason(&self, at: usize) -> bool {
-        is_in("need reason cause point use", self.text(at)) && self.before(at) == "no"
+        is_in("need reason cause point use sense", self.text(at))
+            && is_in("no dont", self.before(at))
     }
 
     /// The place of the word that forbids what is before this "and" and also what is behind it: "don't go and delete it", "never
@@ -1101,6 +933,8 @@ impl Request {
     fn forbids_both(&self, and: usize) -> Option<usize> {
         /// They say nothing by themselves, so the "don't" is about what comes next.
         const GOES: &str = "go come try rush hurry dare";
+        /// They only lead to the second one.
+        const LEADS_THERE: &str = "select choose pick mark highlight tick open";
         const SMALL: &str = "you just ever even need have to please now actually really";
         const ENDS: &str = "but so then because if when instead";
         let forbids = |at: usize| {
@@ -1124,8 +958,18 @@ impl Request {
             // "You must not" is read as "you don't", and "you don't have to wait" forbids nothing.
             ("dont", verb, _) if self.before(no) == "you" && !is_in("have need", verb) => true,
             ("dont", "want", who) => who != "to" && (no + 3..and).any(|at| self.text(at) == "to"),
+            // "I don't open it" and "it did not open" forbid nothing.
+            ("dont" | "not", ..) => {
+                is_in(LEADS_THERE, self.text(first)) && !is_in("i we did does", self.before(no))
+            }
             _ => false,
         };
+        // "Tell Sam not to come and cancel the meeting"
+        let object = self.after(and + 1);
+        let is_for_sam = self.words[no].within != Within::Request && self.text(first) == "come";
+        if is_for_sam && !object.is_empty() && !is_in("it them that this", object) {
+            return None;
+        }
         (is_for_both || is_in(GOES, self.text(first))).then_some(no)
     }
 
@@ -1137,46 +981,6 @@ impl Request {
             at += 1;
         }
         self.after(at) == "to" && !is_in("anyone anybody me", self.after(at + 1))
-    }
-
-    /// "Before you send it" and "until I say send". It has to wait if the person wants to see or say something first.
-    fn waits(&self, at: usize) -> Option<bool> {
-        const WHO: &str =
-            "you we i they it can could may say tell really actually even ever finally";
-        let mut before = at;
-        for _ in 0..5 {
-            match self.before(before) {
-                "until" | "till" => return Some(true),
-                "before" => {
-                    let start = self.start(before, Gap::Stop);
-                    let mut said = self.words[start..before].iter();
-                    let sees = |word: &Word| is_in("me i us we my ill wait", &word.text);
-                    return Some(said.any(sees) || self.text(before) == "i");
-                }
-                word if is_in(WHO, word) => before -= 1,
-                _ => return None,
-            }
-        }
-        None
-    }
-
-    /// "I will send it myself"
-    fn is_done_by_them(&self, at: usize, costs: bool) -> bool {
-        let mut at = at;
-        while is_in(ADVERBS, self.before(at)) {
-            at -= 1;
-        }
-        let will = |word: &str| is_in("will can could shall", word);
-        let before = self.before(at);
-        let theirs = before == "ill"
-            || (will(before) && self.before(at - 1) == "i")
-            || (before == "me" && self.before(at - 1) == "let");
-        let end = self.words[at..]
-            .iter()
-            .position(|word| word.gap >= Gap::Comma);
-        let end = end.map_or(self.words.len(), |end| at + end + 1);
-        // "I will pay by card" only says how.
-        theirs && (!costs || self.words[at..end].iter().any(|word| word.text == "myself"))
     }
 
     /// Neither "Sam will send it" nor "is sending it".
@@ -1282,6 +1086,7 @@ impl Request {
         while at < self.words.len() {
             let text = |next: usize| self.words.get(at + next).map_or("", |word| &*word.text);
             let gone = match [text(0), text(1), text(2)] {
+                ["under" | "in", "any", "circumstances" | "case"] => 3,
                 ["do", "not", "forget" | "hesitate"] => 3,
                 ["dont" | "never", "forget" | "hesitate", _] => 2,
                 ["if", "yes" | "so" | "ok" | "okay" | "not", _] => 2,
@@ -1321,7 +1126,8 @@ impl Request {
             let asks = is_first && self.is_question(&word, &next);
             let is_message = self.words[at].gap < Gap::Stop && !self.is_a_thing(at);
             // "Tell Sam …", "write Sam …", "write me …". In "write to Sam" the words come later.
-            let to_somebody = is_in(TELLS, &word) && !is_in("me us", &next)
+            let is_let = word == "let" && is_in("it this that", &next);
+            let to_somebody = is_in(TELLS, &word) && !is_in("me us", &next) && !is_let
                 || is_in(WRITES_TO, &word)
                     && !next.is_empty()
                     && next != "to"
@@ -1335,6 +1141,11 @@ impl Request {
                 self.mark(at + 2, Gap::Stop, Within::Message);
             } else if says || says_that {
                 self.mark(at + 1, Gap::Stop, Within::Message);
+            } else if let Some(begin) = is_in("write mail email", &word)
+                .then(|| self.message_behind(at))
+                .flatten()
+            {
+                self.mark(begin, Gap::Stop, Within::Message);
             } else if is_in(SAYS, &word) && !self.is_pressed(at) {
                 self.mark(at + 1, Gap::Comma, Within::Message);
             }

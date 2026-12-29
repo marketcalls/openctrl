@@ -124,7 +124,10 @@ const CALLED: &[(&str, &str)] = &[
         "leave meeting, leave call, hang up",
     ),
     ("send a reaction, send reaction", "react, reaction"),
-    ("discard, discard draft", "delete draft, throw draft"),
+    (
+        "discard, discard draft, discard drafts",
+        "delete draft, throw draft",
+    ),
     ("remove", "take out, take off"),
     (
         "unsend, unsend message, recall, recall message, delete for everyone, remove for everyone",
@@ -337,10 +340,19 @@ impl Act {
         let is_held = || {
             request.holds_back(&self.kind.asked_with()) || request.says_to(&["save"]) == Some(false)
         };
+        // "Write a comment, but don't save it"
+        if matches!(self.by, By::Saving) && is_held() {
+            return false;
+        }
         let otherwise = || match self.by {
             By::Switch(_) => request.orders(&SWITCHES),
             By::WayOut(_) => request.orders(&EXPORTS),
-            By::Saving => request.changes_a_message() && !is_held(),
+            By::Saving => request.changes_a_message() || request.saves_it(),
+            By::Button(ref name)
+                if self.kind == Kind::Send && names::read(name).words == ["submit"] =>
+            {
+                request.enters_several_forms()
+            }
             By::Itself if is_message && self.kind == Kind::Send => {
                 request.changes_what_was_sent() && !is_held()
             }
@@ -431,7 +443,9 @@ impl Act {
             return false;
         };
         match self.kind {
-            Kind::Delete | Kind::Final => names_more_than(name, request),
+            Kind::Delete | Kind::Final => {
+                names_more_than(name, request) || names_all_of_some(name, request)
+            }
             Kind::Send | Kind::Share => {
                 let words = names::read(name).words;
                 words.iter().any(|word| is_in(EVERYBODY, word)) && request.spares(EVERYBODY)
@@ -454,7 +468,10 @@ impl Act {
             self.is_ordered(&request, &told, false)
         };
         let Some(name) = self.name() else {
-            return usual.into();
+            return match self.by {
+                By::Saving => "save it".into(),
+                _ => usual.into(),
+            };
         };
         let said = self.said();
         let verb = usual.split(' ').next().unwrap_or_default();
@@ -486,6 +503,19 @@ fn names_more_than(name: &str, request: &Request) -> bool {
     // "Delete all 3 files" says itself how many there are.
     !name.contains(char::is_numeric)
         && large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
+}
+
+/// "Delete all" and "Empty Trash" for whoever said "delete all mails from the shop". The trash is the only way back, and it holds
+/// more than that.
+fn names_all_of_some(name: &str, request: &Request) -> bool {
+    const TRASH: &str = "trash bin recycle";
+    let words = names::read(name).words;
+    let has = |list: &str| words.iter().any(|word| is_in(list, word));
+    let empties_trash = has("empty") && has(TRASH) && !request.speaks_of_the_trash();
+    // "Delete all selected", "Delete all 14"
+    let says_which = has("selected chosen marked these") || name.contains(char::is_numeric);
+    let is_all = has("all everything entire whole") && !says_which;
+    empties_trash || is_all && request.means_only_some()
 }
 
 /// "Open the invoice" is no order to start "Invoice.pdf.exe". "Open Example" is one to start "Example.exe".
@@ -625,7 +655,8 @@ impl Question {
             ));
         }
         let act = needs.acts.iter().find(|act| act.can_have_exceptions());
-        if let Some(act) = act.filter(|_| self.is_excepted(&request)) {
+        let is_excepted = |act: &&Act| self.is_excepted(&request, act.kind != Kind::Pay);
+        if let Some(act) = act.filter(is_excepted) {
             // Without the exception, the next step would no longer keep to it.
             let order = match act.name() {
                 Some(name) => format!("click {}", shown(name, 60)),
@@ -717,7 +748,7 @@ impl Question {
     }
 
     /// Whether it is about the invoice in "delete the old mails, but not the invoice".
-    fn is_excepted(&self, request: &Request) -> bool {
+    fn is_excepted(&self, request: &Request, deletes: bool) -> bool {
         // An empty box leaves alone what it names, unless it is there to keep it.
         let is_left_alone = |line: &&str| {
             let mut empty = self.pending.target.unticked.iter();
@@ -729,7 +760,7 @@ impl Question {
         let one = |word: &str| word.trim_end_matches('s').to_owned();
         let words: Vec<_> = words.iter().map(|word| one(word)).collect();
         let is_here = |thing: &Vec<&str>| thing.iter().all(|word| words.contains(&one(word)));
-        request.exceptions().iter().any(is_here)
+        request.exceptions(deletes).iter().any(is_here)
     }
 
     /// Whether a second time would do it twice.

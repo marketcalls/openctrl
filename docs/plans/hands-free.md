@@ -52,6 +52,9 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "scratch that" | Takes out what was typed by voice last. Said again, the text before it |
 
 - **If several things fit,** only those get numbers. **If nothing fits,** the AI gets the words. Without an AI, it says what helps.
+- **A first name can belong to several.** With mails from "Sam Miller" and "Sam Lopez" in the list, "click Sam" gives both a number.
+  "Unread" or "New" before a name does not matter. With a mail from "Mark Lopez" in the list, "click Mark" does not simply press
+  "Mark all as read".
 - **A page or a window is nothing to click.** Its title has names in it, but a click would hit whatever lies in its middle. So the
   title does not count, and an AI that wants to press the whole page is told to choose something on it. The tab that is open
   already counts only if nothing else is called so.
@@ -71,6 +74,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
   counts as 15. The same goes for 30 to 90.
 - **What nobody can see gets no number.** A banner lies over a page, and the number of a link under it would stand on the banner.
   An open list keeps its numbers also where it hangs out of its window. An app that does not answer in time keeps all of them.
+  "Click Delete" does not mean a covered button either, if there is one that can be seen.
 - **A button that only shows an icon** is called like the text that appears under the pointer: "click Delete". The same name
   counts for the safety rules, also when an AI presses it.
 - **No numbers on a window of openctrl.** They would belong to the app behind it, which nobody sees. openctrl says so instead.

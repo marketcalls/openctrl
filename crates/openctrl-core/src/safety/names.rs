@@ -125,11 +125,7 @@ pub(super) fn shown(text: &str, longest: usize) -> String {
         .filter(|&c| !is_invisible(c))
         .collect();
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() <= longest {
-        return line;
-    }
-    let short: String = line.chars().take(longest.saturating_sub(1)).collect();
-    format!("{}\u{2026}", short.trim_end())
+    crate::screen::shortened(&line, longest)
 }
 
 pub(super) fn capital(text: &str) -> String {

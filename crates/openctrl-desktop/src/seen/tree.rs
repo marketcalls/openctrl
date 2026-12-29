@@ -1026,7 +1026,8 @@ group
         assert_eq!(hint(Role::Button, "Save", "Saves the file"), None);
         assert_eq!(hint(Role::PasswordField, "Password", "8 letters"), None);
         let long = hint(Role::TextField, "Born", &"as on your passport ".repeat(20));
-        assert_eq!(long.unwrap().chars().count(), LONGEST_HINT + 1, "with a …");
+        let long = long.unwrap();
+        assert!(long.ends_with('…') && long.chars().count() <= LONGEST_HINT + 1);
     }
 
     #[test]

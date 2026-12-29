@@ -589,7 +589,12 @@ fn letters_and_digits(r: Reader, start: usize, least: usize, most: usize) -> Opt
         let next_end = r.run(next, most + 1, is_letter_or_digit);
         let next_size = next_end - next;
         let has_digit = r.bytes[next..next_end].iter().any(u8::is_ascii_digit);
-        let is_last = begins_with_letters && size > 0 && next_size >= LAST_GROUP;
+        let is_number = r.bytes[next..next_end].iter().all(u8::is_ascii_digit);
+        let is_year = next_size == 4 && matches!(&r.bytes[next..next + 2], b"19" | b"20");
+        let is_joined = r.at(end) == b'-' && next == end + 1;
+        // "DL-14 2011 0012345 28/12/2030" ends before the day.
+        let is_part = is_number && (is_joined || next_size > 2 && !is_year);
+        let is_last = begins_with_letters && size > 0 && (next_size >= LAST_GROUP || is_part);
         let goes_on = length < least || next_size == size || is_last;
         if next == end || !has_digit || !goes_on || length + next_size > most {
             break;

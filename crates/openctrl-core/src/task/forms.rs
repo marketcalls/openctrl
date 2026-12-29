@@ -660,4 +660,20 @@ fn the_ai_hears_which_of_two_equal_buttons_is_which() {
         1,
         "{unknown}"
     );
+    // Two people, two tabs, or two entries that a page calls only a text.
+    fn entry() -> Thing {
+        let mut entry = text("Sam Miller");
+        entry.control.in_list = true;
+        entry
+    }
+    for two in [
+        || thing(Role::Row, "Sam Miller", Effect::Nothing),
+        || thing(Role::Tab, "Inbox", Effect::Nothing),
+        entry,
+    ] {
+        let twice = told(vec![two(), two()]);
+        contains(&twice, ", looks the same as [1000]");
+    }
+    let texts = told(vec![text("12:30"), text("12:30")]);
+    assert!(!texts.contains(", looks the same as ["), "{texts}");
 }

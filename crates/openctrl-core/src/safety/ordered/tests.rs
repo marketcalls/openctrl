@@ -4,6 +4,8 @@ use super::super::Told;
 use super::super::meaning::Kind;
 use super::Request;
 
+mod holding_back;
+
 fn asks(kind: Kind, words: &str) -> bool {
     let told = Told {
         words: Some(words.into()),
@@ -332,7 +334,7 @@ fn a_no_with_a_condition_is_no_exception() {
             &["without", "subject"],
         ),
     ] {
-        assert_eq!(Request::of(words).exceptions(), [excepted], "{words}");
+        assert_eq!(Request::of(words).exceptions(true), [excepted], "{words}");
     }
 }
 
@@ -864,16 +866,20 @@ fn everyday_sentences() {
 #[test]
 fn no_words_break_it() {
     let words: Vec<&str> = "send it don't Sam's, the first and press enter. but to not yet when I say so draft mail pay more than \
-        300 order to me? except for: \u{201c}wait until turn on camera\u{201d} leave first; $20 before you \u{2026} , . it"
+        300 order to me? except for: \u{201c}wait until turn on camera\u{201d} leave first; $20 before you \u{2026} , . it \
+        rather better changed my mind hold off no actually, stop at the payment last page only up as far as keep everything \
+        but apart from invoice, be sent deleted nothing must later once after my approval I'll myself tell Sam that read \
+        show let twice worry point in"
         .split(' ')
+        .filter(|word| !word.is_empty())
         .collect();
     let mut seed = 7_u32;
     let mut next = |below: usize| {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16) as usize % below
     };
-    for _ in 0..20_000 {
-        let length = next(9);
+    for _ in 0..12_000 {
+        let length = next(12);
         let said: Vec<_> = (0..length).map(|_| words[next(words.len())]).collect();
         let request = super::Request::of(&said.join(" "));
         for kind in [Kind::Send, Kind::Pay, Kind::Delete] {
@@ -882,7 +888,8 @@ fn no_words_break_it() {
         request.says_to(&["turn", "on", "camera"]);
         request.says_to(&["send"]);
         request.presses_return();
-        request.exceptions();
+        request.exceptions(true);
+        request.exceptions(false);
         request.sends_money();
         request.spares("all");
     }

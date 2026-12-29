@@ -73,7 +73,9 @@ impl Run<'_, '_> {
     pub(super) fn carry_out(&mut self, action: Action) -> Result<ControlFlow<()>, Outcome> {
         let key = Key::of(&action, &self.shown.look);
         // For the AI in the words of the list that it knows. What `find` sees may be private.
-        let known = words::doing(&action, &self.as_shown(&action));
+        let shown = self.as_shown(&action);
+        let doing = words::doing(&action, &shown);
+        let known = words::with_its_row(&doing, &shown);
         // "Wait, do not send it yet!" A saved task listens by itself.
         if self.expected.is_none() && self.is_corrected() {
             self.tell_step(&known, ADDED);
@@ -93,7 +95,7 @@ impl Run<'_, '_> {
         }
         self.memory.doubted = false;
         self.memory.announced = false;
-        self.begin(known.clone());
+        self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
                 self.memory.failed.retain(|failed| *failed != key);

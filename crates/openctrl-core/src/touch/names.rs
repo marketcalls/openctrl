@@ -213,25 +213,40 @@ fn without_kind(words: &[String]) -> Option<(Vec<String>, &'static [Role])> {
 
 /// Buttons and the like, then rows, then texts and pictures.
 const CLASSES: usize = 3;
+/// Somewhere in what an entry of a list says
+const FAR: usize = 3;
 
 fn best<'a>(
     words: &[String],
     controls: &'a [Control],
     only: Option<&[Role]>,
 ) -> Vec<(usize, &'a Control)> {
+    let is_entry = |control: &Control| control.role == Role::Row || control.in_list;
     let fits = |control: &'a Control| {
+        let name = heard(&control.name);
+        let fit = match is_entry(control) {
+            true => fit_of_entry(words, &name),
+            false => fit(words, &name),
+        };
+        let allowed = only.is_none_or(|roles| roles.contains(&control.role));
+        let fit = fit.filter(|_| allowed)?;
+        // "Mark all as read" says no more about "Mark" than "Mark Miller, lunch?".
         let class = match control.role {
+            Role::Row if fit == 1 => 0,
             Role::Row => 1,
             role if can_be_pressed(role) => 0,
             _ => 2,
         };
-        let allowed = only.is_none_or(|roles| roles.contains(&control.role));
-        let fit = fit(words, &heard(&control.name)).filter(|_| allowed)?;
         Some((fit * CLASSES + class, control))
     };
     let mut found: Vec<_> = controls.iter().filter_map(fits).collect();
     let best = found.iter().map(|(fit, _)| *fit).min();
-    found.retain(|(fit, _)| Some(*fit) == best);
+    let is_best = |fit: usize| Some(fit) == best;
+    // "Miller Bakery" and "Sam Miller": whoever says "Miller" may mean either.
+    let mut firsts = found.iter().filter(|(fit, _)| is_best(*fit));
+    let among_entries = best >= Some(CLASSES) && firsts.all(|(_, control)| is_entry(control));
+    let is_among = |fit: usize| among_entries && fit < FAR * CLASSES;
+    found.retain(|(fit, control)| is_best(*fit) || is_among(*fit) && is_entry(control));
     // The same thing can be in the list twice, one inside the other.
     let mut different: Vec<(usize, &Control)> = Vec::new();
     for (fit, control) in found {
@@ -259,6 +274,26 @@ fn fit(words: &[String], name: &[String]) -> Option<usize> {
     }
     let is_part = name.windows(words.len()).any(|part| part == words);
     is_part.then_some(2)
+}
+
+/// The same for an entry of a list. In many, how it is stands before who it is from, and what they wrote behind it: `FAR` for a
+/// word in there.
+fn fit_of_entry(words: &[String], name: &[String]) -> Option<usize> {
+    const STATES: [&str; 7] = [
+        "unread", "new", "pinned", "starred", "flagged", "selected", "muted",
+    ];
+    /// The words that can say who it is from, or what it is about.
+    const WHO: usize = 4;
+    let states = name
+        .iter()
+        .take_while(|word| STATES.contains(&word.as_str()))
+        .count();
+    let rest = &name[states..];
+    let behind = fit(words, &rest[..rest.len().min(WHO + words.len())]);
+    // Not the whole of it, because "Unread, Kim" can be one of several from Kim.
+    let behind = behind.map(|fit| fit.max(1));
+    let anywhere = fit(words, name).map(|fit| if fit < 2 { fit } else { FAR });
+    anywhere.into_iter().chain(behind).min()
 }
 
 fn heard(name: &str) -> Vec<String> {

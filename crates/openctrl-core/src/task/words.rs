@@ -2,7 +2,7 @@
 
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
-use crate::screen::{Control, Field, Target, Trouble, visible};
+use crate::screen::{Control, Field, Target, Trouble, shortened, visible};
 use crate::spoken::plain_words;
 use std::time::Duration;
 
@@ -63,6 +63,16 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
             _ => format!("Moving something in {}", window(target)),
         },
         Action::WaitFor(..) => format!("Waiting for {}", window(target)),
+    }
+}
+
+/// For the AI. Nine buttons "Download" have the same name, and once the old lists are left out, only this tells which one it was.
+pub(super) fn with_its_row(doing: &str, target: &Target) -> String {
+    let control = target.control.as_ref();
+    let row = control.and_then(|it| Some((it.row.as_deref()?.trim(), it.name.trim())));
+    match row.filter(|(row, name)| !row.is_empty() && row != name) {
+        Some((row, _)) => format!("{doing} in row {}", short(row, LONGEST_ABOUT)),
+        None => doing.into(),
     }
 }
 
@@ -278,12 +288,7 @@ pub(super) fn title(words: &str) -> String {
 }
 
 fn short(text: &str, limit: usize) -> String {
-    let text = visible(text);
-    if text.chars().nth(limit).is_none() {
-        return text;
-    }
-    let start: String = text.chars().take(limit - 1).collect();
-    format!("{}…", start.trim_end())
+    shortened(&visible(text), limit)
 }
 
 /// What the bar says while openctrl waits for the AI service.

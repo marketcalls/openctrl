@@ -163,8 +163,26 @@ fn line(nodes: &[Node], row: usize) -> Option<String> {
         nodes[*it].parent == Some(row) && matches!(nodes[*it].role, Role::Cell | Role::Row)
     };
     let cells: Vec<_> = inside.filter(is_cell).collect();
+    let holds_rows = cells.iter().any(|it| nodes[*it].role == Role::Row);
+    if holds_rows && !stand_beside_each_other(nodes, row, &cells) {
+        return None;
+    }
     let text = |cell: &usize| plain(&words(nodes, *cell).join(" "));
     (cells.len() > 1).then(|| cells.iter().map(text).collect::<Vec<_>>().join(BETWEEN))
+}
+
+/// On Windows, an open folder of a tree is a row as well, and the folders in it are rows below each other. Without their places, a
+/// name of its own tells it.
+fn stand_beside_each_other(nodes: &[Node], row: usize, cells: &[usize]) -> bool {
+    let place = |it: &usize| Some(nodes[*it].place).filter(|it| it.width > 0.0 && it.height > 0.0);
+    let places: Option<Vec<_>> = cells.iter().map(place).collect();
+    match places {
+        Some(places) => places.windows(2).all(|two| {
+            let (first, second) = (two[0], two[1]);
+            second.y < first.y + first.height / 2.0
+        }),
+        None => nodes[row].named_by_content || nodes[row].name.trim().is_empty(),
+    }
 }
 
 pub fn words(nodes: &[Node], root: usize) -> Vec<String> {
@@ -433,6 +451,7 @@ mod tests {
     use super::super::tree::name_by_content;
     use super::super::tree::tests::tree;
     use super::*;
+    use openctrl_core::screen::Place;
 
     fn at(nodes: &[Node], name: &str) -> usize {
         nodes.iter().position(|node| node.name == name).unwrap()
@@ -521,9 +540,59 @@ page People
         );
         // On Windows, the cells of a page can be rows in a row.
         let rows = page.replace("    cell", "    row");
+        let without_places = |drawing: &str| {
+            let mut nodes = named(drawing);
+            nodes.iter_mut().for_each(|it| it.place = Place::default());
+            nodes
+        };
         assert_eq!(
-            read(&rows)[2..4],
+            reading(&without_places(&rows), 0)[2..4],
             ["Name | Phone | City", "Maria Lopez |  | New / York"]
+        );
+        // An open folder of a tree is a row as well, and it holds the rows of its folders.
+        let folders = "
+group
+  row Projects
+    row 2025
+      row Offers
+      row Letters
+    row 2026
+  row Archive
+    row Old
+  row Photos";
+        let each = [
+            "Projects", "2025", "Offers", "Letters", "2026", "Archive", "Old", "Photos",
+        ];
+        assert_eq!(read(folders), each);
+        assert_eq!(reading(&without_places(folders), 0), each);
+        // Where the places are known, they say it better than the names.
+        let table = "
+group
+  row Maria Lopez
+    row Maria Lopez
+    row Lima
+  row Projects
+    row 2025
+    row 2026";
+        let mut nodes = without_places(table);
+        let mut put = |name: &str, x: f32, y: f32| {
+            let is_one = |it: &&mut Node| it.name == name && it.place.width == 0.0;
+            let node = nodes.iter_mut().rev().find(is_one).unwrap();
+            node.place = Place {
+                x,
+                y,
+                width: 90.0,
+                height: 20.0,
+            };
+        };
+        put("Maria Lopez", 0.0, 0.0);
+        put("Lima", 100.0, 0.0);
+        put("2025", 10.0, 40.0);
+        // Many lists let their rows overlap a little.
+        put("2026", 10.0, 59.0);
+        assert_eq!(
+            reading(&nodes, 0),
+            ["Maria Lopez | Lima", "Projects", "2025", "2026"]
         );
         // What the rules compare stays as it is.
         let nodes = named(page);

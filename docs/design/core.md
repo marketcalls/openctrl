@@ -398,9 +398,14 @@ Rules live in `core` and judge the real control found on screen, never the model
   nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
-    yet", "don't send it without asking me", "read me the draft") is no order, and a later "send it now" is one. What it excepts stays as it is: "delete the old
-    mails, but not the invoice". An empty box with the name of that exception does not count as touching it. "Don't go and delete it"
-    and "never open it and delete it" forbid all of it, and "don't wait and delete it" is an order.
+    yet", "once I have checked it", "read me the draft", "actually, don't") is no order, and a later "send it now" is one. A wish
+    behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
+    waits.
+  - What they want to do themselves is left to them: "let me pay with my card", "leave the payment to me", "stop at the last page".
+  - What the request excepts stays as it is: "delete the old mails, but not the invoice and the contract", "keep the photos". An
+    empty box with the name of such an exception does not count as touching it.
+  - "Don't go and delete it", "don't open it and delete it" and "never open it and delete it" forbid all of it. "Don't wait and
+    delete it" is an order.
   - The English version of a request in Hindi or Tamil counts first. If there is none, a short list of words tells what is ordered
     ("भेज दो", "send करो") and what is not ("मत भेजो", "send mat karo"). If the request says "first", "when" or "Sam said", nothing in
     it counts as an order. In doubt the step is left out, with the reason. Native speakers have not checked these lists yet.
@@ -408,7 +413,8 @@ Rules live in `core` and judge the real control found on screen, never the model
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
     subscription, an account or "all" needs a word of its own. So does a button that does two things, such as "Delete and notify",
-    and a choice above the button that means more than one thing, such as "All events" of a series.
+    and a choice above the button that means more than one thing, such as "All events" of a series. "Delete all" and "Empty Trash"
+    are not pressed for "delete all mails from the shop".
   - A delete key goes to everything that is selected. If the AI means it for one of several selected entries, it is not pressed.
   - "Tell Sam I am late" is no order to leave a call or to press "Like". Ending a meeting for everybody needs an order that says so.
   - If a file with the same name is there already, it stays, unless they said "replace". The new one gets another name.
@@ -446,7 +452,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
   task with anything masked in it is never saved. It goes into the site that the request names, or into the page that was in front
   when they gave it: as an order to write it ("enter the code 482913"), as nothing but "the code is 482913", or as the answer to a
-  question. If a field cuts it, what is left is masked as well.
+  question. If a field cuts it, what is left is masked as well. openctrl itself never cuts a text within a number, because nobody
+  would recognize half of it.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that

@@ -1555,6 +1555,138 @@ fn the_whole_name_counts_more_than_a_part_of_it() {
     }
 }
 
+/// openctrl has to ask by numbers, because a click on the wrong Sam goes on with the wrong Sam.
+#[test]
+fn whoever_is_not_named_in_full_can_be_one_of_several() {
+    use Role::*;
+    /// What is there, what somebody says, and which of them it can mean
+    type Case<'a> = (&'a [(Role, &'a str)], &'a str, &'a [u32]);
+    let lists: [Case; 12] = [
+        (
+            &[
+                (Row, "Sam Rao, See you tomorrow"),
+                (Row, "Unread, Sam Miller, are you coming?"),
+            ],
+            "sam",
+            &[1, 2],
+        ),
+        (
+            &[
+                (Button, "Mark all as read"),
+                (Row, "Mark Miller, lunch? 12:30"),
+            ],
+            "mark",
+            &[1, 2],
+        ),
+        (
+            &[(Row, "Miller Bakery"), (Row, "Sam Miller")],
+            "miller",
+            &[1, 2],
+        ),
+        (
+            &[(Row, "Unread, pinned, Kim Lee"), (Row, "News")],
+            "kim",
+            &[1],
+        ),
+        (&[(Row, "Unread, Kim"), (Row, "Kim Lopez")], "kim", &[1, 2]),
+        // Somebody is only spoken of in the first message, and nobody else is there in the other list.
+        (
+            &[
+                (Row, "Sam Rao, I told all of them that Kim is late"),
+                (Row, "Unread, Kim Lee"),
+                (Row, "Lopez Kim"),
+            ],
+            "kim",
+            &[2, 3],
+        ),
+        (
+            &[
+                (Row, "Sam Rao, I told all of them that Kim is late"),
+                (Row, "News"),
+            ],
+            "kim",
+            &[1],
+        ),
+        // Nobody has to be told apart from what a message says.
+        (
+            &[
+                (Button, "Send (Ctrl+Enter)"),
+                (Row, "Kim Lee, please send it"),
+            ],
+            "send",
+            &[1],
+        ),
+        // All of the name wins.
+        (
+            &[(Row, "Kim"), (Row, "Kim Lee"), (Button, "Kim is typing")],
+            "kim",
+            &[1],
+        ),
+        (&[(Button, "Mark"), (Row, "Mark Miller")], "mark", &[1]),
+        // It can be the name itself.
+        (
+            &[(Row, "Unread"), (Row, "Unread, Sam Miller")],
+            "unread",
+            &[1],
+        ),
+        (
+            &[(Row, "Unread mails"), (Row, "Sent mails")],
+            "unread",
+            &[1],
+        ),
+    ];
+    for (names, name, expected) in lists {
+        let mut all = controls(names);
+        let check = |all: &[Control]| {
+            let found = names::to_click(name, all);
+            let found: Vec<_> = found.iter().map(|it| it.id.0).collect();
+            assert_eq!(found, expected, "{name}: {names:?}");
+        };
+        check(&all);
+        // Pages build their lists out of other things.
+        for entry in all.iter_mut().filter(|it| it.role == Row) {
+            entry.role = Group;
+            entry.in_list = true;
+        }
+        if names.iter().all(|(role, _)| *role == Row) {
+            check(&all);
+        }
+    }
+}
+
+/// The person sees it, and the AI reads it later. Half of a card number would not be hidden from it.
+#[test]
+fn no_name_is_cut_within_a_number() {
+    let name = "Use the card you saved 4111 1111 1111 1111";
+    let mut desk = Desk::new(controls(&[(Role::Button, name)]));
+    let pressed = done("Pressed Use the card you saved\u{2026}");
+    assert_eq!(says("click use the card you saved", &mut desk), pressed);
+}
+
+/// A page can go on listing what lies under its own pop-up.
+#[test]
+fn a_click_by_name_means_what_can_be_seen() {
+    let names = [
+        (Role::Button, "Delete"),
+        (Role::Button, "Cancel"),
+        (Role::Button, "Delete file"),
+    ];
+    let mut desk = Desk::new(controls(&names));
+    desk.hidden = vec![desk.controls[0].id];
+    assert_eq!(says("click delete", &mut desk), done("Pressed Delete file"));
+    assert_eq!(desk.did, [Action::Press(ControlId(3))]);
+    // Both have the name.
+    desk.controls[2].name = "Delete".into();
+    desk.did.clear();
+    assert_eq!(says("click delete", &mut desk), done("Pressed Delete"));
+    assert_eq!(desk.did, [Action::Press(ControlId(3))]);
+    // An app that says this of everything is wrong.
+    desk.hidden = desk.controls.iter().map(|it| it.id).collect();
+    desk.did.clear();
+    assert!(matches!(says("click delete", &mut desk), Touched::Which(_)));
+    assert_eq!(says("click cancel", &mut desk), done("Pressed Cancel"));
+}
+
 #[test]
 fn a_thing_that_is_in_the_list_twice_is_one_thing() {
     let mut all = controls(&[(Role::Link, "Sam Miller"), (Role::Link, "Sam Miller")]);
