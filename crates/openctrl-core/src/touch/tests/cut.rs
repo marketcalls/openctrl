@@ -17,6 +17,8 @@ fn what_is_not_in_a_list_that_was_cut_may_still_be_there() {
         "click invoice",
         "right click invoice",
         "type hi in the note field",
+        "select invoice",
+        "tick newsletter",
     ] {
         assert_eq!(says(text, &mut cut(&names)), Touched::NotInPart, "{text}");
         assert_eq!(

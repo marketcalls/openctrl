@@ -22,7 +22,10 @@ impl Touch {
             return None;
         }
         let found = match self {
-            Touch::Named(name, How::Press) => names::called(name, &items),
+            Touch::Named(name, How::Press)
+            | Touch::Chosen {
+                name, tick: None, ..
+            } => names::called(name, &items),
             Touch::Numbered(before, How::Press) => same(before, &items).into_iter().collect(),
             Touch::ShowNumbers => {
                 let can_be_chosen = items.iter().filter(|it| it.enabled && !it.name.is_empty());

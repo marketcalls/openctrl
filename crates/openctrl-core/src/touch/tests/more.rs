@@ -17,6 +17,8 @@ fn whoever_says_also_keeps_what_is_selected() {
         ("also click invoice", 1, "invoice.pdf"),
         ("also click on the contract", 2, "contract.pdf"),
         ("also press photo", 3, "photo.png"),
+        ("also select the contract", 2, "contract.pdf"),
+        ("also choose invoice", 1, "invoice.pdf"),
         ("command click invoice", 1, "invoice.pdf"),
     ] {
         let mut desk = files();
@@ -69,6 +71,7 @@ fn other_sentences_with_also_are_no_clicks() {
     for text in [
         "also",
         "also click",
+        "also select",
         "also send it to sam",
         "also double click it",
         "command",

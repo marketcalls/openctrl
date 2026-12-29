@@ -212,9 +212,14 @@ fn how<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
     Some((how, name))
 }
 
-/// "Also click the contract", "command click the contract".
+/// "Also click the contract", "also select the contract", "command click the contract".
 fn one_more<'a>(words: &'a [&'a str]) -> Option<(How, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    if *first == "also"
+        && let ["select" | "choose" | "pick", name @ ..] = rest
+    {
+        return Some((How::Also, name.strip_prefix(&["the"]).unwrap_or(name)));
+    }
     let more = match (*first, rest.first()?) {
         ("also", _) | ("command", &"click") => How::Also,
         ("control", &"click") => How::WithControl,
@@ -318,7 +323,7 @@ impl Touch {
             Touch::Chosen { said, name, tick } => {
                 let Some((control, action)) = names::chosen(said, name, *tick, &look.controls)
                 else {
-                    return Touched::Nothing;
+                    return nothing(&look);
                 };
                 (action, How::Press.done(control))
             }

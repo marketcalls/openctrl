@@ -108,10 +108,17 @@ fn a_menu_opens_by_its_name_and_then_its_items_have_names_and_numbers() {
     let export = [show(&[]), choose(&["File", "Export As\u{2026}"])];
     assert_eq!(desk.did, export);
 
+    for text in ["click new", "choose new", "select New"] {
+        says("click file", &mut desk);
+        desk.did.clear();
+        assert_eq!(says(text, &mut desk), done("Pressed New"), "{text}");
+        assert_eq!(desk.did, [show(&[]), choose(&["File", "New"])], "{text}");
+    }
+    // Nobody ticks something in a menu.
     says("click file", &mut desk);
     desk.did.clear();
-    assert_eq!(says("click new", &mut desk), done("Pressed New"));
-    assert_eq!(desk.did, [show(&[]), choose(&["File", "New"])]);
+    assert_eq!(says("tick new", &mut desk), Touched::Nothing);
+    assert_eq!(desk.did, [show(&[])]);
 }
 
 /// What is chosen in an open menu is judged like any menu command, with the names of what it is done to.

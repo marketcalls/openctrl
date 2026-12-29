@@ -198,7 +198,6 @@ impl Stroke {
         )
     }
 
-    /// Nothing if nobody knows which system this is.
     /// Nothing for a shortcut that was called by what it does.
     pub(super) fn named_key(&self) -> Option<&str> {
         match self {
@@ -207,6 +206,7 @@ impl Stroke {
         }
     }
 
+    /// Nothing if nobody knows which system this is.
     pub(super) fn keys(&self, system: Option<System>) -> Option<Keys> {
         let is_mac = system? == System::Mac;
         Some(match self {
