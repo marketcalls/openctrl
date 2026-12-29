@@ -667,6 +667,17 @@ fn a_click_does_not_go_to_what_came_there_while_openctrl_waited() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Nobody has judged that button.
+#[test]
+#[ignore = "needs a screen"]
+fn a_click_does_not_press_a_button_in_the_middle_of_it() {
+    let mut bench = Bench::with("holds");
+    let look = bench.windows.look(true).unwrap();
+    let here = control(&look, Role::Text, "Here");
+    assert_eq!(bench.run(&look, Action::Press(here.id)), Ok(None));
+    bench.expect("down window");
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn two_clicks_at_one_place_are_two_clicks() {

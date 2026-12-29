@@ -3,12 +3,15 @@
 //! All of it goes to the app alone, so the person keeps their pointer.
 
 use super::act::{Done, place_of};
-use super::ax::Element;
+use super::aim;
+use super::ax::{ANSWER, Element, Value};
 use super::drawing::{PAUSE, covers, fits, same_place, strokes, way};
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off};
 use super::input::{self, Event, Held, Input, half_done, key};
+use super::kind::kind;
 use super::page::overlap;
+use super::read::{Limits, read};
 use super::system::{self, Listed, windows};
 use super::watch::listen;
 use openctrl_core::drawing::{Drawing, Spot};
@@ -17,16 +20,68 @@ use std::time::Instant;
 
 const ESCAPE: u16 = 53;
 
-/// The middle of the part of the control that can be seen, if the mouse would reach the control there.
+/// Where a click on this control goes: the middle of the part that can be seen, or beside something else that is pressed there.
 pub fn spot_on(found: &Found, element: &Element, control: &Control) -> Result<Spot, Trouble> {
+    let mut there = None;
+    for spot in aim::spots(in_view(found, control)?) {
+        match reached(found, element, spot) {
+            Ok(hit) => match another(&hit, element, &control.name)? {
+                Some(name) => there = there.or(Some(name)),
+                None => return Ok(spot),
+            },
+            // Something lies over the middle.
+            Err(trouble) if there.is_none() => return Err(trouble),
+            Err(_) => {}
+        }
+    }
+    Err(aim::lies_on_it(&there.unwrap_or_default()))
+}
+
+/// The same for what presses nothing.
+fn middle_of(found: &Found, element: &Element, control: &Control) -> Result<Spot, Trouble> {
+    let spot = middle(in_view(found, control)?);
+    reached(found, element, spot).map(|_| spot)
+}
+
+fn in_view(found: &Found, control: &Control) -> Result<Place, Trouble> {
     let window = found.target.window.as_ref().ok_or(Trouble::Gone)?;
     let seen = overlap(control.place, window.place);
-    let (x, y) = middle(seen.ok_or_else(|| Trouble::Failed("It is out of view.".into()))?);
+    seen.ok_or_else(|| Trouble::Failed("It is out of view.".into()))
+}
+
+/// What the mouse finds there, if it belongs to this element.
+fn reached(found: &Found, element: &Element, (x, y): Spot) -> Result<Element, Trouble> {
     let hit = found.owner().at(x, y)?;
-    if !is_inside(&hit, element) && !is_inside(element, &hit) {
-        return Err(covered());
+    let is_it = is_inside(&hit, element) || is_inside(element, &hit);
+    is_it.then_some(hit).ok_or_else(covered)
+}
+
+/// The name of something in this element that is pressed by itself and would get the click.
+fn another(hit: &Element, element: &Element, wanted: &str) -> Result<Option<String>, Trouble> {
+    if !is_inside(hit, element) {
+        return Ok(None);
     }
-    Ok((x, y))
+    let mut next = hit.clone();
+    while next != *element {
+        let text = |name| next.text(name).unwrap_or_default();
+        let (role, _) = kind(&text("AXRole"), &text("AXSubrole"), "");
+        if aim::is_another(role, "", wanted) {
+            let limits = Limits {
+                until: Instant::now() + ANSWER,
+                most: 50,
+                all: false,
+            };
+            let name = read(&next, None, &limits)?.nodes.swap_remove(0).name;
+            if aim::is_another(role, &name, wanted) {
+                return Ok(Some(name));
+            }
+        }
+        let Ok(Value::One(above)) = next.get("AXParent") else {
+            break;
+        };
+        next = above;
+    }
+    Ok(None)
 }
 
 fn covered() -> Trouble {
@@ -48,7 +103,7 @@ fn dot((x, y): Spot) -> Place {
 
 /// Points at it and presses nothing, for what shows more by that.
 pub fn hover(found: &Found, signal: &Signal) -> Done {
-    let (x, y) = spot_on(found, found.element()?, found.control()?)?;
+    let (x, y) = middle_of(found, found.element()?, found.control()?)?;
     let there = [vec![Event::Move { x, y }]];
     send_mouse(found, &there, x, y, signal).map(|()| None)
 }
@@ -62,7 +117,7 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
     let onto = found.target.drop.as_ref().zip(found.drop.as_ref());
     let (onto, onto_element) = onto.ok_or(Trouble::Gone)?;
     let from = spot_on(found, found.element()?, control)?;
-    let to = spot_on(found, onto_element, onto)?;
+    let to = middle_of(found, onto_element, onto)?;
     if overlap(control.place, dot(to)).is_some() {
         return Err(same_place());
     }

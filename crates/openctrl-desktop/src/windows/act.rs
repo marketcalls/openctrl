@@ -6,6 +6,7 @@ mod field;
 mod keyboard;
 mod more;
 
+use super::aim;
 use super::around;
 use super::aside::{self, Aside};
 use super::desk::{Desk, LOOK, MOST_NODES};
@@ -21,7 +22,7 @@ use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
 use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
-use super::read::{Limits, Roots, read};
+use super::read::{Limits, Roots, read, what_it_is};
 use super::system::{self, app_of, front_window};
 use super::tree::{above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
@@ -31,7 +32,7 @@ use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
-use openctrl_core::screen::{Control, Role, Signal, Trouble};
+use openctrl_core::screen::{Control, Place, Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -346,6 +347,59 @@ impl Desk {
         self.reaches(found, element, middle).map(|()| middle)
     }
 
+    /// Where a click on this control goes: its middle, or beside something else that is pressed there.
+    fn spot_on(&self, found: &Found, element: &Element) -> Result<(i32, i32), Trouble> {
+        let window = system::seen(found.window()?).ok_or(Trouble::Gone)?;
+        let area = visible(element, window)?;
+        let place = Place {
+            x: area.left as f32,
+            y: area.top as f32,
+            width: area.width() as f32,
+            height: area.height() as f32,
+        };
+        let mut there = None;
+        for (x, y) in aim::spots(place) {
+            let spot = (x.floor() as i32, y.floor() as i32);
+            match self.another_at(found, element, spot) {
+                Ok(None) => return Ok(spot),
+                Ok(name) => there = there.or(name),
+                // Something lies over the middle.
+                Err(trouble) if there.is_none() => return Err(trouble),
+                Err(_) => {}
+            }
+        }
+        Err(aim::lies_on_it(&there.unwrap_or_default()))
+    }
+
+    /// The name of something in this element that is pressed by itself and would get the click.
+    fn another_at(
+        &self,
+        found: &Found,
+        element: &Element,
+        at: (i32, i32),
+    ) -> Result<Option<String>, Trouble> {
+        self.reaches(found, element, at)?;
+        let _aside = Aside::new(found.window()?, &[at]);
+        let hit = self.uia.at(at)?;
+        if !self.uia.is_inside(&hit, element) {
+            return Ok(None);
+        }
+        let scale = system::scale(found.window()?);
+        let wanted = &found.control()?.name;
+        let mut next = hit;
+        while next != *element {
+            let (role, name) = what_it_is(&next, scale);
+            if aim::is_another(role, &name, wanted) {
+                return Ok(Some(name));
+            }
+            let Some(above) = self.uia.parent(&next) else {
+                break;
+            };
+            next = above;
+        }
+        Ok(None)
+    }
+
     /// Whether a click at this pixel would go to it.
     fn reaches(&self, found: &Found, element: &Element, at: (i32, i32)) -> Result<(), Trouble> {
         let _aside = Aside::new(found.window()?, &[at]);
@@ -359,11 +413,14 @@ impl Desk {
             return Err(switched_off());
         }
         let element = found.element()?;
-        let middle = self.middle_of(found, element)?;
-        self.end_last_click(middle, signal)?;
-        let is_there = || self.reaches(found, element, middle);
-        found.send(&[clicks(button, middle, times)], is_there, signal)?;
-        self.clicked = Some((Instant::now(), middle));
+        let spot = self.spot_on(found, element)?;
+        self.end_last_click(spot, signal)?;
+        let is_there = || match self.another_at(found, element, spot)? {
+            Some(name) => Err(aim::lies_on_it(&name)),
+            None => Ok(()),
+        };
+        found.send(&[clicks(button, spot, times)], is_there, signal)?;
+        self.clicked = Some((Instant::now(), spot));
         Ok(None)
     }
 
@@ -398,7 +455,7 @@ impl Desk {
         }
         nobody_holds(signal)?;
         // Only now, because both of that can take a while.
-        let from = self.middle_of(found, found.element()?)?;
+        let from = self.spot_on(found, found.element()?)?;
         let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
         // Apps that see all of the way at once notice no movement. Nothing tells when they have.
         self.move_along(found, &drag(from, to), Duration::from_millis(20), signal)
