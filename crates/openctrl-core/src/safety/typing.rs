@@ -660,7 +660,7 @@ impl Judge<'_> {
                 };
                 self.does(Kind::Delete, Some(&item))
             }
-            key if !held && key.chars().count() == 1 => self.letter(control, key, writes),
+            key if !held && key.chars().count() == 1 => self.letter(control, keys, key, writes),
             key => self.shortcut(control, keys, key),
         })
     }
@@ -695,7 +695,7 @@ impl Judge<'_> {
     }
 
     /// A single letter types, or is a shortcut of a website or an app.
-    fn letter(&self, control: &Control, letter: &str, writes: bool) -> Decision {
+    fn letter(&self, control: &Control, keys: &Keys, letter: &str, writes: bool) -> Decision {
         let calculates = letter
             .chars()
             .all(|c| c.is_ascii_digit() || "+-*/=.,".contains(c));
@@ -704,7 +704,9 @@ impl Judge<'_> {
         } else if control.role == Role::Slider && letter.chars().all(|c| c.is_ascii_digit()) {
             // Browsers show the parts of a date like this. A digit there is what `set` may fill in as well.
             self.setting(control)
-        } else if calculates && !self.in_browser() && !self.in_context() {
+        } else if calculates && !self.in_browser() && !self.in_context()
+            || self.is_wanted_letter(control, keys)
+        {
             Decision::Go
         } else {
             self.unknown_keys(letter)

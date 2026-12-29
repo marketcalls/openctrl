@@ -2,10 +2,11 @@
 //! a game or a field for a signature.
 
 use super::decision::{Decision, ask, never};
-use super::judge::Judge;
+use super::judge::{Judge, says};
 use super::meaning::Meaning;
 use super::press::takes_files;
 use super::{Canvas, Written, meaning, names, place_of};
+use crate::action::Keys;
 use crate::screen::{Control, Role};
 
 impl Judge<'_> {
@@ -98,10 +99,7 @@ impl Judge<'_> {
     fn slides_to_something(&self) -> bool {
         let written = self.told.written_there.as_ref();
         let mut there = written.into_iter().flat_map(|written| &written.there);
-        there.any(|text| {
-            let words = names::read(text).words;
-            matches!(words.as_slice(), [slide, to, ..] if to == "to" && ["slide", "swipe"].contains(&slide.as_str()))
-        })
+        there.any(|text| says_to_slide(text))
     }
 
     /// Whether something that shows as a control is only moved around, such as a box with a label, in a drawing that the person
@@ -114,6 +112,55 @@ impl Judge<'_> {
     pub fn is_moved_where_they_clicked(&self, onto: &Control) -> bool {
         let clicked = self.told.painted_in(self.here().as_deref()).is_some();
         clicked && self.moves_a_shape(onto)
+    }
+
+    /// A card on a card, in a game that the person wants. What it lands on has to have a name that says nothing else, because
+    /// only a drawing has boxes that are called "OK". Pictures are sent to people the same way.
+    pub fn is_moved_in_a_game(&self, onto: &Control) -> bool {
+        let meaning = meaning::of(&names::read(&onto.name));
+        let is_a_move = matches!(meaning, Meaning::Unknown | Meaning::Harmless);
+        let mut both = self.target.control.iter().chain([onto]);
+        is_a_move
+            && self.canvas() == Some(Canvas::Game)
+            && self.moves_a_shape(onto)
+            && !both.any(|it| says_to_slide(&it.name))
+            && !self.among_messages()
+    }
+
+    /// Whether this letter belongs to the game or the drawing that the person asked for, or they said yes to this very key here.
+    /// "Play chess" holds for every place, and in a list of messages the same letter can delete. So something painted has to be
+    /// there as well.
+    pub fn is_wanted_letter(&self, control: &Control, keys: &Keys) -> bool {
+        let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        let is_area = matches!(control.role, Role::Image | Role::Group | Role::Other);
+        if !keys.key.chars().all(is_plain) || keys.shift || !is_area {
+            return false;
+        }
+        // In a dialog a letter can press a button, and in mail the next one does the same to the next message.
+        if self.in_context() || self.among_messages() {
+            return false;
+        }
+        let is_painted = control.free.is_some() || self.told.around_a_sheet;
+        is_painted && self.canvas().is_some() || self.agreed_to_key(keys)
+    }
+
+    /// With something selected, the same key can do the same to something else.
+    fn agreed_to_key(&self, keys: &Keys) -> bool {
+        let here = self.here();
+        let mut agreed = self.told.agreed_keys.iter();
+        self.target.selected.is_empty()
+            && agreed.any(|(place, key)| Some(place) == here.as_ref() && key == keys)
+    }
+
+    /// In mail and chats, whoever they are from. A photo in a message looks like something that the page paints itself.
+    fn among_messages(&self) -> bool {
+        const NAMES: [&str; 7] = [
+            "mail", "email", "webmail", "inbox", "messages", "chat", "chats",
+        ];
+        let title = self.target.window.iter().map(|window| &window.title);
+        let hosts = self.hosts();
+        let mut names = title.chain([&self.target.app.name]).chain(&hosts);
+        self.in_messenger() || names.any(|name| says(&names::read(name).words, &NAMES))
     }
 
     fn moves_a_shape(&self, onto: &Control) -> bool {
@@ -241,6 +288,12 @@ pub(crate) fn is_painted(control: Option<&Control>) -> bool {
         let holds_more = matches!(control.role, Role::Image | Role::Group | Role::Other);
         control.free.is_some() || holds_more && says_nothing
     })
+}
+
+/// "Slide to pay"
+fn says_to_slide(text: &str) -> bool {
+    let words = names::read(text).words;
+    matches!(words.as_slice(), [slide, to, ..] if to == "to" && ["slide", "swipe"].contains(&slide.as_str()))
 }
 
 /// What a box in a diagram shows as, if its label is a text of its own.

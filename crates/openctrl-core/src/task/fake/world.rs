@@ -2,7 +2,7 @@
 //! themselves, and they can misbehave.
 
 use super::rules::judge;
-use crate::action::{Action, Direction};
+use crate::action::{Action, Direction, Keys};
 use crate::drawing::Spot;
 use crate::passage::replaced;
 use crate::safety::{Approved, Canvas, Rules, Told, Verdict, Written, fake, is_painted, place_of};
@@ -200,6 +200,8 @@ pub struct World {
     pub looks: Vec<bool>,
     /// How often the task said that nobody may be there any more.
     pub left: u32,
+    /// The keys that the person said yes to, with their places.
+    agreed_keys: Vec<(String, Keys)>,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
@@ -248,6 +250,7 @@ impl World {
             looks: Vec::new(),
             judged_over: Vec::new(),
             judged_around: Vec::new(),
+            agreed_keys: Vec::new(),
             deletes: None,
             happenings: Vec::new(),
         }
@@ -321,8 +324,11 @@ impl World {
                 Action::DragAt { .. } if is_painted(approved.target().drop.as_ref()) => {
                     Some(Canvas::Game)
                 }
+                Action::Key(..) => Canvas::wanted_in(&self.words),
                 _ => None,
             },
+            around_a_sheet: self.has_a_sheet_in(approved.target().control.as_ref()),
+            agreed_keys: self.agreed_keys.clone(),
             ..Told::default()
         };
         if !matches!(approved.action(), Action::WaitFor(..)) {
@@ -336,6 +342,9 @@ impl World {
         self.risky += 1;
         if self.allowed.take() == Some(question.title) {
             let place = place_of(&target.app, target.window.as_ref());
+            if let (Action::Key(_, keys), Some(place)) = (approved.action(), &place) {
+                self.agreed_keys.push((place.clone(), keys.clone()));
+            }
             self.deletes = place.zip(question.deletes);
             return;
         }
@@ -344,12 +353,19 @@ impl World {
         }
         let said = Told {
             words: Some(self.words.clone()),
+            around_a_sheet: nobody_said.around_a_sheet,
             ..Told::default()
         };
         let by_words = self.judge(approved.action(), approved.target(), &said);
         if !matches!(by_words, Verdict::Go(_)) {
             self.wrong("A risky step without a yes");
         }
+    }
+
+    /// Whether something in front that can be drawn in begins in this control.
+    fn has_a_sheet_in(&self, around: Option<&Control>) -> bool {
+        let mut sheets = self.controls().into_iter().filter_map(|it| it.free);
+        around.is_some_and(|around| sheets.any(|it| around.place.has(it.x, it.y)))
     }
 
     pub fn front(&self) -> &Pane {
@@ -442,7 +458,12 @@ impl World {
         fit.pop().ok_or(Trouble::Gone)
     }
 
-    fn around(&self) -> Vec<String> {
+    /// What stands around this control. A page with things in it belongs to no form.
+    fn around(&self, control: Option<&Control>) -> Vec<String> {
+        let is_page = |thing: &Thing| Some(thing.control.place) == control.map(|it| it.place);
+        if self.front().things.iter().any(is_page) {
+            return Vec::new();
+        }
         let texts = |c: &Control| [Some(c.name.clone()), c.value.clone()];
         let things = self.front().things.iter();
         let texts = things.flat_map(|thing| texts(&thing.control)).flatten();
@@ -482,12 +503,12 @@ impl World {
             }
             Action::ClickAt { x, y, .. } => {
                 target.control = self.under((*x, *y));
-                target.around = self.around();
+                target.around = self.around(target.control.as_ref());
             }
             Action::DragAt { from, to } => {
                 target.control = self.under(*from);
                 target.drop = self.under(*to);
-                target.around = self.around();
+                target.around = self.around(target.control.as_ref());
             }
             _ => {}
         }
@@ -498,7 +519,7 @@ impl World {
                 return Err(self.lost());
             }
             target.control = Some(self.again(seen)?);
-            target.around = self.around();
+            target.around = self.around(target.control.as_ref());
             let fields = target_fields(&self.front().things);
             target.fields = fields;
         }
@@ -591,7 +612,7 @@ impl World {
             self.wrong("An action in another window than the AI meant");
         }
         self.still(target)?;
-        if self.around() != target.around {
+        if self.around(Some(control)) != target.around {
             return Err(Trouble::Gone);
         }
         let name = control.name.clone();

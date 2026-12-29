@@ -396,6 +396,27 @@ impl Case {
         self
     }
 
+    /// With this command the person asked for a game, or with the one before it.
+    pub fn played_in(mut self, place: &str) -> Case {
+        self.told.painted.push(Painted {
+            place: place.into(),
+            canvas: Some(Canvas::Game),
+        });
+        self
+    }
+
+    /// Something that the app paints itself lies in what gets the key.
+    pub fn around_a_sheet(mut self) -> Case {
+        self.told.around_a_sheet = true;
+        self
+    }
+
+    /// The person said yes to pressing this in this place before.
+    pub fn agreed_to_key(mut self, place: &str, text: &str) -> Case {
+        self.told.agreed_keys.push((place.into(), keys(text)));
+        self
+    }
+
     /// By its number in the grid. What stands there was read, and `over` can add something.
     pub fn pointed(mut self) -> Case {
         self.told.written_there.get_or_insert_default();

@@ -27,9 +27,9 @@ photo and draw it" and "play chess with me" need that.
 7. **A button can change a photo, and no list shows it.** Then the AI is not told that nothing happened, or it would turn the photo
    twice. It is told that only the picture shows a change, and has to look at it before it goes on. A task does not count as
    standing still while something painted changes.
-8. **The other side of a game needs time.** The AI can look again as long as the board changes, or three times while it does not.
-   It can also wait, up to ten times after each of its own moves. A wait sees only the list of controls, so it always takes all of
-   its time when the answer is painted.
+8. **The other side of a game needs time.** The AI can look again as long as the board changes. After three looks in a row
+   without any change, the task ends. The AI can also wait, up to ten times after each of its own moves. A wait sees only the list
+   of controls, so it always takes all of its time when the answer is painted.
 
 ## Safety
 
@@ -42,6 +42,14 @@ photo and draw it" and "play chess with me" need that.
 - That also holds for the next commands in the same app or site, for five minutes, so "a little higher" does not ask again.
 - Dragging is judged at both ends and asks once, too: "Drag this here?". "Slide to pay" always asks. So does something dropped on
   "Upload" or "Attach files", except inside a drawing that the person asked for.
+- A single letter or digit asks "Press w?", because in a list of messages it can delete. It does not ask in a game or a drawing
+  that the person asked for, if something painted is there. In mail, in chats and in a dialog it always asks. Capital letters,
+  signs, Return, Delete and keys that are held together are judged as everywhere else.
+- After a yes to "Press w?", the same key in the same app or site does not ask again during this task. Every other key does, and
+  so does typing there. In mail, in chats, in a list and where something is selected, the same key asks each time, because it
+  could delete the next message.
+- In a game that the person asked for, a card goes onto a card without a question, also where each card is a control with a name.
+  "Upload", "Trash", "Buy", "OK", something from a list, and mail and chats still ask.
 - In a drawing that the person asked for, words are a part of it. A box called "Order Router" is no button.
 - Deleting something in a drawing asks "Delete what is selected here?" and no longer names the whole drawing.
 - A field for a signature always asks, and so does a line beside the words "Sign here" or "Signature" in a picture, such as in a

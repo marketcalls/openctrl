@@ -384,7 +384,7 @@ impl Judge<'_> {
         if !matches!(started, Decision::Go) {
             return started;
         }
-        if self.is_moved_where_they_clicked(onto) {
+        if self.is_moved_where_they_clicked(onto) || self.is_moved_in_a_game(onto) {
             return Decision::Go;
         }
         // What was read there may have asked for it as well, but there it stays among the same things.

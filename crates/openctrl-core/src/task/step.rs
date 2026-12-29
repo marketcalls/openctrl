@@ -6,11 +6,11 @@ use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
 use super::words;
 use super::{Consent, Outcome};
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::safety::{Painted, Question, Told, Verdict, is_painted, only_shows, place_of};
 use crate::scene::{State, Step};
-use crate::screen::{Control, Look, Settled, Target, Trouble, visible};
+use crate::screen::{Control, Look, Role, Settled, Target, Trouble, visible};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -180,6 +180,10 @@ impl Run<'_, '_> {
             if agreed.is_none() && doing != self.memory.progress.now() {
                 self.begin(doing.clone());
             }
+            // The rules see only the page that gets a key, and not the board on it.
+            let look = &self.memory.newest.look;
+            let has_sheets = |it: &Control| !page::sheets_in(it, look).is_empty();
+            self.memory.told.around_a_sheet = target.control.as_ref().is_some_and(has_sheets);
             let (verdict, risky) = self.verdict(action, &target);
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
@@ -235,6 +239,9 @@ impl Run<'_, '_> {
                     sites.push(site);
                 }
             }
+            let key = agreed.as_ref();
+            let key = key.and_then(|(_, target)| key_there(action, target));
+            self.memory.told.agreed_keys.extend(key);
             let allows = agreed.as_ref().and_then(|(yes, _)| yes.allows.clone());
             if let Action::OpenUrl(address) = action {
                 self.memory.told.opens(address, agreed.is_some());
@@ -353,6 +360,8 @@ impl Run<'_, '_> {
             let told = &self.memory.told;
             nobody_said.words = Some(String::new());
             nobody_said.agreed_sites = told.agreed_sites.clone();
+            nobody_said.agreed_keys = told.agreed_keys.clone();
+            nobody_said.around_a_sheet = told.around_a_sheet;
             nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
             nobody_said.canvas = told.canvas();
@@ -739,6 +748,18 @@ fn site(action: &Action, target: &Target) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The key that the person agreed to with a yes to this step, and where. It says nothing about any other key, so it is no `site`.
+/// In a field a letter is only written, and elsewhere the same one may be a command.
+fn key_there(action: &Action, target: &Target) -> Option<(String, Keys)> {
+    let role = target.control.as_ref()?.role;
+    let writes = matches!(role, Role::TextField | Role::TextArea | Role::PasswordField);
+    let Action::Key(_, keys) = action else {
+        return None;
+    };
+    let place = place_of(&target.app, target.window.as_ref());
+    Some((place.filter(|_| !writes)?, keys.clone()))
 }
 
 /// With the real values instead of the placeholders. Nothing if there is one that must not be filled in.

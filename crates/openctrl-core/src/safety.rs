@@ -30,7 +30,7 @@ mod visited;
 #[cfg(test)]
 mod ways_around;
 
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::screen::{Running, Target, Window};
 pub use canvas::{Canvas, Painted, Written};
@@ -87,6 +87,9 @@ pub struct Told {
     pub read_in: Vec<String>,
     /// By host, or by id for an app. The person said yes to opening them or to typing there during this task.
     pub agreed_sites: Vec<String>,
+    /// The person said yes to pressing exactly this key in this place during this task. It says nothing about any other key, and
+    /// nothing about typing there. In mail, in a list and where something is selected, each one asks again.
+    pub agreed_keys: Vec<(String, Keys)>,
     /// Private apps by id, and private sites by host, that the person allowed during this task.
     pub allowed: Vec<String>,
     /// Where the person was when the request came: the front window at that moment, by host or app id.
@@ -98,6 +101,8 @@ pub struct Told {
     pub fills_in_secret: bool,
     /// Only for a click at a point of the picture and for a line: what the computer recognized there. No list has it.
     pub written_there: Option<Written>,
+    /// Something that the app paints itself lies in the control, such as the board on a page. The keys of the page play it.
+    pub around_a_sheet: bool,
     /// The person has just chosen this very point themselves, by its number in a grid over the window. Only together with
     /// `written_there`, so that the rules know what stands at it.
     pub points_there: bool,

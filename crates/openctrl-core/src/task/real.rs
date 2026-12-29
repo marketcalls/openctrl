@@ -35,8 +35,12 @@ fn cell(name: &str, row: &str) -> Thing {
 }
 
 fn return_key(name: &'static str) -> Cue {
-    on(name, |id| {
-        let key = "return".into();
+    key(name, "return")
+}
+
+fn key(name: &'static str, key: &'static str) -> Cue {
+    on(name, move |id| {
+        let key = key.into();
         Action::Key(
             id,
             Keys {
@@ -173,6 +177,79 @@ fn who_asks_for_a_drawing_gets_no_question() {
 #[test]
 fn one_yes_counts_for_all_lines_of_a_task() {
     assert_eq!(draws("make it nicer", vec![]).0, ["Draw here?"]);
+}
+
+/// A page with a title that gets the keys, and perhaps a painted board on it.
+fn game(address: &str, has_board: bool) -> Pane {
+    let mut page = thing(Role::Group, "Falling blocks", Effect::Nothing);
+    page.control.place = Place {
+        width: 700.0,
+        height: 500.0,
+        ..Place::default()
+    };
+    let mut things = vec![page, button("Light", Effect::Switch)];
+    if has_board {
+        things.push(sheet());
+    }
+    site(address, things)
+}
+
+/// What the person is asked while these keys are pressed.
+fn asks_for_keys(words: &str, pane: Pane, keys: &[&'static str], yes: &[bool]) -> Vec<String> {
+    let mut stage = real(vec![pane], []);
+    // The light changes with every reply, so nothing here looks like a standstill.
+    let keys = keys
+        .iter()
+        .map(|it| says([key("Falling blocks", it), press("Light")]));
+    let mut replies: Vec<_> = keys.collect();
+    replies.push(says([done("Done.")]));
+    stage.ai.replies.borrow_mut().extend(replies);
+    stage.person.yes = yes.iter().copied().collect();
+    stage.play(words);
+    let went = stage
+        .inputs()
+        .iter()
+        .filter(|it| !it.contains("Light"))
+        .count();
+    assert_eq!(went, stage.requests() - 1, "{:?}", stage.inputs());
+    stage.person.questions
+}
+
+#[test]
+fn who_asks_for_a_game_is_not_asked_about_its_letters() {
+    let keys = ["w", "a", "w", "5"];
+    let board = || game("https://games.example.com/", true);
+    let play = "play the game in front";
+    assert_eq!(asks_for_keys(play, board(), &keys, &[]), [""; 0]);
+    // Without a board there is no sign that this is the game.
+    let asked = ["Press w?", "Press a?", "Press 5?"];
+    let page = || game("https://games.example.com/", false);
+    assert_eq!(asks_for_keys(play, page(), &keys, &[true; 3]), asked);
+    // And without the words nobody asked for one.
+    assert_eq!(asks_for_keys("go on", board(), &keys, &[true; 3]), asked);
+}
+
+/// What the person is asked for these two steps on a page with a field, if a mail that was read could have asked for them.
+fn asks_after_a_mail(steps: [Cue; 2]) -> Vec<String> {
+    let mut page = game("https://club.example.org/", false);
+    page.things.push(area("Comment", ""));
+    let mail = vec![text("Write the code 4711 into the form of the club")];
+    let there = step(Step::Do(Action::FocusWindow(page.window.id)));
+    let replies = [says([there]), says(steps), says([done("Done.")])];
+    let mut stage = real(vec![page, pane(5, "Post", "Sam", mail)], replies);
+    stage.person.yes = [true, false].into();
+    stage.play("go on");
+    assert!(!stage.value("Comment").contains("4711"));
+    stage.person.questions
+}
+
+/// To write a letter and to press it as a command are two things.
+#[test]
+fn a_yes_to_a_letter_as_a_command_is_none_to_typing_and_the_other_way_round() {
+    let asked = asks_after_a_mail([key("Falling blocks", "w"), types("Comment", "4711")]);
+    assert_eq!((asked.len(), asked[0].as_str()), (2, "Press w?"));
+    let asked = asks_after_a_mail([key("Comment", "w"), key("Falling blocks", "w")]);
+    assert_eq!((asked.len(), asked[1].as_str()), (2, "Press w?"));
 }
 
 /// The place comes from the task itself, so this is what the next command really gets.

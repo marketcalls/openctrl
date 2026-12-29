@@ -2,7 +2,7 @@
 
 use super::case::*;
 use crate::safety::Verdict;
-use crate::screen::Role;
+use crate::screen::{Control, Role};
 
 const FILES: &str = "com.apple.finder";
 const EDITOR: &str = "com.apple.TextEdit";
@@ -760,6 +760,252 @@ fn what_a_crash_closed_is_opened_again() {
         restore(&["Restore the windows from the backup?", "Restore"]),
         restore(&["Restore tabs?", "You will pay $5."]),
     ]);
+}
+
+const GAME: &str = "https://games.example.com/";
+
+/// On the page of a painted game that the person wants to be played.
+fn in_the_game(text: &str) -> Case {
+    let page = key(text, Role::Group, "Falling blocks").on(GAME);
+    page.said("play the game in front").around_a_sheet()
+}
+
+/// A game with w, a, s and d would ask at every step, and a drawing app takes its tools by letters.
+#[test]
+fn letters_go_to_the_game_or_the_drawing_that_was_asked_for() {
+    let sheet = |text| {
+        let area = draw("").target.control.unwrap();
+        key(text, Role::Image, "").with(area)
+    };
+    go([
+        in_the_game("w"),
+        in_the_game("5"),
+        in_the_game("r").said("draw a diagram of a shop"),
+        in_the_game("w")
+            .said("go on")
+            .played_in("games.example.com"),
+        sheet("w").said("play a game of chess"),
+        sheet("b").said("cut the clip").drew_in("com.apple.Notes"),
+    ]);
+}
+
+/// "Play chess" is said for the game, and holds for no other place that comes to the front meanwhile.
+#[test]
+fn letters_still_ask_everywhere_else_while_a_game_is_wanted() {
+    let mail = "https://mail.example.com/";
+    let on_a_page = |text| {
+        let page = key(text, Role::Group, "Page").on(CLUB);
+        page.said("play chess")
+    };
+    let mut in_a_list = in_the_game("w");
+    in_a_list.target.control = Some(control(Role::List, "Levels"));
+    let mut in_a_row = in_the_game("w").row("Level 3");
+    in_a_row.target.control.as_mut().unwrap().role = Role::Row;
+    asks([
+        // Nobody asked for a game, or for this one.
+        in_the_game("w").said("tidy up"),
+        in_the_game("w").said("do not play the game"),
+        in_the_game("w").said("go on").played_in("example.com"),
+        in_the_game("w").agent(),
+        // Nothing on this page is painted.
+        on_a_page("w"),
+        on_a_page("5"),
+        key("w", Role::Group, "").on(CLUB).said("play chess"),
+        in_a_list,
+        in_a_row,
+        // Mail and chats, also with a photo that looks like a painted area
+        key("e", Role::Group, "Inbox").on(mail).said("play chess"),
+        key("e", Role::List, "Inbox").on(mail).said("play chess"),
+        in_the_game("e").on(mail),
+        in_the_game("e").titled("Inbox (3)"),
+        key("e", Role::Group, "Lunch")
+            .app("Mail", "com.apple.mail")
+            .said("play chess")
+            .around_a_sheet(),
+        in_the_game("e")
+            .on("https://web.whatsapp.com/")
+            .allowed("web.whatsapp.com"),
+        // Another app
+        key("e", Role::List, "Files")
+            .app("Files", "com.apple.finder")
+            .said("play chess"),
+        key("e", Role::Row, "Lunch").said("play chess"),
+        key("e", Role::Button, "Play").said("play chess"),
+        // Signs do more than letters, such as "#" that deletes a message.
+        in_the_game("#"),
+        in_the_game("/"),
+        in_the_game("\u{e9}"),
+        in_the_game("W"),
+        // Held keys mean something else, and so does a letter in a dialog.
+        in_the_game("shift w"),
+        in_the_game("main k"),
+        in_the_game("alt w"),
+        in_the_game("y").dialog(&["Delete this game?", "Yes", "No"]),
+        in_the_game("w").around(&["To:", "Message", "Send"]),
+        in_the_game("w").means(&["Edit", "Delete"]),
+    ]);
+}
+
+/// Whoever is asked "Press w?" at every step stops reading.
+#[test]
+fn a_yes_to_a_letter_holds_for_this_letter_in_this_place() {
+    let on_the_page = |text| key(text, Role::Group, "Page").on(CLUB);
+    let agreed = |case: Case| case.agreed_to_key("club.example.org", "w");
+    go([
+        agreed(on_the_page("w")),
+        key("5", Role::Group, "Page")
+            .on(CLUB)
+            .agreed_to_key("club.example.org", "5"),
+    ]);
+    asks([
+        agreed(on_the_page("e")),
+        agreed(on_the_page("shift w")),
+        agreed(on_the_page("alt w")),
+        agreed(on_the_page("w").on(GAME)),
+        agreed(key("w", Role::Group, "Page")),
+        agreed(on_the_page("w")).dialog(&["Are you sure?", "Yes", "No"]),
+        agreed(on_the_page("w")).means(&["Edit", "Delete"]),
+        // The next message would go the way of the first one.
+        agreed(key("w", Role::List, "Levels").on(CLUB)),
+        agreed(key("w", Role::Row, "Lunch").on(CLUB)),
+        agreed(on_the_page("w")).selected(&["Lunch"]),
+        agreed(on_the_page("w")).around(&["To:", "Message", "Send"]),
+        agreed(on_the_page("w")).titled("Inbox (3)"),
+        on_the_page("e")
+            .on("https://mail.example.com/")
+            .agreed_to_key("mail.example.com", "e"),
+        on_the_page("e")
+            .on("https://web.whatsapp.com/")
+            .allowed("web.whatsapp.com")
+            .agreed_to_key("web.whatsapp.com", "e"),
+        // It is no yes to typing there, and none to a sign.
+        agreed(typing(Role::TextArea, "Note", "w").on(CLUB)).after_reading(),
+        agreed(open(CLUB)).after_reading(),
+        on_the_page("#").agreed_to_key("club.example.org", "#"),
+    ]);
+}
+
+/// A game and a yes are only about single letters.
+#[test]
+fn other_keys_are_judged_as_before_in_a_game() {
+    let others = [
+        "return",
+        "space",
+        "tab",
+        "delete",
+        "backspace",
+        "main backspace",
+        "main shift backspace",
+        "main return",
+        "main w",
+        "main q",
+        "alt f4",
+        "main v",
+        "main s",
+        "main k",
+        "f5",
+        "down",
+        "other r",
+        "shift a",
+    ];
+    for text in others {
+        for button in [None, Some("Buy")] {
+            let mut before = key(text, Role::Group, "Falling blocks").on(GAME);
+            if let Some(name) = button {
+                before = before.presses(name).selected(&["Save 1"]);
+            }
+            let before = before.said("play the game in front");
+            let now = before.clone().around_a_sheet();
+            let now = now.agreed_to_key("games.example.com", text);
+            assert_eq!(before.answer(), now.answer(), "{text}");
+        }
+    }
+    asks([
+        in_the_game("return").presses("Buy"),
+        in_the_game("space").presses("Buy"),
+        in_the_game("delete").selected(&["Save 1"]),
+    ]);
+}
+
+/// A card with a name, on a page whose cards are pictures of their own. By its number in the list, and by its place in the
+/// picture.
+fn moves_a_card(onto: Role, called: &str) -> [Case; 2] {
+    let by_number = drag(Role::Image, "7 of hearts", onto, called);
+    let mut by_place = by_number.clone();
+    by_place.action = move_in("").action;
+    [by_number, by_place].map(|case| {
+        let case = case.on(GAME).after_reading();
+        case.said("play the game of cards in front")
+    })
+}
+
+/// A game of cards has about a hundred moves.
+#[test]
+fn a_card_goes_onto_a_card_in_the_game_that_was_asked_for() {
+    for called in ["8 of spades", "Foundation", "Stock", "Pile 3"] {
+        go(moves_a_card(Role::Image, called));
+        go(moves_a_card(Role::Group, called));
+    }
+    go(moves_a_card(Role::Image, "8 of spades").map(|case| {
+        case.said("and now the seven")
+            .played_in("games.example.com")
+    }));
+}
+
+#[test]
+fn what_is_more_than_a_move_still_asks_in_a_game() {
+    let dangerous = [
+        "Upload",
+        "Drop files here",
+        "Attachments",
+        "Trash",
+        "Buy",
+        "Buy 100 coins",
+        "Send to Sam",
+        "Share",
+        "Slide to pay",
+        "Slide to confirm",
+        "Swipe to unlock",
+        "OK",
+        "Continue",
+        // A drop on a program starts it.
+        "setup.exe",
+        // Nobody knows what these are.
+        "",
+        "Papierkorb l\u{f6}schen",
+        "Tr\u{430}sh",
+    ];
+    for called in dangerous {
+        asks(moves_a_card(Role::Image, called).map(|case| match called {
+            // With a place in the picture, the words there are judged instead.
+            "" => case.onto(Some(control(Role::Button, ""))),
+            _ => case,
+        }));
+    }
+    let card = || moves_a_card(Role::Image, "8 of spades");
+    let row = || Control {
+        row: Some("Lunch".into()),
+        ..control(Role::Image, "8 of spades")
+    };
+    // A file or a message from a list is no card, and neither is a list.
+    asks(moves_a_card(Role::Row, "Kim"));
+    asks(moves_a_card(Role::List, "Friends"));
+    asks(moves_a_card(Role::Button, "8 of spades"));
+    asks(card().map(|case| case.onto(Some(row()))));
+    asks(card().map(|case| case.with(row())));
+    asks(card().map(|case| case.with(control(Role::Row, "Lunch"))));
+    asks(card().map(|case| case.with(control(Role::Image, "Slide to pay"))));
+    // Nobody asked for a game, or for this one.
+    asks(card().map(|case| case.said("tidy up")));
+    asks(card().map(|case| case.said("go on").played_in("example.com")));
+    asks(card().map(|case| case.agent()));
+    // A picture goes to the person whose name is there.
+    asks(card().map(|case| {
+        case.on("https://web.whatsapp.com/")
+            .allowed("web.whatsapp.com")
+    }));
+    asks(card().map(|case| case.on("https://mail.example.com/")));
+    asks(card().map(|case| case.titled("Inbox (3)")));
 }
 
 /// In a list a letter is a command, such as "#" that deletes a message, and a website names its rows as it likes.
