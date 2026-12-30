@@ -683,8 +683,8 @@ impl Desk {
         };
         let before = under();
         found.send(&turns.collect::<Vec<_>>(), is_there, signal)?;
-        // Many pages begin to move a moment later. At the end of a page nothing moves, so this is not for long.
-        wait_until(SIGN / 2, || under() != before);
+        // Many pages begin to move a moment later, and a busy computer needs longer. At the end of a page nothing moves.
+        wait_until(SIGN, || under() != before);
         Ok(None)
     }
 

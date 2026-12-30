@@ -8,6 +8,15 @@ step of that order gets its own plan in `docs/plans/`, and the owner sees it bef
 
 Run `scripts/check.sh` before every commit. It is the same check as in CI.
 
+## Vision
+
+**No keyboard and no mouse.** openctrl is there so that people can work hands-free: they say what they want, in their own
+language, and it happens. Every feature is measured by that:
+
+- Everything can be done by voice from start to end, also setting it up, correcting it and stopping it.
+- Nothing waits for a click or a key. Keys and buttons may exist, but never as the only way.
+- A step that sends somebody back to the keyboard or the mouse is a fault, like a crash.
+
 ## Owner's decisions
 
 These cannot be seen from the code.

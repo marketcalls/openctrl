@@ -16,11 +16,12 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN,
-    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+    BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SE_ERR_NOASSOC,
+    SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{GUID, HSTRING, PWSTR, w};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
 /// Why something did not open, in the words of the system.
 pub type Outcome = Result<(), String>;
@@ -342,29 +343,40 @@ fn execute(what: String, then: impl FnOnce(Outcome) + Send + 'static) {
     run(what, String::new(), then);
 }
 
+/// A Windows for servers has no app that only shows a picture, but one to change it.
+pub fn show_picture(file: &Path, then: impl FnOnce(Outcome) + Send + 'static) {
+    let file = file.display().to_string();
+    std::thread::spawn(move || {
+        let shown = with_com(|| {
+            ask_windows(w!("open"), &file, "").or_else(|_| ask_windows(w!("edit"), &file, ""))
+        });
+        then(shown);
+    });
+}
+
 /// Can take seconds, so it gets its own thread.
 fn run(what: String, with: String, then: impl FnOnce(Outcome) + Send + 'static) {
-    std::thread::spawn(move || {
-        let done = with_com(|| {
-            // SAFETY: all texts live until the call returns.
-            unsafe {
-                ShellExecuteW(
-                    None,
-                    w!("open"),
-                    &HSTRING::from(&what),
-                    &HSTRING::from(&with),
-                    None,
-                    SW_SHOWNORMAL,
-                )
-            }
-        });
-        // Everything up to 32 is an error. The system left its reason with the thread.
-        then(if done.0 as usize > 32 {
-            Ok(())
-        } else {
-            Err(windows::core::Error::from_thread().message())
-        });
-    });
+    std::thread::spawn(move || then(with_com(|| ask_windows(w!("open"), &what, &with))));
+}
+
+fn ask_windows(verb: PCWSTR, what: &str, with: &str) -> Outcome {
+    // SAFETY: all texts live until the call returns.
+    let done = unsafe {
+        ShellExecuteW(
+            None,
+            verb,
+            &HSTRING::from(what),
+            &HSTRING::from(with),
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Everything up to 32 is an error. The reason is with the thread, but only until the next call, and not for this one.
+    match done.0 as usize as u32 {
+        33.. => Ok(()),
+        SE_ERR_NOASSOC => Err("Windows knows no app that opens this.".into()),
+        _ => Err(windows::core::Error::from_thread().message()),
+    }
 }
 
 pub fn with_com<T>(work: impl FnOnce() -> T) -> T {

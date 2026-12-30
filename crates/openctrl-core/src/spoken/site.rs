@@ -18,7 +18,7 @@ const PHRASES: [(&[&str], &str); 7] = [
 ];
 const WEB: [&str; 3] = ["www", "https", "http"];
 /// With these a person opens a page. Its name comes next.
-const OPENING: [&[&str]; 24] = [
+pub(super) const OPENING: [&[&str]; 24] = [
     &["open"],
     &["open", "up"],
     &["opening"],
@@ -50,7 +50,7 @@ const VERBS: [&str; 15] = [
     "share", "add", "copy", "invite", "use",
 ];
 /// What follows these may be meant for somebody else.
-const TELLING: [&str; 15] = [
+pub(super) const TELLING: [&str; 15] = [
     "tell", "message", "write", "send", "type", "say", "saying", "reply", "text", "ask", "post",
     "mail", "email", "forward", "dictate",
 ];
@@ -70,11 +70,11 @@ const BETWEEN: [&str; 28] = [
     "ok", "hey", "no", "not", "wait", "sorry", "actually", "instead", "i", "mean", "meant", "said",
     "um", "uh", "er", "hmm", "oops", "comma",
 ];
-const WHICH: [&str; 13] = [
+pub(super) const WHICH: [&str; 13] = [
     "the", "a", "an", "my", "our", "your", "their", "his", "her", "this", "that", "these",
     "another",
 ];
-const PAGES: [&str; 10] = [
+pub(super) const PAGES: [&str; 10] = [
     "website", "site", "webpage", "page", "homepage", "link", "url", "address", "portal", "domain",
 ];
 /// Where a page opens, as in "in a new tab example dot com".
@@ -105,7 +105,7 @@ const SPOTS: [&str; 27] = [
     "third", "last", "next", "same", "other", "every",
 ];
 /// What a command goes on with after an address.
-const AFTER: [&str; 17] = [
+pub(super) const AFTER: [&str; 17] = [
     "and", "then", "or", "but", "slash", "in", "on", "with", "using", "for", "to", "from",
     "please", "now", "again", "quickly", "thanks",
 ];

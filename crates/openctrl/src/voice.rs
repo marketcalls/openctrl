@@ -7,12 +7,13 @@ pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
 use openctrl_core::sentence::Sentences;
+use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment};
 use std::any::Any;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 /// What listening needs from this computer. Tests bring their own.
@@ -31,6 +32,8 @@ pub trait Body {
     fn had_microphone(&self) -> bool;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
+    /// By host, as the person has set them.
+    fn usual_sites(&self) -> Vec<String>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
     fn plays(&mut self) -> bool;
     /// Whether another program uses a microphone right now, such as for a call. Then the person talks to somebody else.
@@ -81,6 +84,20 @@ pub fn listen<B: Body>(
     show(moment);
 }
 
+/// Hands on what was heard, with the sites that the person says often as they are written.
+fn tells(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
+    let known = move |words: String| with_usual_sites(&words, &sites);
+    Box::new(move |heard| {
+        let heard = match heard {
+            Heard::SoFar(words) => Heard::SoFar(known(words)),
+            Heard::English(words) => Heard::English(known(words)),
+            Heard::Final(words) => Heard::Final(known(words)),
+            other => other,
+        };
+        let _ = tell.send(heard); // nobody waits for them any more
+    })
+}
+
 /// The last moment, or the problem that ended it.
 fn attend<B: Body>(
     body: &mut B,
@@ -105,9 +122,12 @@ fn attend<B: Body>(
     }
     let mut microphone = body.microphone().map_err(|trouble| no_sound(&trouble))?;
     let (tell, heard) = channel();
-    let recognizer = body.recognize(Box::new(move |words| {
-        let _ = tell.send(words); // nobody waits for them after a cancel
-    }));
+    // Into a field goes what was said.
+    let sites = match aim {
+        Aim::Bar => body.usual_sites(),
+        Aim::Field => Vec::new(),
+    };
+    let recognizer = body.recognize(tells(sites, tell));
     let recognizer = recognizer.ok_or_else(|| lost(Lost::CannotLoad))?;
     let mut now = Listening {
         loading: true,
@@ -367,6 +387,7 @@ pub mod tests {
         pub final_words: &'static str,
         pub final_english: Option<&'static str>,
         pub translated_from: Option<&'static str>,
+        pub sites: Vec<String>,
         /// How many samples come at once.
         pub piece: usize,
     }
@@ -394,6 +415,7 @@ pub mod tests {
                 final_words: "see you at five",
                 final_english: None,
                 translated_from: None,
+                sites: Vec::new(),
                 piece: 160,
             }
         }
@@ -529,6 +551,10 @@ pub mod tests {
                 english: self.final_english,
                 translated_from: self.translated_from,
             }))
+        }
+
+        fn usual_sites(&self) -> Vec<String> {
+            self.sites.clone()
         }
 
         fn plays(&mut self) -> bool {
@@ -725,6 +751,40 @@ pub mod tests {
             translated_from: None,
         };
         assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
+    }
+
+    /// The bar shows the right one while the person still speaks, because their site may open before the end.
+    #[test]
+    fn a_site_that_they_say_often_is_understood_from_the_first_word_to_the_last() {
+        let world = |aim| {
+            let mut world = World::new([
+                Next::Sound,
+                so_far("go to open cattle.in"),
+                Next::Sound,
+                RELEASED,
+            ]);
+            world.sites = vec!["openkettle.in".into()];
+            world.final_words = "open cattle dot in போ";
+            world.final_english = Some("Go to the Open Cattle website.");
+            world.run(aim)
+        };
+        let shown = world(Aim::Bar).0;
+        let words = |moment: &Moment| match moment {
+            Moment::Listening(now) => Some(now.words.clone()),
+            _ => None,
+        };
+        let last = shown.iter().filter_map(words).next_back();
+        assert_eq!(last.as_deref(), Some("go to openkettle.in"));
+        let expected = Wish {
+            words: "open openkettle.in போ".into(),
+            english: Some("Go to the openkettle.in website.".into()),
+            spoken: true,
+            translated_from: None,
+        };
+        assert_eq!(shown.last(), Some(&Moment::Over(expected)));
+        // A letter gets what was said.
+        let expected = over("open cattle dot in போ");
+        assert_eq!(world(Aim::Field).0.last(), Some(&expected));
     }
 
     #[test]

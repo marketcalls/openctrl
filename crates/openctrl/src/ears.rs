@@ -585,6 +585,11 @@ impl Body for ThisComputer<'_> {
         Some(Box::new(recording))
     }
 
+    fn usual_sites(&self) -> Vec<String> {
+        let settings = self.settings.as_ref();
+        settings.map_or_else(Vec::new, |settings| settings.speech.sites.clone())
+    }
+
     fn plays(&mut self) -> bool {
         microphone::computer_plays()
     }

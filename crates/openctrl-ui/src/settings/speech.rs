@@ -412,6 +412,21 @@ impl SettingsWindow {
                 self.speech.microphone.clone(),
             )
             .debug_selector(|| about_microphone),
+            row(
+                "Sites you say often",
+                match settings.speech.sites.len() {
+                    0 => "Add those that are heard wrong.".to_string(),
+                    1 => settings.speech.sites[0].clone(),
+                    count => format!("You added {count}."),
+                },
+                theme,
+                self.leads_to(
+                    "Change",
+                    "Change the sites you say often",
+                    View::UsualSites,
+                    cx,
+                ),
+            ),
         ]);
         const WHEN: &str = "only while you hold the key or the bar shows that it listens";
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);

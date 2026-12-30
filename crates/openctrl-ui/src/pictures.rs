@@ -737,6 +737,7 @@ fn settings_pages() {
         ("permissions-again", View::Permissions),
         ("apps", View::HiddenApps),
         ("sites", View::HiddenSites),
+        ("usual-sites", View::UsualSites),
         ("messengers", View::Messengers),
     ];
     for (look, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {
@@ -756,6 +757,10 @@ fn settings_pages() {
                         model: "large".into(),
                     }),
                     agents: name == "ai",
+                    speech: openctrl_core::settings::Speech {
+                        sites: vec!["example.com".into()],
+                        ..Default::default()
+                    },
                     ..Settings::default()
                 },
                 known: known_apps(),
