@@ -994,8 +994,26 @@ fn it_is_told_to_use_the_tool() {
     for needed in ["`do_steps`", "`say`", "`done`", "main+shift+t"] {
         assert!(text.contains(needed), "{needed}");
     }
-    for wrong in ["one JSON object", "You have no tools", "\"press\""] {
+    for wrong in ["one JSON object", "You have no tools"] {
         assert!(!text.contains(wrong), "{wrong}");
+    }
+}
+
+/// An agent can keep the description of a tool to itself. Then its model knows the name of the tool and not how a step is written.
+#[test]
+fn it_is_told_how_every_step_is_written() {
+    let how_of = |request: &Request, sees| {
+        let text = rules(request, sees, true);
+        let at = text.find("{\"").expect("no description of the steps");
+        serde_json::from_str::<Value>(&text[at..]).unwrap()
+    };
+    let hears = Request {
+        hears: true,
+        ..request()
+    };
+    for (sees, request) in [(true, &request()), (false, &hears)] {
+        let the_tool_says = openctrl_core::steps::list_at_once(sees, request.hears);
+        assert_eq!(how_of(request, sees), the_tool_says);
     }
 }
 

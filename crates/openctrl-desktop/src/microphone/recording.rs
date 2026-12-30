@@ -469,12 +469,12 @@ mod tests {
 
     #[test]
     fn a_microphone_that_sends_nothing_at_all_is_noticed() {
+        const PATIENCE: Duration = Duration::from_millis(30);
         let fake = Fake::new(&[Ok(16_000)]);
-        let mut recorder = Recorder::start(fake.clone(), Duration::from_millis(30)).unwrap();
         let start = Instant::now();
-        assert_eq!(recorder.next(AT_ONCE), None);
+        let mut recorder = Recorder::start(fake.clone(), PATIENCE).unwrap();
         assert_eq!(recorder.next(SOON), Some(Event::OnlySilence));
-        assert!(start.elapsed() < SOON);
+        assert!(start.elapsed() >= PATIENCE, "it can still come");
         assert_eq!(recorder.next(AT_ONCE), None, "once");
         fake.sound(0.1, 1_600);
         samples(recorder.next(SOON));

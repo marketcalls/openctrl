@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a finished package and shows that the program in it recognizes speech: the voice of the system reads a sentence into
 # a file, and the installed openctrl has to understand it. First with what it brought along, then with a large model of 463 MB,
-# which this loads. For a try of the workflow "Release". Do not run it on your own computer: it replaces openctrl and removes
+# which this loads. For a try of the packages in CI. Do not run it on your own computer: it replaces openctrl and removes
 # it. Usage: try-speech.sh 0.1.0
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
