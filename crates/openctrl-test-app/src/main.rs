@@ -1,7 +1,7 @@
 //! One window with one text field. Reports as JSON lines what reaches it, never the text itself.
 //!
 //! Events: `focused` when typing would go into the field, `changed` with the number of characters in it, and `full_screen`
-//! when `--full-screen` was given and the change is complete.
+//! when `--full-screen` was given and the change is complete. With `--tone` it plays a quiet tone until it ends.
 //!
 //! With `--controls` the window has one of every kind of control instead, and every event names the control that it is about.
 //! `--many` adds 200 buttons, `--ticking` a text that never rests, `--sheet` an empty area to draw in, and `--movable` lets the
@@ -24,7 +24,7 @@ fn main() {
                 sheet: wants("--sheet"),
             });
         } else {
-            mac::run(wants("--full-screen"));
+            mac::run(wants("--full-screen"), wants("--tone"));
         }
     }
 

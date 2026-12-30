@@ -106,9 +106,9 @@ const MATS: &[&str] = &[
     "yoga", "door", "bath", "floor", "play", "mouse", "gym", "exercise", "prayer", "a", "the", "ek",
 ];
 /// Before or behind the verb.
-const NOT: &[&str] = &["मत", "नहीं", "नही", "नको", "mat", "nahi", "nahin", "nako"];
+pub(super) const NOT: &[&str] = &["मत", "नहीं", "नही", "नको", "mat", "nahi", "nahin", "nako"];
 /// Only behind it.
-const NOT_NEEDED: &[&str] = &[
+pub(super) const NOT_NEEDED: &[&str] = &[
     "வேண்டாம்",
     "வேணாம்",
     "vendam",
@@ -123,7 +123,7 @@ const NOT_NEEDED: &[&str] = &[
 /// "Do", before one of these.
 const TO_DO: &[&str] = &["பண்ண", "செய்ய", "panna", "seyya", "करना", "karna"];
 /// The ends of "do not …" in one word, as in "அனுப்பாதே".
-const DO_NOT: &[&str] = &["ாதே", "ாதீங்க", "ாதீர்கள்", "adhe", "athe", "adheenga", "atheenga"];
+pub(super) const DO_NOT: &[&str] = &["ாதே", "ாதீங்க", "ாதீர்கள்", "adhe", "athe", "adheenga", "atheenga"];
 const BUT: &[&str] = &[
     "लेकिन",
     "मगर",

@@ -439,9 +439,9 @@ impl SettingsWindow {
                         .into_any_element(),
                     "What you say goes to Sarvam",
                     format!(
-                        "openctrl sends your voice there {WHEN}. It cannot hide anything in a voice, as it does in text. By \
-                         default Sarvam keeps it for 30 days and trains its AI with it. You can turn that off in your account \
-                         there."
+                        "openctrl sends your voice there {WHEN}, and the sound of a clip if you ask what is said in it. It cannot \
+                         hide anything in a voice, as it does in text. By default Sarvam keeps it for 30 days and trains its AI \
+                         with it. You can turn that off in your account there."
                     ),
                     theme,
                 )

@@ -26,6 +26,8 @@ const IN_ONE_STEP: f64 = 50.0;
 const MOST_SECONDS: f64 = 60.0;
 /// For something that takes long. Then the AI looks for itself how far it is.
 const MOST_MINUTES: f64 = 30.0;
+/// For what an app plays. A longer clip needs several steps, so that the person sees something of it in between.
+const MOST_HEARD: f64 = 10.0;
 const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
 const LINES_AGAIN: &str = "It needs lines, words or both. \"lines\" has to be the path of an SVG picture and nothing else, such as \
@@ -37,7 +39,7 @@ const USUAL_SIZE: f32 = 18.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 38] = [
+static OFFERS: [Offer; 39] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -153,6 +155,13 @@ static OFFERS: [Offer; 38] = [
         &["appears?", "gone?", "news?", "minutes"],
     ),
     (
+        "listen",
+        "Listens to the sound of the app in front, and gives you the words that are spoken in it: a clip, an episode, a lecture or \
+         a voice message. It has to play already. Put it last, and you are asked again when it is over, when nothing plays, or \
+         after these minutes.",
+        &["minutes"],
+    ),
+    (
         "look",
         "Gives you a new picture of the window. For what no list can say: a photo, a drawing, a board, a chart, or whether \
          something looks right. Put it last.",
@@ -222,7 +231,7 @@ static OFFERS: [Offer; 38] = [
 
 /// Steps that work no app. A coding agent has its own ways to explain, to ask and to answer, and it hears nothing as long as a
 /// call lasts.
-const TALK: [&str; 5] = ["watch", "show", "ask", "say", "done"];
+const TALK: [&str; 6] = ["watch", "listen", "show", "ask", "say", "done"];
 
 /// Steps that work with the files of a project. A coding agent has its own ways for that, too, and its person decides there what
 /// it may write.
@@ -238,21 +247,26 @@ const FILES: [&str; 6] = [
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
 const WITH_PICTURE: [&str; 5] = ["look", "keep", "click_at", "drag_at", "save_picture"];
 
-fn offers(sees: bool) -> impl Iterator<Item = &'static Offer> {
-    let works = move |(step, ..): &&Offer| sees || !WITH_PICTURE.contains(step);
+/// Not every computer can listen to what an app plays.
+const WITH_SOUND: [&str; 1] = ["listen"];
+
+fn offers(sees: bool, hears: bool) -> impl Iterator<Item = &'static Offer> {
+    let works = move |(step, ..): &&Offer| {
+        (sees || !WITH_PICTURE.contains(step)) && (hears || !WITH_SOUND.contains(step))
+    };
     OFFERS.iter().filter(works)
 }
 
-/// The list of steps as a schema, for an AI that understands pictures or one that does not. With numbers, a piece of a reply that
-/// arrives twice cannot look like one more step.
-pub fn list(sees: bool) -> Value {
-    offer(offers(sees), true)
+/// The list of steps as a schema, for an AI that understands pictures or one that does not, on a computer that can listen to an app
+/// or one that cannot. With numbers, a piece of a reply that arrives twice cannot look like one more step.
+pub fn list(sees: bool, hears: bool) -> Value {
+    offer(offers(sees, hears), true)
 }
 
 /// Only the steps that work the apps, for a list that arrives as a whole.
 pub fn list_of_actions() -> Value {
     offer(
-        offers(false).filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
+        offers(false, false).filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
         false,
     )
 }
@@ -265,7 +279,7 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
             let mut needed = vec!["do"];
             for part in *parts {
                 let name = part.trim_end_matches('?');
-                known.insert(name.into(), kind(name));
+                known.insert(name.into(), kind(step, name));
                 if name == *part {
                     needed.push(name);
                 }
@@ -287,7 +301,7 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
     json!({"type": "array", "items": {"anyOf": steps}})
 }
 
-fn kind(part: &str) -> Value {
+fn kind(step: &str, part: &str) -> Value {
     match part {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
         "also" | "news" => json!({"type": "boolean"}),
@@ -297,7 +311,14 @@ fn kind(part: &str) -> Value {
             json!({"type": "number", "description": "In visible pages, such as 0.5. At most 50."})
         }
         "seconds" => json!({"type": "number", "description": "At most 60."}),
-        "minutes" => json!({"type": "number", "description": "At most 30."}),
+        "minutes" => {
+            let most = if step == "listen" {
+                MOST_HEARD
+            } else {
+                MOST_MINUTES
+            };
+            json!({"type": "number", "description": format!("At most {most}.")})
+        }
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
         "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
         "what" => {
@@ -509,6 +530,11 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
             let time = Duration::from_secs_f64(minutes * 60.0);
             return parts.nothing_else(Step::Watch(until, time));
+        }
+        "listen" => {
+            let minutes = parts.number_up_to("minutes", MOST_HEARD)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            return parts.nothing_else(Step::Listen(time));
         }
         "look" => return parts.nothing_else(Step::Look),
         "keep" => return parts.nothing_else(Step::Keep),
@@ -973,6 +999,10 @@ mod tests {
                 r#"{"n":1,"do":"watch","gone":"minutes left","minutes":30}"#,
                 watch(None, Some("minutes left"), 1800),
             ),
+            (
+                r#"{"n":1,"do":"listen","minutes":10}"#,
+                Step::Listen(Duration::from_secs(600)),
+            ),
             (r#"{"n":1,"do":"look"}"#, Step::Look),
             (r#"{"n":1,"do":"keep"}"#, Step::Keep),
             (
@@ -1312,7 +1342,7 @@ mod tests {
     }
 
     /// The examples of what an AI is offered now.
-    fn offered(sees: bool) -> Vec<(&'static str, Step)> {
+    fn offered(sees: bool, hears: bool) -> Vec<(&'static str, Step)> {
         let needs_picture = |step: &Step| {
             matches!(
                 step,
@@ -1324,19 +1354,25 @@ mod tests {
         };
         let mut all: Vec<_> = all().into_iter().collect();
         all.retain(|(_, step)| sees || !needs_picture(step));
+        all.retain(|(_, step)| hears || !matches!(step, Step::Listen(_)));
         all
     }
 
     #[test]
     fn what_the_ai_is_offered_is_what_openctrl_understands() {
-        assert_eq!(
-            list(false)["items"]["anyOf"].as_array().unwrap().len(),
-            offered(false).len()
-        );
-        let list = list(true);
+        for (sees, hears) in [(false, false), (false, true), (true, false)] {
+            assert_eq!(
+                list(sees, hears)["items"]["anyOf"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                offered(sees, hears).len()
+            );
+        }
+        let list = list(true, true);
         let all = list["items"]["anyOf"].as_array().unwrap();
-        assert_eq!(all.len(), offered(true).len());
-        for (offer, (json, _)) in all.iter().zip(offered(true)) {
+        assert_eq!(all.len(), offered(true, true).len());
+        for (offer, (json, _)) in all.iter().zip(offered(true, true)) {
             let step: Value = serde_json::from_str(json).unwrap();
             assert_eq!(offer["properties"]["do"]["enum"][0], step["do"]);
             assert_eq!(offer["additionalProperties"], false);
@@ -1413,9 +1449,9 @@ mod tests {
 
     #[test]
     fn a_step_with_a_missing_part_is_not_a_step() {
-        let list = list(true);
+        let list = list(true, true);
         let all = list["items"]["anyOf"].as_array().unwrap();
-        for (offer, (json, _)) in all.iter().zip(offered(true)) {
+        for (offer, (json, _)) in all.iter().zip(offered(true, true)) {
             let step: Value = serde_json::from_str(json).unwrap();
             let name = step["do"].as_str().unwrap();
             for part in step.as_object().unwrap().keys() {
@@ -1493,7 +1529,7 @@ mod tests {
             };
             assert_eq!(pages, expected);
         }
-        assert!(list(false).to_string().contains("At most 50"));
+        assert!(list(false, true).to_string().contains("At most 50"));
     }
 
     #[test]
@@ -1526,6 +1562,10 @@ mod tests {
             r#"{"n":1,"do":"wait_for","text":"Sent","seconds":3600}"#,
             r#"{"n":1,"do":"read_on","about":7}"#,
             r#"{"n":1,"do":"read_on","control":7}"#,
+            r#"{"n":1,"do":"listen","minutes":10.1}"#,
+            r#"{"n":1,"do":"listen","minutes":0}"#,
+            r#"{"n":1,"do":"listen"}"#,
+            r#"{"n":1,"do":"listen","control":7,"minutes":1}"#,
             r#"{"n":1,"do":"watch","minutes":0}"#,
             r#"{"n":1,"do":"watch","minutes":31}"#,
             r#"{"n":1,"do":"watch"}"#,

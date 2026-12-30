@@ -19,6 +19,8 @@ pub mod mac;
 pub mod microphone;
 #[cfg(target_os = "macos")]
 pub mod permissions;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod playing;
 mod press;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod projects;

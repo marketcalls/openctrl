@@ -17,6 +17,7 @@ use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task as Saved;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Approved, Rules};
@@ -495,6 +496,10 @@ impl Ai for Stage {
 
 impl Tools for Stage {
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
+        None
+    }
+
+    fn hears(&self) -> Option<Box<dyn Hears>> {
         None
     }
 

@@ -4,7 +4,7 @@ use super::{engine, forget_tasks};
 use crate::services::LastAgent;
 use crate::system::settings_folder;
 use crate::tools::RealTools;
-use crate::{home_and_ears, this_computer};
+use crate::{home_and_ears, models, this_computer};
 use openctrl_ui::{Events, Job, NewVersion, Options, Updater};
 use std::io::{BufReader, stdin};
 use std::process::ExitCode;
@@ -24,14 +24,15 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
     }
     let events = Events::new(true);
     let computer = this_computer(&folder);
+    let models = models();
     let engine = engine(
         computer.clone(),
-        RealTools::new(folder.clone()),
+        RealTools::new(folder.clone()).with_speech(models.clone()),
         &folder,
         move |event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
-    let (home, ears) = home_and_ears(folder, LastAgent::default(), computer);
+    let (home, ears) = home_and_ears(folder, LastAgent::default(), computer, models);
     let (_, never) = futures::channel::mpsc::unbounded();
     openctrl_ui::run(options, engine, home, ThisVersion, ears, never, || {});
     ExitCode::SUCCESS

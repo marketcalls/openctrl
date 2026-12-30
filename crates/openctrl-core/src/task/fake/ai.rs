@@ -92,6 +92,8 @@ pub struct FakeAi {
     pub pictures: RefCell<Vec<Option<MaskedPicture>>>,
     /// The kept ones, in the same way.
     pub kept: RefCell<Vec<Option<MaskedPicture>>>,
+    /// Whether each request offers to listen to an app.
+    pub hears: RefCell<Vec<bool>>,
     pub sees: Cell<bool>,
     pub refuses_pictures: Cell<bool>,
     /// Goes on with its steps although it was told to end.
@@ -185,6 +187,7 @@ impl Ai for FakeAi {
         self.world.borrow_mut().not_after_the_end("A request");
         self.asked.borrow_mut().push(as_text(request));
         self.thoughts.borrow_mut().push(request.thought);
+        self.hears.borrow_mut().push(request.hears);
         self.pictures.borrow_mut().push(request.picture.clone());
         self.kept.borrow_mut().push(request.kept.clone());
         if (request.picture.is_some() || request.kept.is_some()) && self.refuses_pictures.get() {

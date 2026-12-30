@@ -131,6 +131,7 @@ impl Hands<'_> {
             budget: Budget::default(),
             computer: Computer::default(),
             workshop: None,
+            hears: None,
         };
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();

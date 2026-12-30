@@ -4,6 +4,7 @@ mod computer;
 mod conversation;
 mod earlier;
 mod files;
+mod listen;
 mod memory;
 mod no_questions;
 mod page;
@@ -51,6 +52,7 @@ mod tests;
 use crate::Wish;
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
+use crate::hearing::Hears;
 use crate::learned::Record;
 use crate::projects::Workshop;
 use crate::safety::{Painted, Question, Told, Verdict};
@@ -179,6 +181,8 @@ pub struct Worker<'a> {
     pub computer: Computer,
     /// Where it writes software for the person. Nothing if it cannot do that here.
     pub workshop: Option<&'a dyn Workshop>,
+    /// Turns what an app plays into words. Nothing if it cannot do that here, and then the AI is not told of the step.
+    pub hears: Option<&'a dyn Hears>,
 }
 
 #[derive(Debug)]

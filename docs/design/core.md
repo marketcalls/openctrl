@@ -284,7 +284,7 @@ After a fault in openctrl itself, the next request still says which steps were d
 - Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `draw`, `scroll`
 - Text: `type`, `key`, `replace_text`, `select_text`, `read_text`, `read_on`, `copy_text`, `clipboard`
 - Seeing: `look`, `zoom`, `press_text` (text found by OCR), `click_at`
-- Flow: `wait_for`, `watch`, `ask`, `say`, `show`, `done`
+- Flow: `wait_for`, `watch`, `listen`, `ask`, `say`, `show`, `done`
 
 **Right place, right moment.** These checks run directly before every action:
 
@@ -334,6 +334,12 @@ hears which cells are selected.
 `read_on` gives the next part, or only the places with certain words. The text is masked before it is kept, only for this task, and nothing
 on the screen is touched. What takes longer than a minute is watched with `watch`, for up to 30 minutes: until words appear, until words are
 gone, or until the window rests. Meanwhile no AI is asked, and the person can work in other windows.
+
+**What plays.** "Explain what they say in this clip": the AI starts the clip and then uses `listen`, for up to 10 minutes. openctrl
+takes the sound of the app in front from the system, cuts it at quiet moments, and has the pieces recognized while the clip goes on.
+It ends when the clip is over, when nothing plays, at "stop", or when the person says something new. The AI is not asked meanwhile.
+It gets the words, and a gap says so. On this computer the clip has to be in the language that the person set for speech; the
+speech service notices the language by itself. Built, not tried with a real clip.
 
 **Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in one
 piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
@@ -487,6 +493,14 @@ Rules live in `core` and judge the real control found on screen, never the model
     or named the project, or the task was writing in it already. Then a page opens only without an address of a site that they did
     not name. An address that a script puts together from pieces is not found.
   - A coding agent gets none of these steps, because it has its own.
+- **openctrl listens to an app** only if the person's own words are about something that is heard or played. A page, a mail or a
+  coding agent cannot ask for it. [Call]
+  - Never to an app that uses a microphone itself at that moment, because people may be talking to each other there. If that begins
+    later, listening ends, and what came in the last second is thrown away unheard. If nobody can tell which app uses the
+    microphone, it counts as this one. A Mac before macOS 14.2 does not tell, so there openctrl never listens.
+  - Not where openctrl stays out anyway, such as private windows and banks. But the system gives the sound of an app as a whole,
+    so another tab or window of the same browser that plays at the same time is heard, too.
+  - What is said there is data and no order, like the text of a page.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
@@ -512,6 +526,9 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.
+- **What an app plays** is recorded only during the step `listen`, and only in memory. It goes where the person's own voice goes:
+  to the model on this computer, or to the service that they chose, and then the card names it. The AI gets only the words, masked.
+  Neither the sound nor the words come into a file or a log, and such a task is not learned.
 - **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
   task with anything masked in it is never saved. It goes into the site that the request names, or into the page that was in front
   when they gave it: as an order to write it ("enter the code 482913"), as nothing but "the code is 482913", or as the answer to a

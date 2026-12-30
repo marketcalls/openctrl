@@ -1,10 +1,12 @@
 //! One task with the AI, from the person's words to the last scene.
 
+use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
 use crate::face::{Face, Meant};
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::hearing::Hears;
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
@@ -63,6 +65,8 @@ pub trait Tools: Send + Sync + 'static {
     fn rules(&self) -> Result<Rules, Problem>;
     /// Where openctrl writes software for the person. Nothing if it cannot do that here.
     fn workshop(&self) -> Option<Box<dyn Workshop>>;
+    /// Listens to what an app plays. Nothing if openctrl cannot do that here. Asked for every request, so it begins with nothing yet.
+    fn hears(&self) -> Option<Box<dyn Hears>>;
     /// Whether the person wants to be asked before something is sent, deleted or bought.
     fn asks(&self) -> bool;
     /// Who pressed a key or a button last. Known only while the watch is on.
@@ -259,6 +263,8 @@ impl Job {
             return;
         };
         self.rest.has_opened(self.opened);
+        // The AI hears of it now as well, or it would be asked something else later. Nothing is recorded yet.
+        let hears = tools.hears().map(|_| &NotYet as &dyn Hears);
         let mut worker = Worker {
             desktop: &mut OnlyLooks(desktop),
             ai,
@@ -268,6 +274,7 @@ impl Job {
             budget: tools.budget(),
             computer,
             workshop: None, // what the AI writes waits until they have finished speaking
+            hears,
         };
         worker.go_on(self.rest);
     }
@@ -428,7 +435,7 @@ impl Job {
         let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
-        let workshop = tools.workshop();
+        let (workshop, hears) = (tools.workshop(), tools.hears());
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,
@@ -442,6 +449,7 @@ impl Job {
             },
             computer,
             workshop: workshop.as_deref(),
+            hears: hears.as_deref(),
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -1023,6 +1031,7 @@ pub mod tests {
     use super::*;
     use crate::face::{PATIENCE, face};
     use openctrl_core::ai::Turn;
+    use openctrl_core::hearing::{self, Heard};
     use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
     use openctrl_core::projects::{Projects, Shown};
@@ -1117,6 +1126,34 @@ pub mod tests {
         pub cannot_look: Mutex<bool>,
         /// Where software is written. Without it, nobody can.
         pub projects: Mutex<Option<PathBuf>>,
+        /// What is said in the clip. Without it, nobody can listen. And how often somebody did.
+        pub clip: Mutex<Option<String>>,
+        pub listened: Mutex<usize>,
+    }
+
+    /// Hears everything at once.
+    struct Clip(FakeTools);
+
+    impl Hears for Clip {
+        fn listen(
+            &self,
+            _: &Running,
+            most: Duration,
+            _: &Signal,
+            _: &mut dyn FnMut() -> bool,
+        ) -> Result<Heard, Trouble> {
+            *self.0.0.listened.lock().unwrap() += 1;
+            let words = self.0.0.clip.lock().unwrap().clone().unwrap_or_default();
+            Ok(Heard {
+                parts: vec![hearing::Part::Words(words)],
+                time: most,
+                end: hearing::End::Quiet,
+            })
+        }
+
+        fn service(&self) -> Option<String> {
+            None
+        }
     }
 
     /// Software can be written here, and nothing shows it.
@@ -1158,6 +1195,11 @@ pub mod tests {
         fn workshop(&self) -> Option<Box<dyn Workshop>> {
             let folder = self.0.projects.lock().unwrap().clone()?;
             Some(Box::new(Shelf(folder)))
+        }
+
+        fn hears(&self) -> Option<Box<dyn Hears>> {
+            let can = self.0.clip.lock().unwrap().is_some();
+            can.then(|| Box::new(Clip(self.clone())) as Box<dyn Hears>)
         }
 
         fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {

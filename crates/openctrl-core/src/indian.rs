@@ -2,6 +2,7 @@
 //! correct them. A service for speech writes them in their own letters or in Latin ones, so both are here.
 
 pub mod asks;
+pub mod hearing;
 pub mod orders;
 
 use crate::short::Short;
@@ -449,13 +450,9 @@ pub const SHORT: &[(Short, &[&str])] = &[
 /// "Please" and "now".
 pub const POLITE: &[&str] = &["कृपया", "अभी", "இப்போ", "దయచేసి"];
 
+const PLAYS_IN_ENGLISH: &[&str] = &["music", "song", "video", "film", "movie"];
 /// What can play, also the English words in the letters of the language. The longer forms are what it is called as the object.
 const PLAYS: &[&str] = &[
-    "music",
-    "song",
-    "video",
-    "film",
-    "movie",
     // Hindi and Marathi
     "गाना",
     "गाने",
@@ -1061,7 +1058,7 @@ pub fn stops_what_plays(text: &str) -> bool {
     let is_closed =
         verbs.iter().any(|word| is(CLOSED, word)) && verbs.iter().any(|word| does(word));
     let is_known = |word: &&str| stops(word) || is(CLOSED, word) || does(word);
-    is(PLAYS, what)
+    (is(PLAYS, what) || is(PLAYS_IN_ENGLISH, what))
         && (is_closed || verbs.iter().any(|word| stops(word)))
         && verbs.iter().all(is_known)
 }

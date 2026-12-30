@@ -1,11 +1,14 @@
 //! What a task needs, from this computer and from the person's settings.
 
+use crate::clip;
 use crate::ending::{Problem, ai_failed, problem};
 use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
+use crate::models::Models;
 use crate::purse::Purse;
 use openctrl_core::ai::AiTrouble;
+use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::Rules;
@@ -26,6 +29,8 @@ pub struct RealTools {
     folder: PathBuf,
     purse: Purse,
     learned: Learned,
+    /// What understands speech on this computer. Without it, openctrl listens to no app.
+    models: Option<Models>,
 }
 
 impl RealTools {
@@ -34,6 +39,14 @@ impl RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
             folder,
+            models: None,
+        }
+    }
+
+    pub fn with_speech(self, models: Models) -> RealTools {
+        RealTools {
+            models: Some(models),
+            ..self
         }
     }
 
@@ -86,6 +99,10 @@ impl Tools for RealTools {
 
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         Here::new().map(|here| Box::new(here) as Box<dyn Workshop>)
+    }
+
+    fn hears(&self) -> Option<Box<dyn Hears>> {
+        clip::here(&self.settings()?, self.models.as_ref()?)
     }
 
     fn asks(&self) -> bool {
@@ -303,6 +320,16 @@ mod tests {
     fn software_can_be_written_on_this_computer() {
         let tools = RealTools::new(std::env::temp_dir().join("openctrl-no-settings"));
         assert!(tools.workshop().is_some());
+    }
+
+    /// Only looks at what is there.
+    #[test]
+    fn nobody_listens_without_something_that_understands_speech() {
+        let folder = std::env::temp_dir().join("openctrl-no-settings");
+        assert!(RealTools::new(folder.clone()).hears().is_none());
+        let store = openctrl_speech::Store::new(folder.join("no-models"));
+        let tools = RealTools::new(folder).with_speech(Models::new(store));
+        assert!(tools.hears().is_none());
     }
 
     #[test]

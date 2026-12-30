@@ -106,6 +106,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | New actions wait while the user speaks during a task | 4 |
 | Watches a window for up to 30 minutes, such as a download, an export or another AI, without AI cost and while the person works elsewhere (built, not tried on a real download) | 1 |
 | Reads a long text on the screen in parts, or only the places with certain words, without scrolling (built, not tried with a real AI) | 1 |
+| Listens to what the app in front plays, up to 10 minutes at a time, and explains, sums up or writes down what is said there; only if the person asks for it, never to the microphone and never to a call (built, not tried) | 1 |
 
 ## AI models and cost
 

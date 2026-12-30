@@ -24,6 +24,8 @@ pub struct Request {
     /// One that the AI wants to go on seeing, such as the photo that it draws. It comes before the other one.
     pub kept: Option<MaskedPicture>,
     pub thought: Thought,
+    /// openctrl can listen to what an app plays here. Only then the AI is told of that step.
+    pub hears: bool,
 }
 
 /// How long the AI may think before it answers. A better answer comes later.
@@ -57,6 +59,8 @@ pub enum Step {
     ReadOn(Option<String>),
     /// Something that takes long. The next turn comes when it is over, and never later than that.
     Watch(Until, Duration),
+    /// What the app in front plays becomes words for the next turn. No longer than that.
+    Listen(Duration),
     /// Something is drawn over the screen for the person.
     Show(Sketch<Aim>),
     /// Works on the software that the AI writes for the person.

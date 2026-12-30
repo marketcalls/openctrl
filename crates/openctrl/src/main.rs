@@ -8,6 +8,8 @@
 ))]
 mod benchmark;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod clip;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod draft;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod ears;
@@ -118,10 +120,12 @@ fn run(
 ) {
     let folder = system::settings_folder();
     let computer = this_computer(&folder);
-    let engine = engine::LocalEngine::new(computer.clone(), tools::RealTools::new(folder.clone()));
+    let models = models();
+    let tools = tools::RealTools::new(folder.clone()).with_speech(models.clone());
+    let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
-    let (home, ears) = home_and_ears(folder, last_agent.clone(), computer);
+    let (home, ears) = home_and_ears(folder, last_agent.clone(), computer, models);
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
         let (listens, works) = (ears.is_wanted(), engine.works());
@@ -153,16 +157,21 @@ fn this_computer(folder: &std::path::Path) -> system::ThisComputer {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn models() -> models::Models {
+    let store = openctrl_speech::Store::new(system::speech_folder())
+        .with_packed(system::packed_speech_folder());
+    models::Models::new(store)
+}
+
 /// The settings load and delete the models that the ears use.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn home_and_ears(
     folder: std::path::PathBuf,
     last_agent: services::LastAgent,
     computer: system::ThisComputer,
+    models: models::Models,
 ) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
-    let store = openctrl_speech::Store::new(system::speech_folder())
-        .with_packed(system::packed_speech_folder());
-    let models = models::Models::new(store);
     let (ears, orders) =
         ears::RealEars::start(folder.clone(), models.clone(), computer.spoken.clone());
     let speech = speech_page::SpeechPage::new(models, orders);

@@ -22,6 +22,7 @@ use event::{Tell, outcome};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
+use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Approved, Rules};
@@ -379,6 +380,10 @@ impl<T: Tools> Measured<T> {
 impl<T: Tools> Tools for Measured<T> {
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         self.tools.workshop()
+    }
+
+    fn hears(&self) -> Option<Box<dyn Hears>> {
+        self.tools.hears()
     }
 
     fn last_press(&self) -> openctrl_desktop::Press {

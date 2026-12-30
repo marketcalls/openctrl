@@ -14,6 +14,7 @@ mod formula;
 mod given;
 mod judge;
 mod known;
+mod listening;
 mod made;
 mod making;
 mod meaning;
@@ -101,8 +102,8 @@ pub struct Told {
     /// The person's own words. Nothing if a coding agent or another program asks, because then nobody knows them.
     pub words: Option<String>,
     /// What they mean in English, if they are in another language and a service translated them. It is for the AI. A rule may take
-    /// a doubt from it, but no permission, because the person has not seen it. Only that they want a drawing is believed, because
-    /// that saves a question and allows nothing else.
+    /// a doubt from it, but no permission, because the person has not seen it. Only that they want a drawing or want something
+    /// listened to is believed, because that saves a question or lets openctrl hear what plays, and allows nothing else.
     pub english: Option<String>,
     /// What they had asked for right before, if all they say now is "undo that". It is no part of this request.
     pub takes_back: Option<String>,

@@ -360,7 +360,11 @@ mod tests {
     }
 
     fn begin(tools: &FakeTools) -> Draft {
-        let wish = Wish::spoken("make a new note", None);
+        begin_with(tools, "make a new note")
+    }
+
+    fn begin_with(tools: &FakeTools, words: &str) -> Draft {
+        let wish = Wish::spoken(words, None);
         *tools.0.no_questions.lock().unwrap() = true;
         let draft = Draft::begin(Arc::new(tools.clone()), &wish, Job::new(wish.clone()));
         let begin = Instant::now();
@@ -403,6 +407,29 @@ mod tests {
         let written = file();
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(written.as_deref(), Some("a"), "{scene:?}");
+    }
+
+    /// The AI plans it already, and it is not asked twice. Only its plan would be different without the step.
+    #[test]
+    fn a_clip_is_recorded_only_when_they_have_finished() {
+        let words = "what do they say in this clip";
+        let steps = vec![Step::Listen(Duration::from_secs(60))];
+        let tools = FakeTools::saying([steps, vec![Step::Say("They say hello.".into())]]);
+        *tools.0.clip.lock().unwrap() = Some("Hello.".into());
+        let draft = begin_with(&tools, words);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(*tools.0.listened.lock().unwrap(), 0);
+        assert_eq!(*tools.0.asked.lock().unwrap(), 1);
+        let mut job = Job::new(Wish::spoken(words, None));
+        job.was_thought_about(Some(draft));
+        let (scene, _) = run(job, &tools);
+        assert_eq!(*tools.0.listened.lock().unwrap(), 1, "{scene:?}");
+        assert_eq!(
+            *tools.0.asked.lock().unwrap(),
+            2,
+            "once early and once after it"
+        );
+        assert!(format!("{scene:?}").contains("They say hello"), "{scene:?}");
     }
 
     /// It knows what it thought before its first steps, and the other one does not.
@@ -546,6 +573,7 @@ mod tests {
                 budget: Default::default(),
                 computer: computer.clone(),
                 workshop: None,
+                hears: None,
             };
             let told = openctrl_core::safety::Told {
                 words: Some(words.into()),

@@ -159,7 +159,7 @@ fn terminals() -> Vec<(u32, u32)> {
 }
 
 /// Every process, with the one that started it.
-fn parents() -> Vec<(u32, u32)> {
+pub(crate) fn parents() -> Vec<(u32, u32)> {
     let mut found = Vec::new();
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,

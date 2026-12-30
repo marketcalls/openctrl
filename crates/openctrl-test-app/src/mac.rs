@@ -1,13 +1,15 @@
 use mach2::mach_time::mach_absolute_time;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSControlTextEditingDelegate, NSTextField, NSTextFieldDelegate, NSWindow,
+    NSControlTextEditingDelegate, NSSound, NSTextField, NSTextFieldDelegate, NSWindow,
     NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSData, NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 use std::cell::OnceCell;
 use std::io::Write;
 
@@ -142,11 +144,43 @@ fn write(event: &str, about: &str, chars: Option<usize>) {
     let _ = out.flush();
 }
 
-pub fn run(full_screen: bool) {
+/// One second of a tone that begins and ends in the same place, as a file in memory.
+fn tone() -> Vec<u8> {
+    const RATE: u32 = 48_000;
+    const TONE: f32 = 440.0;
+    let sample = |at: u32| {
+        let angle = at as f32 / RATE as f32 * TONE * std::f32::consts::TAU;
+        (angle.sin() * f32::from(i16::MAX) * 0.2) as i16
+    };
+    let sound: Vec<u8> = (0..RATE).flat_map(|at| sample(at).to_le_bytes()).collect();
+    let length = sound.len() as u32;
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((36 + length).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    // Plain numbers in one channel.
+    file.extend([1_u16, 1].map(u16::to_le_bytes).concat());
+    file.extend([RATE, RATE * 2].map(u32::to_le_bytes).concat());
+    file.extend([2_u16, 16].map(u16::to_le_bytes).concat());
+    file.extend(b"data");
+    file.extend(length.to_le_bytes());
+    file.extend(sound);
+    file
+}
+
+fn play_tone() -> Option<Retained<NSSound>> {
+    let sound = NSSound::initWithData(NSSound::alloc(), &NSData::with_bytes(&tone()))?;
+    sound.setLoops(true);
+    sound.play().then_some(sound)
+}
+
+pub fn run(full_screen: bool, with_tone: bool) {
     let main = MainThreadMarker::new().expect("main runs on the main thread");
     let app = NSApplication::sharedApplication(main);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = Delegate::new(full_screen, main);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    let _tone = with_tone.then(play_tone); // plays as long as somebody has it
     app.run();
 }

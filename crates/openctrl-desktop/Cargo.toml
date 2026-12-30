@@ -50,11 +50,12 @@ objc2-vision = { version = "0.3.2", default-features = false, features = [
 ] }
 security-framework = "3.7"
 
-# Only pictures of the front app's own windows. The media parts are left out.
+# Only pictures of the front app's own windows, and the sound that it plays. The media parts are left out.
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "bitflags",
     "block2",
+    "dispatch2",
     "libc",
     "objc2-core-foundation",
     "objc2-core-graphics",

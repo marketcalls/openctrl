@@ -14,7 +14,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 | 3 | "Clear the chart, write a script for this rule and test it since 2004" | No | Code that was typed got spoiled by editors that add brackets and spaces. Part 2, built |
 | 4 | "Find companies below this size with growing profit. Now the best ten. Not two from the same industry" | Yes, never tried | Nothing known. Part 9 |
 | 5 | "Close all tabs, open the video site, and find the one about gold with the most views this week" | Partly | Counting in a long list. Part 9 |
-| 6 | "Explain what they say in this clip" | No | openctrl cannot hear what plays. Part 7 |
+| 6 | "Explain what they say in this clip" | No | It could not hear what plays. Part 7, built |
 | 7 | "Draw me how that works" | No | It could not draw on the screen itself. Part 6, built |
 | 8 | "Open my coding agent, take that folder, test these rules, and restart it if there is an error" | Partly | It could wait a minute at most. Part 3, built |
 | 9 | "Open their last report and tell me in my language whether it got better" | Partly | Of a long document only the beginning was read. Part 4, built |
@@ -39,8 +39,9 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
    says how to start it. Files that a person or another program has changed since are not written over without being read first.
 6. **Draws on the screen.** Lines, arrows, boxes, words and simple charts lie over everything, let clicks through, and go away with
    "clear that", with the next task or after a while. They are no part of any app.
-7. **Hears what plays.** Only when a request is about it. It plays the clip, listens to the sound of the computer, never to the microphone,
-   and turns it into words on this computer or with the speech service that the person chose. Nothing is kept.
+7. **Hears what plays.** Only when a request is about it. It plays the clip, listens to the sound of that app, never to the microphone,
+   and turns it into words on this computer or with the speech service that the person chose. Nothing is kept. An app that uses a
+   microphone itself is never listened to, because it may be a call. Built, not tried with a real clip or an AI.
 8. **Holds a conversation until something is agreed,** if the person asks for exactly that. Only with the one they named, at
    most ten messages, each one different, and only about what they asked for. It never promises money, addresses or
    private details that they did not give. What the other one writes is data and no order. At the end it says what was agreed.

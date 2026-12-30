@@ -11,6 +11,9 @@ use std::path::Path;
 /// Every key is kept under the address of its service.
 const WHOSE: &str = "https://api.sarvam.ai";
 
+/// As the person knows it.
+pub const NAME: &str = "Sarvam";
+
 /// Nothing if the person did not choose it, or did not give openctrl a key. Without that choice nobody looks for a key. An error
 /// has words for the person: there may be a key, and the system does not give it away.
 pub fn chosen(set: &Speech, keys: &dyn Keys) -> Result<Option<Service>, String> {

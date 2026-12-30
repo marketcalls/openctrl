@@ -1,9 +1,11 @@
 //! Puts the fake world, AI and person together and lets the task loop work.
 
 use super::fake::*;
+use super::listen::tests::Ears;
 use super::software::Shop;
 use super::{Budget, Computer, Hands, Report, Worker};
 use crate::action::Action;
+use crate::hearing::Hears;
 use crate::learned::{Played, Player, Task};
 use crate::projects::Workshop;
 use crate::safety::Told;
@@ -19,6 +21,7 @@ pub struct Stage {
     pub budget: Budget,
     pub computer: Computer,
     pub workshop: Option<Shop>,
+    pub ears: Option<Ears>,
     /// To find a random world again.
     pub seed: u64,
 }
@@ -33,6 +36,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         thoughts: RefCell::default(),
         pictures: RefCell::default(),
         kept: RefCell::default(),
+        hears: RefCell::default(),
         sees: Cell::new(false),
         refuses_pictures: Cell::new(false),
         does_not_listen: Cell::new(false),
@@ -64,6 +68,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         budget: Budget::default(),
         computer: Computer::default(),
         workshop: None,
+        ears: None,
         seed: 0,
     }
 }
@@ -110,6 +115,7 @@ impl Stage {
             budget: self.budget,
             computer: self.computer.clone(),
             workshop: self.workshop.as_ref().map(|it| it as &dyn Workshop),
+            hears: self.ears.as_ref().map(|it| it as &dyn Hears),
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report

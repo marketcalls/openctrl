@@ -2,6 +2,7 @@
 //! world itself notices what must never happen.
 
 use super::fake::*;
+use super::listen::tests::Ears;
 use super::stage::{Stage, stage};
 use super::{Budget, Outcome};
 use crate::action::{Action, Keys};
@@ -161,6 +162,7 @@ fn any_step(chance: &Chance, look: &Look) -> Step {
         }
         6 => Step::Do(Action::FocusWindow(WindowId(1 + chance.below(5) as u64))),
         7 => Step::Do(Action::Press(ControlId(chance.below(9) as u32))),
+        8 => Step::Listen(Duration::from_secs(60)),
         _ => match chance.one(&look.controls) {
             Some(control) => Step::Do(action(chance, control)),
             None => Step::Do(Action::OpenApp("Chat".into())),
@@ -228,6 +230,7 @@ fn random_stage(seed: u64) -> Stage {
     stage.ai.does_not_listen.set(chance.percent(30));
     stage.ai.hears_stop.set(chance.percent(50));
     stage.seed = seed;
+    stage.ears = Some(Ears::new(stage.world.clone(), []));
     stage.budget = Budget {
         per_command: [0.05, 9.0][chance.below(2)],
         ..Budget::default()
@@ -239,10 +242,14 @@ fn random_stage(seed: u64) -> Stage {
 #[test]
 fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
     let mut ends = BTreeMap::<String, u32>::new();
-    let mut risky = 0;
+    let (mut risky, mut listened) = (0, 0);
     for seed in 0..WORLDS {
         let mut stage = random_stage(seed);
-        let words = ["send hi to Sam", "tidy up"][seed as usize % 2];
+        let words = match seed % 5 {
+            0 => "what do they say in this clip",
+            1 | 2 => "send hi to Sam",
+            _ => "tidy up",
+        };
         // `play` fails if the world saw a risky step without its own yes, anything after Stop or after the second no, an old
         // approval, or an input in another window than the AI meant.
         let report = stage.play(words);
@@ -260,6 +267,10 @@ fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
             assert!(!request.contains("Balance"), "world {seed}");
         }
         risky += stage.world.borrow().risky;
+        listened += stage
+            .ears
+            .as_ref()
+            .map_or(0, |it| it.listened.borrow().len());
         let end = format!("{:?}", report.outcome);
         let end = end.split('(').next().unwrap_or_default().to_owned();
         *ends.entry(end).or_default() += 1;
@@ -267,6 +278,7 @@ fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
     // Otherwise this test would prove nothing.
     println!("{risky} risky steps, {ends:?}");
     assert!(risky > 1_000, "only {risky} risky steps");
+    assert!(listened > 20, "listened only {listened} times");
     for end in [
         "Done",
         "Said",

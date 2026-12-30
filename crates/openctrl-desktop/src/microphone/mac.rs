@@ -100,6 +100,12 @@ pub fn recorders() -> Vec<(u32, Option<String>)> {
     recording.filter_map(describe).collect()
 }
 
+/// From macOS 14.2 on.
+pub fn tells_who_records() -> bool {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    numbers(system, kAudioHardwarePropertyProcessObjectList).is_some()
+}
+
 /// The file that this process runs.
 pub fn file(pid: u32) -> Option<PathBuf> {
     crate::mac::system::program(pid)

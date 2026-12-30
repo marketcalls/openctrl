@@ -77,7 +77,7 @@ pub(crate) fn with_pictures(
         format!("{WHAT_IT_DOES} {ABOUT_KEYS}"),
         json!({
             "type": "object",
-            "properties": {"steps": steps::list(sees)},
+            "properties": {"steps": steps::list(sees, request.hears)},
             "required": ["steps"],
             "additionalProperties": false,
         }),

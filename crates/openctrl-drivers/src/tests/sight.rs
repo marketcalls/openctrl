@@ -182,6 +182,22 @@ fn only_an_ai_that_sees_is_told_of_the_steps_with_pictures() {
     }
 }
 
+/// The same for what an app plays, which not every computer can listen to.
+#[test]
+fn an_ai_is_told_of_listening_only_where_openctrl_can() {
+    for speaks in ALL {
+        let told = |hears: bool| {
+            let done = r#"{"steps":[{"n":1,"do":"done","text":"Done."}]}"#;
+            let server = Server::new([Answer::stream(&steps(speaks, &[done], End::Finished))]);
+            let request = Request { hears, ..request() };
+            send(&connection(speaks, &server), &request).unwrap();
+            server.seen()[0].json().to_string()
+        };
+        assert!(!told(false).contains("\"listen\""), "{speaks:?}");
+        assert!(told(true).contains("\"listen\""), "{speaks:?}");
+    }
+}
+
 #[test]
 fn who_refuses_a_picture_gets_no_more() {
     for (status, words) in [

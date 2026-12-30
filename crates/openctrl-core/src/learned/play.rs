@@ -58,6 +58,7 @@ impl Player<'_> {
             budget: Budget::default(),
             computer: Computer::default(),
             workshop: None,
+            hears: None,
         };
         let request = Rc::new(Request::new(task.words()));
         let mut again = Replay::new(&mut worker, task.words());

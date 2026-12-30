@@ -98,6 +98,8 @@ pub(super) struct Heard {
     reads_on: bool,
     /// Only after the reply, because no connection stays open that long.
     watches: Option<(Until, Duration)>,
+    /// The same.
+    listens: Option<Duration>,
     /// Whatever else arrives does not count.
     closed: bool,
     pub(super) end: Option<Outcome>,
@@ -528,6 +530,7 @@ impl<'w, 'a> Run<'w, 'a> {
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
             thought: self.memory.thought(),
+            hears: self.worker.hears.is_some(),
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -687,6 +690,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 return Ok(CONTINUE);
             }
             Step::Watch(until, time) => self.reply.watches = Some((until, time)),
+            Step::Listen(time) => self.reply.listens = Some(time),
             Step::Show(sketch) => {
                 self.reply.ends_with_answer = ended_with_answer;
                 return self.draw(sketch);
@@ -795,6 +799,10 @@ impl<'w, 'a> Run<'w, 'a> {
         if let Some((until, time)) = heard.watches {
             memory.remember(heard.said);
             return self.watch(&until, time);
+        }
+        if let Some(time) = heard.listens {
+            memory.remember(heard.said);
+            return self.listen(time);
         }
         // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
         let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();

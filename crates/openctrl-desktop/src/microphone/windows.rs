@@ -106,6 +106,10 @@ fn recorders_of(microphone: &IMMDevice) -> Result<Vec<u32>> {
     }
 }
 
+pub fn tells_who_records() -> bool {
+    true
+}
+
 /// The file that this process runs.
 pub fn file(pid: u32) -> Option<PathBuf> {
     crate::windows::system::program(pid).map(PathBuf::from)

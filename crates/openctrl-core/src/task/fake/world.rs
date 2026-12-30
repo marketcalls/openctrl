@@ -327,7 +327,7 @@ impl World {
         self.wrong.push(what.into());
     }
 
-    pub(super) fn not_after_the_end(&mut self, what: &str) {
+    pub fn not_after_the_end(&mut self, what: &str) {
         if stopped(&self.signal) {
             self.wrong(format!("{what} after Stop"));
         }

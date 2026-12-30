@@ -21,7 +21,7 @@ mod layout;
 mod menu;
 mod more;
 #[cfg(test)]
-mod on_screen;
+pub(crate) mod on_screen;
 mod picture;
 mod pixels;
 mod pointer;

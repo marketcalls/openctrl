@@ -21,8 +21,12 @@ use windows as system;
 
 pub use choice::{Choice, Why, choose};
 pub use convert::RATE;
+pub(crate) use convert::{Converter, one_channel};
 pub use device::{Recording, list, record};
+pub(crate) use others::Program;
 pub use recording::Event;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::prepare;
 
 /// Opens the page of the system's settings with the switch for the microphone.
 pub const SETTINGS: &str = system::SETTINGS;
@@ -82,26 +86,30 @@ pub fn others_record() -> bool {
 
 /// These programs.
 pub fn who_records() -> Vec<u32> {
-    let program = |pid| others::Program {
+    recorders().into_iter().map(|it| it.pid).collect()
+}
+
+/// The same with all that is known about them.
+pub(crate) fn recorders() -> Vec<Program> {
+    let program = |pid, id| Program {
         pid,
         file: system::file(pid),
-        id: None,
+        id,
     };
-    let own = program(std::process::id());
-    let recorders = system::recorders().into_iter();
-    recorders
-        .filter(|(pid, id)| {
-            let id = id.clone();
-            others::is_another(
-                &others::Program {
-                    id,
-                    ..program(*pid)
-                },
-                &own,
-            )
-        })
-        .map(|(pid, _)| pid)
-        .collect()
+    let own = program(std::process::id(), None);
+    let all = system::recorders().into_iter();
+    let all = all.map(|(pid, id)| program(pid, id));
+    all.filter(|it| others::is_another(it, &own)).collect()
+}
+
+/// Without that, nobody records as far as openctrl knows.
+pub(crate) fn tells_who_records() -> bool {
+    system::tells_who_records()
+}
+
+/// The file that this process runs.
+pub(crate) fn file(pid: u32) -> Option<std::path::PathBuf> {
+    system::file(pid)
 }
 
 /// Why there is no sound, or no more of it.
