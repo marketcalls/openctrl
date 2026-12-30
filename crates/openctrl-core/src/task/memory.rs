@@ -9,7 +9,7 @@ use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
-use crate::safety::{Painted, Told, place_of};
+use crate::safety::{Deed, Painted, Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
@@ -39,8 +39,13 @@ pub struct Rest {
     pub(super) ran: Vec<String>,
     /// Those that sent, deleted or paid something, and for whom.
     pub(super) for_good: Vec<ForGood>,
-    /// What was done without a question since something last changed on the screen: the title and the text of the question.
-    pub(super) unasked: Vec<(String, String)>,
+    /// What stood in the fields that this task changed.
+    pub(super) was: Vec<Was>,
+    /// What was done without a question since something last changed on the screen. What pays something stays, because a page that
+    /// comes back does not say that nothing was paid.
+    pub(super) unasked: Vec<Deed>,
+    /// Those of them that were done before the screen changed.
+    pub(super) paid: Vec<Deed>,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
@@ -78,6 +83,7 @@ pub struct Rest {
     pub(super) copied_before: Option<u64>,
     /// As `Report` has it.
     pub(super) must_be_read: bool,
+    pub(super) for_later: Option<String>,
     /// What the person has said already for the time after this.
     pub(super) next: Vec<String>,
     /// Something new for the AI that does not show on the screen.
@@ -113,6 +119,16 @@ pub(super) struct Filled {
     pub(super) wanted: Option<(String, String)>,
     pub(super) is_whole: bool,
     pub(super) value: String,
+}
+
+/// A field that held something before this task changed it.
+pub(super) struct Was {
+    pub(super) field: Key,
+    pub(super) place: Place,
+    /// What this task left there. If it finds something else, somebody else wrote that, or it is the next entry of a list.
+    pub(super) left: String,
+    /// With the name of the field.
+    pub(super) text: String,
 }
 
 /// Letters of what came of one step, once the talk has become too long.
@@ -212,7 +228,9 @@ impl Rest {
             risky: Vec::new(),
             ran: Vec::new(),
             for_good: Vec::new(),
+            was: Vec::new(),
             unasked: Vec::new(),
+            paid: Vec::new(),
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),
@@ -233,6 +251,7 @@ impl Rest {
             left_out: None,
             copied_before: None,
             must_be_read: false,
+            for_later: None,
             next: Vec::new(),
             learned: false,
             look_closer: false,
@@ -243,6 +262,46 @@ impl Rest {
             newest: Seen::default(),
             today: String::new(),
         }
+    }
+
+    /// What a step changed in this field. Afterwards nothing on the screen shows it any more.
+    pub(super) fn was_there(
+        &mut self,
+        before: &Control,
+        field: Key,
+        did: Option<&Action>,
+        now: Option<&str>,
+    ) {
+        const LONGEST: usize = 400;
+        let old = before.value.as_deref().unwrap_or_default();
+        if before.role == Role::PasswordField || old.trim().is_empty() {
+            return;
+        }
+        let is_short = |text: &str| text.chars().count() <= LONGEST;
+        let left = now.unwrap_or_default().to_owned();
+        let held = match did {
+            _ if is_short(old) && now == Some(old) => return,
+            _ if is_short(old) => old.to_owned(),
+            // Half of a long text in its place would be worse than nothing.
+            Some(Action::Replace { old, new, .. }) if is_short(old) && is_short(new) => {
+                format!("{old} (now there: {new})")
+            }
+            _ => return,
+        };
+        let place = before.place;
+        let mut known = self.was.iter_mut();
+        let is_known = |it: &&mut Was| it.field == field && it.place == place && it.left == old;
+        if let Some(known) = known.find(is_known).filter(|_| is_short(old)) {
+            known.left = left;
+            return;
+        }
+        let text = format!("{}: {held}", words::name(Some(before)));
+        self.was.push(Was {
+            field,
+            place,
+            left,
+            text,
+        });
     }
 
     /// The steps that worked, in the words of the bar.
@@ -273,6 +332,12 @@ impl Rest {
             lines.push(format!("- {begins}{}", if is_cut { CUT_NOTE } else { "" }));
         }
         self.masker.mask(&lines.join("\n"))
+    }
+
+    /// The next time, the same step is another one. Only a payment stays what it was.
+    pub(super) fn is_another_screen(&mut self) {
+        let done = std::mem::take(&mut self.unasked);
+        self.paid.extend(done.into_iter().filter(|it| it.pays));
     }
 
     /// Leaves out the old screens and the long texts, for a model that cannot read so much. What the person said, what the AI did

@@ -204,6 +204,7 @@ pub(super) fn describe(seen: &Seen, masker: &mut Masker) -> String {
         String::new()
     });
     // What this finds, the masker knows from then on.
+    masker.stand_below(seen.look.controls.iter().flat_map(|it| &it.below));
     masker.mask(&as_seen(&seen.look.controls));
     let mut texts = masker.mask_lines(&texts).into_iter();
     written(seen, &mut |_, limit| {
@@ -451,6 +452,10 @@ fn in_quotes(masked: &str, limit: usize) -> String {
 
 /// A longer text that was read, with a mark before every line. Masked before the marks come in between.
 pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
+    // Without its tabs nobody sees any more that it is a table.
+    if text.contains('\t') {
+        masker.mask(text);
+    }
     let all: Vec<_> = text.lines().map(visible).collect();
     let masked = masker.mask(&all.join("\n"));
     lines(masked.as_str(), limit)
@@ -506,7 +511,7 @@ pub(super) fn foreign(look: &Look, words: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screen::{ControlId, Place, Running, Window, WindowId};
+    use crate::screen::{Below, ControlId, Place, Running, Window, WindowId};
 
     fn control(id: u32, role: Role, name: &str) -> Control {
         Control {
@@ -761,6 +766,40 @@ mod tests {
         let text = told(&seen(many));
         assert!(text.contains("Your verification code is"), "{text}");
         assert!(!text.contains("481920"), "{text}");
+    }
+
+    /// The row says only "Shop kim sunshine", and a button in it says the same of its row.
+    #[test]
+    fn a_password_in_a_table_is_not_told() {
+        let mut row = control(1, Role::Row, "Shop kim sunshine");
+        row.below = vec![Below {
+            heading: "Password".into(),
+            text: "sunshine".into(),
+        }];
+        let mut button = control(2, Role::Button, "Copy");
+        button.row = Some("Shop kim sunshine".into());
+        let text = told(&seen(vec![button, row]));
+        assert!(!text.contains("sunshine"), "{text}");
+        assert_eq!(text.matches("Shop kim HIDDEN_PASSWORD_1_").count(), 2);
+        // A sheet says where each cell is.
+        let mut cells = Vec::new();
+        for (id, (name, value)) in [("A1", "Site"), ("B1", "Password"), ("A2", "Mail")]
+            .into_iter()
+            .chain([("B2", "sunshine"), ("A3", "Bank"), ("B3", "moonshine")])
+            .enumerate()
+        {
+            let mut cell = control(id as u32 + 1, Role::Cell, name);
+            cell.value = Some(value.into());
+            cell.place.y = 30.0 * (id / 2) as f32;
+            cell.place.x = 100.0 * (id % 2) as f32;
+            cells.push(cell);
+        }
+        let text = told(&seen(cells));
+        assert!(!text.contains("shine"), "{text}");
+        assert!(text.contains("Bank"), "{text}");
+        let read = "Site\tPassword\nMail\tsunshine\nBank\tmoonshine";
+        let read = passage(read, READ, &mut Masker::new(None));
+        assert!(!read.contains("shine"), "{read}");
     }
 
     #[test]

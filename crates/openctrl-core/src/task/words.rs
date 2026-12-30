@@ -102,7 +102,7 @@ pub(super) fn about(target: &Target, is_message: bool) -> String {
     short(&first.unwrap_or_default(), LONGEST_ABOUT)
 }
 
-fn name(control: Option<&Control>) -> String {
+pub(super) fn name(control: Option<&Control>) -> String {
     match control.map(|control| short(&control.name, NAME)) {
         Some(name) if !name.is_empty() => name,
         _ => "something without a name".into(),

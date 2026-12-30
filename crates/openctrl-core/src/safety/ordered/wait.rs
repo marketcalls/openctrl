@@ -23,6 +23,10 @@ const IT: &str = "it this that these them";
 /// The last word of "stop at the payment page" and "leave the last step to me".
 const PAYING: &str = "payment pay paying checkout summary overview cart basket";
 const LAST: &str = "last final end";
+pub(super) const DAYS: &str =
+    "monday tuesday wednesday thursday friday saturday sunday tomorrow next";
+/// What is booked has a time of its own.
+const BOOKS: &str = "book reserve rent hire booking reservation appointment";
 
 impl Request {
     /// "Read it to me first", "wait for my okay", "send it when I say so"
@@ -40,8 +44,12 @@ impl Request {
         let sentence = self.end(by, Gap::Stop);
         let mut here = (by + 1..sentence).filter(|&at| self.is_request(at));
         let is_letter = self.is_letter(by);
+        // "Book a table, but not before Wednesday" says for when it is.
+        let books = is_in(BOOKS, self.text(end)) || is_in(BOOKS, self.text(by));
         let is_late = |at| {
-            self.is_not_now(at) || self.is_not_to_go_out(at) || is_letter && self.is_for_nobody(at)
+            self.is_not_now(at) && !(books && self.names_a_day(at + 2))
+                || self.is_not_to_go_out(at)
+                || is_letter && self.is_for_nobody(at)
         };
         if here.clone().any(is_late) || self.before(by) == "later" && self.before(by - 1) != "you" {
             return true;
@@ -103,14 +111,26 @@ impl Request {
 
     /// "But not now", "not yet", "not until Friday", "not before next week"
     fn is_not_now(&self, at: usize) -> bool {
-        const DAYS: &str = "monday tuesday wednesday thursday friday saturday sunday tomorrow next";
         self.text(at) == "not"
             && match self.after(at) {
                 "now" | "yet" => self.after(at + 1).is_empty(),
                 "until" | "till" => true,
-                "before" => is_in(DAYS, self.after(at + 1)),
+                "before" => {
+                    let who = self.after(at + 1);
+                    let mut rest = at + 2..self.end(at, Gap::Comma);
+                    // "Not before you have checked the sum" is for openctrl.
+                    let mut asks_me = || rest.any(|at| self.text(at) == "me");
+                    is_in(DAYS, who) || is_in("i ive im my", who) || who == "you" && asks_me()
+                }
                 _ => false,
             }
+    }
+
+    /// "Friday" and "the 12th", as the word at this place
+    fn names_a_day(&self, at: usize) -> bool {
+        let at = at + usize::from(self.words.get(at).is_some_and(|word| word.text == "the"));
+        let day = self.words.get(at).map_or("", |word| &*word.text);
+        is_in(DAYS, day) || day.starts_with(|first: char| first.is_ascii_digit())
     }
 
     /// "It must not go out yet", but not "it must not go out of date"
@@ -337,7 +357,10 @@ impl Request {
                     self.after(at) == "my" && is_in(OKAY, self.after(at + 1))
                 }
                 // "Order a pizza for later" says for when it is.
-                "later" => self.after(at).is_empty() && self.before(at) != "for",
+                "later" => {
+                    matches!(self.after(at), "" | "today" | "tonight")
+                        && !self.is_another_later(end, at)
+                }
                 _ => false,
             };
             if waits {
@@ -345,6 +368,21 @@ impl Request {
             }
         }
         false
+    }
+
+    /// "Reply to Kim see you later", "book the table an hour later" and "order a pizza for later" are not about when it is done.
+    /// `end` is the place of the order.
+    fn is_another_later(&self, end: usize, at: usize) -> bool {
+        const MEETS: &str = "you see talk speak lets maybe";
+        const TIME: &str = "hour hours minute minutes day days week weeks month months year years";
+        let is_only_written = !is_in(THINGS_SENT, self.text(end));
+        // "Mail Kim the report, maybe later" is no text for Kim.
+        let is_aside = |at: usize| self.text(at) == "maybe" && self.words[at - 1].gap > Gap::None;
+        let says_it = || (end + 1..at).any(|at| is_in(MEETS, self.text(at)) && !is_aside(at));
+        let is_when = is_in(TIME, self.before(at)) || !self.after(at).is_empty();
+        self.before(at) == "for"
+            || is_only_written && says_it()
+            || is_in(BOOKS, self.text(end)) && is_when
     }
 
     /// "Before you send it" and "until I say send". It has to wait if the person wants to see or say something first, and it is not
@@ -413,11 +451,14 @@ impl Request {
     fn is_myself(&self, at: usize) -> bool {
         let part = self.start(at, Gap::Comma)..self.end(at, Gap::Comma);
         let last = part.end - 1;
+        // "On my own"
+        let is_alone =
+            self.text(last) == "own" && self.before(last) == "my" && self.before(last - 1) == "on";
         let is_mine = |at: usize| is_in("i id ill im ive me", self.text(at));
         let is_letter = self.is_letter(at) && !self.text(at).ends_with("ing");
-        self.text(last) == "myself"
+        (self.text(last) == "myself" || is_alone)
             && last > at
-            && !is_in("to for", self.before(last))
+            && !is_in("to for of about with", self.before(last))
             && (last > at + 1 || !is_letter)
             && (part.start..at).any(is_mine)
             && !(at + 1..last).any(|at| is_in(SUBJECTS, self.text(at)))
@@ -458,7 +499,7 @@ impl Request {
         let end = self.end(at, Gap::Comma);
         let named = |at: usize| match self.text(at) {
             word if is_in(PAYING, word) => verbs().find(|verb| *verb == "pay"),
-            word if is_in(LAST, word) => verbs().next(),
+            word if is_in(LAST, word) && (stops || self.is_last_step(at)) => verbs().next(),
             "rest" => the_rest(),
             _ => verbs().find(|verb| self.is_verb(at, verb)),
         };
@@ -472,6 +513,14 @@ impl Request {
             None if is_bare => the_rest(),
             verb => verb,
         }
+    }
+
+    /// "The last step", and not "the last one" of the slides
+    fn is_last_step(&self, at: usize) -> bool {
+        matches!(
+            self.after(at),
+            "" | "step" | "page" | "click" | "part" | "bit" | "button" | "to" | "myself"
+        )
     }
 
     /// "Leave the sending to me", "leave it to me to send it"
@@ -492,6 +541,8 @@ impl Request {
     /// The last word of "I'll do", "let me take care of", "I want to make".
     fn does_it(&self, at: usize) -> Option<usize> {
         const WANTS: &str = "will can want would like to ll shall";
+        let start = at;
+        let is_wish = self.text(at) == "id" || is_in("want would", self.after(at));
         let mut at = match (self.text(at), self.after(at)) {
             ("ill" | "id", _) => at,
             ("i", "will" | "can" | "want" | "would") | ("let", "me") => at + 1,
@@ -500,12 +551,18 @@ impl Request {
         while is_in(WANTS, self.after(at)) {
             at += 1;
         }
-        match (self.after(at), self.after(at + 1), self.after(at + 2)) {
-            ("do" | "make" | "handle" | "manage" | "finish", ..) => Some(at + 1),
-            ("take", "care", "of") => Some(at + 3),
-            ("see", "to", _) | ("deal", "with", _) => Some(at + 2),
-            _ => None,
-        }
+        let does = match (self.after(at), self.after(at + 1), self.after(at + 2)) {
+            ("do" | "make" | "handle" | "manage" | "finish", ..) => at + 1,
+            ("take", "care", "of") => at + 3,
+            ("see", "to", _) | ("deal", "with", _) => at + 2,
+            _ => return None,
+        };
+        // "I want to make a payment" is an order. "Book the ticket, I want to make the payment" is none to pay.
+        let is_theirs = || {
+            let is_order = |at: usize| !is_in(super::BEFORE_AN_ORDER, self.text(at));
+            self.after(does) == "the" && (0..start).any(is_order)
+        };
+        (!is_wish || self.is_last_of(start, "myself") || is_theirs()).then_some(does)
     }
 
     /// Whether it says anywhere to end before this, which was ordered.
@@ -526,6 +583,11 @@ impl Request {
                 if word.gap >= Gap::Stop {
                     break;
                 }
+            }
+            // "... but read it to me first and ask Sam to pay it"
+            let next = (at + 1..self.end(at, Gap::Stop)).find(|&at| self.tells_somebody(at));
+            if let Some(next) = next {
+                self.mark(next + 2, Gap::Stop, Within::Message);
             }
         }
     }
@@ -553,14 +615,20 @@ impl Request {
         let rest = |list: &str| (from + 1..end).any(|at| is_in(list, self.text(at)));
         let it = is_in(IT, self.after(from));
         match self.text(from) {
-            "show" | "read" | "play" | "run" | "ask" | "check" => rest("me"),
+            "show" | "read" | "play" | "run" | "check" => rest("me"),
+            // "And ask her to pay it for me" is one more message.
+            "ask" => self.after(from) == "me",
             "let" => self.after(from) == "me" && is_in(CHECKS, self.after(from + 1)),
             "not" => !is_and && self.is_not_now(from) && is_in("now yet", self.after(from)),
             "leave" | "keep" => {
                 it && (rest("draft drafts unsent") || !is_and && rest("open there ready window"))
             }
             "save" | "put" => it && rest("draft drafts"),
-            "wait" | "hold" => rest("until till") && rest("i ive im") || rest("my") && rest(OKAY),
+            // "Please wait until I'm there" is for the driver.
+            "wait" | "hold" => {
+                let sees = || rest(CHECKED) || rest(AGREES);
+                rest("until till") && rest("i ive im") && sees() || rest("my") && rest(OKAY)
+            }
             "i" | "ill" | "id" => {
                 is_but && self.text(end - 1) == "myself" && is_in(IT, self.before(end - 1))
             }

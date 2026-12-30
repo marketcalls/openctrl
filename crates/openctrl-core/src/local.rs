@@ -5,7 +5,7 @@ use crate::action::{Action, Dial, Direction, Position};
 use crate::answer::only_number;
 use crate::command::App;
 use crate::safety::{Question, Told, Unasked, Verdict};
-use crate::screen::{Look, Target, Trouble};
+use crate::screen::{Control, Look, Role, Target, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
 use crate::touch::HOW_TO_ANSWER;
@@ -192,7 +192,9 @@ pub(crate) fn step(
 ) -> Result<Option<String>, Outcome> {
     loop {
         let target = hands.desktop.find(action, look).map_err(stuck)?;
-        let approved = match (hands.judge)(action, &target, told) {
+        let verdict = (hands.judge)(action, &target, told);
+        let enters = enters(action, &target, &verdict);
+        let approved = match verdict {
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
             Verdict::Ask(question)
@@ -219,7 +221,9 @@ pub(crate) fn step(
         };
         let done = hands.desktop.act(approved, hands.signal);
         // Whatever comes of it, a second time would be one too many.
-        hands.did |= can_commit(action) && matches!(done, Ok(_) | Err(Trouble::Unclear));
+        let is_done = matches!(done, Ok(_) | Err(Trouble::Unclear));
+        hands.did |= can_commit(action) && is_done;
+        hands.entered |= enters && is_done;
         match done {
             Ok(place) => return Ok(place),
             // Nothing was sent yet, so this is no second time.
@@ -231,6 +235,17 @@ pub(crate) fn step(
             Err(trouble) => return Err(stuck(trouble)),
         }
     }
+}
+
+/// Whether this is a Return key that does more than begin a new line. In a text of which nobody knows whether it is a message, it
+/// most often only does that.
+fn enters(action: &Action, target: &Target, verdict: &Verdict) -> bool {
+    let is_return = matches!(action, Action::Key(_, keys) if keys.key == "return");
+    let is_no_text = |it: &Control| it.focused && it.role != Role::TextArea;
+    let sends = matches!(verdict, Verdict::Ask(question) if question.counts());
+    let goes_elsewhere =
+        target.pressed_by_key.is_some() || target.control.as_ref().is_some_and(is_no_text);
+    is_return && (sends || goes_elsewhere)
 }
 
 const CHANGED: &str =
@@ -862,6 +877,7 @@ mod tests {
             judge: &|action, target, _| fake::go(action, target),
             signal: &Signal::default(),
             did: false,
+            entered: false,
         };
         let outcome = Local::Close(app).carry_out(&Told::default(), &mut hands);
         let asks = "Notes asks something before it closes.\nSay \u{201c}click\u{201d} and the name of the button.";
@@ -891,6 +907,7 @@ mod tests {
                 judge: &|action, target, _| fake::go(action, target),
                 signal: &Signal::default(),
                 did: false,
+                entered: false,
             };
             let scroll = read("scroll down").unwrap();
             let outcome = scroll.carry_out(&Told::default(), &mut hands);
@@ -915,6 +932,7 @@ mod tests {
             judge,
             signal: &Signal::default(),
             did: false,
+            entered: false,
         };
         read(text).unwrap().carry_out(&told, &mut hands)
     }

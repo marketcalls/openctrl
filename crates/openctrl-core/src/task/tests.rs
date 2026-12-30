@@ -274,6 +274,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
     let end = End::from(&Report {
         so_far: SoFar::default(),
         outcome: Outcome::Said(planted.into()),
+        for_later: None,
         about: None,
         read_in: vec!["evil.example.org".into()],
         painted: vec![],
@@ -1957,6 +1958,267 @@ fn a_private_value_from_the_screen_is_neither_sent_nor_typed_elsewhere() {
     contains_not(&stage.told_ai(0), "483920");
     contains(&stage.told_ai(1), "not done");
     assert_eq!(stage.value("Name"), "");
+}
+
+/// "What is the code in the last message?" It is on their own screen, and only the AI must not get it, in this task and the next.
+#[test]
+fn the_person_reads_a_private_value_and_the_ai_never_does() {
+    let mail = || {
+        pane(
+            2,
+            "Mail",
+            "Codes",
+            vec![text("Your code is 482 913"), field("Name", "")],
+        )
+    };
+    let answer = "The code is HIDDEN_CODE.";
+    let ends: [fn(&str) -> Cue; 2] = [|words| step(Step::Say(words.into())), done];
+    for end in ends {
+        let mut stage = stage(vec![mail()], [says([end(answer)]), says([end(answer)])]);
+        let report = stage.play("what is the code in the last message");
+        let (Outcome::Said(shown) | Outcome::Done(shown)) = &report.outcome else {
+            panic!("{:?}", report.outcome);
+        };
+        contains(shown, "The code is 482 913.");
+        next_task_gets(&report, "The code is (a code).");
+    }
+    // The same if something was done as well.
+    let mut mail = mail();
+    mail.things.push(button("Light", Effect::Switch));
+    let replies = [says([press("Light"), done(answer)])];
+    let report = stage(vec![mail], replies).play("switch on the light and tell me the code");
+    assert!(matches!(&report.outcome, Outcome::Done(text) if text.contains("482 913")));
+    next_task_gets(&report, "The code is (a code).");
+}
+
+fn next_task_gets(report: &Report, text: &str) {
+    let told = what_the_next_task_gets(report);
+    contains(&told, text);
+    contains_not(&told, "482");
+}
+
+/// Of this one, right after it.
+fn what_the_next_task_gets(report: &Report) -> String {
+    let before = vec![Earlier {
+        wish: "what I asked for".into(),
+        end: End::from(report),
+        ago: Duration::ZERO,
+    }];
+    let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+    let told = Told {
+        words: Some("and the light".into()),
+        ..Told::default()
+    };
+    stage.with(|worker| worker.go_on(Rest::new(told).after(before)));
+    stage.told_ai(0)
+}
+
+#[test]
+fn a_question_shows_the_person_a_private_value() {
+    let mail = pane(
+        2,
+        "Mail",
+        "Codes",
+        vec![text("Your code is 482 913"), field("Name", "")],
+    );
+    let which = Step::Ask(
+        "Which name goes with HIDDEN_CODE?".into(),
+        vec!["Sam".into(), "The one of HIDDEN_CODE".into()],
+    );
+    let found = Step::Say("I found HIDDEN_CODE.".into());
+    let replies = [
+        says([step(found), step(which)]),
+        says([fill("Name", "Sam"), done("Typed.")]),
+    ];
+    let mut stage = stage(vec![mail], replies);
+    stage.person.answers = ["Sam".into()].into();
+    stage.play("write the name for the code");
+    contains(
+        &stage.person.questions.join("\n"),
+        "Which name goes with 482 913?",
+    );
+    contains(&stage.person.abouts.join("\n"), "I found 482 913.");
+    contains(&stage.person.choices.join("\n"), "The one of 482 913");
+    contains_not(&stage.told_ai(1), "482");
+}
+
+/// They asked for it while the task runs, so they see it at once.
+#[test]
+fn an_answer_in_between_shows_a_private_value() {
+    let things = vec![
+        text("Your code is 482 913"),
+        field("Name", ""),
+        button("Light", Effect::Switch),
+    ];
+    let answer = Step::Say("The code is HIDDEN_CODE.".into());
+    let replies = [
+        says([fill("Name", "Sam")]),
+        says([step(answer), press("Light")]),
+        says([done("Filled in.")]),
+    ];
+    let mut stage = stage(vec![pane(2, "Mail", "Codes", things)], replies);
+    stage.person.adds = [vec![], vec![], vec!["what is the code?".into()]].into();
+    stage.play("fill it in");
+    let said = stage.person.scenes.iter().filter_map(|scene| match scene {
+        Scene::Working(progress) => progress.said.clone(),
+        _ => None,
+    });
+    contains(&said.collect::<String>(), "The code is 482 913.");
+}
+
+/// What it had found out before it ended is shown and kept in the same way.
+#[test]
+fn a_private_value_that_was_found_out_before_the_end_stays_here() {
+    let light = button("Light", Effect::Switch);
+    let mail = pane(
+        2,
+        "Mail",
+        "Codes",
+        vec![text("Your code is 482 913"), light],
+    );
+    let found = Step::Say("The code is HIDDEN_CODE.".into());
+    let nowhere = || says([press("Nowhere")]);
+    let replies = [says([step(found), press("Light")]), nowhere(), nowhere()];
+    let mut stage = stage(vec![mail], replies);
+    let report = stage.play("read me the code and switch on the light");
+    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    let found = report.so_far.found_out.clone().unwrap_or_default();
+    contains(&found, "The code is 482 913.");
+    next_task_gets(&report, "The code is (a code).");
+}
+
+/// "Change it back to how it was." Nothing on the screen shows that any more.
+#[test]
+fn the_next_task_knows_what_stood_in_a_field_before() {
+    let long = "Many words. ".repeat(100);
+    let all: &'static str = long.clone().leak();
+    let form = |role, value: &str| {
+        let mut field = field("Phone", value);
+        field.control.role = role;
+        vec![pane(
+            2,
+            "Notes",
+            "Profile",
+            vec![field, button("Light", Effect::Switch)],
+        )]
+    };
+    let next = |panes: Vec<Pane>, steps: Vec<Cue>| {
+        let mut stage = stage(
+            panes,
+            [Says {
+                steps,
+                ..says([done("Changed.")])
+            }],
+        );
+        let report = stage.play("change my phone number");
+        assert!(
+            !report.so_far.did.join(" ").contains("98450"),
+            "they hear that"
+        );
+        what_the_next_task_gets(&report)
+    };
+    let known = "(this stood there before)";
+    let phone = || form(Role::TextField, "98450 12345");
+    let changes = || vec![fill("Phone", "98765 43210"), done("Changed.")];
+    let told = next(phone(), changes());
+    contains(&told, known);
+    contains(&told, "| Phone: 98450 12345");
+    // Only the first one is what it was before all this.
+    let often = ["1", "2", "3"].map(|text| fill("Phone", text));
+    let told = next(
+        phone(),
+        often.into_iter().chain([done("Changed.")]).collect(),
+    );
+    contains(&told, "| Phone: 98450 12345");
+    assert_eq!(told.matches("| Phone:").count(), 1, "{told}");
+    let part = on("Phone", |control| Action::Replace {
+        control,
+        old: "12345".into(),
+        new: "54321".into(),
+    });
+    let told = next(phone(), vec![part, done("Changed.")]);
+    contains(&told, "| Phone: 98450 12345");
+    // A long text does not go along, but the words that were replaced do.
+    let part = |old: &'static str, new: &'static str| {
+        on("Phone", move |control| Action::Replace {
+            control,
+            old: old.into(),
+            new: new.into(),
+        })
+    };
+    let text = format!("Dinner at five. {long}");
+    let parts = vec![part("at five", "at six"), part("Dinner", "Lunch")];
+    let parts = parts.into_iter().chain([done("Changed.")]).collect();
+    let told = next(form(Role::TextArea, &text), parts);
+    contains(&told, "| Phone: at five (now there: at six)");
+    contains(&told, "| Phone: Dinner (now there: Lunch)");
+    contains_not(&told, "Many words. Many words.");
+
+    for (panes, steps) in [
+        (form(Role::TextField, ""), changes()),
+        (form(Role::PasswordField, "98450 12345"), changes()),
+        // Half of it in its place would be worse than nothing.
+        (form(Role::TextArea, &long), changes()),
+        (
+            form(Role::TextArea, &long),
+            vec![part(all, "Nothing"), done("Changed.")],
+        ),
+        (
+            phone(),
+            vec![fill("Phone", "98450 12345"), done("Changed.")],
+        ),
+        (phone(), vec![press("Light"), done("Changed.")]),
+    ] {
+        contains_not(&next(panes, steps), known);
+    }
+}
+
+/// The next entry of a list has the same fields.
+#[test]
+fn a_field_that_holds_something_else_by_now_is_another_one() {
+    let card = pane(
+        2,
+        "Contacts",
+        "Contacts",
+        vec![field("Phone", "98450 12345")],
+    );
+    let replies = [
+        says([fill("Phone", "1")]),
+        says([fill("Phone", "2")]),
+        says([done("Changed.")]),
+    ];
+    let mut stage = stage(vec![card], replies);
+    stage.after(1, Moment::Think, |world| {
+        world.thing("Phone").control.value = Some("80123 45678".into());
+    });
+    let told = what_the_next_task_gets(&stage.play("clean up the phone numbers"));
+    contains(&told, "| Phone: 98450 12345\n| Phone: 80123 45678");
+}
+
+/// What one of them holds now can be what another one held before.
+#[test]
+fn what_stood_in_each_field_is_known_apart() {
+    let fields = vec![field("Home", "98450"), field("Work", "80123")];
+    let steps = [
+        fill("Home", "80123"),
+        fill("Work", "77777"),
+        done("Changed."),
+    ];
+    let mut stage = stage(vec![pane(2, "Contacts", "Sam", fields)], [says(steps)]);
+    let told = what_the_next_task_gets(&stage.play("change the numbers"));
+    contains(&told, "| Home: 98450\n| Work: 80123");
+}
+
+/// Nobody but the person sees a PIN, also if it is an old one.
+#[test]
+fn what_stood_in_a_field_before_is_hidden_like_everything_else() {
+    let settings = pane(2, "Door", "Settings", vec![field("PIN", "4821")]);
+    let steps = says([fill("PIN", "7350"), done("Changed.")]);
+    let report = stage(vec![settings], [steps]).play("change the PIN to 7350");
+    let told = what_the_next_task_gets(&report);
+    contains(&told, "(this stood there before)");
+    contains(&told, "| PIN: HIDDEN_");
+    contains_not(&told, "4821");
 }
 
 /// So the AI has to know that it may ask for it, and that the rest can be done without it.

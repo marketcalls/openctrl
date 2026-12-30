@@ -40,6 +40,7 @@ pub(super) fn remembered(mut earlier: Vec<Earlier>) -> Vec<Earlier> {
         }
         words.painted.clear();
         words.did.clear();
+        words.was.clear();
     }
     earlier
 }
@@ -71,6 +72,8 @@ pub struct Words {
     pub did: Vec<String>,
     /// Those of them that nobody can take back, such as who got a message. They stay known as long as the command itself.
     pub for_good: Vec<String>,
+    /// As `SoFar` has it.
+    pub was: Vec<String>,
 }
 
 impl<T: Into<String>> From<T> for Words {
@@ -93,12 +96,14 @@ impl From<&Report> for End {
             painted: report.painted.clone(),
             did,
             for_good: cut_to(&for_good, FOR_GOOD),
+            was: cut_to(&report.so_far.was, WAS),
         };
+        let for_later = report.for_later.as_ref();
         match &report.outcome {
-            Outcome::Done(text) => End::Done(words(text, did)),
-            Outcome::Said(text) => End::Answered(words(text, did)),
+            Outcome::Done(text) => End::Done(words(for_later.unwrap_or(text), did)),
+            Outcome::Said(text) => End::Answered(words(for_later.unwrap_or(text), did)),
             _ => {
-                did.extend(report.so_far.found_out.clone());
+                did.extend(for_later.or(report.so_far.found_out.as_ref()).cloned());
                 End::NotDone(words(&did.join("\n"), Vec::new()))
             }
         }
@@ -184,6 +189,7 @@ const LONGEST: usize = 400;
 /// Except of the last long answer. The person has read it, and "put that into my notes" means all of it.
 const LAST_ANSWER: usize = 4_000;
 const STEPS: usize = 1_000;
+const WAS: usize = 2_000;
 /// Of those that nobody can take back, because one of them missing is a message that somebody gets twice.
 const FOR_GOOD: usize = 4_000;
 
@@ -318,6 +324,10 @@ pub(super) fn from_the_screen(earlier: &[Earlier], masker: &mut Masker) -> Optio
         if Some(at) == last_steps {
             let steps = words.did.join("\n");
             add(" (these steps were done)", &steps, FOR_GOOD + STEPS, "");
+        }
+        if !words.was.is_empty() {
+            let was = words.was.join("\n");
+            add(" (this stood there before)", &was, WAS + LONGEST, "");
         }
         let is_told =
             Some(at) == last_steps || matches!(end, End::NotDone(_)) && end.is_from_the_screen();
@@ -523,23 +533,31 @@ mod tests {
         }
     }
 
-    /// The name of a step may be somebody else's text, so it stands with what was read. But that alone makes no rule stricter.
-    #[test]
-    fn what_was_done_is_known_by_its_names() {
-        let report = |outcome: Outcome, did: &[&str]| Report {
+    fn ended(outcome: Outcome) -> Report {
+        Report {
             outcome,
+            for_later: None,
             about: None,
             read_in: vec![],
             painted: vec![],
-            so_far: SoFar {
-                did: did.iter().map(|it| it.to_string()).collect(),
-                ..SoFar::default()
-            },
+            so_far: SoFar::default(),
             must_be_read: false,
             turns: 1,
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
+        }
+    }
+
+    /// The name of a step may be somebody else's text, so it stands with what was read. But that alone makes no rule stricter.
+    #[test]
+    fn what_was_done_is_known_by_its_names() {
+        let report = |outcome: Outcome, did: &[&str]| Report {
+            so_far: SoFar {
+                did: did.iter().map(|it| it.to_string()).collect(),
+                ..SoFar::default()
+            },
+            ..ended(outcome)
         };
         let steps = ["Pressing first.dmg", "Pressing Move to Trash"];
         for outcome in [
@@ -584,6 +602,7 @@ mod tests {
         };
         let report = |outcome: Outcome| Report {
             outcome,
+            for_later: None,
             about: None,
             read_in: vec!["example.com".into()],
             painted: vec![],
@@ -631,6 +650,42 @@ mod tests {
         assert!(text.contains("Opening Guests"), "{text}");
     }
 
+    /// What stood in a field is somebody's text, too. After some minutes, "change it back" means something else.
+    #[test]
+    fn what_stood_in_a_field_is_known_only_for_a_while() {
+        let end = || {
+            End::Done(Words {
+                was: vec!["Phone: 98450 12345".into()],
+                ..Words::from("Changed.")
+            })
+        };
+        let told = |ago| {
+            let earlier = Earlier {
+                ago,
+                ..before("change the phone number", end())
+            };
+            let shown = from_the_screen(&remembered(vec![earlier]), &mut Masker::default());
+            shown.unwrap_or_default().contains("98450")
+        };
+        assert!(told(Duration::ZERO));
+        assert!(!told(2 * FRESH));
+        // The last ones are the ones they mean.
+        let mut report = Report {
+            so_far: SoFar {
+                was: (0..200)
+                    .map(|it| format!("Field {it}: {it} of them"))
+                    .collect(),
+                ..SoFar::default()
+            },
+            ..ended(Outcome::Done("Changed.".into()))
+        };
+        let was = End::from(&report).words().was.clone();
+        assert!(was.last().unwrap().contains("199 of them"));
+        assert!(was[0].contains("are left out here"), "{}", was[0]);
+        report.so_far.was.truncate(2);
+        assert_eq!(End::from(&report).words().was.len(), 2);
+    }
+
     /// "Stop", and then "send it to the others".
     #[test]
     fn who_got_it_stays_known_however_many_steps_there_were() {
@@ -646,6 +701,7 @@ mod tests {
         let did = (1..=41).flat_map(|_| ["Filling in To", "Filling in Message", "Pressing Send"]);
         let report = |outcome: Outcome| Report {
             outcome,
+            for_later: None,
             about: None,
             read_in: vec![],
             painted: vec![],
@@ -653,6 +709,7 @@ mod tests {
                 did: did.clone().map(String::from).collect(),
                 for_good: for_good.clone(),
                 found_out: None,
+                was: Vec::new(),
             },
             must_be_read: false,
             turns: 1,

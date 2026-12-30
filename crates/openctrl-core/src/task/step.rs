@@ -319,7 +319,17 @@ impl Run<'_, '_> {
                         let what_now = instead.unwrap_or(no_questions::STAYS_UNDONE.into());
                         return Ok(Fate::LeftOut(Trouble::Failed(why), known, what_now));
                     }
-                    let what = (question.title.clone(), question.about.clone());
+                    let what = question.deed();
+                    if question.counts() && self.memory.paid.contains(&what) {
+                        self.memory.left_out = Some(no_questions::MAY_BE_PAID.into());
+                        let why = Trouble::Failed(no_questions::MAY_BE_PAID.into());
+                        let known = no_questions::PAID_ALREADY.into();
+                        return Ok(Fate::LeftOut(
+                            why,
+                            known,
+                            no_questions::NOT_PAID_TWICE.into(),
+                        ));
+                    }
                     if question.counts() && self.memory.unasked.contains(&what) {
                         let why = Trouble::Failed(no_questions::TWICE.into());
                         let known = no_questions::DONE_ALREADY.into();
@@ -629,7 +639,7 @@ impl Run<'_, '_> {
         // Without this, a drawing in many replies would look like a task that stands still.
         self.memory.learned |= is_drawn || is_replaced;
         if last == Last::Changed {
-            self.memory.unasked.clear();
+            self.memory.is_another_screen();
         }
         // To wait is not to do something, but it can show that the step before it worked after all.
         let waits = matches!(action, Action::WaitFor(..));
@@ -764,15 +774,20 @@ impl Run<'_, '_> {
         let real = filled(action, |text| self.memory.masker.fill_in(text));
         let is_one = before.role == Role::TextField
             && (real.as_ref()).is_some_and(|it| boxes::steps(&look.controls, it).is_empty());
-        let wanted = match (word, real) {
+        let wanted = match (word, &real) {
             (Some(word), Some(Action::Type(_, text) | Action::SetValue(_, text))) if is_one => {
-                Some((word.clone(), text))
+                Some((word.clone(), text.clone()))
             }
             _ => None,
         };
         let field = Key::of(&Action::ReadText(id), look);
         let place = before.place;
         let there = the_same(&field, place, now).and_then(|it| it.value.clone());
+        // The list that the AI has can be older than its last step.
+        let newest = the_same(&field, place, &self.memory.newest.look).cloned();
+        let newest = newest.unwrap_or_else(|| before.clone());
+        let memory = &mut self.memory;
+        memory.was_there(&newest, field.clone(), real.as_ref(), there.as_deref());
         let is_whole = is_empty(before) || matches!(action, Action::SetValue(..));
         let is_this = |it: &Filled| it.field == field && it.place == place;
         self.memory.filled.retain(|it| !is_this(it));

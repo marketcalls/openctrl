@@ -147,6 +147,8 @@ struct Before {
     worked: Worked,
     /// The words are a text that was written.
     wrote: bool,
+    /// The Return key did something that the undo keys cannot take back.
+    entered: bool,
 }
 
 impl Before {
@@ -852,6 +854,7 @@ impl Worker {
                 task.ended(ended.end, worked);
                 if let Some(last) = task.before.last_mut().filter(|it| it.number == number) {
                     last.wrote = ended.wrote;
+                    last.entered = ended.entered;
                 }
                 let next = task.next.front();
                 let is_chosen = next.is_some_and(|it| task.has_the_number(&it.wish).is_some());
@@ -1141,10 +1144,21 @@ impl Task {
         let by_keys = match meant(&last.earlier.wish, apps) {
             // As if they had begun with "type".
             _ if last.wrote => Touch::Type(String::new(), None).taken_back_by(),
+            _ if last.entered => None,
             Meaning::Touch(touch) => touch.taken_back_by(),
             _ => None,
         };
         Some(by_keys.unwrap_or(Touch::TakeBack))
+    }
+
+    /// What they asked for then, as long as nothing was done about it since. Otherwise it may be gone already, and the same words
+    /// fit something else too.
+    fn is_to_be_taken_back(&self) -> Option<String> {
+        let last = self.last_done()?;
+        let mut done = self.before.iter().rev();
+        let newest = done.find(|it| !it.did_nothing())?;
+        let is_newest = newest.number == last.number;
+        is_newest.then(|| last.earlier.wish.in_english().to_owned())
     }
 
     /// Whether "try again" would do something a second time.
@@ -1163,6 +1177,7 @@ impl Task {
             earlier: Earlier { wish, end, ago },
             worked,
             wrote: false,
+            entered: false,
         });
         let old = self.before.len().saturating_sub(MOST_BEFORE);
         self.before.drain(..old);
@@ -1249,16 +1264,20 @@ fn start<S: System>(
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
-            let (agent, last) = match lock(task) {
+            let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
                     now.agent_did_it().map(String::from),
                     now.what_was_done(apps),
+                    now.is_to_be_taken_back(),
                 ),
-                _ => (None, None),
+                _ => (None, None, None),
             };
             let Some(name) = agent else {
-                let touch = last.unwrap_or(touch);
-                return worker.work(task, number, Job::touch(wish.clone(), touch));
+                let job = match last.unwrap_or(touch) {
+                    Touch::TakeBack => Job::takes_back(wish.clone(), before),
+                    touch => Job::touch(wish.clone(), touch),
+                };
+                return worker.work(task, number, job);
             };
             only_says(format!(
                 "{name} did that. Ask it to take it back, or say “undo” for the window in front"
@@ -3560,6 +3579,56 @@ pub mod tests {
         assert_eq!(desk.answer(), BY_KEY, "that was long ago");
         let tools = FakeTools::default();
         assert_eq!(Desk::with(tools, "undo that").answer(), BY_KEY);
+    }
+
+    /// To take back an appointment means to delete it, and they need not say that word.
+    #[test]
+    fn undo_that_lets_the_ai_delete_what_was_just_made() {
+        let deletes = || {
+            vec![
+                AiStep::Do(openctrl_core::action::Action::Press(
+                    openctrl_core::screen::ControlId(4),
+                )),
+                AiStep::Done("It is gone".into()),
+            ]
+        };
+        let after = |all: &[&str], replies: Vec<Vec<AiStep>>| {
+            let tools = FakeTools::saying(replies);
+            *tools.0.no_questions.lock().unwrap() = true;
+            *tools.0.around.lock().unwrap() = vec!["Lunch with Sam".into()];
+            let mut desk = Desk::with(tools.clone(), all[0]);
+            for next in &all[1..] {
+                desk.next();
+                desk.then(next);
+            }
+            desk.answer();
+            pressed(&tools)
+        };
+        let made = "make an appointment with Sam";
+        let twice = || vec![new_note(), deletes(), ready(), ready()];
+        assert_eq!(after(&[made, "undo that"], twice()), 2);
+        assert_eq!(
+            after(&["show me the notes of Sam", "undo that"], twice()),
+            1
+        );
+        assert_eq!(after(&[made, "look at the lamp"], twice()), 1);
+        // Once it is gone, the same words would delete the next one with that name.
+        let again = vec![new_note(), deletes(), deletes(), ready(), ready()];
+        assert_eq!(after(&[made, "undo that", "undo that"], again), 2);
+    }
+
+    /// The message is sent, and the undo keys would change something else.
+    #[test]
+    fn undo_that_after_return_goes_to_the_ai_unless_it_began_a_new_line() {
+        for (first, answer) in [("new line", "Pressed undo"), ("press enter", "Ready")] {
+            let tools = FakeTools::saying([ready()]);
+            *tools.0.no_questions.lock().unwrap() = true;
+            *tools.0.text.lock().unwrap() = Some("abc".into());
+            let mut desk = Desk::with(tools.clone(), first);
+            desk.next();
+            desk.then("undo that");
+            assert_eq!(desk.answer(), answer, "{first}");
+        }
     }
 
     /// Whoever works by voice has nearly always dictated something, asked something or said it once before.

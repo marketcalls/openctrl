@@ -395,12 +395,17 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **A person can switch the questions off** in Settings. Then their own words are the yes to everything that they ask for, also if
   openctrl heard them wrong. Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs something
   that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while
-  nothing has changed. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
+  nothing has changed, and the same payment not even after that. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
   done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "once I have checked it", "read me the draft", "actually, don't") is no order, and a later "send it now" is one. A wish
     behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
     waits.
+  - A price limit counts: "don't pay more than 300", "if it costs more than 300, leave it". Without a price on the screen that can
+    be compared, openctrl goes on.
+  - A subscription, an insurance, a donation or a tip that the shop has ticked in advance is not bought along. The model takes it
+    out first. A cost that stands beside "Yes" or "Continue" needs an order to pay.
+  - "Undo that" lets the model delete what the command before has made, if its name fits, and nothing else.
   - What they want to do themselves is left to them: "let me pay with my card", "leave the payment to me", "stop at the last page".
   - What the request excepts stays as it is: "delete the old mails, but not the invoice and the contract", "keep the photos". An
     empty box with the name of such an exception does not count as touching it.
@@ -454,6 +459,10 @@ Rules live in `core` and judge the real control found on screen, never the model
   when they gave it: as an order to write it ("enter the code 482913"), as nothing but "the code is 482913", or as the answer to a
   question. If a field cuts it, what is left is masked as well. openctrl itself never cuts a text within a number, because nobody
   would recognize half of it.
+- **Tables:** below a heading such as "Password" or "PIN" every row is masked, in windows, sheets, files and pictures.
+- **The person sees the real value** in what openctrl says and asks, because it is their own screen. The model never gets it, and
+  the next command hears only "(a code)". On a Mac, others can see it too while the whole screen is shared.
+- The confirmation code of a flight or a stay is not masked if it has letters, because nobody can check in without it.
 - Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that

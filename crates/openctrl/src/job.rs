@@ -98,6 +98,8 @@ pub struct Ended {
     pub in_part: bool,
     /// Their words were a text and no command, and it stands there now, or a part of it.
     pub wrote: bool,
+    /// As `Hands` has it.
+    pub entered: bool,
     /// As `Report` has it.
     pub must_be_read: bool,
 }
@@ -111,6 +113,7 @@ impl From<Problem> for Ended {
             numbered: None,
             in_part: false,
             wrote: false,
+            entered: false,
             must_be_read: false,
         }
     }
@@ -171,6 +174,19 @@ impl Job {
 
     pub fn touch(wish: Wish, touch: Touch) -> Job {
         Job::at_once_or(wish, AtOnce::Touch(touch))
+    }
+
+    /// They want to have back what came of the command before.
+    pub fn takes_back(wish: Wish, before: Option<String>) -> Job {
+        let told = Told {
+            takes_back: before,
+            ..told(&wish)
+        };
+        Job {
+            rest: Rest::new(told.clone()),
+            local: Some((AtOnce::Touch(Touch::TakeBack), told)),
+            ..Job::new(wish)
+        }
     }
 
     fn at_once_or(wish: Wish, local: AtOnce) -> Job {
@@ -335,6 +351,7 @@ impl Job {
                         numbered: None,
                         in_part: false,
                         wrote: false,
+                        entered: false,
                         must_be_read: report.must_be_read,
                     });
                 }
@@ -400,6 +417,7 @@ impl Job {
             numbered,
             in_part: false,
             wrote: false,
+            entered: false,
             must_be_read: report.must_be_read,
         })
     }
@@ -429,6 +447,7 @@ impl Job {
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
             did: false,
+            entered: false,
         };
         let touched = match local {
             AtOnce::Local(local) => match self.about_a_call(local, tools) {
@@ -455,14 +474,16 @@ impl Job {
                     numbered: Some(numbered),
                     in_part: false,
                     wrote: false,
+                    entered: false,
                     must_be_read: false,
                 }));
             }
         };
-        let in_part = hands.did;
+        let (in_part, entered) = (hands.did, hands.entered);
         forget_the_question(typed);
         Ok(Some(Ended {
             in_part,
+            entered,
             ..self.over(outcome, tools)
         }))
     }
@@ -619,6 +640,7 @@ impl Job {
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
             did: false,
+            entered: false,
         };
         let (outcome, now) = last.go_on(&words.words, &told(words), system(), &mut hands);
         let done = match outcome {
@@ -765,6 +787,7 @@ impl Job {
             numbered: None,
             in_part: false,
             wrote: false,
+            entered: false,
             must_be_read: false,
         }
     }
@@ -997,6 +1020,8 @@ pub mod tests {
         pub title: Mutex<String>,
         /// The window shows a web page.
         pub is_browser: Mutex<bool>,
+        /// The texts around every button.
+        pub around: Mutex<Vec<String>>,
         /// What is added to it as soon as something was pressed.
         pub changes: Mutex<String>,
         /// While the test holds it, the AI thinks.
@@ -1285,6 +1310,7 @@ pub mod tests {
                 app: app(),
                 window: look.window.clone(),
                 control: look.controls.iter().find(|c| c.id == id).cloned(),
+                around: self.0.around.lock().unwrap().clone(),
                 language: Some("en".into()),
                 complete: true,
                 ..Target::default()
@@ -1546,6 +1572,7 @@ pub mod tests {
     fn a_saved_task_that_ends_early_says_what_was_done_too() {
         let report = |outcome| Report {
             outcome,
+            for_later: None,
             about: None,
             read_in: Vec::new(),
             painted: Vec::new(),
@@ -1558,6 +1585,7 @@ pub mod tests {
                     is_certain: true,
                 }],
                 found_out: None,
+                was: Vec::new(),
             },
             must_be_read: false,
             turns: 0,

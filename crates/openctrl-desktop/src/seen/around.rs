@@ -215,11 +215,20 @@ pub fn fields(nodes: &[Node], root: usize) -> Vec<Field> {
 
 /// The names of the boxes and switches there that are off.
 pub fn unticked(nodes: &[Node], root: usize) -> Vec<String> {
-    let is_off = |it: &&Node| {
-        matches!(it.role, Role::CheckBox | Role::Switch) && it.value.as_deref() == Some("off")
+    boxes(nodes, root, "off")
+}
+
+/// The names of those that are on.
+pub fn ticked(nodes: &[Node], root: usize) -> Vec<String> {
+    boxes(nodes, root, "on")
+}
+
+fn boxes(nodes: &[Node], root: usize, state: &str) -> Vec<String> {
+    let is_it = |it: &&Node| {
+        matches!(it.role, Role::CheckBox | Role::Switch) && it.value.as_deref() == Some(state)
     };
-    let off = nodes[root..nodes[root].end].iter().filter(is_off);
-    let names = off.map(|it| it.name.trim().to_owned());
+    let all = nodes[root..nodes[root].end].iter().filter(is_it);
+    let names = all.map(|it| it.name.trim().to_owned());
     names.filter(|it| !it.is_empty()).collect()
 }
 

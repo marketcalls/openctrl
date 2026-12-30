@@ -408,6 +408,7 @@ mod tests {
                 did: did(&names),
                 for_good,
                 found_out: None,
+                was: Vec::new(),
             };
             match with_what_was_done(scene, &so_far, goes_on) {
                 Scene::Done { text, .. } | Scene::Problem { text, .. } => text,

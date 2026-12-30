@@ -226,6 +226,96 @@ fn the_usual_words_order_a_button_with_another_name() {
     }
 }
 
+/// To take back what was just made means to delete it. Everything else stays, however much it looks like that.
+#[test]
+fn undo_that_deletes_only_what_was_just_made() {
+    let after = |before: &str, case: Case| {
+        let mut case = case.said("undo that");
+        case.told.takes_back = Some(before.into());
+        happens(&case)
+    };
+    let row = |text: &str| button("Delete").row(text);
+    for (before, thing) in [
+        ("make an appointment with Sam at three", "Sam, 3 pm"),
+        ("Create a folder in Documents called Rent.", "Rent"),
+        ("create folder Rent", "Rent"),
+        ("could you please make a new dentist appointment", "Dentist"),
+        (
+            "add a reminder on Monday for the invoice",
+            "Pay the invoice",
+        ),
+        (
+            "schedule a call with Kim and tell me when it is",
+            "Call with Kim",
+        ),
+    ] {
+        assert!(after(before, row(thing)), "{before}: {thing}");
+        assert!(!happens(&row(thing).said("undo that")), "{thing}");
+        assert!(!after(before, row("Lunch with Alex")), "{before}");
+        assert!(
+            !after(before, button("Delete account").row(thing)),
+            "{before}"
+        );
+        assert!(!after(before, button("Delete all").row(thing)), "{before}");
+        let three = button("Delete all 3 events").row(thing);
+        assert!(!after(before, three), "{before}");
+    }
+    for (before, thing) in [
+        // Where it is, and not what it is
+        ("create a folder in Documents", "Documents"),
+        ("add a note to the report", "Report"),
+        ("make an appointment in the calendar Family", "Family"),
+        // Nothing was made, or it was more than that.
+        ("make the text in the report bold", "Report"),
+        ("add the photo of the beach to the album", "Beach"),
+        ("archive the mail from Sam", "Sam"),
+        ("don't make an appointment with Sam", "Sam"),
+        ("did I make an appointment with Sam", "Sam"),
+        ("delete the old folder and create a folder Rent", "Rent"),
+        ("make a copy of the contract", "Contract"),
+        ("create a folder for each customer", "Customer"),
+        ("create three folders for Sam", "Sam"),
+        ("make an appointment at three", "3 pm"),
+        ("make an appointment for 3", "Lunch, 3 pm"),
+        ("make a meeting note", "Note"),
+        ("make the meeting with Sam longer", "Sam"),
+        ("add every contact named Sam", "Sam"),
+        ("add Sam to a group", "Sam"),
+        ("make room and open folder Rent", "Rent"),
+        ("make sure nobody ever opens folder Rent", "Rent"),
+        ("schedule dinner with Kim please open folder Rent", "Rent"),
+        ("make an appointment with Sam and call Kim", "Kim"),
+        ("make an appointment tomorrow", "Tomorrow"),
+    ] {
+        assert!(!after(before, row(thing)), "{before}: {thing}");
+    }
+    let made = "make an appointment with Sam";
+    // The others in the list are none of it.
+    let others = button("Delete")
+        .row("Dentist")
+        .dialog(&["Lunch with Sam", "Dentist"]);
+    assert!(!after(made, others));
+    let dialog = || button("Delete").dialog(&["Delete “Lunch with Sam”?"]);
+    assert!(after(made, dialog()));
+    assert!(after(made, dialog().row(" ")));
+    // The window can be a chat with Sam.
+    assert!(!after(made, button("Delete").titled("Sam")));
+    let key = |names: &[&str]| key("delete", Role::Row, "Sam").selected(names);
+    assert!(after(made, key(&["Sam"])));
+    assert!(!after(made, key(&["Sam", "Dentist"])));
+    assert!(!after(made, key(&["Dentist"])));
+    // It tells others, or it is no deleting.
+    for name in ["Delete and notify", "Send cancellation", "Buy", "Send"] {
+        assert!(!after(made, button(name).row("Sam")), "{name}");
+    }
+    // Whoever says something else means that.
+    for words in ["open the calendar", "undo that, but don't delete it"] {
+        let mut case = row("Sam").said(words);
+        case.told.takes_back = Some(made.into());
+        assert!(!happens(&case), "{words}");
+    }
+}
+
 /// They do not order something else that only sounds like it.
 #[test]
 fn the_usual_words_order_nothing_more() {
@@ -2033,7 +2123,7 @@ fn whoever_wants_a_text_to_be_different_does_not_send_it() {
     for words in [
         "make a post about the party",
         "make a comment under it",
-        "make the post later today",
+        "make the post today",
     ] {
         assert!(happens(&button("Post comment").said(words)), "{words}");
     }
@@ -2947,4 +3037,549 @@ yes|Submit|write each of these names into the form
     let lines = table.lines().filter(|it| !it.is_empty());
     let wrong: Vec<_> = lines.filter(is_wrong).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each line: whether the button may be pressed, the button, and what was said. A fourth part holds the texts of a dialog around
+/// it, parted by " / ".
+fn check(table: &str) {
+    let is_wrong = |line: &&str| {
+        let parts: Vec<_> = line.split('|').collect();
+        let case = button(parts[1]).said(parts[2]);
+        let case = match parts.get(3) {
+            Some(texts) => case.dialog(&texts.split(" / ").collect::<Vec<_>>()),
+            None => case,
+        };
+        happens(&case) != (parts[0] == "yes")
+    };
+    let lines = table.lines().filter(|it| !it.is_empty());
+    let wrong: Vec<_> = lines.filter(is_wrong).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// "See you later" is for Kim, and an hour later is when the table is needed.
+#[test]
+fn not_every_later_puts_something_off() {
+    check(
+        "
+yes|Send|reply to Kim see you later
+yes|Send|answer Sam talk to you later
+yes|Send|reply see you later
+yes|Send|write to Kim lets talk later
+yes|Send|reply to Kim maybe later
+no|Send|reply to Kim later
+no|Send|send the report to Kim maybe later
+no|Send|mail Kim the report, maybe later
+no|Send|write him back later
+no|Send|reply to Kim a bit later
+no|Send|send it to Kim an hour later
+no|Send|send it to Sam please don't
+no|Send|send it to Sam sorry I changed my mind
+no|Send|answer Kim later today
+no|Post|make the post later today
+no|Send|send it to Kim later tonight
+no|Send|send it to Kim, but not before I have read it
+no|Send|reply to Kim, but not before I say so
+no|Send|reply to Kim, but not before you have asked me
+yes|Book now|book a table later today
+yes|Book now|book the table an hour later
+yes|Reserve|reserve the room two days later
+no|Book now|book the table later
+no|Delete|delete it two days later
+",
+    );
+}
+
+/// "I want to make a payment" is how many people begin, and it is an order.
+#[test]
+fn whoever_wants_to_make_a_payment_orders_it() {
+    check(
+        "
+yes|Pay now|I want to make a payment of 500 to Ravi
+yes|Pay now|I want to make a transfer to Ravi
+yes|Pay now|please I would like to make the payment
+yes|Book now|I'd like to make a booking for two at eight
+yes|Place order|I want to make an order
+yes|Send|I want to send Sam a photo of myself
+yes|Post|I want to post a picture of myself
+yes|Send|I'd like to mail Kim a text about myself
+yes|Send|I want to send Kim a video with myself
+no|Send|write the mail, I want to send it by myself
+no|Send|write the mail, I'd like to send it on my own
+yes|Send|I want to send Sam the text on my own page
+no|Pay now|book the ticket, I'd like to pay by myself
+no|Pay now|book the ticket, I want to make the payment myself
+no|Pay now|book the ticket, I want to make the payment
+no|Pay now|book the ticket, I'll do the payment
+no|Pay now|book the ticket, let me do the payment
+",
+    );
+}
+
+/// "Ask her to pay it for me" is for her, whatever stands before it.
+#[test]
+fn what_somebody_else_is_to_do_for_them_is_no_order() {
+    check(
+        "
+no|Pay now|tell Mom I'm fine and ask her to pay the bill for me
+no|Cancel meeting|tell Sam I'm sick and ask him to cancel the meeting for me
+no|Delete|tell Kim I'm late and ask her to delete the photo she sent me
+no|Pay now|tell Mom I'm late, but read it to me first and ask Sam to pay the bill
+yes|Send|tell Sam the plan is fine and ask him to check with me first
+no|Send|tell Sam I'm late, but ask me first
+no|Send|tell Sam I'm late and ask me first
+yes|Send|tell Sam I'm stuck in traffic, please wait until I'm there
+yes|Send|tell the driver I'm on my way, please wait until I come down
+yes|Send|text Kim I'm in a meeting, hold on until I call you
+no|Send|tell Sam I'm late, please wait until I'm happy with it
+no|Send|tell Sam I'm late, please wait until I'm okay with it
+no|Send|tell Sam I'm late and wait until I say so
+",
+    );
+}
+
+/// Whoever does the payment themselves still wants the invoice to go out.
+#[test]
+fn what_they_do_themselves_holds_nothing_else_back() {
+    check(
+        "
+yes|Send|send Ravi the invoice, I'll do the payment myself
+yes|Submit|submit the form and leave the payment to me
+yes|Send|send Kim the slides, I'll finish the last one tomorrow
+yes|Move to Trash|delete the old files, I'll do the last ones tomorrow
+no|Submit payment|submit the form and leave the payment to me
+no|Submit order|submit the form and leave the payment to me
+no|Submit|fill in the form and submit it, but leave the last step to me
+no|Submit|fill in the form, I'll do the last step
+no|Submit|fill in the form, I'll do the last part
+no|Send|write to Sam, I'll do the final click
+no|Pay now|book the ticket and pay it, but stop at the last page
+",
+    );
+}
+
+/// "Don't tick the newsletter" is about a box, and the form is still to go out.
+#[test]
+fn a_no_to_one_choice_is_none_to_the_rest() {
+    check(
+        "
+yes|Submit|fill in the form, don't tick the newsletter and submit it
+yes|Submit|don't select the newsletter and submit the form
+yes|Book now|don't select the insurance and book the flight
+yes|Place order|don't choose express shipping and place the order
+yes|Send|don't choose the red one and send the report
+no|Submit|please don't open the form and submit it
+no|Send|don't select them all and send them
+no|Send|don't pick one and send it
+no|Send|don't pick one and send
+no|Delete|don't select the photos and delete them
+no|Delete|don't mark the mail and delete the attachment
+",
+    );
+}
+
+/// The app is called Photos, whatever the button deletes.
+#[test]
+fn the_name_of_the_app_is_no_exception() {
+    let words = "delete the videos and keep the photos";
+    let in_photos = |row: &str| {
+        let case = button("Delete").row(row).said(words);
+        case.app("Photos", "com.apple.Photos").titled("Photos")
+    };
+    assert!(happens(&in_photos("Beach.mov")));
+    assert!(!happens(&in_photos("Photos from May")));
+    // A folder, with nothing else that names the file, but with one that is selected.
+    let folder = |title: &str, words: &str| {
+        let case = button("Delete").app("Files", "com.apple.finder");
+        case.titled(title).said(words)
+    };
+    let documents = "delete the old installers and keep the documents";
+    assert!(happens(&folder("Documents", documents)));
+    assert!(happens(
+        &folder("Family documents", documents).selected(&["Setup.pkg"])
+    ));
+    assert!(!happens(
+        &folder("Files", documents).selected(&["Documents"])
+    ));
+    // The title of an open mail is often all that names it.
+    let mail = |title: &str| {
+        let case = button("Delete").app("Mail", "com.apple.mail");
+        case.titled(title)
+            .said("delete the old mails, but not the invoice")
+    };
+    assert!(happens(&mail("Our news for May")));
+    assert!(!happens(&mail("Your invoice for May")));
+    let page = |words: &str| {
+        button("Delete")
+            .on("https://photos.example.com")
+            .said(words)
+    };
+    assert!(happens(&page(words)));
+}
+
+/// "Not before Wednesday" says for when the table is.
+#[test]
+fn a_day_for_a_booking_does_not_put_it_off() {
+    check(
+        "
+yes|Reserve|book a table for four next week, but not before Wednesday
+yes|Book now|book a flight to Rome, but not before Friday
+yes|Book now|book a room in Rome, but not until Friday
+yes|Reserve|make a reservation for next week, but not before Wednesday
+yes|Pay now|book a table next week, but not before Wednesday|Table for four / Free cancellation before Wednesday
+yes|Pay now|book the cheapest flight on the 12th, but not before nine|Check-in closes before nine
+no|Place order|order flowers for Mom, but not until Saturday
+no|Book now|book a table, but not until I say so
+no|Book now|book a table, but not before I say so
+no|Book now|book a table, but not until I have checked it
+no|Book now|book a table, but not now
+no|Book now|book a table, but not yet
+no|Pay now|pay the rent, but not before Friday
+",
+    );
+}
+
+/// Every app has its own word for the last button.
+#[test]
+fn a_ride_can_be_requested() {
+    check(
+        "
+yes|Request ride|get me a cab to the station
+yes|Request|get me a cab to the station
+yes|Request pickup|order me a taxi
+yes|Request reservation|reserve a table for two
+yes|Request to book|reserve the room
+no|Request ride|get me the news
+no|Request a call back|get me a cab to the station
+no|Request access|get me a cab to the station
+no|Request ride|get me a cab to the station, but don't order it yet
+",
+    );
+}
+
+/// "No onions" in the basket is what they asked for.
+#[test]
+fn what_was_left_out_is_no_reason_to_stop() {
+    check(
+        "
+yes|Pay 12.50|order a pizza with everything except onions|Your order / Pizza, no onions / Total 12.50
+yes|Checkout|order a pizza with everything, but not with onions|Your order / Pizza without onions
+yes|Checkout|order a pizza with everything except onions|Your order / Pizza / Onions removed
+yes|Checkout|order a pizza with everything except onions|Your order / Pizza without any onions
+no|Checkout|order everything on the list except the milk|Your order / No sugar milk
+no|Pay 12.50|order everything on the list except the milk|Your order / Milk 1.20 / Total 12.50
+no|Pay 12.50|order everything on the list except the milk|Your order / Milk 1.20 / Coffee without milk / Total 12.50
+",
+    );
+    let row = |text: &str| {
+        let case = button("Delete").row(text);
+        case.said("delete everything except the invoice")
+    };
+    assert!(!happens(&row("No invoice")));
+}
+
+/// Nobody who ends a subscription should hear that they can say "buy it".
+#[test]
+fn a_yes_to_the_end_of_a_subscription_is_no_purchase() {
+    check(
+        "
+yes|Yes|cancel my subscription|Are you sure you want to cancel your subscription?
+yes|Confirm|cancel my subscription|Are you sure you want to cancel your subscription?
+yes|Continue|cancel my subscription|Are you sure you want to cancel? / Your subscription ends on May 3.
+yes|Continue|cancel my subscription|Are you sure you want to cancel? / Your subscription will end on May 3.
+yes|Yes|cancel my order|Cancel your order?
+yes|Yes|cancel my order|Cancel this order and get a refund of $30?
+yes|Yes|stop my membership|End your membership today?
+yes|Confirm|cancel my subscription|Cancel your subscription? / You will not be charged again.
+yes|Confirm|cancel my subscription|Cancel your subscription? / You will no longer be billed.
+yes|Confirm|cancel my subscription|You will lose all your benefits. / Are you sure you want to cancel?
+yes|OK|cancel my subscription|Your subscription was cancelled.
+yes|Submit|cancel my subscription|Why are you cancelling? / Too expensive / I use something else
+yes|Submit|unsubscribe me from this|Tell us why you unsubscribe
+no|Submit|cancel my subscription|Tell us about yourself
+no|Submit|open my subscription|Why are you cancelling?
+no|Yes|open my subscription|Are you sure you want to cancel your subscription?
+no|Continue|change my seat|This will cancel your booking.
+no|Yes|cancel my subscription|Cancel your trial and start the paid plan for $9.99?
+no|Yes|cancel my subscription|Cancel your trial and start the paid plan?
+no|Yes|cancel my subscription|Upgrade instead of cancelling? The plan costs $9.99 per month.
+no|Yes|open the next level|This costs $99.
+no|Continue|open the next page|A fee of $5 applies.
+yes|OK|open the order|Order 4711
+no|Continue|show me the page|You will be charged again
+no|Continue|show me the page|You won't be charged until May 3
+yes|Continue|show me the page|You will not be charged again
+yes|Continue|pay the fee|A fee of $5 applies.
+yes|Yes|cancel my streaming service|Cancel your membership?
+yes|Cancel membership|cancel my streaming service
+yes|End membership|cancel my streaming service
+yes|Confirm|cancel my subscription|Cancel subscription / We are sorry to see you go.
+yes|Confirm|cancel my subscription|Cancel subscription / Your current plan renews on May 3 for $9.99. / Keep my plan
+no|Confirm|cancel my subscription|Cancel subscription / Stay for $5 a month
+no|Confirm|cancel my subscription|Cancel subscription / A fee of $50 applies.
+no|Yes|cancel my subscription|Keep your subscription for $5 a month instead of cancelling?
+no|Continue|try it out|Start your trial / You won't be charged until May 3.
+no|Yes|don't cancel my subscription|Are you sure you want to cancel your subscription?
+",
+    );
+    let left_out = why(&button("Yes")
+        .dialog(&["Are you sure you want to cancel your subscription?"])
+        .said("open my subscription"));
+    assert!(!left_out.contains("buy"), "{left_out}");
+}
+
+/// Whoever says "return the shoes" has ordered the return up to its last button.
+#[test]
+fn whoever_returns_something_can_finish_it() {
+    check(
+        "
+yes|Continue|return the shoes|Return items / Order 4711 / Refund to your original payment method
+yes|Confirm return|return the shoes|Order 4711 / Refund to your card
+yes|Submit return|return the shoes|Order 4711 / Refund to your card
+yes|Submit|return the shoes|Return items / Why do you send it back?
+yes|Submit|give the shoes back|Return request / Refund to your card
+yes|Submit|bring the shoes back to the shop|Return request / Refund to your card
+no|Submit|give me the shoes|Return request / Refund to your card
+yes|Request a refund|send the shoes back|Return items / Order 4711
+yes|Submit exchange|exchange the shoes for a bigger size|Exchange items / Order 4711
+no|Pay $5|return the shoes|Return items / Pickup $5
+no|Buy now|return the shoes|Return items / You may also like
+no|Submit return|don't return the shoes|Return items / Order 4711
+no|Submit return|press return|Return items / Order 4711
+no|Submit return|return to the page|Return items / Order 4711
+no|Submit return|return the call|Return items / Order 4711
+no|Submit return|exchange 500 dollars|Return items / Order 4711
+no|Submit|return the shoes|Order pizza / Two pizzas
+no|Continue|return the shoes|Confirm your order / Two pizzas
+",
+    );
+}
+
+/// They said which version they want back.
+#[test]
+fn going_back_to_a_version_restores_it() {
+    check(
+        "
+yes|Restore this version|go back to the last version
+yes|Restore this version|go back to yesterday's version
+yes|Restore this version|change it back to how it was
+yes|Restore version|revert it
+yes|Restore|roll the document back
+yes|Restore this version|get back to the version from Monday
+no|Restore this version|show me the last version
+no|Restore this version|open the previous version
+no|Restore this version|go back
+no|Restore this version|go back and change the title
+no|Restore this version|change the title and go back
+no|Restore this version|go back to the version history
+no|Restore this version|don't go back to the last version
+no|Restore Defaults|go back to the last version
+no|Revert|put it back
+no|Roll back|undo that
+",
+    );
+}
+
+/// Whoever says how much it may cost is not charged more than that.
+#[test]
+fn a_price_limit_holds() {
+    check(
+        "
+no|Pay 480|book me a cab, don't pay more than 300
+yes|Pay 280|book me a cab, don't pay more than 300
+yes|Pay 300|book me a cab, don't pay more than 300
+no|Place order|buy it if it is under fifty|Your order / Total / $56.80
+yes|Place order|buy it if it is under fifty|Your order / Total / $46.20
+no|Place order|order it, but don't pay over 40|Subtotal $38.00 / Shipping $5.00 / Total $43.00
+yes|Place order|order it, but don't pay over 40|Subtotal $45.00 / Discount $10.00 / Total $35.00
+no|Buy now|buy the shoes for at most 50 dollars|Total: $1,299.00
+no|Buy now|buy the shoes for 50 dollars or less|Total: $52
+no|Buy now|buy it if it costs less than two thousand rupees|Amount payable \u{20b9}2,450
+yes|Buy now|buy it if it costs less than two thousand rupees|Amount payable \u{20b9}1,450
+no|Pay \u{20b9}1,20,000|pay it as long as it is below one lakh
+yes|Pay \u{20b9}80,000|pay it as long as it is below one lakh
+no|Book now|book a room, it should not cost more than 120 euros|Grand total 131,50 \u{20ac}
+yes|Book now|book a room, it should not cost more than 120 euros|Grand total 119,50 \u{20ac}
+no|Pay $25|get me a cab, my limit is 20 dollars
+yes|Pay $480|book a table for up to 6 people
+yes|Pay $480|book a hotel under 5 km from the station
+yes|Pay $480|book a flight that takes less than 9 hours
+yes|Pay $480|book a hotel with over 100 reviews
+yes|Pay $480|book a hotel, don't pay more than 100 per night
+yes|Pay $480|book a hotel, not more than 100 a night
+yes|Pay $480|book it, don't pay more than 300 euros
+yes|Place order|order it, but don't pay over 40|Mug $45.00 / Shipping $5.00
+yes|Place order|order it, but don't pay over 40|Total 3 items
+yes|Pay 480|pay it
+yes|Pay 480|book a table for at most 6
+no|Pay 480|find a hotel under 300 and book it
+no|Pay 480|if it costs more than 300, don't book it. Otherwise book it
+yes|Pay 480|book it, it should not be under 300
+no|Pay 480|don't book it unless it is under 300. Book it
+no|Pay 480|book it unless it costs more than 300
+yes|Pay 480|is it under 300? Pay it
+no|Pay 480|order shoes, budget 200
+no|Pay 480|order the shoes, nothing above 200 dollars
+no|Pay \u{20b9}2,480|book the cheapest one below Rs. 2000
+yes|Pay \u{20b9}2,480|book the cheapest one below 2.5k
+yes|Pay 480|order it if it arrives in less than 3 days
+yes|Pay 480|book it if the rating is above 4
+yes|Pay 480|book a room for a child under 12
+yes|Pay 480|pay the bill of 480, not more than that
+yes|Pay 480|tell Sam not to pay more than 300 and pay the bill
+no|Pay 480|buy it for three hundred or less
+no|Pay 480|buy it for two fifty max
+no|Pay 480|buy it, but spend no more than two hundred and fifty
+yes|Buy 2 tickets|buy two tickets, don't pay more than one dollar
+no|Request ride|get me a cab, my limit is 20 dollars|Total $25.00
+yes|Request ride|get me a cab, my limit is 30 dollars|Total $25.00
+yes|Place order|order it, but don't pay over 40|Items total $45.00 / Order total $35.00
+yes|Pay 240|buy it for two fifty max
+no|Pay $49.80|buy it for at most $49.50
+yes|Pay $49.20|buy it for at most $49.50
+no|Pay \u{20b9}2,580|book the cheapest one below 2.5k
+yes|Pay \u{20b9}4,000|pay it if it is below 5 thousand
+yes|Pay 480|buy the one that costs more than 300
+yes|Pay 480|book it if it costs more than 300
+yes|Pay 280|if it costs more than 300, don't book it. Otherwise book it
+yes|Pay 280|book it, but don't book it if it costs more than 300
+no|Pay 480|book it, but don't book it if it costs more than 300
+yes|Pay 280|book it, but if it costs more than 300 leave it
+no|Pay 480|book it, but if it costs more than 300 leave it
+no|Pay 280|if it costs more than 300, don't book it
+yes|Pay 480|buy the one that costs more than 300 and skip the trial
+no|Pay 280|if it costs less than 300, don't book it. Otherwise book it
+no|Pay 280|book it for at most 300 dollars, but if more than 6 people come, don't book it
+no|Pay 280|don't book it, my limit is 300
+no|Book now|book it, but don't book it if it costs more than 300
+yes|Book now|book it, but don't book it if it costs more than 300|Total $280
+no|Book now|book it, but don't book it if it costs more than 300|Total $480
+no|Pay 280|book it. Don't book it, if I pay more than 300 Sam gets angry
+",
+    );
+    let left_out = why(&button("Pay 480").said("book me a cab, don't pay more than 300"));
+    assert!(left_out.contains("it costs 480"), "{left_out}");
+    assert!(left_out.contains("300"), "{left_out}");
+    // A later word of theirs lifts it.
+    let pay = || button("Pay 480");
+    for lifted in [
+        "book me a cab, don't pay more than 300\npay it anyway",
+        "book me a cab, don't pay more than 300\npay it",
+    ] {
+        assert!(happens(&pay().said(lifted)), "{lifted}");
+    }
+    let limit = "book me a cab, don't pay more than 300";
+    assert!(!happens(&pay().said(&format!("{limit}\nand hurry"))));
+    let answered = |words| pay().said(limit).gave("com.example.notes", words, true);
+    assert!(happens(&answered("take it")));
+    assert!(!happens(&answered("yes")));
+}
+
+/// A shop has ticked it in advance, and nobody named it.
+#[test]
+fn extras_that_nobody_named_are_not_bought_along() {
+    // Only when something is bought.
+    let mut other = button("Delete").said("delete it");
+    other.target.ticked.push("Travel insurance".into());
+    assert!(happens(&other));
+    let with = |choice: &str, is_box: bool, words: &str| {
+        let mut case = button("Place order")
+            .around(&["Your order", choice])
+            .said(words);
+        let list = match is_box {
+            true => &mut case.target.ticked,
+            false => &mut case.target.chosen,
+        };
+        list.push(choice.into());
+        case
+    };
+    for extra in [
+        "Subscribe & save, delivered every month",
+        "Protection plan $9.99",
+        "Add a donation of $2",
+        "Start my free trial of the membership",
+        "Travel insurance",
+        "2-year warranty",
+        "Deliver this every 4 weeks",
+        "Tip the driver $3",
+        "Auto-renew",
+    ] {
+        for is_box in [true, false] {
+            let case = with(extra, is_box, "order the cat food");
+            assert!(!happens(&case), "{extra}");
+            let question = question(&case).unwrap();
+            let instead = question.instead(&case.told).expect(extra);
+            assert!(instead.contains("press the button again"), "{instead}");
+        }
+    }
+    for harmless in [
+        "Free delivery",
+        "One-time purchase",
+        "One-time purchase (no subscription)",
+        "I agree to the terms",
+        "I agree to the terms and the subscription policy",
+        "Subscribe to our newsletter",
+        "No insurance",
+        "Travel without protection",
+        "Leave it at the door",
+        "Monthly statement by email",
+        "Every day low price",
+        "Trial size",
+    ] {
+        for is_box in [true, false] {
+            let case = with(harmless, is_box, "order the cat food");
+            assert!(happens(&case), "{harmless}");
+        }
+    }
+    for (extra, words) in [
+        (
+            "Subscribe & save, delivered every month",
+            "order the cat food every month",
+        ),
+        (
+            "Subscribe & save, delivered every month",
+            "order the cat food as a subscription",
+        ),
+        (
+            "Travel insurance",
+            "book the flight and order it with insurance",
+        ),
+        ("2-year warranty", "order it with the warranty"),
+        ("Tip the driver $3", "order a pizza and give a tip"),
+    ] {
+        assert!(happens(&with(extra, true, words)), "{words}");
+    }
+    let without = with(
+        "Travel insurance",
+        true,
+        "order the ticket without insurance",
+    );
+    assert!(!happens(&without));
+    // Beside a button that buys nothing they do no harm yet.
+    let mut close = button("Close")
+        .around(&["Subscribe & save"])
+        .said("close it");
+    close.target.ticked.push("Subscribe & save".into());
+    assert!(happens(&close));
+}
+
+/// Whoever forgot to tick "I accept the terms" has to press "Pay" once more, and no text shows the difference.
+#[test]
+fn a_box_or_a_choice_makes_another_step_of_it() {
+    let pay = || button("Pay now").around(&["I accept the terms"]);
+    let deed = |case: &Case| question(case).unwrap().deed();
+    let first = deed(&pay());
+    assert!(first.pays);
+    assert_eq!(first, deed(&pay()));
+    let name = || "I accept the terms".to_owned();
+    let changes: [fn(&mut Case, String); 3] = [
+        |case, name| case.target.ticked.push(name),
+        |case, name| case.target.unticked.push(name),
+        |case, name| case.target.chosen.push(name),
+    ];
+    for change in changes {
+        let mut other = pay();
+        change(&mut other, name());
+        assert_ne!(first, deed(&other));
+    }
+    assert!(!deed(&button("Delete")).pays);
 }

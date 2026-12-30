@@ -25,6 +25,13 @@ pub(super) const NOT_TWICE: &str =
 pub(super) const TWICE: &str = "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to \
     be done twice, say it once more.";
 
+/// The same step that paid something, on a page that has changed in between and looks the same again.
+pub(super) const PAID_ALREADY: &str =
+    "openctrl has done exactly this before in this task, and it may have been paid already.";
+pub(super) const NOT_PAID_TWICE: &str =
+    "Do not try it again, and say at the end that the person should look at their payments.";
+pub(super) const MAY_BE_PAID: &str = "Left out, because it may have been paid already. Look at your payments, and say it once more if not.";
+
 const ASKS: &str = "what whats which who whos whom whose when where wheres why how";
 
 fn is_in(list: &str, word: &str) -> bool {
@@ -470,6 +477,104 @@ mod played {
         stage.play("delete it");
         assert_eq!(stage.person.questions, [""; 0]);
         assert_eq!(stage.inputs(), ["Press Delete in First"]);
+    }
+
+    /// A page with something to pay, whose button is pressed twice. In between, the screen changes and comes back.
+    fn pays_twice(words: &str, between: fn(&mut World)) -> (Stage, Report) {
+        presses_twice("Pay now", words, between)
+    }
+
+    fn presses_twice(name: &'static str, words: &str, between: fn(&mut World)) -> (Stage, Report) {
+        let again = || says([press(name)]);
+        let mut stage = wants_none([
+            again(),
+            says([press("Light")]),
+            again(),
+            says([done("Paid.")]),
+        ]);
+        let things = vec![
+            text("Your bill"),
+            text("Total $20.00"),
+            thing(Role::CheckBox, "I accept the terms", Effect::Switch),
+            button(name, Effect::Nothing),
+            button("Light", Effect::Nothing),
+        ];
+        stage.world.borrow_mut().panes = vec![dialog(2, "Shop", "Bill", things)];
+        stage.after(1, Moment::Think, |world| {
+            world.front_mut().things.push(text("Please wait"));
+        });
+        stage.after(2, Moment::Think, move |world| {
+            let things = &mut world.front_mut().things;
+            things.retain(|it| it.control.name != "Please wait");
+            between(world);
+        });
+        let report = stage.play(words);
+        (stage, report)
+    }
+
+    fn presses(stage: &Stage) -> usize {
+        let inputs = stage.inputs();
+        inputs
+            .iter()
+            .filter(|it| *it == "Press Pay now in Bill")
+            .count()
+    }
+
+    /// A site that is slow shows a wheel, and then the same page again. The bill was paid all the same.
+    #[test]
+    fn a_payment_is_not_repeated_after_the_screen_changed() {
+        let (stage, report) = pays_twice("pay the bill and press light", |_| {});
+        assert_eq!(presses(&stage), 1, "{:?}", stage.inputs());
+        contains(&stage.told_ai(3), "may have been paid already");
+        contains(&stage.told_ai(3), "look at their payments");
+        let Outcome::Done(text) = &report.outcome else {
+            panic!("{report:?}");
+        };
+        contains(text, "Look at your payments, and say it once more if not.");
+    }
+
+    #[test]
+    fn a_payment_that_is_another_one_goes() {
+        let other: [fn(&mut World); 3] = [
+            |world| world.thing("Total $20.00").control.name = "Total $30.00".into(),
+            |world| {
+                world
+                    .front_mut()
+                    .things
+                    .push(text("Your card was declined"))
+            },
+            |world| world.thing("I accept the terms").control.value = Some("on".into()),
+        ];
+        for (at, change) in other.into_iter().enumerate() {
+            let (stage, _) = pays_twice("pay the bill and press light", change);
+            assert_eq!(presses(&stage), 2, "{at}: {:?}", stage.inputs());
+        }
+    }
+
+    /// Such as the next line of a list, which looks like the one before.
+    #[test]
+    fn what_costs_nothing_goes_again_after_the_screen_changed() {
+        let words = "delete all of them and press light";
+        let (stage, _) = presses_twice("Delete", words, |_| {});
+        let press = |it: &&String| *it == "Press Delete in Bill";
+        assert_eq!(stage.inputs().iter().filter(press).count(), 2);
+    }
+
+    /// Whoever says it once more means it.
+    #[test]
+    fn a_payment_goes_again_once_they_say_so() {
+        let play = |more: &str| {
+            let again = || says([press("Pay now")]);
+            let mut stage = wants_none([again(), again(), says([done("Paid.")])]);
+            let things = vec![text("Your bill"), button("Pay now", Effect::Nothing)];
+            stage.world.borrow_mut().panes = vec![dialog(2, "Shop", "Bill", things)];
+            stage.person.adds = [vec![], vec![], vec![more.into()]].into();
+            stage.play("pay the bill");
+            presses(&stage)
+        };
+        assert_eq!(play("pay it again"), 2);
+        assert_eq!(play("and be quick"), 1);
+        assert_eq!(play("don't pay it again"), 1);
     }
 
     /// In pieces, because the check before each commit refuses every address.

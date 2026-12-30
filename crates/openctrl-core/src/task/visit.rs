@@ -89,6 +89,9 @@ pub struct Hands<'a> {
     pub signal: &'a Signal,
     /// Set as soon as something was done without an AI that a second time would do once more, or may have been.
     pub did: bool,
+    /// The Return key did something else than begin a new line, as far as anybody knows: it sent a message or a form, or opened
+    /// what was chosen. The undo keys would take back something else then.
+    pub entered: bool,
 }
 
 impl Hands<'_> {

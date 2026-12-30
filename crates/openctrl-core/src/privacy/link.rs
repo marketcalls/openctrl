@@ -48,7 +48,18 @@ pub fn explained(before: &str, sure: bool) -> Option<usize> {
     if let Some(before) = joined {
         return Some(before.trim_end().len());
     }
-    let is_whose = |text: &str| text.ends_with(' ') && has(WHOSE, text.trim_end());
+    // "Your", "your Example password reset", "dein Example-"
+    let is_whose = |text: &str| {
+        const MOST: usize = 3;
+        let mut words = text.trim_end_matches([' ', '-']).split(' ');
+        let begins = words.next().is_some_and(|word| has(WHOSE, word));
+        let is_name = |word: &str| word.chars().all(|it| it.is_alphanumeric() || it == '-');
+        let more: Vec<_> = words.collect();
+        text.ends_with([' ', '-'])
+            && begins
+            && more.len() <= MOST
+            && more.iter().all(|word| is_name(word))
+    };
     let linked = IS.iter().chain(&["as"]).filter_map(|is| {
         let is = format!(" {is} ");
         let at = before.rfind(&is)?;
@@ -180,7 +191,15 @@ pub fn far_links(r: Reader, from: usize) -> impl Iterator<Item = Link> {
     let colons = sentence
         .match_indices(": ")
         .map(|(at, sign)| at + sign.len());
-    let mut places: Vec<_> = is.chain(colons).map(|at| from + at).collect();
+    // "Your password has been reset to ..."
+    const SET: [&str; 3] = [" reset to ", " changed to ", " set to "];
+    let set = SET.iter().flat_map(|set| sentence.match_indices(set));
+    let set = set.map(|(at, set)| at + set.len());
+    // "Enter this code to confirm your address:", and the code stands in the next line.
+    let is_below = sentence.trim_end().ends_with(':') && r.at(end) == b'\n';
+    let below = is_below.then_some(sentence.len());
+    let all = is.chain(colons).chain(set).chain(below);
+    let mut places: Vec<_> = all.map(|at| from + at).collect();
     places.sort_unstable();
     let links = places
         .into_iter()

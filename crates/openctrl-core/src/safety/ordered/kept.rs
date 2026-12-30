@@ -2,10 +2,23 @@
 
 use std::ops::Range;
 
+use super::wait::DAYS;
 use super::{
     Begins, FORBIDS, Gap, HANDLES, NAMES_NOTHING, OBJECTS, POINTS, Request, SAME_VERBS, Within,
     is_in,
 };
+
+/// "Before Wednesday", "after 9"
+fn is_a_time(thing: &[&str]) -> bool {
+    const HOURS: &str =
+        "one two three four five six seven eight nine ten eleven twelve noon midnight lunch dinner";
+    let [first, next, ..] = thing else {
+        return false;
+    };
+    let is_number = next.starts_with(|first: char| first.is_ascii_digit());
+    is_in("before after until till at", first)
+        && (is_number || is_in(DAYS, next) || is_in(HOURS, next))
+}
 
 impl Request {
     /// "Delete the old mails, but not the invoice", "except the invoice and the contract", "but don't delete the invoice". Each
@@ -20,7 +33,8 @@ impl Request {
                 None => {}
             }
         }
-        all.retain(|thing| !thing.is_empty());
+        // "Not before nine" names nothing that could be paid for.
+        all.retain(|thing| !thing.is_empty() && (deletes || !is_a_time(thing)));
         // "But please keep the invoice" is found by both of its words.
         all.dedup();
         all

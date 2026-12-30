@@ -14,7 +14,7 @@ use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
-use crate::safety::{Gave, Verdict, asks_for_the_system, place_of};
+use crate::safety::{Gave, Verdict, asks_for_the_system, orders_to_pay, place_of};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
@@ -254,6 +254,14 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         self.count();
         let goes_on = goes_on(&outcome);
+        let found_out = Some(self.memory.said.join("\n"))
+            .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
+        let masker = &self.memory.masker;
+        let for_later = match outcome {
+            Outcome::Done(_) | Outcome::Said(_) => self.memory.for_later.clone(),
+            _ => found_out.as_deref().map(|text| masker.in_plain_words(text)),
+        };
+        let found_out = found_out.map(|text| masker.for_the_person(&text));
         Report {
             read_in: self.memory.told.read_in.clone(),
             painted: self.memory.painted.clone(),
@@ -261,10 +269,11 @@ impl<'w, 'a> Run<'w, 'a> {
             so_far: SoFar {
                 did: self.memory.did(),
                 for_good: self.memory.for_good.clone(),
-                found_out: Some(self.memory.said.join("\n"))
-                    .filter(|text| !text.is_empty() && outcome != Outcome::Stopped),
+                was: self.memory.was.iter().map(|it| it.text.clone()).collect(),
+                found_out,
             },
             outcome,
+            for_later,
             must_be_read: self.memory.must_be_read,
             turns: self.memory.turns,
             usage: self.memory.usage,
@@ -348,7 +357,7 @@ impl<'w, 'a> Run<'w, 'a> {
         };
         if late {
             memory.last = Last::Changed;
-            memory.unasked.clear();
+            memory.is_another_screen();
         }
         let learned = std::mem::take(&mut memory.learned);
         // A photo that was turned, or a move of the other side.
@@ -399,6 +408,10 @@ impl<'w, 'a> Run<'w, 'a> {
                 words: words.clone(),
                 is_answer: false,
             });
+            if orders_to_pay(wish.in_english()) {
+                memory.unasked.clear();
+                memory.paid.clear();
+            }
             let told = &mut memory.told;
             if let Some(known) = &mut told.words {
                 // All of it, or the rules would only see one half of the request.
@@ -609,20 +622,19 @@ impl<'w, 'a> Run<'w, 'a> {
                 self.say(&text);
                 return Ok(CONTINUE);
             }
-            Step::Done(text) => self.reply.done = Some(self.readable(&text)),
+            Step::Done(text) => self.reply.done = Some(text),
         }
         Ok(BREAK)
     }
 
     fn say(&mut self, text: &str) {
         self.memory.record.spoil();
-        let text = self.readable(text);
         if self.memory.added_between {
             // The task can take minutes, and the person is waiting for this now.
-            self.memory.progress.said = Some(text.clone());
+            self.memory.progress.said = Some(self.memory.masker.for_the_person(text));
             self.show();
         }
-        self.reply.said.push(text);
+        self.reply.said.push(text.into());
         self.reply.ends_with_answer = true;
     }
 
@@ -642,10 +654,12 @@ impl<'w, 'a> Run<'w, 'a> {
             self.note(no_questions::NOT_SHOWN.into());
             return Ok(());
         }
-        let question = self.readable(question);
-        let choices: Vec<_> = choices.iter().map(|c| self.readable(c)).collect();
+        let masker = &self.memory.masker;
+        let question = masker.for_the_person(question);
+        let choices: Vec<_> = choices.iter().map(|c| masker.for_the_person(c)).collect();
         // It belongs to the question, and whoever has seen it there does not need it at the end.
         let about = std::mem::take(&mut self.reply.said).join("\n");
+        let about = masker.for_the_person(&about);
         let place = self.memory.place();
         let person = &mut self.worker.person;
         let answer = person.answers(&question, &about, &choices, self.worker.signal);
@@ -673,11 +687,6 @@ impl<'w, 'a> Run<'w, 'a> {
             None => self.note("The person did not answer your question.".into()),
         }
         Ok(())
-    }
-
-    /// For the person, with the values that they wrote themselves.
-    fn readable(&self, text: &str) -> String {
-        self.memory.masker.fill_in(text).unwrap_or(text.into())
     }
 
     fn broke_off(&mut self) {
@@ -801,6 +810,8 @@ impl<'w, 'a> Run<'w, 'a> {
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
         let text: Vec<_> = memory.said.drain(..).chain(done).chain(notices).collect();
         let text = text.join("\n");
+        memory.for_later = Some(memory.masker.in_plain_words(&text));
+        let text = memory.masker.for_the_person(&text);
         Err(match is_done {
             true => Outcome::Done(text),
             false => Outcome::Said(text),
@@ -964,6 +975,7 @@ impl<'w, 'a> Run<'w, 'a> {
             judge: self.worker.judge,
             signal: self.worker.signal,
             did: false,
+            entered: false,
         };
         let close = Action::ShowMenu(vec![]);
         match local::step(&close, look, &self.memory.told, &mut hands) {

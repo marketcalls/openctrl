@@ -13,7 +13,9 @@ mod formula;
 mod given;
 mod judge;
 mod known;
+mod made;
 mod meaning;
+mod money;
 mod names;
 #[cfg(test)]
 mod needless;
@@ -46,7 +48,7 @@ use judge::Judge;
 pub use judge::is_postal_code;
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_messenger, messenger_site, messenger_sites};
-pub(crate) use unasked::Unasked;
+pub(crate) use unasked::{Deed, Unasked, orders_to_pay};
 pub use visited::Visited;
 
 /// Whether a window is one for mail or chats, as far as its app, its title and its address tell.
@@ -97,6 +99,8 @@ pub struct Told {
     /// a doubt from it, but no permission, because the person has not seen it. Only that they want a drawing is believed, because
     /// that saves a question and allows nothing else.
     pub english: Option<String>,
+    /// What they had asked for right before, if all they say now is "undo that". It is no part of this request.
+    pub takes_back: Option<String>,
     /// They said it aloud. It is for the AI, and no rule becomes milder by it.
     pub spoken: bool,
     /// The words are only a translation from this language, because the person's own ones got lost. It is for the AI.

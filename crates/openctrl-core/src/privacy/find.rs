@@ -42,6 +42,19 @@ impl Kind {
         }
     }
 
+    /// For a text in which nobody could tell any more what a placeholder stands for.
+    pub fn in_words(self) -> &'static str {
+        match self {
+            Kind::Key => "(a key)",
+            Kind::Password => "(a password)",
+            Kind::Card => "(a card number)",
+            Kind::Account => "(an account number)",
+            Kind::Id => "(an ID)",
+            Kind::Code => "(a code)",
+            Kind::Text => "(something private)",
+        }
+    }
+
     pub fn named(name: &[u8]) -> Option<Kind> {
         Kind::ALL
             .into_iter()
@@ -54,10 +67,10 @@ pub struct Found {
     pub kind: Kind,
 }
 
-/// Every private part, from the first to the last, none inside another. The placeholders of this task are left alone.
-pub fn all(text: &str, known: &Known, mark: &str) -> Vec<Found> {
+/// Every private part, from the first to the last, none inside another. The placeholders of this task are left alone. `found` is
+/// what is known to be private already.
+pub fn all(text: &str, known: &Known, mark: &str, mut found: Vec<Found>) -> Vec<Found> {
     let r = Reader::new(text);
-    let mut found = Vec::new();
     let mut ours = Vec::new();
     for lookalike in placeholder::all(text, mark) {
         match lookalike.number {
@@ -166,6 +179,18 @@ impl Known {
         if clear && text.len() <= 200 && kind != Kind::Text && self.texts.insert(text.into()) {
             self.kinds.push((text.into(), kind));
             self.finder = None;
+        }
+    }
+
+    /// What stands below a heading such as "Password". Also if it is short or a common word, because nothing else tells what it is.
+    pub fn learn_below(&mut self, kind: Kind, text: &str) {
+        let is_check = text.len() == 3 && text.bytes().all(|b| b.is_ascii_digit());
+        match text.parse().ok().filter(|_| is_check) {
+            Some(number) => {
+                self.numbers.entry((text.len(), number)).or_insert(kind);
+            }
+            None if self.texts.len() < MOST_TEXTS => self.learn(kind, text, true),
+            None => {}
         }
     }
 

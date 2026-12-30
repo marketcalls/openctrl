@@ -10,9 +10,10 @@ mod picture;
 mod placeholder;
 mod plain;
 mod reader;
+mod tables;
 mod words;
 
-use crate::screen::{Picture, Place};
+use crate::screen::{Below, Picture, Place};
 use find::{Found, Kind, Known};
 use placeholder::Lookalike;
 use plain::Plain;
@@ -65,8 +66,9 @@ pub struct Masker {
 struct Hidden {
     kind: Kind,
     value: String,
-    /// As the person wrote it.
-    own: Option<String>,
+    /// As the person wrote it, or else as it stood on the screen.
+    written: String,
+    is_own: bool,
 }
 
 /// So often a text is searched again, because something hidden can show that there is more. Two times are usual.
@@ -106,8 +108,20 @@ impl Masker {
         if masked.len() == lines.len() {
             return masked;
         }
-        let hide = |line: &String| Masked(self.placeholder(Kind::Text, line, None));
+        let hide = |line: &String| Masked(self.placeholder(Kind::Text, line, line.clone(), false));
         lines.iter().map(hide).collect()
+    }
+
+    /// What tables on the screen have below their headings. A row is one text, and in there nothing tells what is private.
+    pub fn stand_below<'a>(&mut self, cells: impl Iterator<Item = &'a Below>) {
+        for Below { heading, text } in cells {
+            let (heading, text) = (Plain::new(heading), Plain::new(text));
+            let label = tables::heading(heading.text());
+            if let Some(kind) = label.and_then(|label| tables::kind(label, text.text())) {
+                self.known.learn_below(kind, text.text().trim());
+            }
+        }
+        self.known.get_ready();
     }
 
     /// Words that the person added while the task runs. They count like the first ones.
@@ -126,7 +140,7 @@ impl Masker {
         };
         self.words.push(answer.into());
         let own = as_typed(kind, seen.text(), written);
-        let masked = Masked(self.placeholder(kind, seen.text(), Some(own)));
+        let masked = Masked(self.placeholder(kind, seen.text(), own, true));
         self.known.get_ready();
         masked
     }
@@ -136,7 +150,14 @@ impl Masker {
         let mut text = Cow::Borrowed(text);
         for _ in 0..ROUNDS {
             let plain = Plain::new(&text);
-            let found = find::all(plain.text(), &self.known, &self.mark);
+            let mut in_tables = tables::find(plain.text());
+            in_tables.retain(|one| !plain.text()[one.place.clone()].contains(&self.mark));
+            for one in &in_tables {
+                self.known
+                    .learn_below(one.kind, &plain.text()[one.place.clone()]);
+            }
+            self.known.get_ready();
+            let found = find::all(plain.text(), &self.known, &self.mark, in_tables);
             if found.is_empty() {
                 return Masked(text.into_owned());
             }
@@ -147,8 +168,8 @@ impl Masker {
                 masked.push_str(&text[end..written.start]);
                 end = written.end;
                 let seen = &plain.text()[place];
-                let own = own.then(|| as_typed(kind, seen, &text[written.clone()]));
-                masked.push_str(&self.placeholder(kind, seen, own));
+                let typed = as_typed(kind, seen, &text[written.clone()]);
+                masked.push_str(&self.placeholder(kind, seen, typed, own));
                 if lines {
                     let breaks = text[written].matches('\n').count();
                     masked.extend(std::iter::repeat_n('\n', breaks));
@@ -159,23 +180,24 @@ impl Masker {
             text = Cow::Owned(masked);
         }
         // Nobody writes like that. Better no text than one that is not finished.
-        Masked(self.placeholder(Kind::Text, &text, None))
+        Masked(self.placeholder(Kind::Text, &text, text.to_string(), false))
     }
 
-    fn placeholder(&mut self, kind: Kind, seen: &str, own: Option<String>) -> String {
-        self.known.learn(kind, seen, own.is_some());
+    fn placeholder(&mut self, kind: Kind, seen: &str, written: String, is_own: bool) -> String {
+        self.known.learn(kind, seen, is_own);
         let value = find::value(kind, seen);
         let place = *self.places.entry(value.clone()).or_insert_with(|| {
             self.hidden.push(Hidden {
                 kind,
                 value,
-                own: None,
+                written: written.clone(),
+                is_own,
             });
             self.hidden.len()
         });
         let hidden = &mut self.hidden[place - 1];
-        if hidden.own.is_none() {
-            hidden.own = own;
+        if is_own && !hidden.is_own {
+            (hidden.written, hidden.is_own) = (written, true);
         }
         placeholder::write(hidden.kind, place, &self.mark)
     }
@@ -228,6 +250,38 @@ impl Masker {
         (!placeholder::is_broken(Plain::new(&others).text(), &self.mark)).then_some(filled)
     }
 
+    /// What the person reads on their own screen: with every value as it stands there or as they wrote it. Never type or send it.
+    pub fn for_the_person(&self, text: &str) -> String {
+        self.replaced(text, |kind, hidden| {
+            let hidden = hidden.filter(|hidden| Some(hidden.kind) == kind)?;
+            Some(&hidden.written)
+        })
+    }
+
+    /// What may be kept after this task, for the next one. Nobody knows the placeholders any more then.
+    pub fn in_plain_words(&self, text: &str) -> String {
+        self.replaced(text, |kind, _| Some(kind.unwrap_or(Kind::Text).in_words()))
+    }
+
+    /// `instead` gets the kind and what is hidden there, if the placeholder is from this task. Without an answer it stays.
+    fn replaced<'a>(
+        &'a self,
+        text: &str,
+        instead: impl Fn(Option<Kind>, Option<&'a Hidden>) -> Option<&'a str>,
+    ) -> String {
+        let mut replaced = String::with_capacity(text.len());
+        let mut end = 0;
+        for Lookalike { place, number } in placeholder::all(text, &self.mark) {
+            let hidden = number.and_then(|(_, number)| self.hidden.get(number.checked_sub(1)?));
+            if let Some(instead) = instead(number.map(|(kind, _)| kind), hidden) {
+                replaced.push_str(&text[end..place.start]);
+                replaced.push_str(instead);
+                end = place.end;
+            }
+        }
+        replaced + &text[end..]
+    }
+
     /// `value` is what a field made of `text`, which holds a placeholder. Half a card number looks like none.
     pub fn came_out_as(&mut self, text: &str, value: &str) {
         let found = placeholder::all(text, &self.mark).into_iter();
@@ -244,12 +298,12 @@ impl Masker {
 
     /// The value as the person wrote it. Perhaps only the screen showed that these words of theirs are private.
     fn own(&self, hidden: &Hidden) -> Option<String> {
-        if hidden.own.is_some() {
-            return hidden.own.clone();
+        if hidden.is_own {
+            return Some(hidden.written.clone());
         }
         self.words.iter().find_map(|words| {
             let plain = Plain::new(words);
-            let found = find::all(plain.text(), &self.known, &self.mark);
+            let found = find::all(plain.text(), &self.known, &self.mark, Vec::new());
             let same = found.into_iter().find(|one| {
                 find::value(one.kind, &plain.text()[one.place.clone()]) == hidden.value
             })?;
@@ -273,6 +327,11 @@ fn as_typed(kind: Kind, seen: &str, written: &str) -> String {
         _ if seen.contains('\n') => find::value(kind, seen),
         _ => seen.into(),
     }
+}
+
+/// Whether everything below such a heading of a table is private.
+pub fn is_private_heading(text: &str) -> bool {
+    tables::heading(Plain::new(text).text()).is_some()
 }
 
 impl Default for Masker {

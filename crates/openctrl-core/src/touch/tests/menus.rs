@@ -185,6 +185,7 @@ fn whatever_is_about_the_window_closes_the_menu_first() {
         judge: &go,
         signal: &Signal::default(),
         did: false,
+        entered: false,
     };
     let down = Local::Scroll(Direction::Down);
     down.carry_out(&Told::default(), &mut hands);

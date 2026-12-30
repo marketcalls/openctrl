@@ -36,6 +36,8 @@ struct Desk {
     did: Vec<Action>,
     /// Whether openctrl says of the last command that a second time would do something once more.
     has_done: bool,
+    /// As `Hands` has it.
+    has_entered: bool,
     last: Option<Typed>,
     /// All of a text of which the list shows only the beginning.
     long: String,
@@ -76,6 +78,8 @@ struct Desk {
     asked_about: usize,
     /// What a field makes of what is written in it.
     takes: Option<fn(&str) -> String>,
+    /// The button that Return presses.
+    pressed_by_key: Option<Control>,
 }
 
 impl Desk {
@@ -198,6 +202,7 @@ impl Desktop for Desk {
             app: self.app(),
             window: Some(self.window()),
             control: self.controls.iter().find(|it| it.id == id).cloned(),
+            pressed_by_key: self.pressed_by_key.clone(),
             language: Some("en".into()),
             complete: true,
             ..Target::default()
@@ -326,6 +331,27 @@ impl Person for Nobody {
     }
 }
 
+/// Says yes to everything.
+struct Willing;
+
+impl Person for Willing {
+    fn show(&mut self, _: Scene) {}
+
+    fn allows(&mut self, _: &Question, _: bool, _: &Signal) -> Consent {
+        Consent::Yes
+    }
+
+    fn answers(&mut self, _: &str, _: &str, _: &[String], _: &Signal) -> Option<crate::Wish> {
+        None
+    }
+
+    fn wait_for_resume(&mut self, _: &Signal) {}
+
+    fn added(&mut self) -> Vec<crate::Wish> {
+        vec![]
+    }
+}
+
 type Judge = dyn Fn(&Action, &Target, &Told) -> Verdict;
 
 fn carry_out(touch: &Touch, desk: &mut Desk, system: Option<System>, judge: &Judge) -> Touched {
@@ -371,11 +397,13 @@ fn ask_for(
         judge,
         signal: &Signal::default(),
         did: false,
+        entered: false,
     };
     let end = touch.carry_out(told, system, &mut hands, &mut last);
-    let did = hands.did;
+    let (did, entered) = (hands.did, hands.entered);
     desk.last = last;
     desk.has_done = did;
+    desk.has_entered = entered;
     end
 }
 
@@ -583,6 +611,43 @@ fn it_is_known_whether_a_second_time_would_be_one_too_many() {
     }
 }
 
+/// "Undo that" is no undo key then: the message is gone, or the form is.
+#[test]
+fn it_is_known_whether_return_only_began_a_new_line() {
+    let desk = |role, name, is_focused| {
+        let mut controls = controls(&[(role, name)]);
+        controls[0].focused = is_focused;
+        controls[0].value = Some("See you at five".into());
+        Desk::new(controls)
+    };
+    let real = |action: &Action, target: &Target, told: &Told| {
+        Rules::default().judge(action, target, told)
+    };
+    let says = |words: &str, desk: &mut Desk| {
+        let (touch, told) = (read(words).unwrap(), Told::default());
+        ask_for(&touch, &told, &mut Willing, desk, Some(System::Mac), &real);
+        assert_eq!(desk.did.len(), usize::from(desk.fails.is_none()), "{words}");
+        desk.has_entered
+    };
+    let elsewhere = |role, name| says("press enter", &mut desk(role, name, true));
+    assert!(!elsewhere(Role::TextArea, "Body"));
+    assert!(elsewhere(Role::TextArea, "Message Sam"), "it sent the text");
+    assert!(elsewhere(Role::TextField, "Name"));
+    assert!(elsewhere(Role::Row, "Letter to Sam"));
+    let mut button = desk(Role::TextArea, "Body", true);
+    button.pressed_by_key = Some(controls(&[(Role::Button, "Next")]).remove(0));
+    assert!(says("press enter", &mut button));
+    // Nobody knows where it went, or it was no Return, or it did not happen.
+    assert!(!says("press enter", &mut desk(Role::Button, "Next", false)));
+    assert!(!says(
+        "press backspace",
+        &mut desk(Role::TextField, "Name", true)
+    ));
+    let mut fails = desk(Role::TextField, "Name", true);
+    fails.fails = Some(Trouble::NoAnswer);
+    assert!(!says("press enter", &mut fails));
+}
+
 #[test]
 fn a_choice_is_made_with_the_words_that_people_use() {
     let form = || {
@@ -734,6 +799,7 @@ fn a_text_stays_open_while_the_person_answers_or_speaks() {
         judge: &judge,
         signal: &Signal::default(),
         did: false,
+        entered: false,
     };
     let (outcome, _) = last.go_on("and bring Kim", &Told::default(), None, &mut hands);
     assert_eq!(outcome, Outcome::Done("Typed it".into()));

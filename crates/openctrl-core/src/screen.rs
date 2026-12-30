@@ -60,9 +60,16 @@ pub fn before(text: &str, most: usize) -> &str {
     if !has_digit(&word) || word.len() > LONGEST_NUMBER {
         return text[..end].trim_end();
     }
+    let mut lines = 0;
     while !word.is_empty() && (has_digit(&word) || !word.chars().any(char::is_alphabetic)) {
         start = &start[..without(start, &word)];
+        // A number can go on in the next line, but not in a third one and not in the next cell of a table.
+        let gap = &start[start.trim_end().len()..];
+        lines += gap.matches('\n').count();
         word = last(start);
+        if word == "|" || gap.contains('\t') || lines > 1 {
+            break;
+        }
     }
     start.trim_end()
 }
@@ -168,6 +175,8 @@ pub struct Control {
     pub row: Option<String>,
     /// Only if something else has the same name in the same row: the heading above it. Nothing if that does not tell them apart.
     pub under: Option<String>,
+    /// Only for a row: what stands in it below a heading that names something private, such as "Password".
+    pub below: Vec<Below>,
     /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
     pub in_list: bool,
     /// Stands in an open menu or list that can hang out over the edge of its window.
@@ -178,6 +187,13 @@ pub struct Control {
     pub beyond: Beyond,
     /// The window itself, a web page, a dialog or a bar, and not something in it. A click would land on whatever lies in its middle.
     pub frame: bool,
+}
+
+/// A cell of a table and the heading of its column.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Below {
+    pub heading: String,
+    pub text: String,
 }
 
 /// Where there is more of something than the window shows.
@@ -278,6 +294,8 @@ pub struct Target {
     pub around: Vec<String>,
     /// The names of the boxes and switches among them that are off.
     pub unticked: Vec<String>,
+    /// The names of those that are on.
+    pub ticked: Vec<String>,
     /// The names of the choices among them that are on, where only one of several can be.
     pub chosen: Vec<String>,
     /// The texts around were read to the end. Without that, nothing is sent without a question.
@@ -496,6 +514,41 @@ mod tests {
         );
         // A word that has no end is cut anywhere.
         assert_eq!(shortened("abcdefghij", 5), "abcd\u{2026}");
+    }
+
+    /// Nothing but numbers up to the cut: only the last one goes, and not the whole table.
+    #[test]
+    fn a_table_of_numbers_keeps_all_but_the_last_one() {
+        for row in [
+            "2026-12-30 | 100.5 | 101.2 | 99.8",
+            "2026-12-30\t100.5\t101.2\t99.8",
+            "2026-12-30 100.5 101.2 99.8",
+        ] {
+            let table = format!("Date and prices\n{}", [row; 900].join("\n"));
+            // The same without a line break
+            let row_only = table.replace('\n', "\t").replace(" | ", "\t");
+            if row.contains('\t') {
+                assert!(before(&row_only, 20_000).len() > 19_900);
+            }
+            for most in 20_000..20_040 {
+                let cut = before(&table, most);
+                assert!(cut.len() > 19_900, "{row}: {}", cut.len());
+                let whole = table[cut.len()..].starts_with(char::is_whitespace);
+                assert!(whole, "{}", &cut[cut.len() - 40..]);
+            }
+        }
+        // A number can go on in the next line, and then all of it goes.
+        for text in [
+            "Paid\nwith card\n4111 1111\n1111 1111 and more",
+            "1 | 2 | 4111 1111\n1111 1111 and more",
+        ] {
+            let start = text.find("4111").unwrap();
+            for most in start + 1..start + 19 {
+                let cut = before(text, most);
+                assert!(!cut.contains("4111"), "{most}: {cut}");
+                assert!(cut.len() + 3 >= start, "{most}: {cut}");
+            }
+        }
     }
 
     /// The numbers are those that the service itself gives for these shapes.

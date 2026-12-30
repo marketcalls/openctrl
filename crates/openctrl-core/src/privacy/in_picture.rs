@@ -1,10 +1,11 @@
 //! Finds what is private in a picture. A recognizer of the computer says which words are where, and those go through the same
 //! rules as every other text. It can take one letter for another, so here more is covered than those rules would hide.
 
-use super::find::{self, Found};
+use super::find::{self, Found, Kind};
 use super::plain::Plain;
-use super::{MaskedPicture, Masker, ROUNDS};
+use super::{MaskedPicture, Masker, ROUNDS, tables};
 use crate::screen::{Picture, Place, Word, visible};
+use std::ops::Range;
 
 /// Points. One or two lines of text. Such a control is covered as a whole when there is something private in it.
 const LINES: f32 = 60.0;
@@ -42,6 +43,17 @@ impl Masker {
         }
         // As they were found, and as a person reads them. What says that a number is a code stands beside it or above it.
         let rows = rows(&words, &found);
+        for (kind, cell) in in_tables(&words, &rows) {
+            let text = joined(&words, &cell);
+            self.known.learn_below(kind, Plain::new(&text).text());
+            let instead = self.placeholder(kind, Plain::new(&text).text(), text.clone(), false);
+            let mut instead = Some(instead);
+            for at in cell {
+                words[at].is_covered = true;
+                words[at].text = instead.take().unwrap_or_default();
+            }
+        }
+        self.known.get_ready();
         let pairs = below(&words, &found);
         for lines in [&found, &rows, &pairs] {
             self.cover_words(&mut words, lines)?;
@@ -79,14 +91,15 @@ impl Masker {
                 text.push('\n');
             }
             let plain = Plain::new(&text);
-            let found = find::all(plain.text(), &self.known, &self.mark);
+            let found = find::all(plain.text(), &self.known, &self.mark, Vec::new());
             if found.is_empty() {
                 return Some(());
             }
             let mut is_new = false;
             for Found { place, kind } in found {
                 let written = plain.as_written(&place);
-                let mut instead = Some(self.placeholder(kind, &plain.text()[place], None));
+                let seen = &plain.text()[place];
+                let mut instead = Some(self.placeholder(kind, seen, seen.into(), false));
                 for (part, at) in &parts {
                     let word = &mut words[*at];
                     let is_hit = part.start < written.end && written.start < part.end;
@@ -129,6 +142,53 @@ fn rows(words: &[Seen], lines: &[Vec<usize>]) -> Vec<Vec<usize>> {
         row.sort_by(|one, other| words[*one].place.x.total_cmp(&words[*other].place.x));
     }
     rows
+}
+
+fn joined(words: &[Seen], cell: &[usize]) -> String {
+    let texts: Vec<_> = cell.iter().map(|at| words[*at].text.as_str()).collect();
+    texts.join(" ")
+}
+
+/// The cells of a table that stand below a heading such as "Password", and what they are.
+fn in_tables(words: &[Seen], rows: &[Vec<usize>]) -> Vec<(Kind, Vec<usize>)> {
+    /// Times the height of its text. A larger gap ends a table.
+    const LONGEST_GAP: f32 = 5.0;
+    let mut found = Vec::new();
+    let mut headings = Vec::new();
+    let mut last: Option<Place> = None;
+    for row in rows {
+        let is_apart = |one: &usize, next: &usize| {
+            let (one, next) = (&words[*one].place, &words[*next].place);
+            gap(one, next) > next.height * 0.8
+        };
+        let cells: Vec<_> = row.chunk_by(|one, next| !is_apart(one, next)).collect();
+        // A single text beside nothing is no row.
+        if cells.len() < 2 {
+            continue;
+        }
+        let first = words[row[0]].place;
+        if last.is_some_and(|last| first.y - last.y > last.height * LONGEST_GAP) {
+            headings.clear();
+        }
+        last = Some(first);
+        for cell in cells {
+            let (from, to) = (words[cell[0]].place, words[cell[cell.len() - 1]].place);
+            let part = from.x..to.x + to.width;
+            let is_there = |other: &Range<f32>| part.start < other.end && other.start < part.end;
+            let text = joined(words, cell);
+            let text = Plain::new(&text);
+            if let Some(label) = tables::heading(text.text()) {
+                headings.retain(|(_, it)| !is_there(it));
+                headings.push((label, part));
+                continue;
+            }
+            let above = headings.iter().find(|(_, it)| is_there(it));
+            if let Some(kind) = above.and_then(|(label, _)| tables::kind(*label, text.text())) {
+                found.push((kind, cell.to_vec()));
+            }
+        }
+    }
+    found
 }
 
 /// Every line with the nearest one below it, and then an empty one.
@@ -446,6 +506,51 @@ mod tests {
         );
         boxes.extend((0..7).map(|row| ("Home", 30.0, row as f32 * 2.0)));
         assert_eq!(black(&apart(&boxes), &[], (60, 14)), digits);
+    }
+
+    #[test]
+    fn a_column_below_a_private_heading_is_black() {
+        let table = [
+            "Site      User     Password      City",
+            "Mail      sam      Sunshine42    Pune",
+            "Bank      sam      sunshine      Agra",
+            "",
+            "Shop      kim      blue kite     Agra",
+            "Zoo       kim      none          Agra",
+        ];
+        let black = [
+            "Site      User     Password      City",
+            "Mail      sam      ##########    Pune",
+            "Bank      sam      ########      Agra",
+            "",
+            "Shop      kim      #### ####     Agra",
+            "Zoo       kim      none          Agra",
+        ];
+        assert_eq!(covered(&table, &[]), black);
+        // Far below it something else begins.
+        let two = [
+            "Site      Password",
+            "Mail      sunshine",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "Milk      two bottles",
+        ];
+        assert_eq!(covered(&two, &[])[8].trim_end(), two[8]);
+        // Another heading in the same column counts from there on.
+        let two = [
+            "Site      Password",
+            "Mail      sunshine",
+            "Site      PIN",
+            "Door      ready",
+        ];
+        assert_eq!(covered(&two, &[])[3].trim_end(), two[3]);
+        // A page to sign in is no table.
+        let page = ["Sign in", "Password", "Remember this", "Another way"];
+        assert_eq!(covered(&page, &[]), page);
     }
 
     /// A page with one card number in it does not turn black, unless nobody found where the number is.

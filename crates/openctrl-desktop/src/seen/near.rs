@@ -13,6 +13,7 @@ pub struct Near {
     pub said: Vec<Said>,
     pub fields: Vec<Field>,
     pub unticked: Vec<String>,
+    pub ticked: Vec<String>,
     pub chosen: Vec<String>,
     /// No text is missing, neither here nor in the rest of the window that can be seen.
     pub complete: bool,
@@ -40,6 +41,7 @@ pub fn near<E, F: Into<Trouble>>(
             said: Vec::new(),
             fields: Vec::new(),
             unticked: Vec::new(),
+            ticked: Vec::new(),
             chosen: Vec::new(),
             complete: seen.complete,
             certain: false,
@@ -67,6 +69,7 @@ pub fn near<E, F: Into<Trouble>>(
         said,
         fields: around::fields(nodes_around, root),
         unticked: around::unticked(nodes_around, root),
+        ticked: around::ticked(nodes_around, root),
         chosen: around::chosen(nodes_around, root),
         complete: seen.complete && whole.complete,
         certain,
@@ -143,6 +146,7 @@ mod tests {
         };
         let near = near(&read(), 8, true, |_| Ok::<_, Trouble>(read())).unwrap();
         assert_eq!(near.unticked, ["Passwords", "Downloads"]);
+        assert_eq!(near.ticked, ["Browsing history"]);
         // They stand among the others all the same.
         assert!(near.said.iter().any(|it| it.text == "Passwords"));
     }

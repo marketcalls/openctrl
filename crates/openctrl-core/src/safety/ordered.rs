@@ -2,10 +2,12 @@
 //! Whoever wants no questions has nothing but these words between the AI and a button, so a word that is only there does not count.
 
 use super::known;
+use super::money::{self, Amount};
 use super::names::read;
 use crate::address::Address;
 
 mod kept;
+mod price;
 mod talk;
 #[cfg(test)]
 mod tests;
@@ -43,6 +45,8 @@ struct Word {
     is_name: bool,
     /// "$20"
     is_price: bool,
+    /// The amount that begins here, and how many of these words it has: "1,000" are two.
+    amount: Option<(Amount, usize)>,
     within: Within,
 }
 
@@ -187,6 +191,8 @@ pub(super) enum About {
 
 pub(super) struct Request {
     words: Vec<Word>,
+    /// The screen shows a price within the limit they gave, so "don't book it if it costs more" holds nothing back.
+    pub is_cheap_enough: bool,
 }
 
 /// What can be moved and changed as well, and is in no calendar.
@@ -195,7 +201,10 @@ const OTHERS: &str = "mail mails email emails message messages file files folder
 
 impl Request {
     pub(super) fn of(text: &str) -> Request {
-        let mut request = Request { words: words(text) };
+        let mut request = Request {
+            words: words(text),
+            is_cheap_enough: false,
+        };
         request.leave_out_phrases();
         request.find_quotes_and_questions();
         request.end_messages();
@@ -336,7 +345,12 @@ impl Request {
         }
         // "Buy it, but stop at the summary". "Book" may still lead there.
         let is_last_step = is_in("buy purchase order pay send submit", first);
-        let ends_before = || self.stops_short_of("pay") || self.stops_short_of(first);
+        // "Submit the form and leave the payment to me" keeps only "Submit payment" from being pressed.
+        let pays = !is_in("send submit", first)
+            || rest
+                .iter()
+                .any(|word| is_in("pay payment order purchase", word));
+        let ends_before = || pays && self.stops_short_of("pay") || self.stops_short_of(first);
         says.map(|says| says && !(is_last_step && ends_before()))
     }
 
@@ -672,7 +686,7 @@ impl Request {
                 return nothing;
             }
             let end = at + length - 1;
-            if self.is_a_limit(end) {
+            if self.is_a_limit(end) || self.is_cheap_enough && self.is_no_to_a_price(no) {
                 return nothing;
             }
             let is_for_another = self.is_only_for(end);
@@ -952,6 +966,15 @@ impl Request {
             _ => no + 1,
         };
         let first = (first..and).find(|&at| !is_in(SMALL, self.text(at)))?;
+        // "Don't tick the newsletter and submit it" is about a box, and then about the form.
+        let is_about_it = || {
+            let (verb, object) = (self.text(and + 1), self.after(and + 1));
+            match verb {
+                "submit" => self.text(first) == "open",
+                _ if is_in(SAME_VERBS[0], verb) => true,
+                _ => object.is_empty() || is_in("it them this that these those", object),
+            }
+        };
         let is_for_both = match (self.text(no), behind(1), behind(2)) {
             ("never", "mind", _) => false,
             ("never" | "shouldnt" | "mustnt", ..) => true,
@@ -960,7 +983,9 @@ impl Request {
             ("dont", "want", who) => who != "to" && (no + 3..and).any(|at| self.text(at) == "to"),
             // "I don't open it" and "it did not open" forbid nothing.
             ("dont" | "not", ..) => {
-                is_in(LEADS_THERE, self.text(first)) && !is_in("i we did does", self.before(no))
+                is_in(LEADS_THERE, self.text(first))
+                    && !is_in("i we did does", self.before(no))
+                    && is_about_it()
             }
             _ => false,
         };
@@ -1124,20 +1149,12 @@ impl Request {
             let word = self.words[at].text.clone();
             let next = self.after(at).to_owned();
             let asks = is_first && self.is_question(&word, &next);
-            let is_message = self.words[at].gap < Gap::Stop && !self.is_a_thing(at);
-            // "Tell Sam …", "write Sam …", "write me …". In "write to Sam" the words come later.
-            let is_let = word == "let" && is_in("it this that", &next);
-            let to_somebody = is_in(TELLS, &word) && !is_in("me us", &next) && !is_let
-                || is_in(WRITES_TO, &word)
-                    && !next.is_empty()
-                    && next != "to"
-                    && (!is_in(OBJECTS, &next) || is_in("me him her them us", &next));
             let says = word == "say" && !next.is_empty() && !is_in("i you we", self.before(at));
             let says_that =
                 is_in("that saying", &word) && self.before(at) != "so" && self.is_written(at);
             if asks || is_in(ASKS_WITHIN, &word) && !is_first {
                 self.mark(at, Gap::Stop, Within::Question);
-            } else if to_somebody && is_message {
+            } else if self.tells_somebody(at) {
                 self.mark(at + 2, Gap::Stop, Within::Message);
             } else if says || says_that {
                 self.mark(at + 1, Gap::Stop, Within::Message);
@@ -1150,6 +1167,18 @@ impl Request {
                 self.mark(at + 1, Gap::Comma, Within::Message);
             }
         }
+    }
+
+    /// "Tell Sam …", "write Sam …", "write me …". In "write to Sam" the words come later.
+    fn tells_somebody(&self, at: usize) -> bool {
+        let (word, next) = (self.text(at), self.after(at));
+        let is_let = word == "let" && is_in("it this that", next);
+        let tells = is_in(TELLS, word) && !is_in("me us", next) && !is_let;
+        let writes = is_in(WRITES_TO, word)
+            && !next.is_empty()
+            && next != "to"
+            && (!is_in(OBJECTS, next) || is_in("me him her them us", next));
+        (tells || writes) && self.words[at].gap < Gap::Stop && !self.is_a_thing(at)
     }
 
     fn is_question(&self, word: &str, next: &str) -> bool {
@@ -1194,7 +1223,7 @@ impl Request {
 /// Without addresses, because "send.example.com" orders nothing. After a colon behind a verb of writing, and in quotes, the
 /// words are for somebody else.
 fn words(text: &str) -> Vec<Word> {
-    const SHORT_FORMS: &str = "dr mr mrs ms st no vs prof";
+    const SHORT_FORMS: &str = "dr mr mrs ms st no vs prof rs";
     const NOBODY: &str = "let it what that there here who he she how where when";
     let mut words: Vec<Word> = Vec::new();
     for line in text.lines() {
@@ -1234,12 +1263,14 @@ fn words(text: &str) -> Vec<Word> {
                 .strip_suffix("'s")
                 .or_else(|| lower.strip_suffix("\u{2019}s"));
             let owns = owner.is_some_and(|owner| !is_in(NOBODY, owner));
+            let mut amount = money::amount(ends).map(|amount| (amount, read.len()));
             for text in read {
                 words.push(Word {
                     text,
                     owns,
                     is_name: ends.starts_with(char::is_uppercase),
                     is_price: ends.contains(['$', '\u{20ac}', '\u{a3}', '\u{20b9}', '\u{a5}']),
+                    amount: amount.take(),
                     within,
                     ..Word::default()
                 });

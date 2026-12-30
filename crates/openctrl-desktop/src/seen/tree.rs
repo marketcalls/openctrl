@@ -2,7 +2,8 @@
 
 use super::drawing::{self, free};
 use super::words::{self, Part, cut, tidy};
-use openctrl_core::screen::{Beyond, Control, ControlId, Place, Role};
+use openctrl_core::privacy::is_private_heading;
+use openctrl_core::screen::{Below, Beyond, Control, ControlId, Place, Role};
 use std::collections::HashMap;
 
 /// One thing in a window. A list of them is in reading order: what is inside something comes directly after it.
@@ -255,6 +256,49 @@ fn column(nodes: &[Node], index: usize) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// What stands in this row below a heading that names something private. In the text of the row nothing says so any more.
+fn below(nodes: &[Node], row: usize) -> Vec<Below> {
+    if nodes[row].role != Role::Row {
+        return Vec::new();
+    }
+    let text = |it: usize| match nodes[it].name.trim() {
+        "" => texts(nodes, it, None),
+        name => name.to_owned(),
+    };
+    let table = above(nodes, row).find(|&it| nodes[it].role == Role::Table);
+    let Some(table) = table.or(nodes[row].parent) else {
+        return Vec::new();
+    };
+    // Some tables have their headings in front of the first row.
+    let first = (table + 1..row).find(|&it| nodes[it].part == Part::Row);
+    let headings = table + 1..first.map_or(row, |it| nodes[it].end);
+    let headings: Vec<_> = headings
+        .filter(|&it| is_private_heading(&text(it)))
+        .collect();
+    let cells = (row + 1..nodes[row].end).filter(|&it| nodes[it].parent == Some(row));
+    let cells: Vec<_> = cells.collect();
+    // "Password" and "hunter2" beside each other
+    let left = match cells[..] {
+        [heading, _] => Some(text(heading)).filter(|it| is_private_heading(it)),
+        _ => None,
+    };
+    let private = cells.iter().filter_map(|&cell| {
+        let place = nodes[cell].place;
+        let middle = place.x + place.width / 2.0;
+        let mut above = headings.iter().filter(|&&it| {
+            let place = nodes[it].place;
+            (place.x..place.x + place.width).contains(&middle)
+        });
+        let beside = left.clone().filter(|_| cell != cells[0]);
+        let heading = beside.or_else(|| Some(text(*above.next()?)))?;
+        Some(Below {
+            heading,
+            text: tidy(&text(cell), LONGEST_VALUE),
+        })
+    });
+    private.collect()
+}
+
 /// The first line of the largest thing around it that holds no other one of this name, such as the month above its days.
 fn heading(nodes: &[Node], index: usize) -> Option<String> {
     let is_text = |it: &&Node| matches!(it.role, Role::Heading | Role::Text);
@@ -351,6 +395,7 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         value: value.filter(|_| node.role != Role::PasswordField),
         hint: hint(node),
         under: None,
+        below: below(nodes, index),
         enabled: !node.disabled,
         focused: node.focused,
         place: node.place,
@@ -965,6 +1010,64 @@ group
                 (some("11:00 Taken"), None),
             ]
         );
+    }
+
+    /// What stands below a heading such as "Password", as a row of the table tells it.
+    #[test]
+    fn a_row_says_what_stands_below_a_private_heading() {
+        let below = |nodes: &[Node]| -> Vec<(String, String)> {
+            let all = choose(nodes, 150).0.into_iter();
+            let all = all.flat_map(|(_, it)| it.below);
+            all.map(|it| (it.heading, it.text)).collect()
+        };
+        let pair = |heading: &str, text: &str| (heading.to_owned(), text.to_owned());
+        let mut table = in_columns(
+            "
+group
+  row
+    cell Site
+    button Password
+    cell City
+  row
+    cell Mail
+    cell
+      text blue
+      text kite
+    cell Pune
+  row
+    cell Bank
+    cell sunshine
+    cell Agra",
+        );
+        name_by_content(&mut table);
+        let both = [pair("Password", "blue kite"), pair("Password", "sunshine")];
+        assert_eq!(below(&table), both);
+        // The names on the left
+        let mut form = in_columns(
+            "group\n  row\n    cell User\n    cell sam\n  row\n    cell PIN\n    cell 4821",
+        );
+        name_by_content(&mut form);
+        assert_eq!(below(&form), [pair("PIN", "4821")]);
+        // Three beside each other are no name with its value.
+        let mut first = in_columns(
+            "
+group
+  row
+    cell Password
+    cell City
+    cell Zone
+  row
+    cell sunshine
+    cell Pune
+    cell West",
+        );
+        name_by_content(&mut first);
+        assert_eq!(below(&first), [pair("Password", "sunshine")]);
+        let mut others = in_columns(
+            "group\n  row\n    cell Site\n    cell City\n  row\n    cell Mail\n    cell Pune",
+        );
+        name_by_content(&mut others);
+        assert_eq!(below(&others), []);
     }
 
     #[test]

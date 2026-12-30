@@ -17,7 +17,7 @@ fn only(verb: &str) -> Verbs<'_> {
 
 impl Request {
     /// What it says to do with the word at this place. Nothing if that is no order at all.
-    fn is_told(&self, at: usize) -> Option<bool> {
+    pub(super) fn is_told(&self, at: usize) -> Option<bool> {
         match self.found(at, 1, &only(self.text(at))).0? {
             Found::Ordered => Some(!self.is_behind_a_no(at)),
             Found::Forbidden(_) => Some(false),
@@ -196,6 +196,53 @@ impl Request {
         let enters = |at: &usize| is_in(ENTERS, self.text(*at)) && into_form(*at);
         let mut all = (0..self.words.len()).filter(enters);
         is_many() && all.any(|at| self.is_told(at) == Some(true))
+    }
+
+    /// "Return the shoes", "send them back", "exchange it for a bigger one". Neither "press return" nor "return to the page".
+    pub(in crate::safety) fn returns_something(&self) -> bool {
+        const OTHER: &str = "to call calls key home value values";
+        let is_thing = |at: usize| {
+            let mut rest = self.rest(at).peekable();
+            rest.peek().is_some()
+                && !rest.any(|it| is_in(OTHER, self.text(it)) && it <= at + 3 || self.is_money(it))
+        };
+        let gives_back = |at: usize| {
+            let back = self.rest(at).take(4).find(|&it| self.text(it) == "back");
+            back.is_some_and(|back| back > at + 1 || !self.after(back).is_empty())
+        };
+        let returns = |at: usize| match self.text(at) {
+            "return" => is_thing(at),
+            "exchange" => {
+                self.rest(at).next().is_some() && !self.rest(at).any(|it| self.is_money(it))
+            }
+            "send" | "give" | "bring" => gives_back(at),
+            _ => false,
+        };
+        let mut all = (0..self.words.len()).filter(|&at| returns(at));
+        all.any(|at| self.is_told(at) == Some(true))
+    }
+
+    /// "Go back to the last version", "change it back to how it was", "revert it". Not "go back" alone.
+    pub(in crate::safety) fn goes_back_to_a_version(&self) -> bool {
+        const OLDER: &str = "version versions revision how";
+        const PLACES: &str = "history list page tab screen";
+        let is_back = |at: usize| {
+            let Some(back) = self.rest(at).take(4).find(|&it| self.text(it) == "back") else {
+                return false;
+            };
+            let has = |list: &str| self.rest(back).any(|it| is_in(list, self.text(it)));
+            match self.text(at) {
+                "change" | "roll" | "set" => true,
+                _ => has(OLDER) && !has(PLACES),
+            }
+        };
+        let goes = |at: usize| match self.text(at) {
+            "revert" => true,
+            "go" | "get" | "switch" | "change" | "roll" | "set" => is_back(at),
+            _ => false,
+        };
+        let mut all = (0..self.words.len()).filter(|&at| goes(at));
+        all.any(|at| self.is_told(at) == Some(true))
     }
 
     /// "Empty the trash", "empty it", "delete everything in the bin", but not "empty my cart"

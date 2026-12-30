@@ -322,7 +322,9 @@ fn a_dialog_names_its_empty_boxes() {
     }
     let look = desk.look();
     let ok = Action::Press(id(&look, "OK"));
-    assert_eq!(desk.mac.find(&ok, &look).unwrap().unticked, ["Passwords"]);
+    let target = desk.mac.find(&ok, &look).unwrap();
+    assert_eq!(target.unticked, ["Passwords"]);
+    assert_eq!(target.ticked, ["History"]);
 }
 
 #[test]

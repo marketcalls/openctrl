@@ -10,6 +10,8 @@ pub const LINE64: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7x9
 
 /// Only what stands between « and » may be hidden, and all of it.
 pub const PRIVATE: &[&[&str]] = &[
+    // Whoever has it can sign in, whatever the site sells.
+    &["Book your flight here. Your verification code is «X7K2P9»"],
     // Keys and tokens by their form.
     &["my key is «", "sk-", R20, R36, "» ok"],
     &["«", "sk-ant-api03-", R40, "-", R20, "_AA»"],
@@ -199,6 +201,8 @@ pub const PRIVATE: &[&[&str]] = &[
     &["Use «482913» as your one-time password"],
     &["OTP for the payment of Rs 12500.00 at 10:45 on 2026-12-28 is «482913»"],
     &["Verification code: «482 913»"],
+    // No flight and no stay is near.
+    &["Confirmation code: «X7K2P9»"],
     &["Enter code «7731»"],
     &["the pin for my card is «4821»"],
     &["One Time Password (OTP) for your transaction is: «739201»."],
@@ -253,6 +257,68 @@ pub const PRIVATE: &[&[&str]] = &[
     &["您的验证码是«482913»，5分钟内有效"],
     &["인증번호는 «482913»입니다"],
     &["Backup codes:\n«1234-5678»\n«8765-4321»\n«a1b2c-d3e4f»\nPrint them"],
+    &[
+        "Save your backup codes\nKeep these backup codes somewhere safe.\n«1234» «5678»\n«8765» «4321»\nDone",
+    ],
+    &[
+        "Your recovery codes\nEach one works once.\n\n1. «f1e2d-3c4b5»\n2. «a9b8c-7d6e5»\n3. «11aa2-2bb33»\n4. «abcde-fghij»\nPrint",
+    ],
+    &[
+        "Your Secret Recovery Phrase\nWrite down these 12 words in the right order.\n1. «apple\n2. river\n3. stone\n4. cloud\n\
+         5. tiger\n6. lamp\n7. ocean\n8. bread\n9. chair\n10. moon\n11. grass\n12. wolf»\nNext",
+    ],
+    // The code stands below the sentence, or a name stands between it and its word.
+    &["Enter this code to confirm your email address:\n«482913»"],
+    &["Enter this code to sign in:\n\n«482913»\nIt works for ten minutes."],
+    &["Your code is below:\n«482913»"],
+    &["Please use the following One Time Password (OTP) to complete your sign in:\n«482913»"],
+    &["«482 913» is your Example code. Don't share it."],
+    &["«482913» is your Example password reset code"],
+    &["«482913» ist dein Example-Code"],
+    &["Votre code Example est «482913»"],
+    // Passwords of several words
+    &["Password: «Sunshine42» works everywhere"],
+    &["Password: «blue» that will work today"],
+    &["Password: «sunshine» Full name: Kim"],
+    &["The wifi password is «sunshine» open settings"],
+    &["The password is «sunshine» not moonshine"],
+    &["App password: «abcd efgh ijkl mnop»"],
+    &["App password\n«abcd efgh ijkl mnop»\nDone"],
+    &["my wifi password is «blue kite 42»"],
+    &["my password is «correct horse battery staple»"],
+    &["Password: «blue kite 42»\nUser: sam"],
+    &["Password: «sunshine», user sam"],
+    &["my password is «sunshine» open the mail"],
+    &["the password is «sunshine» and the user is sam"],
+    &["Your password has been reset to «Welcome@123»"],
+    &["The password was changed to «Welcome@123»."],
+    // A PIN with its full name
+    &["atm pin «4821»"],
+    &["upi pin «4821» for the blue card"],
+    &["mpin «482913»"],
+    // More names
+    &["Acc: «50100234567890»"],
+    &["AC No «50100234567890»"],
+    &["खाता नंबर: «50100234567890»"],
+    &["ஆதார் எண்: «9999 4105 7058»"],
+    &["ఆధార్ «9999 4105 7058»"],
+    &["ಆಧಾರ್ «9999 4105 7058»"],
+    &["ആധാർ «9999 4105 7058»"],
+    &["আধার «9999 4105 7058»"],
+    &["આધાર «9999 4105 7058»"],
+    &["ਆਧਾਰ «9999 4105 7058»"],
+    &["SIN: «046 454 286»"],
+    &["SIN «046 454 286»"],
+    &["NHS number: «943 476 5919»"],
+    &["Medicare number: «1EG4-TE5-MK73»"],
+    &["Member ID: «XYZ123456789»"],
+    &["Reisepassnummer: «C01X00T47»"],
+    &["Personalausweisnummer: «L01X00T471»"],
+    &["Numéro de sécurité sociale : «1 85 05 78 006 084 36»"],
+    &["DNI: «12345678Z»"],
+    &["Codice fiscale: «RSSMRA85T10A562S»"],
+    // Digits alone can always be a code to sign in.
+    &["Your flight is booked. Confirmation code: «482913»"],
     // In two pieces, or written so that only a person reads them.
     &["«4111 1111 11\n11 1111»"],
     &["«4111\u{200b}1111\u{ad}1111\u{feff}1111»"],
@@ -279,6 +345,44 @@ pub const PRIVATE: &[&[&str]] = &[
     &["IBAN «DE89 3704 0044 05\n32 0130 00»"],
     &["Aadhaar «9999 4105\n7058»"],
     &["OTP\u{ff1a}«\u{ff14}\u{ff18}\u{ff12}\u{ff19}\u{ff11}\u{ff13}»"],
+];
+
+/// The same for tables. Only the first row has the word from the heading near it.
+pub const TABLES: &[&str] = &[
+    "Site | User | Password\nMail | sam | «Sunshine42»\nBank | sam | «hunter2x»\nShop | kim | «sunshine»",
+    "Site | User | Password\n\nMail | sam | «sunshine»\n\nBank | sam | «blue kite 42»",
+    "Name | Account number | City\nRavi | «50100234567890» | Pune\nMina | «50100234567891» | Agra",
+    "Who | PIN\nSam | «4821»\nKim | «7391»",
+    "Card | CVV\nBlue one | «482»\nRed one | «739»",
+    "Name | Passport no.\nSam | «K1234567»\nKim | «K7654321»",
+    "Name | Passwords | Changed\nMail | «sunshine» | May 3\nBank | «moonshine» | May 4",
+    "User | sam\nPassword | «sunshine»\nPIN | «4821»\nCity | Pune",
+    // Lines that were read, and a table with bars around it
+    "| Site | Password\n| Mail | «sunshine»\n| Bank | «moonshine»",
+    "| PIN | Owner |\n| --- | --- |\n| «4821» | Kim |\n| «7391» | Sam |",
+    "| Site | Password |\n| --- | --- |\n| Mail | «sunshine» |\n| Bank | «moonshine» |",
+    // A sheet, by lines and by cells
+    "A1: Site | C1: Password\nA2: Mail | C2: «sunshine»\nA3: Bank | B3: sam | C3: «moonshine»",
+    "A1: Site\nC1: Password\nA2: Mail\nC2: «sunshine»\nA3: Bank\nB3: sam\nC3: «moonshine»",
+    "Site\tPassword\nMail\t«sunshine»\nBank\t«moonshine»",
+    // What browsers write when somebody exports their passwords
+    "Site | Password\nMail | «sunshine»\nname,city\nKim,Agra\nSam,Pune",
+    "name,url,username,password\nMail,https://example.com/,sam,«sunshine»\nBank,https://example.org/,sam,\"«moon,shine»\"",
+];
+
+pub const READABLE_TABLES: &[&str] = &[
+    "Site | User | Password\nMail | sam | none\nBank | sam | not set\nShop | kim | \u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}",
+    "Site | Password | City\nMail | none | Pune\nBank | not set | Agra",
+    "Site | Password strength | Changed\nMail | good enough | May 3\nBank | rather poor | May 4",
+    "Product | Code\nMug | 4711\nCup | 4712",
+    "PIN code | City\n560001 | Bengaluru\n411001 | Pune",
+    "Account | Balance\nSavings | 120000\nTravel | 34000",
+    "Account number | City\nmissing | Pune",
+    "Key | Value\ncolour | light blue\nsize | rather large",
+    "A1: Site | B1: Password\nA2: Mail | C2: sunshine\nA3: Bank | D3: moonshine",
+    // The table is over.
+    "Site | Password\nThat was all.\nNow to something else.\nA new list:\nMilk | two bottles\nBread | one loaf",
+    "Name, address, password\nSam said, well, sunshine\nKim said, well, moonshine",
 ];
 
 pub const READABLE: &[&[&str]] = &[
@@ -313,6 +417,24 @@ pub const READABLE: &[&[&str]] = &[
     &["Use promo code SAVE20 and coupon code 202612"],
     &["HSN code 998314, QR code, code review, source code"],
     &["Code 2026 of the city"],
+    &["Your flight to Pune is booked.\nConfirmation code: X7K2P9"],
+    &["Hotel Example, 2 nights\nConfirmation code: X7K2P9\nCheck-in from 3 pm"],
+    &["Enter this code to sign in:\nand then press Next"],
+    &["Your code is ready: 2024 lines in 14 files"],
+    &["2026 is your lucky code"],
+    &["482913 is your order number, the code comes later"],
+    &["560001 is your Example postal code"],
+    &["Save your backup codes\nYou have 10 codes left.\nLast printed on 2026-12-28 at 10:45"],
+    &["The password is correct today"],
+    &["Room 4821 is your best choice for any code"],
+    &["Your backup codes\nUsed until now:\n2026 10234 771234"],
+    &["Your backup codes\nOrder number:\n48213"],
+    &["Your recovery phrase\nkeep this phrase away from other people and from water"],
+    &["Keep your recovery phrase safe\nNever show it to anybody. Our staff does not ask for it."],
+    &["The password was changed to protect your account"],
+    &["Your password is correct, continue"],
+    &["acc to Kim 123456 people came, a sin 046454286"],
+    &["Members 123456, the member list"],
     // Versions, sizes, addresses.
     &["macOS 15.6.1, build 25G76, v0.1.0-rc.12, browser 131.0.6778.205"],
     &["1920x1080, 4096 MB, 12.5 GB, 300 dpi"],

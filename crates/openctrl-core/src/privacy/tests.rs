@@ -4,7 +4,7 @@ pub(super) mod tables;
 
 use super::*;
 use std::time::{Duration, Instant};
-use tables::{PRIVATE, R36, READABLE};
+use tables::{PRIVATE, R36, READABLE, READABLE_TABLES, TABLES};
 
 fn joined(parts: &[&str]) -> String {
     parts.concat()
@@ -107,6 +107,64 @@ fn everything_private_is_hidden_and_nothing_around_it() {
     }
     println!("private: {} of {} wrong", wrong.len(), PRIVATE.len());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_stands_below_a_private_heading_is_hidden_in_every_row() {
+    let mut wrong = Vec::new();
+    for marked in TABLES {
+        let text = marked.replace(['«', '»'], "");
+        let masked = Masker::new(None).mask(&text);
+        if dotted(&masked) != outside(marked) {
+            wrong.push(format!("{marked:?}\n      became {:?}", masked.as_str()));
+        }
+    }
+    for text in READABLE_TABLES {
+        let masked = Masker::new(None).mask(text);
+        if masked.as_str() != *text {
+            wrong.push(format!("{text:?}\n      became {:?}", masked.as_str()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the AI writes goes through here again.
+#[test]
+fn a_table_that_is_masked_already_stays_as_it_is() {
+    let mut masker = Masker::default();
+    let table = "Site | Password\nMail | sunshine\nBank | moonshine";
+    let once = masker.mask(table);
+    let twice = masker.mask(once.as_str());
+    assert_eq!(once.as_str(), twice.as_str());
+}
+
+/// On the screen a row is one text, and only the desktop knows what stands below what.
+#[test]
+fn a_cell_below_a_private_heading_is_known_from_then_on() {
+    let mut masker = Masker::default();
+    for (heading, text) in [
+        ("Password", "sunshine"),
+        ("Password:", "blue kite 42"),
+        ("PIN", "4821"),
+        ("CVV", "482"),
+        ("Password", "none"),
+        ("Password strength", "poor"),
+        ("Colour", "green"),
+    ] {
+        let (heading, text) = (heading.into(), text.into());
+        masker.stand_below([Below { heading, text }].iter());
+    }
+    for hidden in [
+        "Mail sam sunshine",
+        "Bank sam blue kite 42",
+        "Sam 4821 Pune",
+        "Blue card 482 12/28",
+    ] {
+        only_placeholder(&masker.mask(hidden));
+    }
+    for stays in ["Shop kim none", "a poor one", "green", "1482 and 4820"] {
+        assert_eq!(masker.mask(stays).as_str(), stays);
+    }
 }
 
 #[test]
@@ -300,6 +358,47 @@ fn a_value_from_the_screen_that_also_stands_in_the_persons_words_comes_back() {
         screen
     );
     assert_eq!(masker.fill_in(&screen).as_deref(), Some("482913"));
+}
+
+/// They only read it, on their own screen.
+#[test]
+fn the_person_sees_every_value_as_it_stands_there() {
+    let mut masker = Masker::new(Some("my card is 4111 1111 1111 1111"));
+    let own = only_placeholder(&masker.mask("my card is 4111 1111 1111 1111"));
+    let code = only_placeholder(&masker.mask("Your code is 482 913"));
+    let account = only_placeholder(&masker.mask("Account number: 1234 5678 9012 34"));
+    let below = only_placeholder(&masker.mask("Verification code\n4\n8\n2\n9\n1\n7"));
+    let text = format!(
+        "{code}, {account}, {}, {below}: {own}.",
+        code.to_lowercase()
+    );
+    assert_eq!(masker.fill_in(&text), None);
+    assert_eq!(
+        masker.for_the_person(&text),
+        "482 913, 1234 5678 9012 34, 482 913, 482917: 4111 1111 1111 1111."
+    );
+    assert_eq!(
+        masker.in_plain_words(&text),
+        "(a code), (an account number), (a code), (a code): (a card number)."
+    );
+    // Written by the person later, it counts as they wrote it.
+    masker.person_said("the code is 482913");
+    assert_eq!(masker.for_the_person(&code), "482913");
+
+    // Not from here, or not repeated exactly
+    for strange in ["HIDDEN_CODE_1_BCDFGH", "HIDDEN_CODE_1", "HIDDEN_CARD_99_"] {
+        assert_eq!(masker.for_the_person(strange), strange);
+        contains_no_placeholder(&masker.in_plain_words(strange));
+    }
+    let wrong = code.replace("CODE", "CARD");
+    assert_eq!(masker.for_the_person(&wrong), wrong);
+    assert_eq!(masker.in_plain_words(&wrong), "(a card number)");
+    assert_eq!(masker.for_the_person("Done."), "Done.");
+    assert_eq!(masker.in_plain_words("Done."), "Done.");
+}
+
+fn contains_no_placeholder(text: &str) {
+    assert!(!text.contains("HIDDEN"), "{text}");
 }
 
 /// The question holds the word that tells what the answer is.
@@ -595,6 +694,9 @@ fn no_text_whatever_breaks_it_and_masking_again_changes_nothing() {
         "«",
         "\u{0}",
     ]);
+    pieces.extend([
+        " | ", " | ", "\n", "\t", ",", ";", "A1: ", "B2: ", "PIN", "sunshine",
+    ]);
     let long = "é1".repeat(120);
     pieces.extend([long.as_str(), "a", "1"]);
     for _ in 0..ROLLS {
@@ -643,6 +745,15 @@ fn hostile(size: usize) -> Vec<(&'static str, String)> {
         ("escapes", "\\n"),
         ("bearer", "Bearer "),
         ("codes list", "backup codes 1234-"),
+        ("codes below", "backup codes\n"),
+        ("phrases below", "recovery phrase\na"),
+        ("words of a password", "password is a b "),
+        ("mine", "482 is your a "),
+        ("columns", "password | "),
+        ("open cells", "\"a,,,"),
+        ("one open cell", ","),
+        ("tabs", "password\ta"),
+        ("sheet", "A1: password | "),
     ]
     .map(|(name, piece)| (name, piece.repeat(size / piece.len())))
     .to_vec();
@@ -664,6 +775,11 @@ fn hostile(size: usize) -> Vec<(&'static str, String)> {
             .map(|_| format!("OTP {}\n", 100_000 + dice.roll(900_000)))
             .collect(),
     ));
+    let rows = (0..size / 14).map(|_| format!("x | {}\n", dice.text(LETTERS_AND_DIGITS, 9)));
+    let rows: String = rows.collect();
+    texts.push(("many rows", format!("site | password\n{rows}")));
+    let commas = ",a".repeat(size / 2);
+    texts.push(("a quote that stays open", format!("a,b\n\"{commas}")));
     texts.push(("random", dice.text("aB1 -_.:=\"\n/@4", size)));
     let words = [
         "Reply to Sam ",

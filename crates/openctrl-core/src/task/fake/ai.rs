@@ -120,6 +120,23 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
         let known = words.rev().find(|word| word.starts_with(text.as_str()));
         *text = known.expect("the placeholder in the request").into();
     }
+    let texts = match &mut step {
+        Step::Say(text) | Step::Done(text) => vec![text],
+        Step::Ask(text, choices) => [text].into_iter().chain(choices).collect(),
+        _ => Vec::new(),
+    };
+    for text in texts {
+        let Some(at) = text.find("HIDDEN_") else {
+            continue;
+        };
+        let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let end = text[at..]
+            .find(|c| !is_word(c))
+            .map_or(text.len(), |end| at + end);
+        let mut words = request.split(|c: char| !is_word(c)).rev();
+        let known = words.find(|word| word.starts_with(&text[at..end]));
+        text.replace_range(at..end, known.expect("the placeholder in the request"));
+    }
     if let Step::Do(Action::OpenUrl(address)) = &mut step
         && let Some(at) = address.as_str().find("HIDDEN_")
     {

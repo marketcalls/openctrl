@@ -312,6 +312,7 @@ impl Agents {
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
             did: false,
+            entered: false,
         };
         let looks = matches!(&work, Work::Steps(steps) if steps.is_empty());
         let heard = match work {

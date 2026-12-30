@@ -88,8 +88,18 @@ const REPLIES: &str =
 /// Looks after the label first, and then before it.
 fn judge(r: Reader, label: Label, place: &Range<usize>) -> Vec<Found> {
     let link = link(r, place.end);
-    if let (Label::Codes, Some(link)) = (label, link) {
-        return codes(r, link.value);
+    // An ordinary word in other sentences: "acc to Kim", "a sin".
+    let name = r.part(place.start, place.end);
+    let is_sure = name == name.to_uppercase() || link.is_some_and(|link| link.signs);
+    if has("acc sin dni", name) && !is_sure {
+        return Vec::new();
+    }
+    if label == Label::Codes {
+        let beside = link.map_or(Vec::new(), |link| codes(r, link.value));
+        return match beside.is_empty() {
+            true => list_below(r, place.end),
+            false => beside,
+        };
     }
     let found = link.and_then(|link| after(r, label, link, place));
     found
@@ -99,6 +109,7 @@ fn judge(r: Reader, label: Label, place: &Range<usize>) -> Vec<Found> {
 }
 
 fn after(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Found> {
+    let name = place;
     let (place, kind) = match label {
         Label::Password => {
             let far = || far_password(r, place.end);
@@ -122,7 +133,8 @@ fn after(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Fo
         Label::Named => (named(r, link, place.start)?, Kind::Key),
         Label::Authorization | Label::Bearer => (authorization(r, link, label)?, Kind::Key),
         Label::Code { .. } | Label::Pin | Label::PinCode | Label::CardCheck => {
-            let code = code(r, label, link, place).or_else(|| far_code(r, label, place.end));
+            let code = code(r, label, link, place).or_else(|| far_code(r, label, place));
+            let code = code.filter(|code| !is_of_a_trip(r, name, code));
             // `code=...` in an address can be a key.
             let key = || match label {
                 Label::Code { sure: false } => Some((named(r, link, place.start)?, Kind::Key)),
@@ -145,6 +157,21 @@ fn after(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Fo
     Some(Found { place, kind })
 }
 
+/// The confirmation code of a flight or a stay. People need it to check in, and an airline that calls it "booking reference" does
+/// not hide it either. One of digits alone can always be a code to sign in.
+fn is_of_a_trip(r: Reader, label: &Range<usize>, code: &Range<usize>) -> bool {
+    const TRIPS: &str = "flight flights booking reservation itinerary trip hotel stay nights airline boarding checkin";
+    const NEAR: usize = 300;
+    let name = r.part(label.start, label.end).to_lowercase();
+    let has_letters = r.text[code.clone()].contains(|it: char| it.is_ascii_alphabetic());
+    let from = r.text.floor_char_boundary(label.start.saturating_sub(NEAR));
+    let to = r
+        .text
+        .ceil_char_boundary((label.end + NEAR).min(r.text.len()));
+    let mut words = r.text[from..to].split(|it: char| !it.is_alphanumeric());
+    name == "confirmation code" && has_letters && words.any(|word| has(TRIPS, word))
+}
+
 /// "482913 is your verification code", "J8369854 is my passport number".
 fn before(r: Reader, label: Label, place: usize) -> Option<Found> {
     let word = || word_before(r, place);
@@ -165,7 +192,7 @@ fn before(r: Reader, label: Label, place: usize) -> Option<Found> {
 }
 
 /// What stands after "password" when it is no password.
-const NO_PASSWORDS: &str = "required optional forgot forgotten reset change changed show hide hidden incorrect wrong invalid \
+pub const NO_PASSWORDS: &str = "required optional forgot forgotten reset change changed show hide hidden incorrect wrong invalid \
     valid correct weak strong medium missing empty blank expired must should needs cannot please enter type choose create \
     confirm your the and not too minimum min max maximum sign login log username user email remember same none null true false \
     yes string text see ask sent set unchanged never protected needed saved copied updated accepted only this that for with \
@@ -175,6 +202,9 @@ const NO_PASSWORDS: &str = "required optional forgot forgotten reset change chan
 
 fn password(r: Reader, link: Link) -> Option<Range<usize>> {
     let value = value(r, link)?;
+    if let Some(all) = several_words(r, link, &value) {
+        return Some(all);
+    }
     let text = r.part(value.start, value.end);
     let word = text.trim_end_matches(['?', '!']);
     let strange =
@@ -188,6 +218,63 @@ fn password(r: Reader, link: Link) -> Option<Range<usize>> {
         )
     });
     (sure && shown && !is_address && !has(NO_PASSWORDS, word) && text.len() >= 3).then_some(value)
+}
+
+/// "Blue kite 42" and "abcd efgh ijkl mnop", from its first word on. Spoken words often have no comma, so "sunshine open the mail"
+/// must not become one password.
+fn several_words(r: Reader, link: Link, first: &Range<usize>) -> Option<Range<usize>> {
+    const MOST: usize = 5;
+    const GOES_ON: &str = "and or then so but please in on at if when it is go open close click press type put use enter send \
+                           log sign fill write start stop show find search play call read make create delete remove copy \
+                           paste scroll switch turn take book buy pay order check tell ask thank thanks you continue add \
+                           connect join move save user username login email remember next";
+    if link.quote.is_some() || link.equals {
+        return None;
+    }
+    // Mail services give out four groups of four letters for one app.
+    let group = |r: &Reader, at: usize| r.at(at).is_ascii_lowercase();
+    let is_group = |at: usize| r.run(at, 5, group) == at + 4;
+    let ends_text = matches!(
+        r.at(first.start + 19),
+        0..=b'\x1f' | b',' | b'.' | b'"' | b')'
+    );
+    let groups = [0, 5, 10, 15].map(|it| first.start + it);
+    let end = first.start + 19;
+    if groups.into_iter().all(is_group) && ends_text {
+        return Some(first.start..end);
+    }
+    let word = r.part(first.start, first.end);
+    let ends = matches!(r.at(first.end), b' ') && link.said && !link.next_line;
+    if !ends || is_mixed(word) || has(NO_PASSWORDS, word) && word != "correct" {
+        return None;
+    }
+    let line = r.run(first.start, 80, |r, at| {
+        !matches!(
+            r.at(at),
+            0..=b'\x1f'
+                | b','
+                | b'.'
+                | b';'
+                | b'!'
+                | b'?'
+                | b'('
+                | b')'
+                | b'|'
+                | b'<'
+                | b'"'
+                | b':'
+        )
+    });
+    let line = r.text.floor_char_boundary(line);
+    let text = r.text[first.start..line].trim_end();
+    let words: Vec<_> = text.split(' ').collect();
+    let least = if word == "correct" { 3 } else { 2 };
+    let is_one = (least..=MOST).contains(&words.len())
+        && r.at(line) != b':'
+        && words[1..]
+            .iter()
+            .all(|word| !word.is_empty() && !has(GOES_ON, word) && !has(NO_PASSWORDS, word));
+    is_one.then(|| first.start..first.start + text.len())
 }
 
 /// "90days" and "10am" are no passwords.
@@ -277,8 +364,42 @@ fn value(r: Reader, link: Link) -> Option<Range<usize>> {
 
 fn phrase(r: Reader, link: Link) -> Option<Range<usize>> {
     // Twelve or more simple words, often numbered and over several lines.
-    let mut at = link.value;
-    let mut end = at;
+    if let Some(words) = twelve_words(r, link.value) {
+        return Some(words);
+    }
+    if link.quote.is_some() || !link.said || link.next_line {
+        let below = lines_below(r, link.value).find_map(|at| twelve_words(r, at));
+        return below.or_else(|| password(r, link));
+    }
+    let line = r
+        .part(
+            link.value,
+            r.run(link.value, 300, |r, at| r.at(at) != b'\n'),
+        )
+        .trim_end();
+    let first = line.split(' ').next().unwrap_or_default();
+    // The best known example of a good one begins with "correct".
+    let is_one = line.len() >= 8 && (first == "correct" || !has(NO_PASSWORDS, first));
+    is_one.then(|| link.value..link.value + line.len())
+}
+
+/// Where the next lines begin.
+fn lines_below(r: Reader, from: usize) -> impl Iterator<Item = usize> {
+    const FAR: usize = 600;
+    let to = r.text.len().min(from + FAR);
+    let breaks = (from..to).filter(move |at| r.at(*at) == b'\n');
+    breaks.map(|at| at + 1)
+}
+
+/// Twelve or more simple words that begin here.
+fn twelve_words(r: Reader, from: usize) -> Option<Range<usize>> {
+    // The number of the first one, such as "1."
+    let number = r.run(from, 2, is_digit);
+    let from = match number > from && matches!(r.at(number), b'.' | b')') {
+        true => r.run(number + 1, 4, is_space),
+        false => from,
+    };
+    let (mut at, mut end) = (from, from);
     let mut count = 0;
     for _ in 0..80 {
         let word = r.run(at, 9, |r, at| r.at(at).is_ascii_lowercase());
@@ -297,22 +418,7 @@ fn phrase(r: Reader, link: Link) -> Option<Range<usize>> {
             break;
         }
     }
-    if count >= 12 {
-        return Some(link.value..end);
-    }
-    if link.quote.is_some() || !link.said || link.next_line {
-        return password(r, link);
-    }
-    let line = r
-        .part(
-            link.value,
-            r.run(link.value, 300, |r, at| r.at(at) != b'\n'),
-        )
-        .trim_end();
-    let first = line.split(' ').next().unwrap_or_default();
-    // The best known example of a good one begins with "correct".
-    let is_one = line.len() >= 8 && (first == "correct" || !has(NO_PASSWORDS, first));
-    is_one.then(|| link.value..link.value + line.len())
+    (count >= 12).then_some(from..end)
 }
 
 fn secret(r: Reader, link: Link) -> Option<Range<usize>> {
@@ -404,11 +510,7 @@ fn code(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Ran
     if label == (Label::Code { sure: false }) && in_name {
         return None;
     }
-    let words_before = r.part(place.start.saturating_sub(16), place.start);
-    let yours = words_before
-        .split_whitespace()
-        .last()
-        .is_some_and(|word| has(YOURS, word));
+    let yours = is_yours(r, place.start);
     let sure =
         matches!(label, Label::Code { sure: true } | Label::CardCheck) || (yours && link.said);
     if let Some(code) = spelled_out(r, link.value).filter(|_| sure || link.said) {
@@ -425,7 +527,9 @@ fn code(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Ran
         Label::PinCode => text.len() < 6,
         Label::Pin => {
             let word = r.part(place.start, place.end);
-            link.said || (!year && (word.ends_with("PIN") || word.ends_with("TAN")))
+            // "ATM pin" and "mpin" mean nothing else.
+            let is_whole = word.contains(' ') || has("mpin tpin", word);
+            link.said || (!year && (is_whole || word.ends_with("PIN") || word.ends_with("TAN")))
         }
         _ => link.said || !year,
     };
@@ -434,12 +538,25 @@ fn code(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Ran
 
 const YOURS: &str = "your ihr ihre dein deine votre ton tu su tuo suo seu आपका உங்கள்";
 
-/// "OTP for the payment of Rs 500 is 482913", "the PIN for my card is 4821".
-fn far_code(r: Reader, label: Label, from: usize) -> Option<Range<usize>> {
+/// Whether "your" stands in front of this place.
+fn is_yours(r: Reader, at: usize) -> bool {
+    let before = r.part(at.saturating_sub(16), at);
+    let last = before.split_whitespace().last();
+    last.is_some_and(|word| has(YOURS, word))
+}
+
+fn is_year(r: Reader, code: &Range<usize>) -> bool {
+    let text = &r.text[code.clone()];
+    text.len() == 4 && (text.starts_with("19") || text.starts_with("20"))
+}
+
+/// "OTP for the payment of Rs 500 is 482913", "the PIN for my card is 4821", "your code is below:".
+fn far_code(r: Reader, label: Label, name: &Range<usize>) -> Option<Range<usize>> {
     let sure = label == (Label::Code { sure: true });
-    let may_be = sure || (leads(r, from) && matches!(label, Label::Pin | Label::Code { .. }));
-    let mut links = far_links(r, from).take_while(|_| may_be);
-    links.find_map(|link| code_at(r, link.value, sure))
+    let leads = || leads(r, name.end) || is_yours(r, name.start);
+    let may_be = sure || (matches!(label, Label::Pin | Label::Code { .. }) && leads());
+    let mut links = far_links(r, name.end).take_while(|_| may_be);
+    links.find_map(|link| code_at(r, link.value, sure).filter(|code| sure || !is_year(r, code)))
 }
 
 /// "4 8 2 9 1 3" or "48-29-13", as in a row of small fields.
@@ -515,11 +632,29 @@ fn code_before(r: Reader, place: usize, sure: bool) -> Option<Range<usize>> {
     let sentence = before.rfind(['\n', '?', '!']).map_or(0, |end| end + 1);
     let before = &before[sentence..];
     let end = explained(before, sure)?;
-    let start = before[..end]
-        .rfind([' ', '"', '\'', ':', '('])
-        .map_or(0, |space| space + 1);
-    let (start, end) = (from + sentence + start, from + sentence + end);
-    code_at(r, start, false).filter(|code| code.end == end)
+    let begins = |end: usize| {
+        let sign = before[..end].rfind([' ', '"', '\'', ':', '(']);
+        sign.map_or(0, |sign| sign + 1)
+    };
+    let start = begins(end);
+    // "482 913 is your code"
+    let half = begins(start.saturating_sub(1));
+    let end = from + sentence + end;
+    let mut codes = [half, start].into_iter().filter_map(|start| {
+        let code = code_at(r, from + sentence + start, false)?;
+        (code.end == end && (sure || !is_year(r, &code))).then_some(code)
+    });
+    codes.next()
+}
+
+/// Between "Save your backup codes" and the codes there is often a sentence. A list is what begins with three of the same length.
+fn list_below(r: Reader, label: usize) -> Vec<Found> {
+    let is_list = |found: &Vec<Found>| {
+        let first = found.first().map(|it| it.place.len());
+        found.len() > 2 && found[..3].iter().all(|it| Some(it.place.len()) == first)
+    };
+    let mut lists = lines_below(r, label).map(|at| codes(r, at));
+    lists.find(is_list).unwrap_or_default()
 }
 
 /// A list of codes to print or to write down.
@@ -543,7 +678,11 @@ fn codes(r: Reader, start: usize) -> Vec<Found> {
         let end = r.run(at, 24, in_code);
         let text = &r.text[at..end];
         let digits = text.bytes().filter(u8::is_ascii_digit).count();
-        if text.len() < 4 || digits < 2 || !r.ends_word(end) {
+        // Among many of them, one can be without a digit.
+        let is_alike = found.len() > 2
+            && text.len() >= 8
+            && found.iter().all(|it: &Found| it.place.len() == text.len());
+        if text.len() < 4 || digits < 2 && !is_alike || !r.ends_word(end) {
             return found;
         }
         found.push(Found {

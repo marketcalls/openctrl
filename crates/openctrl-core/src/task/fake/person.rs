@@ -27,6 +27,7 @@ pub struct FakePerson {
     pub again: Vec<bool>,
     /// What stood above each question of the AI.
     pub abouts: Vec<String>,
+    pub choices: Vec<String>,
     pub waits: Vec<Duration>,
     pub wants_no_questions: bool,
     /// They stay away for long after each pause.
@@ -63,10 +64,11 @@ impl Person for FakePerson {
         &mut self,
         question: &str,
         about: &str,
-        _choices: &[String],
+        choices: &[String],
         signal: &Signal,
     ) -> Option<Wish> {
         self.abouts.push(about.into());
+        self.choices.extend_from_slice(choices);
         let mut world = self.world.borrow_mut();
         world.not_after_the_end("A question");
         self.questions.push(question.into());

@@ -116,6 +116,21 @@ fn a_saved_task_knows_all_windows_after_every_step() {
     assert_eq!(world.looked_around as usize, world.looks.len());
 }
 
+/// "Change it back" works after a saved task as well.
+#[test]
+fn a_saved_task_says_what_stood_in_a_field_before() {
+    let named = || {
+        let mut panes = page();
+        panes[0].things[1] = field("Name", "attic");
+        panes
+    };
+    let memory = after(2, LIGHT, named, light_and_name);
+    let Played::Ended(report) = stage(named(), []).again(memory.find(LIGHT).unwrap()) else {
+        panic!("it needs the AI");
+    };
+    assert_eq!(report.so_far.was, ["Name: attic"]);
+}
+
 #[test]
 fn everything_that_was_typed_has_to_be_named_in_the_request() {
     let words = "Turn on the light and enter a good name";

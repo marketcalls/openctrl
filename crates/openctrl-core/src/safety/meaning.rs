@@ -940,7 +940,7 @@ pub(super) fn names_a_price(text: &str) -> bool {
     costs(text)
 }
 
-fn sentences(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn sentences(text: &str) -> impl Iterator<Item = &str> {
     // A dot inside a word belongs to the name of a file.
     let mut ends: Vec<_> = text
         .char_indices()
@@ -989,6 +989,17 @@ fn hint_in(sentence: &str) -> Option<Hint> {
             warns: true,
         });
     }
+    if let Some(at) = asks_to_end(sentence, &words).filter(|_| warns) {
+        return Some(Hint {
+            kind: Kind::Cancel,
+            order: order(sentence, &words[at]),
+            warns,
+        });
+    }
+    let is_order_number = words.len() == 2 && words[0] == "order" && is_long_number(&words[1]);
+    if never_costs_again(&words) || is_order_number {
+        return None;
+    }
     let telling = (0..words.len()).find_map(|at| {
         let stem = stem(&words[at]);
         let (kind, _) = lexicon()
@@ -1021,6 +1032,11 @@ fn hint_in(sentence: &str) -> Option<Hint> {
             order: order(sentence, &words[at]),
             warns,
         }),
+        None if tells_what_it_costs(sentence, &words) => Some(Hint {
+            kind: Kind::Pay,
+            order: None,
+            warns,
+        }),
         None if final_word || says("permanently") => Some(Hint {
             kind: Kind::Final,
             order: None,
@@ -1028,6 +1044,45 @@ fn hint_in(sentence: &str) -> Option<Hint> {
         }),
         None => None,
     }
+}
+
+/// The place of the verb in "Are you sure you want to cancel your subscription?". Nothing if the same sentence also begins or costs
+/// something.
+fn asks_to_end(sentence: &str, words: &[String]) -> Option<usize> {
+    const PAID: &str = "subscription membership plan trial order booking reservation appointment policy contract renewal";
+    const BEGINS: &str =
+        "start upgrade switch renew resume pay buy purchase keep stay instead charge charged";
+    let at = words
+        .iter()
+        .position(|word| is_in("cancel terminate", word))?;
+    let mut behind = words[at + 1..].iter();
+    let is_paid = behind.any(|word| is_in(PAID, word));
+    let begins = words.iter().any(|word| is_in(BEGINS, word));
+    let costs = costs(sentence) && !words.iter().any(|word| is_in("refund refunded", word));
+    (is_paid && !begins && !costs).then_some(at)
+}
+
+/// "This costs $99." and "A fee of $5 applies."
+fn tells_what_it_costs(sentence: &str, words: &[String]) -> bool {
+    costs(sentence)
+        && words
+            .iter()
+            .any(|word| is_in("cost costs fee fees billed", word))
+}
+
+/// "You will not be charged again", but not "You won't be charged until May 3."
+fn never_costs_again(words: &[String]) -> bool {
+    let Some(at) = words.iter().position(|word| is_in("charged billed", word)) else {
+        return false;
+    };
+    let mut before = words[..at].iter().rev().take(3);
+    let is_no = before.any(|word| is_in("not wont never longer", word));
+    let mut after = words[at + 1..].iter();
+    is_no && after.all(|word| is_in("again anymore any more for it this after that", word))
+}
+
+fn is_long_number(word: &str) -> bool {
+    word.len() > 3 && word.chars().all(|c| c.is_ascii_digit())
 }
 
 fn is_past(word: &str) -> bool {

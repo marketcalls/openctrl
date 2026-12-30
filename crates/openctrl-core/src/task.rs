@@ -171,6 +171,9 @@ pub struct Worker<'a> {
 #[derive(Debug)]
 pub struct Report {
     pub outcome: Outcome,
+    /// What the AI said there, or in `found_out`, for the next task: "(a password)" instead of a value that was hidden from it.
+    /// Nothing if openctrl did it without an AI.
+    pub for_later: Option<String>,
     /// Where on the screen it is what the answer is about. Only with `Outcome::Said`.
     pub about: Option<Place>,
     /// Where text from somebody else was read, as `Told` has it. What the AI says at the end may come from there.
@@ -196,6 +199,8 @@ pub struct SoFar {
     pub did: Vec<String>,
     /// Those that nobody can take back, also if nobody knows whether they worked.
     pub for_good: Vec<ForGood>,
+    /// What stood in the fields before this task changed them. Only for the AI, if the person wants it back.
+    pub was: Vec<String>,
     /// Answers that the AI had already given when the task ended without being done.
     pub found_out: Option<String>,
 }

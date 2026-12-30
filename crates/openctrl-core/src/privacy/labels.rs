@@ -108,23 +108,37 @@ const LABELS: &[(Label, &str)] = &[
     ),
     (
         Label::Number(Kind::Account, 6, 18),
-        "account number, account no, acc no, acc number, account num, acct no, acct number, a c no, a c number, \
-         bank account number, bank account no, routing number, routing no, खाता संख्या",
+        "account number, account no, acc, acc no, acc number, account num, acct no, acct number, a c no, a c number, ac no, \
+         ac number, bank account number, bank account no, routing number, routing no, खाता संख्या, खाता नंबर",
     ),
     (Label::Number(Kind::Id, 16, 16), "vid, virtual id"),
     (Label::Number(Kind::Account, 6, 6), "sort code"),
     (
         Label::Mixed(6, 9),
-        "passport, passport number, passport no, पासपोर्ट",
+        "passport, passport number, passport no, पासपोर्ट, reisepassnummer, passnummer, numéro de passeport, \
+         número de pasaporte, numero di passaporto",
+    ),
+    (Label::Mixed(9, 9), "dni, número de dni"),
+    (Label::Mixed(16, 16), "codice fiscale"),
+    (Label::Mixed(11, 11), "medicare number, medicare no"),
+    (Label::Number(Kind::Id, 9, 9), "sin, social insurance no"),
+    (Label::Number(Kind::Id, 10, 10), "nhs number, nhs no"),
+    (
+        Label::Number(Kind::Id, 13, 15),
+        "numéro de sécurité sociale",
     ),
     (
         Label::Mixed(8, 20),
         "driving licence, driving license, driver s licence, driver s license, driver license, dl no, voter id, \
          epic no, national id, national id number, identity card, national insurance, national insurance number, \
-         tax id, ni number, steuer id, steuernummer, social insurance number",
+         tax id, ni number, steuer id, steuernummer, social insurance number, member id, personalausweisnummer, \
+         ausweisnummer",
     ),
     (Label::Iban, "iban"),
-    (Label::Aadhaar, "aadhaar, aadhar, adhaar, uidai, आधार"),
+    (
+        Label::Aadhaar,
+        "aadhaar, aadhar, adhaar, uidai, आधार, ஆதார், ఆధార్, ಆಧಾರ್, ആധാർ, আধার, આધાર, ਆਧਾਰ, ଆଧାର",
+    ),
     (
         Label::Social,
         "ssn, social security, social security number, social security no",

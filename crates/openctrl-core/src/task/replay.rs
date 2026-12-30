@@ -128,12 +128,14 @@ impl<'w, 'a> Replay<'w, 'a> {
         }
         Report {
             so_far: SoFar {
+                was: self.run.memory.was.into_iter().map(|it| it.text).collect(),
                 did,
                 for_good: self.run.memory.for_good,
                 found_out: None,
             },
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },
+            for_later: None,
             about: None,
             painted: self.run.memory.painted,
             read_in: self.run.memory.told.read_in,

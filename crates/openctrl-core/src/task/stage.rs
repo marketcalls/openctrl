@@ -48,6 +48,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         questions: Vec::new(),
         again: Vec::new(),
         abouts: Vec::new(),
+        choices: Vec::new(),
         waits: Vec::new(),
         wants_no_questions: false,
         leaves: false,
@@ -145,6 +146,7 @@ impl Stage {
             judge: &verdict,
             signal: &signal,
             did: false,
+            entered: false,
         });
         assert_eq!(self.world.borrow().wrong, [""; 0]);
         given

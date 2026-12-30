@@ -560,6 +560,13 @@ impl World {
             target.around = self.around(target.control.as_ref());
             let fields = target_fields(&self.front().things);
             target.fields = fields;
+            let boxes = |state: &str| {
+                let things = self.front().things.iter().map(|it| &it.control);
+                let all = things.filter(|it| it.role == Role::CheckBox);
+                let all = all.filter(|it| it.value.as_deref() == Some(state));
+                all.map(|it| it.name.clone()).collect()
+            };
+            (target.ticked, target.unticked) = (boxes("on"), boxes("off"));
         }
         let is_command = |it: &Control| matches!(it.role, Role::Button | Role::MenuItem);
         if matches!(action, Action::Key(..)) || target.control.as_ref().is_some_and(is_command) {

@@ -2,7 +2,9 @@
 //! asked for it. If they did not, the AI got them wrong, or a text that it read has talked it into it. So that is left out, and
 //! they are told how to order it.
 
+use super::made::what_was_made;
 use super::meaning::{self, Kind};
+use super::money::{self, Amount};
 use super::names::{self, shown};
 use super::ordered::{About, Request, Verbs, is_in};
 use super::{Question, Told};
@@ -18,6 +20,21 @@ pub(crate) enum Unasked {
     Goes,
     /// Why, for the person and for the AI.
     LeftOut(String),
+}
+
+/// A step that was done without a question, with everything that stood around it. Boxes are no texts, so they stand for themselves.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Deed {
+    title: String,
+    about: String,
+    boxes: [Vec<String>; 3],
+    /// It pays or buys something.
+    pub pays: bool,
+}
+
+/// Whether these words order to pay something, also a second time.
+pub(crate) fn orders_to_pay(words: &str) -> bool {
+    Request::of(&orders::in_english(words)).lets_it_cost_more(0)
 }
 
 /// What a question needs from a person who is not asked.
@@ -332,7 +349,7 @@ impl Act {
         let by_kind = || {
             let has = |list: &str| said.iter().any(|word| is_in(list, word));
             let mut others = OF_ITS_OWN.iter().filter(|(on_button, _)| has(on_button));
-            others.all(|(_, words)| request.has_any(words))
+            (self.kind == Kind::Cancel || others.all(|(_, words)| request.has_any(words)))
                 && !(self.kind == Kind::Send && self.writes_nothing())
                 && told.asks_for(self.kind, request)
         };
@@ -352,6 +369,10 @@ impl Act {
                 if self.kind == Kind::Send && names::read(name).words == ["submit"] =>
             {
                 request.enters_several_forms()
+            }
+            // "Get me a cab" is an order to buy, and the last button is "Request ride".
+            By::Button(ref name) if self.kind == Kind::Send && requests_a_service(name) => {
+                told.asks_for(Kind::Buy, request)
             }
             By::Itself if is_message && self.kind == Kind::Send => {
                 request.changes_what_was_sent() && !is_held()
@@ -405,8 +426,17 @@ impl Act {
             (is_call && request.leaves()).then_some(true)
         };
         let is_like = || is_reaction(name.as_deref()?).then(|| request.gives_a_thumbs_up())?;
+        let restores = || {
+            const VERSION: &str = "restore, restore this version, restore version, restore this revision, restore revision";
+            let is_version = has(VERSION, name.as_deref()?);
+            (is_version && request.goes_back_to_a_version()).then_some(true)
+        };
         let others = others.filter_map(says).chain(own).chain(moves());
-        others.chain(leaves()).chain(is_like()).max()
+        others
+            .chain(leaves())
+            .chain(is_like())
+            .chain(restores())
+            .max()
     }
 
     /// "Leave call", "Exit group" and "Like". Others notice it, but whoever says "answer Kim" does not mean it.
@@ -491,6 +521,15 @@ impl Act {
     }
 }
 
+/// "Request ride", but not "Request a call back"
+fn requests_a_service(name: &str) -> bool {
+    const SERVICES: &str =
+        "ride cab taxi trip pickup pick table delivery booking reservation book room";
+    let words = names::read(name).words;
+    let is_request = words.first().is_some_and(|first| first == "request");
+    is_request && (words.len() == 1 || words.iter().any(|word| is_in(SERVICES, word)))
+}
+
 fn is_reaction(name: &str) -> bool {
     matches!(name, "like" | "send a reaction" | "send reaction")
 }
@@ -553,7 +592,173 @@ const ANOTHER_NAME: &str = "The old file stays, and nothing new was saved or cop
 const ONE_OF_SEVERAL: &str = "If only this one is meant, press it first, so that nothing else is selected, and then the key. If \
                               all that are selected are meant, name the list instead of the entry.";
 
+/// A shop has chosen something in advance that costs more or goes on.
+const WITHOUT_IT: &str =
+    "Take this choice out first, or choose the one without it, and then press the button again.";
+
+/// What shops add in advance: the words on the choice, and the words of a person who wants it.
+const EXTRAS: &[(&str, &str)] = &[
+    (
+        "subscribe subscription autorenew recurring",
+        "subscribe subscription every each monthly weekly month week months weeks regularly recurring",
+    ),
+    ("membership trial", "membership member trial join"),
+    ("donate donation", "donate donation charity"),
+    (
+        "insurance insure warranty protection",
+        "insurance insure insured warranty protection protect",
+    ),
+    ("tip gratuity", "tip gratuity"),
+];
+
+/// Which of them this choice adds.
+fn extra(choice: &str) -> Option<&'static (&'static str, &'static str)> {
+    const NOT_IT: &str = "no not without none dont decline skip onetime agree accept terms policy read included newsletter \
+                          newsletters email emails sms offers news updates size";
+    const TIMES: &str = "days week weeks month months";
+    let words = names::read(choice).words;
+    let has = |list: &str| words.iter().any(|word| is_in(list, word));
+    let follow = |first: &str, second: &str| {
+        let mut pairs = words.windows(2);
+        pairs.any(|two| is_in(first, &two[0]) && is_in(second, &two[1]))
+    };
+    if has(NOT_IT) || follow("one", "time") {
+        return None;
+    }
+    let again = has("every") && has(TIMES)
+        || follow("auto", "renew renewal")
+        || follow("monthly weekly", "delivery deliveries");
+    let mut all = EXTRAS.iter();
+    all.find(|(names, _)| has(names))
+        .or(EXTRAS.first().filter(|_| again))
+}
+
 impl Question {
+    /// Whether it costs or orders something, also where the button itself does not say so.
+    fn buys(&self) -> bool {
+        let buys = |act: &Act| {
+            let requests = || act.name().is_some_and(requests_a_service);
+            matches!(act.kind, Kind::Buy | Kind::Pay) || requests()
+        };
+        self.needs.acts.iter().any(buys)
+    }
+
+    /// The price and what it may cost at most. Nothing if it is within that, or if one of the two is not certain.
+    fn costs_too_much(&self, told: &Told, request: &Request) -> Option<(Amount, Amount)> {
+        let limit = request.price_limit().filter(|_| self.buys())?;
+        let mut answers = told.gave.iter().filter(|it| it.is_answer);
+        if answers.any(|it| orders_to_pay(&it.words)) {
+            return None;
+        }
+        let is_over = |price: &Amount| price.is_over(limit) == Some(true);
+        let prices = self.prices();
+        let price = *prices.first().filter(|_| prices.iter().all(is_over))?;
+        Some((price, limit))
+    }
+
+    /// What it costs, as the button or else the total around it says.
+    fn prices(&self) -> Vec<Amount> {
+        let target = &self.pending.target;
+        let name = target
+            .control
+            .as_ref()
+            .map(|it| it.name.as_str())
+            .unwrap_or_default();
+        // "Pay 480", but not "Buy 2 tickets"
+        let says_pay = name.to_lowercase().starts_with("pay ");
+        let on_button = money::amounts(name);
+        let on_button = on_button
+            .into_iter()
+            .filter(|it| it.currency.is_some() || says_pay);
+        let prices: Vec<_> = on_button.collect();
+        match prices.len() {
+            1 => prices,
+            _ => money::totals(target.around.iter().map(String::as_str)),
+        }
+    }
+
+    /// Something that a shop has chosen in advance and that nobody asked for.
+    fn buys_along(&self, request: &Request) -> Option<&str> {
+        let target = &self.pending.target;
+        let is_unwanted = |choice: &&String| {
+            extra(choice)
+                .is_some_and(|(_, wanted)| !request.has_any(wanted) || request.spares(wanted))
+        };
+        let mut chosen = target.ticked.iter().chain(&target.chosen);
+        let choice = chosen.find(is_unwanted).filter(|_| self.buys())?;
+        Some(choice)
+    }
+
+    /// The last step of cancelling or returning something. The texts around it speak of the order or the subscription, and that
+    /// alone sounds like buying.
+    fn ends_it(&self, act: &Act, request: &Request) -> bool {
+        const CANCELS: &str = "cancel cancelling canceling cancelled canceled cancellation unsubscribe unsubscribing end ends \
+                               ending";
+        const RETURNS: &str = "return returns returning refund refunds exchange";
+        const LAST: &str = "submit request confirm complete start";
+        const OFFERS: &str = "start upgrade switch keep stay instead resume";
+        const PAID_BACK: &str = "refund refunded refunds renew renews renewal current";
+        let about = std::iter::once(self.title.as_str()).chain(self.about.lines());
+        let sentences: Vec<_> = about.flat_map(meaning::sentences).collect();
+        let words = |text: &str| names::read(text).words;
+        let has = |text: &str, list: &str| words(text).iter().any(|word| is_in(list, word));
+        let speaks_of = |list: &str| sentences.iter().any(|it| has(it, list));
+        // "Start the paid plan for $9.99?"
+        let costs = |it: &&str| {
+            let is_offer = has(it, OFFERS);
+            is_offer && it.ends_with('?')
+                || meaning::names_a_price(it) && (is_offer || !has(it, PAID_BACK))
+        };
+        let name = act.name().map(words).unwrap_or_default();
+        let is_last = act.kind == Kind::Send && name.first().is_some_and(|it| is_in(LAST, it));
+        let by_texts = matches!(act.by, By::Itself | By::Dialog(_));
+        let says_buy = by_texts && matches!(act.kind, Kind::Buy | Kind::Pay | Kind::Discard);
+        let cancels = || {
+            (says_buy || name == ["submit"])
+                && speaks_of(CANCELS)
+                && request.orders(&Kind::Cancel.asked_with())
+                && !sentences.iter().any(costs)
+        };
+        let returns = || (says_buy || is_last) && speaks_of(RETURNS) && request.returns_something();
+        cancels() || returns()
+    }
+
+    /// "Undo that", and this deletes what the command before has made.
+    fn takes_away(&self, act: &Act, told: &Told, request: &Request) -> bool {
+        const MORE: &str = "all everything entire whole both";
+        let Some(before) = told.takes_back.as_deref() else {
+            return false;
+        };
+        let has_more = |name: &str| names::read(name).words.iter().any(|word| is_in(MORE, word));
+        if act.kind != Kind::Delete
+            || act.is_more_than_asked(request)
+            || act.name().is_some_and(has_more)
+            || request.says_to(&["undo"]) != Some(true)
+            || request.holds_back(&act.kind.asked_with())
+        {
+            return false;
+        }
+        let made = what_was_made(before);
+        let target = &self.pending.target;
+        let row = target.control.as_ref().and_then(|it| it.row.as_deref());
+        let row = row.filter(|row| !row.trim().is_empty());
+        // Around it can stand others.
+        let which: Vec<&str> = match (row, &target.selected[..]) {
+            (Some(row), _) => vec![row],
+            (None, []) => {
+                let place = self.about.lines().last();
+                let around = self.about.lines().filter(|line| Some(*line) != place);
+                around.chain([self.title.as_str()]).collect()
+            }
+            (None, [one]) => vec![one],
+            (None, _) => return false,
+        };
+        let one = |word: &str| word.trim_end_matches('s').to_owned();
+        let words = which.iter().flat_map(|text| names::read(text).words);
+        let words: Vec<_> = words.map(|word| one(&word)).collect();
+        made.iter().any(|word| words.contains(&one(word)))
+    }
+
     /// How many a key would delete that the AI has pressed on one of them. The system sends it to all that are selected.
     fn takes_along(&self, request: &Request) -> Option<usize> {
         let (action, target) = (&self.pending.action, &self.pending.target);
@@ -574,6 +779,10 @@ impl Question {
         }
         if self.replaces_a_file() {
             return Some(ANOTHER_NAME.into());
+        }
+        let request = told.request();
+        if self.costs_too_much(told, &request).is_none() && self.buys_along(&request).is_some() {
+            return Some(WITHOUT_IT.into());
         }
         let host = self.site()?;
         let is_theirs = told.names_site(host) || told.calls_site(host);
@@ -622,13 +831,21 @@ impl Question {
         if told.chose_it {
             return Some(Unasked::Goes);
         }
-        let request = told.request();
+        let mut request = told.request();
+        let limit = request.price_limit().filter(|_| self.buys());
+        let prices = self.prices();
+        request.is_cheap_enough = !prices.is_empty()
+            && limit.is_some_and(|limit| prices.iter().all(|it| it.is_over(limit) == Some(false)));
         let needs = &self.needs;
         let title = self.title.trim_end_matches('?');
         let left_out = |why: &str, advice: &str| {
             Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
         };
-        let is_missing = |act: &&Act| !act.is_ordered(&request, told, needs.is_message);
+        let is_missing = |act: &&Act| {
+            !act.is_ordered(&request, told, needs.is_message)
+                && !self.ends_it(act, &request)
+                && !self.takes_away(act, told, &request)
+        };
         let missing = needs.acts.iter().find(is_missing);
         if let Some(act) = missing {
             let order = match act.name() {
@@ -653,6 +870,19 @@ impl Question {
                 &format!("you did not ask for \u{201c}{choice}\u{201d}"),
                 &advice,
             ));
+        }
+        if let Some((price, limit)) = self.costs_too_much(told, &request) {
+            let why = format!("it costs {price} and you said at most {limit}");
+            return Some(left_out(
+                &why,
+                "Say \u{201c}pay it\u{201d}, and openctrl does it.",
+            ));
+        }
+        if let Some(extra) = self.buys_along(&request) {
+            let extra = shown(extra, 60);
+            let why = format!("\u{201c}{extra}\u{201d} is chosen and you did not ask for it");
+            let advice = format!("Say \u{201c}buy it with {extra}\u{201d}, and openctrl does it.");
+            return Some(left_out(&why, &advice));
         }
         let act = needs.acts.iter().find(|act| act.can_have_exceptions());
         let is_excepted = |act: &&Act| self.is_excepted(&request, act.kind != Kind::Pay);
@@ -754,13 +984,47 @@ impl Question {
             let mut empty = self.pending.target.unticked.iter();
             empty.any(|name| name == line) && !keeps_something(line)
         };
-        let lines = self.about.lines().filter(|line| !is_left_alone(line));
-        let lines: Vec<_> = std::iter::once(self.title.as_str()).chain(lines).collect();
-        let words = names::read(&lines.join("\n")).words;
+        let target = &self.pending.target;
+        // The last line says where it is. An app called "Photos" is no photo.
+        let place = self.about.lines().last();
+        let lines =
+            (self.about.lines()).filter(|line| !is_left_alone(line) && Some(*line) != place);
+        let row = target.control.as_ref().and_then(|it| it.row.as_deref());
+        let row = row.filter(|row| !row.trim().is_empty());
+        let selected = target.selected.iter().filter(|_| row.is_none());
+        let is_named = row.is_some() || !target.selected.is_empty();
+        let lines = std::iter::once(self.title.as_str()).chain(lines);
+        let lines: Vec<_> = lines.chain(selected.map(String::as_str)).collect();
+        // The title of an open mail can be all that names it. A window that is only called "Documents" is a folder.
+        let title = target.window.as_ref().filter(|it| it.address.is_none());
+        let title = title.map(|window| window.title.as_str());
         let one = |word: &str| word.trim_end_matches('s').to_owned();
-        let words: Vec<_> = words.iter().map(|word| one(word)).collect();
-        let is_here = |thing: &Vec<&str>| thing.iter().all(|word| words.contains(&one(word)));
+        let read = |line: &str| -> Vec<_> {
+            let words = names::read(line).words;
+            words.iter().map(|word| one(word)).collect()
+        };
+        let is_here = |thing: &Vec<&str>| {
+            let thing: Vec<_> = thing.iter().map(|word| one(word)).collect();
+            let lines = lines.iter().map(|line| read(line));
+            let is_folder = |title: &Vec<String>| title.iter().all(|word| thing.contains(word));
+            let title = title.filter(|_| !is_named).map(read);
+            let title = title.filter(|title| !is_folder(title));
+            // "Pizza, no onions" is what they asked for.
+            let counts = |line: &Vec<String>| deletes || !leaves_out(line, &thing);
+            let there: Vec<_> = lines.chain(title).filter(counts).flatten().collect();
+            thing.iter().all(|word| there.contains(word))
+        };
         request.exceptions(deletes).iter().any(is_here)
+    }
+
+    pub(crate) fn deed(&self) -> Deed {
+        let target = &self.pending.target;
+        Deed {
+            title: self.title.clone(),
+            about: self.about.clone(),
+            boxes: [&target.unticked, &target.ticked, &target.chosen].map(Clone::clone),
+            pays: self.buys(),
+        }
     }
 
     /// Whether a second time would do it twice.
@@ -772,6 +1036,19 @@ impl Question {
     pub(crate) fn sends_a_message(&self) -> bool {
         self.needs.is_message
     }
+}
+
+/// "No onions", "without milk", "Onions removed"
+fn leaves_out(line: &[String], thing: &[String]) -> bool {
+    let places = (0..line.len()).filter(|&at| thing.contains(&line[at]));
+    let is_out = |at: usize| {
+        let before = |back: usize| at.checked_sub(back).map_or("", |at| line[at].as_str());
+        let little = usize::from(is_in("the any extra added", before(1)));
+        is_in("no without hold minus 0", before(1 + little))
+            || line.get(at + 1).is_some_and(|next| next == "removed")
+    };
+    let mut places = places.peekable();
+    places.peek().is_some() && places.all(is_out)
 }
 
 /// "Keep my passwords" as the name of a box.
