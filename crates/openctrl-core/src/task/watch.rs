@@ -267,9 +267,10 @@ impl Run<'_, '_> {
 }
 
 const NO_WINDOW: &str = "Not watched: openctrl can read no window in front.";
-const OVER: &str = "The wait is over: it has happened in [window]. The person may work in another window by now. If there is \
-    something left to do in that one, go back to it first. If they only wanted to know, tell them.";
-const NEVER_THERE: &str = "Not watched: the words of gone are not in [window]. It may be over already. Look at what it says now.";
+const OVER: &str = "The wait is over: it has happened in the window that you watched, [window]. The person may work in another \
+    one by now. If there is something left to do in the one that you watched, go back to it first. If they only wanted to know, \
+    tell them.";
+const NEVER_THERE: &str = "Not watched: the words of gone are not in the window, [window]. It may be over already. Look at what it says now.";
 const CLOSED: &str = "The window that you watched is closed. That can mean that it is over. Look at what is there now.";
 const UNREADABLE: &str =
     "Not watched any more: [window] has said nothing for a while. It may be put away or empty.";
@@ -357,7 +358,10 @@ mod tests {
         });
         let report = stage.play("tell me when the download is over");
         assert_eq!(report.outcome, Outcome::Done("It is there.".into()));
-        hears(&stage, "it has happened in [window 2]");
+        hears(
+            &stage,
+            "it has happened in the window that you watched, [window 2].",
+        );
         assert!(stage.inputs().is_empty());
         // The answer is not to be paused by whoever works on.
         assert!(stage.world.borrow().signal.is_only_watching());
@@ -430,7 +434,10 @@ mod tests {
         let mut stage = downloads([says([gone("Exporting")]), says([done("Nothing runs.")])]);
         stage.play("tell me when the export is over");
         assert!(waited(&stage) < 4);
-        hears(&stage, "the words of gone are not in [window 2]");
+        hears(
+            &stage,
+            "the words of gone are not in the window, [window 2].",
+        );
     }
 
     #[test]

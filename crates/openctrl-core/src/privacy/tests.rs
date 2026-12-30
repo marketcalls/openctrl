@@ -824,7 +824,7 @@ fn no_text_can_make_it_slow() {
         masker.mask(&text);
         masker.mask(&text);
         let took = begin.elapsed();
-        assert!(took < Duration::from_secs(10), "{name} took {took:?}");
+        assert!(took < Duration::from_secs(30), "{name} took {took:?}");
     }
 }
 

@@ -22,7 +22,7 @@ use crate::safety::{
 };
 use crate::scene::{State, Step};
 use crate::screen::{
-    Control, GOES_ON, Look, Place, Role, Settled, Target, Trouble, visible, without_sign,
+    Control, ControlId, GOES_ON, Look, Place, Role, Settled, Target, Trouble, visible, without_sign,
 };
 use crate::touch::has_copied;
 use std::borrow::Cow;
@@ -740,7 +740,13 @@ impl Run<'_, '_> {
             Action::Replace { .. } => (None, None, false),
             _ => (None, text, false),
         };
-        if let Some(text) = text {
+        let nothing = match action {
+            Action::ReadText(id) => self.has_no_text(*id, text.as_deref()),
+            _ => None,
+        };
+        if let Some(why) = nothing {
+            self.tell_step(known, why);
+        } else if let Some(text) = text {
             let (text, sign) = without_sign(&text);
             self.remember_reading(text);
             let masked = page::masked(text, &mut self.memory.masker);
@@ -1081,6 +1087,21 @@ impl Run<'_, '_> {
             })
     }
 
+    /// What the AI hears if there was nothing to read. The name of a picture stands in the list already.
+    fn has_no_text(&self, id: ControlId, text: Option<&str>) -> Option<&'static str> {
+        let text = text.unwrap_or_default().trim();
+        let control = self.shown.look.controls.iter().find(|it| it.id == id)?;
+        let is_its_name = control.role == Role::Image && control.name.trim() == text;
+        if !text.is_empty() && !is_its_name {
+            return None;
+        }
+        Some(match control.role {
+            Role::TextField | Role::TextArea => "done. It is empty.",
+            _ if self.worker.ai.sees() => NO_TEXT_BUT_LOOK,
+            _ => NO_TEXT,
+        })
+    }
+
     fn remember_reading(&mut self, text: &str) {
         let words = self.memory.told.words.as_deref().unwrap_or_default();
         if !words.contains(text.trim()) {
@@ -1237,6 +1258,10 @@ const NO_QUESTION: &str =
 pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private value only if the person gave it, and only if its \
     word is written exactly as you got it. If only the screen showed it, do the rest first, and then ask the person for it.";
 
+const NO_TEXT_BUT_LOOK: &str = "done, but it has no text. Use look to see what it shows, such as a chart. If the app also has it \
+    as text or as a table, that is more exact.";
+const NO_TEXT: &str =
+    "done, but it has no text. If the app also has it as text or as a table, open that.";
 const NOT_ALL: &str = "This is not all of it. Something can be missing above and below. Scroll until the last line that you got \
     is at the top, read again, and give no total before you have all.";
 const ONLY_THE_START: &str = "This is not all of it. Only the beginning can be read, wherever the view is. Say so, and give no \

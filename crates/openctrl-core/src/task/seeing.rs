@@ -1537,3 +1537,45 @@ fn whoever_only_draws_hears_that_it_is_there_and_comes_to_an_end() {
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
     assert!(stage.requests() < 6, "{}", stage.requests());
 }
+
+/// Otherwise the AI reads the same chart again and again, and hears nothing that helps.
+#[test]
+fn reading_what_has_no_text_says_so_and_what_else_there_is() {
+    let chart = |name: &str| {
+        let things = vec![
+            thing(Role::Image, name, Effect::Nothing),
+            field("Price", ""),
+            text("Riverside Index"),
+        ];
+        vec![pane(2, "Browser", "Prices", things)]
+    };
+    let id = |at: usize| move |look: &Look| Step::Do(Action::ReadText(look.controls[at].id));
+    let reads = |at: usize| says([Box::new(id(at)) as Cue]);
+    for name in ["Chart", ""] {
+        let mut stage = seeing(chart(name), [reads(0), says([done("Seen.")])]);
+        stage.play("what does the chart say?");
+        let told = stage.told_ai(1);
+        assert!(told.contains("it has no text. Use look"), "{told}");
+        assert!(!told.contains("This is the text"), "{told}");
+
+        // Whoever cannot see pictures is not sent to one.
+        let mut stage = stage::stage(chart(name), [reads(0), says([done("Seen.")])]);
+        stage.play("what does the chart say?");
+        let told = stage.told_ai(1);
+        assert!(told.contains("it has no text. If the app"), "{told}");
+        assert!(!told.contains("Use look"), "{told}");
+    }
+    let mut stage = seeing(chart("Chart"), [reads(1), reads(2), says([done("Seen.")])]);
+    stage.play("what is in the field?");
+    let told = [stage.told_ai(1), stage.told_ai(2)];
+    assert!(
+        told[0].contains("\"Reading Price\": done. It is empty."),
+        "{}",
+        told[0]
+    );
+    assert!(
+        told[1].contains("This is the text:\n| Riverside Index"),
+        "{}",
+        told[1]
+    );
+}

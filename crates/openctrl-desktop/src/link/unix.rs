@@ -1,8 +1,9 @@
 //! The line on macOS and Linux: a socket that is a file in a folder of the person.
 
+use std::fs::{File, TryLockError};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -11,6 +12,8 @@ use std::{fs, mem};
 pub struct Listener {
     socket: UnixListener,
     place: PathBuf,
+    /// The system gives it back when the app ends, however it ends.
+    _lock: File,
 }
 
 pub struct Stream(UnixStream);
@@ -42,23 +45,41 @@ fn make_private(folder: &Path) -> io::Result<()> {
     fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
 }
 
+/// Only one can have it. The file stays, because whoever took it away could take it from somebody who has just locked it.
+fn lock(place: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    let file = options.create(true).append(true).mode(0o600).open(place)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::ErrorKind::AddrInUse.into()),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
 impl Listener {
     pub fn open(place: &Place) -> io::Result<Listener> {
         let place = place.0.clone();
         make_private(place.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        let lock = lock(&place.with_extension("lock"))?;
         let socket = match UnixListener::bind(&place) {
             Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-                if UnixStream::connect(&place).is_ok() {
-                    return Err(error);
+                // Left behind by an app that did not end properly. One from before there was a lock still answers.
+                match UnixStream::connect(&place) {
+                    Ok(_) => return Err(error),
+                    Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {}
+                    Err(error) => return Err(error),
                 }
-                // Left behind by an app that did not end properly. Nobody answers there.
                 fs::remove_file(&place)?;
                 UnixListener::bind(&place)?
             }
             socket => socket?,
         };
         fs::set_permissions(&place, fs::Permissions::from_mode(0o600))?;
-        Ok(Listener { socket, place })
+        Ok(Listener {
+            socket,
+            place,
+            _lock: lock,
+        })
     }
 
     pub fn accept(&self) -> io::Result<Stream> {
@@ -195,6 +216,8 @@ impl Write for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::thread;
 
     #[test]
     fn only_the_person_can_open_it() {
@@ -216,5 +239,36 @@ mod tests {
         fs::rename(place.with_extension("kept"), &place).unwrap();
         drop(Listener::open(&same).unwrap());
         assert!(!place.exists());
+    }
+
+    /// Whatever happens to its file, or to a call that somebody makes only to look whether it is there.
+    #[test]
+    fn as_long_as_one_runs_nobody_takes_its_place() {
+        let same = Place::for_test("lives").unwrap();
+        let first = Listener::open(&same).unwrap();
+        fs::remove_file(&first.place).unwrap();
+        let second = Listener::open(&same).map(drop);
+        assert_eq!(second.unwrap_err().kind(), io::ErrorKind::AddrInUse);
+        drop(first);
+        drop(Listener::open(&same).unwrap());
+    }
+
+    #[test]
+    fn of_two_that_start_at_the_same_time_after_a_crash_only_one_gets_it() {
+        for round in 0..100 {
+            let same = Place::for_test("both").unwrap();
+            drop(UnixListener::bind(&same.0));
+            let begin = Barrier::new(2);
+            let open = || {
+                begin.wait();
+                Listener::open(&same)
+            };
+            let both = thread::scope(|scope| {
+                let other = scope.spawn(open);
+                [open(), other.join().unwrap()]
+            });
+            let there = both.iter().filter(|it| it.is_ok()).count();
+            assert_eq!(there, 1, "round {round}");
+        }
     }
 }
