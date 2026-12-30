@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{
     Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK,
-    PLAYS_BUT_STOP, SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, meter,
+    PLAYS_BUT_STOP, SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS, meter,
 };
 use asked::Asked;
 use futures::StreamExt;
@@ -86,6 +86,8 @@ pub enum BarEvent {
 pub struct Bar {
     engine: Rc<dyn Engine>,
     preferences: Entity<Preferences>,
+    /// What the keys are called that they can hold to speak.
+    keys: &'static str,
     events: Events,
     theme: Theme,
     input: Entity<TextInput>,
@@ -269,9 +271,15 @@ impl Bar {
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.renew_theme(window, cx))
             .detach();
-        cx.subscribe_in(&preferences, window, |this, _, _: &Changed, window, cx| {
-            this.renew_theme(window, cx);
-        })
+        let keys = shortcut::name(preferences.read(cx).settings().shortcut);
+        cx.subscribe_in(
+            &preferences,
+            window,
+            |this, all, _: &Changed, window, cx| {
+                this.keys = shortcut::name(all.read(cx).settings().shortcut);
+                this.renew_theme(window, cx);
+            },
+        )
         .detach();
         cx.observe_window_activation(window, |_, window, cx| {
             if !window.is_window_active() {
@@ -284,10 +292,7 @@ impl Bar {
         let scene = shortcut
             .err()
             .map(|ShortcutError::Refused(_)| Scene::Problem {
-                title: format!(
-                    "{} is taken",
-                    shortcut::name(preferences.read(cx).settings().shortcut)
-                ),
+                title: format!("{keys} is taken"),
                 text: format!(
                     "Another app uses this shortcut. You can open openctrl {ICON_PLACE}."
                 ),
@@ -299,6 +304,7 @@ impl Bar {
         Bar {
             engine,
             preferences,
+            keys,
             events,
             theme,
             input,
@@ -567,6 +573,7 @@ impl Bar {
 
     fn invites(&self) -> &'static str {
         match self.open {
+            Some(open) if open.taken => WHAT_TO_DO,
             Some(_) => LISTENS,
             None if self.asked_to_listen => ONE_MOMENT,
             None => WHAT_TO_DO,
@@ -575,6 +582,11 @@ impl Bar {
 
     fn is_beside_sound(&self) -> bool {
         self.open.is_some_and(|open| open.plays || open.taken)
+    }
+
+    /// The same for the person, who may not know which keys these are.
+    fn trouble_in_words(&self) -> Option<String> {
+        Some(self.trouble()?.replace(THE_KEYS, self.keys))
     }
 
     /// Why it does not hear everything now.
@@ -1488,14 +1500,12 @@ impl Bar {
         });
         let news = self.news.as_ref().filter(|_| !has_text);
         let news = news.map(|news| self.card(news, cx));
-        let about = self.about_words.clone().or_else(|| {
-            let about = match (&self.listening, self.open) {
-                (Some(now), _) if now.muted => NOTHING_HEARD,
-                (Some(now), _) if now.soon_over => SOON_OVER,
-                (None, Some(_)) => self.trouble()?,
-                _ => return None,
-            };
-            Some(about.into())
+        let about = self.about_words.clone();
+        let about = about.or_else(|| match (&self.listening, self.open) {
+            (Some(now), _) if now.muted => Some(NOTHING_HEARD.into()),
+            (Some(now), _) if now.soon_over => Some(SOON_OVER.into()),
+            (None, Some(_)) => self.trouble_in_words(),
+            _ => None,
         });
         let about = about.map(|about| {
             div()
@@ -1580,7 +1590,7 @@ impl Bar {
             _ => "What should I do next?".into(),
         };
         let says = match self.open {
-            Some(_) => self.trouble().map_or(says, Into::into),
+            Some(_) => self.trouble_in_words().map_or(says, Into::into),
             // With the key that they hold.
             None if matches!(scene, Scene::Question { .. }) && self.is_listening() => says,
             None => self.about_words.clone()?.into(),
@@ -3148,9 +3158,15 @@ pub mod tests {
         assert_eq!(trouble(&desk, cx), Some(TAKEN));
         let desk = at_work(cx);
         hear(&desk, [plays()], cx);
-        assert!(shows(&desk, PLAYS_AT_WORK, cx));
+        let named = |text: &str| -> &'static str {
+            let keys = shortcut::name(openctrl_core::settings::Settings::default().shortcut);
+            let named = text.replace("the keys", keys);
+            assert!(named.contains(&format!("old {keys} while")), "{named}");
+            named.leak()
+        };
+        assert!(shows(&desk, named(PLAYS_AT_WORK), cx));
         hear(&desk, [taken()], cx);
-        assert!(shows(&desk, TAKEN_BUT_STOP, cx));
+        assert!(shows(&desk, named(TAKEN_BUT_STOP), cx));
         desk.show(Scene::Paused(Progress::default()), cx);
         assert_eq!(trouble(&desk, cx), Some(TAKEN_BUT_STOP));
         hear(&desk, [plays()], cx);
@@ -3288,6 +3304,10 @@ pub mod tests {
         assert!(!is_open(cx) && !shows(&desk, "it listens", cx));
         hear(&desk, [open()], cx);
         assert!(is_open(cx) && shows(&desk, "it listens", cx));
+        assert_eq!(line(cx), LISTENS);
+        hear(&desk, [taken()], cx);
+        assert_eq!(line(cx), WHAT_TO_DO, "it says that it does not");
+        hear(&desk, [open()], cx);
         assert_eq!(line(cx), LISTENS);
         let plays = Moment::Open(Open {
             plays: true,

@@ -1450,6 +1450,42 @@ fn words_that_the_person_adds_go_into_the_next_turn() {
     contains(&stage.told_ai(1), "PERSON and turn the page");
 }
 
+/// Whoever says the next thing while openctrl works wants to see that it is heard, and not what they said first.
+#[test]
+fn the_bar_shows_what_was_said_last() {
+    let replies = [
+        says([press("Light"), done("On.")]),
+        says([press("Next"), done("Turned.")]),
+    ];
+    let mut stage = stage(page(), replies);
+    stage.person.adds = [vec![], vec!["and turn the page".into()]].into();
+    assert_eq!(stage.play("light").outcome, done_with("Turned."));
+    let shown = stage.person.scenes.iter().filter_map(|scene| match scene {
+        Scene::Working(progress) => Some(progress.title.as_str()),
+        _ => None,
+    });
+    let mut titles: Vec<_> = shown.collect();
+    titles.dedup();
+    assert_eq!(titles, ["light", "and turn the page"]);
+}
+
+/// An AI likes to write stars around a number, and the bar shows plain text.
+#[test]
+fn nobody_reads_the_marks_of_an_ai() {
+    let answer = says([step(Step::Say("It is **2193**.".into()))]);
+    let answered = stage(page(), [answer]).play("how much is it?").outcome;
+    assert_eq!(answered, Outcome::Said("It is 2193.".into()));
+
+    let mut lit = stage(page(), [says([press("Light"), done("**Light** is on.")])]);
+    assert_eq!(lit.play("light").outcome, done_with("Light is on."));
+
+    let asks = Step::Ask("Which **one**?".into(), vec!["**Red**".into()]);
+    let mut asked = stage(page(), [says([step(asks)]), says([done("Red.")])]);
+    asked.play("choose one");
+    assert_eq!(asked.person.questions, ["Which one?"]);
+    assert_eq!(asked.person.choices, ["Red"]);
+}
+
 /// Someone who speaks holds a key, and openctrl waits as long as they do.
 #[test]
 fn after_a_correction_no_step_of_the_old_plan_runs() {

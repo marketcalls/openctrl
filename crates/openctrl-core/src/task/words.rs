@@ -3,6 +3,7 @@
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
 use crate::projects::Work;
+use crate::safety::is_calculator;
 use crate::screen::{Control, Field, Target, Trouble, shortened, visible};
 use crate::spoken::plain_words;
 use std::time::Duration;
@@ -25,6 +26,9 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::RightClick(_) => format!("Right-clicking {control}"),
         Action::Hover(_) => format!("Pointing at {control}"),
         Action::SetValue(..) => format!("Filling in {control}"),
+        Action::Type(_, sum) if is_calculator(&target.app.id) => {
+            format!("Typing {}", short(sum, NAME))
+        }
         Action::Type(..) => format!("Typing in {control}"),
         Action::Replace { .. } => format!("Changing words in {control}"),
         Action::Select(..) => format!("Selecting words in {control}"),

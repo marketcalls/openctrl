@@ -1,4 +1,5 @@
 use super::{Kind, Request, all};
+use crate::indian::orders::in_english;
 
 fn check(expected: bool, all: &[&str]) {
     let wrong: Vec<_> = (all.iter())
@@ -113,4 +114,27 @@ fn the_messages_are_ordered_with_it() {
          chat with Kim about Sunday / don't send anything
          chat with Kim about Sunday, but wait for my okay before you send it",
     );
+}
+
+/// Nobody translates it with the speech service that writes English letters.
+#[test]
+fn a_conversation_can_be_ordered_in_hindi_and_tamil() {
+    let holds = |words: &str| Request::of(&in_english(words)).holds_a_conversation();
+    for words in [
+        "Kim se chat karo aur Sunday ka plan banao",
+        "Kim kitta Sunday pathi pesu",
+        "கிம்கிட்ட பேசி ஒரு டைம் பிக்ஸ் பண்ணு",
+        "conversation continue pannu",
+        "Kim kooda chat pannu, naalaikku varalama nu kelu",
+    ] {
+        assert!(holds(words), "{words}: {}", in_english(words));
+    }
+    for words in [
+        "Kim se chat karo. Kim se baat mat karo",
+        "Kim ko message bhejo ki main aaunga",
+        "Kim ki chat kholo",
+        "Kim kitta pesu, aana send panna vendam",
+    ] {
+        assert!(!holds(words), "{words}: {}", in_english(words));
+    }
 }

@@ -2,6 +2,7 @@
 
 use super::Outcome;
 use super::picture::Part;
+use super::plain::plain;
 use super::run::{BREAK, CONTINUE, Run};
 use crate::action::Action;
 use crate::drawing::Spot;
@@ -68,7 +69,7 @@ impl Run<'_, '_> {
             marks.chain([&mut board.title, &mut board.text])
         });
         for words in marks.iter_mut().map(|mark| &mut mark.words).chain(in_board) {
-            *words = masker.for_the_person(words);
+            *words = masker.for_the_person(&plain(words));
         }
         // Whoever draws again and again gets nowhere.
         self.memory.learned |= self.stands == Stands::Nothing;

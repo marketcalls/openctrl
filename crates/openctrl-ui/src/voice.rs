@@ -159,6 +159,8 @@ pub const TAKEN: &str =
     "Another app uses the microphone, so I don’t listen. Hold the keys while you speak.";
 pub const TAKEN_BUT_STOP: &str =
     "Another app uses the microphone, so I only hear “stop”. Or hold the keys while you speak.";
+/// In the sentences above. The bar writes there what they are called.
+pub const THE_KEYS: &str = "the keys";
 pub const SOON_OVER: &str = "10 seconds are left.";
 
 /// Bars that grow with the voice, as wide as an icon.

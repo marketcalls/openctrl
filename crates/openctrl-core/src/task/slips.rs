@@ -382,6 +382,63 @@ fn the_answer_to_a_question_in_between_is_shown_at_once() {
     assert!(said.len() - first > 1, "it stays: {said:?}");
 }
 
+/// They had read it when they went on, and at the end it would look like the answer to what they said last.
+#[test]
+fn an_answer_that_they_went_on_from_does_not_come_back() {
+    let replies = [
+        says([fill("Body", "Hall")]),
+        says([say("It costs 45 euros."), press("Light")]),
+        says([press("Next")]),
+        says([done("Turned.")]),
+    ];
+    let mut form = stage(page(), replies);
+    let price = vec!["what does it cost?".into()];
+    let next = vec!["turn the page".into()];
+    form.person.adds = [vec![], vec![], price, vec![], next].into();
+    let report = form.play("fill it in");
+    assert_eq!(report.outcome, done_with("Turned."));
+    let last = form
+        .person
+        .scenes
+        .iter()
+        .rev()
+        .find_map(|scene| match scene {
+            Scene::Working(progress) => Some(progress.clone()),
+            _ => None,
+        });
+    let last = last.expect("a scene");
+    assert_eq!((&*last.title, last.said), ("turn the page", None));
+    // "And divide that by six" can still come after the end.
+    let kept = report.for_later.unwrap_or_default();
+    contains(&kept, "It costs 45 euros.");
+}
+
+/// "What was the price again?" is a new question, also if the answer is the old one.
+#[test]
+fn an_answer_that_they_ask_for_again_comes_again() {
+    let price = "It costs 45 euros.";
+    let replies = [
+        says([fill("Body", "Hall")]),
+        says([say(price), press("Light")]),
+        says([press("Next")]),
+        says([say(price), fill("Title", "Hall")]),
+        says([done("Turned.")]),
+    ];
+    let mut form = stage(page(), replies);
+    let asks = |words: &str| vec![words.into()];
+    let first = asks("what does it cost?");
+    form.person.adds = [
+        vec![],
+        vec![],
+        first,
+        vec![],
+        asks("what was the price again?"),
+    ]
+    .into();
+    let report = form.play("fill it in");
+    assert_eq!(report.outcome, done_with("It costs 45 euros.\nTurned."));
+}
+
 /// What the AI says by itself comes at the end.
 #[test]
 fn nothing_else_is_shown_during_the_task() {

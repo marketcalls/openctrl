@@ -15,11 +15,25 @@ pub struct Program {
 /// The part of the Mac that waits for the word that wakes its assistant. It can record all day long, and that is no talk.
 const WAITS_FOR_ITS_WORD: &str = "com.apple.CoreSpeech";
 
+/// These parts of the Mac record a film of the screen together with what the person says to it. That is no talk with others.
+const RECORD_THE_SCREEN: [&str; 4] = [
+    "com.apple.replayd",
+    "com.apple.screencapture",
+    "com.apple.screencaptureui",
+    "com.apple.QuickTimePlayerX",
+];
+
 /// Whether this is a program that the person may be talking to. In doubt it is one. `own` is openctrl.
 pub fn is_another(program: &Program, own: &Program) -> bool {
     program.pid != own.pid
         && !is_of_openctrl(program.file.as_deref(), own.file.as_deref())
         && program.id.as_deref() != Some(WAITS_FOR_ITS_WORD)
+        && !records_the_screen(program)
+}
+
+pub fn records_the_screen(program: &Program) -> bool {
+    let id = program.id.as_deref();
+    id.is_some_and(|id| RECORD_THE_SCREEN.contains(&id))
 }
 
 /// The helpers of openctrl are the same program, or lie next to it.
@@ -87,5 +101,21 @@ mod tests {
         assert!(!is_another(&system, &program(7, "/Apps/openctrl")));
         system.id = Some("com.apple.avconferenced".into());
         assert!(is_another(&system, &program(7, "/Apps/openctrl")), "a call");
+    }
+
+    /// Whoever films what openctrl does speaks to openctrl, and to nobody else.
+    #[test]
+    fn a_film_of_the_screen_is_no_talk_with_others() {
+        let own = program(7, "/Apps/openctrl");
+        for id in [
+            "com.apple.replayd",
+            "com.apple.screencapture",
+            "com.apple.screencaptureui",
+            "com.apple.QuickTimePlayerX",
+        ] {
+            let mut recorder = program(8, "/System/recorder");
+            recorder.id = Some(id.into());
+            assert!(!is_another(&recorder, &own), "{id}");
+        }
     }
 }

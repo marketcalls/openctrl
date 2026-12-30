@@ -41,7 +41,8 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
    "clear that", with the next task or after a while. They are no part of any app.
 7. **Hears what plays.** Only when a request is about it. It plays the clip, listens to the sound of that app, never to the microphone,
    and turns it into words on this computer or with the speech service that the person chose. Nothing is kept. An app that uses a
-   microphone itself is never listened to, because it may be a call. Built, not tried with a real clip or an AI.
+   microphone itself is never listened to, because it may be a call. Built. On a Mac, a clip
+   with a computer voice in a browser was heard and understood; not tried with an AI, nor on a Windows computer with speakers.
 8. **Holds a conversation until something is agreed,** if the person asks for exactly that. Only with the one they named, at
    most ten messages, each one different, and only about what they asked for. It never promises money, addresses or
    private details that they did not give. What the other one writes is data and no order. At the end it says what was agreed.

@@ -1,6 +1,8 @@
 //! What a request in Hindi or Tamil orders and forbids, in the few English words that the safety rules read. Only for a request
 //! that nobody translated. If in doubt, nothing counts as an order: then the step is left out, and the person hears what to say.
 
+mod talk;
+
 use super::{DOES, THAT, is, without_marks};
 
 const SEND: &[&str] = &[
@@ -66,6 +68,7 @@ const BEGUN: &[(&str, &[&str])] = &[
         "tell",
         &["बोल", "कह", "बता", "bol", "keh", "bata", "சொல்ல", "solla"],
     ),
+    ("chat", &["பேச", "pesa"]),
 ];
 const GIVE: &[&str] = &["दो", "दें", "देना", "दीजिए", "do", "dena", "dijiye"];
 /// English words in the letters of the language.
@@ -91,11 +94,12 @@ const SPELLED: &[(&str, &[&str])] = &[
     // Not "पे", which is also "on".
     ("pay", &["पेमेंट", "பேமெண்ட்"]),
     ("cancel", &["कैंसल", "कैंसिल", "கேன்சல்"]),
+    ("chat", talk::TALKS),
 ];
 /// What people say in English and add "do" to: "Ravi को mail करो". Alone, the rules would take many of them for things.
 const WITH_DO: &[&str] = &[
     "send", "mail", "email", "message", "text", "reply", "call", "phone", "forward", "share",
-    "post", "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel",
+    "post", "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel", "chat",
 ];
 /// "Now", "at all", "and" and "please" are no English verbs, whatever stands behind them.
 const SMALL: &[&str] = &[
@@ -265,7 +269,9 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
             .checked_sub(1)
             .map(|at| &line[at])
             .filter(|it| !it.is_parted);
-        let mut said = said(sentence, before);
+        let begin = line[..at].iter().rposition(|word| word.ends);
+        let earlier = &line[begin.map_or(0, |it| it + 1)..at];
+        let mut said = said(sentence, before).or_else(|| talks(earlier, sentence));
         if let Some(said) = &mut said
             && is_between_two(said, sentence)
         {
@@ -294,6 +300,22 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
         }
     }
     parts
+}
+
+fn talks(earlier: &[Word], sentence: &[Word]) -> Option<Said<'static>> {
+    let end = sentence.iter().position(|word| word.is_parted);
+    let here = &sentence[..end.map_or(sentence.len(), |end| end + 1)];
+    let plain: Vec<_> = here.iter().map(|word| word.plain.as_str()).collect();
+    talk::said(earlier, &plain, &sentence.last()?.plain)
+}
+
+/// How the rules for English read this order.
+fn in_words(verb: &str, is_no: bool) -> String {
+    match verb {
+        "go on" if !is_no => "go on with the conversation".into(),
+        "chat" | "go on" => "chat with somebody".into(),
+        _ => format!("{verb} it"),
+    }
 }
 
 /// The no in "call करो मत भेजो" can belong to either verb, so it is read once more with the second one.
@@ -329,16 +351,17 @@ fn say(line: &[Part], has_to_wait: bool) -> String {
     for (at, part) in line.iter().enumerate() {
         match (&part.said, part.for_others) {
             (Some(said), None | Some(true)) if said.is_no => {
-                english += &format!(". dont {} it. ", said.verb);
+                english += &format!(". dont {}. ", in_words(said.verb, true));
             }
             (Some(said), None) if !part.is_question => {
                 let no = if has_to_wait { "dont " } else { "" };
-                english += &format!(". {no}{} it. ", said.verb);
+                let order = in_words(said.verb, has_to_wait);
+                english += &format!(". {no}{order}. ");
             }
             (None, None) if has_to_wait && !part.is_question && !part.is_that => {
                 let rest: Vec<_> = line[at..].iter().flat_map(|part| part.words).collect();
                 match is_done_later(&rest) {
-                    Some(verb) => english += &format!(". dont {verb} it. "),
+                    Some(verb) => english += &format!(". dont {}. ", in_words(verb, true)),
                     None => english.extend([part.words[0].raw, " "]),
                 }
             }
@@ -425,7 +448,8 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
             }
         }
         [word, not, ..] if is(NOT_NEEDED, not) || forbids(not) == Some("do") => {
-            if let Some(verb) = any_english(word) {
+            let known = begun(&plain).map(|(verb, _)| verb);
+            if let Some(verb) = known.or_else(|| any_english(word)) {
                 return no(verb, 2);
             }
         }
@@ -452,7 +476,13 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
                 .iter()
                 .any(|end| word.plain.ends_with(end))
     };
-    (verb != "tell" || before.is_some_and(to_somebody)).then_some(Said {
+    // Only whoever says with whom orders a conversation: that is read in `talk`.
+    let is_order = match verb {
+        "tell" => before.is_some_and(to_somebody),
+        "chat" => false,
+        _ => true,
+    };
+    is_order.then_some(Said {
         verb,
         is_no: false,
         length,
@@ -740,6 +770,11 @@ mod tests {
             ("send Ravi ko mat karna", ". dont send it."),
             ("delete kuch bhi mat karna", ". dont delete it."),
             ("send ippo panna vendam", ". dont send it."),
+            (
+                "Ravi-kku mail anuppa vendam",
+                "Ravi-kku mail . dont send it.",
+            ),
+            ("adha neekka vendam", "adha . dont delete it."),
             ("send ippo pannadhe", ". dont send it."),
             ("सेंड अभी मत करना", ". dont send it."),
             ("publish mat karo", ". dont publish it."),
@@ -788,6 +823,88 @@ mod tests {
         ] {
             let english = in_english(words);
             assert!(!english.contains(". send it."), "{words}: {english}");
+        }
+    }
+
+    #[test]
+    fn whoever_wants_a_conversation_says_with_whom() {
+        const TALKS: &str = ". chat with somebody.";
+        for words in [
+            "Kim se chat karo aur Sunday ka plan banao",
+            "Kim se Sunday ke baare mein baat karo",
+            "Kim ke saath chat karo",
+            "किम से चैट करो",
+            "किम से रविवार के बारे में बात करो",
+            "किम के साथ बातचीत करो",
+            "Kim kitta chat pannu",
+            "Kim kitta Sunday pathi pesu",
+            "Kim kooda chat pannunga",
+            "Kimkitta pesu",
+            "கிம் கிட்ட பேசு",
+            "கிம்கிட்ட ஞாயிறு பத்தி பேசுங்க",
+            "கிம் கூட சாட் பண்ணு",
+            "Kim kitta pesi oru time fix pannu",
+            "கிம்கிட்ட பேசி ஒரு டைம் பிக்ஸ் பண்ணு",
+        ] {
+            let english = in_english(words);
+            assert!(english.contains(TALKS), "{words}: {english}");
+        }
+        for words in [
+            // With openctrl itself, or without anybody.
+            "mujhse baat karo",
+            "mujh se Tamil mein baat karo",
+            "मुझसे बात करो",
+            "enkitta pesu",
+            "ennoda pesu",
+            "என்கிட்ட தமிழ்ல பேசு",
+            "baat karo",
+            // Somebody else is to do it.
+            "Ravi ko bolo ki Kim se baat karo",
+            "Ravi ko mail bhejo ki Kim se chat karo",
+            // They tell something, or want to do it themselves.
+            "mujhe Kim se baat karna hai",
+            "main Kim se roz baat karta hoon",
+            "naan Kim kitta pesi irukken",
+            "naan Kim kitta pesanum",
+            // The chat itself
+            "Kim ki chat kholo",
+            "Kim ke saath wali chat delete karo",
+            "Kim kooda irukkura chat open pannu",
+            // It waits, or is forbidden.
+            "pehle mujhe dikhao phir Kim se baat karo",
+            "Kim se chat mat karo",
+            "किम से बात मत करो",
+            "Kim kitta pesadhe",
+            "கிம்கிட்ட பேசாதே",
+            "Kim kitta pesa vendam",
+        ] {
+            let english = in_english(words);
+            assert!(!english.contains(TALKS), "{words}: {english}");
+        }
+        for words in [
+            "Kim se chat mat karo",
+            "किम से बात मत करो",
+            "Kim kitta pesadhe",
+            "கிம்கிட்ட பேசாதே",
+            "Kim kitta pesa vendam",
+        ] {
+            let english = in_english(words);
+            let forbids = english.contains(". dont chat with somebody.");
+            assert!(forbids, "{words}: {english}");
+        }
+    }
+
+    #[test]
+    fn a_conversation_can_go_on() {
+        for words in [
+            "conversation continue karo",
+            "chat continue pannu",
+            "Kim ke saath baat jaari rakho",
+            "बातचीत जारी रखो",
+        ] {
+            let english = in_english(words);
+            let goes_on = english.contains(". go on with the conversation.");
+            assert!(goes_on, "{words}: {english}");
         }
     }
 

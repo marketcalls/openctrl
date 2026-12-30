@@ -292,7 +292,9 @@ After a fault in openctrl itself, the next request still says which steps were d
   row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails. The position
   of a slider may change meanwhile, because it moves by itself while something plays.
 - *Text and keys:* every such step names its app, window and control. If these do not have the focus, the list stops. A step
-  never takes its target from whatever happens to be in front. Long text is checked again while it is being typed.
+  never takes its target from whatever happens to be in front. Long text is checked again while it is being typed. One key can
+  already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one or two
+  on Windows. openctrl notices it, stops and says so.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new question

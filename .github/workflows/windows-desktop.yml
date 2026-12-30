@@ -48,6 +48,10 @@ jobs:
             target
           key: desktop-${{ matrix.system }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: desktop-${{ matrix.system }}-
+      # The second system leaves it off, because it is made for servers. On the computer of a person it runs.
+      - name: Turn on the sound service
+        shell: pwsh
+        run: Start-Service AudioEndpointBuilder, Audiosrv
       # Other tests that are left out need a person, a microphone or a permission.
       - name: On the screen of Windows
         timeout-minutes: 20

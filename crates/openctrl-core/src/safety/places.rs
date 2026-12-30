@@ -196,6 +196,16 @@ pub fn is_messenger(id: &str) -> bool {
     app(id) == Some(Place::Messengers)
 }
 
+/// The one that comes with the system. Nothing goes out of it.
+pub fn is_calculator(id: &str) -> bool {
+    const CALCULATORS: [&str; 3] = [
+        "com.apple.calculator",
+        "calculatorapp.exe",
+        "microsoft.windowscalculator_8wekyb3d8bbwe",
+    ];
+    CALCULATORS.iter().any(|entry| is_app(id, entry))
+}
+
 /// Whether the system shows its questions about permissions and passwords with this app.
 pub(crate) fn asks_for_the_system(id: &str) -> bool {
     app(id) == Some(Place::Security)

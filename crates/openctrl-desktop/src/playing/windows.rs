@@ -268,7 +268,9 @@ fn client(operation: &IActivateAudioInterfaceAsyncOperation) -> Result<IAudioCli
 mod tests {
     use super::*;
     use crate::microphone::RATE;
-    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY};
+    use windows::Win32::Media::Audio::{
+        PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, waveOutGetNumDevs,
+    };
     use windows::core::PCWSTR;
 
     #[test]
@@ -308,7 +310,8 @@ mod tests {
         .concat()
     }
 
-    /// Here this process is the app.
+    /// Here this process is the app. The computers that test every change have no speakers, and a tone goes nowhere then. What is
+    /// left there is that the system opens the stream and gives silence.
     #[test]
     #[ignore = "plays a tone, and needs speakers"]
     fn on_screen_the_sound_of_one_process_arrives_until_it_ends() {
@@ -328,6 +331,12 @@ mod tests {
         play(PCWSTR::null()).unwrap();
         let heard = heard.unwrap();
         let loudest = heard.iter().fold(0.0_f32, |most, it| most.max(it.abs()));
+        // SAFETY: it takes nothing and only counts.
+        if unsafe { waveOutGetNumDevs() } == 0 {
+            println!("NOT TESTED: this computer has no speakers, so no tone could arrive.");
+            assert!(loudest < 0.001, "{loudest}");
+            return;
+        }
         assert!((0.05..0.3).contains(&loudest), "{loudest}");
         assert!(heard.len() > RATE as usize / 2, "{}", heard.len());
         let _ = playing.next(Duration::from_secs(1));

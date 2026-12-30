@@ -928,12 +928,15 @@ impl Judge<'_> {
         let calculates = letter
             .chars()
             .all(|c| c.is_ascii_digit() || "+-*/=.,".contains(c));
+        let in_calculator = places::is_calculator(&self.target.app.id);
+        let is_in_a_sum = in_calculator && (calculates || "()%".contains(letter));
         if writes {
             self.type_into(Some(control), Some(letter))
         } else if control.role == Role::Slider && letter.chars().all(|c| c.is_ascii_digit()) {
             // Browsers show the parts of a date like this. A digit there is what `set` may fill in as well.
             self.setting(control)
         } else if calculates && !self.in_browser() && !self.in_context()
+            || is_in_a_sum
             || self.is_wanted_letter(control, keys)
         {
             Decision::Go

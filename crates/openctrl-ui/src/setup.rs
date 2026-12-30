@@ -2,7 +2,7 @@
 
 use crate::ai_form::{AiForm, UNKNOWN_COSTS, Works};
 use crate::controls::{buttons, choice_row, heading, notice, permission_rows, row, rows, small};
-use crate::home::{Changed, KnownAgent, KnownApp, Permission, Preferences};
+use crate::home::{Changed, KnownAgent, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, key_cap};
 use crate::shortcut;
@@ -13,6 +13,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
     div, point, px, size,
 };
+use openctrl_core::safety::is_calculator;
 use std::time::Duration;
 
 /// Nothing tells openctrl what a person allowed in the system or that an agent called, so it looks.
@@ -30,12 +31,6 @@ fn examples(calculator: Option<&str>) -> Vec<(&'static str, String)> {
     ];
     let others = others.map(|(name, command)| (name, command.into()));
     open.into_iter().chain(others).collect()
-}
-
-/// The one that comes with the system, whatever its name is there.
-fn is_calculator(app: &KnownApp) -> bool {
-    let id = app.id.to_lowercase();
-    id == "com.apple.calculator" || id.starts_with("microsoft.windowscalculator_")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +158,10 @@ impl SetupWindow {
         cx.spawn(async move |this, cx| {
             let apps = cx.background_spawn(async move { find() }).await;
             let _ = this.update(cx, |this, cx| {
-                this.calculator = apps.into_iter().find(is_calculator).map(|app| app.name);
+                this.calculator = apps
+                    .into_iter()
+                    .find(|app| is_calculator(&app.id))
+                    .map(|app| app.name);
                 cx.notify();
             });
         })
@@ -595,7 +593,7 @@ impl Render for SetupWindow {
 pub mod tests {
     use super::*;
     use crate::home::tests::{FakeHome, preferences};
-    use crate::home::{Connected, Model};
+    use crate::home::{Connected, KnownApp, Model};
     use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::settings::{AiChoice, Settings};
     use std::cell::RefCell;

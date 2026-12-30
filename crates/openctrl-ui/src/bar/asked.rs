@@ -1,7 +1,7 @@
 //! A question on the screen that the person answers aloud.
 
 use super::{Bar, SAY_AGAIN};
-use crate::voice::{Listening, Moment, PLAYS_BUT_STOP};
+use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
 use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
 use openctrl_core::short::Short;
@@ -253,13 +253,14 @@ impl Bar {
         let beside = self.open.is_some_and(|open| open.plays);
         let takes = self.asked.takes(*by_voice, beside);
         if beside {
+            let hears_stop = || PLAYS_BUT_STOP.replace(THE_KEYS, self.keys);
             return Some(match takes {
-                ByVoice::Never if !write => format!("{PLAYS_BUT_STOP} A yes needs {needs}."),
+                ByVoice::Never if !write => format!("{} A yes needs {needs}.", hears_stop()),
                 ByVoice::WithNumber if is_yes_or_no && !write => {
                     let yes = self.yes();
                     format!("Your computer plays sound, so I only hear {yes} and “stop”")
                 }
-                _ => PLAYS_BUT_STOP.into(),
+                _ => hears_stop(),
             });
         }
         Some(match takes {

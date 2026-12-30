@@ -72,6 +72,9 @@ pub struct Rest {
     pub(super) one_line: Vec<Key>,
     /// The person added something while steps were running, and the AI has not been asked yet whether the rest is missing.
     pub(super) added_between: bool,
+    /// The answers that the bar has shown during the task, and those of them that the person has gone on from.
+    pub(super) shown: Vec<String>,
+    pub(super) known: Vec<String>,
     /// Turns in a row that changed nothing.
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
@@ -283,6 +286,8 @@ impl Rest {
             cut: Vec::new(),
             one_line: Vec::new(),
             added_between: false,
+            shown: Vec::new(),
+            known: Vec::new(),
             idle: 0,
             useless: 0,
             troubles: 0,

@@ -1,15 +1,8 @@
 //! Which programs belong to an app. A browser is many of them, and any one can play the sound or use the microphone.
 
-use crate::microphone::Program;
+use crate::microphone::{Program, records_the_screen};
 use openctrl_core::screen::Running;
 use std::path::{Path, PathBuf};
-
-/// These parts of the Mac record a film of the screen together with what the person says to it. That is no talk with others.
-const RECORD_THE_SCREEN: [&str; 3] = [
-    "com.apple.replayd",
-    "com.apple.screencapture",
-    "com.apple.screencaptureui",
-];
 
 /// Whether people may be talking to each other in this app, because it uses a microphone itself. `recorders` are the programs that
 /// do so right now, each with the app that it was started from. In doubt it is one: the system runs some calls itself, and then
@@ -20,8 +13,7 @@ pub fn is_in_a_call(
     recorders: &[(Program, Option<Running>)],
 ) -> bool {
     recorders.iter().any(|(program, owner)| {
-        let id = program.id.as_deref().unwrap_or_default();
-        if RECORD_THE_SCREEN.contains(&id) {
+        if records_the_screen(program) {
             return false;
         }
         let is_known = owner.as_ref().is_some_and(|owner| !owner.id.is_empty());
@@ -139,7 +131,7 @@ mod tests {
             Some(app("org.example.browser", 7)),
         );
         assert!(is_call(&[recorder(), own]));
-        for id in RECORD_THE_SCREEN {
+        for id in ["com.apple.replayd", "com.apple.screencaptureui"] {
             assert!(
                 !is_call(&[(program(9, "/usr/bin/x", Some(id)), None)]),
                 "{id}"

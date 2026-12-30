@@ -51,7 +51,7 @@ use judge::Judge;
 pub use judge::is_postal_code;
 pub(crate) use money::currency;
 pub(crate) use places::asks_for_the_system;
-pub use places::{is_messenger, messenger_site, messenger_sites};
+pub use places::{is_calculator, is_messenger, messenger_site, messenger_sites};
 pub(crate) use unasked::{
     Deed, Unasked, is_for_people, names_something_for_good, orders_to_pay, recipients, words_of,
 };

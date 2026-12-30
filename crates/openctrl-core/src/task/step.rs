@@ -6,6 +6,7 @@ use super::page::{self, Hidden};
 use super::read_on::LongText;
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
+use super::sums;
 use super::taken::{cell_took, took_all};
 use super::visit::Limit;
 use super::words;
@@ -22,7 +23,8 @@ use crate::safety::{
 };
 use crate::scene::{State, Step};
 use crate::screen::{
-    Control, ControlId, GOES_ON, Look, Place, Role, Settled, Target, Trouble, visible, without_sign,
+    Control, ControlId, GOES_ON, Look, Place, Role, Running, Settled, Target, Trouble, visible,
+    without_sign,
 };
 use crate::touch::has_copied;
 use std::borrow::Cow;
@@ -198,7 +200,9 @@ impl Run<'_, '_> {
             return Ok(not(Trouble::Failed(LOSES_LINES.into())));
         }
         let boxes = boxes::steps(&self.shown.look.controls, &real);
+        let keys = sums::steps(&self.shown.look, &real);
         let fate = match &real {
+            _ if !keys.is_empty() => self.type_sum(&keys, key),
             Action::Type(_, whole) | Action::SetValue(_, whole) if !boxes.is_empty() => {
                 self.fill_boxes(&boxes, whole, key)
             }
@@ -225,6 +229,20 @@ impl Run<'_, '_> {
             }
         }
         Ok(Fate::Ran(None))
+    }
+
+    /// Each key is judged and stopped like any other one, and the bar goes on showing the whole sum.
+    fn type_sum(&mut self, keys: &[Action], key: &Key) -> Result<Fate, Outcome> {
+        self.types_a_sum = true;
+        let mut fate = Ok(Fate::Ran(None));
+        for step in keys {
+            fate = self.attempt(step, key);
+            if !matches!(fate, Ok(Fate::Ran(_))) {
+                break;
+            }
+        }
+        self.types_a_sum = false;
+        fate
     }
 
     /// The steps after this one were planned for a world in which it worked.
@@ -308,7 +326,8 @@ impl Run<'_, '_> {
                 return Ok(Fate::Not(Trouble::Unclear, MAY_BE_DONE.into()));
             }
             let doing = words::doing(action, &target);
-            if agreed.is_none() && doing != self.memory.progress.now() {
+            let is_shown = self.types_a_sum || doing == self.memory.progress.now();
+            if agreed.is_none() && !is_shown {
                 self.begin(doing.clone());
             }
             if let Some(why) = self.has_to_look(action, &target) {
@@ -1184,7 +1203,12 @@ impl Run<'_, '_> {
             Action::Adjust(_) | Action::Photograph(..) => None,
             _ => look.window.as_ref(),
         };
+        let app = match action {
+            Action::Type(..) => look.front.clone(),
+            _ => Running::default(),
+        };
         Target {
+            app,
             control: controls.next().flatten(),
             drop: controls.next().flatten(),
             window: window.cloned(),

@@ -5,6 +5,7 @@ use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
+use super::plain::plain;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
@@ -67,6 +68,8 @@ pub(super) struct Run<'w, 'a> {
     /// Only a coding agent has one.
     pub(super) limit: Option<Limit>,
     pub(super) stands: Stands,
+    /// The keys come one after the other, and the bar shows all of them as one step.
+    pub(super) types_a_sum: bool,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -229,6 +232,7 @@ impl<'w, 'a> Run<'w, 'a> {
             gave_up_on: None,
             limit: None,
             stands: Stands::default(),
+            types_a_sum: false,
         }
     }
 
@@ -449,6 +453,11 @@ impl<'w, 'a> Run<'w, 'a> {
         let place = self.memory.place();
         let memory = &mut self.memory;
         memory.added_between |= !added.is_empty() && memory.last != Last::Nothing;
+        if let Some(last) = added.last() {
+            memory.progress.title = words::title(&last.words);
+            memory.progress.said = None;
+            memory.known.append(&mut memory.shown);
+        }
         let mut turns = Vec::new();
         for wish in &added {
             let Wish {
@@ -707,16 +716,19 @@ impl<'w, 'a> Run<'w, 'a> {
                 self.say(&text);
                 return Ok(CONTINUE);
             }
-            Step::Done(text) => self.reply.done = Some(text),
+            Step::Done(text) => self.reply.done = Some(plain(&text)),
         }
         Ok(BREAK)
     }
 
     fn say(&mut self, text: &str) {
+        let text = &plain(text);
         self.memory.record.spoil();
+        self.memory.known.retain(|it| it != text); // they asked for it once more
         if self.memory.added_between {
             // The task can take minutes, and the person is waiting for this now.
             self.memory.progress.said = Some(self.memory.masker.for_the_person(text));
+            self.memory.shown.push(text.into());
             self.show();
         }
         self.reply.said.push(text.into());
@@ -740,8 +752,9 @@ impl<'w, 'a> Run<'w, 'a> {
             return Ok(());
         }
         let masker = &self.memory.masker;
-        let question = masker.for_the_person(question);
-        let choices: Vec<_> = choices.iter().map(|c| masker.for_the_person(c)).collect();
+        let for_the_person = |text: &str| masker.for_the_person(&plain(text));
+        let question = for_the_person(question);
+        let choices: Vec<_> = choices.iter().map(|it| for_the_person(it)).collect();
         // It belongs to the question, and whoever has seen it there does not need it at the end.
         let about = std::mem::take(&mut self.reply.said).join("\n");
         let about = masker.for_the_person(&about);
@@ -904,9 +917,17 @@ impl<'w, 'a> Run<'w, 'a> {
         let notices: Vec<_> = notice.into_iter().chain(memory.left_out.take()).collect();
         let asks = done.as_deref().is_some_and(words::asks);
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
-        let text: Vec<_> = memory.said.drain(..).chain(done).chain(notices).collect();
-        let text = text.join("\n");
-        memory.for_later = Some(memory.masker.in_plain_words(&text));
+        let said = std::mem::take(&mut memory.said);
+        let ends: Vec<_> = done.into_iter().chain(notices).collect();
+        let all = [&said[..], &ends].concat().join("\n");
+        memory.for_later = Some(memory.masker.in_plain_words(&all));
+        // What they went on from would look like the answer to what they said last.
+        let new = said.iter().filter(|it| !memory.known.contains(it));
+        let new: Vec<_> = new.chain(&ends).map(String::as_str).collect();
+        let text = match new.is_empty() {
+            true => all,
+            false => new.join("\n"),
+        };
         let text = memory.masker.for_the_person(&text);
         Err(match is_done {
             true => Outcome::Done(text),

@@ -12,12 +12,6 @@ use super::places;
 use super::unasked::{is_same_person, recipients, words_of};
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
-const CALCULATORS: [&str; 3] = [
-    "com.apple.calculator",
-    "calculatorapp.exe",
-    "microsoft.windowscalculator_8wekyb3d8bbwe",
-];
-
 /// Whether whatever is dropped there is sent somewhere.
 pub(super) fn takes_files(words: &[String]) -> bool {
     says(
@@ -45,9 +39,7 @@ impl Judge<'_> {
         if self.in_launcher() && !types(control.role) {
             return self.unknown(control);
         }
-        let calculates = CALCULATORS
-            .iter()
-            .any(|entry| places::is_app(&self.target.app.id, entry));
+        let calculates = places::is_calculator(&self.target.app.id);
         if is_a_shape(control) && self.labels_a_box(&control.name) {
             return Decision::Go;
         }
