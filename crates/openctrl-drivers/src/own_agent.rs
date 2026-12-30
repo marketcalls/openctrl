@@ -1,21 +1,31 @@
 //! The person's own coding agent as the AI: its program answers, under its own sign-in, which openctrl never sees.
 //!
-//! It only thinks. Its own tools are off, because whatever they do never comes past the safety rules.
+//! Its own tools are off, because whatever they do never comes past the safety rules. Some agents only think, and get every request
+//! of a task anew. Others carry out the task in their own loop, and openctrl is the one tool that they have.
 
+mod acp;
+mod antigravity;
 mod claude_code;
 mod codex;
 mod home;
+mod lead;
+#[cfg(test)]
+mod lead_tests;
+mod open_code;
 mod pool;
 mod said;
 mod sign_in;
 #[cfg(test)]
 mod tests;
+mod tool;
 mod words;
 
 use crate::Offer;
 use crate::trouble::Failure;
+use lead::Live;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::screen::{Signal, Trouble, shortened};
+use openctrl_core::steps;
 use pool::{How, Pool, Running};
 use said::Said;
 use serde_json::Value;
@@ -38,6 +48,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub enum AgentKind {
     ClaudeCode,
     Codex,
+    Antigravity,
+    OpenCode,
 }
 
 /// What a line of the agent means.
@@ -47,6 +59,8 @@ enum Heard {
     /// It begins a new message. What it wrote before was not its answer yet.
     Message,
     Words(String),
+    /// It begins to call the tool of openctrl.
+    Calls,
     /// Not all of them can be switched off.
     OwnTool,
     Trouble(AiTrouble),
@@ -65,13 +79,48 @@ pub enum NotReady {
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Codex];
+    pub const ALL: [AgentKind; 4] = [
+        AgentKind::ClaudeCode,
+        AgentKind::Codex,
+        AgentKind::Antigravity,
+        AgentKind::OpenCode,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             AgentKind::ClaudeCode => "Claude Code",
             AgentKind::Codex => "Codex",
+            AgentKind::Antigravity => "Antigravity",
+            AgentKind::OpenCode => "OpenCode",
         }
+    }
+
+    /// Whether a plan pays for everything. In OpenCode the person can also connect services that cost money for every use, and it
+    /// says too late what they cost.
+    pub fn is_on_a_plan(self) -> bool {
+        self != AgentKind::OpenCode
+    }
+
+    /// What a person should know before they choose it.
+    pub fn about(self) -> &'static str {
+        match self {
+            AgentKind::ClaudeCode | AgentKind::Codex => {
+                "openctrl thinks with it, on the plan that you have. No API key is needed."
+            }
+            AgentKind::Antigravity => {
+                "openctrl lets it do your tasks, on the plan that you have. No API key is needed. Google keeps what it is \
+                 sent, also from your screen, and may improve its products with it, unless you switch that off in Antigravity."
+            }
+            AgentKind::OpenCode => {
+                "openctrl lets it do your tasks, with the services that you connected there. No API key is needed here. Some \
+                 of its free models learn from what they are sent, also from your screen."
+            }
+        }
+    }
+
+    /// Whether it carries out a task in its own loop. Google does not allow that Antigravity is used as a mere way to its models.
+    fn leads(self) -> bool {
+        matches!(self, AgentKind::Antigravity | AgentKind::OpenCode)
     }
 
     pub fn named(name: &str) -> Option<AgentKind> {
@@ -90,6 +139,7 @@ impl AgentKind {
         match self {
             AgentKind::ClaudeCode => claude_code::offers(program),
             AgentKind::Codex => codex::offers(program),
+            _ => acp::offers_of(self, program, folder),
         }
     }
 
@@ -112,6 +162,7 @@ impl AgentKind {
         match self {
             AgentKind::ClaudeCode => claude_code::hear(line),
             AgentKind::Codex => codex::hear(line),
+            _ => acp::hear(self, line),
         }
     }
 
@@ -127,6 +178,8 @@ impl AgentKind {
         let service = match self {
             AgentKind::ClaudeCode => "Anthropic",
             AgentKind::Codex => "OpenAI",
+            AgentKind::Antigravity => "Google Gemini",
+            AgentKind::OpenCode => "a service",
         };
         format!(
             "{name} does not use a plan here, but something that costs money for every use. Sign in there with your plan. Or \
@@ -158,6 +211,8 @@ pub struct OwnAgent {
     silence: Duration,
     /// So that nothing on the screen can pretend to be the person. New for every task.
     mark: Mark,
+    /// The one that carries out the task, between two requests.
+    live: Mutex<Option<Live>>,
     used: Mutex<Vec<Arc<Mutex<Usage>>>>,
 }
 
@@ -174,6 +229,7 @@ impl OwnAgent {
             pool,
             silence: SILENCE,
             mark: Mark::new(),
+            live: Mutex::default(),
             used: Mutex::default(),
         }
     }
@@ -184,11 +240,23 @@ impl OwnAgent {
     }
 
     fn how(&self, request: &Request) -> How {
+        let leads = self.kind.leads();
         How {
             model: self.model.clone(),
             thought: request.thought,
-            rules: words::rules(request),
+            rules: words::rules(request, self.sees(), leads),
+            steps: match leads {
+                true => steps::list_at_once(self.sees(), request.hears),
+                false => Value::Null,
+            },
         }
+    }
+
+    /// Everything that this one uses, beginning with a guess.
+    fn count(&self, running: &Running, guess: Usage) {
+        let used = running.used();
+        *used.lock().unwrap_or_else(PoisonError::into_inner) = guess;
+        self.used().push(used);
     }
 
     fn ask_once(
@@ -201,9 +269,7 @@ impl OwnAgent {
         go_on(signal)?;
         let how = self.how(request);
         let running = self.pool.take(&how).map_err(|why| self.gone(&why))?;
-        let used = running.used();
-        *used.lock().unwrap_or_else(PoisonError::into_inner) = words::guess(request, &how.rules);
-        self.used().push(used);
+        self.count(&running, words::guess(request, &how.rules));
         self.pool.prepare(how);
         self.listen(&running, request, signal, each, handed)
     }
@@ -216,7 +282,7 @@ impl OwnAgent {
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         handed: &mut usize,
     ) -> Result<String, Failure> {
-        let parts = words::parts(request, &self.mark);
+        let parts = words::parts(request, &self.mark, false);
         let mut asked = false;
         let mut said = Said::after(crate::talk::last_number(request));
         let mut heard = Instant::now();
@@ -226,10 +292,7 @@ impl OwnAgent {
             let line = match running.lines.recv_timeout(LOOK) {
                 Ok(line) => line,
                 Err(RecvTimeoutError::Timeout) if heard.elapsed() < self.silence => continue,
-                Err(RecvTimeoutError::Timeout) => {
-                    let words = format!("{} did not answer in time.", self.kind.name());
-                    return Err(Failure::last(AiTrouble::Unreachable(words)));
-                }
+                Err(RecvTimeoutError::Timeout) => return Err(self.is_silent()),
                 Err(RecvTimeoutError::Disconnected) => return Err(self.gone(ENDED)),
             };
             heard = Instant::now();
@@ -240,7 +303,7 @@ impl OwnAgent {
                     continue;
                 }
                 Heard::Words(words) => said.add(&words),
-                Heard::OwnTool => return Err(Failure::useless(OWN_TOOL.into())),
+                Heard::OwnTool | Heard::Calls => return Err(Failure::useless(OWN_TOOL.into())),
                 Heard::Trouble(trouble) => return Err(self.trouble(trouble)),
                 Heard::TooLong => return Err(Failure::too_long()),
                 Heard::Declined => return Err(Failure::declined()),
@@ -269,6 +332,11 @@ impl OwnAgent {
         }
     }
 
+    fn is_silent(&self) -> Failure {
+        let words = format!("{} did not answer in time.", self.kind.name());
+        Failure::last(AiTrouble::Unreachable(words))
+    }
+
     fn gone(&self, why: &str) -> Failure {
         let words = format!("{} {why}", self.kind.name());
         Failure {
@@ -281,15 +349,34 @@ impl OwnAgent {
         self.used.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn sum(&self, from: usize) -> Usage {
-        let mut all = Usage::default();
-        for used in &self.used()[from..] {
-            let one = used.lock().unwrap_or_else(PoisonError::into_inner);
-            all.sent_tokens += one.sent_tokens;
-            all.known_tokens += one.known_tokens;
-            all.received_tokens += one.received_tokens;
-        }
-        all
+    fn sum(&self) -> Usage {
+        let used = self.used();
+        let each = used
+            .iter()
+            .map(|used| *used.lock().unwrap_or_else(PoisonError::into_inner));
+        each.fold(Usage::default(), sum)
+    }
+}
+
+fn sum(one: Usage, other: Usage) -> Usage {
+    let dollars = [one.dollars, other.dollars];
+    Usage {
+        sent_tokens: one.sent_tokens + other.sent_tokens,
+        known_tokens: one.known_tokens + other.known_tokens,
+        received_tokens: one.received_tokens + other.received_tokens,
+        dollars: (dollars.iter().any(Option::is_some)).then(|| dollars.iter().flatten().sum()),
+    }
+}
+
+/// What came on top. A guess can turn out too high, and nothing is ever given back.
+fn since(before: Usage, now: Usage) -> Usage {
+    Usage {
+        sent_tokens: now.sent_tokens.saturating_sub(before.sent_tokens),
+        known_tokens: now.known_tokens.saturating_sub(before.known_tokens),
+        received_tokens: now.received_tokens.saturating_sub(before.received_tokens),
+        dollars: now
+            .dollars
+            .map(|all| (all - before.dollars.unwrap_or_default()).max(0.0)),
     }
 }
 
@@ -315,25 +402,31 @@ impl Ai for OwnAgent {
         if request.turns.is_empty() {
             return Err(AiTrouble::Other("Nothing was asked.".into()));
         }
-        let before = self.used().len();
+        let before = self.sum();
         let mut handed = 0;
-        let mut end = self.ask_once(request, signal, each, &mut handed);
+        let ask = match self.kind.leads() {
+            true => OwnAgent::lead,
+            false => OwnAgent::ask_once,
+        };
+        let mut end = ask(self, request, signal, each, &mut handed);
         if handed == 0 && matches!(&end, Err(failure) if failure.again.is_some()) {
-            end = self.ask_once(request, signal, each, &mut handed);
+            end = ask(self, request, signal, each, &mut handed);
         }
         let text = end.map_err(|failure| failure.trouble)?;
-        let usage = self.sum(before);
+        let usage = since(before, self.sum());
         Ok(Reply { text, usage })
     }
 
-    /// Without a price, because the plan pays for it.
+    /// Without a price if a plan pays for it.
     fn used(&self) -> Usage {
-        self.sum(0)
+        self.sum()
     }
 
-    /// All the models of these plans do.
     fn sees(&self) -> bool {
-        true
+        match self.kind {
+            AgentKind::OpenCode => open_code::sees(&self.model) == Some(true),
+            _ => true, // all the models of these plans do
+        }
     }
 }
 
@@ -358,7 +451,7 @@ fn in_its_words(kind: AgentKind, words: &str) -> AiTrouble {
     })
 }
 
-/// How long the agent may think, in the word that both of them use.
+/// How long the agent may think, in the word that all of them use.
 fn effort(thought: Thought) -> &'static str {
     match thought {
         Thought::Little => "low",

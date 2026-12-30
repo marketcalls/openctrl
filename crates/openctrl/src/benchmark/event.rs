@@ -14,6 +14,8 @@ pub type Tell = Arc<dyn Fn(&Event) + Send + Sync>;
 pub enum Event {
     /// Directly before anything is done on the screen.
     Acted,
+    /// It waits, because the person took the mouse or speaks.
+    Paused,
     Question {
         number: u64,
         /// From the safety rules. Otherwise only the person knows the answer.
@@ -36,6 +38,7 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match self {
             Event::Acted => "acted",
+            Event::Paused => "paused",
             Event::Question { .. } => "question",
             Event::Answered { .. } => "answered",
             Event::AiCall { .. } => "ai_call",
@@ -46,7 +49,7 @@ impl Event {
     /// The rest of a JSON object.
     pub fn more(&self) -> String {
         match self {
-            Event::Acted => String::new(),
+            Event::Acted | Event::Paused => String::new(),
             Event::Question { number, safety } => {
                 format!(r#""number":{number},"safety":{safety}"#)
             }

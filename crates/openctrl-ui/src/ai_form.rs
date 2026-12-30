@@ -2,7 +2,8 @@
 
 use crate::controls::{Pick, Picked, field, row, rows, small, with};
 use crate::home::{
-    Changed, Connected, Connecting, Costs, Model, NotConnected, Preferences, Service, ServiceAt,
+    Agent, Changed, Connected, Connecting, Costs, Model, NotConnected, Preferences, Service,
+    ServiceAt,
 };
 use crate::parts::{Button, Kind};
 use crate::text_input::{TextEvent, TextInput};
@@ -197,7 +198,10 @@ impl AiForm {
         if self.at.is_some() && self.is_agent() == agent {
             return self.show(window, cx);
         }
-        let place = self.services.iter().position(|service| service.agent);
+        let place = self
+            .services
+            .iter()
+            .position(|service| service.agent.is_some());
         let place = place.filter(|_| agent);
         self.service.update(cx, |pick, cx| pick.set(place, cx));
         match place {
@@ -210,11 +214,16 @@ impl AiForm {
     }
 
     fn is_agent(&self) -> bool {
-        let Some(at) = self.at.as_ref().filter(|at| at.address.is_none()) else {
-            return false;
-        };
-        let mut agents = self.services.iter().filter(|service| service.agent);
-        agents.any(|service| service.name == at.name)
+        self.agent().is_some()
+    }
+
+    fn agent(&self) -> Option<&Agent> {
+        let at = self.at.as_ref().filter(|at| at.address.is_none())?;
+        let service = self
+            .services
+            .iter()
+            .find(|service| service.name == at.name)?;
+        service.agent.as_ref()
     }
 
     /// Whether something was typed that is not kept yet.
@@ -536,12 +545,15 @@ impl AiForm {
             .in_window()
     }
 
-    fn service_row(&self, cx: &mut Context<Self>) -> Div {
-        let theme = &self.theme;
+    /// Whether the last one in the list is chosen.
+    fn is_another(&self, cx: &App) -> bool {
+        self.service.read(cx).chosen() == Some(self.services.len())
+    }
+
+    fn about_service(&self, cx: &App) -> SharedString {
         let named = |name: &str| self.services.iter().find(|service| service.name == name);
-        let another = self.service.read(cx).chosen() == Some(self.services.len()); // the last one in the list
-        let text: SharedString = match &self.at {
-            _ if another => format!(
+        match &self.at {
+            _ if self.is_another(cx) => format!(
                 "openctrl knows {} more by name, so type a part of it. Any other works by its address, if it understands the \
                  common format of OpenAI.",
                 self.preferences.read(cx).home().more_services()
@@ -549,14 +561,19 @@ impl AiForm {
             .into(),
             None => "The company or the program whose AI you want to use.".into(),
             Some(at) => match named(&at.name) {
-                Some(service) if service.agent => {
-                    "openctrl thinks with it, on the plan that you have. No API key is needed."
-                }
-                Some(service) if service.tested => "Tested with this version of openctrl.",
-                _ => "It should work, but nobody tested it with this version yet.",
-            }
-            .into(),
-        };
+                Some(Service {
+                    agent: Some(agent), ..
+                }) => agent.about.clone().into(),
+                Some(service) if service.tested => "Tested with this version of openctrl.".into(),
+                _ => "It should work, but nobody tested it with this version yet.".into(),
+            },
+        }
+    }
+
+    fn service_row(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let another = self.is_another(cx);
+        let text = self.about_service(cx);
         let menu = row("Service", text, theme, self.service.clone());
         let address = || {
             let words = self.address.read(cx).text().trim().to_string();
@@ -662,7 +679,7 @@ impl AiForm {
     }
 
     fn about(&self, model: &Model) -> String {
-        match self.is_agent() {
+        match self.agent().is_some_and(|agent| agent.on_a_plan) {
             // Its tools are off anyway, and there is no price.
             true if model.sees != Some(false) => "Part of your plan.".into(),
             _ => about(model),
@@ -703,7 +720,7 @@ fn add(name: &str, services: &mut Vec<Service>) -> usize {
         services.push(Service {
             name: name.into(),
             tested: false,
-            agent: false,
+            agent: None,
         });
         services.len() - 1
     })
@@ -824,6 +841,11 @@ mod tests {
                 preferences,
                 window,
             }
+        }
+
+        fn about_service(&self, cx: &mut TestAppContext) -> SharedString {
+            let form = self.window.read_with(cx, |form, cx| form.about_service(cx));
+            form.unwrap()
         }
 
         fn answers(&self, at: &str, answer: Connecting) {
@@ -1231,12 +1253,28 @@ mod tests {
             form.about(&model)
         });
         assert_eq!(about.unwrap(), "Part of your plan.");
+        assert_eq!(desk.about_service(cx), "It thinks for you.");
         let looks = desk.tried().len();
         later(cx);
         assert_eq!(desk.tried().len(), looks, "it looks no more");
         // It is no server for models, which would have to be told how much to remember.
         assert!(!desk.shows("room", cx));
         assert!(desk.tried().iter().all(|(_, key)| key.is_none()));
+    }
+
+    /// Some agents use services that the person pays by use. Then the model says what is known about it.
+    #[gpui::test]
+    fn an_agent_without_a_plan_promises_none(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Agent Three", works(vec![model("small", true)], false));
+        desk.choose("Service", "Agent Three", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Agent Three", None, "small")));
+        let about = desk.window.read_with(cx, |form, cx| {
+            let model = form.chosen(cx).unwrap();
+            form.about(&model)
+        });
+        assert!(!about.unwrap().contains("plan"));
+        assert_eq!(desk.about_service(cx), "It uses what you connected there.");
     }
 
     /// To install something can take longer than anybody thinks, and the words still promise that openctrl notices it.

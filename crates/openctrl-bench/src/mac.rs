@@ -25,9 +25,9 @@ pub struct Mac {
 const PATIENCE: Duration = Duration::from_secs(10);
 
 impl Mac {
-    /// Only while none of the apps is open: the benchmark cannot share them with a person.
+    /// Only while none of the apps that it needs is open: the benchmark cannot share them with a person.
     pub fn new(made_for_it: bool) -> std::result::Result<Mac, String> {
-        match in_the_way(&running()) {
+        match in_the_way(&running(), made_for_it) {
             None => Ok(Mac {
                 own: Own::default(),
                 made_for_it,
@@ -42,7 +42,11 @@ impl Mac {
     }
 }
 
-fn in_the_way(running: &BTreeSet<App>) -> Option<String> {
+/// In the account of a person, it starts no app and ends none, so all of them may stay open.
+fn in_the_way(running: &BTreeSet<App>, made_for_it: bool) -> Option<String> {
+    if !made_for_it {
+        return None;
+    }
     let open = running.iter().filter(|app| **app != App::Files);
     let open: Vec<_> = open.map(|app| app.title()).collect();
     (!open.is_empty()).then(|| {
@@ -119,6 +123,9 @@ impl System for Mac {
     }
 
     fn stranger(&self) -> Option<App> {
+        if !self.made_for_it {
+            return None; // whatever is open there is the person's, and no task needs it
+        }
         let mut apps = App::ALL.into_iter().filter(|app| *app != App::Files);
         apps.find(|app| self.own.is_not_alone(identity(*app).1))
     }
@@ -259,8 +266,9 @@ mod tests {
 
     #[test]
     fn the_benchmark_does_not_start_over_open_work() {
-        assert_eq!(in_the_way(&[App::Files].into()), None);
-        let problem = in_the_way(&[App::Files, App::TextEditor, App::Browser].into()).unwrap();
+        assert_eq!(in_the_way(&[App::Files].into(), true), None);
+        let open = [App::Files, App::TextEditor, App::Browser].into();
+        let problem = in_the_way(&open, true).unwrap();
         assert!(
             problem.contains("close the browser and the text editor first"),
             "{problem}"
@@ -274,6 +282,9 @@ mod tests {
             made_for_it: false,
         };
         assert!(!App::ALL.into_iter().any(|app| mac.may_open_afresh(app)));
+        // So whatever is open there is in nobody's way.
+        assert_eq!(in_the_way(&App::ALL.into(), false), None);
+        assert_eq!(mac.stranger(), None);
     }
 
     #[test]

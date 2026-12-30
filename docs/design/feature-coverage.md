@@ -113,8 +113,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 | Feature | Stage |
 |---|---|
-| Thinks with the user's own Claude Code or Codex, on the plan they have, without a key or a tool server: finds it by itself, says what is missing, and keeps its own tools off (built; simple requests were tried with both, a whole task on a real screen was not) | 1 |
-| The same with Antigravity | 1 |
+| Thinks with the user's own Claude Code or Codex, on the plan they have, without a key or a tool server: finds it by itself, says what is missing, and keeps its own tools off (built; Claude Code did a whole task on a real screen, Codex only simple requests) | 1 |
+| Lets the user's own Antigravity or OpenCode carry out a task, with openctrl as its only tool (built; Antigravity did made-up tasks correctly and needs 2 to 16 seconds for a reply, mostly more than 8, OpenCode was tried only with a made-up AI) | 1 |
 | Changes the AI by voice: "use Claude Code", "use Codex" or any other service in the list, and "which AI are you using?" gets an answer (built; not tried with a real voice) | 1 |
 | Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |

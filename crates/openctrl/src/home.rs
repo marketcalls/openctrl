@@ -369,8 +369,10 @@ fn place_of_keys() -> Option<usize> {
 
 /// Of a service that openctrl does not know, nobody can say it either.
 fn costs(ai: &AiChoice) -> Costs {
-    if services::agent(&ai.provider, ai.address.as_deref()).is_some() {
-        return Costs::InPlan;
+    match services::agent(&ai.provider, ai.address.as_deref()) {
+        Some(kind) if kind.is_on_a_plan() => return Costs::InPlan,
+        Some(_) => return Costs::Unknown,
+        None => {}
     }
     let provider = match &ai.address {
         Some(address) => Provider::at(address).ok(),
@@ -586,7 +588,10 @@ mod tests {
         assert!(!tells("Groq", None));
         // The address counts, whatever the name says.
         assert!(!tells("OpenRouter", Some("https://ai.example/v1")));
-        assert_eq!(costs("Claude Code", None), Costs::InPlan);
+        for in_plan in ["Claude Code", "Codex", "Antigravity"] {
+            assert_eq!(costs(in_plan, None), Costs::InPlan);
+        }
+        assert_eq!(costs("OpenCode", None), Costs::Unknown);
         let named_so = costs("Codex", Some("https://ai.example/v1"));
         assert_eq!(named_so, Costs::Unknown);
         assert!(!tells("Somebody else", None));

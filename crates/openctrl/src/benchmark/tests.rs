@@ -605,3 +605,20 @@ fn a_drawing_is_not_the_end_of_a_task() {
     assert_eq!(desk.end(), (Heard::Done, false));
     assert!(desk.lines.try_recv().is_err(), "one end");
 }
+
+/// Then the time says nothing, because openctrl waits for the person.
+#[test]
+fn a_person_who_takes_the_mouse_is_told_once_for_each_time() {
+    let (send, told) = channel();
+    let observer = Observer {
+        tell: Arc::new(move |event: &Event| send.send(event.name()).unwrap()),
+        now: Mutex::default(),
+    };
+    let progress = openctrl_core::Progress::default;
+    observer.sees(&Scene::Working(progress()));
+    observer.sees(&Scene::Paused(progress()));
+    observer.sees(&Scene::Working(progress()));
+    observer.sees(&Scene::Paused(progress()));
+    drop(observer);
+    assert_eq!(told.iter().collect::<Vec<_>>(), ["paused", "paused"]);
+}

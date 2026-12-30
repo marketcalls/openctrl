@@ -1,10 +1,11 @@
 //! The programs of an agent that run. One answers one request, and the next one is started before it is needed.
 
 use super::words::Part;
-use super::{AgentKind, claude_code, codex, home};
+use super::{AgentKind, acp, claude_code, codex, home, tool::Tool};
 use openctrl_core::ai::{Thought, Usage};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -27,6 +28,8 @@ pub(super) struct How {
     pub(super) model: String,
     pub(super) thought: Thought,
     pub(super) rules: String,
+    /// What the tool of openctrl takes, for an agent that gets one.
+    pub(super) steps: Value,
 }
 
 type Start = dyn Fn(&How) -> Result<Running, String> + Send + Sync;
@@ -59,6 +62,7 @@ impl Pool {
                     match kind {
                         AgentKind::ClaudeCode => claude_code::start(command, how, &folder),
                         AgentKind::Codex => codex::start(command, how, &folder),
+                        _ => acp::start(kind, command, how, &folder),
                     }
                 },
                 KEEP,
@@ -101,10 +105,15 @@ impl Pool {
 
     /// One more for the next request. Returns at once.
     pub(super) fn prepare(self: &Arc<Self>, how: How) {
-        self.ready().last = Some(how.clone());
+        self.remember(how.clone());
         let pool = self.clone();
         // If there is no thread for it, the next request is a little slower.
         let _ = thread::Builder::new().spawn(move || pool.start_one(how));
+    }
+
+    /// What the next one probably needs.
+    pub(super) fn remember(&self, how: How) {
+        self.ready().last = Some(how);
     }
 
     /// The same as the last time, if it was for this model.
@@ -176,9 +185,9 @@ pub(super) trait Wire: Send {
     /// Nothing if it is not ready for a request yet.
     fn request(&mut self, parts: &[Part], thought: Thought) -> Option<Value>;
     /// Ends the reply that it is writing.
-    fn enough(&self) -> Option<Value>;
-    /// What was used for the reply so far, if this line tells.
-    fn used(&self, line: &Value) -> Option<Usage>;
+    fn enough(&self) -> Vec<Value>;
+    /// What this program has used so far, if this line tells.
+    fn used(&mut self, line: &Value) -> Option<Usage>;
 }
 
 /// The way to the program. Once it is closed, the program hears that nobody asks any more, and ends.
@@ -211,6 +220,11 @@ pub(super) struct Running {
     used: Arc<Mutex<Usage>>,
     /// Ends when the program has said everything.
     over: Receiver<()>,
+    pub(super) kind: Option<AgentKind>,
+    /// What the agent can call. It is there for as long as the program is needed.
+    pub(super) tool: Option<Tool>,
+    /// What it writes down while it works, also what was on the screen. Deleted as soon as it has ended.
+    pub(super) leaves: Option<PathBuf>,
 }
 
 impl Running {
@@ -280,6 +294,9 @@ impl Running {
             child: None,
             used,
             over,
+            kind: None,
+            tool: None,
+            leaves: None,
         }
     }
 
@@ -314,20 +331,33 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let enough = self.wire().enough();
-        if let Some(line) = enough {
+        for line in enough {
             self.input.send(line);
         }
         self.input.close();
+        let leaves = self.leaves.take();
         let Some(mut child) = self.child.take() else {
-            return;
+            return delete(leaves);
         };
         let (_, none) = channel();
         let over = std::mem::replace(&mut self.over, none);
         let end = move || {
             let _ = over.recv_timeout(TO_END);
             end_all(&mut child);
+            delete(leaves);
         };
         let _ = thread::Builder::new().spawn(end);
+    }
+}
+
+/// Some systems keep a file for a moment after its program has ended.
+fn delete(folder: Option<PathBuf>) {
+    let Some(folder) = folder else { return };
+    for _ in 0..20 {
+        if fs::remove_dir_all(&folder).is_ok() || !folder.exists() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
     }
 }
 

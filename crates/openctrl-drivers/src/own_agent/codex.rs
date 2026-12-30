@@ -183,16 +183,18 @@ impl Wire for Codex {
         }))
     }
 
-    fn enough(&self) -> Option<Value> {
-        let (thread, turn) = (self.thread.as_ref()?, self.turn.as_ref()?);
-        Some(json!({
+    fn enough(&self) -> Vec<Value> {
+        let (Some(thread), Some(turn)) = (&self.thread, &self.turn) else {
+            return vec![];
+        };
+        vec![json!({
             "id": ENOUGH,
             "method": "turn/interrupt",
             "params": {"threadId": thread, "turnId": turn},
-        }))
+        })]
     }
 
-    fn used(&self, line: &Value) -> Option<Usage> {
+    fn used(&mut self, line: &Value) -> Option<Usage> {
         if line["method"] != "thread/tokenUsage/updated" {
             return None;
         }
@@ -309,11 +311,11 @@ impl Wire for Asks {
         None
     }
 
-    fn enough(&self) -> Option<Value> {
-        None
+    fn enough(&self) -> Vec<Value> {
+        vec![]
     }
 
-    fn used(&self, _: &Value) -> Option<Usage> {
+    fn used(&mut self, _: &Value) -> Option<Usage> {
         None
     }
 }
@@ -366,12 +368,15 @@ impl Wire for SignsIn {
         None
     }
 
-    fn enough(&self) -> Option<Value> {
-        let params = json!({"loginId": self.number.as_ref()?});
-        Some(json!({"id": ENOUGH, "method": "account/login/cancel", "params": params}))
+    fn enough(&self) -> Vec<Value> {
+        let cancel = |number: &String| {
+            let params = json!({"loginId": number});
+            json!({"id": ENOUGH, "method": "account/login/cancel", "params": params})
+        };
+        self.number.iter().map(cancel).collect()
     }
 
-    fn used(&self, _: &Value) -> Option<Usage> {
+    fn used(&mut self, _: &Value) -> Option<Usage> {
         None
     }
 }

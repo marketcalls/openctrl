@@ -1,16 +1,21 @@
 //! Where the program of an agent is, and how it is started.
 
 use super::AgentKind;
+use std::collections::HashSet;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// Whoever starts openctrl from the desktop has a short list of places for programs, and the ones where these agents are put are
 /// not among them.
-const BELOW_HOME: [&str; 8] = [
+const BELOW_HOME: [&str; 10] = [
     ".local/bin",
+    ".opencode/bin",
+    "AppData/Local/agy/bin",
     ".claude/local",
     ".npm-global/bin",
     ".volta/bin",
@@ -31,6 +36,8 @@ pub(super) fn find_in(kind: AgentKind, places: &[PathBuf]) -> Option<PathBuf> {
     let name = match kind {
         AgentKind::ClaudeCode => "claude",
         AgentKind::Codex => "codex",
+        AgentKind::Antigravity => "agy",
+        AgentKind::OpenCode => "opencode",
     };
     let endings: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd"]
@@ -131,6 +138,22 @@ pub(super) fn text_file(folder: &Path, text: &str) -> Result<PathBuf, String> {
     fs::write(&new, text).map_err(cannot)?;
     fs::rename(&new, &file).map_err(cannot)?;
     Ok(file)
+}
+
+/// A new folder for one start of a program. Whoever starts it deletes the folder when the program has ended.
+pub(super) fn new_folder(all: &Path) -> std::io::Result<PathBuf> {
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    static CLEARED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+    let mut cleared = CLEARED.lock().unwrap_or_else(PoisonError::into_inner);
+    // Only one openctrl runs at a time, so whatever is there before the first one belongs to one that broke off.
+    if cleared.insert(all.to_path_buf()) && all.exists() {
+        fs::remove_dir_all(all)?;
+    }
+    drop(cleared);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let folder = all.join(number.to_string());
+    fs::create_dir_all(&folder)?;
+    Ok(folder)
 }
 
 /// The same for the same text, also after a new start.

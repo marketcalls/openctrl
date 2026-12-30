@@ -7,8 +7,8 @@ Tell your computer what you want done, and openctrl does it in the apps you alre
 An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
 
 > **Status: early.** There is nothing to install yet. On a Mac, the development version opens with Option + Space, takes typed and
-> spoken commands, and works apps with the Claude Code or Codex you already have, or your own API key. You can correct it by voice
-> while it works. The first release, 0.1.0, comes for macOS and Windows.
+> spoken commands, and works apps with the Claude Code, Codex, Antigravity or OpenCode you already have, or your own API key. You can
+> correct it by voice while it works. The first release, 0.1.0, comes for macOS and Windows.
 
 ## What it is going to do
 
@@ -28,9 +28,9 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 
 ## Use the AI you already have
 
-- **Your own Claude Code or Codex.** openctrl thinks with it, on the plan you have. You enter no key and set nothing up. It only
-  thinks: its own tools stay off, and every click and key goes through the safety rules of openctrl. To change it, say "use
-  Claude Code" or "use Codex".
+- **Your own Claude Code, Codex, Antigravity or OpenCode.** openctrl uses it with the sign-in that it has. You enter no key and
+  set nothing up. Its own tools stay off, and every click and key goes through the safety rules of openctrl. To change it, say
+  for example "use Claude Code". The settings say who pays, and who keeps what it is sent.
 - **The other way round,** ask in your coding agent, and it works the apps on your screen through openctrl. Connect it once in the
   settings.
 - **Any model from any provider** with your own API key, or a model that runs on your own computer. openctrl knows about 90

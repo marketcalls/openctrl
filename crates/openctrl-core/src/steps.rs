@@ -263,6 +263,11 @@ pub fn list(sees: bool, hears: bool) -> Value {
     offer(offers(sees, hears), true)
 }
 
+/// The same for a list that arrives as a whole, so it needs no numbers.
+pub fn list_at_once(sees: bool, hears: bool) -> Value {
+    offer(offers(sees, hears), false)
+}
+
 /// Only the steps that work the apps, for a list that arrives as a whole.
 pub fn list_of_actions() -> Value {
     offer(

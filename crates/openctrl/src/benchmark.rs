@@ -149,7 +149,8 @@ impl Observer {
         let mut now = self.now();
         now.asked = None;
         let event = match scene {
-            Scene::Working(_) | Scene::Paused(_) | Scene::Sketch(_) => return,
+            Scene::Working(_) | Scene::Sketch(_) => return,
+            Scene::Paused(_) => Event::Paused,
             Scene::Question { choices, .. } => {
                 now.questions += 1;
                 let asked = Asked::new(now.questions, choices);

@@ -1049,8 +1049,8 @@ fn no_ai() -> Problem {
     problem(
         "This needs an AI",
         "Without one I open apps and websites, arrange windows and set the sound. I also click, type and press keys: say \u{201c}show \
-         numbers\u{201d} to see what I can click. If you have Claude Code or Codex, say \u{201c}use Claude Code\u{201d} or \u{201c}use \
-         Codex\u{201d}. For any other AI, enter its key in the settings.",
+         numbers\u{201d} to see what I can click. If you have Claude Code, Codex, Antigravity or \
+         OpenCode, say for example \u{201c}use Claude Code\u{201d}. For any other AI, enter its key in the settings.",
         Some(("Choose an AI", Way::Settings(Part::Ai))),
     )
 }

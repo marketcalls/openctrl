@@ -69,15 +69,15 @@ impl Wire for ClaudeCode {
         Some(json!({"type": "user", "message": {"role": "user", "content": parts}}))
     }
 
-    fn enough(&self) -> Option<Value> {
-        Some(json!({
+    fn enough(&self) -> Vec<Value> {
+        vec![json!({
             "type": "control_request",
             "request_id": "enough",
             "request": {"subtype": "interrupt"},
-        }))
+        })]
     }
 
-    fn used(&self, line: &Value) -> Option<Usage> {
+    fn used(&mut self, line: &Value) -> Option<Usage> {
         let usage = match (line["type"].as_str()?, line["event"]["type"].as_str()) {
             ("result", _) => &line["usage"],
             ("stream_event", Some("message_start")) => &line["event"]["message"]["usage"],

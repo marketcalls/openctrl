@@ -129,7 +129,7 @@ Two ways to work, both in 0.1. Whichever is used, every action passes the same s
  A. from your coding agent                 B. from openctrl
     you ask in the agent                      you ask in openctrl
            |                                         |
-           | tool server (MCP, local only)           | your own Claude Code or Codex,
+           | tool server (MCP, local only)           | your own agent on this computer,
            |                                         | or your API key
            +------------------+----------------------+
                               v
@@ -154,9 +154,10 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
 
 **B. From openctrl, with your own agent or a key.** This is the way that openctrl offers first. [Decided, 2026-12-30]
 
-- **Your own agent:** openctrl starts the Claude Code or Codex that is on the computer, in the background and under the sign-in
-  that it has. It needs no key and no tool server. The agent only thinks: its own tools are off, openctrl checks that, and every
-  step it wants goes through the safety rules. The details are in `docs/plans/own-agent.md`.
+- **Your own agent:** openctrl starts the Claude Code, Codex, Antigravity or OpenCode that is on the computer, in the background
+  and under the sign-in that it has. The user needs no key and connects nothing. The agent's own tools are off, openctrl checks
+  that, and every step it wants goes through the safety rules. Claude Code and Codex only think. Antigravity and OpenCode carry
+  out the task themselves, and openctrl is the only tool they have. The details are in `docs/plans/own-agent.md`.
 - **An API key,** for any model at any provider: a short menu, about 80 more services that are found by typing a part of the name,
   and an address for any other service or local model server that speaks the common OpenAI format. The model list is searchable,
   the newest first, with prices where they are published. The services and models come from a public list that each release takes
@@ -176,6 +177,7 @@ As read in December 2026, and to be read again before each release:
 |---|---|---|
 | Claude | Claude Code, under the user's own sign-in | The unchanged Claude Code, if the user signed in there and the publisher of the app agrees to Anthropic's commercial terms. Or an API key. No other app may offer the Claude sign-in or use its tokens |
 | ChatGPT and Codex | Codex, under the user's own sign-in | Codex, which local open-source apps may build on. Or an API key |
+| Google | Antigravity, under the user's own sign-in | The unchanged Antigravity, with its own loop and openctrl as its tool. Not as a mere way to its models. Or an API key |
 
 One sentence of Anthropic's page still leaves room for doubt, and the owner decides about it before a release
 (`docs/plans/own-agent.md`).

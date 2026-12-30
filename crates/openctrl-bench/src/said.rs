@@ -10,6 +10,8 @@ pub enum Said {
     Submitted { chars: usize },
     /// Directly before anything it does on the screen. The first one counts.
     Acted,
+    /// It waits, because someone took the mouse.
+    Paused,
     /// It asks, and waits for the answer with the same number.
     Question {
         number: u64,

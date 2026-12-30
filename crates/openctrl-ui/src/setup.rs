@@ -289,7 +289,7 @@ impl SetupWindow {
         };
         let agent = choice_row(
             "Your own agent",
-            "openctrl thinks with the Claude Code or Codex that you have, on your plan. You need no API key.",
+            "openctrl uses the Claude Code, Codex, Antigravity or OpenCode that you have. You need no API key.",
             Icon::Terminal,
             self.way == Way::Agent,
             theme,

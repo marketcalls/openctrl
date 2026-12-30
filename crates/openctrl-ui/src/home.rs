@@ -176,7 +176,15 @@ pub struct Service {
     /// With the real service, before this version was released.
     pub tested: bool,
     /// The person's own agent on this computer. It has its own sign-in, so it needs no key.
-    pub agent: bool,
+    pub agent: Option<Agent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Agent {
+    /// What a person should know before they choose it: who pays, and who keeps what it is sent.
+    pub about: String,
+    /// Otherwise it may use something that costs money for every use.
+    pub on_a_plan: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -574,11 +582,18 @@ pub mod tests {
             let service = |(name, tested): (&str, bool)| Service {
                 name: name.into(),
                 tested,
-                agent: name.starts_with("Agent"),
+                agent: name.starts_with("Agent").then(|| Agent {
+                    about: match name {
+                        "Agent Three" => "It uses what you connected there.".into(),
+                        _ => "It thinks for you.".into(),
+                    },
+                    on_a_plan: name != "Agent Three",
+                }),
             };
             let services = [
                 ("Agent One", true),
                 ("Agent Two", true),
+                ("Agent Three", true),
                 ("Big AI", true),
                 ("Router", false),
                 ("Local", false),

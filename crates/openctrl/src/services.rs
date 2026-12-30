@@ -5,7 +5,9 @@ use openctrl_core::ai::AiTrouble;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::{Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
-use openctrl_ui::{Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt};
+use openctrl_ui::{
+    Agent, Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt,
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::channel;
@@ -51,12 +53,15 @@ pub fn known(is_here: impl Fn(AgentKind) -> bool) -> Vec<Service> {
     let agent = |kind: AgentKind| Service {
         name: kind.name().into(),
         tested: true,
-        agent: true,
+        agent: Some(Agent {
+            about: kind.about().into(),
+            on_a_plan: kind.is_on_a_plan(),
+        }),
     };
     let service = |known: &Known| Service {
         name: known.name.into(),
         tested: known.tested,
-        agent: false,
+        agent: None,
     };
     let agents = agents.into_iter().map(agent);
     agents.chain(KNOWN.iter().map(service)).collect()
@@ -719,11 +724,15 @@ pub mod tests {
     fn no_service_claims_a_test_that_nobody_made() {
         let known = known(|_| true);
         let (agents, services) = known.split_at(AgentKind::ALL.len());
-        assert!(agents.iter().all(|service| service.agent));
+        for (shown, kind) in agents.iter().zip(AgentKind::ALL) {
+            let agent = shown.agent.as_ref().unwrap();
+            assert_eq!((&*shown.name, &*agent.about), (kind.name(), kind.about()));
+            assert_eq!(agent.on_a_plan, kind.is_on_a_plan());
+        }
         assert_eq!(services.len(), KNOWN.len());
         for (shown, real) in services.iter().zip(&KNOWN) {
             assert_eq!((&*shown.name, shown.tested), (real.name, real.tested));
-            assert!(!shown.agent);
+            assert_eq!(shown.agent, None);
         }
     }
 
@@ -796,6 +805,10 @@ pub mod tests {
             ("Use ChatGPT.", "Codex"),
             ("Think with Anthropic.", "Anthropic"),
             ("Use open router.", "OpenRouter"),
+            ("Use Antigravity.", "Antigravity"),
+            ("Use anti gravity.", "Antigravity"),
+            ("Use OpenCode.", "OpenCode"),
+            ("Use open code.", "OpenCode"),
         ] {
             assert_eq!(meant(words), Some(AboutAi::Use(name.into())), "{words}");
         }

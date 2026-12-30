@@ -125,6 +125,12 @@ impl Provider {
             .unwrap_or_default()
     }
 
+    /// What the list knows about one model of a service, by the short name that the list has for it.
+    pub(crate) fn listed_model(service: &str, model: &str) -> Option<Offer> {
+        let service = all().find(|listed| listed.id == service)?;
+        service.models().find(|offer| offer.id == model)
+    }
+
     pub(crate) fn listed_prices(&self, model: &str) -> Option<Prices> {
         self.listed()?.prices(model)
     }

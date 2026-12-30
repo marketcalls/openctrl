@@ -282,10 +282,9 @@ pub fn rules(settings: Settings) -> Rules {
 }
 
 fn budget(settings: &Settings, spent_today: f64) -> Budget {
-    // An agent costs nothing on top of its plan.
-    let limit = match own_agent(settings.ai.as_ref()) {
-        Some(_) => None,
-        None => settings.daily_limit,
+    let limit = match plan_pays(settings.ai.as_ref()) {
+        true => None,
+        false => settings.daily_limit,
     };
     Budget {
         per_day: limit.map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
@@ -304,7 +303,7 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
         about.push(format!("You are the model {} {whose}.", ai.model));
         let tells = provider(ai).is_ok_and(|provider| provider.tells_cost(&ai.model));
         about.push(match settings.daily_limit {
-            _ if own_agent(Some(ai)).is_some() => {
+            _ if plan_pays(Some(ai)) => {
                 "The plan that the person has with it pays, so there is no price and no limit in openctrl.".into()
             }
             _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
@@ -334,15 +333,18 @@ fn no_way(why: &str) -> Problem {
 
 fn which_ai(choice: Option<&AiChoice>) -> String {
     let Some(choice) = choice else {
-        return "I have no AI yet. Say \u{201c}use Claude Code\u{201d} or \u{201c}use Codex\u{201d} if you have one of them. For any \
-                other AI, enter its key in the settings."
+        return "I have no AI yet. If you have Claude Code, Codex, Antigravity or OpenCode, say for example \u{201c}use Claude \
+                Code\u{201d}. For any other AI, enter its key in the settings."
             .into();
     };
     let (provider, model) = (&choice.provider, &choice.model);
     match own_agent(Some(choice)) {
-        Some(_) => {
+        Some((kind, _)) if kind.is_on_a_plan() => {
             format!("I think with {provider}, on the plan that you have. The model is {model}.")
         }
+        Some(_) => format!(
+            "I think with {provider}, and with the services that you connected there. The model is {model}."
+        ),
         None => format!("I think with {provider}. The model is {model}."),
     }
 }
@@ -390,6 +392,11 @@ fn own_agent(choice: Option<&AiChoice>) -> Option<(AgentKind, &AiChoice)> {
     let choice = choice?;
     let kind = services::agent(&choice.provider, choice.address.as_deref())?;
     Some((kind, choice))
+}
+
+/// Then it costs nothing on top, whatever is used.
+fn plan_pays(choice: Option<&AiChoice>) -> bool {
+    own_agent(choice).is_some_and(|(kind, _)| kind.is_on_a_plan())
 }
 
 fn is_here(kind: AgentKind, agent: Option<OwnAgent>) -> Result<OwnAgent, Problem> {
@@ -610,9 +617,15 @@ mod tests {
             own,
             "I think with Claude Code, on the plan that you have. The model is small."
         );
+        // Whether a plan pays there, only the person knows.
+        let connected = which_ai(Some(&choice("OpenCode", None)));
+        assert_eq!(
+            connected,
+            "I think with OpenCode, and with the services that you connected there. The model is small."
+        );
         let paid = which_ai(Some(&choice("Anthropic", None)));
         assert_eq!(paid, "I think with Anthropic. The model is small.");
-        assert!(which_ai(None).contains("Say \u{201c}use Claude Code\u{201d}"));
+        assert!(which_ai(None).contains("say for example \u{201c}use Claude Code\u{201d}"));
     }
 
     #[test]
@@ -686,6 +699,14 @@ mod tests {
             ..Settings::default()
         };
         assert!(budget(&in_plan, 100.0).per_day > 1e9);
+        assert!(about_itself(&in_plan, 0.0).contains("The plan that the person has with it pays"));
+        // It may use a key of the person, and that costs money.
+        let by_key = Settings {
+            ai: Some(choice("OpenCode", None)),
+            ..in_plan
+        };
+        assert_eq!(budget(&by_key, 0.75).per_day, 2.5);
+        assert!(about_itself(&by_key, 0.0).contains("Nobody knows what it costs"));
         assert_eq!(unlimited.per_command, Budget::default().per_command);
     }
 }
