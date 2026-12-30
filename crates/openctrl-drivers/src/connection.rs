@@ -111,7 +111,7 @@ impl Connection {
         self.its_provider().prices(&self.model)
     }
 
-    fn originals(&self) -> MutexGuard<'_, Originals> {
+    pub(crate) fn originals(&self) -> MutexGuard<'_, Originals> {
         self.originals
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

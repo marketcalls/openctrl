@@ -381,7 +381,9 @@ fn a_reply_that_was_ended_early_goes_back_with_its_thinking_and_only_the_steps_t
         let mut task = Task::with(speaks, &[LOOK_TWICE, LOOK]);
         assert_eq!(task.ask_for_one_step().text, LOOK, "{speaks:?}");
         // The end of the reply is read in the background.
-        assert!(wait_until(|| task.connection.used().received_tokens == 89));
+        assert!(wait_until(|| {
+            task.connection.originals().has_all_of_the_newest(speaks)
+        }));
         task.goes_on(LOOK);
         task.round(LOOK);
         task.assert_thoughts(&[Some(0)]);

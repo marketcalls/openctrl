@@ -166,6 +166,13 @@ impl Originals {
         follows
     }
 
+    /// The end of a reply that was ended early arrives in the background, and tests wait for it.
+    #[cfg(test)]
+    pub(crate) fn has_all_of_the_newest(&self, speaks: Speaks) -> bool {
+        let newest = self.newest.as_ref();
+        newest.is_some_and(|newest| newest.original.so_far(speaks).is_some())
+    }
+
     /// A reply is here. `talk` is what openctrl knew when it was asked for.
     pub(crate) fn add(&mut self, talk: Vec<Arc<Message>>, words: &str, original: Original) {
         self.newest = Some(Newest {
