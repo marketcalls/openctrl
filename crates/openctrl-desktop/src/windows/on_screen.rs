@@ -24,6 +24,8 @@ use openctrl_core::screen::{
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::process::Child;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,6 +53,8 @@ const A_WHILE: Duration = Duration::from_millis(500);
 struct Bench {
     app: Child,
     events: Receiver<String>,
+    /// Whether a letter has arrived in the window.
+    typed: Arc<AtomicBool>,
     handle: HWND,
     windows: Windows,
 }
@@ -65,9 +69,14 @@ impl Bench {
         let mut app = program(special).spawn().unwrap();
         let out = app.stdout.take().unwrap();
         let (send, events) = channel();
+        let typed = Arc::new(AtomicBool::new(false));
+        let letter = typed.clone();
         thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 if let Some((_, event)) = line.split_once(EVENT) {
+                    if event.starts_with("letter ") {
+                        letter.store(true, Ordering::SeqCst);
+                    }
                     let _ = send.send(event.to_string());
                 }
             }
@@ -80,6 +89,7 @@ impl Bench {
         let bench = Bench {
             app,
             events,
+            typed,
             handle: HWND(handle as *mut _),
             windows,
         };
