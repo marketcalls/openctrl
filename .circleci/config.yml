@@ -351,29 +351,40 @@ workflows:
           requires: [ready]
 
   # A job starts only when everything that it requires was successful. Not "did not fail": a job that never ran stops it, too.
+  # For a tag, CircleCI leaves out every job that does not name the tag itself, whatever "when" says.
   release:
     when: pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/
     jobs:
       - ready:
           release: true
+          filters: &version-tag pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/
       - check-linux:
           requires: [ready]
+          filters: *version-tag
       - check-mac:
           requires: [ready]
+          filters: *version-tag
       - check-windows:
           requires: [ready]
+          filters: *version-tag
       - build-mac:
           requires: [check-linux, check-mac, check-windows]
+          filters: *version-tag
       - build-windows:
           requires: [check-linux, check-mac, check-windows]
+          filters: *version-tag
       - the-owner-says-yes:
           type: approval
           requires: [build-mac, build-windows]
+          filters: *version-tag
       - sign:
           context: [release-keys]
           requires: [the-owner-says-yes]
+          filters: *version-tag
       - check-signed:
           requires: [sign]
+          filters: *version-tag
       - publish:
           context: [release-page]
           requires: [check-signed]
+          filters: *version-tag

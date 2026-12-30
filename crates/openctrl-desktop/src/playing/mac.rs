@@ -457,8 +457,7 @@ mod tests {
             pid: child.id(),
         };
         let playing = crate::playing::Playing::of(&app);
-        let mut parts = playing.iter().map(|it| it.next(Duration::from_secs(2)));
-        let heard = parts.next();
+        let heard = playing.as_ref().map(|it| it.next(Duration::from_secs(2)));
         let _ = child.kill();
         let _ = child.wait();
         let heard = heard.expect("no stream").unwrap();

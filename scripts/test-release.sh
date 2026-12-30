@@ -192,20 +192,21 @@ order() {
 }
 # A release waits for every test, for the yes of the owner and for the check of the finished files, one after the other. The
 # keys are there only after that yes, and only for the job that needs them.
+# Every job has to name the tag itself, or CircleCI leaves it out.
 a_release_in_order() {
   [ "$(part "$1" workflows release | sed -n 's/^    when: //p')" = 'pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/' ] \
     || { echo "something else than a version tag could start a release"; return 1; }
   diff <(order "$1" release) - << 'END' || { echo "a release would not go in this order"; return 1; }
-ready
-check-linux requires: [ready]
-check-mac requires: [ready]
-check-windows requires: [ready]
-build-mac requires: [check-linux, check-mac, check-windows]
-build-windows requires: [check-linux, check-mac, check-windows]
-the-owner-says-yes type: approval requires: [build-mac, build-windows]
-sign context: [release-keys] requires: [the-owner-says-yes]
-check-signed requires: [sign]
-publish context: [release-page] requires: [check-signed]
+ready filters: &version-tag pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/
+check-linux requires: [ready] filters: *version-tag
+check-mac requires: [ready] filters: *version-tag
+check-windows requires: [ready] filters: *version-tag
+build-mac requires: [check-linux, check-mac, check-windows] filters: *version-tag
+build-windows requires: [check-linux, check-mac, check-windows] filters: *version-tag
+the-owner-says-yes type: approval requires: [build-mac, build-windows] filters: *version-tag
+sign context: [release-keys] requires: [the-owner-says-yes] filters: *version-tag
+check-signed requires: [sign] filters: *version-tag
+publish context: [release-page] requires: [check-signed] filters: *version-tag
 END
   part "$1" workflows release | grep -qx '          release: true' || { echo "it would not look whether all is ready"; return 1; }
 }
@@ -254,7 +255,8 @@ passes "a try of the signing before the owner says yes" signing_is_tried "$workf
 changed() { sed "$1" "$workflow" > "$work/open.yml"; ! cmp -s "$workflow" "$work/open.yml"; }
 for change in 's/requires: \[check-linux, check-mac, check-windows\]/requires: [check-linux, check-mac]/' \
   's/requires: \[the-owner-says-yes\]/requires: [build-mac, build-windows]/' 's/requires: \[check-signed\]/requires: [sign]/' \
-  's/context: \[release-page\]/context: [release-page, release-keys]/' '/^          type: approval$/d'; do
+  's/context: \[release-page\]/context: [release-page, release-keys]/' '/^          type: approval$/d' \
+  '/^      - publish:$/,$ { /filters: /d; }' '/^          filters: &version-tag/d'; do
   passes "a changed order to test with" changed "$change"
   stops "a workflow after $change" "not go in this order" a_release_in_order "$work/open.yml"
 done
