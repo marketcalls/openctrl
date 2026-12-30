@@ -27,6 +27,8 @@ impl Names {
 
     /// What was found last. If that was long ago, it looks again for the next time.
     pub fn now(&mut self, sites: &[String]) -> Vec<String> {
+        // Before the next look begins, because that one can be done at once.
+        let names = names_to_hear(sites, &lock(&self.found));
         if self.since.is_none_or(|since| since.elapsed() >= OLD) {
             self.since = Some(Instant::now());
             let (find, found) = (self.find, self.found.clone());
@@ -36,7 +38,7 @@ impl Names {
                 *lock(&found) = apps;
             });
         }
-        names_to_hear(sites, &lock(&self.found))
+        names
     }
 }
 
