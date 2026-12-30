@@ -95,8 +95,8 @@ All of this is a [Call].
   one takes about 40 MB.
 - **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. Each
   model knows only a few languages, so Settings shows the language above "Download" and says there what gets loaded. It also
-  says that short commands without AI work in English only, and in Hindi, Marathi, Tamil, Bengali, Gujarati and Punjabi just
-  open, close and stop.
+  says that short commands without AI work in English only, and in Hindi, Marathi, Bengali, Gujarati and Punjabi just open, close
+  and stop.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
   starts when listening starts and ends 60 s after the last use. Then all its memory is back, and a crash stays in there.
 - **Key for the bar.** Hold Option + Space (Windows: the shortcut of the bar there) and speak. A tap opens the bar as before.
@@ -116,7 +116,7 @@ All of this is a [Call].
   so the state is checked first. On Windows openctrl leads to the switch for desktop apps in the privacy settings.
 - **What the person sees.** The bar, or for a field a small bubble at the bottom of the screen that never takes the keyboard: a
   level meter, and the words as they come. "One moment" means that the microphone is not on yet. Sound is kept while the
-  model loads, so nothing is lost. The words shown do not change afterwards.
+  model loads, so nothing is lost. Only the last words can still change.
 - **Into the field.** The words go in once, after the key is up. While you speak they are in
   the bubble, not yet in the field, because letters typed while Command or Ctrl is held could act as shortcuts. It is
   `Action::Type` for the field that had the caret at the start, through the same rules as every action, and only if that field
@@ -124,8 +124,9 @@ All of this is a [Call].
 - **A spoken command starts when the keys go up.** [Decided] What was misheard can be corrected in the same way, and sending or
   deleting still asks. Whoever wants to read the words first can switch it off: then they wait for Return.
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
-  with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl waits and asks to hear
-  it again. An answer to a safety question is never taken from speech.
+  with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl
+  waits and asks to hear it again. What sends, pays or deletes takes a spoken yes only with the number on the card, such as "yes
+  47".
 - **Hands-free from the start.** [Decided] Once openctrl may use the microphone, the bar listens as soon as it opens, and a
   pause starts each command. The bar asks for the microphone only after a click on it, or if the person has loaded something for
   speech. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
@@ -172,7 +173,8 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
 ## What could go wrong for a person
 
 1. **No permission, or a muted microphone:** the bubble says which one, with a button to the right settings page.
-2. **No model for their language yet, or a damaged download:** openctrl shows the size and "Download". A file that fails the check is never loaded.
+2. **No model for their language yet, or a damaged download:** openctrl shows the size and "Download". A file that fails the check
+   is never loaded.
 3. **The focus moves while they speak:** nothing is typed. The words wait in the bubble.
 4. **A password field gets the focus:** the microphone goes off, nothing is typed, and the bubble says why.
 5. **They dictate a message:** it stands in the field and is not sent, also if they say "send".

@@ -5,6 +5,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- The [documentation](README.md): a guide for everybody, a reference to look things up, and pages for developers and coding
+  agents.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.1.0 (2026-12-31)
@@ -18,8 +20,8 @@ The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windo
 - Thinks with your own Claude Code, Codex, Antigravity or OpenCode, with your API key for about 90 services by name, or with a
   model on your own computer.
 - Is also an MCP server, so that a coding agent can work your apps through the same safety rules.
-- Understands speech on your computer: English at once, other languages after a download. Mixed Indian languages work with your
-  own key for a speech service.
+- Understands speech on your computer: English, Spanish, Italian and Portuguese at once, other languages after a download. Mixed
+  Indian languages work with your own key for a speech service.
 - Begins while you still speak. Nothing is pressed, typed or sent before the end of the sentence.
 - Does simple commands without AI, such as "open Calculator", "click Save", "press enter" and "take a screenshot".
 - Remembers tasks that worked, and repeats them without AI.

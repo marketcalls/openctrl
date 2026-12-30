@@ -1,0 +1,429 @@
+# Everything you can say
+
+**In short:** simple commands such as "open calculator", "volume 40", "put this window on the left", "click Save" or "scroll down"
+work at once, without an AI, without costs and without the internet. Everything else, such as "what does this page say about the
+price?", goes to the AI that you chose. "Stop" ends anything, and "wait", "go on", "undo that" and "forget that" do what they say.
+
+You can type every sentence on this page into the bar, or say it. How to speak, and what the microphone hears:
+[Speaking](speaking.md). The exact patterns with every optional word: [Commands](../reference/commands.md).
+
+- [Two kinds of sentences](#two-kinds-of-sentences)
+- [Open, switch and close](#open-switch-and-close)
+- [Go to a website](#go-to-a-website)
+- [Arrange windows](#arrange-windows)
+- [Sound, light and music](#sound-light-and-music)
+- [Take a screenshot](#take-a-screenshot)
+- [Move through a page](#move-through-a-page)
+- [Click without a mouse](#click-without-a-mouse)
+- [Press keys](#press-keys)
+- [Write](#write)
+- [Correct what you wrote](#correct-what-you-wrote)
+- [Take something back](#take-something-back)
+- [Be quiet in a call](#be-quiet-in-a-call)
+- [Settings, the bar and the AI](#settings-the-bar-and-the-ai)
+- [What needs an AI](#what-needs-an-ai)
+- [Questions instead of orders](#questions-instead-of-orders)
+- [Tasks of many steps](#tasks-of-many-steps)
+- [One command after another](#one-command-after-another)
+- [Stop, wait, go on](#stop-wait-go-on)
+- [Yes, no and numbers](#yes-no-and-numbers)
+- [In an Indian language](#in-an-indian-language)
+- [If it did not work](#if-it-did-not-work)
+
+## Two kinds of sentences
+
+| | At once | With your AI |
+|---|---|---|
+| Example | "mute the sound" | "answer the last mail and say that I come on Friday" |
+| Which words | Only the ones on this page, but with "please", "can you" and the like around them | Any words |
+| Languages | English, and a few commands in [Indian languages](#in-an-indian-language) | Any language that your AI understands |
+| Leaves your computer | Nothing | Your words, and what is on the part of the screen that it works with, with private things covered. See [Privacy](privacy.md) |
+| Costs | Nothing | What your AI costs |
+| Works without the internet | Yes | Only with a model on your own computer |
+| Safety rules | The same | The same |
+
+- **All words have to fit.** "Mute the sound" works at once. "Mute the sound in the video of my sister" is a task for the AI.
+- **One thing per sentence.** "Open mail and mute the sound" is a task for the AI. Say it as two commands, and both work at once.
+- Small and capital letters do not matter. Politeness does not matter either: "Hey, could you please turn it down for me?" works.
+- If you have no AI, the bar says "This needs an AI", with the button "Choose an AI". See [Choosing your AI](choosing-your-ai.md).
+
+On a Mac, everything that clicks, types, moves a window or presses a key needs the permission "Control other apps". Screenshots
+and the grid need "See the screen". Windows has no such permissions.
+
+## Open, switch and close
+
+| You say | What happens |
+|---|---|
+| "open calculator", "start calculator", "launch calculator" | The app opens, or comes to the front: "Opened Calculator" |
+| "calculator" | The same. The full name alone is enough |
+| "switch to mail", "bring up mail", "pull up mail" | The same as "open" |
+| "open the browser" | The browser that you have chosen in your system |
+| "open photo" | Also finds an app called Photos. A missing "s" at the end is no trouble |
+| "open code" with two apps that fit | openctrl asks "Which one?". Say the name, "the first one", or "cancel" |
+| "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
+| "close window", "close this window" | Only the window in front |
+| "close tab" | Only the tab |
+| "force quit mail", "kill mail" | For an app that hangs. openctrl asks first, because what is not saved is lost |
+
+- If the app asks something, such as whether to save, openctrl tells you: "Mail asks something before it closes. Say “click” and
+  the name of the button."
+- The Finder and the Explorer are never ended, because they also show your desktop.
+- "Open the link", "open the file" and "open this message" mean a thing in the window, so the AI gets them. Without an AI, say
+  "click" and the name of it.
+
+## Go to a website
+
+| You say or type | What happens |
+|---|---|
+| `example.com` | Opens it in your browser |
+| "go to example dot com" | The same |
+| "open example dot com slash news" | Opens example.com/news |
+| "open example dot com in a new tab" | The same as without "in a new tab" |
+| "open the browser and look for a recipe" | The browser opens while you still speak. The rest is for the AI |
+
+- For rare endings, `https://` has to stand before the address.
+- openctrl opens only web pages, and refuses addresses that hide where they lead, such as `example.com`, an @ and then another site.
+- Names of sites that are always heard wrong: put them into the list ["Sites you say
+  often"](speaking.md#sites-that-are-heard-wrong).
+
+## Arrange windows
+
+| You say | What happens |
+|---|---|
+| "put this window on the left", "snap left", "left half" | The left half of the screen. The same with "right" |
+| "side by side", "put two windows side by side" | The two windows that you used last share the screen |
+| "maximize", "fill the screen" | As large as the screen |
+| "minimize", "hide this window" | Puts it away |
+| "full screen", "make this window full screen" | Full screen. On Windows only browsers and the Explorer know this |
+| "leave full screen", "exit full screen" | Back |
+| "move this window to the other screen" | To the next display |
+
+## Sound, light and music
+
+| You say | What happens |
+|---|---|
+| "mute", "sound off", "turn the sound off" | The sound is off. "Unmute" or "sound on" brings it back |
+| "louder", "turn it up", "volume up" | One step louder. "A bit louder" is the same step |
+| "quieter", "turn the music down" | One step quieter |
+| "volume 40", "set the volume to forty percent" | Exactly that loud, from 0 to 100 |
+| "brighter", "darker", "dim the screen" | One step |
+| "set the brightness to 40 percent" | **Windows only,** and only if the display allows it. On a Mac say "brighter" or "darker" |
+| "play the music", "pause the music" | The key for play and pause. It goes to whatever played last |
+| "next song", "skip this song", "previous song" | The next one, or the one before |
+| "dark mode", "light mode", "turn off dark mode" | The colors of the whole system |
+
+"Pause" alone means that a task shall wait. To pause a video in the window, say "press space".
+
+## Take a screenshot
+
+| You say | What happens |
+|---|---|
+| "take a screenshot" | The whole screen is saved: "The screenshot is in Desktop". With several displays, a Mac makes one file for each, and Windows one file with all |
+| "take a screenshot of mail" | Only the window of that app, also if something covers it |
+| "take a screenshot of this window" | Only the window in front |
+| "open the screenshot", "show me the screenshot you just took" | Opens the last one |
+
+openctrl is not in the picture. On a Mac it is saved where macOS saves its own, on Windows in the folder for screenshots.
+
+## Move through a page
+
+| You say | What happens |
+|---|---|
+| "scroll down", "page down", "scroll up" | Most of a page |
+| "scroll left", "scroll right" | To the side |
+| "go to the top", "scroll all the way down", "scroll to the end" | To the beginning or the end |
+| "go back", "go forward" | One page back or forward in a browser |
+| "reload", "refresh the page" | Loads it again |
+| "next page" | Presses the button of that name on a web page |
+| "zoom in", "zoom out", "normal size" | Larger, smaller, as before |
+| "find on this page" | Then say "type" and the word |
+| "next slide", "previous photo" | One further, or one back |
+
+## Click without a mouse
+
+**By name.** Say what stands on it:
+
+| You say | What happens |
+|---|---|
+| "click Save", "press Save", "tap Save" | Presses it: "Pressed Save" |
+| "click the save button", "click the inbox tab" | The word for the kind of thing helps if several have the same name |
+| "double click Report", "right click Report" | A double click, the right button |
+| "also select Report" | Adds it to what is selected in a list |
+| "tick I agree", "untick newsletter" | Sets a box on or off |
+| "choose India" | Chooses an entry. Only the whole name counts |
+| "click File", then "click Export" | On a Mac also the menus at the top of the screen |
+
+If several things fit, each gets a number, and you say the number.
+
+**By number.** If something has no name, or you do not know it:
+
+```
+You:       show numbers
+openctrl:  puts a number on everything that can be pressed
+You:       7
+openctrl:  presses it
+```
+
+"Double click 7", "right click 7", "also click 7" and "drag 7 to 12" work, too. "No" takes the numbers away, and after a minute
+they go by themselves. There is no 30, 40, 50 and so on, because "fifty" sounds like "fifteen".
+
+**By place.** In a drawing, a game or a map nothing has a name:
+
+```
+You:       show grid
+openctrl:  lays numbers over the window
+You:       31
+openctrl:  shows a finer grid in that place
+You:       12
+openctrl:  clicks there
+```
+
+"Drag 7 to 12" and "draw a line from 7 to 12" work in the grid as well.
+
+## Press keys
+
+| You say | What happens |
+|---|---|
+| "press enter", "press escape", "press tab" | That key. "Enter", "escape" and "backspace" also work alone |
+| "press down five times" | Up to 20 times |
+| "press command shift T", "press control C" | Several keys at once, with the names on your keyboard |
+| "press F5" | F1 to F12 |
+| "copy", "cut", "paste", "undo", "redo", "select all", "save" | The shortcut of your system. You do not have to know it |
+| "new tab", "close tab", "next tab", "reopen the last tab", "new window" | In a browser or a file manager |
+| "print" | Opens the print window. Say "print" once more to print |
+| "address bar" | Then say "type" and the address |
+
+## Write
+
+| You say | What is written |
+|---|---|
+| "type hello world" | hello world, where the caret is. The caret is the line that blinks where you write |
+| "type hello Sam comma new line thank you" | `hello Sam,` and in the next line `thank you` |
+| "type shoes in the search field" | shoes, into that field |
+| "type spelled S A R A" | Sara |
+| "new line", "new paragraph" | A new line. openctrl does not send your message with it |
+
+- openctrl only types. It sends nothing until you say "press enter" or "click send", or tell your AI to send it.
+- Signs that you can say while you type: comma, full stop, question mark, exclamation mark, open bracket, close bracket, open
+  quote, close quote, new line, new paragraph. Only when you speak.
+- For a minute, your next sentences can go on with the same text. openctrl asks "Write it", "Do it" or "Neither" if it cannot know
+  which you mean.
+- "Type a reply to Sam" is for the AI, because somebody has to think of the words. "Type" and just your words needs none.
+- To speak a longer text into any field, hold the key for dictation instead: [Speaking](speaking.md#dictate-into-any-field).
+
+## Correct what you wrote
+
+| You say | What happens |
+|---|---|
+| "scratch that" | Takes out what openctrl typed last |
+| "replace five with six" | Changes the word |
+| "change the word five to six" | The same |
+| "insert really before good" | Adds a word |
+| "delete the word maybe" | Takes it out |
+| "select the word maybe" | Marks it. "Delete that" then takes it out |
+| "capitalize london" | London |
+| "no, not Sam, Kim" | Changes the name in the text that was just typed |
+| "replace Sarah with S A R A" | Letter by letter, if a name is always heard wrong |
+
+They work in the text that has the caret, and in English only. If the words are there more than once: "Say some of the words
+around them too."
+
+## Take something back
+
+| You say | What happens |
+|---|---|
+| "undo" | The undo keys in the window in front |
+| "undo that" | What openctrl did last, up to 5 minutes ago. If no key can do it, the AI does the opposite. If openctrl did nothing in that time, it is the same as "undo" |
+| "put it back" | The AI puts it back where it was |
+| "that's not what I meant", "I meant Kim" | The AI hears it as a correction, and a remembered task that was wrong is forgotten |
+
+What was sent, paid or deleted for good, nobody can take back.
+
+## Be quiet in a call
+
+While another app uses the microphone, "mute" and "unmute" mean your own microphone, and not the sound of the others. The window
+of the call has to be in front. For the sound of the computer, say "mute the sound". Hands-free, openctrl hears only "stop" in a
+call, so hold the key while you say this.
+
+## Settings, the bar and the AI
+
+| You say | What happens |
+|---|---|
+| "open your settings" | The settings of openctrl. "Open settings" alone means those of your system |
+| "close this window" | Closes the settings, if they are in front |
+| "move the bar to the top", "put the bar in the middle" | Another place for the bar |
+| "move the bar to the other screen" | The next display |
+| "use Claude Code", "use Codex", "switch your AI to OpenRouter" | Another AI from now on: "I think with Codex now" |
+| "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
+| "which AI are you using?" | Its name, the model and the effort |
+| "stop listening" | The microphone goes off |
+| "bye", "that's all", "close the bar" | The bar closes |
+
+## What needs an AI
+
+Everything where somebody has to look at the screen, choose, think or write. Some examples of sentences:
+
+| You want | You say, for example |
+|---|---|
+| To know what is on the screen | "What does this page say about the price?" |
+| To find something | "Find the mail with the invoice from May" |
+| To write | "Answer this mail and say that I come on Friday" |
+| To fill in a form | "Fill in the form with the address in this mail" |
+| To sort | "Move all pictures on the desktop into a folder called Pictures" |
+| To calculate | "18 minus 23", and then "add 11 to that" |
+| To change a text | "Make this paragraph shorter" |
+| To be shown the way | "Where do I change my password here?" |
+| To draw | "Draw a house with a red roof" |
+| To understand a clip | "What do they say in this video?" |
+| To wait for something | "Tell me when the download is done" |
+| To hold a conversation | "Ask Kim in the chat which day suits, and agree on one" |
+| To get a small program | "Write a game in which a ball jumps over boxes" |
+
+Good to know:
+
+- It works in the app in front, or opens the one that is needed.
+- Drawings, conversations, long waits, software and clips are built and tested with made-up apps. Few or none of them were tried
+  with a real AI on a real screen before 0.1.0. More: [Whole jobs](whole-jobs.md).
+- openctrl cannot see well yet what is on a sheet already, so changing a drawing works worse than making a new one.
+- To hear what plays needs macOS 14.2 or later, or Windows. It never happens during a call.
+- openctrl never works in banks and password managers, and it types nothing into a terminal. See [Safety](safety.md).
+- openctrl keeps no calendar. "Send it tomorrow" or "every day at five" is not possible, and it says so.
+- How often it does the right thing: see the [benchmark](../benchmarks/README.md).
+
+### How to say it
+
+| Better | Because |
+|---|---|
+| "Send Kim the message: I am ten minutes late" | If you name the person and the words, openctrl need not ask. It shows you words that the AI thought of before they go out |
+| "Buy the blue one, for at most 20 dollars" | A price that you name is compared before it pays |
+| "Delete the three oldest screenshots" | Say "delete" if you mean it. With the questions switched off, openctrl leaves out what your words did not order, and says so |
+| "Open the mail from Kim and tell me what she wants" | Say where to look if there are several |
+| "Write it, but do not send it yet" | What you forbid or put off counts |
+
+## Questions instead of orders
+
+Not everything is something to do. A question gets an answer in the bar:
+
+| You ask | What happens |
+|---|---|
+| "How far is the moon?" | The AI answers at once, and nothing is opened or pressed |
+| "What does the last mail say?" | It opens what it has to read, and answers |
+| "Where do I turn off the sound here?" | The answer stands beside the button, with a frame around it |
+| "What can you do?" | It tells you |
+
+A long answer: "scroll down", "read on" and "more" move it, and "back up" goes back. "Copy that" copies it, and "close" puts it
+away.
+
+"Did you open mail?" is a question, too. Nothing opens because of it.
+
+## Tasks of many steps
+
+You can say all of it in one go:
+
+```
+open the mail from Kim, save the picture in it on the desktop, and tell her thanks
+```
+
+- The bar shows each step. You do not have to wait for it with the next words: anything you say while it works is a correction.
+
+| While it works you say | What happens |
+|---|---|
+| "The other folder" | It hears that and goes on with it |
+| "No" | It waits: "What should I do instead?" Your next words count together with the "no" |
+| "Wait" | It waits: "Say “go on” when I should continue" |
+| "Stop", or Esc twice | It ends. What is done stays done |
+| "Thanks", "okay" | It just goes on |
+| "Bye" | It goes on, and stops listening when it is done |
+
+- If you **type** a new command while a task runs, that ends the task, and the new one begins.
+- A step that sends, pays, submits or deletes is never repeated by itself.
+- After 30 rounds with the AI, openctrl asks whether it goes the right way: "This takes longer than usual". With the questions
+  switched off, that is after 120.
+- If it would cost more than your limit: "This would cost more than you allowed". "Go on" allows a bit more.
+- A task that went well can be [remembered](saved-tasks.md), and runs without the AI the next time. Tasks with "this", "it" or
+  "the two invoices" are never remembered, because the words mean something else the next time.
+
+## One command after another
+
+The next command knows the last ones:
+
+```
+You:       18 minus 23
+openctrl:  -5
+You:       add 11 to that
+openctrl:  6
+```
+
+- openctrl keeps the last 12 commands for one hour, only in its memory, never on the disk.
+- "Forget that", "start over" or "new conversation" begins anew: "Forgotten. We start afresh".
+- You need not wait until an app has opened. "Open mail", and right after it "new window": the second one waits until the app is
+  there, up to 10 seconds.
+- If the app did not come: "Mail did not open", and the rest is not done.
+- Two halves of a sentence for the AI are put together if the first one still waits: "make a new note", and after a breath "called
+  plan".
+
+## Stop, wait, go on
+
+These words count only if you say nothing else.
+
+| You say | What happens |
+|---|---|
+| "stop", "cancel", "enough", "never mind", "don't" | Ends the task: "Stopped" |
+| "wait", "pause", "hold on", "one second", "not yet" | The task waits |
+| "go on", "continue", "keep going", "do it" | It goes on, also with a task that was not finished, for an hour |
+| "try again", "try once more", "one more time" | Does it again. Refused if a part of it may have been done already |
+| "no", "not that one", "wrong" | "What should I do instead?" |
+| "forget that", "start over" | Forgets the talk before |
+| "thanks", "great", "okay" | Nothing |
+| "bye", "that's it", "go away" | Closes the bar |
+
+"Stop the music" and "cancel my subscription" are no such words.
+
+## Yes, no and numbers
+
+| openctrl asks | You say |
+|---|---|
+| Something harmless, such as "Which one?" | "Yes", "no", the name, "the second one", "the last one" |
+| Whether to send, pay or delete | "Yes" **with the number on the card,** such as "yes 47", so that a film in the room cannot say it for you |
+| For another program on your computer, such as a coding agent | Only "no" works by voice. A yes needs a click or a key |
+
+- "No", or what to do instead, always works: "No, send it to Kim".
+- After two wrong numbers, only a click or a key can say yes.
+- If an app asks something, and not openctrl, say "click" and the name of the button.
+
+Which things are asked, and how to switch that off: [Safety](safety.md).
+
+## In an Indian language
+
+A few commands work without an AI in Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati,
+Punjabi, Odia and Urdu, also in Latin letters:
+
+| You say | What happens |
+|---|---|
+| "Calculator खोलो", "calculator open pannu", "Mail kholo" | Opens it |
+| "Mail बंद करो", "Mail மூடு", "Mail close pannu" | Closes it |
+| "रुको", "நிறுத்து", "ఆపు", "ನಿಲ್ಲಿಸಿ", "থামো", "ruko" | Stop |
+| "एक मिनट", "இரு", "oru nimisham" | Wait |
+| "जारी रखो", "தொடரு" | Go on |
+| "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
+| "screenshot lo", "screenshot edu" | Takes a screenshot |
+| "volume up karo", "scroll down pannu" | An English command with "do" behind it |
+
+Everything else goes to your AI in your own words, and it answers in your language. The words are not checked by people who speak
+these languages yet. How well the speech is understood in your language: [Speaking](speaking.md#languages).
+
+## If it did not work
+
+| The bar says | Do this |
+|---|---|
+| "This needs an AI" | The sentence is none of those on this page. Say it as here, or [choose an AI](choosing-your-ai.md) |
+| "I see nothing called “X” here." | Say "show numbers", and then the number |
+| "I see no field called “X” here." | "Show numbers", and then the number of the field |
+| "The caret is in no text field." | Say "click" and the name of the field first |
+| "Mail came to the front. Say it once more if you mean this window." | Another window came up while you spoke. Say it again if you mean that one |
+| "Please say that again" | Half of it got lost |
+| "I only caught a translation of that." | Say it again in your own words |
+| "Nothing is running" | You said "stop" or "wait", and nothing was at work |
+| "Part of it may have been done already." | Look first, and then say the command itself again |
+
+All messages: [Messages](../reference/messages.md). More help: [Troubleshooting](troubleshooting.md).

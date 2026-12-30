@@ -1,0 +1,630 @@
+# Extending openctrl
+
+**The short answer.** Find your change in the table, touch the files in its list, add the tests that stand there, and run
+`scripts/check.sh`. Many lists in the code are matched without a catch-all, so the compiler shows you the places that you forgot.
+The places that it cannot show are marked, and some of them are safety rules.
+
+| You want to add | Go to | How much work |
+|---|---|---|
+| A command that runs without an AI | [A local command](#a-local-command) | Small |
+| A setting | [A setting](#a-setting) | Small |
+| An AI service with a known format | [An AI service](#an-ai-service) | Small |
+| A language | [A language](#a-language) | Small to large |
+| A step for the AI | [A step](#a-step) | Middle |
+| An agent of the person, such as Codex | [An agent](#an-agent) | Middle |
+| A safety rule, a forbidden app or site | [safety-rules.md](safety-rules.md#how-to-add-a-rule) | Small to middle |
+| An operating system | [An operating system](#an-operating-system) | Large |
+
+Read [how-it-works.md](how-it-works.md) first if you do not know the parts. All paths below begin in the folder of the repository,
+and the core is `crates/openctrl-core/src`. Everything here describes version 0.1.0.
+
+The examples are made up in the style of the code. None of them was compiled.
+
+## Rules that count for every change
+
+1. Every click, key and text goes through `Rules::judge` and `Desktop::act`. `act` takes only an `Approved`, and only `safety.rs`
+   can make one.
+2. Only `openctrl-desktop` and `openctrl-ui` may depend on one operating system.
+3. The core has no network, no screen and no clock of its own that a test has to wait for. Its tests use a fake desktop and
+   written replies.
+4. No brand names, except for systems, dependencies, the AI that a person chooses, ids in the safety lists and license notices.
+5. No code, text or picture from another app. Everything is published under the Apache License 2.0.
+6. What costs, sends or deletes is never repeated by itself.
+7. Keys go into the key store of the system. Logs hold no words of the person and nothing from the screen.
+8. Do not change the tests in `tests/acceptance/`. If one looks wrong, say so.
+9. A finished feature updates its row in `docs/design/feature-coverage.md` and the `README.md` in the same commit.
+
+## A local command
+
+A command that works without an AI, such as "mute" or "dark mode on". It has to be certain: English words, and only if all of them
+fit. An Indian word for "do" may stand behind them, such as "scroll down करो" (`indian::without_do`).
+
+| Kind | File | Type |
+|---|---|---|
+| Something of the computer: volume, brightness, windows, screenshots, closing | `local.rs` | `Local` |
+| Something in the window in front: a click by name, keys, numbers, a grid, dictated text | `touch.rs`, `touch/*.rs` | `Touch` |
+| Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
+| Short words while something runs: stop, wait, again | `short.rs` | `Short` |
+| Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+
+### Other words for a command that exists
+
+Add them to the pattern in `local.rs`. Then add a line to the tests at the end of the same file: one for the new words, and one
+for words that sound alike and must not do it.
+
+```rust
+fn mode(thing: &[&str]) -> Option<Dial> {
+    match thing {
+        ["dark" | "night", "mode"] => Some(Dial::DarkMode),   // "night" is new
+        ["light", "mode"] => Some(Dial::LightMode),
+        _ => None,
+    }
+}
+```
+
+### A new dial
+
+A dial is something of the computer that can be turned or switched, such as `Dial::DarkMode`.
+
+| File | What |
+|---|---|
+| `action.rs` | The new variant of `Dial` |
+| `steps.rs` | Its name for the AI in `DIALS`, or in `LEVELS` if it takes a number. Not found by the compiler |
+| `local.rs` | The words for it, what `done()` says, and `SUGGESTED` if it should be offered while typing. The words: not found |
+| `task/words.rs` | `adjusting`: what the bar shows while it happens |
+| `safety/judge.rs` | `adjust`: whether it asks. It has a catch-all that lets it go, so look at it. Not found by the compiler |
+| `learned/deed.rs` | `DialName`, for saved tasks |
+| `learned/fixed.rs` | Whether it does the same on every day. The catch-all says no |
+| `crates/openctrl-desktop/src/mac/dials.rs` | Doing it on a Mac |
+| `crates/openctrl-desktop/src/windows/dials.rs` | Doing it on Windows |
+| `safety/tables.rs`, `safety/random.rs` | A line in `harmless()` or `risky()` |
+
+If one system cannot do it, return `Trouble::Failed` with a sentence for the person. Never do something similar instead.
+
+### Checklist
+
+- [ ] All words have to fit. "Mute the thread" must not mute the computer.
+- [ ] Every suggestion is also understood. A test in `local.rs` checks that.
+- [ ] The answer after it is a short sentence about what is true now, such as `Dark mode is on`.
+- [ ] The pages [commands.md](../reference/commands.md) and [everything-you-can-say.md](../guide/everything-you-can-say.md) are up
+  to date.
+
+## A step
+
+A step is one line of what the AI sends: `{"do":"hover","control":7,"n":1}`. There are 39 in version 0.1.0, all in `OFFERS` in
+`steps.rs`. First ask whether an existing one can do it. Every step makes the list longer that each request carries.
+
+There are two kinds:
+
+- **An `Action`** works an app. It needs a target, the rules and both systems.
+- **Another `Step`** does something else: look, wait, ask, answer, write a file.
+
+### An action
+
+Say you add a click with the middle button, `middle_click`.
+
+| File | What | Found by the compiler |
+|---|---|---|
+| `action.rs` | `MiddleClick(ControlId)`, with a sentence that says what it does | |
+| `steps.rs` | `OFFERS`, a line in `meaning`, `kind` for a new part, the table `all()` in the tests | no, but by a test |
+| `safety/judge.rs`, `effect` | Which rule judges it | yes |
+| `safety/judge.rs`, `aim` | **Every step that clicks belongs here.** Else it may hit the middle of a whole page | **no** |
+| `safety/reach.rs` | `only_looks`, only if it never changes anything | no |
+| `safety/typing.rs` | `selects_much`: whether it can select a lot of text | no |
+| `early.rs` | `Moved::touches`: which control it names | yes |
+| `task/step.rs`, `can_commit` | Whether a second time could be too much | yes |
+| `task/step.rs`, the others | `commits_late`, `finishes`, `only_looks`, `as_shown` | **no** |
+| `task/conversation.rs` | `has_done`: whether it can open another chat | no |
+| `task/words.rs` | `doing`: what the bar shows, such as `Pointing at …` | yes |
+| `task/memory.rs` | `controls_of`: which controls it names | yes |
+| `learned/deed.rs` | Whether a saved task may do it, and how it is written down | yes |
+| `task/fake/world.rs`, `task/fake/rules.rs` | What the fake desktop does with it, and what the fake rules ask | in part |
+| `crates/openctrl-desktop/src/mac/find.rs`, `mac/act.rs` | Finding and doing it on a Mac | yes, on a Mac |
+| `crates/openctrl-desktop/src/windows/find.rs`, `windows/act.rs` | The same on Windows | yes, on Windows |
+
+The entry, its meaning and its test:
+
+```rust
+// OFFERS: the name, what the AI is told, the parts. A "?" at the end of a part means that it can be left out.
+("middle_click", "Clicks a control with the middle button. In a browser, a link opens in a new tab.", &["control"]),
+
+// meaning()
+"middle_click" => Action::MiddleClick(parts.control("control")?),
+
+// the table all() in the tests
+(
+    r#"{"n":1,"do":"middle_click","control":7}"#,
+    Step::Do(Action::MiddleClick(seven)),
+),
+```
+
+Do not forget the number in the type `[Offer; 39]`. In `effect`, choose the strictest rule that something similar has. A middle
+click presses, so it is judged like a press, and it belongs in `aim`, too:
+
+```rust
+// effect()
+Action::Press(_) | Action::MiddleClick(_) => self.press(control).and(|| self.overwrite(control)),
+
+// aim(), in the list of what clicks
+Action::Press(_) | Action::MiddleClick(_) | Action::Also(_) // and the others that stand there
+```
+
+Then look at every place that names a similar step, because no list is complete for ever:
+
+```bash
+rg "Action::(DoubleClick|RightClick)" crates
+```
+
+### A step that is no action
+
+| File | What |
+|---|---|
+| `ai.rs` | The new variant of `Step` |
+| `steps.rs` | `OFFERS` and `read_step` |
+| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that |
+| `task/run.rs` | `take`: what happens |
+| `early.rs` | `Moved::touches` |
+| `task/rules.rs` | One sentence for the AI, if it would not use it rightly without |
+
+### Limits that a step has to keep
+
+- Numbers have a lower and an upper limit. What is too large is refused, not shortened in silence.
+- Every part that is missing, unknown, doubled or of the wrong kind makes the whole step invalid. The AI hears which one it was.
+- Everything that comes back to the AI is `Masked`.
+- Waiting looks at the signal and at the person's words all the time, and it has an upper limit.
+
+### Tests
+
+| Test | Where |
+|---|---|
+| `every_step_means_exactly_one_thing` | `steps.rs`. It fails until your step is in the table |
+| `what_the_ai_is_offered_is_what_openctrl_understands` | `steps.rs` |
+| `a_coding_agent_gets_only_the_steps_that_work_the_apps` | `steps.rs`. Decide whether an agent gets it |
+| A line on both sides in `safety/tables.rs`, and one in the random tests | [safety-rules.md](safety-rules.md#the-tests) |
+| A task with the fake desktop | `task/tests.rs`, or the file for that subject |
+| On a real screen | `mac/on_screen.rs` and `windows/on_screen.rs` in `crates/openctrl-desktop/src` |
+
+Then update [../reference/steps.md](../reference/steps.md).
+
+## A setting
+
+All settings are in the struct `Settings` in `settings.rs`, and in the file `settings.json`.
+
+1. **The field**, with a sentence that says what it means when it is on.
+2. **Its first value** in `Default for Settings`. Whatever is risky or costs money is off at first.
+3. **Reading it** in `Settings::read`. A damaged value falls back to the first one, and the others stay.
+4. **The tests** in the same file: `changed()` needs another value than the first one. `everything_comes_back_as_it_was_written`
+   then checks the file. Look at `nothing_risky_is_on_at_first`, too.
+5. **The switch** in `crates/openctrl-ui/src/settings.rs`, or in one of the pages in `crates/openctrl-ui/src/settings/`.
+6. **A test of the window** in `crates/openctrl-ui/src/settings.rs`.
+7. **Using it.** `RealTools` in `crates/openctrl/src/tools.rs` reads the settings anew for every task, so a change counts from the
+   next one on. The core never reads the file. It gets what it needs as a value.
+
+A made-up example, in the order of these steps:
+
+```rust
+// crates/openctrl-core/src/settings.rs, in struct Settings
+/// The computer reads aloud what came of a task.
+pub reads_aloud: bool,
+
+// in Default for Settings
+reads_aloud: false,
+
+// in Settings::read
+reads_aloud: file.take("reads_aloud", first.reads_aloud),
+
+// in changed(), in the tests
+reads_aloud: true,
+
+// crates/openctrl-ui/src/settings.rs or settings/<page>.rs
+const SWITCH: &str = "Read answers aloud";
+let on = self.preferences.read(cx).settings().reads_aloud;
+let turn = cx.listener(move |this, _, _, cx| {
+    this.change(cx, |settings| settings.reads_aloud = !on);
+});
+row(SWITCH, "The computer reads what I answer.", theme, switch(SWITCH, on, theme, turn))
+
+// the tests in crates/openctrl-ui/src/settings.rs
+#[gpui::test]
+fn answers_can_be_read_aloud(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.click("Read answers aloud", cx);
+    assert!(desk.settings(cx).reads_aloud);
+}
+```
+
+If the switch is on another page than the first one, the test clicks the name of that page before, such as
+`desk.click("Saved tasks", cx)`.
+
+Good to know:
+
+- The file is written as a whole. What this version does not know stays in it (`unknown`), so that nobody loses a setting by going
+  back and forth between versions.
+- If the setting keeps openctrl away from something, add its name to `protects` in `crates/openctrl/src/home.rs`. If such an entry
+  is damaged, openctrl must not simply go on as if nothing were forbidden.
+- A key or a password never belongs into the settings. It goes into the key store (`openctrl_desktop::keys`).
+- Update [../reference/settings-file.md](../reference/settings-file.md) and [../guide/settings.md](../guide/settings.md).
+
+## An AI service
+
+Three cases. Look at which one is yours.
+
+### It speaks the common format
+
+Most services and local model servers do: `POST …/chat/completions` with tools and streaming. A person can already use such a
+service today, by entering its address in the settings. To offer it by name, there are two lists:
+
+| List | File | What it holds |
+|---|---|---|
+| The short one, shown first | `KNOWN` in `crates/openctrl-drivers/src/provider.rs` | 12 services |
+| The long one, found by searching | `third-party/models.dev/services.tsv` | Id, name and address, with tabs in between |
+
+```rust
+// KNOWN, and the number in its type goes up by one
+service("Example AI", Speaks::Common, "https://api.example.com/v1"),
+
+// a server on this computer needs no key
+Known {
+    needs_key: false,
+    ..service("Example Server", Speaks::Common, "http://localhost:9000/v1")
+},
+```
+
+The key of whoever uses the service goes to this address. So take it only from the documentation of the service itself. After a
+change of `services.tsv`, run `scripts/new-models.sh`. It writes `models.tsv` and stops if the public list has another address for
+a service.
+
+`tested` stays `false` until somebody has tried it with a real key before a release.
+
+### It has a format of its own
+
+Then it needs a new variant of `Speaks`, and the crate `rig-core` has to know the format.
+
+| File in `crates/openctrl-drivers/src` | What |
+|---|---|
+| `provider.rs` | `Speaks`, the entry in `KNOWN`, and `tells_cost`, `lets_choose_effort`, `wants_thinking` |
+| `connection.rs` | Which client is made |
+| `talk.rs` | `settings`: only what this service is known to take. An unknown setting makes some of them refuse everything |
+| `offers.rs` | How its models are listed |
+| `level.rs` | Which levels of thinking a model has |
+| `thinking.rs` | If its thoughts have to be sent back |
+| `trouble.rs` | What its errors mean |
+
+### It has new prices
+
+The tables `ANTHROPIC` and `OPENAI` in `provider.rs` hold dollars for a million tokens. Write the day on which you read them
+beside them. The sum that openctrl shows is an estimate.
+
+### What a driver has to guarantee
+
+The trait is `Ai` in `ai.rs`:
+
+```rust
+fn ask(&self, request: &Request, signal: &Signal, each: &mut dyn FnMut(Step) -> ControlFlow<()>) -> Result<Reply, AiTrouble>;
+fn used(&self) -> Usage;
+fn sees(&self) -> bool;
+```
+
+- `each` gets a step as soon as it is complete, and never a half one. After `Break`, nothing more is read than what tells the
+  costs.
+- `signal` is looked at while nothing arrives, at least every 20 ms. After a stop it returns `AiTrouble::Stopped`.
+- A request is sent again only as long as `each` has got nothing.
+- Every error becomes the right `AiTrouble`, with words for the person. The key never stands in it.
+- `used` counts everything that costs, also what broke off.
+- `sees` is `true` only if the model takes pictures.
+- Nothing of the request gets into a log.
+
+### Tests
+
+Nearly all of them are in `crates/openctrl-drivers/src/tests/`, against a small server on this computer. No key and no internet
+are needed.
+
+| Test | What it holds |
+|---|---|
+| `every_service_is_understood` | A whole reply of each format |
+| `a_reply_that_breaks_off_anywhere_gives_whole_steps_or_nothing` | The reply is cut at every place |
+| `nothing_is_asked_again_when_a_step_may_have_run` | No step runs twice |
+| `every_service_is_asked_at_its_own_place` | The address |
+| `a_key_goes_only_where_a_key_belongs` | The header, and nowhere else |
+| `an_unknown_service_gets_only_what_all_of_them_know` | No setting that could make it refuse |
+| `every_known_service_can_be_chosen_by_its_name` | In `provider.rs`: https, or a server on this computer without a key |
+
+Then update [../guide/choosing-your-ai.md](../guide/choosing-your-ai.md).
+
+## An agent
+
+Two directions are easy to mix up:
+
+- **openctrl thinks with an agent of the person**, on the plan that they have. That is this chapter.
+- **An agent works through openctrl**, over MCP. That works with every program that speaks MCP. Only the line for connecting it
+  can be added, in `agents` in `crates/openctrl/src/services.rs`. See [../guide/mcp.md](../guide/mcp.md).
+
+**Before any code:** the company of the agent has to allow that another app starts it on a plan. If it does not, people can lose
+their account. openctrl starts the program that is installed, and never reads or passes on its sign-in. Write down where the
+permission stands.
+
+There are two ways to talk to one:
+
+| Way | `leads()` | Who runs the loop | Examples |
+|---|---|---|---|
+| openctrl asks for one reply at a time | `false` | openctrl | Claude Code, Codex |
+| The agent does the task and calls a tool of openctrl for its steps | `true` | The agent | Antigravity, OpenCode, over ACP |
+
+| File in `crates/openctrl-drivers/src` | What |
+|---|---|
+| `own_agent.rs` | `AgentKind`, `ALL`, `name`, `about`, `is_on_a_plan`, `leads`, `offers`, `starts_sign_in`, `hear`, `pays_by_use`, `sees`. `offers` and `hear` have a catch-all that takes a new one for ACP |
+| `own_agent/home.rs` | The name of its program, and the folders in which it can lie |
+| `own_agent/pool.rs` | How it is started. A new agent that leads goes through `acp::start` by itself |
+| `own_agent/<name>.rs` | Its arguments, what its lines mean, and how it is asked for its models |
+| `own_agent/acp.rs` | What is different for this one, if it speaks ACP |
+
+Of the crate `openctrl`, only `services.rs` changes: `ALSO`, if people have another name for it.
+
+What has to hold for every agent:
+
+- **Its own tools are off,** because what they do never comes past the safety rules. Some programs do not let every tool be
+  switched off. If one shows up all the same, the reply ends (`Heard::OwnTool`).
+- **The settings of the person do not count,** as far as the program allows that: no project files, no hooks, no other servers.
+- **It pays with the plan.** If it is set to something that costs money for every use, openctrl says so and does not start
+  (`pays_by_use`), because it could not keep the limit for a day. OpenCode is the exception: there the person can connect services
+  that cost money, and it tells the costs only at the end of a turn.
+- **It ends.** A process that waits for a request is kept for 120 s (`KEEP`), and at most 2 of them (`MOST`). One that is no
+  longer needed has 2 s to end by itself (`TO_END`), and then it is ended together with all that it started.
+- **A tool of openctrl listens only on this computer**, at `127.0.0.1`, on a port that is different every time, with a secret.
+
+Tests: `own_agent/tests.rs` for the first way, `own_agent/lead_tests.rs` for the second one. They use a made-up program instead of
+the real one.
+
+## A language
+
+"openctrl speaks my language" is four different things. Each one works without the others.
+
+| What | Where | Without it |
+|---|---|---|
+| Speech is turned into text | `crates/openctrl-speech/src` | The person types |
+| The AI understands the request | Nothing to do, the AI knows many languages | |
+| Commands without an AI | `indian.rs` and `indian/`, English in many files | The AI does it, a little later |
+| The safety rules know the words on buttons | `safety/foreign.rs` | openctrl asks more often |
+
+### Speech on the computer
+
+1. `language.rs`: an entry in `LANGUAGES` with code and name, such as `language("de-DE", "German")`. The number in its type goes
+   up.
+2. `small.rs` or `model.rs`: the model that knows it, with address, size in bytes, SHA-256, files, license and the codes of its
+   languages. The first one that knows a language is the best one for it.
+3. The license of the model has to allow that openctrl offers it, and its text comes along.
+
+```rust
+small(
+    "small-xx",
+    "xx.tzf.gz",
+    34_000_000,                                     // bytes of the file that is loaded
+    "0000…0000",                                    // its SHA-256
+    &["xx.tzf"],
+    &["xx-XX"],
+),
+```
+
+Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
+`every_model_comes_with_the_license_that_it_asks_for`, `no_two_models_share_a_folder_or_a_file`,
+`whoever_has_chosen_nothing_gets_a_small_one`.
+
+### Speech with Sarvam
+
+`LANGUAGES` in `crates/openctrl-cloud-speech/src/messages.rs` holds the 23 entries that the service knows.
+
+### Commands without an AI
+
+For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
+correct them:
+
+| List | Meaning |
+|---|---|
+| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
+| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
+| `SHORT` | Whole short answers |
+| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
+| `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
+
+**A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
+a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
+counts: if in doubt, a word is no order.
+
+For any other language there is no such file yet. Make one like `indian.rs`, and use it in the same places: `rg "indian::"` shows
+them.
+
+### Words on buttons
+
+`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. Two more
+places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` in `safety/money.rs`.
+
+## An operating system
+
+Version 0.1.0 runs on macOS and Windows. On Linux the core and its tests run, and `main` only says
+`openctrl runs only on macOS and Windows so far.` These things are prepared for it: `System::Linux` with a text for the AI in
+`task/computer.rs`, the local connection in `openctrl-desktop/src/link/unix.rs`, and the plain half of `seen/`, which every system
+can use.
+
+### The order of work
+
+1. **`Desktop`**, first only `look`. Then an AI can answer questions about the screen.
+2. **`find` and `act`**, with the checks before each input, and **`StopWatch`**. Never one without the other.
+3. **`settle`**, pictures and the words in them.
+4. **The key store**, apps, permissions, the lock of the screen.
+5. **The windows of openctrl**: the bar, the settings, the shortcut.
+6. **Speech**: microphone, the key that is held.
+7. **Installer and updates**: see [release-and-update.md](release-and-update.md).
+
+### The trait `Desktop`
+
+It is in `screen.rs`. Everything that decides something with what was read is already in `openctrl-desktop/src/seen/`. Read the
+window into a list of `seen::tree::Node`, and use what is there.
+
+| Function | Needed | Without it |
+|---|---|---|
+| `look(picture)` | always | |
+| `find(action, look)` | always | |
+| `act(approved, signal)` | always | |
+| `settle(limit)` | always | |
+| `look_at_front(picture)` | to be faster | `look` runs, and reads the names of the other windows, too |
+| `words(picture)` | for an AI that sees | No picture ever leaves the computer |
+| `copies()` | to know that something was copied | Nobody can tell |
+| `in_front()` | for dictation into a field | Nobody can tell what has the keyboard |
+| `out_of_sight(look, controls)` | for "show numbers" | Numbers also stand on what is covered |
+| `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
+| `person_left()` | to let the display go dark | It stays on |
+
+What the four main ones have to guarantee:
+
+**`look`**
+
+- It reads the front window, and never hangs at a huge page. Both systems stop after 1 s (`LOOK`) and tell with `cut` that
+  something is missing.
+- The value of a password field is never in it.
+- In a browser, an address that cannot be read is `Some(Err(Unreadable))` and never `None`. `None` means that this is no browser.
+- The picture shows the same moment as the controls, and only the windows of that app.
+- The numbers of the controls count for this look only. Both systems keep the last 64 looks, because an AI plans many steps from
+  one.
+
+**`find`**
+
+- It finds the control again by role, name, place and row. If several fit, it says `Trouble::Several`. If none does,
+  `Trouble::Gone`.
+- Everything in the `Target` comes from the system at this moment, never from the look or from the AI.
+
+**`act`**
+
+- It looks at the signal and at the lock first.
+- It accepts only the action and the target that `find` found last. Then it searches once more and compares.
+- Before each single input: signal, focus, signal.
+- If something was sent and nobody knows what came of it, it says `Trouble::Unclear`.
+
+**`settle`**
+
+- It waits for signals of the app, and never longer than `limit`.
+
+**The fields of `Target` decide how good the rules are.** The meaning of each stands beside it in `screen.rs`. An empty field is
+not always the safe one:
+
+| If this is missing | The rules |
+|---|---|
+| `complete` is `false` | are stricter: nothing is sent without a question |
+| `language` | are stricter: words that they do not know ask |
+| `runs` | **are milder:** a file is judged by its name alone, so a program that is not called like one opens without a question. Only in the file manager of Windows a name without a known ending asks, as long as it is not `Some(false)` |
+| `window.address` is `None` | **are milder:** they take the window for something else than a browser, and look at no page |
+| `inner_pages` | **are milder:** a payment page inside a shop is not seen |
+| `pressed_by_key` | **are milder:** Return is not judged as the button that it presses |
+| `menu_item` | **are milder:** a shortcut is judged by its keys alone, and not by the command of the app |
+| `control.frame` is `false` | **are milder:** a click into the middle of a whole page is allowed |
+| `selected_text` | **are milder:** a long text that is selected can be replaced without a question |
+| `names_there` | **are milder:** a name that the app gives to a point, such as the line of an order on a chart, is not judged |
+| `fields`, with `complete` set to `true` | **are milder:** nobody sees that a text is written which a button would send |
+| `ticked`, `chosen` | **are milder** when questions are off: something that a shop has chosen in advance is not noticed |
+| `selected` | cannot say in the question which files it is about |
+
+So if the system cannot tell one of the milder ones, `find` has to fail, say `Some(Err(Unreadable))` for an address, or leave
+`complete` at `false` for what stands around the control.
+
+Three things that are easy to forget:
+
+- `openctrl` must not see its own windows as something to work in, and they must not be in a picture for the AI.
+- A computer that is locked or shows a question of the system is no place to work in (`Trouble::Locked`).
+- One answer of an app that hangs must not hold up a task. Both systems wait at most 250 ms for one.
+
+### Everything else that the system has to give
+
+The app calls these functions of `openctrl-desktop` by the same names on both systems. Each system has a few more for itself, such
+as `stop::who_hides_keys` on a Mac.
+
+| Module | Functions |
+|---|---|
+| `stop` | `StopWatch::start`, `StopWatch::for_task(signal)`, `StopWatch::prove(limit) -> StopProof` |
+| `press` | `last_press() -> Press` |
+| `session` | `is_locked`, `StayAwake::new` |
+| `keys` | `keep`, `read`, `is_there`, `forget` |
+| `apps`, finding | `installed`, `id`, `of_process`, `browser`, `editor`, `file_manager`, `for_pages` |
+| `apps`, opening | `open`, `visit`, `show_in`, `open_settings` |
+| `permissions` | `Permission::ALL`, `granted`, `ask`, `wait`, `can_control` |
+| `hold` | `CHOICES`, `HoldWatch::start`, `HoldWatch::is_watching` |
+| `microphone` | `list`, `record`, `permission`, `ask`, `computer_plays`, `others_record`, `who_records`, `SETTINGS` |
+| `playing` | `Playing::of`, `Playing::next`, `is_possible`, `is_in_a_call` |
+| `projects` | `Here::new` |
+| `language` | `of_system` |
+| `login` | `is_on`, `turn` |
+| `link` | `Place`, `Listener`, `Line` |
+
+What they have to guarantee:
+
+| Module | Guarantee |
+|---|---|
+| `stop` | Esc twice stops, the mouse pauses. `prove` sends a marked, harmless event and sees it again |
+| `press` | Whether a person or a program pressed last. If both did within a second, it was the program |
+| `session` | Nothing happens behind a lock. The display stays on while a task runs |
+| `keys` | The key store of the system and nothing else. `is_there` never asks the person |
+| `apps` | No other app can simply choose the same `id`. The lists of the safety rules use it |
+| `permissions` | On a system without permissions, `granted` is always true |
+| `hold` | It notices a held key, and changes or holds back none |
+| `playing` | The sound of one app. If nobody can tell who uses a microphone, `is_possible` says no, because of calls |
+| `projects` | It opens folders and pages, and starts no program |
+| `link` | Only a program of the same person on this computer gets through |
+
+The modules `closing`, `press`, `screenshot` and `seen` are the same for all systems.
+
+### Outside of `openctrl-desktop`
+
+| Where | What |
+|---|---|
+| `crates/openctrl-core/src/task/computer.rs` | What the AI has to know: shortcuts, settings, the file manager |
+| `crates/openctrl-core/src/safety/places*.txt`, `places.rs` | Ids of password managers, wallets, terminals. **Not safe without** |
+| `crates/openctrl-core/src/safety/reach.rs` | The pages of its settings: which are open, and which stay closed |
+| `crates/openctrl-core/src/safety/typing.rs` | What its shortcuts do |
+| `crates/openctrl-core/src/screen.rs` | `FILE_MANAGERS` |
+| `crates/openctrl-ui/src` | `panel`, `menu_bar`, `shortcut.rs`, `place.rs`, `text_input.rs`. `lib.rs` is empty elsewhere |
+| `crates/openctrl/src` | `main.rs`, `system.rs`, `tools.rs` (`desktop`), `hint.rs`, `home.rs`, `ending.rs`, `voice/hands_free.rs` |
+| `crates/openctrl-speech/src` | `helper.rs`, `space.rs`, `speech.rs` |
+| `crates/openctrl-update/src` | `place.rs`, `handover.rs`, `archive.rs`: where the app lies and how it is replaced |
+| `scripts/`, `.circleci/` | Building, packing and testing |
+
+`rg -n "target_os|cfg!\(windows\)|cfg\(windows\)" crates` shows every place.
+
+### Tests
+
+- Everything in `seen/` runs on every system already.
+- Write a file like `mac/on_screen.rs` or `windows/on_screen.rs`. It opens a window with known controls
+  (`crates/openctrl-test-app` on a Mac, `windows/test_window.rs` on Windows) and checks every action on it. Such tests are marked
+  `#[ignore]`, because they take over the keyboard.
+- Some checks are worth more than all others: Esc twice in the middle of a long text. Another window that comes to the front while
+  typing. A control that changes after the yes. A password field. A locked screen.
+- The benchmark in `crates/openctrl-bench` works with the apps of a Mac so far.
+
+### Checklist
+
+- [ ] No click, key or text leaves without `Approved`.
+- [ ] The signal is asked before every single input, and once more after the check of the focus.
+- [ ] The proof of the stop keys fails if the system hides the keys.
+- [ ] No field of `Target` that makes the rules milder is left empty in silence.
+- [ ] The value of a password field is never read, and never in a look, a target, a picture or a log.
+- [ ] The safety lists have the ids of this system, taken from the apps themselves or their makers.
+- [ ] What openctrl switched on in other apps is taken back, also after a crash.
+- [ ] Every upper limit in time holds with an app that hangs.
+- [ ] CI runs on this system.
+- [ ] The pages of the guide name what is different there.
+
+## Before you hand it in
+
+```bash
+scripts/check.sh
+```
+
+It runs the same checks as CI: the rules of the repository, the format, the lints with warnings as errors, and all tests. What
+needs a real screen, and how to run it, stands in [building-and-testing.md](building-and-testing.md).
+
+- [ ] A test fails without your change.
+- [ ] `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` say nothing.
+- [ ] It was looked at on macOS and on Windows, or the text says plainly that one of them was not tried.
+- [ ] The words for the person are short, and say what they can do.
+- [ ] The pages in `docs/` that speak about it are up to date.
+- [ ] What you measured stands in `docs/benchmarks/`. What you did not measure is not claimed.
+
+Questions and faults: https://github.com/marketcalls/openctrl/issues.

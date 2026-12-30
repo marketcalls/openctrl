@@ -1,0 +1,1282 @@
+# Commands
+
+**In short:** openctrl carries out a fixed set of sentences by itself, without an AI, without costs and without the internet:
+opening and closing apps, opening websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name or number,
+keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit a pattern on this
+page. Everything else goes to your AI, or gets a hint if you have none.
+
+This page is the complete list for version 0.1.0, taken from the code. The same commands, sorted by what you want to do and without
+the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak: [Speaking](../guide/speaking.md).
+
+- [How to read the patterns](#how-to-read-the-patterns)
+- [Who gets a sentence first](#who-gets-a-sentence-first)
+- [Words around a command](#words-around-a-command)
+- [Open an app or a website](#open-an-app-or-a-website)
+- [Close or end an app](#close-or-end-an-app)
+- [Sound, brightness, music and colors](#sound-brightness-music-and-colors)
+- [Screenshots](#screenshots)
+- [Windows and displays](#windows-and-displays)
+- [Scroll](#scroll)
+- [Click and choose by name](#click-and-choose-by-name)
+- [Numbers and the grid](#numbers-and-the-grid)
+- [Keys and shortcuts](#keys-and-shortcuts)
+- [Type a text](#type-a-text)
+- [Change words in a text](#change-words-in-a-text)
+- [Take back what was done](#take-back-what-was-done)
+- [Short words](#short-words)
+- [Answers to a question](#answers-to-a-question)
+- [While the computer plays sound](#while-the-computer-plays-sound)
+- [openctrl itself](#openctrl-itself)
+- [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks)
+- [Indian languages](#indian-languages)
+- [Suggestions while you type](#suggestions-while-you-type)
+- [What is never a command](#what-is-never-a-command)
+- [Limits and times](#limits-and-times)
+- [Where this is in the code](#where-this-is-in-the-code)
+
+## How to read the patterns
+
+| Sign | Means |
+|---|---|
+| `a \| b` | One of them |
+| `[a]` | Can be left out |
+| `NAME`, `TEXT`, `N` | What you put there yourself |
+
+- Capital letters never matter. A dot, an exclamation mark or a question mark at the end never matters.
+- "The front window" is the window in front of all others, in which you work. The bar of openctrl does not count.
+- Every command goes through the same [safety rules](../guide/safety.md) as a step of the AI. A command can ask you first, or be
+  refused, for example in a bank, a password manager or a terminal.
+- What openctrl answers stands in quotes. `X` in an answer is a name from your screen, ` / ` separates the title of a card from
+  its text, and `\n` is a new line.
+
+## Who gets a sentence first
+
+A sentence goes down this list and stops at the first place that knows it.
+
+| # | Who looks | Typed | Spoken |
+|---|---|---|---|
+| 1 | A question on the screen: [yes, no, a number, a choice](#answers-to-a-question) | yes | yes |
+| 2 | The button of a card that is shown, reading on in a long answer, the news of an update | no | yes |
+| 3 | [openctrl's own windows, the bar, drawings on the screen](#openctrl-itself) | yes | yes |
+| 4 | Words that ask for nothing, such as "thanks", "bye" or a plain "yes" | yes | yes |
+| 5 | A running task. It gets everything else that is said as a correction. A typed command ends it and begins anew | begins anew | correction |
+| 6 | [Short words](#short-words): stop, wait, go on, no, try again, forget that | yes | yes |
+| 7 | [A number](#numbers-and-the-grid), while numbers are shown | yes | yes |
+| 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
+| 9 | [Sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
+| 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
+| 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening | yes | yes |
+| 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
+| 13 | The next sentence of a text that openctrl has just typed for you | no | yes |
+| 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
+| 15 | Your AI | yes | yes |
+
+- Clicks, choices and keys (10) are first looked for on the screen. If nothing in the front window fits, the sentence goes on to 15.
+- Without an AI, 15 is a hint. In general it says "This needs an AI". If the sentence began with "click", "choose" or "type ... in
+  the ... field", it says what is missing, for example "I see nothing called “Budget” here.\nSay “show numbers”, and everything
+  that I can press gets a number."
+- Two commands in one sentence, such as "open mail and mute the sound", fit no pattern as a whole. They are one task for the AI.
+  While you speak, openctrl opens an app or a website at the beginning of such a sentence at once, see
+  [Speaking](../guide/speaking.md#it-begins-while-you-speak).
+
+### Language of the words
+
+| | Tried first | Then |
+|---|---|---|
+| Typed, or spoken and understood on this computer | The words as they are | |
+| Spoken and understood by the speech service, not in English | The English meaning that the service gives | Your own words |
+
+- The patterns are in English. A few also exist in [Indian languages](#indian-languages).
+- `type`, `replace` and the other commands that write are never taken from a translation, because the words would not be yours. They
+  are taken from your own words, and if those are not known, the AI gets the sentence.
+
+## Words around a command
+
+A command is tried as it is first, and then once more without these words.
+
+| Where | Words that are left out |
+|---|---|
+| Before a command, any number of them | please, kindly, hey, hi, hello, ok, okay, now, so, just, also, and, then, yes, no, well, um, uh, actually, let's, can you, could you, would you, will you, can we, can I, I want to, I want you to, I need to, I need you to, I would like to, I would like you to, I'd like to, I'd like you to, I wanna, go ahead and, try to, help me, next, quickly, first, again, wait, sorry, excuse me, I said, would you mind, do you mind |
+| Behind a command, any number of them | please, for me, now, right now, thanks, thank you, quickly, ok, okay, if you can, if you could |
+
+Besides, some words are ignored anywhere in a sentence, but only in these groups:
+
+| Group | Ignored anywhere |
+|---|---|
+| Sound, brightness, music, colors, whole screenshots, windows, scrolling | please, the, my |
+| Clicks, choices, numbers, keys | please, the, now, just, um, uh |
+| openctrl's own windows and buttons | please, the |
+
+Example: "Hey, could you please turn the volume down for me?" is `turn volume down`.
+
+## Open an app or a website
+
+```
+open | opening | bring up | pull up | start | launch | visit | go to | switch to   NAME or ADDRESS
+```
+
+A comma, a colon or a dot right behind the verb is fine ("Open, calculator").
+
+### Apps
+
+| You say | What happens | Answer |
+|---|---|---|
+| `open NAME` with one app that fits | The app opens, or comes to the front if it is open | "Opened NAME" |
+| Only the full name of an app, such as `calculator` | The same | "Opened NAME" |
+| `open NAME` with several apps that fit | A question with up to 5 of them and "Cancel" | "Which one?" |
+| `open [the \| my] [web \| internet] browser` | Your browser, unless an app is called just so | "Opened NAME" |
+| `open NAME` that nobody knows | Goes to the AI | |
+
+How `NAME` is matched. The first line that finds something counts:
+
+| # | Fits if | Example |
+|---|---|---|
+| 1 | The whole name is the same | "notes" for Notes |
+| 2 | The same without spaces, or with an "s" more or less at the end | "photo" for Photos, "voice memo" for VoiceMemos |
+| 3 | The words stand side by side in the name | "code" for "Some Code Editor" |
+| 4 | As 3, with an "s" more or less | |
+
+- Before the name, `up`, `the` and `my` can stand. `app`, `application` or `program` can stand before or behind it, also with
+  `called` or `named`: "open the app called calculator". `a` and `an` count only before one of these words: "open an app called
+  notes".
+- These 14 words mean a thing in the window, and not an app, if `the`, `this`, `that` or `my` stands before them: link, file,
+  folder, image, picture, video, document, attachment, message, email, chat, note, tab, page, and the same with an "s". "Open the
+  link" goes to the AI. With `my` and an "s" it is the app: "open my notes". An app that is called exactly so always opens.
+- The next command waits until the app is there. After 10 seconds it begins anyway. If the app does not come: "NAME did not open",
+  the reason, and "So I did not go on from there."
+- The list of your apps is read again if it is older than 30 seconds.
+
+### Websites
+
+| You say | What happens |
+|---|---|
+| `open ADDRESS`, `go to ADDRESS`, `visit ADDRESS` | Opens in your browser |
+| Only `ADDRESS`, such as `example.com` | The same |
+| `open the website ADDRESS`, `go to the page called ADDRESS` | The same. Left out if a verb was said: the, my, a, an, this, website, site, webpage, page, link, called, named |
+| `open ADDRESS in \| on [the \| my \| a \| new \| web] browser \| tab`, also before the address | The same |
+
+What counts as an address:
+
+| | Rule |
+|---|---|
+| Beginning | `http://` or `https://`. Without one, openctrl adds `https://` |
+| Without `https://` | It needs an ending that openctrl knows: a country of two letters, an ending in other letters, or one of academy, agency, app, art, bank, biz, blog, cafe, cloud, club, com, design, dev, edu, fun, games, gov, info, int, life, live, media, mil, museum, net, news, one, online, org, page, pro, shop, site, store, studio, tech, tools, wiki, work, xyz |
+| Countries that are left out | bz, md, ps, py, rs, sh, because files end with them |
+| Port and path | Are kept: `example.com:8080/a` |
+| Not an address | A number such as 3.5, a mail address, a name with a space |
+
+| Refused | Answer |
+|---|---|
+| `file:`, `javascript:`, `ftp:`, `data:` and every other kind | "I only open web pages" / "Their addresses look like example.com, or begin with https." |
+| A name before an `@`, as in `example.com`, an `@` and then another site | "This address hides where it leads" / "What stands before the @ looks like the website, but it is not. If you trust the address, type only what comes after the @." |
+
+Spoken in the bar, addresses are put together from their words:
+
+| You say | It becomes |
+|---|---|
+| "example dot com" | example.com |
+| "triple w dot example dot com" | www.example.com |
+| "example dot com slash news" | example.com/news |
+| "my dash shop dot example" (also "hyphen", "minus") | my-shop.example |
+| "sam at the rate example dot com" (also "at sign", "at symbol") | `sam`, `@` and `example.com` in one word |
+| "sam underscore b at the rate example dot com" | `sam_b`, `@` and `example.com` in one word |
+| "e x a m p l e dot com" | example.com |
+
+- One part of an address can consist of up to 4 spoken words. What is not certain stays as you said it, for the AI.
+- A site from your list "Sites you say often" also opens if you say a name that only sounds almost like it, see
+  [Speaking](../guide/speaking.md#sites-that-are-heard-wrong).
+
+### What does not open anything
+
+| Sentence | Why |
+|---|---|
+| "open mail and calendar" | Two things. The AI gets it |
+| "do not open mail", "did you open mail?" | No order to open |
+| "open example.com in" and the name of a browser | Only the AI can choose another browser |
+| "open example.com in a new window" | Only "browser" and "tab" are left out |
+| "open the app", "open" | Nobody knows which one |
+| "open the calendar event", "open budget.pdf", "open mail: inbox" | A thing in an app, or a file |
+| "tell Sam to open the mail" | A message |
+
+## Close or end an app
+
+| You say | What happens | Answer |
+|---|---|---|
+| `close \| quit \| exit NAME` | The app is asked to close, as by its own menu or the cross in its corner | "Closed NAME" |
+| `force quit \| force close \| force stop \| kill NAME` | The system ends the app at once. What is not saved in it is lost | "Ended NAME" |
+
+| | macOS | Windows |
+|---|---|---|
+| Close | The app quits. For the Finder, its windows close. If it has none: "It has no window open." | All windows of the app are asked to close |
+| End | Not the Finder | Not the Explorer |
+
+- `NAME` is matched as for opening. If several apps fit, nothing closes, and the AI gets the sentence.
+- `kill the NAME` or `kill my NAME` counts only with `app`, `application` or `program` behind it. "Kill the numbers" can mean the
+  numbers on the screen.
+- If the app asks something, such as whether to save: "NAME asks something before it closes.\nSay “click” and the name of the
+  button."
+- If the title of the window says that something is not saved, openctrl asks: "Close without saving?", with the button "Close".
+- Before it closes a terminal or an app that shows another computer, openctrl asks: "Quit NAME?" / "Whatever still runs in it will
+  end."
+- If it is still open and asks nothing: "The app was asked to close, but it is still open. To end it without saving, say “force quit
+  NAME”."
+- Before it ends an app, openctrl asks: "Force quit NAME?" / "It ends at once. What is not saved in it is lost."
+- An app that a browser made out of a website: "It runs inside BROWSER, so openctrl cannot end it alone. Say “force quit BROWSER” to
+  end everything that is open there."
+- The Finder and the Explorer are never ended: "NAME also shows your desktop, so openctrl does not end it. Say “close NAME” to
+  close its windows."
+- "Close", "close it" and "close all apps" are no such command. "Close window" and "close tab" are
+  [shortcuts](#keys-and-shortcuts).
+
+## Sound, brightness, music and colors
+
+`THING` for sound is `sound | volume | audio`.
+
+### Sound
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `mute [it]`, `mute THING \| computer \| mac \| pc \| laptop` | Switches the sound off | "The sound is off" |
+| `turn \| switch off THING`, `turn \| switch THING off`, `disable THING`, `THING off` | The same | "The sound is off" |
+| `unmute [it]`, `unmute THING \| computer \| mac \| pc \| laptop` | Switches the sound on | "The sound is on" |
+| `turn \| switch on THING`, `turn \| switch THING on`, `enable THING`, `THING on` | The same | "The sound is on" |
+| `louder`, `make it \| sound \| volume \| music louder` | One step louder | "Louder" |
+| `turn \| switch up THING \| it \| music`, `turn \| switch THING \| it \| music up`, `increase \| raise THING \| it \| music`, `THING \| music up` | The same | "Louder" |
+| `quieter`, `make it \| sound \| volume \| music quieter` | One step quieter | "Quieter" |
+| `turn \| switch down THING \| it \| music`, `turn \| switch THING \| it \| music down`, `decrease \| lower \| reduce THING \| it \| music`, `THING \| music down` | The same | "Quieter" |
+| `[VERB] THING [to \| at] N [percent \| per cent \| %]` | Sets the volume | "The volume is at N percent" |
+
+### Brightness
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `brighter`, `make it \| screen \| display brighter`, `turn \| switch up [screen] brightness` (either order), `increase \| raise [screen] brightness`, `[screen] brightness up` | One step brighter | "The display is brighter" |
+| `darker`, `dim [screen \| display]`, `make it \| screen \| display darker`, `turn \| switch down [screen] brightness` (either order), `decrease \| lower \| reduce [screen] brightness`, `[screen] brightness down` | One step darker | "The display is darker" |
+| `[VERB] [screen] brightness [to \| at] N [percent \| per cent \| %]` | Sets the brightness. **Windows only** | "The brightness is at N percent" |
+
+### Rules for a number
+
+- `VERB` is one of set, turn, put, bring, make, change, raise, increase, lower, reduce, decrease.
+- `N` goes from 0 to 100, in digits or words. "Hundred", "a hundred" and "one hundred" are 100.
+- `to` or `at` has to be said with every verb but set, put and make, and with "up" or "down". "Turn up the volume by 10" and
+  "raise the volume 10" name a step, and go to the AI.
+- "Sound 40" and "audio 40" alone are no command. "Volume 40", "brightness 40", "sound 40 percent" and "sound at 40" are.
+- "To", "too", "for", "tree" and "ate" alone are not heard as numbers.
+
+### Amounts
+
+There is only one size of a step. These words can stand in louder, quieter, brighter, darker and scrolling, and change nothing: a
+little bit more, a little bit, a little more, a bit more, a little, a bit, some more, once more, more, again. "Scroll down a bit
+more" is one step.
+
+### Music and films
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `play`, `play \| pause music \| song \| track`, `play or pause music` | Presses the media key for play and pause | "Pressed play or pause" |
+| `[play] next song \| track`, `skip [this] song \| track` | The key for the next track | "Next song" |
+| `[play] previous song \| track` | The key for the track before | "Previous song" |
+
+- The key goes to whatever played last. If nothing did, the system can start its own music app.
+- `pause` alone is the short word [wait](#short-words). If nothing runs: "Nothing is running. Say “press space” to pause a video".
+- If playing or pausing was your last command, up to an hour ago, and nothing plays, then "continue", "resume" and "keep playing"
+  press that key again. After "next song" they do not.
+
+### Dark mode
+
+| Pattern | Answer |
+|---|---|
+| `dark mode [on]`, `turn \| switch on dark mode` (either order), `switch \| change \| go to dark mode`, `enable dark mode`, `turn \| switch off light mode`, `light mode off`, `disable light mode` | "Dark mode is on" |
+| `light mode [on]`, `turn \| switch on light mode` (either order), `switch \| change \| go to light mode`, `enable light mode`, `turn \| switch off dark mode`, `dark mode off`, `disable dark mode` | "Light mode is on" |
+
+### On each system
+
+| | macOS | Windows |
+|---|---|---|
+| Louder, quieter | Presses the volume key twice | 10 percent more or less. Louder also switches the sound on |
+| Brighter, darker | Presses the brightness key twice | 10 percent more or less, if the display allows it |
+| Volume to a number | Yes. More than 0 also switches the sound on | The same |
+| Brightness to a number | No: "I cannot set the brightness of a Mac to a number. Say “brighter” or “darker”." | Yes, if the display allows it |
+| Needs a permission | Accessibility, for everything that presses a key | None |
+
+| It cannot | Answer |
+|---|---|
+| Mac, a speaker that tells nothing about its volume | "I pressed the key for the volume, but this speaker does not say whether it follows. If nothing changed, use the buttons of the speaker or the display." |
+| Mac, volume of such a speaker to a number | "The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display." |
+| Mac, mute such a speaker | "The sound of this speaker cannot be switched off from here. Try “quieter”." |
+| Mac without a display of its own | "I pressed the key for the brightness, but not every display follows it. If nothing changed, use the buttons of the display." |
+| Mac, dark mode | "This macOS does not let openctrl change how it looks." |
+| Windows, no loudspeaker | "This computer plays no sound that could be changed." |
+| Windows, display | "This display does not let apps change its brightness." |
+| Windows, dark mode | "Windows did not take the change of its colors." |
+
+- **In a call**, "mute" is your own microphone, see [In a call](#in-a-call).
+- "Make it brighter" within 5 minutes after you spoke of a photo, picture, image, photograph, drawing, painting, logo or icon goes
+  to the AI, if you have one. Alone, it means the display.
+
+## Screenshots
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays | "The screenshot is in FOLDER" |
+| `capture screen`, `take \| make \| ... [a] picture of [this \| entire \| whole] screen` | The same | |
+| `[VERB [a]] screenshot \| screen shot of \| from NAME [window \| app]` | Only the window of that app | "The screenshot is in FOLDER" |
+| `[VERB [a]] NAME [window \| app] screenshot`, `screenshot NAME`, `capture NAME window`, `VERB [a] picture of NAME window` | The same | |
+| `screenshot of this window \| this app \| current window \| active window \| front window` | The front window | |
+| `open \| show [me] \| display [this \| that \| last \| latest \| newest] screenshot [that] [you just took \| you have taken \| you made \| you saved] [now]` | Opens the last one that openctrl saved | "The screenshot is open" |
+
+- "Only", "just" and "now" are ignored for the window of one app: "take only a screenshot of the mail app".
+- `NAME` is matched as for opening. If not exactly one app fits, the AI gets the sentence.
+- A file is called `Screenshot 2026-01-31 at 09.05.07.png`. If there are more with the same second, ` (2)`, ` (3)` and so on is
+  added. No file is ever replaced.
+- openctrl itself is not in the picture.
+- "The last screenshot" is the last one since openctrl was started, and with several files the one of the main display. If there is
+  none, the AI looks for it. Without an AI: "I have not taken a screenshot since I was started."
+
+| | macOS | Windows |
+|---|---|---|
+| Folder | The one that is set in the Screenshot app of macOS, otherwise the Desktop | The folder for screenshots of Windows |
+| Permission | Screen Recording | None |
+
+If the app has no window: "This app has no open window that I could take a picture of. Open it first." If it cannot be saved: "I
+could not save the picture in the folder FOLDER."
+
+## Windows and displays
+
+`THIS` is `this | it | window | this window`. All of them work on the front window.
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `put \| move \| place \| snap THIS [on \| to] left [half] [side]`, `left half`, `snap left` | The left half of the display | "The window is on the left" |
+| The same with `right` | The right half | "The window is on the right" |
+| `maximize \| maximise [THIS]`, `fill screen` | As large as the display, without full screen | "The window fills the screen" |
+| `minimize \| minimise [THIS]`, `hide THIS` | Puts it away | "The window is minimized" |
+| `full screen \| fullscreen \| full-screen [mode]`, also with `go \| enter \| go to \| go into \| turn on \| switch on` before it | Full screen | "The window is in full screen" |
+| `make \| put \| show THIS [in] full screen [mode]` | The same | |
+| `leave \| exit \| end \| stop \| quit \| no \| turn off \| switch off \| go out of \| get out of full screen [mode]` | Back out of full screen | "The window is out of full screen" |
+| `move \| put \| send \| show THIS to \| on other \| next \| another screen \| display \| monitor` | To the next display. It keeps its share of the display | "The window is on the other display" |
+| `side by side`, `put \| place \| show \| arrange [these \| both \| two \| these two] windows side by side`, `put \| place \| arrange them \| these \| both \| them both \| both of them \| both of these side by side` | The two windows that you used last, left and right | "The windows are side by side" |
+
+- "Side by side" leaves out dialogs and minimized windows. A dialog is a small window that asks something.
+- "Show them side by side" goes to the AI, because it can be about two products on a page.
+
+| It cannot | Answer |
+|---|---|
+| No window | "There is no window in front that I could use." |
+| Only one for "side by side" | "There is only one window. Open a second one first." |
+| The window is in full screen | "This window is in full screen. First say “leave full screen”." |
+| Only one display | "There is no other display." |
+| A window that keeps its place | "This window cannot be moved." (Mac), "This window did not go to the other display." (Windows) |
+| Full screen did not come or go | "This window did not go into full screen." / "This window did not leave full screen." |
+
+Full screen is different on the two systems:
+
+| macOS | Windows |
+|---|---|
+| Every window that has the green button for it. Otherwise "This window has no full screen." | Browsers and the Explorer, with F11. In other apps: "On Windows I know the full screen of browsers and folders only. In many other apps, “press F11” or “press escape” does it." |
+
+## Scroll
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `scroll \| page down`, `scroll \| page up` | 0.8 of a page in the front window | "Scrolled down" / "Scrolled up" |
+| `scroll left`, `scroll right` | The same to the side | "Scrolled left" / "Scrolled right" |
+| `go \| scroll [all the way] to [very] top \| bottom \| end [of [this \| current] page \| document \| list]`, `go \| scroll all the way up \| down` | Scrolls until nothing moves any more, at most 5 times 50 pages. In a document it presses keys instead, see [shortcuts](#keys-and-shortcuts) | "This is the top" / "This is the end". If there is still more after that: "Scrolled up" / "Scrolled down" |
+
+- Amounts such as "a bit" can be added, see [Amounts](#amounts).
+- If a page was still being built, openctrl waits up to 2 seconds and tries once more.
+- If a long answer of openctrl is shown, the spoken words scroll in that, see [Cards](#cards-and-long-answers).
+- "Scroll down to the comments" goes to the AI.
+
+## Click and choose by name
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `click \| press \| tap \| hit \| push [on \| at] NAME` | Presses it | "Pressed X" |
+| `double click \| double tap [on \| at] NAME` | A double click | "Double-clicked X" |
+| `right click [on \| at] NAME` | The right mouse button | "Right-clicked X" |
+| `also select \| choose \| pick NAME`, `also click \| press \| ... NAME`, `command click NAME` | Adds an entry of a list to what is selected | "Also selected X" |
+| `control click NAME` | Mac: a right click. Windows: adds it to what is selected | |
+| `select \| choose \| pick NAME` | Presses it, but only if the **whole** name fits | "Pressed X" |
+| `tick \| check NAME` | Ticks a box or switches a switch on. If it is on already, it stays on | "Pressed X" |
+| `untick \| uncheck NAME` | The opposite | "Pressed X" |
+
+An X with more than 40 letters is cut in the answer. Something without a name gives "Pressed it".
+
+### How a name is found
+
+1. Only the front window counts, and only what can be used there. On a Mac also the menu bar.
+2. `the` is ignored, `okay` and `ok` are the same, and `one` to `nine` are the same as the digits.
+3. The whole name goes before its beginning, and that before words in the middle of it.
+4. What can be pressed goes before plain text.
+5. If something else covers it, such as a banner of the page, it does not count.
+6. If several fit equally well, each gets a number, and you say the number.
+7. The name can have one of these 15 words before or behind it, which says what kind of thing it is: button, link, tab, field,
+   line, box, checkbox, switch, option, menu, item, list, row, icon, picture. "Click the save button" finds only buttons.
+
+- "Tick the box" or "check the checkbox" without a name works if there is only one box.
+- "Click it", "click this", "click that", "click here", "click there", "click one", "check it", "check this", "check that" and
+  "check one" are for the AI, because they only point.
+- A button that cannot be used: "“X” is switched off."
+- Something that is not in a list: "This is not in a list. Only things in a list can be selected together."
+
+### Menus of the menu bar, macOS only
+
+If nothing in the window is called exactly so, openctrl looks in the menu bar at the top of the screen.
+
+| You say | What happens | Answer |
+|---|---|---|
+| `click file`, `click the file menu` | Opens that menu | "Opened the menu file" |
+| Then `click NAME`, `select NAME`, `show numbers` and a number | Chooses an entry. An entry with more entries opens those | "Pressed X" |
+| `press escape` | Closes the menu | "Closed the menu" |
+| Any other key | Nothing | "A menu is open.\nSay what you want in it, or press escape." |
+
+Every other command closes the menu first.
+
+### If another window came up
+
+A window can come to the front while you speak. Then nothing is clicked or typed in it:
+
+- "APP came to the front.\nSay it once more if you mean this window."
+- "APP shows a new window.\nSay it once more if you mean this window."
+
+Showing numbers or the grid, and the numbers of "show numbers", are not held back by this. A number of the grid is.
+
+### In a call
+
+While another program uses the microphone, these words mean your own microphone, and never the sound of the others:
+
+```
+mute | unmute [it | me | myself | my mic | my microphone]
+```
+
+openctrl presses the button for it in the front window, if that is the app with the call. Otherwise: "Do you mean your call or the
+sound?\nBring the call to the front and say “click mute”, or say “mute the sound”."
+
+## Numbers and the grid
+
+### Numbers
+
+`show [me] numbers`, `numbers`, also with `again` or `once more`, puts a number on everything in the front window that can be
+pressed.
+
+| You say then | What happens |
+|---|---|
+| `7`, `number 7`, `click 7`, `press number 7` | Presses it |
+| `double click 7`, `right click 7`, `right click on 7` | A double click or a right click |
+| `also 7` with click, select, choose or pick, such as `also click 7` | Adds it to what is selected in a list |
+| `drag \| move [from] 7 to \| onto \| into \| on 12` | Drags the one to the other. Answer: "Dragged it there" |
+| `stop`, `no` | "Left as it is" |
+| Anything else | A new command, and the numbers go away |
+
+- They count from the top left to the bottom right, line by line, up to 400 of them. After 60 seconds they go away by themselves.
+  While you type or speak into the bar, that time begins anew. They also go when you scroll, or click or type somewhere else.
+- The numbers 30, 40, 50, 60, 70, 80 and 90 are never given, nor 130 and so on. "Fifty" sounds like "fifteen", so "50" is taken as
+  15.
+- If it moved or changed meanwhile: "It is not there any more. Say “show numbers” again."
+- If there is nothing: "I see nothing here to press."
+- In the Finder, files cannot be dragged: "Files cannot be dragged here.\nSay “copy”, open the other folder, and say
+  “press command option V”."
+
+### The grid
+
+`show [me] [a] grid`, `grid`, also with `again` or `once more`, lays numbers over the whole front window. It is for places without
+a name, such as a drawing or a game.
+
+| You say then | What happens | Answer |
+|---|---|---|
+| A number | A finer grid in that cell. A number in the finer grid is a click | "Clicked there" |
+| `click 7`, `double click 7`, `right click 7` | At once, also in the first grid | "Clicked there", "Double-clicked there", "Right-clicked there" |
+| `drag \| move [from] 7 to 12`, `draw [a \| one] line from 7 to 12`, `draw from 7 to 12` | Drags with the mouse button down | "Dragged it there" |
+
+- A cell is about 120 by 90 points at first, and about 30 by 24 in the finer grid. There are at most 92 cells, so no number has
+  three digits.
+- If the window looks different by now: "It looks different there now. Say “show grid” again."
+- If it moved: "The window has moved, or another one is in front. Say “show grid” again."
+- The grid needs a picture of the window. Without one: "I cannot see this window, so I cannot put a grid over it." On a Mac it
+  adds "In the settings of your Mac, openctrl needs the permission for Screen Recording."
+
+## Keys and shortcuts
+
+### Keys by their name
+
+```
+press | hit | push | tap   [shift] [alt | option] [control | ctrl] [command | cmd | windows | win]   KEY   [key]   [once | twice | N times]
+```
+
+| KEY | Notes |
+|---|---|
+| enter, return | |
+| escape, esc | |
+| tab | |
+| space, spacebar, space bar | |
+| backspace, back space | |
+| delete | On a Mac it deletes what is before the caret, as on its keyboard |
+| forward delete | Deletes what is behind the caret |
+| up, down, left, right | Also with `arrow` before or behind |
+| page up, page down, home, end | |
+| f1 to f12 | Also "f 5" |
+| one letter or digit | Only with one of the four other keys, or as below |
+
+- `enter`, `escape` and `backspace` also count alone.
+- `plus` and `and` can stand between the keys: "press control plus shift plus T".
+- `N times` goes up to 20. With a larger number the sentence is no such command.
+- Answer: "Pressed Control C". The names are Control, Alt, Shift, and Command on a Mac or Windows elsewhere.
+- If another window comes up between two presses, openctrl stops: "APP came to the front.\nI stopped after 3 of 10 times."
+- Return in a chat or a form can send something, and then the [safety rules](../guide/safety.md) can ask.
+
+**One letter alone.** `press B`, `press letter B` or `press B key` presses that letter or digit if nothing in the window is called
+so. It is for players and slide shows. In a mail or chat app it is never taken, because one letter can delete or archive there.
+With "click" or "tap", while the caret is in a text, and in a sheet it is taken only if you say "key".
+
+### Shortcuts by what they do
+
+`THIS` is nothing, `it`, `this`, `that` or `here`.
+
+| Pattern | macOS | Windows | Answer |
+|---|---|---|---|
+| `[go] back`, `go back one page` | Command + [, in a browser Command + Left | Alt + Left | "Went back" |
+| `previous page` | A button of that name, otherwise the same as "back" | The same | "Pressed X" / "Went back" |
+| `go forward [one page]` | Command + ], in a browser Command + Right | Alt + Right | "Went forward" |
+| `reload \| refresh [THIS \| [this \| current] page \| tab]` | Command + R | Ctrl + R | "Loaded again" |
+| `[open [a]] new tab` | Command + T | Ctrl + T | "Opened a new tab" |
+| `[open [a]] new window` | Command + N | Ctrl + N | "Opened a new window" |
+| `close [this \| current] tab` | Command + W | Ctrl + W | "Closed the tab" |
+| `[go \| switch to] next tab` | Control + Tab | Ctrl + Tab | "This is the next tab" |
+| `[go \| switch to] previous tab` | Control + Shift + Tab | Ctrl + Shift + Tab | "This is the tab before" |
+| `reopen [last \| closed] tab` | Command + Shift + T | Ctrl + Shift + T | "Opened the tab again" |
+| `[go to] address bar \| address field` | Command + L | Ctrl + L | "Say “type” and the address, or what to search for" |
+| `next page` | The button "next page" or "next" of a web page | The same | "Pressed X" |
+| `copy THIS` | Command + C | Ctrl + C | "Copied" |
+| `cut THIS` | Command + X | Ctrl + X | "Cut" |
+| `paste THIS` | Command + V | Ctrl + V | "Pasted" |
+| `undo` | Command + Z | Ctrl + Z | "Pressed undo" |
+| `redo THIS` | Command + Shift + Z | Ctrl + Y | "Pressed redo" |
+| `select all \| everything` | Command + A | Ctrl + A | "Selected all" |
+| `save [it \| this \| file \| document]` | Command + S | Ctrl + S | "Saved" |
+| `find on \| in [this] page` | Command + F | Ctrl + F | "Say “type” and the word to find" |
+| `print [it \| this \| page \| document]` | Command + P | Ctrl + P | "Ready to print. Say “print” once more to print it" |
+| `print` again, while the print window is open | Its button | Its button | "Printing" |
+| `zoom in` | Command + + | Ctrl + + | "Zoomed in" |
+| `zoom out` | Command + - | Ctrl + - | "Zoomed out" |
+| `normal size`, `actual size`, `reset zoom` | Command + 0 | Ctrl + 0 | "Back to the normal size" |
+| To the top or the end, in a document (see [Scroll](#scroll)) | Command + Up / Down | Ctrl + Home / End | "This is the top" / "This is the end" |
+| `delete [last \| that] word` | Option + Backspace | Ctrl + Backspace | "Deleted the word" |
+| `[type \| start \| begin \| insert \| add \| make] [a] new line` | Shift + Return, in a document Return | The same | "New line" |
+| `[type \| start \| begin \| insert \| add \| make] [a] new paragraph` | The same, twice | The same | "New paragraph" |
+| `close [this \| current] window` | Its button, otherwise Command + W, in a browser Command + Shift + W | Its button, otherwise Alt + F4 | "Closed the window" |
+| `next slide`, `previous slide` | A button of that name, otherwise Page Down / Page Up | The same | "Pressed Page down" / "Pressed Page up" |
+| `next \| previous photo \| picture \| image` | A button of that name, otherwise Right / Left | The same | "Pressed Right" / "Pressed Left" |
+| `open start`, `open \| show start menu`, `press \| hit \| push \| tap windows \| win key \| button`, `press windows` | No | The Windows key | "Opened Start" |
+
+`go to`, `show me` and `show` can stand before next page, slide, photo, picture and image, and before the previous ones except
+"previous page".
+
+### Where a shortcut does something else, or nothing
+
+| Shortcut | Where | What happens |
+|---|---|---|
+| Back, forward, reload, pages, tabs, new window, address bar | Neither a browser nor a file manager | The AI gets the sentence. The same keys mean other things there |
+| Previous page | A page that has pages of its own, such as a PDF or "Page 3 of 7" | The AI gets it. "Back" would leave the form |
+| Next page | No such button, or no browser | The AI gets it |
+| Zoom | Documents and sheets | The AI gets it. There the keys can change letters or delete cells |
+| Address bar | Explorer | "I do not type there.\nSay “click Downloads” for a folder in the list on the left, or “double click” and the name of a folder." |
+| Find on page | On Windows, a mail program in which Ctrl + F forwards the mail | "The keys for that forward the mail here.\nSay “click search” to look through all mails." |
+| Next slide, next photo | The caret is in a text | The AI gets it |
+| New line | A field with one line | "This field has only one line." |
+| New line | No text field | "The caret is in no text.\nSay “click” and the name of the field first, or “show numbers”." |
+| Copy, cut | Nothing selected | "Nothing was copied.\nSelect something first." |
+| Cut | Files in the Finder | "Files cannot be cut here.\nSay “copy”, open the other folder, and say “press command option V”." |
+| Delete, backspace | Files in the Finder | Moves them to the Trash with Command + Backspace, and the rules ask first |
+| Save, close tab or window, back, forward, reload | The app asks something | "It asks something first.\nSay “click” and the name of the button." |
+| Print | A window that asks something is open, and it has no button for printing | The same |
+
+## Type a text
+
+```
+[please | now | then | okay | ok | can you | could you | just]   type [in]   TEXT   [in | into | on   the NAME field | box | bar | area | line]
+```
+
+| You say | What is written |
+|---|---|
+| `type hello world` | hello world, where the caret is |
+| `type Hello, Sam.` | Hello, Sam. The dot stays, because there is another sign |
+| `type hello.` | hello. Speech ends every sentence with a dot, and most people do not want it in a field |
+| `type "hello"` | hello. Quotes around the whole text are left out |
+| `type shoes in the search field` | shoes, into the field with this name. If it is a search field, the old search is replaced |
+| `type the numbers are wrong in the subject` | The text into "subject", if a field is called so. A name of a field has at most 5 words |
+| `type sam at example.com in the to field` | `sam`, `@` and `example.com` in one word. Only in fields for mail addresses |
+| `type spelled S A R A` or `type spelt S-A-R-A` | Sara. At least 3 letters. With digits among them, a code in capital letters |
+
+- The answer is "Typed it". Nothing is sent, and Return is never pressed.
+- In a sheet the text goes into the chosen cell. Where openctrl cannot write into a cell: "This is a cell of a sheet, and I cannot
+  write into it yet."
+- `type` writes only what you said. These go to the AI, which has to think of a text first:
+  - "Type something", "type it", "type this", "type that", "type what", "type something about dogs", "type something like that".
+  - `a`, `an`, `my`, `some`, `another`, `the`, `something` or `today's`, with one of these words among the first five: message,
+    messages, reply, answer, response, email, mail, letter, note, text, paragraph, sentence, sentences, poem, story, summary,
+    essay, list, comment, caption, address, name, number, date, time, same, translation. "Type a reply to Sam" is such a one.
+    "Type my name is Sam" is not: with is, are, was, were, has, have, will or can behind it, `my` and `the` say it themselves.
+  - "Type in the search field hello", with the field first.
+  - A text that ends with an order that can be nothing else: "type hello and press enter", "type hello and send it".
+- "Type I will sign it and send it back" can be a text or an order. openctrl asks "Write it", "Do it" or "Neither". If you have
+  switched the questions off, it is written, unless the end says press, hit, click or submit, or "send it to" somebody.
+
+### Signs by name
+
+Only in a **spoken** text.
+
+| You say | Sign | In `type` | In `replace` and `insert` |
+|---|---|---|---|
+| comma | , | yes | yes |
+| full stop | . | yes | yes |
+| question mark | ? | yes | yes |
+| exclamation mark, exclamation point | ! | yes | yes |
+| open bracket, close bracket | ( ) | yes | yes |
+| open quote, open quotes, close quote, close quotes | " " | yes | yes |
+| new line, new paragraph | One line, or two | yes | no |
+| period | . | no | yes |
+| colon | : | no | yes |
+| semicolon, semi colon | ; | no | yes |
+| dash | - | no | yes |
+| at sign | @ | no | yes |
+| slash | / | no | yes |
+| underscore | _ | no | yes |
+
+- It stays a word behind `a`, `an`, `the`, `this` or `the word`: "type the word comma".
+- "New line" stays words behind my, your, our, his, her, their, its, and before "of": "our new line of shoes".
+- In a field with one line, a new line is refused: "This field has only one line."
+
+### Going on with a text
+
+For 60 seconds after `type`, with the caret still there, the next **spoken** sentences can belong to the text.
+
+| Setting "Ask before paying, deleting and sending" | What happens with the next sentence |
+|---|---|
+| On (as it comes) | openctrl asks: "Write it", "Do it" or "Neither" |
+| Off | It is written, unless it sounds like an order |
+
+It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", "so", "also" or "hey", it begins with:
+
+- one of these verbs: open, close, go, search, find, look, click, press, show, scroll, play, pause, start, stop, make, create,
+  draw, switch, turn, set, add, move, copy, paste, cut, save, select, choose, change, replace, fix, correct, translate, summarize,
+  explain, read, check, take, visit, launch, download, undo, redo, print, minimize, maximize, zoom, type, write, insert, reply,
+  attach, underline, italicize, highlight;
+- what, who, whose, where, when, why, how, which and similar, with a question mark at the end;
+- "tell me", "can you tell me", "can you show me", or "can you" with explain, translate, summarize or scroll;
+- "delete" or "remove" with a part of the text: "delete the last sentence";
+- words that correct: "no, I meant Kim", "no, make that six".
+
+"No, not Sam, Kim" corrects a name that stands in the text. "Send it", "okay, send the message now" and the like are always
+orders. Delete, buy and share are not in the list, so a sentence that begins with them is written: "scratch that" takes back a
+text, but nothing takes back what was deleted.
+
+## Change words in a text
+
+They change the text in the one field that has the caret, and nothing else. Words that begin such a command politely are the same
+as for `type`.
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `replace [the word \| the words] A with \| by B` | Puts B where A stands | "Changed it" |
+| `change the word \| the words A to \| into B` | The same. "The word" has to be said | "Changed it" |
+| `insert B before \| after \| behind [the word \| the words] A` | Adds B | "Changed it" |
+| `delete \| remove the word \| the words A` | Takes A out | "Took it out" |
+| `select the word \| the words A` | Marks A | "Selected it" |
+| `capitalize \| capitalise [the word \| the words] A` | A with a capital letter | "Changed it" |
+| `scratch that` | Takes out what openctrl typed last | "Took it out" |
+| `delete that`, `remove that` | Takes out what is selected. If nothing is, the same as "scratch that" | "Took it out" |
+
+- Capital letters and signs of A do not matter. B is written with a capital letter if A had one there.
+- B can be spelled: "replace Sarah with S A R A". It can be a [sign](#signs-by-name): "replace and with a comma".
+
+| | Answer |
+|---|---|
+| A stands there more than once | "These words are there more than once.\nSay some of the words around them too." |
+| A and B are the same | "I heard the same word again.\nSay it letter by letter, such as “replace X with S A R A”." |
+| Nothing would change | "It is written like that already." |
+| "Delete that", and openctrl cannot see what is selected | "I cannot see what is selected here.\nSay “press backspace” to take that out, or “scratch that” for all that I typed last." |
+| A is not there, no AI | "I do not find these words where the caret is.\nSay them as they stand there. ..." |
+
+For the AI, because somebody has to think of the words or something else is meant:
+
+| Sentence | Why |
+|---|---|
+| "delete it", "capitalize it" | They only point |
+| "delete the file", "change the title to Report" | Without "the word" it can be a file, a mail or a menu |
+| "replace five with a better word", "with something shorter", "with another name" | They describe the word |
+| "insert a short apology after Kim", "insert my address before ..." | They describe the text. To insert just these words, say "insert the words a short apology after Kim" |
+| "insert two rows after ...", "insert a page break before ..." | Rows, columns, cells, tables, pages, pictures, charts, links, breaks |
+| "insert a new line after Kim" | In a chat, a new line can send |
+| "replace five with six in the subject" | It names another field |
+
+## Take back what was done
+
+| Pattern | What it does |
+|---|---|
+| `undo` | Presses the undo keys in the front window |
+| `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
+| `put \| take it \| this \| that back` | The AI puts it back |
+
+- Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
+  keys in the window in front."
+- After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
+- "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
+  openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
+
+## Short words
+
+They count only if nothing else is said. These words can stand around them and change nothing: please, um, uh, hm, hmm, mm, oh,
+ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks, openctrl, right.
+
+| Meaning | Words |
+|---|---|
+| **Stop** | stop, cancel, abort, halt, enough, that is enough, no no no, don't, no don't, don't do that, don't do it, don't do this (also with "no" before), never mind, leave it |
+| Stop, with something before it | "No", "yes", "wait", "actually", "sorry", "stop", "oops" or "hold on", and then: never mind, forget it, forget that, leave it, don't, better not, I'd rather not, I would rather not, I changed my mind, I have changed my mind |
+| **Wait** | wait, hold, pause, hold on, hang on, hold up, not yet, one second, a second, one moment, one minute (also sec, min), give me a minute, stop for a second, wait a bit, wait a little |
+| **Go on** | go on, keep going, continue, carry on, resume, go ahead, proceed, keep working, you can go on, you can continue, go on with it, go on with that, continue with it, continue with that, continue the task, resume the task, finish it, finish the task, do it, and with "yes" before: do it, do that, go on, go ahead, continue, keep going |
+| **Again** | try again, yes try again, try it again, try that again, try once more, try it once more, one more time, retry |
+| **Yes** | yes, yeah, yep, yup, sure, of course, ok, okay, alright, okay please |
+| **No** | no, nope, nah, not that, not this, not that one, not this one, not like that, wrong, that's wrong, this is wrong, that was wrong, not right, that's not right, that's not it, incorrect |
+| **Friendly** | thanks, thank you, thanks a lot, thank you so much, no thanks, great, good, nice, cool, perfect, wonderful, excellent, awesome, good job, great job, nice job, good work, well done, that's good, that's great, that's right, I see, got it, all good |
+| **Leave** | bye, bye bye, goodbye, good bye, good night, that's all, that was all, that's it, nothing else, nothing more, I'm done, we're done, go away, stop listening, don't listen, close openctrl, hide openctrl, close the bar, hide the bar |
+| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, new chat, start a new conversation, start a new chat, clear the conversation |
+
+Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
+immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
+
+### What they do
+
+| | While a task runs | After a task that is not finished | While numbers are shown | Otherwise |
+|---|---|---|---|---|
+| Stop | "Stopped" | "Left as it is" | "Left as it is" | "Nothing is running" |
+| Wait | The task waits: "Say “go on” when I should continue" | "Say “go on” when I should continue" | "Nothing is running" | "Nothing is running" |
+| Go on, again | The task goes on | The task goes on | | "Again" repeats a local command that failed. "Go on" goes to the AI, because nothing here is unfinished |
+| Yes | The task goes on | The task goes on, up to 1 hour later | | Nothing, or the answer to what openctrl asked back |
+| Friendly words | The task goes on, unless it was paused with "wait" or "no" | Nothing | | Nothing. The card goes away |
+| No | The task waits: "What should I do instead?" | "Left as it is" | "Left as it is" | "What should I do instead?" |
+| Leave | The task goes on, and listening ends with it. "Stop listening" ends listening at once | The bar closes | The bar closes | The bar closes |
+| Afresh | The task ends, and openctrl forgets what was said before | "Forgotten. We start afresh" | "Forgotten. We start afresh" | "Forgotten. We start afresh" |
+
+- "Stop" while an app opens: "Stopped. NAME may still open".
+- "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
+  does nothing more until you allow it".
+- "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
+  that" go to the AI.
+- After "no", the words that you speak within 60 seconds are joined with it: "No." and then "the other one".
+- "Try again" is refused if a part may have been done already: "Part of it may have been done already. Say the command itself once
+  more".
+- "Go on" finds an unfinished task for 1 hour, also after a short command in between.
+- "Bye" and the like close the bar only if no question of openctrl or of an app is open.
+- "Stop the music", "cancel my subscription" and "don't stop" are no short words.
+
+## Answers to a question
+
+| Who asks | A yes by voice |
+|---|---|
+| openctrl, about something that sends, pays, deletes or the like | Only with the number on the card: "yes 47" |
+| openctrl, about something harmless, or while you dictate | "Yes" is enough. While the computer plays sound it needs the number |
+| A program on this computer that uses openctrl, such as a coding agent | Never. It takes a click or a key |
+| Anybody, after 2 wrong numbers | Never any more for this question |
+
+A "no" always works by voice.
+
+| Meaning | Words |
+|---|---|
+| Yes | yes, yeah, yep, yup, sure, ok, okay, right, correct, confirm, confirmed, fine, absolutely, definitely, agreed, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
+| The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
+| One of several | Its name or a part of it, "the first", "the second" up to "the fifth", "the last one", "number two", "option 3" |
+| "Write it" or "Do it" | write, type, write it, type this / do, do it |
+
+- The number has two different digits from 2 to 9. No loudspeaker in the room can know it. A wrong one gives a new number.
+- "One second" is no choice. It waits.
+- Anything else that you say corrects the task, or is a new command.
+- A click, a key or a choice in the first second after the question came up does not count.
+
+| Hint on the card | When |
+|---|---|
+| "Say “yes”, “no”, or what to do instead" | A yes is enough |
+| "Say “yes 47”, “no”, or what to do instead" | The number is needed |
+| "Say which one: “A” or “B”", "Say which one, or something else" | Several choices |
+| "You can say “no”. A yes needs a click or a key" | Never by voice |
+| "Say the number too: “yes 47”" | You said only yes |
+| "That was another number. Now say “yes 58”" | The first wrong number |
+| "The number was wrong twice, so please click or press a key" | The second one |
+| "Please say that again" | Half a sentence was heard |
+
+If an **app** asks something, "yes" and "no" do nothing. openctrl says how to answer: "Say “click” and the name of the button."
+
+## While the computer plays sound
+
+Hands-free, the microphone hears a film, too. So only these count, spoken alone and within 4 seconds:
+
+| Words | What happens |
+|---|---|
+| Stop, and its forms | Stops the task |
+| Wait, hold on | The task waits |
+| Pause | The task waits. Without a task it presses the media key |
+| `play \| pause music \| song \| track`, `stop \| pause it \| music \| song \| track \| video \| film \| movie`, `stop playing [it \| music \| ...]`, `turn \| switch off` with the same | Presses the media key |
+| Next, next song, next track | The next track |
+| Louder, quieter, turn up the volume and the like | One step |
+| Mute, unmute | The sound off or on |
+| "Yes" with a number of two digits | Answers the question |
+| "गाना बंद करो", "music stop pannu", "பாட்டு நிறுத்து" and the like | Presses the media key |
+
+While a task runs, the words about sound go to the task.
+
+While **another program uses the microphone**, such as in a call, only "stop" counts. If you hold the key, everything counts, also
+with music and in a call.
+
+## openctrl itself
+
+### Its windows
+
+`please` and `the` are ignored.
+
+| Pattern | What it does |
+|---|---|
+| `openctrl settings`, `open \| open up \| show \| show me your settings \| openctrl settings \| your own settings \| settings of openctrl` | Opens the settings |
+| `close \| minimize \| minimise [it \| this \| that \| window \| settings \| your \| openctrl]` | Closes or minimizes the settings or the first start, but only if that window is in front |
+
+"Open settings", "open my settings" and "your settings" are not about openctrl.
+
+### The bar
+
+| Pattern | What it does |
+|---|---|
+| `move \| put bar [to \| at \| on \| ...] top \| up \| upper \| bottom \| down \| lower \| left \| right`, also two of them for a corner | Moves the bar to that edge or corner of the display |
+| `move \| put bar back \| to middle \| center \| centre` | Back to its first place |
+| `move \| put \| send \| bring bar [over] to \| on other \| next \| second \| another \| left \| right screen \| display \| monitor`, also "the screen on the left" | To another display |
+| `undo that` within 5 minutes | Takes it back |
+
+"Move the bar up and down" is no such command. With one display: "I see only one screen" / "Say “move the bar down” if it is in
+the way here."
+
+### Drawings of openctrl on the screen
+
+Only while something is drawn over the screen:
+
+| Pattern | |
+|---|---|
+| `clear \| erase \| wipe \| take away` with it, that, this, everything, all, screen, or one of the words below | Takes the drawing away |
+| `remove \| delete \| hide \| close \| get rid of` with drawing, sketch, board, mark, arrow, box, circle (also with an "s") or frame | The same |
+
+### Cards and long answers
+
+Spoken only, and all words have to fit. They also count up to 2 seconds after the card is gone.
+
+| Card | Words |
+|---|---|
+| A problem with a button | The name of the button, such as "open the settings" |
+| An answer | "copy", "copy that", "copy the text \| answer \| translation \| summary"; "close", "close it" |
+| Numbers | "hide" |
+| An update | "Update and reopen", "Not now", "OK" |
+| A long answer, further down | more, show more, scroll down, scroll further, scroll on, go on reading, keep reading, continue reading, read on, page down, next page |
+| A long answer, back up | scroll up, scroll back, back up, page up, previous page |
+
+If openctrl's own window is in front and you want to click in it: "This is my own window" / "I press nothing in it. Say “close
+this window” to go on."
+
+## Which AI, and how hard it thinks
+
+| Pattern | What it does | Answer |
+|---|---|---|
+| `use NAME`, `think with NAME`, `work with NAME` | Changes the AI from now on | "I think with NAME now" |
+| `switch \| change [your \| the \| my \| own \| our] [AI \| model \| LLM \| agent \| brain] to NAME` | The same | |
+| `use NAME as your \| my \| the AI \| model \| agent \| ...` | The same | |
+| `[VERB] [your \| the \| ...] [thinking \| reasoning] effort [level] [of the model] [to] LEVEL`, `[VERB] LEVEL effort` | How hard the AI thinks | "The effort is high now" |
+| `which \| what AI \| model \| LLM \| agent \| brain are you [using \| running [on] \| thinking with \| working with]`, `... do you use`, `... do you think with \| work with`, `... is this \| that \| it` | Tells it | See below |
+| `what \| which effort are you using \| do you use`, `what is your effort [level]` | The same | |
+
+- Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want. Behind it: please, now, instead,
+  again, only, from now on.
+- `NAME` is an agent (Claude Code, also "Claude"; Codex, also "ChatGPT"; Antigravity; OpenCode) or one of the 12 services that the
+  menu "Service" in the settings names. Any other service counts only after you used it once. The name is compared by its sound. If
+  two are equally near, the AI gets the sentence.
+- `VERB` is one of set, change, switch, make, put, use, increase, raise, reduce, lower.
+
+What openctrl says about its AI:
+
+| The AI | Answer |
+|---|---|
+| Claude Code, Codex, Antigravity | "I think with NAME, on the plan that you have. The model is MODEL." |
+| OpenCode | "I think with NAME, and with the services that you connected there. The model is MODEL." |
+| Any other | "I think with NAME. The model is MODEL." |
+
+Behind it stands "The effort is LEVEL." or "I decide the effort myself.", if this AI lets openctrl choose.
+
+| LEVEL | Words |
+|---|---|
+| openctrl decides | automatic, auto, automatically. Answer: "I decide the effort myself now" |
+| Low | low, lowest, minimum, minimal |
+| Medium | medium, normal |
+| High | high |
+| Extra high | extra high, very high, x high, xhigh |
+| Max | max, maximum, highest |
+
+If the service does not let openctrl choose: "Kept, but NAME doesn’t let me choose the effort". More: [Choosing your
+AI](../guide/choosing-your-ai.md).
+
+| It cannot | Answer |
+|---|---|
+| The agent is not installed | "NAME is not on this computer" / "Install it and sign in there. Then ask me again." |
+| Nobody is signed in | "Nobody is signed in to NAME yet". Its page opens in the browser, or the text says to open the program once |
+| There is no key for the service | "There is no key for NAME yet" / "Enter it once in the settings." |
+| Anything else goes wrong | "I can’t use NAME now", with the reason |
+| You have no AI and ask which one | "I have no AI yet. If you have Claude Code, Codex, Antigravity or OpenCode, say for example “use Claude Code”. For any other AI, enter its key in the settings." |
+
+Not such a command: "use Codex to write a game", "open Codex", "don't use Codex", "use Claude Code and Codex", "ask Claude Code to
+do it", "what is Codex", "use it", "use the cloud", "effort", "lower effort", "set the effort to 5".
+
+## Indian languages
+
+openctrl knows a few words of Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati, Punjabi,
+Odia and Urdu, in their own letters and some in Latin ones. They work typed and spoken. The word that says what to do stands at
+the end.
+
+| Pattern | Means | Example |
+|---|---|---|
+| `NAME OPEN` or `NAME open DO` | open NAME | "Calculator खोलो", "calculator open pannu", "Mail open kar do" |
+| `NAME CLOSE`, `NAME CLOSED DO` or `NAME close DO` | close NAME | "Mail மூடு", "Calculator बंद करो" |
+| `ADDRESS TO GO` | go to ADDRESS | "example.com par jao", "example.com ku po" |
+| `[one] screenshot TAKE` or `screenshot DO` | take a screenshot | "screenshot lo", "स्क्रीनशॉट लो" |
+| `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
+| `screenshot OPEN` | open the screenshot | "screenshot kholo" |
+| Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
+| `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
+| `MUSIC [CLOSED DO \| STOP]`, only while the computer plays sound | Presses the media key | "गाना बंद करो", "music stop pannu" |
+| `NAME use DO` | use NAME, for the AI | "Codex use pannu" |
+
+- Not taken: "Mail करो" without a verb for opening, "Mail open है" (it only says how it is), a "no" such as मत, नहीं or na before
+  the verb, two names, "music band".
+- "link खोलो" means the link in the window, as in "open the link".
+- How to say yes to a card with a number: "हाँ 47", "haan 47".
+- The settings say which of these work with the speech of this computer: for Hindi, Marathi, Bengali, Gujarati and Punjabi "open,
+  close and stop", for the other languages none for certain. The list of words is the same for all, so others can work as well.
+- Nobody who speaks these languages has checked the lists yet. If something is missing or wrong, please tell us:
+  https://github.com/marketcalls/openctrl/issues
+
+### The words
+
+Words for "open" (`OPEN`):
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | खोलो, खोलें, खोलिए, खोल, खोलना, खोलिये, उघडा, उघड |
+| Tamil | திற, திறங்க, தெற, தெறங்க, திறக்கவும் |
+| Telugu | తెరువు, తెరవండి |
+| Kannada | ತೆರೆ, ತೆರೆಯಿರಿ |
+| Malayalam | തുറക്കൂ, തുറക്കുക |
+| Bengali, Assamese | খোলো, খুলুন, খোল |
+| Gujarati | ખોલો |
+| Punjabi | ਖੋਲ੍ਹੋ |
+| Odia | ଖୋଲ |
+| Urdu | کھولو |
+| Latin letters | kholo, khol, kholna, kholiye, thira, thiranga, teruvu |
+
+The English "open" and "close" in other letters:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | ओपन, क्लोज, क्लोज़ |
+| Tamil | ஓபன், க்ளோஸ், கிளோஸ் |
+| Telugu | ఓపెన్ |
+| Kannada | ಓಪನ್ |
+| Malayalam | ഓപ്പൺ |
+| Bengali, Assamese | ওপেন |
+| Gujarati | ઓપન |
+| Punjabi | ਓਪਨ |
+| Latin letters | open, close |
+
+"Close" in one word (`CLOSE`):
+
+| Letters | Words |
+|---|---|
+| Tamil | மூடு, மூடுங்க |
+| Latin letters | moodu, moodunga |
+
+"Closed" (`CLOSED`), only together with `DO`:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | बंद |
+| Bengali, Assamese | বন্ধ |
+| Gujarati | બંધ |
+| Punjabi | ਬੰਦ |
+| Odia | ବନ୍ଦ |
+| Urdu | بند |
+| Latin letters | bandh, band |
+
+"Do" (`DO`):
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | करो, करें, कीजिए, दीजिए, जाइए, करा, कर, दो, जाओ, करना, करिए, करिये |
+| Tamil | பண்ணு, பண்ணுங்க, பண்ணுங்கள், செய், பண்ண, பண்ணுடா, பண்ணவும், செய்யவும் |
+| Telugu | చెయ్, చెయ్యి, చేయి, చేయండి |
+| Kannada | ಮಾಡು, ಮಾಡಿ |
+| Malayalam | ചെയ്യൂ, ചെയ്യുക |
+| Bengali, Assamese | করো, করুন, কর, কৰক |
+| Gujarati | કરો |
+| Punjabi | ਕਰੋ |
+| Odia | କର, କରନ୍ତୁ |
+| Urdu | کرو |
+| Latin letters | karo, kijiye, kar, do, dijiye, jao, pannu, pannunga, chey, cheyyi, cheyandi, maadu, maadi, madu, madi, cheyyu, koro, kardo, karna, kariye, panna |
+
+"Can you", "give", "I have to" and the like can follow it:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | दे, दीजिए, दीजिये, है, सकते, हो, क्या |
+| Tamil | முடியுமா |
+| Latin letters | do, de, dijiye, hai, sakte, ho, kya, mudiyuma |
+
+"Take" for a screenshot (`TAKE`):
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | लो, लें, लीजिए, ले, घ्या, घे |
+| Tamil | எடு, எடுங்க, எடுங்கள் |
+| Telugu | తీసుకో, తీసుకోండి, తీయి |
+| Kannada | ತೆಗೆ, ತೆಗೆಯಿರಿ, ತೆಗೆದುಕೊ, ತೆಗೆದುಕೊಳ್ಳಿ |
+| Malayalam | എടുക്കൂ, എടുക്കുക, എടുക്ക് |
+| Bengali, Assamese | নাও, নিন, তোলো |
+| Gujarati | લો |
+| Punjabi | ਲਓ, ਲਵੋ |
+| Odia | ନିଅ, ନିଅନ୍ତୁ |
+| Urdu | لو |
+| Latin letters | lo, lijiye, edu, edunga, teesuko, tege, edukku, nao |
+
+"To" and "go", for an address:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | पर, जाओ, जाइए |
+| Tamil | க்கு, போ, போங்க |
+| Latin letters | par, pe, ku, jao, jaao, jaiye, po, ponga |
+
+Stop (`STOP`):
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, बस, कैंसिल, कैंसल |
+| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, போதும், வேண்டாம், வேணாம், கேன்சல் |
+| Telugu | ఆపు, ఆపండి, ఆగు, ఆగండి, స్టాప్ |
+| Kannada | ನಿಲ್ಲಿಸು, ನಿಲ್ಲಿಸಿ, ನಿಲ್ಲು, ಸ್ಟಾಪ್ |
+| Malayalam | നിർത്തൂ, നിര്‍ത്തൂ, നിർത്തുക, നിര്‍ത്തുക, സ്റ്റോപ്പ് |
+| Bengali, Assamese | থামো, থামুন, থামাও, থামান, স্টপ |
+| Gujarati | રોકો, થોભો, અટકો |
+| Punjabi | ਰੁਕੋ, ਰੋਕੋ |
+| Urdu | رکو, روکو |
+| Latin letters | ruko, ruk, roko, bas, thamba, niruthu, niruththu, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
+
+Wait, alone or as "one" with "minute", "second" or "moment":
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए |
+| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட் |
+| Latin letters | iru, irunga, poru, porunga |
+
+"One":
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | एक |
+| Tamil | ஒரு |
+| Telugu | ఒక్క, ఒక |
+| Kannada | ಒಂದು |
+| Malayalam | ഒരു |
+| Bengali, Assamese | এক |
+| Gujarati | એક |
+| Punjabi | ਇੱਕ, ਇਕ |
+| Odia | ଏକ |
+| Urdu | ایک |
+| Latin letters | ek, oru, okka, oka, ondu |
+
+"Minute", "second", "moment":
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | मिनट, मिनिट, सेकंड, सेकेंड, सेकंद, पल |
+| Tamil | நிமிஷம், நிமிடம், செகண்ட், நொடி |
+| Telugu | నిమిషం, సెకను |
+| Kannada | ನಿಮಿಷ |
+| Malayalam | മിനിറ്റ്, നിമിഷം |
+| Bengali, Assamese | মিনিট, সেকেন্ড |
+| Gujarati | મિનિટ, સેકન્ડ |
+| Punjabi | ਮਿੰਟ, ਸਕਿੰਟ |
+| Odia | ମିନିଟ |
+| Urdu | منٹ, سیکنڈ |
+| Latin letters | nimisham, nimidam, nimisha |
+
+Go on, and "again":
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | जारी रखो, जारी रखें, चालू रखो, आगे बढ़ो, फिर से करो, फिर से कोशिश करो |
+| Tamil | தொடரு, தொடருங்க, தொடருங்கள், மறுபடியும் பண்ணு, திரும்ப பண்ணு |
+| Latin letters | jaari rakho, chalu rakho, aage badho, phir se karo, phir se koshish karo, thodaru, marupadiyum pannu, thirumba pannu |
+
+Yes:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | हाँ, हां, जी हाँ, जी हां, जी, ठीक है, अच्छा, हो |
+| Tamil | ஆமா, ஆமாம், ஆம், சரி |
+| Telugu | అవును, సరే |
+| Kannada | ಹೌದು, ಸರಿ |
+| Malayalam | അതെ, ശരി |
+| Bengali, Assamese | হ্যাঁ, ঠিক আছে |
+| Gujarati | હા, હો |
+| Punjabi | ਹਾਂ, ਠੀਕ ਹੈ |
+| Urdu | ہاں, ٹھیک ہے |
+| Latin letters | haan, ji haan, theek hai, thik hai, accha, achha, aama, aamaam, sari, seri, avunu, sare, haudu |
+
+No:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | नहीं, नही, नाही, जी नहीं |
+| Tamil | இல்லை, இல்ல |
+| Telugu | లేదు, కాదు |
+| Kannada | ಇಲ್ಲ, ಬೇಡ |
+| Malayalam | ഇല്ല, അല്ല |
+| Bengali, Assamese | না |
+| Gujarati | ના |
+| Punjabi | ਨਹੀਂ |
+| Urdu | نہیں |
+| Latin letters | nahi, nahin, ji nahi, ji nahin, illai, illa, ledu, kaadu |
+
+Thanks:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | धन्यवाद, शुक्रिया |
+| Tamil | நன்றி |
+| Telugu | ధన్యవాదాలు |
+| Kannada | ಧನ್ಯವಾದ, ಧನ್ಯವಾದಗಳು |
+| Malayalam | നന്ദി |
+| Bengali, Assamese | ধন্যবাদ |
+| Gujarati | આભાર |
+| Punjabi | ਧੰਨਵਾਦ |
+| Urdu | شکریہ |
+| Latin letters | dhanyavad, dhanyawad, shukriya, nandri |
+
+Leave, which closes the bar:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | बस इतना ही |
+| Tamil | அவ்வளவு தான், அவ்வளவுதான் |
+| Latin letters | bas itna hi, avvalavu than, avlo dhan |
+
+What can play (`MUSIC`), besides music, song, video, film and movie:
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | गाना, गाने, गाणं, गाणे, गाणी, संगीत, म्यूजिक, म्यूज़िक, वीडियो, फिल्म, फ़िल्म |
+| Tamil | பாட்டு, பாட்டை, மியூசிக், மியூசிக்கை, வீடியோ, வீடியோவை |
+| Telugu | పాట, మ్యూజిక్, వీడియో |
+| Kannada | ಹಾಡು, ಹಾಡನ್ನು, ವಿಡಿಯೋ |
+| Malayalam | പാട്ട്, വീഡിയോ |
+| Bengali, Assamese | গান, গানটা, ভিডিও |
+| Gujarati | ગીત, વીડિયો |
+| Punjabi | ਗਾਣਾ, ਵੀਡੀਓ |
+| Odia | ଗୀତ |
+| Urdu | گانا, ویڈیو |
+| Latin letters | gaana, gana, gaane, paattu, paatu, pattu |
+
+"Write", as an answer to "Write it" or "Do it":
+
+| Letters | Words |
+|---|---|
+| Devanagari (Hindi, Marathi, Nepali) | लिखो, लिखें, लिखिए, लिख, लिहा |
+| Tamil | எழுது, எழுதுங்க, எழுதுங்கள் |
+| Telugu | రాయి, రాయండి |
+| Kannada | ಬರೆ, ಬರೆಯಿರಿ |
+| Malayalam | എഴുതൂ, എഴുതുക |
+| Bengali, Assamese | লেখো, লিখো, লিখুন |
+| Gujarati | લખો |
+| Punjabi | ਲਿਖੋ |
+| Urdu | لکھو |
+| Latin letters | likho, likh, ezhuthu, eluthu |
+
+## Suggestions while you type
+
+The bar suggests at most 3 things. If your words are a command already, that stands first. Then come apps, and then, from 2
+letters on, commands from this list. Return takes the first suggestion, unless it is an app in whose name only a later word begins
+so.
+
+Mute the sound, Turn on the sound, Turn up the volume, Turn down the volume, Set the volume to 40 percent, Turn on dark mode, Turn
+on light mode, Put this window on the left, Put this window on the right, Put two windows side by side, Maximize this window,
+Minimize this window, Full screen, Leave full screen, Move this window to the other screen, Make the screen brighter, Dim the
+screen, Play or pause the music, Next song, Previous song, Scroll down, Scroll up, Take a screenshot.
+
+- Order of the apps: the same name, then almost the same, then a name that begins so, then a name in which a later word begins so.
+- A command is found by its beginning, and from 4 letters on also by one of its later words.
+
+## What is never a command
+
+These are left to the AI on purpose, because a mistake would do something that you did not want.
+
+| Sentence | Why |
+|---|---|
+| Two orders in one sentence | Only the AI can do them in the right order |
+| A question about a command: "did you open mail?" | It wants an answer |
+| A command that is forbidden: "do not open mail" | |
+| "mute Sam", "minimize costs", "play chess", "take a picture" | The same verbs mean something else |
+| "sound", "volume", "close", "open" | One word that does not say what to do |
+| "make the video full screen", "turn off dark mode in the editor" | About something in an app |
+| "volume -10", "turn up the volume by 10" | A step with a number |
+| "scroll down to the comments" | A place that has to be found |
+| "delete it", "click this", "check that" | Only the screen tells what is meant |
+| "send it", "reply to Sam", "buy this" | They need the AI and the [safety rules](../guide/safety.md) |
+
+A translated sentence is never typed as a text. Half a sentence is never carried out: "Please say that again".
+
+## Limits and times
+
+| What | Value |
+|---|---|
+| Numbers on the screen | 400, for 60 seconds |
+| Cells of the grid | 92 |
+| Repeats of a key | 20 |
+| Volume and brightness | 0 to 100 |
+| One step of volume or brightness | Mac: the key twice. Windows: 10 percent |
+| One scroll | 0.8 of a page |
+| Scroll to the end | 5 times 50 pages |
+| Apps to choose from in "Which one?" | 5 |
+| Name of a field in "type ... in the ... field" | 5 words |
+| Letters in "type spelled" | At least 3 |
+| Going on with a typed text | 60 seconds |
+| After "no", what to do instead | 60 seconds |
+| "Undo that" | 5 minutes |
+| "Go on" with an unfinished task | 1 hour |
+| What the next command knows of those before | 12 commands, 1 hour, never on the disk |
+| Waiting for an app that opens | 10 seconds |
+| "Stop" for a coding agent | 2 minutes after its last call |
+| Files of screenshots with the same second in their name | 100 |
+| Words beside sound | 4 seconds |
+
+## Where this is in the code
+
+| File | What it holds |
+|---|---|
+| `crates/openctrl-core/src/command.rs` | Opening, closing, ending, polite words, matching of app names |
+| `crates/openctrl-core/src/address.rs` | What is an address |
+| `crates/openctrl-core/src/local.rs` | Sound, brightness, music, colors, screenshots, windows, scrolling, the suggested commands |
+| `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
+| `crates/openctrl-core/src/short.rs` | Short words |
+| `crates/openctrl-core/src/answer.rs` | Answers to a question |
+| `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
+| `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |
+| `crates/openctrl-core/src/spoken.rs`, `spoken/` | Spoken addresses, sites you say often, unfinished sentences |
+| `crates/openctrl-ui/src/own.rs`, `bar.rs`, `bar/asked.rs` | openctrl's windows, the bar, cards, questions |
+| `crates/openctrl/src/engine.rs`, `job.rs` | The order in which all of them are asked |
+| `crates/openctrl/src/voice/aside.rs` | What counts while the computer plays sound |
+
+A new command: add it where the others of its kind are, with a test for the sentences that must **not** be taken. See
+[Extending](../developers/extending.md). What an AI or a coding agent can order is another list: [Tools](tools.md) and
+[Steps](steps.md).

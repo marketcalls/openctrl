@@ -2,9 +2,9 @@
 
 A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer.
 
-**Status: step 1.** The owner approved `docs/design/core.md`, which holds the design, the limits and the order of work. Each
-step of that order gets its own plan in `docs/plans/`, and the owner sees it before the code.
-`docs/design/feature-coverage.md` lists every feature and its stage.
+**Status: 0.1.0, the first version, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
+the design, the limits and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it
+before the code. `docs/design/feature-coverage.md` lists every feature and its stage.
 
 Run `scripts/check.sh` before every commit. It is the same check as in CI.
 
@@ -30,7 +30,9 @@ These cannot be seen from the code.
 - **Three systems.** Only the desktop and UI crates may depend on one. Otherwise the next system means rebuilding the core.
 - **The look is the owner's choice**, from mockups, before any UI work.
 - **Claim only what was measured** with the benchmark in this repository. Goals are called goals.
-- Docs are short and in plain words, because many readers are not developers.
+- Docs are in plain words, because many readers are not developers. Plans, notes and the README are short. The documentation in
+  `docs/guide`, `docs/reference` and `docs/developers` goes deep, so that coding agents can work from it alone. Whoever changes
+  what a page says changes the page in the same commit.
 
 ## Safety
 

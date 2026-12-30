@@ -178,11 +178,11 @@ What lies in `third-party/` needs such a file, too, with the name of its folder.
 
 ## What the app brings along for speech
 
-Two files, together about 40 MB: the small model for English and the one that tells speech from noise. They are not in the
-repository. `scripts/tool.sh speech` loads them, compares size and SHA-256 with those in `crates/openctrl-speech/src/small.rs`, and
-puts them into `target/tools/speech`. The build does that by itself, and stops if one is missing. In the package they are in
-`Contents/Resources/speech` on a Mac and in `speech` next to the program on Windows. `third-party/tinyasr/README.md` says how to
-move to a newer version.
+Two files, together about 40 MB: the small model for English, Spanish, Italian and Portuguese, and the one that tells speech from
+noise. They are not in the repository. `scripts/tool.sh speech` loads them, compares size and SHA-256 with those in
+`crates/openctrl-speech/src/small.rs`, and puts them into `target/tools/speech`. The build does that by itself, and stops if one
+is missing. In the package they are in `Contents/Resources/speech` on a Mac and in `speech` next to the program on Windows.
+`third-party/tinyasr/README.md` says how to move to a newer version.
 
 ## Trying the scripts
 

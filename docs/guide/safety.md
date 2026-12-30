@@ -1,0 +1,363 @@
+# Safety
+
+**The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It asks before it pays, deletes, or
+sends something it wrote. It never works in password managers, wallets, banks, terminals and the security pages of your system, also
+if you ask it to. Private chat apps stay closed until you allow each one.
+
+These rules are part of openctrl, not of the AI. They look at the real button on the screen, and not at what the AI says about it.
+They count for everybody who wants something done: you, your AI, a saved task or a coding agent.
+
+They cannot prevent every mistake. Read [What these protections cannot do](#what-these-protections-cannot-do), watch openctrl at
+first, and begin with things that you can undo.
+
+## Stopping it
+
+| What you do | What happens |
+|---|---|
+| Press **Esc twice**, within 0.6 seconds | The task ends. Works in every app, also if openctrl is not in front. Cannot be changed |
+| Press **Stop** in the bar | The same |
+| Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no" |
+| **Move the mouse** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
+| Say **"wait"** | It pauses, too |
+| **Say or type something else** | It pauses, reads that, and goes on with it |
+| Say **"go on"**, or press **Resume** | It goes on |
+
+- openctrl looks for the stop before every single key and click. The one that is already on its way cannot be called back.
+- After stopping, the bar says "Stopped", and also whether something went out: "1 message was sent", or "1 message may have been
+  sent".
+- What was done until then stays done. "Undo that" can take back some things: [Everything you can say](everything-you-can-say.md).
+- "Stop" is understood in twelve Indian languages, too: Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali,
+  Assamese, Gujarati, Punjabi and Urdu.
+- Any other key between the two presses of Esc cancels the first one. Holding Esc does not count.
+
+**The mouse:** a small bump does not count. The pointer has to move more than 24 points in one go, after it was still for 0.4
+seconds. While openctrl only waits or listens for something, the mouse pauses nothing, so you can go on working.
+
+**If you leave during a pause,** the computer may lock itself after 5 minutes as usual. While a task works, the display stays on.
+When the computer is locked, openctrl does nothing.
+
+### No start without a stop
+
+Before each task that needs an AI, openctrl sends itself a harmless test key and looks whether it arrives. If not, Esc twice would
+not work either, so it does not start.
+
+| The card says | On | Why |
+|---|---|---|
+| "I could not notice when you press Esc" | macOS | The permission "Notice Esc and the mouse" is missing, or needs a restart |
+| "I could not notice when you press Esc" | Windows | A program that runs as administrator may be in front |
+| "A password is being typed in {app}" | macOS | Then the Mac keeps all keys to itself |
+| "Windows waits for you" | Windows | It asks for a permission or a password |
+
+Commands without AI work all the same, such as "open Notes". They are over in a moment. While a task runs, openctrl keeps looking
+whether the keys still arrive.
+
+## What openctrl never does
+
+No setting, no order and no yes changes this. The card says why.
+
+| Never | What it says |
+|---|---|
+| Work in password managers | "openctrl never works in password managers." |
+| Work in apps for sign-in codes | "openctrl never works in apps for sign-in codes." |
+| Work in wallets | "openctrl never works in wallets." |
+| Work in banks, with brokers or payment services | "openctrl never works in banks, brokers and payment services." |
+| Read a password field | "openctrl does not read passwords." |
+| Answer the system about passwords | "Only you can answer the system’s questions about permissions and passwords." |
+| Change the security of the system | "openctrl stays away from the settings for security, privacy, passwords and accounts." |
+| Type where commands are run | "openctrl does not type or press anything where commands are run." |
+| Work through a remote window | "openctrl does nothing on another computer, because from here it cannot see …" |
+| Trade | "… it never trades. Whatever buys, sells or changes an order, … only the person can press." |
+| Work on a page whose address it cannot read | "openctrl cannot read the address of this page, so it stays away from it." |
+| Work in browser extensions | "openctrl stays away from browser extensions, and from browser pages about passwords, …" |
+| Open something that is no website, such as `file:` or `javascript:` | "openctrl only opens websites." |
+| Work in what you put on the list | "You hid this app from openctrl." "You hid this website from openctrl." |
+| Press its own buttons | "openctrl does not touch its own windows." |
+
+A few things are allowed in these places, because they only look or lead out:
+
+- **Terminals and remote windows:** opening them, looking at them, scrolling and arranging them. Quitting one asks: "Quit {app}?"
+  "Whatever still runs in it will end."
+- **Charts:** looking, drawing, indicators and scripts. No single capital letters there, because on some sites one of them places an
+  order.
+- **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
+  under a mere message.
+- **Screenshots** that you ask for: also of a private chat app, but not of a password manager or an app that you hid. A picture of
+  the whole screen shows whatever is on it. No AI gets these pictures.
+
+"Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
+inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there.
+
+And openctrl starts no program that an AI wrote. It writes files into the folder `openctrl-projects`, and you start them. A page
+opens in the browser: [Whole jobs](whole-jobs.md).
+
+## What it asks
+
+With the questions on, which they are at first, openctrl asks before these. **Red** means that the yes button is red and has no key.
+
+| What | Such as | Button for yes | Red |
+|---|---|---|---|
+| Pay | "Pay $12" | Pay | Yes |
+| Buy, order, book, subscribe | "Buy now" | Buy | Yes |
+| Delete, erase, empty | "Delete “plan.txt”?" | Delete | Yes |
+| Uninstall | | Uninstall | Yes |
+| Go on without saving | "Go on without saving?" | Don’t save | Yes |
+| Replace a file | "Replace what is there?" | Replace | Yes |
+| Cancel an order, a booking, a subscription | "Cancel this?" | Cancel it | Yes |
+| Share or publish | "Share this?" | Share | Yes |
+| Upload a file | "Upload this?" | Upload | Yes |
+| Start a program or a script | "Run this program?" | Run | Yes |
+| Restart, sleep, lock, shut down | "Switch this off?" | Go on | Yes |
+| Force an app to quit | "Force quit {app}?" | Force quit | Yes |
+| Close a window with changes that are not saved | "Close without saving?" | Close | Yes |
+| Delete or replace a longer text | "Delete this text?", "Replace this text?" | Delete, Replace | Yes |
+| Fill in something that was covered for the AI, such as a card number | "Fill in your own data in {place}?" | Fill in | Yes |
+| Sign a contract | "Sign this?" | Sign | Yes |
+| Anything that "cannot be undone" | "Go on? It cannot be undone." | Go on | Yes |
+| Send, post, submit, call | "Send this message?" | Send | No |
+| Install | "Install this?" | Install | No |
+| Allow something | "Allow this?" | Allow | No |
+| Sign out | "Sign out?" | Sign out | No |
+
+The real title takes the words of the button and the thing, if they are known. If the button in the app has a short name of its own,
+the yes button takes that name.
+
+**It also asks when it is not certain:**
+
+| Question | Why |
+|---|---|
+| "Click here?" | "openctrl cannot tell what this is." The button has no name |
+| "Press “{name}”?" | A button that is on no list, in a form, a dialog or a message |
+| "Press “{name}”?" | "openctrl only understands English for certain." The window is in another language |
+| "Press {keys}?" | "openctrl does not know what these keys do here." |
+| "Use “{app}”?" | "openctrl cannot tell for certain which app this is." |
+| "Allow {app}?" | A private app, see [below](#private-chat-apps-and-mail) |
+| "Type into a password field?" | |
+| "Type this formula?" | A formula in a sheet that can fetch or send something. The yes button is red |
+| "Press Return?" | In a field with several lines: "In a chat, this sends the text." Or openctrl cannot tell what Return does there |
+| "Go on in {app}?" | "openctrl cannot tell which window or page this belongs to." |
+| "Send this in several messages?" | In a chat, each line would be a message |
+| "Set the volume to {number} percent?" | "It could be loud." |
+| "Change something in the browser itself?" | A page of the browser's own settings |
+
+A file that can start a program asks before it is opened: "This can start a program."
+
+**After it has read something from somebody else,** a website, a mail, a chat, a document or any picture, openctrl is stricter. A
+text there could try to give orders. So then it also asks before it opens a site that you did not name, or puts something into
+another app or site: "Type this into {place}?", "Paste into {place}?".
+
+### What goes without a question
+
+- Everyday work: opening, clicking, typing, scrolling, searching, moving windows, saving a file under a new name
+- **A message with exactly your words to exactly the one whom you named.** After "send “See you at 5” to Sam", it goes out if
+  nothing else is in the window: no older draft, no attachment, no second recipient
+- A form that has nothing but your own words in it, on a page that you named, if you said "submit the form" or "send the form"
+- The app's own question "Delete?", if you just said yes to deleting exactly that one thing
+
+Text that the AI wrote is always shown to you before it is sent, as long as the questions are on. The card shows the first 1,000
+letters.
+
+## How you answer
+
+The question stands in the bar: a title, what it is about, where it is, and two buttons. The last line says "On example.com" or "In
+Mail, “New Message”".
+
+```text
+Send this message?
+
+Sam
+Lunch
+I am ten minutes late.
+In Mail, “Lunch”
+
+Say “yes 47”, “no”, or what to do instead            [Don’t send]  [Send]
+```
+
+| You want | You do |
+|---|---|
+| Yes | Click the button. Or say "yes" and the number, such as "yes 47" |
+| Yes, if the button is not red | Also Return, while the bar has the keyboard |
+| No | Click the other button, press Esc, or say "no" |
+| Something else | Just say it: "no, write ten minutes". The step does not happen, and openctrl goes on with your words |
+
+- **Why a number?** It stands only on your screen. A video or a voice in the room cannot know it. It has two digits from 2 to 9 and
+  is new for each question.
+- Without the number: "Say the number too: “yes 47”". With a wrong one: "That was another number. Now say “yes 52”". After two wrong
+  ones only a click or a key counts.
+- For opening a plain page, "yes" alone is enough.
+- A click or Return in the first second does not count, so that you cannot say yes to a question by accident.
+- While your computer plays sound, only the full answer and "stop" count: "Your computer plays sound, so I only hear “yes 47” and
+  “stop”".
+- It works in Indian languages, too: "हाँ 47".
+- A question waits 10 minutes. Then it counts as no.
+- A yes counts for one step. If the same step comes again in this task, it says so: "openctrl has done this step before in this
+  task."
+- After a no, openctrl does not try the same thing in another way. After a second no, the task ends: "Nothing more was done".
+
+**Questions of the AI are something else.** "Which Sam?" has no yes. You click an answer, say it, type it, or press "Skip". Such an
+answer never counts as a yes to a step that needs one.
+
+## Without questions
+
+The switch is in the settings, on the page "Safety": "Ask before paying, deleting and sending". Off means: "openctrl does what you
+say at once, also if it heard you wrong. What you did not ask for is left out. Coding agents still have to ask."
+
+Then **your words are the yes.** If you say "delete the old draft", it is deleted without a question. What you did not ask for is
+left out, and the card tells you why and what to say:
+
+> Left out, because you did not ask for it: Delete “plan.txt”. Say “delete it”, and openctrl does it.
+
+| It is left out, because | What you can say |
+|---|---|
+| "you did not ask for it" | What the card names |
+| "3 are selected and this key deletes all of them" | "delete all that are selected" |
+| "you said “tomorrow”" | "send it now" |
+| "each line would go out as a message of its own" | "send each line as a message of its own" |
+| "you said not to send it to somebody who is still in To, Cc or Bcc" | "send it to everybody" |
+| "it costs {price} and you said at most {limit}" | "pay it" |
+| "“{extra}” is chosen and you did not ask for it" | "buy it with {extra}" |
+| "you said not to" | What the card names |
+| "you did not ask for “{choice}”", for example all events instead of one | "delete {choice}" |
+| "only a text that openctrl read named {name}" | "send it to {name}" |
+| "this is not the chat in which it began" | "send it to" and the name |
+| "one message went out already, and a text that openctrl read may have asked for another one" | "send it to" and the name |
+| "a text that openctrl read may have asked for it" | Say it yourself, with the name of the site or the app |
+| "10 messages went out already" | "go on with the conversation" |
+| "it says {sum} and you did not name that sum" | "offer" and the sum |
+
+A private app or site that you did not name stays closed: "Left out, because {name} is private and you did not name it. Say it once
+more and add “with {name}”."
+
+Two more are for your protection:
+
+- "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once
+  more."
+- "Left out, because it may have been paid already. Look at your payments, and say it once more if not."
+
+**What does not change without questions:** everything under [What openctrl never does](#what-openctrl-never-does), Esc twice, the
+mouse, the limit for a day, and the questions to coding agents. If a file with the same name is there already, the old one stays,
+unless you asked to replace it.
+
+**What gets riskier:** if openctrl hears you wrong, it does the wrong thing at once. If the AI misunderstands you, nobody looks
+before it is sent. So leave the questions on until you know how well it works for you.
+
+## Apps and sites that stay closed
+
+| Group | How it is recognized |
+|---|---|
+| Password managers | A list of apps and sites |
+| Apps for sign-in codes | A list of apps and sites |
+| Wallets | A list of apps |
+| Banks, investing, payments, crypto | A list of apps and sites, among them 3,420 banks of the USA from a public list |
+| More banks | Addresses that end with `.bank` or `.bank.in`, or begin with a word such as `netbanking`. In Germany all with `sparkasse` or `volksbank` in the name |
+| Remote control of other computers | A list of apps and sites |
+| Terminals and script editors | A list of apps, and the names of fields and windows |
+| Charts | A list. Open, but without trading |
+| Private chat and mail | A list. Closed until you allow one |
+
+The lists name more than 170 apps for the Mac, more than 480 programs for Windows and more than 600 websites. Anyone can read them:
+
+- [places.txt](../../crates/openctrl-core/src/safety/places.txt): Mac apps and websites
+- [places-windows.txt](../../crates/openctrl-core/src/safety/places-windows.txt): Windows programs
+- [banks-us.txt](../../crates/openctrl-core/src/safety/banks-us.txt): banks of the USA
+
+They are from December 2026 and not complete. **Look whether your bank is recognized:** open its page and say "scroll down". If
+openctrl does that, add the bank yourself.
+
+### Adding your own
+
+1. Open the settings, then "Safety".
+2. "Apps openctrl stays out of", "Change", and type a part of the name. Or "Sites openctrl stays out of", "Change", and enter an
+   address.
+3. openctrl never works there from now on, and
+   [the AI hears nothing of these windows](privacy.md#windows-that-the-ai-never-hears-of).
+
+- A site counts with everything before it: `example.com` also means `www.example.com` and `shop.example.com`.
+- "No app on this computer has that name." and "That is not the address of a site." say what was wrong.
+- In `settings.json` both are in the list `hidden`: `["com.example.diary", "example.org"]`.
+- If the settings cannot be read, no task starts: "They say which apps and sites I must stay out of."
+
+### Private chat apps and mail
+
+Encrypted messengers and mail stay closed at first. On a Mac that includes Messages, and on Windows the messages of a connected
+phone. "Private messages are off until you allow this app in Settings."
+
+There are two ways to allow one:
+
+- **When you first need it.** You say "tell Sam in the chat app that I am late", and openctrl asks "Allow {app}?": "openctrl can
+  then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings."
+- **In the settings.** "Safety", "Encrypted mail and messaging apps", "Allow one".
+
+Then this counts:
+
+- **With questions,** sending there always asks, also if it is exactly your text.
+- **Without questions,** naming the app allows it, and it stays allowed. openctrl then sends there what you ask for.
+- If only a text that openctrl read brought the app up, it stays closed. A coding agent cannot have it opened either.
+- To take it back, switch it off in the same list.
+
+### The settings of your system
+
+openctrl works only on pages that it knows to be harmless. All others are closed: "openctrl only works on settings pages that it
+knows, and stays away from security, privacy, passwords and accounts."
+
+| macOS: open | Windows: open |
+|---|---|
+| General, About, Software Update, Storage, Language & Region, Date & Time | System |
+| Appearance, Menu Bar, Control Center, Desktop & Dock, Wallpaper | Personalization |
+| Displays, Night Shift, Screen Saver, Battery, Energy | Bluetooth & devices |
+| Sound, Headphones, Notifications | Apps |
+| Keyboard, Mouse, Trackpad, Game Controllers, Printers & Scanners | Time & language |
+| Spotlight, Siri, Wi-Fi, AirDrop, Time Machine, CDs & DVDs | Network & internet, Gaming, Accessibility, Windows Update |
+
+- **macOS, closed on purpose:** Privacy & Security, Passwords, Touch ID, Lock Screen, Users & Groups, Internet Accounts, Apple
+  Account, Family, Wallet & Apple Pay, Screen Time, Device Management, Sharing, Login Items & Extensions.
+- **macOS, closed because pages about privacy have the same name:** Accessibility, Bluetooth and Focus.
+- **Windows, closed:** accounts, privacy and security, and the whole old control panel.
+- **Windows, closed inside the open ones:** everything that openctrl does not know to be harmless. In "Network & internet" only
+  Wi‑Fi and airplane mode are open. Closed are for example VPN, mobile hotspot, remote desktop, nearby sharing, phone link and the
+  lock screen.
+
+## Coding agents have stricter rules
+
+If a coding agent works your apps through [MCP](mcp.md), openctrl does not know what you asked it for. So
+
+- it asks "Let “{name}” use openctrl?" before the first step, and again after an hour without a call
+- it asks before every site, every message, every screenshot and everything in the table above, also if you switched the questions
+  off
+- a yes takes a real click or key. A voice never counts, and a click that a program made does not either: "Only the mouse, the
+  touchpad or the keyboard of this computer can say yes to what a coding agent wants."
+- a question waits 45 seconds
+- the app in which the agent runs is closed, "so that it cannot approve itself"
+- after Stop, it may do nothing more until you allow it again: "Stopped. {name} does nothing more until you allow it"
+- openctrl cannot limit what the agent does with its own tools
+
+## What these protections cannot do
+
+**They are rules, not a guarantee.** This is what we know:
+
+- **The AI can misunderstand you.** It may choose the wrong file, the wrong person or the wrong words. The rules only see that
+  something is sent, not whether it is right.
+- **openctrl can hear you wrong.** With the questions off it then does the wrong thing at once.
+- **The rules read names.** A button that says "Next" and pays all the same is only recognized if the texts around it say so.
+- **Only English is understood for certain.** With questions on, buttons in other languages ask. With questions off, a list covers
+  common buttons in more than 20 languages. Native speakers have not checked it, and a word that is not in it is pressed.
+- **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.
+- **A key on its way cannot be called back.** openctrl checks right before each key and click which window is in front. If another
+  window comes to the front in the moment after that, the key arrives there.
+- **What is only painted has no names:** games, drawings, video timelines, some apps. openctrl sees a picture there, and asks more
+  often.
+- **Texts can try to give orders.** What openctrl reads is marked as data for the AI, and the rules become stricter. A clever text
+  could still make the AI do something that you did not want.
+- **What is covered before the AI sees it is not everything.** See [Privacy](privacy.md#what-is-not-covered).
+- **Undo is not everything.** A message that was sent stays sent.
+- **How often it goes wrong is not measured yet.** Only a few tasks were, see [the benchmark of 0.1.0](../benchmarks/0.1.0.md).
+
+If openctrl did something that it should have asked about, please report it, without private details:
+<https://github.com/marketcalls/openctrl/issues>.
+
+## For the technically minded
+
+- Only `crates/openctrl-core/src/safety.rs` can make an approval, and the part that presses keys takes nothing without one.
+- A new way around the rules becomes a new line in `safety/ways_around.rs` and `safety/tables.rs`.
+- How the rules decide, step by step: [The safety rules](../developers/safety-rules.md).
+- Settings: `asks`, `hidden`, `messengers`, see [The settings file](../reference/settings-file.md).
+- Every text on a card: [Messages](../reference/messages.md).

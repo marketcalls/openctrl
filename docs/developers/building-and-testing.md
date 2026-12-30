@@ -1,0 +1,309 @@
+# Building and testing
+
+```sh
+git clone https://github.com/marketcalls/openctrl
+cd openctrl
+bash scripts/check.sh        # everything that has to pass before a commit
+```
+
+- openctrl is written in Rust. The right version is in `rust-toolchain.toml` and loads by itself, if Rust was installed with
+  `rustup`.
+- `scripts/check.sh` needs no screen, no AI, no key and no account. CI runs the same script on macOS, Windows and Linux.
+- Tests that touch a real screen, a real keyboard or your plan are left out. Each says why, and runs only when you ask for it.
+- The app runs on macOS and Windows. On Linux you can build and test the core, but there is no app.
+
+| You want to | Go to |
+|---|---|
+| build it for the first time | [Setting up](#setting-up) |
+| start your own build | [Start your build](#start-your-build) |
+| know in which crate something belongs | [The crates](#the-crates) |
+| test a change of the core | [The fake desktop](#the-fake-desktop-and-prepared-replies) |
+| try it on a real screen | [Tests on a real screen](#tests-on-a-real-screen) |
+| know which tests you may not change | [Acceptance tests](#acceptance-tests) |
+| measure it | [The benchmark](#the-benchmark) |
+
+## Setting up
+
+Everybody needs `git`, `bash` and Rust from [rustup.rs](https://rustup.rs). `rust-toolchain.toml` says `1.101.0`, with `rustfmt`
+and `clippy`.
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Compiler for C and the linker | `xcode-select --install` | Visual Studio Build Tools with "Desktop development with C++" | `gcc` or `clang` |
+| `bash` | comes with it | Git for Windows brings it along. Run the scripts in "Git Bash" | comes with it |
+| What CI uses | Xcode 27.3.0, Apple Silicon | Windows Server 2022 with a screen | Ubuntu 24.04 |
+| What gets built | everything | everything, except what is only for a Mac | everything but the app: its crates are empty there |
+
+- More is needed only for packages: `jq` for the licenses, and OpenSSL 3 for signing. See
+  [Release and update](release-and-update.md).
+- `shellcheck` is optional. `check.sh` uses it if it is there.
+- Nothing is installed by the scripts. What they load goes to `target/tools/`, and a file with another hash is never used.
+- The folder `target` grows to several gigabytes.
+
+### The two engines for speech
+
+| | Packed small model | Larger models |
+|---|---|---|
+| Code | `third-party/tinyasr`, always built | The engine sherpa-onnx, only with the feature `engine` |
+| Files for a build | none | 23 to 130 MB of libraries, once |
+| Files to run | the model, from `bash scripts/tool.sh speech` | the model, loaded in the settings of the app |
+
+A plain `cargo build` has no engine for the larger models. Then the page Speech offers none, and if there is no packed model
+either, it says `This build of openctrl was made without it.` To build with the engine:
+
+```sh
+export SHERPA_ONNX_LIB_DIR="$(bash scripts/tool.sh engine)"
+cargo build --release -p openctrl --features engine
+```
+
+On Windows also set `RUSTFLAGS="-C target-feature=+crt-static"`. Without it, the program needs extra files from Microsoft.
+`crates/openctrl-speech/build.rs` compares the hashes of the libraries and stops if one is different.
+
+A debug build looks for the packed model in `target/tools/speech`, where the script puts it. A release build looks beside itself,
+as in a package.
+
+## Start your build
+
+| System | Command | Good to know |
+|---|---|---|
+| macOS | `bash scripts/dev-app.sh`, then `open target/openctrl-dev.app` | An app with a name of its own, `openctrl (development)`, and a lasting signature. macOS remembers its permissions after the next build |
+| macOS, only to look at something | `cargo run -p openctrl` | macOS asks for the permissions of your terminal |
+| Windows | `cargo run -p openctrl` | A debug build opens a console and prints there |
+
+- **The script for a Mac needs a certificate of your own once.** If there is none, it says how to make it: Keychain Access,
+  Certificate Assistant, Create a Certificate, with the name `openctrl development`, the type "Self-Signed Root" and "Code
+  Signing".
+- **Only one openctrl runs at a time.** Quit the installed one first, or your start only opens its bar.
+- **Your build uses the same settings folder** as the installed app: `~/Library/Application Support/openctrl` or
+  `%APPDATA%\openctrl`. The key store may ask before it gives a key to another program.
+- **Start the development app with `open`.** Started directly, it gets the permissions of the terminal. To see what it may do:
+
+```sh
+open -n -W --stdout /tmp/openctrl.txt target/openctrl-dev.app --args --permissions; cat /tmp/openctrl.txt
+```
+
+All options: [Command line](../reference/command-line.md).
+
+## The crates
+
+Two rules decide where something belongs. **`openctrl-core` knows nothing** about the system, the network or the windows, and all
+safety rules are in it. **Only the crates for the desktop and the windows** may depend on a system.
+
+| Crate | What it is for | Uses |
+|---|---|---|
+| `openctrl-core` | What openctrl decides: safety rules, the task loop, steps, short commands, masking, saved tasks, settings | none of the others |
+| `openctrl-desktop` | What openctrl needs from the system: reading windows, clicks, keys, the stop keys, microphone, sound of an app, pictures, key store, connection of the helper | core |
+| `openctrl-drivers` | The way to the AI: services with a key, and Claude Code, Codex, Antigravity and OpenCode | core |
+| `openctrl-ui` | What a person sees: bar, settings, first start, drawings on the screen. Built with GPUI | core |
+| `openctrl-speech` | Turns speech into text on this computer, in a process of its own | |
+| `openctrl-cloud-speech` | Turns speech into text with Sarvam | speech |
+| `openctrl-update` | Finds, checks and installs a new version | |
+| `openctrl` | The app: puts all of it together | all above |
+| `openctrl-agent` | The MCP server that a coding agent starts. Passes calls on to the app | core, desktop |
+| `openctrl-bench` | The benchmark. Looks at openctrl from outside | core, only in tests |
+| `openctrl-test-app` | A window with known controls, so that tests never touch your own apps. Only on a Mac | |
+| `openctrl-acceptance` | In `tests/acceptance`: what done means, step by step | bench |
+
+Folders beside them:
+
+| Folder | What is in it |
+|---|---|
+| `scripts/` | Checks, packages, release. Each script says in its first lines what it does |
+| `packaging/` | What goes into the packages: the setup for Windows, the rights of the Mac app, licenses |
+| `third-party/` | Code and lists of others, each with a README or a source. Our format and lints are not for them |
+| `docs/` | These pages, the design, the plans, the release notes |
+
+What talks to what while openctrl runs: [How it works](how-it-works.md).
+
+## scripts/check.sh
+
+It runs all checks, also after one has failed, and lists at the end what failed. It ends with 0 and `All checks passed.`, or with
+1 and `FAILED: {name}` for each.
+
+| Name | What it runs | What it finds |
+|---|---|---|
+| Repository | `scripts/check-repo.sh` | Keys, e-mail addresses and personal paths in any file, and links between documents that lead nowhere |
+| Shell scripts | `shellcheck scripts/*.sh .claude/hooks/*.sh` | Mistakes in scripts. Only if `shellcheck` is there |
+| Format | `cargo fmt --all --check` | `cargo fmt --all` repairs it |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Every warning counts as an error |
+| Tests | `cargo test --workspace --locked` | All tests that are not left out |
+
+`check-repo.sh` looks only at files that git knows, so add a new file first.
+
+CI does the same for every push to `main` and to a branch with an open pull request, and more on each system:
+
+| Job | More than `check.sh` |
+|---|---|
+| `check-linux` | nothing |
+| `check-mac` | The real key store, the [benchmark build](#the-benchmark), and a clip that the packed model has to understand |
+| `check-windows` | The real key store, the benchmark build, and the tests on a real screen, because nobody works at that computer |
+
+The checks run on CircleCI. Pull requests from forks are checked on GitHub instead, so that they come near no key.
+
+## The fake desktop and prepared replies
+
+The core is tested without a screen, without a network and without an AI. In their place there are
+[made-up ones](../../crates/openctrl-core/src/task/fake/):
+
+| Part | Name | What it does |
+|---|---|---|
+| Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
+| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
+| Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, take the mouse, or leave |
+| All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
+
+A complete test, as it stands in [tests.rs](../../crates/openctrl-core/src/task/tests.rs):
+
+```rust
+#[test]
+fn a_request_is_carried_out_with_one_reply() {
+    let reply = says([fill("Message", "hi"), press("Send"), done("Sent.")]);
+    let mut stage = stage(vec![chat()], [reply]);
+    let report = stage.play("send hi to Sam");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(stage.sent(), ["hi"]);
+    assert_eq!(report.turns, 1);
+    assert!(stage.person.questions.is_empty());
+}
+```
+
+| Helper | Meaning |
+|---|---|
+| `press("Send")`, `fill("Message", "hi")`, `types(...)`, `opens("Notes")`, `done("Sent.")`, `step(...)` | Steps of the AI, found by the name of the control |
+| `says([...])`, `breaks_off([...])`, `makes_no_sense([...], "why")` | One reply: complete, cut off, or useless after these steps |
+| `pane(number, app, title, things)`, `dialog(...)`, `chat()` | Windows |
+| `button(name, effect)`, `field(name, value)`, `text(words)` | Controls |
+| `stage.after(1, Moment::Think, \|w\| ...)` | Changes or looks at something at an exact moment |
+| `stage.person.yes`, `stage.person.answers`, `stage.person.questions` | What the person will say, and what they were asked |
+
+**The fake world has rules of its own.** It writes down what must never happen, such as a click after Stop or a step without the
+yes that it needs. Every test fails if there is something on that list, also if it checks something else.
+
+Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the core: `cargo test -p openctrl-core`.
+
+### Which tests are where
+
+| Place | What is tested |
+|---|---|
+| `openctrl-core/src/task/` | The task loop. `patience` for an AI that needs time, `slips` for small mistakes, `forms`, `recipients`, `conversation`, `software`, `real` with the real safety rules |
+| `openctrl-core/src/task/random.rs` | 2,000 random worlds in which anything goes wrong at any moment. Each has a number, so a failure can be seen again |
+| `openctrl-core/src/safety/tables.rs` | What must not ask, what must ask and what must be refused, one line each. **A new way around the rules becomes a new line here** or in `ways_around.rs` |
+| `openctrl-desktop/src/mac/fake.rs` | An app that exists only in a test, and can hang, lose the focus or change its list at the wrong moment |
+| `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
+| `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
+| `openctrl-ui/src/` | Windows and bar, without showing anything |
+| `openctrl-speech/tests/` | The process for speech, also with one that breaks |
+| `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
+| `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |
+
+## Tests on a real screen
+
+These are marked with `#[ignore = "why"]`. They run only with `-- --ignored`.
+
+**Before you start one:** save your work, and do not touch the keyboard or the mouse until it is over. On a Mac, allow your
+terminal under Privacy & Security in Accessibility, Input Monitoring and Screen Recording, and start it again.
+
+### macOS
+
+| Command | What it does to the computer |
+|---|---|
+| `cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1` | Opens the test app, and presses and types only in it. No other app is read |
+| `cargo test -p openctrl-desktop stop:: -- --ignored --test-threads=1` | Presses Esc and other keys, to show that Stop is noticed |
+| `cargo test -p openctrl-desktop dials -- --ignored --test-threads=1` | Changes the sound and the look of the Mac for a moment, and takes a picture of the screen |
+| `cargo test -p openctrl-acceptance --release -- --ignored --nocapture` | Starts openctrl and presses real keys, only while the test app is in front |
+
+### Windows
+
+| Command | What it does to the computer |
+|---|---|
+| `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | What CI runs. Works a window of its own, and also presses keys, opens the settings of Windows, a folder, a console, a terminal, a browser and the window to run a program, shows the desktop, puts a file on it for a moment, takes a picture of the screen, plays a tone, changes the clipboard, the sound and the colors |
+
+**`--ignored` without a name runs everything that is left out,** also the microphone and a tone from the speakers. Give the name,
+as above.
+
+### Single ones
+
+| Command | What it does |
+|---|---|
+| `cargo test -p openctrl-desktop keys:: -- --ignored` | Writes into the real key store, and cleans up |
+| `cargo test -p openctrl-desktop --lib -- --ignored --nocapture what_the_microphone_hears` | Turns on the microphone. The system asks for the permission |
+| `cargo test -p openctrl-desktop --lib -- --ignored --nocapture what_the_watcher_tells` | Prints what the watcher sees while you hold keys |
+| `cargo test -p openctrl-ui pictures -- --ignored` | Draws the windows of openctrl into files, to look at them |
+| `cargo test -p openctrl-drivers --lib -- --ignored --nocapture the_real` | **Uses a little of your plan:** asks the real Claude Code, Codex, Antigravity and OpenCode, whichever are here |
+| `cargo test -p openctrl-core --release speed -- --ignored --nocapture` | Prints how fast masking is |
+
+With `CI` set, two more tests press real keys and change the setting "open at login" of Windows. Do not set it on your own
+computer.
+
+### Speech
+
+```sh
+bash scripts/tool.sh speech
+cargo test -p openctrl-speech --test packed the_packed_model_understands_a_clip -- --ignored --nocapture
+```
+
+The larger English model, which loads 463 MB into the folder that you name, and needs `SHERPA_ONNX_LIB_DIR` from above:
+
+```sh
+export OPENCTRL_SPEECH_FOLDER="$HOME/openctrl-speech-test"
+cargo test -p openctrl-speech --features engine --test engine -- --ignored --nocapture
+```
+
+Nothing is played aloud: the voice of the system reads a sentence into a file.
+
+## Acceptance tests
+
+They are in [tests/acceptance](../../tests/acceptance/) and say what "done" means for a step of the plan. The rule:
+
+1. A step begins with its acceptance tests, before any other code.
+2. The owner of the project looks at them.
+3. **After that nobody changes them** to make them pass. If one looks wrong, say so.
+
+`.github/CODEOWNERS` asks for the owner's yes for this folder, and also for `scripts`, `docs/design`, `.github`, `.claude`,
+`CLAUDE.md` and `REVIEW.md`.
+
+There is one file, for step 1. It runs only on a Mac:
+
+| Test | What has to be true |
+|---|---|
+| `idle_and_hidden_stays_within_the_limits` | At most 100 MB of memory and 1 % of a processor core while hidden. The goal is 60 MB and 0.5 % |
+| `ready_to_type_within_100_ms` | 95 of 100 times, the bar takes typing within 100 ms of the key press. The goal is 50 ms |
+| `typing_reaches_openctrl_and_not_the_app_in_front` | No letter lands in the app behind |
+| `escape_gives_the_focus_back` | After Esc, the next letter goes to the app in front |
+| `opens_over_a_full_screen_app` | That app does not have to leave full screen |
+
+The later steps have no file there. What they do is tested in the crates.
+
+## The benchmark
+
+It measures from outside whether openctrl does what it was asked, and how long that takes. **0.1.0 was released without the full
+benchmark.** What was run, and what was not, is in [its results](../benchmarks/0.1.0.md).
+
+```sh
+cargo run -p openctrl-bench -- prove                              # are the checks any good? Needs no screen
+cargo build --release -p openctrl --features benchmark            # a build that lets a program answer the questions
+cargo run --release -p openctrl-bench -- run target/release/openctrl
+```
+
+- **`run` takes over the computer** and closes apps without saving. It wants an account of its own with the name `openctrl-bench`.
+  How to set it up, and what every number means: [the benchmark](../benchmarks/README.md).
+- **Never give a benchmark build to anybody.** In it, a program can say yes for a person. The scripts for packages refuse it.
+- Whoever changes that feature runs the two lines that CI runs:
+
+```sh
+cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+cargo test --locked -p openctrl --features benchmark
+```
+
+The options: [Command line](../reference/command-line.md#openctrl-bench).
+
+## Before you send a change
+
+- `bash scripts/check.sh` passes.
+- A new path that clicks, types, presses a key or opens an address goes through the safety rules and the stop check. A new way
+  around them has a line in the tables. See [The safety rules](safety-rules.md).
+- Whatever goes to an AI, a log or a file is masked, or holds nothing private.
+- No names of other products, except where openctrl needs them, and no copied code, text or picture.
+- No key, address or path of your computer, also not in test data. Use `example.com`.
+- A finished feature changes its line in [the list of features](../design/feature-coverage.md) in the same commit.
+- [REVIEW.md](../../REVIEW.md) says what is looked at.

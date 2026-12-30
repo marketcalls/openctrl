@@ -1,7 +1,7 @@
 # The documentation
 
-Date: 2026-12-30. Status: planned. The owner asked for it on this day: it is the first work after 0.1.0 is out, it stands in
-`docs/`, it goes deep, and any coding agent can use it as a reference.
+Date: 2026-12-30. Status: the pages are written (2026-12-31), trying them out is open. The owner asked for them: they stand in
+`docs/`, go deep, and any coding agent can use them as a reference.
 
 **Goal:** a person finds the answer to any question about openctrl without asking anybody. A coding agent can use openctrl, and
 change it, from these pages alone and without guessing.
@@ -22,9 +22,10 @@ change it, from these pages alone and without guessing.
 - `docs/llms.txt` lists every page with one line on what it answers, so an agent opens only what it needs. `AGENTS.md` in the main
   folder leads there, with the rules for whoever changes the code.
 - Every page can be read alone. It names things exactly as the program does, and links instead of saying "see above".
-- The reference is written by a program from the code: the tools with their schemas, every step, setting and local command, and
-  every message with what it means and what to do. A test fails when the code changed and the reference did not.
-- Examples are complete: what is sent and what comes back. A test runs them against the fake desktop.
+- The reference was written by reading the code, not by a program: no program can say what a message means and what to do. The test
+  `crates/openctrl-core/src/pages.rs` fails when a step or a setting is missing, when an example is not understood by the reader of
+  the app, or when a page is on no list.
+- Examples are complete: what is sent and what comes back.
 
 ## Pages
 
@@ -65,11 +66,14 @@ change it, from these pages alone and without guessing.
 
 ## Steps
 
-- [ ] `docs/README.md` leads to every page, and the README of the project leads there.
-- [ ] The program that writes the reference, with its test.
-- [ ] The guide.
-- [ ] The pages for developers. What is in `docs/design/core.md` moves over where it describes what is built, so nothing is said twice.
-- [ ] A check in CI: every link leads somewhere, and every setting and every local command of the code stands in the guide.
+- [x] `docs/README.md` leads to every page, and the README of the project leads there. `AGENTS.md` and `docs/llms.txt` do it for
+  coding agents.
+- [x] The guide, the reference and the pages for developers. Six writers read the code, and three others checked every claim against
+  it: 101 corrections. All of that was reading; nothing on the pages was tried in the running app.
+- [x] A test for steps, settings, examples and lists of pages. `scripts/check-repo.sh` looks whether every link leads somewhere.
+- [ ] The same for the local commands and the messages.
+- [ ] Pictures of the real windows, drawn by the test that draws the screens.
+- [ ] What is in `docs/design/core.md` moves over where it describes what is built, so nothing is said twice.
 - [ ] Somebody who has never seen openctrl installs it with nothing but these pages.
 - [ ] Two different coding agents, given only these pages, connect openctrl and do three tasks with it. What they ask or get wrong
   is a fault of the pages.

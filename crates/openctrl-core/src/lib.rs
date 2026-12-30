@@ -18,6 +18,8 @@ mod itself;
 pub mod learned;
 pub mod local;
 pub mod moment;
+#[cfg(test)]
+mod pages;
 pub mod passage;
 mod pixels;
 pub mod privacy;

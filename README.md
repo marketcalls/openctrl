@@ -7,7 +7,7 @@
 
 Tell your computer what you want done, and openctrl does it in the apps you already use.
 
-An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
+An open-source desktop app for **macOS and Windows**, with Linux to come, written entirely in Rust with a native interface.
 
 > **Status: early.** 0.1.0 is the first version. It works, but it came out before its full benchmark, so nobody knows yet how often
 > it does the right thing. Watch it at first, and start with things that you can undo.
@@ -22,9 +22,11 @@ Load the file for your system from the [release page](https://github.com/marketc
 | Windows 10 or 11, 64 bit | `openctrl-…-windows-x64-setup.exe` | Open it. If Windows says that it protected your PC, choose "More info", then "Run anyway": it does not know openctrl yet |
 
 The first start shows which permissions openctrl needs and why, and lets you choose the AI. After that, Option + Space opens it on
-a Mac, and Alt + Space on Windows. Linux comes later.
+a Mac, and Alt + Space on Windows.
 
-What is new in each version: [changelog](docs/CHANGELOG.md).
+The [documentation](docs/README.md) goes through everything: [start here](docs/guide/start-here.md),
+[everything you can say](docs/guide/everything-you-can-say.md), [when something does not work](docs/guide/troubleshooting.md).
+Coding agents begin with [AGENTS.md](AGENTS.md). What is new in each version: [changelog](docs/CHANGELOG.md).
 
 ## What it does
 
@@ -33,13 +35,14 @@ What is new in each version: [changelog](docs/CHANGELOG.md).
 - **Chat with somebody until something is agreed,** if you ask for exactly that
 - **Answer questions** about what is on your screen, and draw on it to show you what it means
 - **Listen to a clip for you** if you ask what is said in it, and never to a call
-- **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace five
-  with six"
+- **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace
+  five with six"
 - **Remember tasks that worked,** so repeating them needs no AI either
-- **Listen,** with speech recognized on your own computer unless you choose a cloud service. English is built in, so it
-  needs no download. openctrl begins while you still speak: the app that you name first opens, and the AI already thinks. Nothing
-  is pressed or sent before you have finished
-- **Ask first** before it pays, deletes, or sends something it wrote. You can switch the questions off, and then your words are the yes
+- **Listen,** with speech recognized on your own computer unless you choose a cloud service. English, Spanish, Italian and
+  Portuguese are built in, so they need no download. openctrl begins while you still speak: the app that you name first opens, and
+  the AI already thinks. Nothing is pressed or sent before you have finished
+- **Ask first** before it pays, deletes, or sends something it wrote. You can switch the questions off, and then your words are
+  the yes
 - **Stop at once** when you press Esc twice, and pause when you move the mouse
 
 ## Use the AI you already have
@@ -74,13 +77,13 @@ A task done for the first time depends mostly on the speed of the AI model you c
 1. Core on macOS, with typed commands, coding agents, API keys and speech to text: done
 2. The same on Windows, and with it release 0.1.0: done. Next comes the full benchmark, and repairs of what it shows
 3. Core on Linux
-4. The rest of voice: wake word, spoken replies, editing by voice
-5. Full desktop features: drawing on screen, watching for changes, skills, files, calendar
-6. More connections: browser extension, local models
+4. The rest of voice: wake word, spoken replies, more languages for commands without AI
+5. Full desktop features: skills, files, calendar
+6. More connections: browser extension, more help for local models
 7. More ways to install and to update
 
-Details: [design of the first version](docs/design/core.md) · [all features and their stages](docs/design/feature-coverage.md) ·
-[changelog](docs/CHANGELOG.md)
+Details: [documentation](docs/README.md) · [design of the first version](docs/design/core.md) · [all features and their
+stages](docs/design/feature-coverage.md) · [changelog](docs/CHANGELOG.md)
 
 ## Openflare Technologies Ecosystem
 

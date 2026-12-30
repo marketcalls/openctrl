@@ -1,0 +1,45 @@
+# openctrl
+
+> A desktop app in Rust for macOS and Windows that does what a person asks, by voice or text, in the apps on their computer. It is
+> also an MCP server, so that coding agents can work those apps through the same safety rules. Version 0.1.0. Apache License 2.0.
+
+## Guide
+
+- [Start here](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/start-here.md): What openctrl is, what it can do and what not
+- [Install and update](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/install-and-update.md): Both systems step by step, permissions, checking a download, removing it
+- [First five minutes](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/first-five-minutes.md): The first start, five commands to try, and how to stop
+- [Speaking](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/speaking.md): Hands-free, holding a key, dictation, languages, microphones
+- [Everything you can say](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/everything-you-can-say.md): All sentences that work without AI, and how to ask for the rest
+- [Choosing your AI](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/choosing-your-ai.md): Your own agent, a key, a model on your computer, and what each costs
+- [MCP](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/mcp.md): Letting your coding agent work your apps
+- [Whole jobs](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/whole-jobs.md): Software, drawings, long tasks, chats, waiting
+- [Saved tasks](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/saved-tasks.md): What it remembers, when, and how to forget it
+- [Safety](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/safety.md): What it asks, refuses and never touches, and the limits of that
+- [Privacy](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/privacy.md): What leaves your computer, and to whom
+- [Settings, one by one](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/settings.md): Every switch and button
+- [When something does not work](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/guide/troubleshooting.md): From what you see to what helps
+
+## Reference
+
+- [Tools](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/tools.md): The tools of the MCP server, with parameters, answers and errors
+- [Steps](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/steps.md): Every step of a list of steps, with examples
+- [Keys and controls](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/keys-and-controls.md): How keys are written, and the kinds of controls
+- [The settings file](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/settings-file.md): Every entry, its values and what it is at first
+- [Commands](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/commands.md): Every sentence that works without AI, exactly
+- [Messages](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/messages.md): What a message means and what to do
+- [Command line](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/reference/command-line.md): The options of all programs
+
+## Developers
+
+- [How it works](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/how-it-works.md): From a spoken word to a click, through all parts
+- [The safety rules](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/safety-rules.md): How a step is judged, and how to add a rule
+- [Speed](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/speed.md): Where the time goes
+- [Building and testing](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/building-and-testing.md): Setting up, the checks, tests on a real screen
+- [Extending](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/extending.md): A new system, AI, agent, step, command, setting or language
+- [Release and update](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/developers/release-and-update.md): How a version is built, signed, published and loaded
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/CHANGELOG.md): What is new in each version
+- [Design](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/design/core.md): What was decided, and why
+- [Benchmark](https://raw.githubusercontent.com/marketcalls/openctrl/main/docs/benchmarks/README.md): How it is measured

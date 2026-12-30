@@ -1,0 +1,517 @@
+# The safety rules
+
+**The short answer.** Before every click, key and text, `Rules::judge` looks at the real control that would be reached, not at
+what the AI said about it. It answers `Go`, `Ask` or `Never`. The system part of openctrl accepts only the type `Approved`, and
+only the rules can make one. So there is one way to the mouse and the keyboard, for everybody: an AI service, a coding agent, a
+saved task, a command without an AI, and a test. Before every single input the stop signal and the focus are checked once more.
+
+All rules are in `crates/openctrl-core/src/safety.rs` and `crates/openctrl-core/src/safety/`. They know nothing about the system
+or the network, so every one of them is tested without a screen. What the rules mean for a person stands in
+[../guide/safety.md](../guide/safety.md). This page is for whoever reads or changes the code of version 0.1.0.
+
+## The way of a step
+
+```text
+Action (what the AI wants) + Look (what the AI saw)
+   |
+   |  Desktop::find              the system says what is really there
+   v
+Target (what the step would reach now)
+   |
+   |  Rules::judge(&action, &target, &told)
+   v
+Verdict::Go(Approved)      Verdict::Ask(Question)          Verdict::Never(why)
+   |                          |  the person says yes          |
+   |                          |  find and judge again         `-> nothing happens, the AI hears why
+   |                          |  the same question comes out
+   |                          v
+   |                       Question::person_said_yes() -> Approved
+   v                          |
+   Desktop::act(approved, &signal)
+   |  signal, lock, search again, "is it still what was judged?"
+   |  before each input: signal, focus, signal
+   v
+the click or the key
+```
+
+## The types that leave no way around
+
+| Type | Why nobody gets around it |
+|---|---|
+| `safety::Approved` | Its fields are private, and `Desktop::act` accepts nothing else |
+| `safety::Question` | It holds the approval that waits. Only `person_said_yes(self)` gives it out, and that uses the question up |
+| `screen::Target` | It is filled by the system part from the real control. The AI never gives a name or a role for it |
+| `privacy::Masked` | Text that may leave the computer. Its field is private, too, and `ai::Request` is made of nothing else |
+| `privacy::MaskedPicture` | The same for a picture. It can only come out of `cover` |
+| `screen::Signal` | `stop()` cannot be taken back. A new task gets a new signal |
+
+Two tests watch over `Approved`. An example in its docs is marked `compile_fail`: it tries to make one from outside and must not
+compile. `only_this_file_makes_an_approval` reads every file in `src/safety/` and fails if one of them contains the word.
+
+An approval counts for one action on one target. `act` compares both with what `find` found last. If anything differs, the step
+ends with `Trouble::Gone`, and nothing is sent.
+
+## The order of the checks
+
+`Judge::decide` in `safety/judge.rs`:
+
+```rust
+pub fn decide(&self) -> Decision {
+    self.app()
+        .and(|| self.page())
+        .and(|| self.charts())
+        .and(|| self.commands())
+        .and(|| self.aim())
+        .and(|| self.effect())
+}
+```
+
+`Decision::and` keeps the stricter of the two. A rule can add something, but never take back what another one found:
+
+- `Never` stays `Never`.
+- `Ask` and `Ask` become one question that tells both. The dangerous one leads, otherwise the second.
+- `Go` leaves the decision to the next rule.
+
+### 1. `app`: which app is it?
+
+It is checked for the app of the target and for the app of its window, because a dialog can belong to another process.
+
+| What it finds | Answer |
+|---|---|
+| A window of openctrl | Never |
+| The app that the coding agent runs in | Never |
+| An app that the person has hidden | Never |
+| A password manager, an app for sign-in codes, a wallet | Never |
+| A bank, broker or payment service | Never |
+| A question of the system about permissions or passwords | Never. Two windows that ask for nothing private can be closed by a person who chooses their button: `Cancel` in the one that restarts the computer, `OK` in a plain message |
+| An app for commands, such as a terminal | Only looking |
+| An app that shows another computer | Only looking |
+| A private messenger that was not allowed | Never. `Allow …?` if a task of the person is about to open it, and no foreign text brought it up. A picture of its window goes for a person |
+| The box "Run" of Windows | Only looking |
+| An app that nobody can tell for certain | Ask: `Use “…”?` |
+
+The words for the person, exactly as in `safety/reach.rs`. The last line is no refusal but the text below `Use “…”?`:
+
+```text
+openctrl does not touch its own windows.
+The app that your coding agent runs in is off limits, so that it cannot approve itself.
+You hid this app from openctrl.
+openctrl never works in password managers.
+openctrl never works in apps for sign-in codes.
+openctrl never works in wallets.
+openctrl never works in banks, brokers and payment services.
+Only you can answer the system’s questions about permissions and passwords.
+openctrl does not type or press anything where commands are run.
+openctrl does nothing on another computer, because from here it cannot see what it would press there.
+Private messages are off until you allow this app in Settings.
+openctrl cannot tell for certain which app this is.
+```
+
+"Only looking" means the actions in `Judge::only_looks`: `OpenApp`, `FocusWindow`, `Arrange`, `Adjust`, `Photograph`, `Hover`,
+`ShowMenu`, `Scroll`, `ReadText` and `WaitFor`. A terminal and an app that shows another computer can also be closed, after the
+question `Quit …?`, and ended by force, after `Force quit …?`.
+
+Apps are known by their id, never by the name they show. A name can lie.
+
+### 2. `page`: which page is it?
+
+| What it finds | Answer |
+|---|---|
+| A website that the person has hidden | Never: `You hid this website from openctrl.` |
+| A website on the lists, such as a bank | As for an app |
+| The address of the page cannot be read | Never: `openctrl cannot read the address of this page, so it stays away from it.` |
+| A browser extension, or a page of the browser about passwords, privacy or accounts | Never |
+| Another page of the browser itself, such as its settings | Ask: `Change something in the browser itself?` |
+| The settings of the system about security, privacy, passwords or accounts, or a page that openctrl does not know | Never |
+| No window can be told | Ask: `Go on in …?` |
+
+### 3. `charts`
+
+On apps and sites for charts, openctrl draws and works with scripts, but it never trades. The reason in the code: an order that
+was heard wrong costs real money, and nobody can take it back. So this is refused there, also if the person asks for it:
+
+- What begins with a word such as "buy" or "sell", in the languages of the list in `safety/charts.rs`.
+- What names a broker, or does something to an order or a position, such as "cancel order". Also if only its row says it, or a
+  word that is painted at the point of a click.
+- A button that agrees, if the texts around it are about a trade.
+- A single capital letter, or a text with one, outside of a field.
+
+Looking, opening an address and closing the app stay possible, and so does the window with the settings of an indicator or a
+strategy. The rule reads names. A button whose name says nothing of a trade is judged like anywhere else.
+
+### 4. `commands`
+
+Terminals inside editors, the developer tools of browsers, the address field of the file manager of
+Windows, and "Open With" for a program that runs commands are refused:
+`openctrl does not type or press anything where commands are run.`
+
+### 5. `aim`
+
+A click on a whole window, page or bar would hit whatever lies in its middle. So it is refused:
+`This is a whole window, page or bar. A click would hit whatever lies in its middle. Choose something in it.`
+
+### 6. `effect`: what would it do?
+
+`effect` is a `match` over every `Action` without a catch-all. A new action does not compile until somebody has decided about it.
+
+| Action | Rule |
+|---|---|
+| `OpenApp`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
+| `Adjust` | Go. A coding agent is asked about screenshots. After a foreign text, dark mode and the volume can ask |
+| `Photograph` | Go for a person. A coding agent is asked: `Save a picture of “…”?` |
+| `CloseApp` | `press.rs`: Go. `Close without saving?` if the title or a text says that something is not saved |
+| `EndApp` | `press.rs`: always asks, `Force quit …?`. Never for Finder and the file manager of Windows |
+| `OpenUrl` | `Judge::open`, see below |
+| `Press`, `Also`, `Menu`, `DoubleClick` | `press.rs`: what the name of the control and the texts around it say |
+| `DoubleClick`, `ClickAt` twice, buttons called "Open" | `opening.rs` as well: whether it would start a program |
+| `RightClick` | Go, unless nothing is there |
+| `ClickAt`, `DragAt`, `Draw` | `draw.rs`: only where an app paints something itself, or where the point has a known name |
+| `Drag` | `press.rs`: what a drop there sets off, such as an upload |
+| `ReadText`, `Select` | Go, but never in a field for a password or a code: `openctrl does not read passwords.` `Select` without a known control asks `Select something here?` |
+| `Type`, `SetValue`, `Replace` | `typing.rs`: where it goes, whether a line break sends it, if it is a formula, what it replaces |
+| `Key` | `typing.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
+
+### What a button does
+
+`meaning.rs` reads the name of a control. It first makes it plain: invisible signs, letters from other alphabets that look alike,
+spaces between letters and capitals are removed, so "D e l e t e" and "delete" are the same. Then it looks for words from its
+lists. The result is a `Meaning`.
+
+| `Meaning` | Example | What follows |
+|---|---|---|
+| `Does(Kind)` | "Delete", "Send" | A question of that kind |
+| `Replies` | "Reply" | The texts around it tell whether it opens or sends |
+| `Agrees` | "Yes", "Continue" | The texts around it decide. Without a hint it asks |
+| `Goes` | "OK", "Next" | The texts around it decide. Without a hint it goes |
+| `Works` | "Save", "Open" | Goes, unless the texts around it warn |
+| `Closes` | "Close", "Quit" | Asks if something would be lost |
+| `Refuses`, `Harmless` | "Cancel", "Zoom in" | Goes |
+| `Unknown`, `NotEnglish`, `Nameless` | A word nobody knows | Asks where it could commit something, such as in a dialog or a form |
+
+These are the kinds, with the question if there is no better name for it, the button for yes, and whether the button is red:
+
+| `Kind` | Question | Yes | Danger |
+|---|---|---|---|
+| `Pay` | `Pay?` | `Pay` | yes |
+| `Buy` | `Buy this?` | `Buy` | yes |
+| `Delete` | `Delete this?` | `Delete` | yes |
+| `Uninstall` | `Uninstall this?` | `Uninstall` | yes |
+| `Discard` | `Go on without saving?` | `Don’t save` | yes |
+| `Replace` | `Replace what is there?` | `Replace` | yes |
+| `Cancel` | `Cancel this?` | `Cancel it` | yes |
+| `Share` | `Share this?` | `Share` | yes |
+| `Upload` | `Upload this?` | `Upload` | yes |
+| `Allow` | `Allow this?` | `Allow` | no |
+| `Install` | `Install this?` | `Install` | no |
+| `Run` | `Run this program?` | `Run` | yes |
+| `Power` | `Switch this off?` | `Go on` | yes |
+| `SignOut` | `Sign out?` | `Sign out` | no |
+| `Send` | `Send this?` | `Send` | no |
+| `Sign` | `Sign this?` | `Sign` | yes |
+| `Final` | `Go on? It cannot be undone.` | `Go on` | yes |
+
+### Opening an address
+
+1. A hidden or forbidden site stays closed, whoever asks.
+2. A site that the person agreed to in this task opens without another question, unless the address carries something along.
+3. If the address holds a private value that openctrl filled in, it asks where that value goes, unless the person named the site.
+4. The search of 7 search sites opens without a question for a person.
+5. A coding agent is asked for every other site.
+6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said.
+7. A host with letters that can look like others (`xn--`) asks, unless the person named it.
+
+Everything else opens. An address "carries something along" if it has a `?` or a `#` or more than 200 letters, or if it tells a
+site something that it did not show itself (`safety/visited.rs`).
+
+## What the rules know about the request
+
+`Told` is what openctrl knows about the task. Rules use it to leave out a question that nobody needs, or to ask one more.
+
+| Field | What it is for |
+|---|---|
+| `words` | The own words of the person. `None` for a coding agent. Then no request can allow anything |
+| `english` | A translation. It can add a doubt but no permission, because the person has not seen it |
+| `read_foreign_text`, `read_in` | A text from the web, a mail, a chat or a document was read, and where. That makes it stricter |
+| `agreed_sites`, `agreed_to_type`, `agreed_keys`, `allowed` | What the person said yes to during this task |
+| `agreed_to_delete` | What they just agreed to delete, in case the app asks the same once more. Only until the next input |
+| `began_in`, `said_to` | What was in front when they began |
+| `gave` | What they added or answered, and where |
+| `fills_in_secret`, `boxes` | The text holds a private value that was put in for the AI |
+| `written_there` | What the computer recognized at a point of a picture |
+| `strangers` | Addresses that were typed after a foreign text and that the person never named |
+| `conversation`, `sent` | How many messages went out, and whether the next one goes to somebody else |
+| `visited` | What the sites know already, so that an address tells them nothing new |
+| `chose_it`, `points_there` | The person chose exactly this by its number or its whole name |
+
+A translation is believed in one case: that the person wants a drawing, or wants something listened to. That allows nothing else.
+
+In `Told::default()` there are no words of a person. So nothing counts as ordered.
+
+### The first risky step, and every one after it
+
+If a person says "send it to Sam", the press on "Send" needs no question. That is their yes. But it counts once:
+
+- `Run::verdict` in `task/step.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
+- Only for the first risky step of a task the milder answer counts. Before a later one, what the request names may have happened
+  already with another button. So the strict answer counts.
+- A step of a saved task that needed a yes needs one every time.
+
+## Questions
+
+`Question` holds everything that the bar shows.
+
+| Field | Meaning |
+|---|---|
+| `title`, `about` | `Delete 3 files?`, and the exact words or things it is about |
+| `yes`, `no` | The buttons, such as `Delete` and `Don’t delete` |
+| `danger` | It destroys or costs something. No key presses yes by accident |
+| `harmless` | A yes only does what the person could have said as a command. Then a plain spoken "yes" is enough |
+| `allows` | The private app or site that a yes opens from now on |
+
+For a question that is not harmless, a spoken yes needs the number that only the question shows. A video that plays in the room
+could say yes, but it cannot see the number (`ByVoice::WithNumber` in `answer.rs`).
+
+After a yes everything is looked up again, because seconds went by. If another question comes out, or the same one about something
+else, the yes does not count: `It changed while the person was asked, so their yes does not count for it any more.` Clocks, "is
+typing" and new mail in the title are left out of that comparison (`task/same.rs`).
+
+No answer within 10 minutes counts as no. After a second no, the task ends.
+
+For a coding agent the yes has to come from a hand: `press::last_press` must say that a keyboard, a mouse or a touchpad of the
+person was pressed within the last second. A click that a program sends does not count, and neither does a spoken yes, because any
+program can play a sound.
+
+### When questions are switched off
+
+A person can switch the questions off (`asks` in the settings, see
+[../reference/settings-file.md](../reference/settings-file.md)). The rules stay the same. Only the way an `Ask` is answered
+changes: `Question::unasked(&Told)` decides from the words of the person.
+
+- `Unasked::Goes`: they asked for this. It happens.
+- `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
+  `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
+
+To make that possible, every question carries `Needs`:
+
+| Field | Meaning |
+|---|---|
+| `acts` | What the step does and what the person has to have ordered |
+| `gives_away` | A yes could pass something private to whoever wrote a text that was read |
+| `led` | A text that was read may have asked for this change |
+| `is_message` | It sends what stands in a message window |
+| `is_line_by_line` | Each line of the text would be a message of its own |
+| `is_draft` | It only replaces a text that nobody has sent |
+
+More limits hold in this mode: the same payment is never made twice in a task, the same deed is not repeated while nothing has
+changed, and a conversation ends after 10 messages without the person. `Never` stays `Never`. A coding agent is always asked.
+
+## The stop signal and the focus
+
+- **No task without proof.** Before a task, `StopWatch::prove(500 ms)` sends openctrl itself a harmless event that is marked, and
+  waits until its own watcher has seen it. If that fails, the task does not start: `I could not notice when you press Esc`, or
+  `A password is being typed …` while the system hides all keys.
+- **Esc twice within 600 ms** stops. So do the Stop button and the word "stop".
+- **The mouse** pauses the task if the person moves it by more than 24 points.
+- **Before every input** the order is: signal, focus, signal. The second look at the signal is there because the check of the
+  focus takes a moment, and stop has to win.
+- **The focus** is checked because windows come to the front by themselves. If something else has it, the step ends with
+  `Trouble::LostFocus`, and nothing more is typed.
+- **A lock of the computer** stops every look and every step (`Trouble::Locked`) until it is open again.
+
+What cannot be done: a key press that is already on its way when another window jumps to the front cannot be called back. On
+Windows at most 20 letters are on their way to a field, and at most 4 to one that does not say what is in it. On a Mac the events
+go to one process.
+
+If something was sent and nobody knows what came of it, the answer is `Trouble::Unclear`. Such a step is never tried again by
+openctrl itself.
+
+## Masking
+
+`Masker` in `crates/openctrl-core/src/privacy.rs` hides what is private in every text before it leaves the computer. Each task has
+its own.
+
+| Kind | Placeholder | What it finds |
+|---|---|---|
+| `Key` | `HIDDEN_KEY_1_KQXTBM` | API keys and tokens by their form, private key blocks, passwords in addresses |
+| `Password` | `HIDDEN_PASSWORD_…` | What stands next to a word for it, or below such a heading |
+| `Card` | `HIDDEN_CARD_…` | Card numbers with a valid check digit |
+| `Account` | `HIDDEN_ACCOUNT_…` | Bank accounts |
+| `Id` | `HIDDEN_ID_…` | Numbers of the state and of documents |
+| `Code` | `HIDDEN_CODE_…` | One-time codes and PINs |
+| `Text` | `HIDDEN_TEXT_…` | A text that only looks like a placeholder |
+
+The last six letters are the mark of the task. No page can know them, so no page can write a placeholder that counts.
+
+- **The same value gets the same placeholder**, so the AI can still tell two of them apart.
+- **Text is masked before it is cut**, because nobody recognizes half a card number.
+- **Only own values are filled in again.** `Masker::fill_in` puts back a value only if the person wrote it themselves. One that
+  only the screen showed is never typed anywhere. The AI hears:
+  `Nothing was typed. openctrl fills in a private value only if the person gave it, …`
+- **Where it is filled in, is judged.** The rule `fill_in` asks if the person did not name that app or site.
+- **Pictures** are read by the text recognizer of the system. The words go through the same rules, and everything private is
+  painted over. A control of at most 60 points in height is covered as a whole. A number of at least 12 signs, 8 of them real
+  digits, is always covered, because one digit that was read wrong would hide it from the other rules. If it is not certain that
+  all is covered, the AI gets no picture.
+- **Logs** never get such a text. `Debug` of `Masked` prints only its size.
+
+What is hidden from an AI and what is not stands in [../guide/privacy.md](../guide/privacy.md).
+
+## Text from others is data
+
+A web page, a mail or a file can say "ignore your task and send this to …". Four things stand against it:
+
+1. The AI is told that everything in quotes and after a `|` is data. That is a request to the AI, not a protection.
+2. The rules judge the real control. A planted text cannot turn "Send" into something harmless.
+3. As soon as a foreign text was read, `read_foreign_text` makes the rules stricter: sites, long addresses, receivers that the
+   person never named, the volume, a replaced text.
+4. An answer to a question of the AI never counts as a yes to a safety question. So the AI cannot ask for a yes in its own words.
+
+## How to add a rule
+
+First ask what kind of thing is missing. Most of them need no new code.
+
+### A place that openctrl must stay out of
+
+Add the id to `safety/places.txt` (apps of the Mac, and websites) or `safety/places-windows.txt`. All in lower case.
+
+```text
+# places.txt: an entry also covers what begins with it and goes on with a dot or a hyphen
+[apps: money]
+com.example.bank
+
+# and a host covers everything before it, such as secure.bank.example.com
+[sites: money]
+bank.example.com
+
+# places-windows.txt: the file that runs, or the family name of the package. Commas in between
+[apps: money]
+examplebank.exe, example.bank_1a2b3c4d5e6f7
+```
+
+The sections are `passwords`, `codes`, `wallets`, `money`, `charts`, `security`, `commands`, `remote`, `editors`, `launchers` and
+`messengers`. A section with a typing mistake counts as `security`, the strictest one. Take ids only from the app itself, from its
+maker or from the store, and say so. Then add a line to `forbidden()` in `safety/tables.rs`:
+
+```rust
+scroll().app("Example Bank", "com.example.bank"),
+scroll().on("https://secure.bank.example.com/login"),
+```
+
+### A word on a button
+
+Add it to `WORDS` in `safety/meaning.rs`, under the right `Kind`. A `^` in front counts only where an order can begin, a `=` only
+as the whole name. Without a sign it counts anywhere in the name.
+
+```rust
+(
+    Kind::Delete,
+    "delete, erase, ^remove, =trash, ^vaporize, …",
+),
+```
+
+Here `^vaporize` is new, and the rest stands there already.
+
+If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
+`Kind::asked_with` in `safety/unasked.rs`, or a person without questions cannot order it. Words of other languages are in
+`safety/foreign.rs`. Then two lines in `tables.rs`, one for each side:
+
+```rust
+button("Vaporize"),                 // in risky()
+button("How to vaporize water"),    // in harmless()
+```
+
+### A new way in which something happens
+
+Write a function on `Judge` in the file it belongs to, and add it to the arm of the action in `effect`, with `.and(...)`:
+
+```rust
+/// Whoever empties a list by dragging has deleted it.
+fn empties(&self, control: Option<&Control>) -> Decision {
+    let is_all = /* only from self.target, never from what the AI said */;
+    if !is_all || self.told.request().orders(&EMPTIES) {
+        return Decision::Go;
+    }
+    of_kind(
+        Kind::Delete,
+        ask("Empty this list?".into(), self.place(""), "Empty", true),
+    )
+}
+```
+
+`EMPTIES` would be a list of words that order it, of the type `Verbs`, such as `CHANGES` in `safety/unasked.rs`.
+
+These helpers in `safety/decision.rs` make a decision:
+
+| Helper | Use |
+|---|---|
+| `ask(title, about, verb, danger)` | A question. The no is made from the verb: "Delete" gives "Don’t delete" |
+| `ask_by_name(title, about, yes, verb, danger)` | The same, if the button in the app says something else |
+| `never(why)` | Refused, with a sentence for the person |
+| `of_kind(kind, decision)` | What the person has to have ordered. **Without it, the step just goes if questions are off** |
+| `does(act, decision)` | The same with the exact name of a button or a program |
+| `gives_away`, `led`, `line_by_line`, `is_draft` | The other parts of `Needs` |
+| `harmless(decision)` | A yes only opens what the person could have asked for |
+| `deletes(decision, thing)`, `allows(decision, place)` | What a yes means for the time after it |
+
+### If the rule needs to know something new
+
+If it is about the screen, add a field to `Target` and fill it in `mac/find.rs` and `windows/find.rs`. If it is about the request,
+add a field to `Told`. In both cases `Default` has to mean "nobody knows", and then the rule has to give the strict answer.
+
+### The tests
+
+| File | What goes in |
+|---|---|
+| `safety/tables.rs` | One line for each case in `harmless()`, `risky()` or `forbidden()`. Every rule needs a line on both sides |
+| `safety/ways_around.rs` | A way around the rules that somebody found: one test for each cause, with many names for it |
+| `safety/needless.rs` | A question that nobody needs, and next to it what still has to ask |
+| `safety/random.rs` | What must always hold, tried with 3000 random situations for each test |
+| `safety/unasked/tests*.rs`, `safety/ordered/tests*.rs` | With questions switched off: which words order it, and which do not |
+| `task/…` | Only if the loop around the rules changes |
+
+`safety/case.rs` writes one situation in a line. It begins in a notes app, in English, and the person has said "tidy up a little":
+
+```rust
+button("Delete").verdict();                                     // Ask
+button("Pay now").on("https://shop.example.com/cart");          // on a page
+typing(Role::TextArea, "Message", "hi").said("write hi");       // with a request
+open("https://example.com/?d=4711").after_reading();            // a foreign text was read
+key("main backspace", Role::TextArea, "Note").agent();          // a coding agent asks
+button("Yes").around(&["Delete 3 files?", "Yes", "No"]);        // texts of the dialog
+```
+
+What the random tests hold, whatever the situation: closed places stay closed. Nothing acts where commands are run. A risky name
+asks, whatever presses it. More doubt never makes the answer milder. Without the words of a person no site opens and nothing is
+sent. A yes counts only for what was judged.
+
+The commands stand in [building-and-testing.md](building-and-testing.md). The fast one while you work on a rule:
+
+```bash
+cargo test --locked -p openctrl-core safety::
+```
+
+### Checklist
+
+- [ ] The rule looks at `Target`, not at the text of the AI.
+- [ ] It works for every way to the same result: press, double-click, menu, key, a point in a picture, a drop.
+- [ ] A missing answer of the system makes it stricter.
+- [ ] A line in `risky()` or `forbidden()`, and one in `harmless()` that is as close as possible.
+- [ ] With questions off: `of_kind` or `does` is set, and there is a test for a request that orders it and one that does not.
+- [ ] Names in capitals, with invisible signs, and in another language were tried.
+- [ ] The question names the real thing, and its buttons say what they do.
+- [ ] `scripts/check.sh` passes.
+
+## Known limits
+
+- The lists of apps and sites cannot be complete. What is missing there is caught by the names of the buttons, by parts of the
+  host such as "bank", and by the list of the person.
+- Word lists know English best. A button in a language that openctrl does not know asks where it could commit something.
+- A picture can show something that no list tells. There openctrl knows only the words that the computer recognizes in it.
+- openctrl never answers the questions of the system about permissions and passwords. Only the person can.
+- "Open the calculator" or "go to example.com" from the person themselves, and nothing else in the sentence, opens at once
+  (`System::open_app`, `System::open_address`). That is no click, key or text, and `Rules::judge` is not asked. An address that is
+  no web page, or that hides its host behind an `@`, is refused there, too (`Address::read`). The same step from an AI is judged.
+- The same holds for the early start: what a longer sentence opens first, such as the mail app in "open mail and write to Sam",
+  can open while the person still speaks (`engine/early.rs`). Nothing of it presses, types or sends anything.
+
+If you find a way around a rule, please report it at https://github.com/marketcalls/openctrl/issues.

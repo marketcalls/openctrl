@@ -1,0 +1,331 @@
+# Let your coding agent work your apps (MCP)
+
+If you use Claude Code, Codex or another coding agent, it can work the apps on your screen through openctrl. Connecting takes one
+switch and one command:
+
+1. Open the settings of openctrl, page "MCP", and switch on "MCP server for coding agents".
+2. Press "Copy MCP command" beside the name of your agent.
+3. Paste it into a terminal and press Return.
+4. Start your agent again and ask it: "Use openctrl to look at my screen."
+5. In the bar of openctrl, press "Allow".
+
+**MCP** (Model Context Protocol) is an open standard for this: one program offers tools, and an AI program uses them. openctrl
+offers three tools: look at the screen, work through a list of steps, and ask you something.
+
+## Two directions, and which one you need
+
+| You want | What to use |
+|---|---|
+| To talk to openctrl, and have it use your Claude Code, Codex, Antigravity or OpenCode to think | **Not this page.** Choose your agent under "Your AI", see [Choosing your AI](choosing-your-ai.md) |
+| To talk to your coding agent, and have it use your apps for that | **This page** |
+
+Both work beside each other. For this page you need no AI in openctrl and no key: your agent thinks, and openctrl judges and acts.
+
+What it is good for, for example:
+
+- Trying a program that the agent has just written, by really pressing its buttons
+- Reading an error in an app that has no command line
+- Carrying something from one app into another, as a part of a larger task
+
+## Switch it on
+
+The switch is off until you turn it on. It is in the settings of openctrl, page "MCP":
+
+> **MCP server for coding agents**
+>
+> Your agent can then work the apps on this computer. openctrl asks before anything is sent, paid or deleted, but can’t limit what
+> the agent does with its own tools. What you chose under “Your AI” works without it.
+
+The second sentence matters. openctrl judges only what goes through openctrl. If your agent can also run commands on your computer
+by itself, that goes past openctrl, and the settings of the agent decide about it.
+
+When the switch is on, the page also shows how to connect:
+
+| Row | Button |
+|---|---|
+| Claude Code | "Copy MCP command" |
+| Codex | "Copy MCP command" |
+| Any other app with MCP | "Copy MCP setup" |
+
+As soon as an agent has used openctrl, its name stands above them, with "Used openctrl last." and a check mark.
+
+## Connect your agent
+
+**Always use the buttons.** They copy the real place of the helper on your computer. The helper is a small program called
+`openctrl-agent` that comes with openctrl and lies beside it. Your agent starts it by itself, so you never have to.
+
+### Claude Code
+
+Paste this once into a terminal. On a Mac, if openctrl is in the folder Applications:
+
+```sh
+claude mcp add --scope user openctrl -- '/Applications/openctrl.app/Contents/MacOS/openctrl-agent'
+```
+
+On Windows, with your own name in the path:
+
+```sh
+claude mcp add --scope user openctrl -- "…\AppData\Local\Programs\openctrl\openctrl-agent.exe"
+```
+
+`--scope user` means that openctrl is there in all your projects, and only for you.
+
+### Codex
+
+On a Mac:
+
+```sh
+codex mcp add openctrl -- '/Applications/openctrl.app/Contents/MacOS/openctrl-agent'
+```
+
+On Windows:
+
+```sh
+codex mcp add openctrl -- "…\AppData\Local\Programs\openctrl\openctrl-agent.exe"
+```
+
+### Any other app with MCP
+
+"Copy MCP setup" copies this text. Paste it into the MCP settings of the app. On a Mac:
+
+```json
+{
+  "mcpServers": {
+    "openctrl": {
+      "command": "/Applications/openctrl.app/Contents/MacOS/openctrl-agent",
+      "args": []
+    }
+  }
+}
+```
+
+On Windows, each `\` is written twice, as JSON wants it:
+
+```json
+{
+  "mcpServers": {
+    "openctrl": {
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\openctrl\\openctrl-agent.exe",
+      "args": []
+    }
+  }
+}
+```
+
+- If the file has a part `mcpServers` already, add only the part `"openctrl": { … }` to it.
+- Some apps want another form. What they need from it: a server over standard input and output (often called "stdio"), the
+  command, and no arguments.
+- The app has to run on the same computer. openctrl opens no way in through the network.
+
+### Did it work?
+
+Ask your agent to look at your screen with openctrl. If the question "Let … use openctrl?" comes up in the bar, it is connected.
+You can also ask the agent for the list of its MCP servers. In it stands `openctrl` with the tools `see`, `do_steps` and `ask_user`.
+
+## The first time
+
+The agent calls openctrl, and the bar asks you:
+
+> **Let “claude-code” use openctrl?**
+>
+> It runs in Terminal. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.
+>
+> [Don’t allow] [Allow]
+
+- **The name** is what the agent calls itself. Any program can use any name, so look at the second line as well: it says in which
+  app the agent really runs. If openctrl cannot tell, that sentence is missing.
+- **Press Allow with the mouse, the touchpad or the keyboard.** A click by a program does not count, and neither does a yes that
+  you say aloud. Otherwise an agent could allow itself.
+- **You have 45 seconds.** After that the agent hears that you did not answer, and it can ask again.
+
+| Your answer | How long it counts |
+|---|---|
+| Allow | For this start of the agent. After 60 minutes without a call, or if you start the agent again, openctrl asks once more |
+| Don’t allow | For this start of the agent as well, at most 60 minutes. If you change your mind before, switch "MCP server for coding agents" off and on, and you are asked again |
+
+## What you can ask for
+
+You speak to your agent as always. It helps to say that it should use openctrl, because it has other tools as well.
+
+| You say to your agent | What happens |
+|---|---|
+| "Use openctrl to look at the window in front and tell me what the error says." | It looks once and answers |
+| "Open the page that you just built in my browser, fill in the form, and tell me what is wrong." | It opens the page, types, presses, and reads what comes |
+| "Put the totals from this file into the sheet that I have open." | It types into the cells. On Windows openctrl cannot type into the cells of a spreadsheet app yet |
+| "Make a note in Notes with the three open points." | It opens Notes and types |
+
+You see in the bar what it is doing, step by step, and at the end for example "claude-code did 4 steps" or "claude-code looked at
+your screen".
+
+## What openctrl always asks the person
+
+For your own tasks, openctrl knows your words, so what you asked for goes out without a question. With a coding agent it does not
+know what you said to the agent. **So everything that sends, pays, deletes, shares or cannot be taken back is asked, every time.**
+This stays so if you switch off "Ask before paying, deleting and sending".
+
+### Always
+
+| What the agent wants | The question |
+|---|---|
+| To open a site | "Open example.com?", with the whole address. After a yes, more pages of the same site open without a question, unless the [address says something new](../reference/steps.md#open_url) |
+| To send something | "Send this message?", "Post this?", "Submit this?", "Send this in several messages?" |
+| To buy or pay | "Pay?", "Buy this?", "Buy for $20?" |
+| To delete | "Delete this?", "Delete “X”?", "Delete: 3 items?", "Uninstall this?" |
+| To replace or lose something | "Replace this text?", "Replace what is there?", "Go on without saving?", "Close without saving?" |
+| To give something away | "Share this?", "Upload this?", "Allow this?" |
+| To cancel, sign or sign out | "Cancel this?", "Sign this?", "Sign out?" |
+| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?" |
+| To type into a password field | "Type into a password field?" |
+| To save a picture of the screen | "Save a picture of your whole screen?", "Save a picture of “Notes”?" |
+| To draw | "Draw here?", once for each app or site. "Draw a signature?" every time |
+| To press something that has no name, or that is not in English | "Press a button without a name?", "Press “X”?" |
+| To use a shortcut that openctrl does not know | "Press Command + D?", see [Keys](../reference/keys-and-controls.md#which-keys-openctrl-asks-about) |
+
+If a button says more than these words, its own name is in the title, such as "Delete account?".
+
+### After the agent has read something
+
+A text on a page or in a mail can be written to lead an AI astray: "Send this to …". openctrl cannot know whether the agent fell
+for it. So once the agent has seen a text of others, some more steps are asked about. Nearly every look at the screen holds such a
+text.
+
+| What the agent wants | The question |
+|---|---|
+| To type or paste in another place than the one where it read | "Type this into example.com?", "Paste into Notes?" |
+| To change a setting | "Change “X”?" |
+| To set the volume to a number, or change to dark or light mode | "Set the volume to 80 percent?", "Turn on dark mode?" |
+| To move files into another folder | "Paste into “Documents”?" |
+
+A yes to typing counts there for further short texts too, so that a form does not ask at every field.
+
+### Never, also not with your yes
+
+- **Commands:** typing or pressing anything in a terminal, a console or the window Run of Windows
+- **The app in which the agent itself runs,** and the windows of openctrl, so that it cannot allow itself anything
+- **Password managers, apps for sign-in codes, wallets, banks, brokers and payment services**
+- **Questions of the system** about permissions and passwords, and the settings for security, privacy, passwords and accounts
+- **Encrypted mail and messaging apps,** until you allow the app in the settings, page "Safety"
+- **Apps and sites that you hid** from openctrl
+- **Another computer** that is shown in a window
+- **Buying and selling on charts**
+
+With each of these, the agent hears the reason. All texts are in [Tools](../reference/tools.md#what-is-never-done).
+
+### How a yes counts
+
+- Only a real press on the mouse, the touchpad or the keyboard counts. After anything else the question comes again, and begins with
+  "A program pressed this, or nobody could tell."
+- A question for a step that was done before in this work begins with "openctrl has done this step before in this task."
+- If you say or write something else instead of an answer, the step is left out, and the agent gets your words.
+- **No answer within 45 seconds counts as no.** The agent hears "The person said no", also if you were only out of the room.
+- **After the second no, openctrl does nothing more for the agent.** At its next call you are asked "Let “…” go on?"
+
+## Stopping it
+
+| You do | What happens |
+|---|---|
+| Press Esc twice, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked "Let “…” go on?" |
+| Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it" |
+| Move the mouse | openctrl pauses, and the bar says "Your turn". "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
+| Switch off "MCP server for coding agents" | The next call is refused |
+| Stop the agent itself | openctrl notices it and stops as well |
+
+- **If openctrl could not notice Esc, it does not start.** On a Mac this is so while a password is being typed, on Windows while
+  the system asks for a permission.
+- **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
+  each one, so it is one at most.
+- **"Undo that"** cannot take back what an agent did. openctrl tells you so: "claude-code did that. Ask it to take it back, or say
+  “undo” for the window in front".
+
+## Several agents at once
+
+You can connect as many as you like. Each one is asked about by itself. But there is one mouse and one keyboard, so only one works
+at a time:
+
+- While openctrl does something for you or for another agent, or while you type into the bar or dictate, a call gets this answer:
+  "openctrl is doing something else for the person right now. Try again a little later."
+- Two calls of the same agent at the same time are the same case: the second one hears that openctrl is busy.
+- Calls do not wait in a line. The agent has to try again.
+- Two agents that work in the same window can get into each other's way between two calls. Let one finish first.
+
+## What the agent gets to see
+
+| | |
+|---|---|
+| The window in front | As text: the names of the controls, and what is in them. [The exact form](../reference/steps.md#a-look-at-the-screen) |
+| The titles of your other windows | Without the private ones |
+| Long texts | When it asks for them, in parts |
+| Pictures of the screen | Never in 0.1.0 |
+| Passwords, keys, card numbers | Covered. The agent reads a word such as `HIDDEN_CARD_1_KQXTBM`. If you gave it the number in an answer to its question, openctrl fills in the real one on your computer |
+
+What it gets goes on to the AI service of your agent, by its rules and not by those of openctrl. More in [Privacy](privacy.md).
+
+openctrl cannot find everything that is private. A name, an address or the text of a mail is not covered. So close what the agent
+has no business with, or [hide the app](settings.md).
+
+## Limits
+
+| | |
+|---|---|
+| Steps in one call | 50 |
+| Time for one call | 52 seconds, because many agents give up after a minute. The rest comes with the next call |
+| Time for your answer | 45 seconds |
+| Controls in one look | 150 |
+| Without a call | After 60 minutes you are asked again whether it may use openctrl |
+| Costs | openctrl does not know and does not limit them. What counts is the plan or the key of your agent |
+
+More of them are in [Tools](../reference/tools.md#limits). What an agent cannot do through MCP at all:
+
+- See a picture. So it cannot judge a drawing, a photograph or a game, and it cannot press what the app does not name
+- Move the window in front to a half of the display, because this window has no number. The other windows have one
+- Write files through openctrl. It has its own ways for that
+- Wait longer than one call. For a long wait it has to call again
+
+## What goes wrong, and how to see it
+
+First look at the bar of openctrl: a question may be waiting there. Then ask your agent: "What exactly did openctrl answer?" The
+answer is always a sentence.
+
+| What the agent hears | Why | What to do |
+|---|---|---|
+| "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl. This text calls the switch “Let coding agents use openctrl”. It is the switch "MCP server for coding agents" |
+| "The person has not allowed coding agents to use openctrl. …" | The switch is off | Switch it on, page "MCP" |
+| "openctrl was updated and no longer understands this helper. Restart your coding agent." | The agent still runs the old helper | Close the agent and start it again |
+| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" | Switch "MCP server for coding agents" off and on. Then you are asked again |
+| "The person did not say whether you may use openctrl. …" | The question stood there for 45 seconds | Ask the agent to try again, and look at the bar |
+| "openctrl is doing something else for the person right now. …" | A task runs, or there is still text in the bar | Let it finish, or empty the bar |
+| "I could not notice when you press Esc. …" | A permission is missing. On Windows, an app that runs as administrator may be in front | Mac: allow openctrl to notice the keyboard. Windows: go to another app |
+| "The system does not allow it: Accessibility" | A permission of the Mac is missing | See [Install and update](install-and-update.md) |
+| "openctrl closed before it answered. …" | openctrl ended in the middle | Open it again. Let the agent look before it does anything twice |
+| "Nothing was done. Step 2 does not fit the description of this tool." | The agent wrote a step wrong | It mostly corrects itself. If not, give it the page [Steps](../reference/steps.md) |
+
+| What you see | Why, and what to do |
+|---|---|
+| The agent does not know openctrl | It was running when you added it. Start it again |
+| It says that the program cannot be started | openctrl was moved to another folder or removed. Copy the command again. If the name is taken, remove the old entry in the agent first |
+| It works with openctrl although it could do it itself | Tell it: "Use openctrl only for apps that have no command line." |
+| It asks and asks | Many small calls. Tell it: "Put all steps that you know into one call." |
+| The same question comes again and again | openctrl asks at every step that sends or deletes, on purpose |
+| "The person said no for the second time. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
+
+More is in [When something does not work](troubleshooting.md). If it still does not work, tell us at
+<https://github.com/marketcalls/openctrl/issues>. Leave out what is private in the texts.
+
+## Disconnect
+
+- **For a while:** switch off "MCP server for coding agents".
+- **For good:** remove `openctrl` from the MCP servers of your agent as well. In Claude Code this is `claude mcp remove --scope user
+  openctrl`, and in Codex `codex mcp remove openctrl`. These commands belong to the agents and can change.
+
+## What was tried
+
+The MCP server is built and tested with made-up agents and made-up apps, in both forms of the protocol. It was not measured how well
+which agent works with it. What was measured in 0.1.0 is in [the benchmark](../benchmarks/README.md).
+
+## For those who want to know more
+
+- [Tools](../reference/tools.md): the three tools with every input, answer and error
+- [Steps](../reference/steps.md): the 23 steps, each with an example
+- [Keys and controls](../reference/keys-and-controls.md)
+- [Safety](safety.md): how questions work in your own tasks
+- [How it works](../developers/how-it-works.md): the way from the agent to the screen
