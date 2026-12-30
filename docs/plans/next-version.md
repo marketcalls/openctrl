@@ -32,7 +32,7 @@ code. None of it lets a step past the safety rules.
 
 ## In the code
 
-- [ ] The settings `terminal` and `remember` do nothing. Build them or take them out.
+- [x] The settings `terminal` and `remember` do nothing. They are out until what they switch is built.
 - [ ] `docs/design/core.md` still describes the finished card with an Undo button, a log of activity, a command handed over from a
   terminal, and steps that got other names. Move what is built to `docs/developers/`, and mark the rest as open.
 - [ ] Two tests on the screen of a Mac type into an app that is slowed down on purpose. They failed about every second time, also

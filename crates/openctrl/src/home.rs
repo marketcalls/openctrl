@@ -621,9 +621,9 @@ mod tests {
     #[test]
     fn one_damaged_entry_is_named_only_if_it_protects_something() {
         let folder = Folder::new("entry");
-        folder.put(r#"{"appearance": "purple", "remember": false}"#);
+        folder.put(r#"{"appearance": "purple", "learn": false}"#);
         let (settings, problem) = read(&folder.0);
-        assert!(!settings.remember);
+        assert!(!settings.learn);
         assert!(!problem.unwrap().contains("stays out of"));
     }
 

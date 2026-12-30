@@ -29,16 +29,12 @@ pub struct Settings {
     pub hides_from_others: bool,
     /// Coding agents on this computer may work through openctrl.
     pub agents: bool,
-    /// A script may hand over a command.
-    pub terminal: bool,
     /// Apps by id, and websites by host, that openctrl stays out of, besides those that it always does.
     pub hidden: Vec<String>,
     /// Encrypted mail and messaging apps by id that openctrl may use.
     pub messengers: Vec<String>,
     /// Do again without the AI what worked before for the same words.
     pub learn: bool,
-    /// Keep the conversation on this computer.
-    pub remember: bool,
     pub check_for_updates: bool,
     pub speech: Speech,
     /// What a newer version wrote. It is still there after going back to this one and forward again.
@@ -142,11 +138,9 @@ impl Default for Settings {
             asks: true,
             hides_from_others: true,
             agents: false,
-            terminal: false,
             hidden: Vec::new(),
             messengers: Vec::new(),
             learn: true,
-            remember: true,
             check_for_updates: true,
             speech: Speech::default(),
             unknown: Map::new(),
@@ -178,11 +172,9 @@ impl Settings {
             asks: file.take("asks", first.asks),
             hides_from_others: file.take("hides_from_others", first.hides_from_others),
             agents: file.take("agents", first.agents),
-            terminal: file.take("terminal", first.terminal),
             hidden: file.take_list("hidden"),
             messengers: file.take_list("messengers"),
             learn: file.take("learn", first.learn),
-            remember: file.take("remember", first.remember),
             check_for_updates: file.take("check_for_updates", first.check_for_updates),
             speech: file.take("speech", first.speech),
             unknown: file.entries,
@@ -295,7 +287,7 @@ mod tests {
             asks: false,
             hides_from_others: false,
             hidden: vec!["com.example.diary".into(), "example.org".into()],
-            remember: false,
+            learn: false,
             speech: Speech {
                 key: Some(HoldKey::RightAlt),
                 language: Some("hi-IN".into()),
@@ -364,7 +356,7 @@ mod tests {
     #[test]
     fn nothing_risky_is_on_at_first() {
         let first = Settings::default();
-        assert!(!first.agents && !first.terminal);
+        assert!(!first.agents);
         assert!(first.messengers.is_empty());
         assert!(first.daily_limit.is_some());
     }
