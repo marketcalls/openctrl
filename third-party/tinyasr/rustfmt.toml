@@ -1,0 +1,2 @@
+# So that "cargo fmt --all" leaves this folder as its authors wrote it.
+disable_all_formatting = true
