@@ -4,7 +4,8 @@ use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 #[derive(Clone)]
@@ -48,11 +49,25 @@ struct Shared {
     /// When a line was first of no more use.
     left: Mutex<Option<Instant>>,
     news: Condvar,
+    lines: Mutex<Vec<Weak<TcpStream>>>,
+    over: AtomicBool,
 }
 
 pub struct Server {
     pub address: String,
     shared: Arc<Shared>,
+}
+
+/// A program may only have 256 files open on a Mac, and hundreds of tests run in one.
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.shared.over.store(true, Ordering::SeqCst);
+        // Wakes the one who waits for the next line.
+        let _ = TcpStream::connect(self.address.trim_start_matches("http://"));
+        for line in self.shared.lines.lock().unwrap().iter() {
+            let _ = line.upgrade().map(|line| line.shutdown(Shutdown::Both));
+        }
+    }
 }
 
 impl Answer {
@@ -126,7 +141,12 @@ impl Server {
         std::thread::spawn(move || {
             for (number, line) in lines.incoming().enumerate() {
                 let shared = for_lines.clone();
-                std::thread::spawn(move || shared.serve(line.unwrap(), number));
+                if shared.over.load(Ordering::SeqCst) {
+                    return;
+                }
+                let line = Arc::new(line.unwrap());
+                shared.lines.lock().unwrap().push(Arc::downgrade(&line));
+                std::thread::spawn(move || shared.serve(&line, number));
             }
         });
         Server { address, shared }
@@ -168,16 +188,15 @@ impl Server {
 }
 
 impl Shared {
-    fn serve(&self, line: TcpStream, number: usize) {
+    fn serve(&self, mut line: &TcpStream, number: usize) {
         line.set_nodelay(true).unwrap();
-        let mut reader = BufReader::new(line.try_clone().unwrap());
-        let mut line = line;
+        let mut reader = BufReader::new(line);
         while let Some(seen) = read(&mut reader, number) {
             let is_question = seen.method != "HEAD";
             self.seen.lock().unwrap().push(seen);
             self.news.notify_all();
             let played = match is_question {
-                true => self.play(&self.answer(), &mut line, &mut reader),
+                true => self.play(&self.answer(), line, &mut reader),
                 false => line.write_all(b"HTTP/1.1 404 Said\r\ncontent-length: 0\r\n\r\n"),
             };
             if played.is_err() {
@@ -200,7 +219,7 @@ impl Shared {
     fn play(
         &self,
         answer: &Answer,
-        line: &mut TcpStream,
+        mut line: &TcpStream,
         reader: &mut impl Read,
     ) -> std::io::Result<()> {
         write!(line, "HTTP/1.1 {} Said\r\n", answer.status)?;
@@ -232,7 +251,7 @@ impl Shared {
     }
 }
 
-fn read(reader: &mut BufReader<TcpStream>, line: usize) -> Option<Seen> {
+fn read(reader: &mut BufReader<&TcpStream>, line: usize) -> Option<Seen> {
     let mut first = String::new();
     reader.read_line(&mut first).ok().filter(|read| *read > 0)?;
     let mut words = first.split_whitespace().map(String::from);
