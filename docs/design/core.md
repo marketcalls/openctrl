@@ -1,6 +1,16 @@
 # openctrl 0.1: the core, on the Mac first
 
-Date: 2026-12-28. Status: approved by the owner on 2026-12-28. The [plans](../plans/) show what is built.
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28. This page says what was planned and why. How the finished program
+works is in the pages for [developers](../developers/how-it-works.md) and in the [reference](../reference/).
+
+**Planned for 0.1, and not built yet:**
+
+| Planned | Today |
+|---|---|
+| A finished card with Undo, several steps back | "Undo that" asks the AI to take back what the command before has made |
+| An activity log, and a problem report without personal content | Nothing is written down about finished tasks. The benchmark keeps its own numbers |
+| One command handed over from a terminal | Coding agents use the [MCP server](../guide/mcp.md). A terminal only gets `--help`, `--version` and `--permissions` |
+| Adding to a task by typing while it runs | By voice only |
 
 How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to
 correction. Every number under "Targets" is a goal, not a measurement.
@@ -233,11 +243,12 @@ connection opens without the key or any words, and stays open for about two minu
 Nothing else is sent and nothing on screen is touched until the user presses Return.
 Starting the AI's work earlier is part of voice (stage 4), where speech shows when a sentence ends.
 
-**1. Local commands.** Open, switch to, close or quit an app, or end one that hangs; open a website; scroll; press a named shortcut (copy, paste,
-undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot. English only. Only a request
-that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if exactly one
-control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the Mac, dark mode asks for one more
-permission on first use, brightness uses the brightness keys, and an open tab is reused only when its address can be read.
+**1. Local commands.** Open, switch to, close or quit an app, or end one that hangs; open a website; scroll; press a named
+shortcut (copy, paste, undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot.
+English only. Only a request that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs
+here only if exactly one control that can be used has that full name, the list of controls is complete, and an open dialog
+contains it. On the Mac, dark mode asks for one more permission on first use, brightness uses the brightness keys, and an open tab
+is reused only when its address can be read.
 
 **2. Learned tasks.** See below.
 
@@ -257,38 +268,43 @@ long. So the picture is sent by default, and left out only for:
 
 If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
 
-The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The first
-failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched the questions off) the task pauses, says how
-many messages it has sent and what it did last, and offers to go on. The next command knows who already got a message. "Done" is not accepted while the last action changed nothing, and after three turns that changed nothing
-openctrl stops and says so.
-Words the user adds while a task runs end the plan: no further step of it runs, and the model hears them in the next turn. While
-the user speaks, the task waits. A coding agent gets the words with its answer.
+The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The
+first failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched
+the questions off) the task pauses, says how many messages it has sent and what it did last, and offers to go on. The next command
+knows who already got a message. "Done" is not accepted while the last action changed nothing, and after three turns that changed
+nothing openctrl stops and says so. Words the user adds while a task runs end the plan: no further step of it runs, and the model
+hears them in the next turn. While the user speaks, the task waits. A coding agent gets the words with its answer.
 
-**Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model: "stop"
-ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit, "forget
-that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If the model
-has just asked something, "yes" is the answer to that. If an app asks something, openctrl says once more how to answer it. "Try again" right after a short command that did not work repeats that
-command, and not the task before it. If a part of it may have been done already, openctrl says so and repeats nothing. After an hour, a mere "yes" continues no task any more. The time while the computer slept
-counts, too.
+**Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model:
+"stop" ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit,
+"forget that" begins anew, and "bye" closes the bar. With nothing running, "stop", "no", "okay" and "thanks" start no model. If
+the model has just asked something, "yes" is the answer to that. If an app asks something, openctrl says once more how to answer
+it. "Try again" right after a short command that did not work repeats that command, and not the task before it. If a part of it
+may have been done already, openctrl says so and repeats nothing. After an hour, a mere "yes" continues no task any more. The time
+while the computer slept counts, too.
 
 **Browsers and many web-based apps** build their list of controls only when asked. openctrl asks when such an app comes to the
-front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address cannot be read, its window is treated as hidden.
+front, and waits up to 2 seconds the first time. Afterwards it puts the setting back, also after a crash. If a browser's address
+cannot be read, its window is treated as hidden.
 
 **A reply that is of no use** is not asked for again in the same words, because the same would come back. The AI hears what was
 wrong with it: empty, too long, or which step nobody understands. After three in a row, the task stops and says so. A model that
 thinks in circles is ended after 64,000 letters and asked once more. After that openctrl says that another model may help.
 
-**How long it thinks.** Most requests take a few presses, and there every second counts, so the AI thinks little. It thinks longer if
-the task is to write, build, compare or explain something, from the fourth request on, and once a step did not work. After a second
-trouble it thinks as long as it needs. It never goes back within one task, because each change makes the service read the talk anew.
-Only services that are known to understand this setting get it. What it gains is not measured yet.
+**How long it thinks.** Most requests take a few presses, and there every second counts, so the AI thinks little. It thinks longer
+if the task is to write, build, compare or explain something, from the fourth request on, and once a step did not work. After a
+second trouble it thinks as long as it needs. It never goes back within one task, because each change makes the service read the
+talk anew. Only services that are known to understand this setting get it. What it gains is not measured yet.
 
-**Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run. Otherwise the next
-request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
-by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl says so and asks.
-After a fault in openctrl itself, the next request still says which steps were done, and which one may have been.
+**Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run.
+Otherwise the next request says what was already done and includes the new controls. A step that sends, pays, submits or deletes
+is never repeated by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl
+says so and asks. After a fault in openctrl itself, the next request still says which steps were done, and which one may have
+been.
 
 **Actions:**
+
+These were the first names. The steps as they are called today: [Steps](../reference/steps.md).
 
 - Apps and windows: `open_app`, `close_app`, `open_url`, `focus_window`, `arrange_window`, `switch_tab`, `close_tab`,
   `open_settings_page`, `system_control`
@@ -308,8 +324,8 @@ After a fault in openctrl itself, the next request still says which steps were d
   on Windows. openctrl notices it, stops and says so.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
-- *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new question
-  came up since, openctrl does nothing and names it. A key that is pressed several times stops there, too.
+- *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new
+  question came up since, openctrl does nothing and names it. A key that is pressed several times stops there, too.
 - After Resume, everything is checked again.
 
 **Drawing over the screen.** With `show`, the AI draws for the person: a box, a circle, an arrow, lines or words on what is there,
@@ -326,17 +342,18 @@ A blinking caret and anything that was already moving before do not count. Never
 control has not appeared by then fails.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
-changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or the form is still there
-with what was written into it. Without such a sign, "done" counts at once, because a second look costs another AI call.
+changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or
+the form is still there with what was written into it. Without such a sign, "done" counts at once, because a second look costs
+another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
 only when something else is used, so openctrl looks at all fields that it filled after every later step, and tells each change
-once. An amount counts as the same only with its point at the same place, and a time or a day in any way of writing it, but "9:30 PM"
-is not "9:30". A step that
-would turn a text of several lines into one is not done the first time: the AI hears why, and can send it again. A code with one box for each digit, or a card number in boxes of four, is written part by
-part, and every part goes through the safety rules. The AI also hears the hint in a field, such as "MM/DD/YYYY", and under which
-heading each of several equal buttons stands.
+once. An amount counts as the same only with its point at the same place, and a time or a day in any way of writing it, but "9:30
+PM" is not "9:30". A step that would turn a text of several lines into one is not done the first time: the AI hears why, and can
+send it again. A code with one box for each digit, or a card number in boxes of four, is written part by part, and every part goes
+through the safety rules. The AI also hears the hint in a field, such as "MM/DD/YYYY", and under which heading each of several
+equal buttons stands.
 
 **Copies and tables.** After a copy, openctrl looks whether anything new is on the clipboard. If not, the AI hears it, because it
 would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells. Rows out
@@ -344,9 +361,9 @@ of view are read too, as many as there is time for, and the AI hears when some a
 hears which cells are selected.
 
 **Long texts and long waits.** Of a text on the screen openctrl reads up to 400,000 letters and gives the AI the first 20,000.
-`read_on` gives the next part, or only the places with certain words. The text is masked before it is kept, only for this task, and nothing
-on the screen is touched. What takes longer than a minute is watched with `watch`, for up to 30 minutes: until words appear, until words are
-gone, or until the window rests. Meanwhile no AI is asked, and the person can work in other windows.
+`read_on` gives the next part, or only the places with certain words. The text is masked before it is kept, only for this task,
+and nothing on the screen is touched. What takes longer than a minute is watched with `watch`, for up to 30 minutes: until words
+appear, until words are gone, or until the window rests. Meanwhile no AI is asked, and the person can work in other windows.
 
 **What plays.** "Explain what they say in this clip": the AI starts the clip and then uses `listen`, for up to 10 minutes. openctrl
 takes the sound of the app in front from the system, cuts it at quiet moments, and has the pieces recognized while the clip goes on.
@@ -354,11 +371,11 @@ It ends when the clip is over, when nothing plays, at "stop", or when the person
 It gets the words, and a gap says so. On this computer the clip has to be in the language that the person set for speech; the
 speech service notices the language by itself. Built, not tried with a real clip.
 
-**Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in one
-piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
-memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off other
-devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over only later, or
-if the system would ask the person, openctrl types the code instead.
+**Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in
+one piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
+memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off
+other devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over
+only later, or if the system would ask the person, openctrl types the code instead.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
@@ -414,7 +431,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat" or "open
   Chat", and it stays allowed. Sending there always asks, unless the questions are switched off: then their order is the yes. [Call]
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
-  lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the dialog is about one of these.
+  lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the
+  dialog is about one of these.
 - **Ask unless the user already said it:** send, post, submit. No question when the request itself names the action and the
   recipient or form, and the words that go out are the user's own. Just before sending, `core` reads the whole message: the text
   must be exactly the user's words, with that one recipient and no old draft, quoted text, attachment or extra recipient.
@@ -441,17 +459,18 @@ Rules live in `core` and judge the real control found on screen, never the model
   settings, and typing into another app. In way A every new site asks once, and an address that carries extra data always asks.
   Then more than about a line of text is not deleted or replaced without a question either, in one step or by selecting it first.
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
-  in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer to `ask_user` never counts as a yes to a
-  safety question.
+  in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer
+  to `ask_user` never counts as a yes to a safety question.
 - **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open it
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
   end the question, go to the task, and are never a yes to that step.
 - **A person can switch the questions off** in Settings. Then their own words are the yes to everything that they ask for, also if
-  openctrl heard them wrong. Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs something
-  that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while
-  nothing has changed, and the same payment not even after that. Yes or no questions of the AI are not shown either, only those with something to choose from. What is never
-  done stays so, Stop works as always, and coding agents still have to ask. Until somebody switches them off, openctrl asks.
+  openctrl heard them wrong. Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs
+  something that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done
+  twice while nothing has changed, and the same payment not even after that. Yes or no questions of the AI are not shown either,
+  only those with something to choose from. What is never done stays so, Stop works as always, and coding agents still have to
+  ask. Until somebody switches them off, openctrl asks.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "once I have checked it", "read me the draft", "actually, don't") is no order, and a later "send it now" is one. A wish
     behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
@@ -459,9 +478,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   - A price limit counts: "don't pay more than 300", "if it costs more than 300, leave it". Without a price on the screen that can
     be compared, openctrl goes on. "Three nights under 2000" is the price of one night, "two pizzas and a salad under 1000" of all
     together. Choosing something later does not lift the limit, "pay it anyway" does.
-  - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its own.
-    It says so. A button such as "Schedule send" is pressed, and so is one that names the same day. "Pay it tomorrow" goes only on
-    a page with a day for the payment itself.
+  - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its
+    own. It says so. A button such as "Schedule send" is pressed, and so is one that names the same day. "Pay it tomorrow" goes
+    only on a page with a day for the payment itself.
   - Whoever the request leaves out ("reply to all except Ravi") gets nothing: the mail waits until they are out of To, Cc and Bcc.
   - Before a message goes out, openctrl compares the name that the AI wrote into To with what stands there now. If the mail
     program made somebody else of it, the AI has to look first. The same if a chat did not open, or if an old draft is in the field.
@@ -475,8 +494,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Don't go and delete it", "don't open it and delete it" and "never open it and delete it" forbid all of it. "Don't wait and
     delete it" is an order.
   - The English version of a request in Hindi or Tamil counts first. If there is none, a short list of words tells what is ordered
-    ("भेज दो", "send करो") and what is not ("मत भेजो", "send mat karo"). If the request says "first", "when" or "Sam said", nothing in
-    it counts as an order. In doubt the step is left out, with the reason. Native speakers have not checked these lists yet.
+    ("भेज दो", "send करो") and what is not ("मत भेजो", "send mat karo"). If the request says "first", "when" or "Sam said",
+    nothing in it counts as an order. In doubt the step is left out, with the reason. Native speakers have not checked these lists
+    yet.
   - A step that is left out like this is no failure. The task goes on, and the reason stands below its answer. The model knows from
     the start that nobody is asked, so it does not end with "Shall I send it?".
   - The words on a button count as its order, such as "leave the meeting", and so do the usual words for it, such as "hang up". A
@@ -523,10 +543,10 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. Esc twice counts only during a call.
 - **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
-  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
-  blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test
-  event: if stop does not see it, no task starts. The newest macOS can leave stop without any events while every permission check
-  still looks fine.
+  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input
+  is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task
+  pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
+  can leave stop without any events while every permission check still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
   is unknown neither can work, and the settings say so.
 
@@ -552,7 +572,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **The person sees the real value** in what openctrl says and asks, because it is their own screen. The model never gets it, and
   the next command hears only "(a code)". On a Mac, others can see it too while the whole screen is shared.
 - The confirmation code of a flight or a stay is not masked if it has letters, because nobody can check in without it.
-- Clipboard items that their app marked as secret are never read, also not to give them back after pasting code. In way A, reading the clipboard asks, unless openctrl filled it.
+- Clipboard items that their app marked as secret are never read, also not to give them back after pasting code. In way A, reading
+  the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
   they named, also of a private chat app, and no AI gets it. A coding agent
@@ -582,8 +603,8 @@ Fixed requirements for every screen:
 - Its own identity: it must not look like any existing app of this kind.
 - Native to each system: follows light and dark mode, accent colour, text size, reduced motion and screen readers.
 - Never takes focus from the user's app except while the user types in it, and gives focus back before the first action.
-- Has a clear state for each of these: typing, working (names the current step), asking, answering, paused, done with Undo,
-  and error (in plain words, with one button that leads to the fix).
+- Has a clear state for each of these: typing, working (names the current step), asking, answering, paused, done (with Undo, not
+  built yet), and error (in plain words, with one button that leads to the fix).
 - Shows where it is about to press.
 
 Opened with Option + Space, which can be changed. If the system refuses the shortcut, openctrl says so and offers another. Undo is
@@ -599,9 +620,10 @@ so openctrl does that itself and carries on where it was. From macOS 27.3 the us
 then works in those and says so, and checks access for each app instead of once for all. Both ways are tested in step 1. A demo
 works without any AI.
 
-**From a terminal:** one command can be handed to the running app, with machine-readable output, a turn limit and a time limit.
-Off until the user turns it on. Such a command may come from a program instead of the user, so it follows the rules of way A:
-sending always asks, it is never saved as a learned task, and its output is masked. A question nobody answers counts as no.
+**From a terminal** (not built yet)**:** one command can be handed to the running app, with machine-readable output, a turn limit
+and a time limit. Off until the user turns it on. Such a command may come from a program instead of the user, so it follows the
+rules of way A: sending always asks, it is never saved as a learned task, and its output is masked. A question nobody answers
+counts as no.
 
 ### Updates
 
@@ -684,8 +706,8 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
 - **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
   mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
-- **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc twice may
-  not arrive while such an app is in front.
+- **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc
+  twice may not arrive while such an app is in front.
 - The `Desktop` trait therefore reports what a system can do, and the safety rules get stricter where something is missing.
 
 ## Testing
@@ -694,8 +716,8 @@ Known now, so that the core does not have to be rebuilt later. Each is confirmed
   is written, and they stay fixed after that.
 - The safety rules and the matching of learned tasks are also tested with large numbers of generated inputs, to find the case
   nobody thought of.
-- `core` runs against a fake desktop and recorded model replies: no network, no screen. The fake one misbehaves on purpose: it steals
-  the focus, opens a dialog between the yes and the press, repeats replies and shows planted instructions.
+- `core` runs against a fake desktop and recorded model replies: no network, no screen. The fake one misbehaves on purpose: it
+  steals the focus, opens a dialog between the yes and the press, repeats replies and shows planted instructions.
 - The words that tell the model how to work are tested like code before they change.
 - Every safety rule has tests for what it must stop and what it must let through. Way A and way B run the same tests.
 - The Mac desktop part is tested against a small test app with known controls.

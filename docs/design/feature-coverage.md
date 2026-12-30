@@ -41,7 +41,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Safe line breaks in chat apps (Shift + Enter) | 1 |
 | Chat with somebody until something is agreed: wait for each answer without AI cost, answer it, stop after ten messages (built, not tried in a real chat app) | 1 |
 | Code of several lines arrives in an editor as it was written, over the clipboard, which gets back what was there (built, not tried in a real editor) | 1 |
-| Undo, several steps back | 1 |
+| Undo, several steps back. Today "undo that" goes to the AI, which takes back what the command before has made; a button and more than one command are not built yet | 1 |
 | Everyday commands run at once on the computer, with no AI, key or cost | 1 |
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
 | When several controls match, numbers them on screen and asks which one | 1 |
@@ -162,7 +162,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions shown in openctrl | 1 |
-| Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused | 1 |
+| Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused (not built yet) | 1 |
 | Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
 | Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |
 | Uses other tool servers (MCP) that the user adds | 6 |
@@ -174,8 +174,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Menu bar or tray icon with status and model switch; settings; start at login; choice of shortcuts | 1 |
 | Setup and permission help, with a button that opens openctrl again if a permission needs that, and a page for whoever has not installed it yet (built); keyless demo | 1, finished in 7 |
 | Works with screen readers; follows the system's reduced motion setting | 1 |
-| Problem report without personal content; activity log | 1 |
-| Small floating bar: current step, typing, Stop, Resume, Undo; can stay visible and be moved | 1 |
+| Problem report without personal content; activity log (not built yet) | 1 |
+| Small floating bar: current step, typing, Stop, Resume; can stay visible and be moved (built). Undo in it: not yet | 1 |
 | Errors in plain words, with one button that leads to the fix | 1 |
 | After a fault of its own, openctrl starts again and brings the bar back to whoever spoke to it (built) | 1 |
 | Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version; the bar comes back and listens to whoever spoke to it before | 1 |

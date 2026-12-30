@@ -34,8 +34,9 @@ code. None of it lets a step past the safety rules.
 ## In the code
 
 - [x] The settings `terminal` and `remember` do nothing. They are out until what they switch is built.
-- [ ] `docs/design/core.md` still describes the finished card with an Undo button, a log of activity, a command handed over from a
-  terminal, and steps that got other names. Move what is built to `docs/developers/`, and mark the rest as open.
+- [x] `docs/design/core.md` still describes the finished card with an Undo button, a log of activity, a command handed over from a
+  terminal, and steps that got other names. It now begins with a table of what is not built yet, and points to the pages about the
+  finished program.
 - [ ] Two tests on the screen of a Mac type into an app that is slowed down on purpose. They failed about every second time, also
   with the code of the day before. In no run did more than the one key arrive that was on its way. They are rewritten so that they
   check the protection at every try. They still have to run on a free screen.
