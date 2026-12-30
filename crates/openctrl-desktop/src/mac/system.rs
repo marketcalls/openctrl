@@ -48,11 +48,30 @@ pub fn is_on_a_display((x, y): Spot) -> bool {
     count > 0 || error != CGError::Success
 }
 
-/// The app that has the keyboard. openctrl itself never counts, because its bar only floats above the app in front.
+/// Has the keyboard while the pointer is over on a tablet or on another computer. It shows nothing on this Mac, so whoever speaks
+/// to it means the app that they see here.
+const FOR_ANOTHER_DEVICE: &str = "com.apple.universalcontrol";
+
+/// Whether a person can work in this app. In openctrl itself they cannot, because its bar only floats above the app in front.
+pub fn is_worked_in(pid: u32) -> bool {
+    pid != process::id() && bundle(pid).as_deref() != Some(FOR_ANOTHER_DEVICE)
+}
+
+/// Its id as the system knows it, without reading any file.
+fn bundle(pid: u32) -> Option<String> {
+    #[cfg(test)]
+    if let Some(app) = super::fake::running(pid) {
+        return Some(app.id);
+    }
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid.cast_signed())?;
+    Some(app.bundleIdentifier()?.to_string())
+}
+
+/// The app that has the keyboard.
 pub fn front_pid() -> Option<u32> {
     let us = process::id();
     // A dialog of the system belongs to a process that never becomes the front app but takes the keys.
-    if let Some(pid) = keyboard_pid().filter(|pid| *pid != us) {
+    if let Some(pid) = keyboard_pid().filter(|pid| is_worked_in(*pid)) {
         return Some(pid);
     }
     // This answer can be old if no event loop runs, so the app has to confirm it.
@@ -65,10 +84,10 @@ pub fn front_pid() -> Option<u32> {
         asked.push(*pid);
         new && is_front(*pid)
     });
-    // While a window of openctrl itself is the active one, no app is in front. Then the person means the next one behind it.
+    // Then the person means the next one behind it.
     let is_window = |it: &&Listed| it.place.width >= SMALLEST && it.place.height >= SMALLEST;
     let mut next = listed.iter().filter(is_window).map(|it| it.pid);
-    front.or_else(|| next.find(|pid| *pid != us).filter(|_| are_we_active()))
+    front.or_else(|| next.find(|pid| *pid != us).filter(|_| is_none_active()))
 }
 
 fn keyboard_pid() -> Option<u32> {
@@ -76,15 +95,16 @@ fn keyboard_pid() -> Option<u32> {
     app.and_then(|it| it.pid())
 }
 
-/// Whether a window of openctrl itself has the keyboard. With its settings no other app is in front then, but with its bar
-/// one still is.
-fn are_we_active() -> bool {
-    keyboard_pid().or_else(active_pid) == Some(process::id())
+/// Whether a window of openctrl itself has the keyboard, or another device. With the settings of openctrl no app is in front then,
+/// but with its bar one still is.
+fn is_none_active() -> bool {
+    let active = keyboard_pid().or_else(active_pid);
+    active.is_some_and(|pid| !is_worked_in(pid))
 }
 
 /// Whether that keeps this app from being the one in front.
-pub fn is_behind_us(pid: u32) -> bool {
-    !is_front(pid) && are_we_active()
+pub fn is_kept_behind(pid: u32) -> bool {
+    !is_front(pid) && is_none_active()
 }
 
 /// The app that the system calls the active one.

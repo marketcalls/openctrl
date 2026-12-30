@@ -195,3 +195,40 @@ fn no_menu_opens_after_a_stop_or_in_another_app() {
     assert!(matches!(end, Err(Trouble::LostFocus(_))), "{end:?}");
     assert!(desk.sent().is_empty());
 }
+
+/// A Mac blinks the item first. Whoever looks before the menu has closed sees the old choice, and would choose once more.
+#[test]
+fn a_choice_in_an_open_menu_is_waited_for() {
+    const BLINKS: Duration = Duration::from_millis(250);
+    let (mut desk, drawn) = Desk::new(
+        "AXPopUpButton Color=Red\n  AXMenu\n    AXMenuItem Red\n    AXMenuItem Blue\nAXButton Send",
+    );
+    let look = desk.look();
+    let blue = Action::Press(id(&look, "Blue"));
+    fake::set_after(BLINKS, &drawn[0], "AXValue", Value::Text("Blue".into()));
+    fake::set_after(BLINKS, &drawn[0], "AXChildren", Value::Many(vec![]));
+    assert_eq!(desk.run(&look, blue), Ok(None));
+    let look = desk.look();
+    let color = look.controls.iter().find(|it| it.name == "Color").unwrap();
+    assert_eq!(color.value.as_deref(), Some("Blue"));
+}
+
+/// Not every app takes its menu away, and an item can open the next menu.
+#[test]
+fn a_menu_that_stays_open_is_not_waited_for_long() {
+    let (mut desk, _) = Desk::new(
+        "AXPopUpButton Color=Red\n  AXMenu\n    AXMenuItem Red\n    AXMenuItem More\n      AXMenu\n        AXMenuItem Pink",
+    );
+    let look = desk.look();
+    let start = Instant::now();
+    let more = Action::Press(id(&look, "More"));
+    assert_eq!(desk.run(&look, more), Ok(None));
+    assert!(
+        start.elapsed() < Duration::from_millis(300),
+        "it opens the next one"
+    );
+    let start = Instant::now();
+    let red = Action::Press(id(&look, "Red"));
+    assert_eq!(desk.run(&look, red), Ok(None));
+    assert!(start.elapsed() < Duration::from_millis(1500));
+}

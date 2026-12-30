@@ -261,7 +261,7 @@ pub(super) fn give_way(found: &Found, signal: &Signal) -> Result<(), Trouble> {
         Aim::Control(..) | Aim::Point(..) | Aim::Menu(..) | Aim::Bar(..) | Aim::Front(_)
     );
     let pid = found.target.app.pid;
-    if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_behind_us(pid) {
+    if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_kept_behind(pid) {
         return Ok(());
     }
     signal.check()?;
@@ -286,7 +286,7 @@ impl Found {
         let pid = self.target.app.pid;
         let keyboard = Element::whole_system().one("AXFocusedApplication");
         let holder = keyboard.and_then(|it| it.pid());
-        let holder = holder.filter(|it| *it != std::process::id());
+        let holder = holder.filter(|it| system::is_worked_in(*it));
         let in_front = holder.map_or_else(|| is_front(pid), |it| it == pid);
         if !in_front {
             let name = holder.map_or("another app".into(), |it| running(it).name);
@@ -834,6 +834,27 @@ fn show_menu(found: &Found, opens: bool, signal: &Signal) -> Done {
     Err(Trouble::Failed(why.into()))
 }
 
+/// Tells whether the menu of this item is still open. Nothing if the item opens another one, or if no menu can be seen.
+fn closes(item: &Element, app: &Element) -> Option<impl Fn() -> bool> {
+    let is_menu = |it: &Element| it.text("AXRole").as_deref() == Some("AXMenu");
+    if item.many("AXChildren").iter().any(is_menu) {
+        return None;
+    }
+    let menu = item.one("AXParent").filter(is_menu)?;
+    // The menu of a button belongs to it, and the one after a right click to the app.
+    let around: Vec<_> = menu
+        .one("AXParent")
+        .into_iter()
+        .chain([app.clone()])
+        .collect();
+    let is_open = move || {
+        around
+            .iter()
+            .any(|it| it.many("AXChildren").contains(&menu))
+    };
+    is_open().then_some(is_open)
+}
+
 fn press(found: &Found, signal: &Signal) -> Done {
     let (element, control) = (found.element()?, found.control()?);
     if !control.enabled {
@@ -844,9 +865,20 @@ fn press(found: &Found, signal: &Signal) -> Done {
     }
     let can_press = element.actions().iter().any(|it| it == "AXPress");
     let can_select = control.role == Role::Row && element.can_set("AXSelected");
+    let is_item = control.role == Role::MenuItem;
+    let menu = if is_item {
+        closes(element, &found.app)
+    } else {
+        None
+    };
     found.ready(signal)?;
     if can_press {
-        after_sending(element.perform("AXPress"), &found.owner())
+        let done = after_sending(element.perform("AXPress"), &found.owner())?;
+        // The item blinks before the menu closes, and only then the app does what was chosen.
+        if let Some(is_open) = menu {
+            wait_until(SIGN, || !is_open() || signal.check().is_err());
+        }
+        Ok(done)
     } else if can_select {
         after_sending(
             element.set("AXSelected", &Value::Flag(true)),

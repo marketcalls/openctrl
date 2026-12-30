@@ -5,6 +5,7 @@ use openctrl_core::action::{Direction, Position};
 use openctrl_core::screen::WindowId;
 
 const NOTES: u32 = fake::APP + 1_000_000;
+const OTHER_DEVICE: u32 = fake::APP + 1_000_001;
 const OTHER: u32 = fake::APP + 2_000_000;
 const PLACE: Place = Place {
     x: 100.0,
@@ -464,6 +465,35 @@ fn the_app_comes_to_the_front_before_anything_is_sent_to_it() {
     let done = desk.mac.act(approve(&send, &target), &signal);
     assert_eq!(done, Err(Trouble::Stopped));
     assert_eq!(desk.sent(), [""; 0]);
+}
+
+/// The pointer has gone over to a tablet or another computer, and the keyboard with it. Whoever speaks to this Mac means what
+/// it shows.
+#[test]
+fn while_another_device_has_the_keyboard_the_app_that_can_be_seen_counts() {
+    let (mut desk, drawn) = under_settings();
+    let everything = Place {
+        x: 0.0,
+        y: 0.0,
+        width: 900.0,
+        height: 900.0,
+    };
+    fake::lists(&[(fake::APP, everything), (NOTES, everything)]);
+    let passes_on = fake::other_app(OTHER_DEVICE, "Helper");
+    fake::is_called(OTHER_DEVICE, "com.apple.universalcontrol");
+    let whole = Element::whole_system();
+    fake::set(&whole, "AXFocusedApplication", Value::One(passes_on));
+    assert_eq!(system::front_pid(), Some(fake::APP));
+    let look = desk.look();
+    assert_eq!(look.front.pid, fake::APP);
+    let send = Action::Press(id(&look, "Send"));
+    let target = desk.mac.find(&send, &look).unwrap();
+    let app = desk.app.app.clone();
+    let done = desk.mac.act(approve(&send, &target), &Signal::default());
+    assert_eq!(done, Ok(None));
+    assert_eq!(app.flag("AXFrontmost"), Some(true));
+    let last = desk.app.done().pop().unwrap();
+    assert_eq!(last, ("AXPress".into(), drawn[1].clone()));
 }
 
 #[test]

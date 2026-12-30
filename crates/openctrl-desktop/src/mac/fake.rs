@@ -612,6 +612,10 @@ pub fn running(pid: u32) -> Option<Running> {
     })
 }
 
+pub fn is_called(pid: u32, id: &str) {
+    playing(pid, |it| it.id = id.into());
+}
+
 /// The numbers of all apps.
 pub fn pids() -> Option<Vec<u32>> {
     let mut pids: Vec<u32> = screen(|it| it.apps.keys().copied().collect())?;
