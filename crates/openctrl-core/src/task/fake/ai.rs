@@ -3,7 +3,7 @@
 use super::world::{Moment, Shared, stopped};
 use crate::action::Action;
 use crate::address::Address;
-use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
+use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
 use crate::privacy::{Masked, MaskedPicture};
 use crate::screen::{ControlId, Look, Signal};
 use crate::sketch::Sketch;
@@ -85,6 +85,8 @@ pub struct FakeAi {
     pub otherwise: Option<MakesUp>,
     /// Every request as one text.
     pub asked: RefCell<Vec<String>>,
+    /// How long it may think, for every request.
+    pub thoughts: RefCell<Vec<Thought>>,
     /// The picture of every request.
     pub pictures: RefCell<Vec<Option<MaskedPicture>>>,
     /// The kept ones, in the same way.
@@ -179,6 +181,7 @@ impl Ai for FakeAi {
     ) -> Result<Reply, AiTrouble> {
         self.world.borrow_mut().not_after_the_end("A request");
         self.asked.borrow_mut().push(as_text(request));
+        self.thoughts.borrow_mut().push(request.thought);
         self.pictures.borrow_mut().push(request.picture.clone());
         self.kept.borrow_mut().push(request.kept.clone());
         if (request.picture.is_some() || request.kept.is_some()) && self.refuses_pictures.get() {

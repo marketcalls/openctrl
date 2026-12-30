@@ -5,9 +5,10 @@ use super::earlier::{Earlier, remembered};
 use super::page::Seen;
 use super::read_on::LongText;
 use super::same::is_same_title;
+use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
-use crate::ai::{Turn, Usage};
+use crate::ai::{Thought, Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Mark, Masked, MaskedPicture, Masker};
 use crate::safety::typing::is_a_cell;
@@ -73,6 +74,8 @@ pub struct Rest {
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
     pub(super) useless: u32,
+    /// Requests that had to go out because something did not work.
+    pub(super) troubles: u32,
     /// Waits that ran out since anything was done.
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
@@ -160,6 +163,12 @@ pub(super) enum Last {
 }
 
 impl Rest {
+    pub(super) fn thought(&self) -> Thought {
+        let told = &self.told;
+        let words = told.english.as_ref().or(told.words.as_ref());
+        thought(words.map_or("", String::as_str), self.turns, self.troubles)
+    }
+
     /// Whenever the front window was read again.
     pub(super) fn see(&mut self, seen: Seen) {
         let look = seen.hidden.is_none().then_some(&seen.look);
@@ -270,6 +279,7 @@ impl Rest {
             added_between: false,
             idle: 0,
             useless: 0,
+            troubles: 0,
             waited: 0,
             announced: false,
             wished: false,

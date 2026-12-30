@@ -16,7 +16,7 @@ mod wire;
 
 use crate::Connection;
 use crate::provider::{Provider, Speaks};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Turn};
+use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Turn};
 use openctrl_core::privacy::{Masked, PictureKind};
 use openctrl_core::screen::Signal;
 use server::Server;
@@ -48,8 +48,7 @@ fn request() -> Request {
             Turn::Person(Masked::fixed("Save this file.")),
             Turn::Screen(Masked::fixed("[7] button Save")),
         ],
-        picture: None,
-        kept: None,
+        ..Request::default()
     }
 }
 

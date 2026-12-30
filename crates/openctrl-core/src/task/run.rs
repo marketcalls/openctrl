@@ -423,6 +423,9 @@ impl<'w, 'a> Run<'w, 'a> {
         } else {
             memory.idle + 1
         };
+        let stumbled =
+            memory.last == Last::Failed || memory.idle > 0 || memory.useless > 0 || memory.doubted;
+        memory.troubles += u32::from(stumbled);
         if memory.idle < IDLE {
             return Ok(());
         }
@@ -524,6 +527,7 @@ impl<'w, 'a> Run<'w, 'a> {
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
+            thought: self.memory.thought(),
         };
         let mut tried = false;
         let mut waits = Waits::default();

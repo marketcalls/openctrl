@@ -267,6 +267,11 @@ front, and waits up to 2 seconds the first time. Afterwards it puts the setting 
 wrong with it: empty, too long, or which step nobody understands. After three in a row, the task stops and says so. A model that
 thinks in circles is ended after 64,000 letters and asked once more. After that openctrl says that another model may help.
 
+**How long it thinks.** Most requests take a few presses, and there every second counts, so the AI thinks little. It thinks longer if
+the task is to write, build, compare or explain something, from the fourth request on, and once a step did not work. After a second
+trouble it thinks as long as it needs. It never goes back within one task, because each change makes the service read the talk anew.
+Only services that are known to understand this setting get it. What it gains is not measured yet.
+
 **Nothing happens twice.** A reply that broke off on its way is asked for again unchanged only if none of its actions has run. Otherwise the next
 request says what was already done and includes the new controls. A step that sends, pays, submits or deletes is never repeated
 by itself, whether by the AI, a learned task or the last look at the end. If its result is unclear, openctrl says so and asks.

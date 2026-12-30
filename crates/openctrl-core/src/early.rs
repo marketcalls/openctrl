@@ -284,6 +284,7 @@ pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) ->
     let is_same = are_the_same_words(said, words)
         && pictures.iter().all(|picture| picture.is_none())
         && sent.rules == request.rules
+        && sent.thought == request.thought
         && sent.turns.len() == request.turns.len();
     if !is_same {
         return None;
@@ -314,6 +315,7 @@ pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) ->
 mod tests {
     use super::*;
     use crate::action::Position;
+    use crate::ai::Thought;
     use crate::privacy::Masked;
     use crate::screen::{ControlId, Place, WindowId};
     use crate::sketch::{Aim, Board, Color, Mark, Shape, Sketch};
@@ -483,7 +485,12 @@ mod tests {
             turns: vec![screen(same), screen("[1] New note")],
             ..request(same, "")
         };
+        let with_more_thought = Request {
+            thought: Thought::More,
+            ..request(same, "[1] New note")
+        };
         for (other, words) in [
+            (with_more_thought, "Make a note."),
             (request(same, "[1] Delete note"), "Make a note."),
             (
                 request("Before: buy a note\nMake a note.\n(aloud)", "[1] New note"),

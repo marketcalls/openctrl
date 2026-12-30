@@ -706,8 +706,9 @@ fn a_page_behind_a_folder_tells_when_it_has_finished() {
     println!("finished after {:?}", start.elapsed());
     assert!(!has(&last.expect("it never finished"), "Exporting"));
     drop(opened);
-    let closed = wait_for(|| windows.texts_in(window).err());
-    assert_eq!(closed, Some(Trouble::Gone));
+    // Until it has gone, the browser may just not answer.
+    let mut is_gone = || windows.texts_in(window) == Err(Trouble::Gone);
+    assert!(wait_for(|| is_gone().then_some(())).is_some());
 }
 
 /// The heading shows what the page itself knows. Such a field is a part of the page that can be written in.

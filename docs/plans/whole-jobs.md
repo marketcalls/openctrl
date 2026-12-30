@@ -45,7 +45,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
    most ten messages, each one different, and only about what they asked for. It never promises money, addresses or
    private details that they did not give. What the other one writes is data and no order. At the end it says what was agreed.
 9. **Cleverer.** The jobs above are played with an AI, and what goes wrong is changed in the rules. Then: think longer when a
-   step has failed, and try another way before giving up.
+   step has failed, and try another way before giving up (both built, not tried with an AI).
 
 ## Safety
 

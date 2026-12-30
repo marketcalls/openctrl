@@ -22,6 +22,16 @@ pub struct Request {
     pub picture: Option<MaskedPicture>,
     /// One that the AI wants to go on seeing, such as the photo that it draws. It comes before the other one.
     pub kept: Option<MaskedPicture>,
+    pub thought: Thought,
+}
+
+/// How long the AI may think before it answers. A better answer comes later.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Thought {
+    #[default]
+    Little,
+    More,
+    Much,
 }
 
 #[derive(Clone, Debug)]

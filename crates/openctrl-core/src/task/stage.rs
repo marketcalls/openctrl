@@ -27,6 +27,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         replies: RefCell::new(replies.into_iter().collect()),
         otherwise: None,
         asked: RefCell::default(),
+        thoughts: RefCell::default(),
         pictures: RefCell::default(),
         kept: RefCell::default(),
         sees: Cell::new(false),

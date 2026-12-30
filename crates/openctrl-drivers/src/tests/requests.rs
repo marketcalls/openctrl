@@ -22,8 +22,7 @@ fn second_round() -> Request {
             Turn::Screen(Masked::fixed("Done: 1. [9] button Replace")),
             Turn::Person(Masked::fixed("And close it.")),
         ],
-        picture: None,
-        kept: None,
+        ..Request::default()
     }
 }
 
@@ -43,6 +42,33 @@ fn sent(speaks: Speaks, request: &Request, picture: Option<&[u8]>) -> Value {
         .unwrap();
     let seen = server.seen();
     seen[0].json()
+}
+
+/// A service that does not know such a setting would refuse the request.
+#[test]
+fn a_harder_task_gets_more_thought_where_the_service_knows_that() {
+    let levels = [
+        (Thought::Little, "low", 16_000),
+        (Thought::More, "medium", 32_000),
+        (Thought::Much, "high", 32_000),
+    ];
+    for (thought, level, most) in levels {
+        let request = Request {
+            thought,
+            ..second_round()
+        };
+        let anthropic = sent(Speaks::Anthropic, &request, None);
+        assert_eq!(anthropic["output_config"]["effort"], level);
+        assert_eq!(anthropic["max_tokens"], most);
+        let openai = sent(Speaks::OpenAi, &request, None);
+        assert_eq!(openai["reasoning"]["effort"], level);
+        // There the whole number counts against the limit for a minute, also if it is not used.
+        assert_eq!(openai["max_output_tokens"], 16_000);
+        for other in [Speaks::OpenRouter, Speaks::Common] {
+            let json = sent(other, &request, None).to_string();
+            assert!(!json.contains("effort"), "{json}");
+        }
+    }
 }
 
 /// Everywhere in the request where something is called this.

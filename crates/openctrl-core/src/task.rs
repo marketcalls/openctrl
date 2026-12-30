@@ -14,6 +14,7 @@ mod same;
 mod sketching;
 mod step;
 pub(crate) mod taken;
+mod thought;
 mod visit;
 mod watch;
 mod words;
