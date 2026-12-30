@@ -4,8 +4,8 @@ use super::{LINES, Parts, one_of};
 use crate::drawing::{Drawing, Spot};
 use crate::screen::Place;
 use crate::sketch::{
-    Aim, BOARD, Board, Color, Corner, LONGEST_TEXT, LONGEST_TITLE, LONGEST_WORDS, MOST_LINES,
-    MOST_MARKS, MOST_ON_BOARD, Mark, Shape, Sketch,
+    Aim, BOARD, Board, Color, Corner, LONGEST_TEXT, LONGEST_TEXT_BELOW, LONGEST_TITLE,
+    LONGEST_WORDS, MOST_MARKS, MOST_ON_BOARD, Mark, Shape, Sketch,
 };
 use serde_json::{Map, Value, json};
 
@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 const MOST_DRAWN: usize = 500;
 
 pub(super) const AGAIN: &str = "It takes marks, a board, or both, with at most 20 marks and 60 on a board, 120 letters at a mark, and \
-    80 letters of title, 600 letters of text and 12 lines on a board. A box and a circle need control, or x, y, to_x and to_y. An \
+    80 letters of title. The text of a board has at most 900 letters in 18 lines, or 600 letters in 12 lines below a drawing. A box and a circle need control, or x, y, to_x and to_y. An \
     arrow needs control or to_x and to_y. Lines need lines, and words need x, y and text. A board has no controls, all of it lies \
     within 440 by 280 points, and an arrow on it needs x and y.";
 
@@ -37,7 +37,8 @@ const CORNERS: [(&str, Corner); 4] = [
 pub(super) fn marks() -> Value {
     list(
         "On what is there. A box or a circle goes around a control, or from x, y to to_x, to_y. An arrow points to a control, or \
-         to to_x, to_y. All of them count in pixels of the picture. Text is a few words beside the mark.",
+         to to_x, to_y. All of them count in pixels of the picture. Text is a few words beside the mark, at most 120 letters. At \
+         most 20 of them.",
         true,
     )
 }
@@ -69,11 +70,13 @@ fn list(about: &str, has_controls: bool) -> Value {
 
 pub(super) fn board() -> Value {
     let about = format!(
-        "A drawing of 440 by 280 points on it, such as a chart or a diagram. The text of a box stands in the box. Lines: {LINES}"
+        "A drawing of 440 by 280 points on it, such as a chart or a diagram. The text of a box stands in the box. At most 60 \
+         of them. Lines: {LINES}"
     );
     json!({
         "type": "object",
-        "description": "A clean panel beside everything else. Its text can have several lines.",
+        "description": "A clean panel beside everything else, with a title of at most 80 letters. Its text can have several lines: at \
+            most 900 letters in 18 lines, or 600 letters in 12 lines below a drawing. Leave out what matters least.",
         "properties": {
             "title": {"type": "string"},
             "marks": list(&about, false),
@@ -98,20 +101,25 @@ pub(super) fn read(parts: &mut Parts) -> Option<Sketch<Aim>> {
 }
 
 fn read_board(mut parts: Parts) -> Option<Board> {
+    let marks = match parts.has("marks") {
+        true => read_marks(&mut parts, MOST_ON_BOARD, on_board)?,
+        false => vec![],
+    };
+    let (letters, lines) = match marks.is_empty() {
+        true => LONGEST_TEXT,
+        false => LONGEST_TEXT_BELOW,
+    };
     let board = Board {
         title: short(&mut parts, "title", LONGEST_TITLE)?,
-        marks: match parts.has("marks") {
-            true => read_marks(&mut parts, MOST_ON_BOARD, on_board)?,
-            false => vec![],
-        },
-        text: short(&mut parts, "text", LONGEST_TEXT)?,
+        marks,
+        text: short(&mut parts, "text", letters)?,
         corner: match parts.has("corner") {
             true => Some(one_of(&CORNERS, &parts.words("corner")?)?),
             false => None,
         },
     };
     let is_empty = board.title.is_empty() && board.marks.is_empty() && board.text.is_empty();
-    let is_short = board.text.lines().count() <= MOST_LINES;
+    let is_short = board.text.lines().count() <= lines;
     (!is_empty && is_short && parts.0.is_empty() && board.marks.iter().all(fits)).then_some(board)
 }
 
@@ -159,7 +167,12 @@ fn read_mark<At>(
             to: at(&mut parts, false)?,
         },
         "lines" => Shape::Lines(Drawing::read(&parts.words("lines")?)?.lines().to_vec()),
-        "words" if parts.has("text") => Shape::Words(spot(&mut parts)?),
+        "words" if parts.has("text") => {
+            // The names in a drawing have them. Here every text has the same size.
+            parts.0.remove("size");
+            parts.0.remove("width");
+            Shape::Words(spot(&mut parts)?)
+        }
         _ => return None,
     };
     let mark = Mark {

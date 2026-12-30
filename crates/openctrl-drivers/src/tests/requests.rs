@@ -1,7 +1,7 @@
 //! What leaves this computer, as every service gets it.
 
 use super::server::Answer;
-use super::wire::{ALL, End, words};
+use super::wire::{ALL, End, steps, words};
 use super::*;
 use crate::connection::SoFar;
 use crate::talk;
@@ -68,6 +68,39 @@ fn a_harder_task_gets_more_thought_where_the_service_knows_that() {
             let json = sent(other, &request, None).to_string();
             assert!(!json.contains("effort"), "{json}");
         }
+    }
+}
+
+/// A model that counts on has lost a whole round for it. Its reply also has to come back to it as what it was.
+#[test]
+fn a_reply_that_counts_on_runs_and_goes_back_as_steps() {
+    let next = r#"{"steps":[{"do":"look","n":2},{"do":"press","control":9,"n":3}]}"#;
+    let last = r#"{"steps":[{"do":"done","text":"Saved.","n":4}]}"#;
+    for speaks in ALL {
+        let server = Server::new([
+            Answer::stream(&steps(speaks, &[next], End::Finished)),
+            Answer::stream(&steps(speaks, &[last], End::Finished)),
+        ]);
+        let connection = connection(speaks, &server);
+        let mut request = second_round();
+        let mut seen = vec![];
+        for reply in [next, last] {
+            let end = connection.ask(&request, &Signal::default(), &mut |step| {
+                seen.push(step);
+                ControlFlow::Continue(())
+            });
+            assert_eq!(end.unwrap().text, reply, "{speaks:?}");
+            request.turns.push(Turn::Ai(Masked::fixed(reply)));
+            request.turns.push(Turn::Screen(Masked::fixed("Done: 2.")));
+        }
+        assert_eq!(seen.len(), 3, "{speaks:?}");
+        let sent = server.seen()[1].json();
+        let words = ["text", "content"].map(|name| find(&sent, name)).concat();
+        assert!(
+            words.iter().any(|it| **it == "Save this file."),
+            "{speaks:?}"
+        );
+        assert!(!words.iter().any(|it| **it == next), "{speaks:?}");
     }
 }
 

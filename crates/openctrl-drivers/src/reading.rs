@@ -38,6 +38,14 @@ pub(crate) enum News {
 }
 
 impl Reading {
+    /// A reply to a request in which the newest one ended with this number.
+    pub(crate) fn after(before: u64) -> Reading {
+        Reading {
+            list: List::after(before),
+            ..Reading::default()
+        }
+    }
+
     pub(crate) fn take(&mut self, piece: Relayed) -> News {
         match piece {
             Relayed::Item(Item::Event(event)) => {

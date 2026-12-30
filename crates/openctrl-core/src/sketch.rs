@@ -11,9 +11,10 @@ pub const MOST_ON_BOARD: usize = 60;
 /// In letters, beside one mark.
 pub const LONGEST_WORDS: usize = 120;
 pub const LONGEST_TITLE: usize = 80;
-/// In letters, for all lines of a board together.
-pub const LONGEST_TEXT: usize = 600;
-pub const MOST_LINES: usize = 12;
+/// In letters and in lines, for the text of a board. A longer one would not fit on a small display.
+pub const LONGEST_TEXT: (usize, usize) = (900, 18);
+/// The same below a drawing.
+pub const LONGEST_TEXT_BELOW: (usize, usize) = (600, 12);
 /// Of the part of a board that is drawn on, in points.
 pub const BOARD: (f32, f32) = (440.0, 280.0);
 

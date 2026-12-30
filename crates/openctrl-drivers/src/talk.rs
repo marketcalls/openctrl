@@ -93,6 +93,18 @@ pub(crate) fn with_pictures(
     Some(settings(ready, speaks, request.thought))
 }
 
+fn counted(words: &str, before: u64) -> List {
+    let mut list = List::after(before);
+    list.add(words);
+    list
+}
+
+/// The last number in the newest reply that is in it.
+pub(crate) fn last_number(request: &Request) -> u64 {
+    let replies = replies(request).into_iter();
+    replies.fold(0, |before, words| counted(words, before).last())
+}
+
 /// The words of every reply that is in it.
 pub(crate) fn replies(request: &Request) -> Vec<&str> {
     let turns = request.turns.iter();
@@ -153,6 +165,8 @@ struct Talk {
     /// What the person said while the steps still need theirs. The result has to come first.
     held: Vec<UserContent>,
     calls: usize,
+    /// The last number in the newest reply.
+    counted: u64,
     in_turn: bool,
 }
 
@@ -210,11 +224,11 @@ impl Talk {
         self.reply(content);
     }
 
-    /// Steps go back the way they came. The number is always the same for the same place, so that the service knows it again.
+    /// Steps go back the way they came. The name of the call is always the same for the same place, so that the service knows it again.
     /// Some models of Mistral take only names of nine letters and digits.
     fn steps(&mut self, words: &str) -> Option<ToolCall> {
-        let mut list = List::default();
-        list.add(words);
+        let list = counted(words, self.counted);
+        self.counted = list.last();
         if !list.is_whole() {
             return None;
         }

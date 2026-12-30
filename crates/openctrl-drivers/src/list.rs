@@ -15,6 +15,10 @@ pub(crate) struct List {
     at: At,
     /// Where each step that was handed over ends.
     ends: Vec<usize>,
+    /// The last number in the reply before this one. The first step may go on from there, as small models do, or begin at 1.
+    before: u64,
+    /// What the numbers of this reply count on from.
+    from: u64,
     /// For the AI.
     wrong: Option<String>,
 }
@@ -49,6 +53,19 @@ struct Inside {
 }
 
 impl List {
+    /// The next list, where the one before ended with this number.
+    pub(crate) fn after(before: u64) -> List {
+        List {
+            before,
+            ..List::default()
+        }
+    }
+
+    /// The number of the last step.
+    pub(crate) fn last(&self) -> u64 {
+        self.from + self.ends.len() as u64
+    }
+
     /// The steps that are complete with this piece. After something that is not understood, nothing comes any more.
     pub(crate) fn add(&mut self, piece: &str) -> Vec<Step> {
         let mut steps = vec![];
@@ -144,9 +161,16 @@ impl List {
         if now.depth > 0 {
             return (At::Inside(now), None);
         }
-        let number = self.ends.len() as u64 + 1;
         let step = &self.text[now.from..=place];
-        match steps::read(number, step) {
+        let mut number = self.last() + 1;
+        let mut read = steps::read(number, step);
+        // Only the first one can choose. After it every number has to be the next, or a piece that comes twice would run twice.
+        if read.is_none() && self.ends.is_empty() && steps::read(self.before + 1, step).is_some() {
+            self.from = self.before;
+            number = self.last() + 1;
+            read = steps::read(number, step);
+        }
+        match read {
             Some(step) => {
                 self.ends.push(place + 1);
                 (At::AfterStep, Some(step))
@@ -230,16 +254,56 @@ mod tests {
     fn a_piece_that_comes_twice_never_makes_a_step_twice() {
         let reply = r#"{"steps":[{"do":"press","control":1,"n":1},{"do":"type","control":2,"text":"a, {b}","n":2},
             {"do":"look","n":3},{"do":"menu","path":["File","Save"],"n":4},{"do":"done","text":"Saved.","n":5}]}"#;
-        for from in 0..reply.len() {
-            for to in from + 1..=reply.len() {
-                let mut list = List::default();
-                let mut arrived = list.add(&reply[..to]);
-                arrived.extend(list.add(&reply[from..]));
-                let mut seen: Vec<&Step> = vec![];
-                for step in &arrived {
-                    assert!(!seen.contains(&step), "{from}..{to} twice: {step:?}");
-                    seen.push(step);
+        let counted_on = (1..6).rev().fold(reply.to_string(), |reply, n| {
+            reply.replace(&format!("\"n\":{n}}}"), &format!("\"n\":{}}}", n + 1))
+        });
+        for (before, reply) in [(0, reply), (1, reply), (1, &counted_on)] {
+            for from in 0..reply.len() {
+                for to in from + 1..=reply.len() {
+                    let mut list = List::after(before);
+                    let mut arrived = list.add(&reply[..to]);
+                    arrived.extend(list.add(&reply[from..]));
+                    let mut seen: Vec<&Step> = vec![];
+                    for step in &arrived {
+                        assert!(!seen.contains(&step), "{from}..{to} twice: {step:?}");
+                        seen.push(step);
+                    }
                 }
+            }
+        }
+    }
+
+    /// Small models do that, although they are told to begin at 1 again.
+    #[test]
+    fn a_reply_may_count_on_from_the_one_before() {
+        let numbered = |numbers: &[u64]| {
+            let steps = numbers
+                .iter()
+                .map(|n| format!(r#"{{"do":"look","n":{n}}}"#));
+            format!(r#"{{"steps":[{}]}}"#, steps.collect::<Vec<_>>().join(","))
+        };
+        // How many steps the last reply had, the numbers in this one, and how many of its steps count.
+        let table: [(u64, &[u64], usize); 11] = [
+            (2, &[3, 4, 5], 3),
+            (2, &[1, 2, 3], 3),
+            (0, &[1, 2], 2),
+            (0, &[2, 3], 0),
+            (2, &[2, 3], 0),
+            (2, &[4, 5], 0),
+            (2, &[3, 3], 1),
+            (2, &[3, 2], 1),
+            (2, &[3, 5], 1),
+            (2, &[1, 3], 1),
+            (2, &[1, 1], 1),
+        ];
+        for (before, numbers, fine) in table {
+            let mut list = List::after(before);
+            let reply = numbered(numbers);
+            let what = format!("{numbers:?} after {before}");
+            assert_eq!(list.add(&reply).len(), fine, "{what}");
+            assert_eq!(list.is_whole(), fine == numbers.len(), "{what}");
+            if list.is_whole() {
+                assert_eq!(Some(list.last()), numbers.last().copied(), "{what}");
             }
         }
     }

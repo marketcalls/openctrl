@@ -242,7 +242,10 @@ impl Connection {
         let mut bills = vec![];
         let mut first_try = true;
         loop {
-            let mut so_far = SoFar::default();
+            let mut so_far = SoFar {
+                reading: Reading::after(talk::last_number(request)),
+                ..SoFar::default()
+            };
             let end = self.once(ready.clone(), signal, each, &mut so_far);
             bills.push(so_far.aside.bill);
             match end {

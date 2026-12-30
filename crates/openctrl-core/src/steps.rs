@@ -101,7 +101,7 @@ static OFFERS: [Offer; 39] = [
     ),
     (
         "read_text",
-        "Gives you the whole text of a control.",
+        "Gives you the whole text of a control. A long one comes in parts, and read_on gives you the next.",
         &["control"],
     ),
     (
@@ -1232,10 +1232,16 @@ mod tests {
         assert!(!is_drawn(json!([box_of(&long(121))]), Value::Null));
         assert!(is_drawn(Value::Null, json!({"title": long(80)})));
         assert!(!is_drawn(Value::Null, json!({"title": long(81)})));
-        assert!(is_drawn(Value::Null, json!({"text": long(600)})));
-        assert!(!is_drawn(Value::Null, json!({"text": long(601)})));
-        assert!(is_drawn(Value::Null, json!({"text": rows(12)})));
-        assert!(!is_drawn(Value::Null, json!({"text": rows(13)})));
+        assert!(is_drawn(Value::Null, json!({"text": long(900)})));
+        assert!(!is_drawn(Value::Null, json!({"text": long(901)})));
+        assert!(is_drawn(Value::Null, json!({"text": rows(18)})));
+        assert!(!is_drawn(Value::Null, json!({"text": rows(19)})));
+        // Beside a drawing there is less room.
+        let below = |text: String| json!({"marks": marks(1), "text": text});
+        assert!(is_drawn(Value::Null, below(long(600))));
+        assert!(!is_drawn(Value::Null, below(long(601))));
+        assert!(is_drawn(Value::Null, below(rows(12))));
+        assert!(!is_drawn(Value::Null, below(rows(13))));
         // One path has room for 500 of them, and so has the whole sketch.
         let path = |count: usize| "M 1 1 L 9 9 ".repeat(count);
         let lines = |counts: &[usize]| {
@@ -1252,12 +1258,42 @@ mod tests {
             "20 marks",
             "60 on a board",
             "120 letters",
+            "900 letters",
+            "18 lines",
             "600 letters",
             "12 lines",
             "440 by 280",
         ] {
             assert!(why.contains(limit), "{limit}: {why}");
         }
+        // Whoever only learns them from a refusal has lost a round.
+        let offer = list(true, true).to_string();
+        for limit in [
+            "At most 20",
+            "At most 60",
+            "80 letters",
+            "120 letters",
+            "900 letters in 18 lines",
+            "600 letters in 12 lines",
+        ] {
+            assert!(offer.contains(limit), "{limit}");
+        }
+    }
+
+    /// The names in a drawing have both, and an AI that has just drawn one writes them here, too.
+    #[test]
+    fn words_in_a_sketch_may_come_with_a_size_that_is_not_needed() {
+        let sized =
+            json!({"kind": "words", "x": 5, "y": 6, "text": "Here", "size": 12, "width": 90});
+        let plain = json!({"kind": "words", "x": 5, "y": 6, "text": "Here"});
+        let on_board = |mark: &Value| shows(Value::Null, json!({"marks": [mark]}));
+        assert!(on_board(&sized).is_some());
+        assert_eq!(on_board(&sized), on_board(&plain));
+        let on_screen = |mark: &Value| shows(json!([mark]), Value::Null);
+        assert_eq!(on_screen(&sized), on_screen(&plain));
+        // A box has its own places, and nobody knows what is meant.
+        let frame = json!({"kind": "box", "x": 1, "y": 1, "to_x": 9, "to_y": 9, "width": 90});
+        assert_eq!(on_board(&frame), None);
     }
 
     #[test]
