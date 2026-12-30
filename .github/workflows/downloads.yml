@@ -1,9 +1,10 @@
 name: Downloads
 
-# The hosting service only shows totals. This keeps one line per file and day on the "stats" branch.
+# The hosting service only shows totals. This keeps one line per file and day on the "stats" branch, and the two badges that the
+# README shows.
 on:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Is the counting right?
+        run: scripts/test-downloads.sh
       - name: Record today's totals
         env:
           GH_TOKEN: ${{ github.token }}
