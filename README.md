@@ -67,6 +67,13 @@ A task done for the first time depends mostly on the speed of the AI model you c
 
 Details: [design of the first version](docs/design/core.md) · [all features and their stages](docs/design/feature-coverage.md)
 
+## Openflare Technologies Ecosystem
+
+This project is part of the **Openflare Technologies Ecosystem**, created by **Rajandran R** and developed and maintained by
+**Openflare Technologies**.
+
+Website: [openflare.in](https://openflare.in)
+
 ## License
 
 [Apache License 2.0](LICENSE)
