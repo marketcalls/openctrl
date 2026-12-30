@@ -2,7 +2,9 @@
 
 use openctrl_core::settings::Speech;
 use openctrl_desktop::language;
-use openctrl_speech::{Cancel, Installed, Language, MODELS, Model, Progress, Store, Trouble};
+use openctrl_speech::{
+    Cancel, Installed, Kind, Language, Model, Progress, Store, Trouble, models, wanted_first,
+};
 use openctrl_ui::SpeechModel;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -11,6 +13,10 @@ use std::time::{Duration, Instant};
 /// Where the models are. Tests bring their own.
 pub trait Shelf: Send + Sync + 'static {
     fn has(&self, model: &'static Model) -> bool;
+    /// It is here because it came with the app.
+    fn came_with_the_app(&self, model: &'static Model) -> bool;
+    /// This build has the engine for it.
+    fn can_use(&self, model: &'static Model) -> bool;
     /// How many bytes are here from a download that ended early.
     fn here(&self, model: &'static Model) -> u64;
     fn load(
@@ -19,7 +25,8 @@ pub trait Shelf: Send + Sync + 'static {
         cancel: &Cancel,
         so_far: &mut dyn FnMut(Progress),
     ) -> Result<(), Trouble>;
-    fn delete(&self, model: &'static Model) -> Result<(), Trouble>;
+    /// Everything that was loaded.
+    fn delete(&self) -> Result<(), Trouble>;
 }
 
 pub struct Models<S = Store>(Arc<Shared<S>>);
@@ -59,33 +66,99 @@ impl<S: Shelf> Models<S> {
         Models(Arc::new(Shared { shelf, work }))
     }
 
-    pub fn any(&self) -> bool {
-        MODELS.iter().any(|model| self.0.shelf.has(model))
+    /// Whether somebody who speaks could be understood. Whoever loaded something wants to speak, also if it is for another
+    /// language.
+    pub fn understands(&self, language: Option<&'static Language>) -> bool {
+        let listens = |language| self.listens(language).is_some();
+        self.has_loaded() || language.is_some_and(listens)
+    }
+
+    /// Whether the person loaded something. What came with the app says nothing about what they want.
+    pub fn has_loaded(&self) -> bool {
+        let shelf = &self.0.shelf;
+        let mut usable = models().filter(|model| shelf.can_use(model));
+        usable.any(|model| shelf.has(model) && !shelf.came_with_the_app(model))
+    }
+
+    /// The one that listens in this language now.
+    fn listens(&self, language: &Language) -> Option<&'static Model> {
+        let shelf = &self.0.shelf;
+        let mut known = wanted_first().filter(|model| model.knows(language));
+        known.find(|model| shelf.can_use(model) && shelf.has(model))
+    }
+
+    /// Whether there is anything that can be deleted.
+    fn takes_room(&self) -> bool {
+        let shelf = &self.0.shelf;
+        let loaded = |model| shelf.has(model) && !shelf.came_with_the_app(model);
+        models().any(|model| loaded(model) || shelf.here(model) > 0)
+    }
+
+    /// Whether this build can understand the language at all, now or after a download.
+    pub fn can_know(&self, language: &Language) -> bool {
+        self.0.shelf.can_use(Model::best_for(language))
     }
 
     pub fn state(&self, language: &'static Language) -> SpeechModel {
         let best = Model::best_for(language);
+        if let Doing::NotDeleted(why) = &self.work().now {
+            return SpeechModel::NotDeleted(words(*why));
+        }
+        if let Some(state) = self.on_the_way(best) {
+            return state;
+        }
+        match self.listens(language) {
+            Some(model) if self.0.shelf.came_with_the_app(model) => SpeechModel::BuiltIn {
+                more: self.takes_room(),
+            },
+            Some(_) => SpeechModel::Ready,
+            None if !self.can_know(language) => SpeechModel::Never,
+            None => self.missing(best),
+        }
+    }
+
+    /// Whether it is being loaded, or could not be.
+    fn on_the_way(&self, model: &'static Model) -> Option<SpeechModel> {
         match &self.work().now {
-            Doing::Loading(model, state) if model.id == best.id => return state.clone(),
-            Doing::Failed(model, why) if model.id == best.id => {
-                return SpeechModel::Failed(words(*why));
+            Doing::Loading(this, state) if this.id == model.id => Some(state.clone()),
+            Doing::Failed(this, why) if this.id == model.id => {
+                Some(SpeechModel::Failed(words(*why)))
             }
-            Doing::NotDeleted(why) => return SpeechModel::NotDeleted(words(*why)),
-            _ => {}
+            _ => None,
         }
-        let mut known = MODELS.iter().filter(|model| model.knows(language));
-        if known.any(|model| self.0.shelf.has(model)) {
-            return SpeechModel::Ready;
-        }
+    }
+
+    fn missing(&self, model: &'static Model) -> SpeechModel {
         SpeechModel::Missing {
-            size: best.size(),
-            here: self.0.shelf.here(best),
+            size: model.size(),
+            here: self.0.shelf.here(model),
         }
+    }
+
+    /// The larger one that can be loaded instead, if there is one that is not here yet.
+    pub fn larger(&self, language: &'static Language) -> Option<SpeechModel> {
+        let model = Model::larger_for(language).filter(|model| self.0.shelf.can_use(model))?;
+        if let Some(state) = self.on_the_way(model) {
+            return Some(state);
+        }
+        // Any large one will do. It is in use then.
+        let listens = self.listens(language).map(|model| model.kind);
+        (listens != Some(Kind::Large)).then(|| self.missing(model))
     }
 
     /// Loads what the language needs. `then` runs on another thread when it is there.
     pub fn load(&self, language: &'static Language, then: impl FnOnce() + Send + 'static) {
-        let model = Model::best_for(language);
+        self.load_model(Model::best_for(language), then);
+    }
+
+    /// The same for the larger one, if there is one.
+    pub fn load_larger(&self, language: &'static Language, then: impl FnOnce() + Send + 'static) {
+        if let Some(model) = Model::larger_for(language) {
+            self.load_model(model, then);
+        }
+    }
+
+    fn load_model(&self, model: &'static Model, then: impl FnOnce() + Send + 'static) {
         let loads = |now: &Doing| matches!(now, Doing::Loading(same, _) if same.id == model.id);
         let first = Doing::Loading(model, SpeechModel::Loading(0));
         self.start(first, loads, move |this, number, cancel| {
@@ -118,7 +191,7 @@ impl<S: Shelf> Models<S> {
         work.now = Doing::Nothing;
     }
 
-    /// Everything. `let_go` runs first, on another thread, and frees the files.
+    /// Everything that was loaded. `let_go` runs first, on another thread, and frees the files.
     pub fn delete(&self, let_go: impl FnOnce() + Send + 'static) {
         self.start(
             Doing::Nothing,
@@ -126,13 +199,11 @@ impl<S: Shelf> Models<S> {
             move |this, _, _| {
                 let_go();
                 let end = Instant::now() + PATIENCE;
-                for model in &MODELS {
-                    while let Err(why) = this.0.shelf.delete(model) {
-                        if Instant::now() > end {
-                            return Doing::NotDeleted(why);
-                        }
-                        thread::sleep(Duration::from_millis(50));
+                while let Err(why) = this.0.shelf.delete() {
+                    if Instant::now() > end {
+                        return Doing::NotDeleted(why);
                     }
+                    thread::sleep(Duration::from_millis(50));
                 }
                 Doing::Nothing
             },
@@ -216,6 +287,15 @@ impl Shelf for Store {
         self.installed(model).is_some()
     }
 
+    fn came_with_the_app(&self, model: &'static Model) -> bool {
+        self.installed(model)
+            .is_some_and(|it| it.came_with_the_app())
+    }
+
+    fn can_use(&self, model: &'static Model) -> bool {
+        Store::can_use(self, model)
+    }
+
     fn here(&self, model: &'static Model) -> u64 {
         self.already_loaded(model)
     }
@@ -229,8 +309,8 @@ impl Shelf for Store {
         Store::load(self, model, cancel, so_far).map(|_| ())
     }
 
-    fn delete(&self, model: &'static Model) -> Result<(), Trouble> {
-        Store::delete(self, model)
+    fn delete(&self) -> Result<(), Trouble> {
+        Store::delete(self)
     }
 }
 
@@ -258,6 +338,11 @@ mod tests {
     /// A shelf where the test says how a download goes on.
     struct Pretend {
         here: Mutex<HashSet<&'static str>>,
+        came_with_the_app: Vec<&'static str>,
+        /// This build was made without their engine.
+        no_large_ones: bool,
+        /// A download of this one ended early.
+        left_over: Option<&'static str>,
         steps: Mutex<Receiver<Step>>,
         did: Arc<Mutex<Vec<String>>>,
         locked: Mutex<bool>,
@@ -272,11 +357,19 @@ mod tests {
 
     impl Shelf for Pretend {
         fn has(&self, model: &'static Model) -> bool {
-            self.here.lock().unwrap().contains(model.id)
+            self.came_with_the_app(model) || self.here.lock().unwrap().contains(model.id)
         }
 
-        fn here(&self, _: &'static Model) -> u64 {
-            7
+        fn came_with_the_app(&self, model: &'static Model) -> bool {
+            self.came_with_the_app.contains(&model.id)
+        }
+
+        fn can_use(&self, model: &'static Model) -> bool {
+            model.kind == Kind::Small || !self.no_large_ones
+        }
+
+        fn here(&self, model: &'static Model) -> u64 {
+            u64::from(self.left_over == Some(model.id)) * 7
         }
 
         fn load(
@@ -309,18 +402,19 @@ mod tests {
             }
         }
 
-        fn delete(&self, model: &'static Model) -> Result<(), Trouble> {
+        fn delete(&self) -> Result<(), Trouble> {
             if *self.locked.lock().unwrap() {
                 return Err(Trouble::CannotWrite);
             }
-            self.did
-                .lock()
-                .unwrap()
-                .push(format!("delete {}", model.id));
-            self.here.lock().unwrap().remove(model.id);
+            self.did.lock().unwrap().push("delete".into());
+            self.here.lock().unwrap().clear();
             Ok(())
         }
     }
+
+    /// The one that comes with the app.
+    const PACKED: &str = "small-en-es-it-pt";
+    const HINDI: &str = "small-hi-mr-ur";
 
     struct Desk {
         models: Models<Pretend>,
@@ -329,15 +423,30 @@ mod tests {
     }
 
     impl Desk {
+        /// Nothing came with the app, as in a build that nobody packed.
         fn with(here: &[&'static str]) -> Desk {
+            Desk::made(here, |_| ())
+        }
+
+        /// As people get it.
+        fn packed(here: &[&'static str]) -> Desk {
+            Desk::made(here, |shelf| shelf.came_with_the_app = vec![PACKED])
+        }
+
+        fn made(here: &[&'static str], change: impl FnOnce(&mut Pretend)) -> Desk {
             let (steps, receiver) = channel();
             let did = Arc::default();
-            let models = Models::new(Pretend {
+            let mut shelf = Pretend {
                 here: Mutex::new(here.iter().copied().collect()),
+                came_with_the_app: vec![],
+                no_large_ones: false,
+                left_over: None,
                 steps: Mutex::new(receiver),
                 did: Arc::clone(&did),
                 locked: Mutex::default(),
-            });
+            };
+            change(&mut shelf);
+            let models = Models::new(shelf);
             Desk { models, steps, did }
         }
 
@@ -345,6 +454,12 @@ mod tests {
             let did = self.did.clone();
             self.models
                 .load(language, move || did.lock().unwrap().push("then".into()));
+        }
+
+        fn load_larger(&self, language: &'static Language) {
+            let did = self.did.clone();
+            self.models
+                .load_larger(language, move || did.lock().unwrap().push("then".into()));
         }
 
         fn delete(&self) {
@@ -378,16 +493,145 @@ mod tests {
         Language::read("hi-IN").unwrap()
     }
 
-    fn missing(model: &Model) -> SpeechModel {
-        let size = model.size();
-        SpeechModel::Missing { size, here: 7 }
+    fn missing(id: &str) -> SpeechModel {
+        let size = Model::from_id(id).unwrap().size();
+        SpeechModel::Missing { size, here: 0 }
+    }
+
+    const ONLY_BUILT_IN: SpeechModel = SpeechModel::BuiltIn { more: false };
+
+    #[test]
+    fn whoever_has_chosen_nothing_is_understood_at_once() {
+        let desk = Desk::packed(&[]);
+        for code in ["en-US", "en-IN", "es-ES"] {
+            let language = Language::read(code).unwrap();
+            assert_eq!(desk.models.state(language), ONLY_BUILT_IN);
+            assert!(desk.models.understands(Some(language)));
+        }
+        assert!(!desk.models.has_loaded());
+        // Another language has to be loaded first.
+        assert_eq!(desk.models.state(hindi()), missing(HINDI));
+        assert!(!desk.models.understands(Some(hindi())));
+        assert!(!desk.models.understands(None));
+    }
+
+    /// They pressed a button for it, so they want to speak. The bar tells them what is still missing.
+    #[test]
+    fn whoever_loaded_something_wants_to_speak_in_every_language() {
+        let desk = Desk::packed(&["english-1"]);
+        assert!(desk.models.has_loaded());
+        assert!(desk.models.understands(Some(hindi())) && desk.models.understands(None));
+    }
+
+    #[test]
+    fn whoever_has_a_large_model_keeps_it_and_can_go_back() {
+        let desk = Desk::packed(&["english-1"]);
+        assert_eq!(desk.models.state(english()), SpeechModel::Ready);
+        assert_eq!(desk.models.larger(english()), None, "it is in use");
+        desk.delete();
+        desk.waits_for(english(), &ONLY_BUILT_IN);
+        assert_eq!(desk.models.larger(english()), Some(missing("english-1")));
+        // This one knows English, too, so nobody needs another half a gigabyte.
+        let desk = Desk::packed(&["languages-1"]);
+        assert_eq!(desk.models.state(english()), SpeechModel::Ready);
+        assert_eq!(desk.models.larger(english()), None);
+    }
+
+    #[test]
+    fn a_larger_model_is_loaded_while_the_small_one_works() {
+        let desk = Desk::packed(&[]);
+        assert_eq!(desk.models.larger(hindi()), Some(missing("languages-1")));
+        assert_eq!(desk.models.larger(Language::read("ta-IN").unwrap()), None);
+        desk.load_larger(english());
+        let half = Progress::Loading { done: 5, of: 10 };
+        desk.steps.send(Step::Tell(half)).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while desk.models.larger(english()) != Some(SpeechModel::Loading(50)) {
+            assert!(Instant::now() < end, "{:?}", desk.models.larger(english()));
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(desk.models.state(english()), ONLY_BUILT_IN);
+        assert_eq!(desk.models.larger(hindi()), Some(missing("languages-1")));
+        desk.steps.send(Step::End(Err(Trouble::Offline))).unwrap();
+        while !matches!(desk.models.larger(english()), Some(SpeechModel::Failed(_))) {
+            assert!(Instant::now() < end, "{:?}", desk.models.larger(english()));
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            desk.models.state(english()),
+            ONLY_BUILT_IN,
+            "that one still works"
+        );
+        desk.load_larger(english());
+        desk.steps.send(Step::End(Ok(()))).unwrap();
+        desk.waits_for(english(), &SpeechModel::Ready);
+        assert_eq!(desk.models.larger(english()), None);
+        thread::sleep(Duration::from_millis(20));
+        assert_eq!(desk.did(), ["load english-1", "load english-1", "then"]);
+    }
+
+    #[test]
+    fn one_file_for_several_languages_is_loaded_once() {
+        let desk = Desk::packed(&[HINDI]);
+        for code in ["hi-IN", "mr-IN", "ur-IN"] {
+            assert_eq!(
+                desk.models.state(Language::read(code).unwrap()),
+                SpeechModel::Ready
+            );
+        }
+    }
+
+    /// Without this, somebody could only get their disk space back in the language that they no longer speak.
+    #[test]
+    fn what_is_here_for_another_language_can_be_deleted_in_english() {
+        let more = SpeechModel::BuiltIn { more: true };
+        let desk = Desk::packed(&[HINDI]);
+        assert_eq!(desk.models.state(english()), more);
+        desk.delete();
+        desk.waits_for(english(), &ONLY_BUILT_IN);
+        let desk = Desk::made(&[], |shelf| {
+            shelf.came_with_the_app = vec![PACKED];
+            shelf.left_over = Some("english-1");
+        });
+        assert_eq!(desk.models.state(english()), more);
+        assert!(!desk.models.has_loaded(), "it is not complete");
+    }
+
+    #[test]
+    fn a_download_that_ended_early_says_how_much_is_here() {
+        let desk = Desk::made(&[], |shelf| shelf.left_over = Some(HINDI));
+        let size = Model::from_id(HINDI).unwrap().size();
+        assert_eq!(
+            desk.models.state(hindi()),
+            SpeechModel::Missing { size, here: 7 }
+        );
+    }
+
+    /// Only the few languages without a small model need the other engine.
+    #[test]
+    fn a_build_without_the_large_models_knows_what_the_small_ones_know() {
+        let polish = Language::read("pl-PL").unwrap();
+        assert!(Desk::packed(&[]).models.can_know(polish));
+        let desk = Desk::made(&["english-1"], |shelf| {
+            shelf.came_with_the_app = vec![PACKED];
+            shelf.no_large_ones = true;
+        });
+        assert_eq!(desk.models.state(polish), SpeechModel::Never);
+        assert!(!desk.models.can_know(polish) && desk.models.can_know(hindi()));
+        // The large one is of no use here, but it takes room.
+        assert_eq!(
+            desk.models.state(english()),
+            SpeechModel::BuiltIn { more: true }
+        );
+        assert_eq!(desk.models.larger(english()), None);
+        assert_eq!(desk.models.state(hindi()), missing(HINDI));
     }
 
     #[test]
     fn a_model_is_loaded_and_everyone_hears_how_far_it_is() {
         let desk = Desk::with(&[]);
-        assert!(!desk.models.any());
-        assert_eq!(desk.models.state(english()), missing(&MODELS[0]));
+        assert!(!desk.models.understands(Some(english())));
+        assert_eq!(desk.models.state(english()), missing(PACKED));
         desk.load(english());
         assert_eq!(desk.models.state(english()), SpeechModel::Loading(0));
         let half = Progress::Loading { done: 5, of: 10 };
@@ -395,7 +639,7 @@ mod tests {
         desk.waits_for(english(), &SpeechModel::Loading(50));
         assert_eq!(
             desk.models.state(hindi()),
-            missing(&MODELS[1]),
+            missing(HINDI),
             "this one is another file"
         );
         let unpacking = Progress::Unpacking { done: 0, of: 10 };
@@ -403,10 +647,10 @@ mod tests {
         desk.waits_for(english(), &SpeechModel::Unpacking);
         desk.steps.send(Step::End(Ok(()))).unwrap();
         desk.waits_for(english(), &SpeechModel::Ready);
-        assert!(desk.models.any());
+        assert!(desk.models.understands(Some(english())) && desk.models.has_loaded());
         // The one who listens hears of it when it is there, and not before.
         thread::sleep(Duration::from_millis(20));
-        assert_eq!(desk.did(), ["load english-1", "then"]);
+        assert_eq!(desk.did(), ["load small-en-es-it-pt", "then"]);
     }
 
     #[test]
@@ -416,7 +660,7 @@ mod tests {
         desk.steps.send(Step::UntilCancelled).unwrap();
         thread::sleep(Duration::from_millis(20));
         desk.models.stop();
-        assert_eq!(desk.models.state(english()), missing(&MODELS[0]));
+        assert_eq!(desk.models.state(english()), missing(PACKED));
         desk.load(english());
         desk.steps.send(Step::End(Ok(()))).unwrap();
         desk.waits_for(english(), &SpeechModel::Ready);
@@ -430,7 +674,7 @@ mod tests {
         desk.steps.send(Step::End(Ok(()))).unwrap();
         desk.waits_for(english(), &SpeechModel::Ready);
         thread::sleep(Duration::from_millis(20));
-        assert_eq!(desk.did(), ["load english-1", "then"]);
+        assert_eq!(desk.did(), ["load small-en-es-it-pt", "then"]);
     }
 
     #[test]
@@ -468,10 +712,14 @@ mod tests {
     #[test]
     fn who_is_online_and_gets_no_model_reads_which_places_it_needs() {
         let why = words(Trouble::Offline);
-        let host = openctrl_speech::MODELS_ADDRESS.split('/').nth(2);
-        assert!(why.contains(host.expect("a host")), "{why}");
-        // That one only leads to the file.
+        // Where the large ones are. That place only leads to the other one, where the small ones are, too.
+        assert!(why.contains("github.com"), "{why}");
         assert!(why.contains("githubusercontent.com"), "{why}");
+        for model in models() {
+            let host = model.address().split('/').nth(2).expect("a host");
+            let known = ["github.com", "raw.githubusercontent.com"];
+            assert!(known.contains(&host), "{host}");
+        }
     }
 
     #[test]
@@ -480,19 +728,16 @@ mod tests {
         assert_eq!(desk.models.state(hindi()), SpeechModel::Ready);
         assert_eq!(desk.models.state(english()), SpeechModel::Ready);
         let desk = Desk::with(&["english-1"]);
-        assert_eq!(desk.models.state(hindi()), missing(&MODELS[1]));
+        assert_eq!(desk.models.state(hindi()), missing(HINDI));
     }
 
     #[test]
     fn deleting_takes_everything_after_the_one_who_listens_let_go() {
         let desk = Desk::with(&["english-1", "languages-1"]);
         desk.delete();
-        desk.waits_for(english(), &missing(&MODELS[0]));
-        assert_eq!(
-            desk.did(),
-            ["let go", "delete english-1", "delete languages-1"]
-        );
-        assert!(!desk.models.any());
+        desk.waits_for(english(), &missing(PACKED));
+        assert_eq!(desk.did(), ["let go", "delete"]);
+        assert!(!desk.models.has_loaded());
     }
 
     #[test]
@@ -507,6 +752,6 @@ mod tests {
         }
         *desk.models.0.shelf.locked.lock().unwrap() = false;
         desk.delete();
-        desk.waits_for(english(), &missing(&MODELS[0]));
+        desk.waits_for(english(), &missing(PACKED));
     }
 }

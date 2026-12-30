@@ -17,7 +17,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 - **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace five
   with six"
 - **Remember tasks that worked,** so repeating them needs no AI either
-- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service. Speech to text comes first
+- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service. English is built in, so it
+  needs no download. Speech to text comes first
 - **Ask first** before it pays, deletes, or sends something it wrote. You can switch the questions off, and then your words are the yes
 - **Stop at once** when you press Esc twice, and pause when you move the mouse
 

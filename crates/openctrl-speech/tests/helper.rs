@@ -1,7 +1,7 @@
 //! The app and its helper as two real processes, with an engine that only counts.
 
 use openctrl_speech::{
-    HELPER, Heard, Installed, Language, Limits, Lost, MODELS, Model, Recording, Speech, Store,
+    HELPER, Heard, Installed, Kind, Language, Limits, Lost, Model, Recording, Speech, Store, models,
 };
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hasher};
@@ -39,6 +39,20 @@ fn archive_of(model: &Model) -> &'static str {
     }
 }
 
+/// The folder, the file and the archive of the model that comes with the app, and of its detector.
+const SMALL: [(&str, &str, &str); 2] = [
+    (
+        "small-en-es-it-pt",
+        "en-es-it-pt.tzf",
+        "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+    ),
+    (
+        "detector",
+        "silero_vad.onnx",
+        "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+    ),
+];
+
 struct Place {
     folder: tempfile::TempDir,
 }
@@ -50,7 +64,7 @@ impl Place {
         let place = Place {
             folder: folder.unwrap(),
         };
-        for model in &MODELS {
+        for model in models().filter(|model| model.kind == Kind::Large) {
             let folder = place.of(model);
             fs::create_dir(&folder).unwrap();
             let mut record = format!("{}\n", archive_of(model));
@@ -63,22 +77,40 @@ impl Place {
         place
     }
 
+    /// The same for a small model, with what it needs besides itself.
+    fn put_small(&self) {
+        for (name, file, archive) in SMALL {
+            let folder = self.folder.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join(file), "12345").unwrap();
+            fs::write(
+                folder.join("openctrl.txt"),
+                format!("{archive}\n5 {file}\n"),
+            )
+            .unwrap();
+        }
+    }
+
     fn of(&self, model: &Model) -> PathBuf {
         self.folder.path().join(model.id)
     }
 
     fn installed(&self, id: &str) -> Installed {
-        let store = Store::new(self.folder.path(), "");
+        let store = Store::new(self.folder.path());
         store.installed(Model::from_id(id).unwrap()).unwrap()
     }
 
     /// All helpers that ever ran for the English model.
     fn helpers(&self) -> Vec<PathBuf> {
-        let files = fs::read_dir(self.of(&MODELS[0])).unwrap();
+        let files = fs::read_dir(self.of(english())).unwrap();
         let files = files.map(|file| file.unwrap().path());
         let alive = |path: &PathBuf| path.to_string_lossy().contains("alive-");
         files.filter(alive).collect()
     }
+}
+
+fn english() -> &'static Model {
+    Model::from_id("english-1").unwrap()
 }
 
 fn runs(helper: &Path) -> bool {
@@ -184,7 +216,7 @@ fn the_words_come_while_the_person_speaks() {
 #[test]
 fn what_was_said_while_the_model_loads_is_not_lost() {
     let place = Place::new();
-    let wait = place.of(&MODELS[0]).join("wait");
+    let wait = place.of(english()).join("wait");
     fs::write(&wait, "").unwrap();
     let speech = Speech::with(PROGRAM, LIMITS);
     let said = listen(&speech, &place, "en-US");
@@ -291,7 +323,7 @@ fn a_helper_that_does_not_answer_is_killed() {
 #[test]
 fn a_model_that_never_finishes_loading_is_given_up() {
     let place = Place::new();
-    fs::write(place.of(&MODELS[0]).join("never"), "").unwrap();
+    fs::write(place.of(english()).join("never"), "").unwrap();
     let limits = Limits {
         loading: Duration::from_secs(2),
         ..LIMITS
@@ -321,12 +353,48 @@ fn nonsense_from_the_helper_is_never_taken_for_words() {
 #[test]
 fn a_model_that_cannot_be_loaded_is_said_to_be_that() {
     let place = Place::new();
-    fs::write(place.of(&MODELS[0]).join("broken"), "").unwrap();
+    fs::write(place.of(english()).join("broken"), "").unwrap();
     let speech = Speech::with(PROGRAM, LIMITS);
     let said = listen(&speech, &place, "en-US");
     assert_eq!(said.end(), (Heard::Lost(Lost::CannotLoad), vec![]));
     let speech = Speech::with(place.folder.path().join("no such program"), LIMITS);
     let said = listen(&speech, &place, "en-US");
+    assert_eq!(said.end(), (Heard::Lost(Lost::CannotLoad), vec![]));
+}
+
+#[test]
+fn the_helper_of_a_small_model_is_told_which_files_to_load() {
+    let place = Place::new();
+    place.put_small();
+    let speech = Speech::with(PROGRAM, LIMITS);
+    let (tell, heard) = channel();
+    let language = Language::read("en-IN").unwrap();
+    let model = place.installed("small-en-es-it-pt");
+    let recording = speech.listen(&model, language, move |what| {
+        let _ = tell.send(what);
+    });
+    let said = Said { recording, heard };
+    said.sound(&[3]);
+    assert_eq!(said.text(), expected("en-IN", &[3]));
+    let told = fs::read_to_string(model.folder().join("arguments")).unwrap();
+    let files = SMALL.map(|(name, file, _)| place.folder.path().join(name).join(file));
+    let files = files.map(|file| file.to_str().unwrap().to_string());
+    assert_eq!(told.lines().collect::<Vec<_>>(), files);
+}
+
+/// This runs our own helper with the engine that is in every build.
+#[test]
+fn a_small_model_that_is_damaged_is_said_to_be_that() {
+    let place = Place::new();
+    place.put_small();
+    let speech = Speech::with(env!("CARGO_BIN_EXE_try-speech-helper"), LIMITS);
+    let (tell, heard) = channel();
+    let language = Language::read("en-US").unwrap();
+    let model = place.installed("small-en-es-it-pt");
+    let recording = speech.listen(&model, language, move |what| {
+        let _ = tell.send(what);
+    });
+    let said = Said { recording, heard };
     assert_eq!(said.end(), (Heard::Lost(Lost::CannotLoad), vec![]));
 }
 
@@ -384,7 +452,7 @@ fn speaking_again_at_once_or_in_another_language_does_not_lose_the_words_before(
 fn the_helper_ends_with_the_app_even_while_it_loads() {
     for (order, busy) in [("never", true), ("nothing", false)] {
         let place = Place::new();
-        let folder = place.of(&MODELS[0]);
+        let folder = place.of(english());
         fs::write(folder.join(order), "").unwrap();
         let mut helper = Command::new(PROGRAM)
             .arg(HELPER)

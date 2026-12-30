@@ -283,6 +283,11 @@ impl<C: Computer> Home for FileHome<C> {
         self.speech.load(&settings.speech);
     }
 
+    fn load_larger_speech(&self) {
+        let settings = look(&self.folder).unwrap_or_default();
+        self.speech.load_larger(&settings.speech);
+    }
+
     fn stop_loading_speech(&self) {
         self.speech.stop();
     }

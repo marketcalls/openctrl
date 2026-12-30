@@ -1397,24 +1397,93 @@ pub mod tests {
         let desk = Desk::new(cx);
         desk.click("Speech", cx);
         const ENGLISH: &str = "464 MB to load once, for English only. If you want to speak another language, choose it first.";
+        const ONE: &str = "For Indian languages mixed with English choose Sarvam above.";
+        assert!(desk.shows(ONE, cx));
         assert!(desk.shows(ENGLISH, cx));
         let mut top = |name: &'static str| desk.view(cx).debug_bounds(name).expect(name).top();
         assert!(top("What understands speech") < top("Language"));
         assert!(top("Language") < top("Download"));
-        const OTHER: &str = "464 MB to load once, for Hindi and 27 other languages, English too.";
-        const FEW: &str = "Short commands without AI work in English only, except open, close and stop. For Tamil and other \
-                           Indian languages choose Sarvam above.";
+        const TWO: &str = "464 MB to load once, for Hindi, Marathi and Urdu.";
+        const MANY: &str = "464 MB to load once, for Hindi and 7 other languages, English too.";
+        const FEW: &str = "Short commands without AI work in English only, except open, close and stop. For Indian \
+                           languages mixed with English choose Sarvam above.";
         const NOTHING: &str = "Short commands without AI work in English only.";
-        for (commands, about) in [(Commands::Few, FEW), (Commands::Nothing, NOTHING)] {
-            assert!(!desk.shows(about, cx));
+        let many = ["English", "B", "C", "D", "E", "F", "G"];
+        for (others, commands, texts) in [
+            (&["Marathi", "Urdu"][..], Commands::Few, [TWO, FEW]),
+            (&many, Commands::Nothing, [MANY, NOTHING]),
+        ] {
+            assert!(!texts.iter().any(|text| desk.shows(text, cx)));
             desk.home.speech.borrow_mut().understands = Some(Understands {
                 language: "Hindi".into(),
-                others: 27,
+                others: others.iter().map(|&name| name.into()).collect(),
                 commands,
             });
             look_again(cx);
-            assert!(desk.shows(OTHER, cx) && desk.shows(about, cx), "{about}");
+            for text in texts {
+                assert!(desk.shows(text, cx), "{text}");
+            }
         }
+    }
+
+    #[gpui::test]
+    fn what_came_with_openctrl_is_ready_and_cannot_be_deleted(cx: &mut TestAppContext) {
+        const BUTTONS: [&str; 4] = ["Download", "Go on", "Try again", "Delete what was loaded"];
+        let desk = speech(SpeechModel::BuiltIn { more: false }, cx);
+        assert!(desk.shows(
+            "Ready, also without the internet. It came with openctrl.",
+            cx
+        ));
+        assert!(desk.shows("Listen while the bar is open", cx));
+        assert!(!BUTTONS.iter().any(|button| desk.shows(button, cx)));
+        // Whoever loaded something for another language would otherwise have to choose that language to get rid of it.
+        desk.home.speech.borrow_mut().model = SpeechModel::BuiltIn { more: true };
+        look_again(cx);
+        desk.click("Delete what was loaded", cx);
+        assert_eq!(*desk.home.about_speech.borrow(), ["delete"]);
+        desk.home.speech.borrow_mut().keys_allowed = false;
+        look_again(cx);
+        assert!(!desk.shows(
+            "Ready, also without the internet. It came with openctrl.",
+            cx
+        ));
+    }
+
+    #[gpui::test]
+    fn a_larger_model_can_be_loaded_instead(cx: &mut TestAppContext) {
+        const LOAD: &str = "Load the larger model";
+        const ABOUT: &str = "464 MB to load once. Try it if openctrl often misunderstands you.";
+        let desk = speech(SpeechModel::BuiltIn { more: false }, cx);
+        assert!(!desk.shows(LOAD, cx) && !desk.shows("A larger model", cx));
+        let size = 463_945_051;
+        let set = |state| desk.home.speech.borrow_mut().larger = state;
+        set(Some(SpeechModel::Missing { size, here: 0 }));
+        look_again(cx);
+        assert!(desk.shows(ABOUT, cx));
+        desk.click(LOAD, cx);
+        assert!(
+            desk.shows("0 % is here.", cx),
+            "at once, not a second later"
+        );
+        assert!(
+            desk.shows("Listen while the bar is open", cx),
+            "the small one still works"
+        );
+        desk.click("Stop loading", cx);
+        set(Some(SpeechModel::Missing {
+            size,
+            here: size / 2,
+        }));
+        look_again(cx);
+        assert!(desk.shows("232 of 464 MB are here.", cx));
+        desk.click(LOAD, cx);
+        set(Some(SpeechModel::Failed("Are you online?".into())));
+        look_again(cx);
+        assert!(desk.shows("Are you online?", cx));
+        desk.click(LOAD, cx);
+        let load = "load the larger one";
+        let did = desk.home.about_speech.borrow().clone();
+        assert_eq!(did, [load, "stop", load, load]);
     }
 
     #[gpui::test]

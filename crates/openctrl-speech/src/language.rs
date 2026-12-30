@@ -1,65 +1,89 @@
 //! The languages that can be recognized.
 
-/// One language, or one way to write it.
+/// One language, or one way to speak or write it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Language {
-    /// For the settings file, and what the model is told.
+    /// For the settings file, and what the engines are told.
     pub code: &'static str,
     pub name: &'static str,
-    /// The maker of the model counts it among the best ones. The others work, with more mistakes.
-    pub best: bool,
 }
 
-const fn best(code: &'static str, name: &'static str) -> Language {
-    Language {
-        code,
-        name,
-        best: true,
-    }
+const fn language(code: &'static str, name: &'static str) -> Language {
+    Language { code, name }
 }
 
-const fn other(code: &'static str, name: &'static str) -> Language {
-    Language {
-        code,
-        name,
-        best: false,
-    }
-}
-
-/// All languages, the best ones first. The codes are the ones that the model knows.
-pub static LANGUAGES: [Language; 32] = [
-    best("en-US", "English"),
-    best("en-GB", "English (United Kingdom)"),
-    best("ar-AR", "Arabic"),
-    best("nl-NL", "Dutch"),
-    best("fr-FR", "French"),
-    best("fr-CA", "French (Canada)"),
-    best("de-DE", "German"),
-    best("hi-IN", "Hindi"),
-    best("it-IT", "Italian"),
-    best("ja-JP", "Japanese"),
-    best("ko-KR", "Korean"),
-    best("pt-BR", "Portuguese (Brazil)"),
-    best("pt-PT", "Portuguese (Portugal)"),
-    best("ru-RU", "Russian"),
-    best("es-ES", "Spanish (Spain)"),
-    best("es-US", "Spanish (Americas)"),
-    best("tr-TR", "Turkish"),
-    best("uk-UA", "Ukrainian"),
-    best("vi-VN", "Vietnamese"),
-    other("bg-BG", "Bulgarian"),
-    other("zh-CN", "Chinese (Mandarin)"),
-    other("hr-HR", "Croatian"),
-    other("cs-CZ", "Czech"),
-    other("da-DK", "Danish"),
-    other("et-EE", "Estonian"),
-    other("fi-FI", "Finnish"),
-    other("hu-HU", "Hungarian"),
-    other("nb-NO", "Norwegian"),
-    other("pl-PL", "Polish"),
-    other("ro-RO", "Romanian"),
-    other("sk-SK", "Slovak"),
-    other("sv-SE", "Swedish"),
+/// All that some model knows: English, the languages of India, and the others by name.
+pub static LANGUAGES: [Language; 70] = [
+    language("en-US", "English"),
+    language("en-IN", "English (India)"),
+    language("en-GB", "English (United Kingdom)"),
+    language("hi-IN", "Hindi"),
+    language("as-IN", "Assamese"),
+    language("bn-IN", "Bengali"),
+    language("gu-IN", "Gujarati"),
+    language("kn-IN", "Kannada"),
+    language("ml-IN", "Malayalam"),
+    language("mr-IN", "Marathi"),
+    language("or-IN", "Odia"),
+    language("pa-IN", "Punjabi"),
+    language("ta-IN", "Tamil"),
+    language("te-IN", "Telugu"),
+    language("ur-IN", "Urdu"),
+    language("af-ZA", "Afrikaans"),
+    language("sq-AL", "Albanian"),
+    language("am-ET", "Amharic"),
+    language("ar-AR", "Arabic"),
+    language("hy-AM", "Armenian"),
+    language("be-BY", "Belarusian"),
+    language("bs-BA", "Bosnian"),
+    language("bg-BG", "Bulgarian"),
+    language("my-MM", "Burmese"),
+    language("yue-HK", "Cantonese"),
+    language("zh-CN", "Chinese (Mandarin)"),
+    language("hr-HR", "Croatian"),
+    language("cs-CZ", "Czech"),
+    language("da-DK", "Danish"),
+    language("nl-NL", "Dutch"),
+    language("et-EE", "Estonian"),
+    language("fi-FI", "Finnish"),
+    language("fr-FR", "French"),
+    language("fr-CA", "French (Canada)"),
+    language("ka-GE", "Georgian"),
+    language("de-DE", "German"),
+    language("el-GR", "Greek"),
+    language("he-IL", "Hebrew"),
+    language("hu-HU", "Hungarian"),
+    language("is-IS", "Icelandic"),
+    language("id-ID", "Indonesian"),
+    language("it-IT", "Italian"),
+    language("ja-JP", "Japanese"),
+    language("kk-KZ", "Kazakh"),
+    language("km-KH", "Khmer"),
+    language("ko-KR", "Korean"),
+    language("ky-KG", "Kyrgyz"),
+    language("lv-LV", "Latvian"),
+    language("lt-LT", "Lithuanian"),
+    language("mk-MK", "Macedonian"),
+    language("ms-MY", "Malay"),
+    language("mn-MN", "Mongolian"),
+    language("nb-NO", "Norwegian"),
+    language("fa-IR", "Persian"),
+    language("pl-PL", "Polish"),
+    language("pt-BR", "Portuguese (Brazil)"),
+    language("pt-PT", "Portuguese (Portugal)"),
+    language("ro-RO", "Romanian"),
+    language("ru-RU", "Russian"),
+    language("sr-RS", "Serbian"),
+    language("si-LK", "Sinhala"),
+    language("sk-SK", "Slovak"),
+    language("sl-SI", "Slovenian"),
+    language("es-ES", "Spanish (Spain)"),
+    language("es-US", "Spanish (Americas)"),
+    language("sv-SE", "Swedish"),
+    language("tr-TR", "Turkish"),
+    language("tk-TM", "Turkmen"),
+    language("uk-UA", "Ukrainian"),
+    language("vi-VN", "Vietnamese"),
 ];
 
 impl Language {
@@ -130,8 +154,21 @@ mod tests {
     }
 
     #[test]
+    fn whoever_lives_in_india_finds_english_and_their_own_language() {
+        for code in [
+            "en-IN", "hi-IN", "mr-IN", "ur-IN", "ta-IN", "te-IN", "kn-IN", "ml-IN", "bn-IN",
+            "gu-IN", "pa-IN", "or-IN", "as-IN",
+        ] {
+            assert_eq!(read(code), Some(code));
+        }
+        // Tamil is also spoken in Sri Lanka, and Bengali in Bangladesh.
+        assert_eq!(read("ta-LK"), Some("ta-IN"));
+        assert_eq!(read("bn_BD.UTF-8"), Some("bn-IN"));
+    }
+
+    #[test]
     fn a_region_that_is_not_in_the_list_gets_the_nearest_one() {
-        assert_eq!(read("en-IN"), Some("en-US"));
+        assert_eq!(read("en-AU"), Some("en-US"));
         assert_eq!(read("de-AT"), Some("de-DE"));
         assert_eq!(read("fr-CH"), Some("fr-FR"));
         assert_eq!(read("es-MX"), Some("es-US"));
@@ -143,10 +180,10 @@ mod tests {
     fn a_language_that_no_model_knows_is_not_replaced_by_another_one() {
         // The last three write Chinese in another script, or speak another Chinese language.
         for text in [
-            "ta-IN",
-            "te-IN",
-            "bn_IN",
-            "mr-IN",
+            "sa-IN",
+            "ne_NP",
+            "th-TH",
+            "cy-GB",
             "C",
             "",
             "-",

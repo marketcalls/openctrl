@@ -56,6 +56,9 @@ pub trait Home {
     fn speech(&self) -> Box<dyn FnOnce() -> SpeechNow + Send>;
     /// Loads what the chosen language needs, and goes on where it stopped before.
     fn load_speech(&self);
+    /// The same with [`SpeechNow::larger`], which is used from then on.
+    fn load_larger_speech(&self);
+    /// Whichever of them it is.
     fn stop_loading_speech(&self);
     /// Everything that was loaded for any language.
     fn delete_speech(&self);
@@ -72,9 +75,12 @@ pub trait Home {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpeechNow {
     pub model: SpeechModel,
+    /// A larger one that can be loaded instead of it. Only [`SpeechModel::Missing`], [`SpeechModel::Loading`],
+    /// [`SpeechModel::Unpacking`] or [`SpeechModel::Failed`].
+    pub larger: Option<SpeechModel>,
     /// Nothing if openctrl does not know the language.
     pub understands: Option<Understands>,
-    /// Who made the model, and under which terms people may use it.
+    /// Who made the models, and under which terms people may use them.
     pub license: String,
     pub microphone_allowed: bool,
     /// Without it nobody notices that a key is held, so speaking does nothing at all.
@@ -110,8 +116,8 @@ pub enum AboutMicrophone {
 pub struct Understands {
     /// The one that counts now, such as "Hindi".
     pub language: String,
-    /// How many others the same one knows.
-    pub others: usize,
+    /// The others that the same one knows, such as "English".
+    pub others: Vec<String>,
     pub commands: Commands,
 }
 
@@ -127,20 +133,23 @@ pub enum Commands {
 /// What turns speech into text, for the chosen language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpeechModel {
-    /// This build was made without it.
+    /// This build was made without what the language needs.
     Never,
     /// The language of the system is not one of those that openctrl understands.
     NoLanguage,
     /// In bytes, and what is here already from the last time.
-    Missing {
-        size: u64,
-        here: u64,
-    },
+    Missing { size: u64, here: u64 },
     /// In percent.
     Loading(u8),
     /// All of it is here and gets checked and unpacked.
     Unpacking,
+    /// It was loaded.
     Ready,
+    /// It came with openctrl, so nobody had to load it.
+    BuiltIn {
+        /// Something else was loaded, too, such as for another language.
+        more: bool,
+    },
     /// In words for the person.
     Failed(String),
     /// It still works, and this is why it is still here.
@@ -450,9 +459,10 @@ pub mod tests {
                     size: 463_945_051,
                     here: 0,
                 },
+                larger: None,
                 understands: Some(Understands {
                     language: "English".into(),
-                    others: 0,
+                    others: vec![],
                     commands: Commands::All,
                 }),
                 license: "From a maker, under a license".into(),
@@ -603,6 +613,11 @@ pub mod tests {
         fn load_speech(&self) {
             self.about_speech.borrow_mut().push("load");
             self.speech.borrow_mut().model = SpeechModel::Loading(0);
+        }
+
+        fn load_larger_speech(&self) {
+            self.about_speech.borrow_mut().push("load the larger one");
+            self.speech.borrow_mut().larger = Some(SpeechModel::Loading(0));
         }
 
         fn stop_loading_speech(&self) {

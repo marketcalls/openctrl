@@ -106,7 +106,8 @@ function Start-Both {
 
 try {
   Install
-  foreach ($name in 'openctrl.exe', 'openctrl-agent.exe', 'LICENSE.txt', 'THIRD-PARTY.txt') {
+  foreach ($name in 'openctrl.exe', 'openctrl-agent.exe', 'LICENSE.txt', 'THIRD-PARTY.txt',
+    'speech\small-en-es-it-pt\en-es-it-pt.tzf', 'speech\detector\silero_vad.onnx') {
     Must (Test-Path (Join-Path $folder $name)) "$name is there"
   }
   Must (Test-Path $menu) 'it is in the Start menu'
@@ -119,6 +120,7 @@ try {
   }
   $notices = Get-Content (Join-Path $folder 'THIRD-PARTY.txt') -Raw
   Must ($notices.Contains('ONNX Runtime') -and $notices.Contains('sherpa-onnx')) 'the engine for speech has its notices'
+  Must ($notices.Contains('tinyasr') -and $notices.Contains('Silero')) 'what it brings along for speech has them, too'
   $bytes = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($program))
   Must ($bytes.Contains('PerMonitorV2')) 'the program has the manifest of the UI library'
 
@@ -137,13 +139,15 @@ try {
   New-Item -ItemType Directory -Force $models | Out-Null
   Set-Content (Join-Path $models 'a model') 'x'
   Set-Content (Join-Path $folder 'LICENSE.txt') 'of an old version'
-  foreach ($name in '.update\old', '.update-2\old') { New-Item -ItemType Directory (Join-Path $folder $name) | Out-Null }
+  foreach ($name in '.update\old', '.update-2\old', 'speech\of an old version') { New-Item -ItemType Directory (Join-Path $folder $name) | Out-Null }
 
   Start-Both
   Install
   WaitFor { $app.HasExited -and $agent.HasExited } 'the setup closed what was running'
   Must ((Get-Content (Join-Path $folder 'LICENSE.txt') -Raw) -match 'Apache License') 'the old files are replaced'
   Must (-not (Test-Path (Join-Path $folder '.update*'))) 'the rest of old updates is gone'
+  Must (-not (Test-Path (Join-Path $folder 'speech\of an old version'))) 'and what an old version had for speech'
+  Must (Test-Path (Join-Path $folder 'speech\detector\silero_vad.onnx')) 'what this one needs for speech is there'
   Must ($null -ne (Get-ItemProperty $atLogin).openctrl) 'it is still among what starts with Windows'
   Must ($null -ne (Get-ItemProperty $switchedOff).openctrl) 'and still switched off there'
   Must (Test-Path (Join-Path $models 'a model')) 'the speech models are still there'

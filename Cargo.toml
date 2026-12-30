@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "tests/acceptance"]
+# Written by others, see the README of each. Our lints and our format are not for them.
+exclude = ["third-party"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,10 +18,11 @@ debug = "line-tables-only" # saves disk
 [profile.dev.package."*"]
 debug = false # saves more of it
 
-# Checking and unpacking a speech model takes minutes without this.
+# Checking and unpacking a speech model takes minutes without this, and recognizing speech would be slower than the person speaks.
 [profile.dev.package]
 libbz2-rs-sys.opt-level = 3
 sha2.opt-level = 3
+tinyasr.opt-level = 3
 
 [profile.release]
 lto = "thin"

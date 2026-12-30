@@ -44,6 +44,8 @@ Name: "{userprograms}\openctrl"; Filename: "{app}\openctrl.exe"
 [InstallDelete]
 ; What an update from inside the app left behind.
 Type: filesandordirs; Name: "{app}\.update*"
+; What another version brought along to understand speech. The files may have other names now, and they are large.
+Type: filesandordirs; Name: "{app}\speech"
 
 [Registry]
 ; openctrl writes this itself when it should start with Windows.

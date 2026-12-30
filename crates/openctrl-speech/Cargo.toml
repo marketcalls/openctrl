@@ -9,18 +9,21 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# The library that recognizes speech. It is 23 to 130 MB to load for a build, so everything else works without it.
+# The engine for the large models. It is 23 to 130 MB to load for a build. The small models work without it.
 # How to get it: cargo run -p openctrl-speech --example engine-files -- FOLDER
 engine = ["dep:sherpa-onnx"]
 
 [dependencies]
 bzip2 = "0.6.1"
+flate2 = "1"
 # The same one that the connection to the AI uses, so it is in the app only once.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "system-proxy"] }
 sha2 = "0.11"
 # Its libraries are checked by our build, which knows only the ones of this version.
 sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["static"], optional = true }
 tar = { version = "0.4", default-features = false }
+# The engine for the small models. A copy, because the published one is under another license: see its README.
+tinyasr = { path = "../../third-party/tinyasr" }
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
 
 [target.'cfg(unix)'.dependencies]

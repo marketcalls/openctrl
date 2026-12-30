@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints where a tool for the packages is, and loads it first if it is not here yet. It stays in target/tools/, nothing gets
 # installed. A file with another hash is never used. For a newer version, change the version and the hash together.
-# Usage: tool.sh cargo-about | inno-setup | engine | engine-notices
+# Usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 tools=$PWD/target/tools
@@ -48,6 +48,12 @@ inno_setup() {
 # The libraries that recognize speech, as the folder for SHERPA_ONNX_LIB_DIR. Our own code loads them and knows their hashes.
 engine() { cargo run --quiet --locked --package openctrl-speech --example engine-files -- "$tools/engine"; }
 
+# What the app brings along to understand speech at once. Our own code loads it, and compares its hashes every time.
+speech() {
+  cargo run --quiet --locked --package openctrl-speech --example packed-files -- "$tools/speech" >&2
+  echo "$tools/speech"
+}
+
 # What ONNX Runtime brings along, in the words of its makers. Not in this repository, because it has addresses of people in it.
 engine_notices() {
   local version=1.28.2 file
@@ -66,5 +72,6 @@ case ${1:-} in
   inno-setup) inno_setup ;;
   engine) engine ;;
   engine-notices) engine_notices ;;
-  *) echo "usage: tool.sh cargo-about | inno-setup | engine | engine-notices" >&2; exit 1 ;;
+  speech) speech ;;
+  *) echo "usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech" >&2; exit 1 ;;
 esac

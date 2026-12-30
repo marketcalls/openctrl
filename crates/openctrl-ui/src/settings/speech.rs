@@ -141,11 +141,11 @@ fn about_language(by: SpeechBy, set: &Speech, here: Option<&Understands>) -> &'s
     match (by, &set.service_language) {
         (SpeechBy::ThisComputer, _) => match here.map(|it| it.commands) {
             None | Some(Commands::All) => {
-                "For Tamil and other Indian languages choose Sarvam above."
+                "For Indian languages mixed with English choose Sarvam above."
             }
             Some(Commands::Few) => {
-                "Short commands without AI work in English only, except open, close and stop. For Tamil and other Indian \
-                 languages choose Sarvam above."
+                "Short commands without AI work in English only, except open, close and stop. For Indian languages mixed with \
+                 English choose Sarvam above."
             }
             Some(Commands::Nothing) => "Short commands without AI work in English only.",
         },
@@ -205,15 +205,34 @@ fn megabytes(bytes: u64) -> u64 {
     (bytes + 500_000) / 1_000_000
 }
 
+/// More of them are counted and not named.
+const NAMED: usize = 5;
+
 /// Goes on after "464 MB to load once".
 fn what_is_loaded(it: &Understands) -> String {
     let language = &it.language;
-    match it.others {
-        0 => format!(
+    match it.others.split_last() {
+        None => format!(
             ", for {language} only. If you want to speak another language, choose it first."
         ),
-        others => format!(", for {language} and {others} other languages, English too."),
+        Some((last, others)) if others.len() < NAMED => {
+            let others: String = others.iter().map(|name| format!(", {name}")).collect();
+            format!(", for {language}{others} and {last}.")
+        }
+        Some(_) => {
+            let english = it.others.iter().any(|name| name == "English");
+            let too = if english { ", English too" } else { "" };
+            let count = it.others.len();
+            format!(", for {language} and {count} other languages{too}.")
+        }
     }
+}
+
+/// The one for the language, or the larger one beside it.
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    Usual,
+    Larger,
 }
 
 impl SettingsWindow {
@@ -312,10 +331,14 @@ impl SettingsWindow {
         let text = about_language(by, set, now.understands.as_ref());
         let language = row("Language", text, theme, self.speech.language.clone());
         first.push(language.debug_selector(|| text.into()));
-        first.push(match by {
-            SpeechBy::ThisComputer => self.speech_model(now, cx),
-            SpeechBy::Sarvam => self.speech_key(now, cx),
-        });
+        match by {
+            SpeechBy::ThisComputer => {
+                first.push(self.speech_model(Which::Usual, &now.model, now, cx));
+                let larger = now.larger.as_ref();
+                first.extend(larger.map(|it| self.speech_model(Which::Larger, it, now, cx)));
+            }
+            SpeechBy::Sarvam => first.push(self.speech_key(now, cx)),
+        }
         if !now.microphone_allowed {
             let allow = self.button("Allow", "Allow the microphone", cx, |this, _, cx| {
                 this.preferences.read(cx).home().ask_for_microphone();
@@ -344,7 +367,10 @@ impl SettingsWindow {
         });
         let is_ready = match by {
             SpeechBy::ThisComputer => {
-                matches!(now.model, SpeechModel::Ready | SpeechModel::NotDeleted(_))
+                matches!(
+                    now.model,
+                    SpeechModel::Ready | SpeechModel::BuiltIn { .. } | SpeechModel::NotDeleted(_)
+                )
             }
             SpeechBy::Sarvam => now.service.has_key,
         };
@@ -462,10 +488,24 @@ impl SettingsWindow {
         with(row("API key", text, theme, connect.main()), Some(below))
     }
 
-    fn speech_model(&self, now: &SpeechNow, cx: &mut Context<Self>) -> Div {
+    fn speech_model(
+        &self,
+        which: Which,
+        model: &SpeechModel,
+        now: &SpeechNow,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let load = |label, cx: &mut Context<Self>| {
-            self.button(label, label, cx, |this, _, cx| {
-                this.preferences.read(cx).home().load_speech();
+            let name = match which {
+                Which::Usual => label,
+                Which::Larger => "Load the larger model",
+            };
+            self.button(label, name, cx, move |this, _, cx| {
+                let home = this.preferences.read(cx).home();
+                match which {
+                    Which::Usual => home.load_speech(),
+                    Which::Larger => home.load_larger_speech(),
+                }
                 this.look_at_speech(cx);
             })
         };
@@ -481,7 +521,7 @@ impl SettingsWindow {
                 this.look_at_speech(cx);
             })
         };
-        let (text, button) = match &now.model {
+        let (text, button) = match model {
             SpeechModel::Never => ("This build of openctrl was made without it.".into(), None),
             SpeechModel::NoLanguage => (
                 "openctrl does not know the language of your system. Choose another one above."
@@ -489,18 +529,21 @@ impl SettingsWindow {
                 None,
             ),
             SpeechModel::Missing { size, here: 0 } => {
-                let what = now.understands.as_ref().map(what_is_loaded);
+                let what = match which {
+                    Which::Usual => now.understands.as_ref().map(what_is_loaded),
+                    Which::Larger => Some(". Try it if openctrl often misunderstands you.".into()),
+                };
                 let text = format!(
                     "{} MB to load once{}",
                     megabytes(*size),
                     what.unwrap_or(".".into())
                 );
-                (text, Some(load("Download", cx).main()))
+                (text, Some(load("Download", cx)))
             }
             SpeechModel::Missing { size, here } => {
                 let (here, size) = (megabytes(*here), megabytes(*size));
                 let text = format!("{here} of {size} MB are here.");
-                (text, Some(load("Go on", cx).main()))
+                (text, Some(load("Go on", cx)))
             }
             SpeechModel::Loading(percent) => (format!("{percent} % is here."), Some(stop(cx))),
             SpeechModel::Unpacking => ("Almost ready.".into(), Some(stop(cx))),
@@ -509,16 +552,30 @@ impl SettingsWindow {
                 Some(delete(cx)),
             ),
             SpeechModel::Ready => ("Ready, also without the internet.".into(), Some(delete(cx))),
+            SpeechModel::BuiltIn { more } => {
+                let text = match (now.keys_allowed, more) {
+                    (false, _) => "It came with openctrl. Allow what is missing below.",
+                    (true, false) => "Ready, also without the internet. It came with openctrl.",
+                    (true, true) => {
+                        "Ready, also without the internet. What you loaded besides is here, too."
+                    }
+                };
+                (text.into(), more.then(|| delete(cx)))
+            }
             SpeechModel::NotDeleted(why) => (why.clone(), Some(delete(cx))),
-            SpeechModel::Failed(why) => (why.clone(), Some(load("Try again", cx).main())),
+            SpeechModel::Failed(why) => (why.clone(), Some(load("Try again", cx))),
+        };
+        // Whoever has something that works does not have to press the other one.
+        let loads = matches!(model, SpeechModel::Missing { .. } | SpeechModel::Failed(_));
+        let button = button.map(|button| match which {
+            Which::Usual if loads => button.main(),
+            _ => button,
+        });
+        let name = match which {
+            Which::Usual => "On this computer",
+            Which::Larger => "A larger model",
         };
         let shown = text.clone();
-        row(
-            "On this computer",
-            text,
-            &self.theme,
-            div().children(button),
-        )
-        .debug_selector(|| shown)
+        row(name, text, &self.theme, div().children(button)).debug_selector(|| shown)
     }
 }

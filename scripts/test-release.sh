@@ -103,6 +103,20 @@ sed "s/^sherpa-onnx $engine\$/sherpa-onnx 0.0.1/" packaging/licenses/more/sherpa
 stops "a new engine for speech with the notices of an old one" "says nothing about sherpa-onnx $engine" notices "$work/more"
 rm "$work/more/sherpa-onnx.txt"
 stops "an engine for speech without its notices" "says nothing about sherpa-onnx $engine" notices "$work/more"
+cp packaging/licenses/more/sherpa-onnx.txt "$work/more/"
+rm "$work/more/tinyasr.txt"
+stops "a part in this repository without its notices" "says nothing about tinyasr" notices "$work/more"
+
+# An app without what it needs to understand speech would still start, and only the person would notice.
+for file in small-en-es-it-pt/en-es-it-pt.tzf detector/silero_vad.onnx; do
+  mkdir -p "$work/speech/$(dirname "$file")"
+  for part in "$file" "$(dirname "$file")/LICENSE" "$(dirname "$file")/openctrl.txt"; do echo x > "$work/speech/$part"; done
+done
+passes "a package with what it needs to understand speech" bash scripts/pack-speech.sh "$work/speech" "$work/packed"
+passes "that is all there" diff -r "$work/speech" "$work/packed"
+rm "$work/speech/detector/silero_vad.onnx"
+stops "a package without a part of it" "detector/silero_vad.onnx is missing" \
+  bash scripts/pack-speech.sh "$work/speech" "$work/packed-2"
 
 # A try is started by hand, a release by a tag. So everything that signs, publishes or knows a secret asks for a pushed tag.
 job() { sed 's/ *#.*//' "$1" | awk -v job="$2" '/^  [a-z]+:$/ { inside = ($1 == job ":") } inside'; }

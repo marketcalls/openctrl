@@ -1,6 +1,6 @@
 //! The second process. It holds the model, so its memory comes back when it ends.
 
-use crate::engine::{Ear, Engine, load};
+use crate::engine::{self, Ear, Engine};
 use crate::language::LANGUAGES;
 use crate::wire::{Answer, Request, send};
 use std::io::BufReader;
@@ -15,8 +15,8 @@ pub const HELPER: &str = "--speech-helper";
 /// `main`, because the helper has no window. Returns when the app needs it no more.
 pub fn helper_main() {
     leave_no_report();
-    let folder = env::args_os().nth(2).map(PathBuf::from);
-    serve(|| load(&folder?));
+    let arguments: Vec<PathBuf> = env::args_os().skip(2).map(PathBuf::from).collect();
+    serve(|| engine::load(&arguments));
 }
 
 /// After a crash, Windows would show a window and may keep a part of the memory, and with it what was said.

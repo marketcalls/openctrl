@@ -1,8 +1,9 @@
 //! Takes the expected files out of a loaded archive.
 
-use crate::model::Package;
+use crate::model::{Package, Packed};
 use crate::store::Trouble;
 use bzip2::read::MultiBzDecoder;
+use flate2::read::MultiGzDecoder;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -16,13 +17,58 @@ pub fn unpack(
     folder: &Path,
     go_on: &mut dyn FnMut(u64) -> Result<(), Trouble>,
 ) -> Result<(), Trouble> {
+    match package.packed {
+        Packed::Folder(inside) => from_folder(packed, inside, package, folder, go_on),
+        Packed::Alone => alone(packed, package, folder, go_on),
+    }
+}
+
+/// The name in the archive does not matter, because there is only one file.
+fn alone(
+    packed: impl Read,
+    package: &Package,
+    folder: &Path,
+    go_on: &mut dyn FnMut(u64) -> Result<(), Trouble>,
+) -> Result<(), Trouble> {
+    let &[name] = package.files else {
+        return Err(Trouble::Damaged);
+    };
+    let mut archive = MultiGzDecoder::new(packed);
+    let mut file = File::create_new(folder.join(name))?;
+    let mut done = 0;
+    let mut some = vec![0; 256 * 1024];
+    loop {
+        let count = archive.read(&mut some).map_err(damaged)?;
+        if count == 0 {
+            break;
+        }
+        done += count as u64;
+        if done > package.unpacked {
+            return Err(Trouble::Damaged);
+        }
+        file.write_all(&some[..count])?;
+        go_on(done)?;
+    }
+    if done == 0 {
+        return Err(Trouble::Damaged);
+    }
+    Ok(file.sync_all()?)
+}
+
+fn from_folder(
+    packed: impl Read,
+    inside: &str,
+    package: &Package,
+    folder: &Path,
+    go_on: &mut dyn FnMut(u64) -> Result<(), Trouble>,
+) -> Result<(), Trouble> {
     let mut archive = Archive::new(MultiBzDecoder::new(packed));
     let mut missing = package.files.to_vec();
     let mut done = 0;
     let mut some = vec![0; 256 * 1024];
     for entry in archive.entries().map_err(damaged)? {
         let mut entry = entry.map_err(damaged)?;
-        let Some(place) = place(&entry.path_bytes(), package.inside, &missing) else {
+        let Some(place) = place(&entry.path_bytes(), inside, &missing) else {
             continue;
         };
         let name = missing.swap_remove(place);
@@ -66,6 +112,7 @@ pub(crate) mod tests {
     use super::*;
     use bzip2::Compression;
     use bzip2::write::BzEncoder;
+    use flate2::write::GzEncoder;
     use std::fs;
     use tar::{Builder, Header};
 
@@ -87,11 +134,18 @@ pub(crate) mod tests {
         builder.into_inner().unwrap().finish().unwrap()
     }
 
+    pub(crate) fn zip(text: &[u8]) -> Vec<u8> {
+        let mut file = GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        file.write_all(text).unwrap();
+        file.finish().unwrap()
+    }
+
     pub(crate) const PACKAGE: Package = Package {
+        from: "",
         archive: "model.tar.bz2",
         size: 0,
         sha256: "",
-        inside: "model",
+        packed: Packed::Folder("model"),
         files: &["words.onnx", "tokens.txt"],
         unpacked: 200_000,
         texts: &[("LICENSE", "the license")],
@@ -182,6 +236,37 @@ pub(crate) mod tests {
             TOKENS,
         ]);
         assert_eq!(result, Err(Trouble::Damaged));
+    }
+
+    fn alone(zipped: &[u8]) -> (Result<(), Trouble>, Vec<u8>) {
+        let package = Package {
+            packed: Packed::Alone,
+            files: &["words.tzf"],
+            ..PACKAGE
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let result = unpack(zipped, &package, folder.path(), &mut |_| Ok(()));
+        let file = fs::read(folder.path().join("words.tzf"));
+        (result, file.unwrap_or_default())
+    }
+
+    #[test]
+    fn a_single_file_comes_out_as_it_went_in() {
+        let long = b"\r\n\x1a\0".repeat(40_000);
+        let (result, file) = alone(&zip(&long));
+        assert_eq!(result, Ok(()));
+        assert!(file == long);
+    }
+
+    #[test]
+    fn a_single_file_that_is_broken_or_too_long_is_an_error() {
+        let zipped = zip(&[7; 150_000]);
+        for damaged in [&zipped[..zipped.len() / 2], b"no archive", b""] {
+            assert_eq!(alone(damaged).0, Err(Trouble::Damaged));
+        }
+        let (result, file) = alone(&zip(&[0; 900_000]));
+        assert_eq!(result, Err(Trouble::Damaged));
+        assert!(file.len() <= 200_000, "{}", file.len());
     }
 
     #[test]

@@ -2,15 +2,29 @@
 
 use crate::SAMPLES_A_SECOND;
 use crate::language::Language;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "engine")]
 mod sherpa;
-#[cfg(feature = "engine")]
-pub use sherpa::load;
+mod tiny;
 
-/// This build has no engine, so no model can be used.
+/// Loads what the arguments of the helper name: the folder of the model, and then the files of a small one. Nothing if this
+/// build has no engine for it, or if the files are no model.
+pub fn load(arguments: &[PathBuf]) -> Option<Box<dyn Engine>> {
+    match arguments {
+        [folder] => large(folder),
+        [_, recognizer, detector] => tiny::load(recognizer, detector),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "engine")]
+fn large(folder: &Path) -> Option<Box<dyn Engine>> {
+    sherpa::load(folder)
+}
+
 #[cfg(not(feature = "engine"))]
-pub fn load(_folder: &std::path::Path) -> Option<Box<dyn Engine>> {
+fn large(_: &Path) -> Option<Box<dyn Engine>> {
     None
 }
 
@@ -39,6 +53,8 @@ pub struct Ear<'a> {
     hearing: Box<dyn Hearing + 'a>,
     /// There was anything at all. A microphone without permission gives plain silence.
     sound: bool,
+    /// All words so far, as the person sees them.
+    words: String,
 }
 
 impl<'a> Ear<'a> {
@@ -48,6 +64,7 @@ impl<'a> Ear<'a> {
         Some(Ear {
             hearing,
             sound: false,
+            words: String::new(),
         })
     }
 
@@ -58,10 +75,11 @@ impl<'a> Ear<'a> {
             .map(|one| f32::from(*one) / LOUDEST)
             .collect();
         let text = self.hearing.hear(&samples)?;
-        Some(match self.sound {
+        self.words = match self.sound {
             true => one_line(&text),
             false => String::new(),
-        })
+        };
+        Some(self.words.clone())
     }
 
     pub fn finish(mut self) -> Option<String> {
@@ -69,7 +87,12 @@ impl<'a> Ear<'a> {
             return Some(String::new());
         }
         self.hearing.hear(&[0.0; AFTER])?;
-        self.hearing.finish().map(|text| one_line(&text))
+        let text = one_line(&self.hearing.finish()?);
+        // An engine may lose short words at the very end. The person has seen them, and let go of the key.
+        Some(match text.is_empty() {
+            true => self.words,
+            false => text,
+        })
     }
 }
 
@@ -142,6 +165,51 @@ mod tests {
         for says in ["", " ", ".", " . ", "...", "?!", "\n", "। ", "-"] {
             assert_eq!(after(says, &[900, -900]).1, "", "{says:?}");
         }
+    }
+
+    /// Says each of them in turn.
+    struct Moody(Vec<Option<&'static str>>);
+
+    struct Mood<'a>(std::slice::Iter<'a, Option<&'static str>>);
+
+    impl Engine for Moody {
+        fn start(&self, _: &Language) -> Box<dyn Hearing + '_> {
+            Box::new(Mood(self.0.iter()))
+        }
+    }
+
+    impl Hearing for Mood<'_> {
+        fn hear(&mut self, _: &[f32]) -> Option<String> {
+            self.0.next()?.map(String::from)
+        }
+
+        fn finish(mut self: Box<Self>) -> Option<String> {
+            self.hear(&[])
+        }
+    }
+
+    /// The first and the last but one are for the quiet around the sound.
+    fn text_of(says: &[&'static str]) -> String {
+        let engine = Moody(says.iter().copied().map(Some).collect());
+        let mut ear = Ear::open(&engine, Language::read("en-US").unwrap()).unwrap();
+        for _ in 0..says.len() - 3 {
+            ear.hear(&[900, -900]).unwrap();
+        }
+        ear.finish().unwrap()
+    }
+
+    #[test]
+    fn words_that_the_person_saw_last_are_not_lost_at_the_end() {
+        assert_eq!(text_of(&["", "Go", "Go back.", "Go back.", ""]), "Go back.");
+        assert_eq!(text_of(&["", "Go", "Go back.", "", ""]), "Go back.");
+        // The engine may still change its mind to other words.
+        assert_eq!(text_of(&["", "Go", "Go back.", "Go", "Go bad."]), "Go bad.");
+    }
+
+    /// A noise can look like a word for a moment. Whoever saw it vanish does not expect it to be done.
+    #[test]
+    fn words_that_vanished_while_the_person_still_spoke_stay_away() {
+        assert_eq!(text_of(&["", "Yes.", "", "", ""]), "");
     }
 
     #[test]

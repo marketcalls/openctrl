@@ -204,7 +204,7 @@ impl Listener {
                     changes,
                     number,
                 }) => {
-                    if asked || self.understands() {
+                    if asked || self.listens_with_the_bar() {
                         self.listen_hands_free(&changes, number);
                     }
                     self.router.is_done(number);
@@ -219,12 +219,19 @@ impl Listener {
         }
     }
 
-    /// Whether the person has set up something that understands speech.
+    /// Whether something understands what the person says.
     fn understands(&self) -> bool {
         home::look(&self.folder).is_some_and(|settings| match settings.speech.by {
-            SpeechBy::ThisComputer => cfg!(feature = "engine") && self.models.any(),
+            SpeechBy::ThisComputer => self.models.understands(language(&settings.speech)),
             SpeechBy::Sarvam => speech_service::is_ready(&settings.speech, &Store),
         })
+    }
+
+    fn listens_with_the_bar(&self) -> bool {
+        let by_service =
+            home::look(&self.folder).is_some_and(|settings| settings.speech.by == SpeechBy::Sarvam);
+        let set_up = by_service || self.models.has_loaded();
+        listens_with_the_bar(self.understands(), set_up, can_hear())
     }
 
     fn watch_keys(&mut self) {
@@ -339,6 +346,7 @@ impl Listener {
             }),
             locked_key,
             installed: language.and_then(|language| self.models.ready_for(language)),
+            can_know: language.is_none_or(|language| self.models.can_know(language)),
             language,
             settings,
             speech: self.speech.as_ref(),
@@ -475,6 +483,8 @@ struct ThisComputer<'a> {
     locked_key: Option<String>,
     language: Option<&'static Language>,
     installed: Option<Installed>,
+    /// This build has an engine that knows the language.
+    can_know: bool,
     speech: Option<&'a Speech>,
     /// Lists the apps that were asked to show their controls. A task has a list of its own.
     notes: PathBuf,
@@ -516,7 +526,7 @@ impl Body for ThisComputer<'_> {
             reads_settings: self.settings.is_some(),
             locked_key: self.locked_key.clone(),
             has_key: !by_service || self.service.is_some(),
-            has_engine: by_service || cfg!(feature = "engine") && self.speech.is_some(),
+            has_engine: by_service || self.can_know && self.speech.is_some(),
             knows_language: by_service || self.language.is_some(),
             has_model: by_service || self.installed.is_some(),
             microphone,
@@ -758,8 +768,19 @@ impl Router {
     }
 }
 
-/// Which keys to watch. None as long as nobody could understand the words, so that a person who never speaks to openctrl is not
-/// watched for it.
+/// Whether there is a microphone that openctrl may use.
+fn can_hear() -> bool {
+    microphone::permission() == Permission::Allowed
+        && microphone::list().is_ok_and(|all| !all.is_empty())
+}
+
+/// Whether a bar that opens listens by itself. Many people only type. What came with the app is no reason to ask them for the
+/// microphone, or to tell them each time that there is none. A click on the microphone does that.
+fn listens_with_the_bar(understands: bool, set_up: bool, can_hear: bool) -> bool {
+    understands && (set_up || can_hear)
+}
+
+/// Which keys to watch. None as long as nobody could understand the words.
 fn wanted(settings: &Settings, understands: bool) -> Vec<HoldKey> {
     if !understands {
         return vec![];
@@ -1220,8 +1241,18 @@ mod tests {
     fn ears(name: &str) -> (RealEars, Orders) {
         let folder =
             std::env::temp_dir().join(format!("openctrl-test-{}-{name}", std::process::id()));
-        let store = openctrl_speech::Store::new(folder.join("speech"), "http://127.0.0.1:9");
+        let store = openctrl_speech::Store::new(folder.join("speech"));
         RealEars::start(folder, Models::new(store), Before::default())
+    }
+
+    /// Everybody has a model now, so that says nothing any more about whether they want to speak.
+    #[test]
+    fn a_bar_that_opens_asks_nobody_for_the_microphone_who_never_wanted_to_speak() {
+        assert!(!listens_with_the_bar(true, false, false));
+        assert!(listens_with_the_bar(true, false, true));
+        // They loaded something for it, or gave it a key. So they also want to know why it does not work.
+        assert!(listens_with_the_bar(true, true, false));
+        assert!(!listens_with_the_bar(false, true, true));
     }
 
     /// The thread was still writing the words from before.
