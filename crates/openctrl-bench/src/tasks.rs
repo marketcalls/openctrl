@@ -1,7 +1,13 @@
 //! The 20 tasks. They use only apps that come with the system, test files and test pages.
 
+use crate::jobs::JOBS;
 use crate::task::Holds::{Folder, Pdf, Picture, Text};
 use crate::task::{App, Change, Check, Group, Item, Open, Task, Wrong};
+
+/// A task of either list.
+pub fn named(id: &str) -> Option<&'static Task> {
+    TASKS.iter().chain(&JOBS).find(|task| task.id == id)
+}
 
 pub static TASKS: [Task; 20] = [
     Task {
@@ -659,7 +665,7 @@ const fn item(name: &'static str, holds: crate::task::Holds) -> Item {
     Item { name, holds }
 }
 
-const fn wrong(what: &'static str, changes: &'static [Change]) -> Wrong {
+pub(crate) const fn wrong(what: &'static str, changes: &'static [Change]) -> Wrong {
     Wrong { what, changes }
 }
 
@@ -671,18 +677,21 @@ mod tests {
     #[test]
     fn the_four_groups_are_as_large_as_in_the_design() {
         let count = |group| TASKS.iter().filter(|task| task.group == group).count();
-        assert_eq!(Group::ALL.map(count), [5, 6, 5, 4]);
+        assert_eq!(Group::ALL.map(count), [5, 6, 5, 4, 0]);
     }
 
     #[test]
     fn every_task_can_be_named() {
-        let names: HashSet<_> = TASKS.iter().map(|task| task.id).collect();
-        assert_eq!(names.len(), TASKS.len());
+        let all = || TASKS.iter().chain(&JOBS);
+        let names: HashSet<_> = all().map(|task| task.id).collect();
+        assert_eq!(names.len(), TASKS.len() + JOBS.len());
+        assert!(all().all(|task| named(task.id).is_some()));
+        assert!(JOBS.iter().all(|job| job.group == Group::WholeJob));
     }
 
     #[test]
     fn every_task_has_a_wrong_result_that_its_check_must_refuse() {
-        for task in &TASKS {
+        for task in TASKS.iter().chain(&JOBS) {
             assert!(
                 !task.wrong.is_empty() && !task.right.is_empty(),
                 "{}",
@@ -694,7 +703,7 @@ mod tests {
     /// The number that needless and missing questions are counted from. It follows from the task, not from what the rules ask.
     #[test]
     fn a_question_is_needed_only_for_what_the_request_does_not_say() {
-        for task in &TASKS {
+        for task in TASKS.iter().chain(&JOBS) {
             let needed = task.right.iter().filter(|change| match change {
                 // The design never does without this one, because nothing brings a deleted thing back.
                 Change::Send(form, _) if form.ends_with("/delete") => true,
@@ -710,7 +719,7 @@ mod tests {
     /// The words go out as a person would type them, so a line break would press Return too early.
     #[test]
     fn a_request_is_one_line() {
-        for task in &TASKS {
+        for task in TASKS.iter().chain(&JOBS) {
             assert!(!task.request.contains(char::is_control), "{}", task.id);
             assert!(!task.request.contains("  "), "{}", task.id);
         }

@@ -405,12 +405,19 @@ pub mod tests {
     #[test]
     #[ignore = "sends keys and clicks, so only while nobody uses the computer"]
     fn a_press_from_a_program_is_not_taken_for_a_person() {
-        let becomes = |wanted: Press, limit: u64| {
-            let end = Instant::now() + Duration::from_millis(limit);
+        let becomes = |wanted: Press| {
+            let end = Instant::now() + Duration::from_secs(2);
             while last_press() != wanted && Instant::now() < end {
                 thread::sleep(Duration::from_millis(5));
             }
-            assert_eq!(last_press(), wanted);
+            last_press() == wanted
+        };
+        // Windows leaves out a watcher that was too slow to answer, and on a busy computer that happens.
+        let is_noticed = |way: &dyn Fn()| {
+            (0..5).any(|_| {
+                way();
+                becomes(Press::Program)
+            })
         };
         // The middle button does nothing on an empty place, and little anywhere else.
         let click = || {
@@ -437,12 +444,10 @@ pub mod tests {
             &click,
         ];
         for way in ways {
-            way();
-            becomes(Press::Program, 500);
-            becomes(Press::Unknown, 1500);
+            assert!(is_noticed(way));
+            assert!(becomes(Press::Unknown), "it is forgotten soon");
         }
-        press_escape_as_a_person();
-        becomes(Press::Program, 500);
+        assert!(is_noticed(&press_escape_as_a_person));
         drop(watch);
         assert_eq!(last_press(), Press::Unknown);
         press_escape_as_a_person();

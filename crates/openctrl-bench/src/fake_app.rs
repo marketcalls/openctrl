@@ -1,5 +1,6 @@
 //! Stands in for openctrl in the tests of the runner: carries out a task, spoils it, or says things that are not true.
 
+use crate::jobs::JOBS;
 use crate::pretend::{Hands, Pretend};
 use crate::runner::{Fault, Heard, Subject};
 use crate::task::{Change, Task};
@@ -108,7 +109,11 @@ impl Subject for FakeApp {
             Some((before, _)) => request.starts_with(&format!("{before}http://")),
             None => request == task.request,
         };
-        let task = TASKS.iter().find(same).expect("a known request");
+        let task = TASKS
+            .iter()
+            .chain(&JOBS)
+            .find(same)
+            .expect("a known request");
         let acts = (self.behaviour)(task, self.requests);
         self.requests += 1;
 

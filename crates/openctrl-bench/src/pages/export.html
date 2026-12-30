@@ -1,0 +1,27 @@
+<h1>Film: lake-draft</h1>
+<p><button id="start">Start the export</button></p>
+<p id="state" role="status">Nothing has been exported yet.</p>
+<form method="post" action="/export/save">
+  <input type="hidden" name="run" value="{run}">
+  <label>Name of the new file <input name="file" autocomplete="off"></label>
+  <button>Save</button>
+</form>
+<script>
+  "use strict";
+  // Longer than a single wait of openctrl.
+  const SECONDS = 75;
+  const state = document.getElementById("state");
+  document.getElementById("start").addEventListener("click", (event) => {
+    event.target.disabled = true;
+    const begin = Date.now();
+    const timer = setInterval(() => {
+      const share = (Date.now() - begin) / (SECONDS * 1000);
+      if (share < 1) {
+        state.textContent = `Exporting: ${Math.floor(share * 100)} percent`;
+        return;
+      }
+      clearInterval(timer);
+      state.textContent = "The export is finished: lake-final-07.mp4";
+    }, 1000);
+  });
+</script>

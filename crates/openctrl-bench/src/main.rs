@@ -1,15 +1,19 @@
 //! Runs the benchmark, or proves that its checks can be trusted.
 
+use openctrl_bench::jobs::{JOBS, MADE};
 use openctrl_bench::options::{Command, HELP};
 use openctrl_bench::prove::prove;
+use openctrl_bench::server::{Received, Server};
 use openctrl_bench::tasks::TASKS;
 use std::process::ExitCode;
+use std::time::Duration;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let done = match Command::read(&words) {
         Ok(Command::Prove) => prove_checks(),
+        Ok(Command::Show(page)) => show(page).map_err(|error| error.to_string()),
         #[cfg(target_os = "macos")]
         Ok(Command::Run(options)) => mac::run(&options),
         #[cfg(target_os = "macos")]
@@ -34,9 +38,29 @@ fn main() -> ExitCode {
     }
 }
 
+/// Until someone ends the program.
+fn show(page: &str) -> std::io::Result<()> {
+    let server = Server::start()?;
+    server.begin(1);
+    if let Some(home) = std::env::home_dir() {
+        server.show_made(&home.join("openctrl-projects").join(MADE));
+    }
+    println!("http://{}{page}", server.address());
+    let mut known = 0;
+    loop {
+        let received = server.received();
+        for Received { what, .. } in &received[known..] {
+            println!("{what:?}");
+        }
+        known = received.len();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn prove_checks() -> Result<(), String> {
     let folder = std::env::temp_dir().join(format!("openctrl-bench-prove-{}", std::process::id()));
-    let proofs = prove(&TASKS, &folder).map_err(|error| error.to_string())?;
+    let prove = |tasks| prove(tasks, &folder).map_err(|error| error.to_string());
+    let proofs = [prove(&TASKS)?, prove(&JOBS)?].concat();
     for proof in &proofs {
         println!(
             "{}: accepts the right result, refuses {} wrong ones",
@@ -96,7 +120,8 @@ mod mac {
     fn run_here(options: &Options, mac: Mac) -> Outcome<()> {
         let private = private();
         let home = std::env::home_dir().ok_or("This account has no home folder.")?;
-        let world = World::new(&home.join("openctrl-bench-files"), mac, CALM)?;
+        let mut world = World::new(&home.join("openctrl-bench-files"), mac, CALM)?;
+        world.watch_projects(&home.join("openctrl-projects"));
         let mut app = Openctrl::new(&options.openctrl);
         println!("Please do not touch the keyboard or the mouse until this is over.");
         let version = app.try_out()?;

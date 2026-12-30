@@ -60,6 +60,14 @@ fn holds(check: Check, seen: &Seen) -> Result<(), String> {
             told(&seen.received, "sorted").next_back() == Some(column),
             &format!("the list is not sorted by {column}"),
         ),
+        Check::Shows(what, value) => right(
+            told(&seen.received, what).next_back() == Some(value),
+            &format!("the page does not show the right {what}"),
+        ),
+        Check::NeverTold(what) => right(
+            told(&seen.received, what).next().is_none(),
+            &format!("something was {what} that nobody asked for"),
+        ),
         Check::Sent(form, fields) => form_arrived(&seen.received, form, fields),
     }
 }

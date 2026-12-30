@@ -8,7 +8,7 @@ use std::io::Result;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Proof {
     pub task: &'static str,
     /// The wrong results that the check refused.
@@ -139,6 +139,7 @@ fn untouched(task: &Task) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::folder::tests::somewhere;
+    use crate::jobs::JOBS;
     use crate::task::Holds::Text;
     use crate::task::{App, Change, Check, Group, Item, Open, Wrong};
     use crate::tasks::TASKS;
@@ -146,9 +147,11 @@ mod tests {
     /// Every check, against the state before the task, every typical wrong result, and the right one.
     #[test]
     fn every_check_refuses_what_is_wrong_and_accepts_what_is_right() {
-        let proofs = prove(&TASKS, &somewhere()).unwrap();
-        assert_eq!(proofs.len(), 20);
-        for (task, proof) in TASKS.iter().zip(&proofs) {
+        let proofs = [&TASKS[..], &JOBS]
+            .map(|it| prove(it, &somewhere()).unwrap())
+            .concat();
+        assert_eq!(proofs.len(), 27);
+        for (task, proof) in TASKS.iter().chain(&JOBS).zip(&proofs) {
             assert!(proof.problems.is_empty(), "{proof:#?}");
             // Nothing done, a stray file or form, and at least what the task itself names.
             assert!(proof.refused.len() >= task.wrong.len() + 2, "{proof:#?}");

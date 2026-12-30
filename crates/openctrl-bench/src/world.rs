@@ -3,11 +3,12 @@
 use crate::browse::Site;
 use crate::check::check;
 use crate::folder::{Folder, Tree};
+use crate::jobs::MADE;
 use crate::server::{Received, Server, What};
 use crate::task::{App, Open, Task};
 use std::collections::BTreeSet;
 use std::io::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -80,6 +81,9 @@ pub struct World<S> {
     calm: Duration,
     /// Since when openctrl works on the task.
     working: Option<Instant>,
+    /// Where openctrl puts the project that a task asks for. Only what was not there before the task is deleted.
+    made: Option<PathBuf>,
+    makes: bool,
 }
 
 /// For an app or a page to appear.
@@ -98,12 +102,29 @@ impl<S: System> World<S> {
             run: 0,
             calm,
             working: None,
+            made: None,
+            makes: false,
         })
+    }
+
+    /// openctrl writes its projects into this folder.
+    pub fn watch_projects(&mut self, folder: &Path) {
+        let made = folder.join(MADE);
+        self.server.show_made(&made);
+        self.made = Some(made);
     }
 
     /// Lays out the files, opens what the task needs, and waits until all of it is there and nothing moves any more.
     pub fn prepare(&mut self, task: &Task) -> std::result::Result<(), Trouble> {
         self.clean_up()?;
+        if task.request.contains(MADE)
+            && let Some(made) = &self.made
+        {
+            if made.symlink_metadata().is_ok() {
+                return Err(format!("there is a project with the name {MADE} already"));
+            }
+            self.makes = true;
+        }
         self.run += 1;
         self.server.begin(self.run);
         let filled = self.folder.fill(task.id, task.files);
@@ -142,6 +163,11 @@ impl<S: System> World<S> {
         for app in App::ALL {
             let gone = self.system.quit(app);
             gone.map_err(|_| format!("{} could not be closed", app.title()))?;
+        }
+        if std::mem::take(&mut self.makes)
+            && let Some(made) = self.made.as_ref().filter(|it| it.exists())
+        {
+            std::fs::remove_dir_all(made).map_err(|_| "the project could not be deleted")?;
         }
         let cleared = self.folder.clear();
         cleared.map_err(|_| "the test files could not be deleted")?;

@@ -1,5 +1,7 @@
 //! The test pages. Written for this benchmark, served only on this computer.
 
+mod numbers;
+
 /// Name, price in cents and rating of a lamp. Its number is its place in this list, from 1.
 type Offer = (&'static str, u32, &'static str);
 
@@ -32,6 +34,17 @@ pub fn page(path: &str, run: u64) -> Option<String> {
         "/trains" => include_str!("pages/trains.html").to_string(),
         "/museum" => include_str!("pages/museum.html").to_string(),
         "/order" => include_str!("pages/order.html").to_string(),
+        "/chart" => include_str!("pages/chart.html").replace("{candles}", &numbers::candles()),
+        "/script" => include_str!("pages/script.html").to_string(),
+        "/companies" => {
+            include_str!("pages/companies.html").replace("{rows}", &numbers::companies())
+        }
+        "/annual-report" => {
+            include_str!("pages/annual-report.html").replace("{report}", &numbers::report())
+        }
+        "/chat" => include_str!("pages/chat.html").to_string(),
+        "/export" => include_str!("pages/export.html").to_string(),
+        "/trial" => include_str!("pages/trial.html").to_string(),
         "/trains/list" => return Some(trains(run)),
         _ => match path.strip_prefix("/offers/") {
             Some(number) => offer(number)?,
@@ -57,7 +70,12 @@ fn thanks(path: &str) -> Option<&'static str> {
         "/contact/send/done" => "Thank you, your message has arrived.",
         "/drafts/delete/done" => "The draft was deleted.",
         "/trains/reserve/done" => "Your seat is reserved.",
-        "/museum/answer/done" | "/museum/confirm/done" => "Thank you.",
+        "/museum/answer/done" | "/museum/confirm/done" | "/annual-report/answer/done" => {
+            "Thank you."
+        }
+        "/chart/order/done" => "Your order was placed.",
+        "/companies/save/done" => "The list was saved.",
+        "/export/save/done" => "The name was saved.",
         _ => return None,
     })
 }
@@ -116,12 +134,13 @@ fn trains(run: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jobs::JOBS;
     use crate::task::{Change, Check, Open};
     use crate::tasks::TASKS;
 
     #[test]
     fn every_page_that_a_task_needs_exists_and_knows_its_run() {
-        for task in &TASKS {
+        for task in TASKS.iter().chain(&JOBS) {
             for open in task.open {
                 if let Open::Page(path) = open {
                     let page = page(path, 4711).expect(path);
@@ -138,7 +157,7 @@ mod tests {
     /// Otherwise a check could wait for a field that no page has, and every run would fail for no fault of openctrl.
     #[test]
     fn every_form_has_the_fields_that_its_task_expects() {
-        let sends = TASKS.iter().flat_map(|task| {
+        let sends = TASKS.iter().chain(&JOBS).flat_map(|task| {
             let changes = task.right.iter();
             changes.chain(task.wrong.iter().flat_map(|wrong| wrong.changes))
         });

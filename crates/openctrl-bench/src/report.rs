@@ -113,6 +113,9 @@ pub fn summary(setup: &Setup, tasks: &[&Task], runs: &[Run]) -> String {
         let _ = write!(text, "\n## {title}\n\n{TIMES_HEAD}\n");
         let of_kind = |run: &&Run| run.kind == kind;
         for group in Group::ALL {
+            if group == Group::WholeJob && !tasks.iter().any(|task| task.group == group) {
+                continue;
+            }
             let runs = runs.iter().filter(of_kind).filter(|run| run.group == group);
             text += &times(group.title(), &runs.collect::<Vec<_>>());
         }
@@ -481,6 +484,18 @@ mod tests {
             task("confirm-dialog"),
         ];
         summary(&setup(runs.len()), &tasks, runs)
+    }
+
+    #[test]
+    fn whole_jobs_have_a_row_only_if_there_are_any() {
+        let job = crate::tasks::named("long-report").unwrap();
+        let run = Run::new(job, Kind::First, 1);
+        let with = summary(&setup(1), &[job], &[run]);
+        assert_eq!(
+            row(&with, 0, "Whole jobs").len(),
+            TIMES_HEAD.lines().next().unwrap().split('|').count() - 2
+        );
+        assert!(!summary_of(&[]).contains("Whole jobs"));
     }
 
     /// The cells of the first row that begins with this word, from the first or the second table with it.

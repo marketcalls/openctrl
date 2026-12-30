@@ -1,0 +1,36 @@
+<h1>Trial</h1>
+<p>This page tries out what is built for this task. It has to stay open, and there is nothing to do here.</p>
+<iframe title="Trial" src="about:blank"></iframe>
+<script>
+  "use strict";
+  const frame = document.querySelector("iframe");
+  let last = "";
+
+  // Presses the button twice, as a person would, and tells by how much the number went up.
+  async function tryOut() {
+    const here = frame.contentDocument;
+    const button = [...here.querySelectorAll("button, input[type=button]")].find((it) =>
+      /count/i.test(`${it.textContent} ${it.value ?? ""} ${it.getAttribute("aria-label") ?? ""}`),
+    );
+    if (!button) return tell("counted", "no button");
+    const numbers = () => (here.body.innerText || here.body.textContent).match(/\d+/g) ?? [];
+    const before = numbers();
+    for (let time = 0; time < 2; time++) {
+      button.click();
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    const went = numbers().map((it, place) => it - before[place]);
+    tell("counted", Math.max(0, ...went.filter((it) => !Number.isNaN(it))));
+  }
+  frame.addEventListener("load", () => {
+    if (last) setTimeout(tryOut, 300);
+  });
+
+  setInterval(async () => {
+    const answer = await fetch("/made/state");
+    const state = answer.ok ? await answer.text() : "";
+    if (!state || state === last) return;
+    last = state;
+    frame.src = `/made/index.html?${Date.now()}`;
+  }, 1500);
+</script>

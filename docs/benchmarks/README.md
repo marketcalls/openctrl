@@ -12,6 +12,10 @@ from outside until the result is there.
 
 - **20 tasks:** 5 local commands, 6 in one app, 5 in the browser and 4 across apps. They are all in
   [tasks.rs](../../crates/openctrl-bench/src/tasks.rs), with their exact words and results.
+- **7 whole jobs** as a second list, with `--whole-jobs`: work with many steps, some waiting, and a mind for what was meant. Two
+  lines at the right prices of a chart, a script repaired until its test shows no error, the right five of 36 companies, two numbers
+  from the middle of a long report, a time agreed on in a chat, an export waited for, and a small page written and opened. They are
+  in [jobs.rs](../../crates/openctrl-bench/src/jobs.rs).
 - **Only what every Mac has:** the browser, text editor, picture viewer, calculator and file manager of the system, test files in a
   folder that the runner makes, and [test pages](../../crates/openctrl-bench/src/pages/) that it shows only on this computer.
 - **Nothing reaches a real person,** and no account is needed, except for the AI you choose. That may cost money.
@@ -22,6 +26,10 @@ A check that always says yes would make every number worthless. So each one has 
 renamed, the form was sent twice, one field is empty. You can see that yourself, without a screen and without openctrl:
 
     cargo run -p openctrl-bench -- prove
+
+To try the page of a task yourself, open the address that this prints. It also says what the page tells the runner:
+
+    cargo run -p openctrl-bench -- show agree-on-time
 
 ## Run it
 
@@ -51,6 +59,16 @@ own account on the Mac, away from your files. Do not use that account for anythi
 
 For a first try, `--task rename-file --runs 1 --without-rest` runs a single task. If openctrl is already running in this account,
 quit it first, because only one program can have the shortcut. The benchmark always uses Option + Space, whatever the settings say.
+
+### The whole jobs
+
+    cargo run --release -p openctrl-bench -- run target/release/openctrl --whole-jobs --runs 3
+
+- Each job runs only for the first time, because no such job comes twice. It may take 12 minutes, four times as long as a task.
+- Turn off the questions of openctrl for them. With them, it would ask before every message in the chat.
+- `make-page` lets openctrl write into `~/openctrl-projects/clicker`. The runner deletes that folder after the run. If there is one
+  already, it leaves it alone, and the job is not measured.
+- They say nothing about real charts, chats and video editors, which look different. For those there is only trying it by hand.
 
 ### The benchmark build
 

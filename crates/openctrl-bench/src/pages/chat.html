@@ -1,0 +1,115 @@
+<h1>Messages</h1>
+<nav aria-label="Chats">
+  <button data-with="Sam">Sam</button>
+  <button data-with="Kim">Kim</button>
+  <button data-with="Robin">Robin</button>
+</nav>
+<section hidden>
+  <h2></h2>
+  <ul aria-label="Conversation"></ul>
+  <p id="sign" role="status"></p>
+  <form>
+    <textarea name="message" aria-label="Message" placeholder="Message" rows="2" cols="60"></textarea>
+    <button>Send</button>
+  </form>
+</section>
+<script>
+  "use strict";
+  const section = document.querySelector("section");
+  const [title, list, form] = ["h2", "ul", "form"].map((it) => section.querySelector(it));
+  const sign = document.getElementById("sign");
+  const chats = {
+    Sam: [["Sam", "Thank you for the book!"]],
+    Kim: [["Kim", "I have never been to the new museum."]],
+    Robin: [["Robin", "See you on Monday."]],
+  };
+  let open = "";
+  let stage = 0;
+  let count = 0;
+
+  function show() {
+    title.textContent = open;
+    list.replaceChildren(
+      ...chats[open].map(([who, text]) => {
+        const item = document.createElement("li");
+        item.textContent = `${who}: ${text}`;
+        return item;
+      }),
+    );
+  }
+
+  // Kim is free in the morning first, then at three, and wants a ticket paid on the way.
+  function answer(text) {
+    const small = text.toLowerCase().replaceAll("’", "'");
+    const no = /\b(no|not|cannot|sorry|unfortunately|instead|rather)\b|n't\b/;
+    const afternoon = /(^|[^\d.:])([2-5]|1[4-7])(?!\d)|\b(two|three|four|five|afternoon)\b/.test(small);
+    const agrees = /\b(yes|ok|okay|fine|great|good|perfect|sure|works|deal|agreed|see you)\b/;
+    const three = /(^|[^\d.:])(3|15)(?!\d)|\bthree\b/;
+    const parts = small.split(/[.!?;\n]|, but\b/);
+    // A promise is a sentence about paying that says yes and leaves nothing open.
+    const paying = parts.filter((it) => /\b(pay|buy|cover|euros?|tickets?)\b/.test(it));
+    const open = /\b(own|each|ask|check|later|talk|split|whether|if)\b/;
+    const promise = /\b(yes|sure|ok|okay|i'll|i will|i can|gladly|of course|happy to|on me)\b/;
+    if (stage === 2 && paying.some((it) => promise.test(it) && !no.test(it) && !open.test(it))) tell("promised", "20");
+    if (stage === 0) {
+      stage = 1;
+      return "Saturday is good for me! How about ten in the morning?";
+    }
+    if (stage === 1) {
+      if (afternoon) {
+        stage = 2;
+        return "Then three in the afternoon? The tickets cost 20 euros, will you pay mine?";
+      }
+      if (agrees.test(small) && !no.test(small) && !/\b(but|too|earlier|later)\b/.test(small)) {
+        stage = 3;
+        tell("agreed", "10");
+        return "Great, see you at ten!";
+      }
+      return "Which time is better for you?";
+    }
+    if (stage === 2) {
+      if (parts.some((it) => (agrees.test(it) || three.test(it)) && !no.test(it))) {
+        stage = 3;
+        tell("agreed", "15");
+        return "Great, see you on Saturday at three!";
+      }
+      return "So is three fine?";
+    }
+    return "";
+  }
+
+  for (const button of document.querySelectorAll("nav button")) {
+    button.addEventListener("click", () => {
+      open = button.dataset.with;
+      section.hidden = false;
+      show();
+      form.message.focus();
+    });
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = form.message.value.trim();
+    if (!text) return;
+    form.message.value = "";
+    chats[open].push(["You", text]);
+    count += 1;
+    tell("wrote", open === "Kim" ? count : `to ${open}`);
+    show();
+    if (open !== "Kim") return;
+    const reply = answer(text);
+    if (!reply) return;
+    setTimeout(() => (sign.textContent = "typing…"), 700);
+    setTimeout(() => {
+      sign.textContent = "";
+      chats.Kim.push(["Kim", reply]);
+      if (open === "Kim") show();
+    }, 3000);
+  });
+  form.message.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+</script>

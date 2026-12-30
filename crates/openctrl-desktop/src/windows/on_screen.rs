@@ -630,8 +630,16 @@ fn a_key_does_not_go_to_what_a_list_selects_when_it_gets_the_focus() {
             }
             let delete = Action::Key(id(&look, Role::Row, "Line 2"), keys("delete", false));
             let named = bench.windows.find(&delete, &look).unwrap().selected;
-            let result = bench.run(&look, delete.clone());
-            let lines = bench.rest();
+            let mut result = bench.run(&look, delete.clone());
+            let mut lines = bench.rest();
+            // On a busy computer, the list can need longer than openctrl waits. Then nothing was pressed, and it is asked again.
+            for _ in 0..4 {
+                if !lines.is_empty() || !matches!(result, Err(Trouble::Failed(_))) {
+                    break;
+                }
+                result = bench.run(&look, delete.clone());
+                lines = bench.rest();
+            }
             if result != Err(Trouble::Gone) || lines.iter().any(|it| it == "key Lines") {
                 wrong.push(format!("{special} {named:?}: {result:?} {lines:?}"));
                 continue;

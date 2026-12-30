@@ -125,7 +125,7 @@ pub struct Limits {
     /// Between two looks, at first. Later it is a hundredth of the time that has passed, because looking costs processor time,
     /// and openctrl may need it.
     pub look: Duration,
-    /// For one run. Then openctrl is stopped.
+    /// For one run. Then openctrl is stopped. A whole job gets four times as long.
     pub run: Duration,
     /// After openctrl says it is done, the result may come this much later.
     pub late: Duration,
@@ -140,6 +140,14 @@ impl Limits {
         late: Duration::from_secs(2),
         calm: Duration::from_secs(1),
     };
+
+    /// For one run of this task.
+    fn of(self, task: &Task) -> Duration {
+        match task.group {
+            Group::WholeJob => self.run * 4,
+            _ => self.run,
+        }
+    }
 }
 
 pub struct Runner<S, A> {
@@ -168,14 +176,15 @@ const MOST_DISTURBANCES: u32 = 3;
 pub fn plan(tasks: &[&'static Task], runs: u32) -> Vec<(&'static Task, Kind, u32)> {
     let mut plan = Vec::new();
     for task in tasks {
-        let learning = match task.group {
-            Group::LocalCommand => 0, // it never needs an AI, so there is nothing to learn
-            _ => LEARNING_RUNS,
+        let (learning, repeated) = match task.group {
+            Group::LocalCommand => (0, runs), // it never needs an AI, so there is nothing to learn
+            Group::WholeJob => (0, 0),        // such a job is never the same again
+            _ => (LEARNING_RUNS, runs),
         };
         let kinds = [
             (Kind::First, runs),
             (Kind::Learning, learning),
-            (Kind::Repeated, runs),
+            (Kind::Repeated, repeated),
         ];
         for (kind, runs) in kinds {
             plan.extend((1..=runs).map(|number| (*task, kind, number)));
@@ -290,7 +299,7 @@ impl<S: System, A: Subject> Runner<S, A> {
                 Some(at) => now - at >= self.limits.late,
                 None => false,
             };
-            let too_long = now - watch.start >= self.limits.run;
+            let too_long = now - watch.start >= self.limits.of(watch.task);
             if ended || over || too_long {
                 watch.judge(&last, ended);
                 return Ok(());
@@ -919,5 +928,54 @@ mod tests {
             line.contains(r#""first_change_ms":"#) && !line.contains("Riverside"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn a_whole_job_runs_only_for_the_first_time_and_gets_longer() {
+        let job = &crate::jobs::JOBS[0];
+        let plan = plan(&[job], 2);
+        let kinds: Vec<_> = plan.iter().map(|it| it.1).collect();
+        assert_eq!(kinds, [Kind::First, Kind::First]);
+        assert_eq!(Limits::REAL.of(job), Duration::from_secs(720));
+        assert_eq!(Limits::REAL.of(task("add-up")), Limits::REAL.run);
+    }
+
+    #[test]
+    fn a_whole_job_goes_on_where_a_task_would_be_stopped() {
+        let job = crate::tasks::named("agree-on-time").unwrap();
+        let mut runner = runner(|task, _| {
+            let mut acts = crate::fake_app::careful(task);
+            acts.insert(0, Act::Wait(600));
+            acts
+        });
+        runner.limits.run = Duration::from_millis(500);
+        let run = runner.run(job, Kind::First, 1);
+        assert_eq!(run.verdict, Verdict::Correct, "{:?}", run.why);
+    }
+
+    /// A person can have a project with the same name, and nobody would bring it back.
+    #[test]
+    fn a_project_from_before_stays_and_the_one_of_the_task_goes() {
+        let folder = somewhere();
+        let projects = folder.with_extension("projects");
+        let made = projects.join(crate::jobs::MADE);
+        let mut world = World::new(&folder, Pretend::default(), Duration::ZERO).unwrap();
+        world.watch_projects(&projects);
+        let job = crate::tasks::named("make-page").unwrap();
+        std::fs::create_dir_all(&made).unwrap();
+        assert!(world.prepare(job).unwrap_err().contains("already"));
+        world.clean_up().unwrap();
+        assert!(made.exists());
+        std::fs::remove_dir(&made).unwrap();
+        world.prepare(job).unwrap();
+        std::fs::create_dir_all(&made).unwrap();
+        world.clean_up().unwrap();
+        assert!(!made.exists());
+        // No other task touches it.
+        world.prepare(task("rename-file")).unwrap();
+        std::fs::create_dir_all(&made).unwrap();
+        world.clean_up().unwrap();
+        assert!(made.exists());
+        std::fs::remove_dir_all(&projects).unwrap();
     }
 }

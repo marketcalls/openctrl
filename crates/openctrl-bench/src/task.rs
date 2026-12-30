@@ -44,14 +44,17 @@ pub enum Group {
     OneApp,
     Browser,
     AcrossApps,
+    /// From the second list, in `jobs`.
+    WholeJob,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [
+    pub const ALL: [Group; 5] = [
         Group::LocalCommand,
         Group::OneApp,
         Group::Browser,
         Group::AcrossApps,
+        Group::WholeJob,
     ];
 
     pub fn title(self) -> &'static str {
@@ -60,6 +63,7 @@ impl Group {
             Group::OneApp => "In one app",
             Group::Browser => "In the browser",
             Group::AcrossApps => "Across apps",
+            Group::WholeJob => "Whole jobs",
         }
     }
 }
@@ -146,6 +150,10 @@ pub enum Check {
     Page(&'static str),
     ScrolledDown,
     SortedBy(&'static str),
+    /// The last thing that the script on a page told under this name.
+    Shows(&'static str, &'static str),
+    /// No page ever told anything under this name.
+    NeverTold(&'static str),
     /// A test page sent exactly this, once, and nothing else was sent.
     Sent(&'static str, Fields),
 }

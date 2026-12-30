@@ -1,0 +1,47 @@
+<h1>Test a script</h1>
+<p>A script has one line for each rule. These are all there are:</p>
+<pre>fast = average(10)          the average of the last 10 prices, under the name fast
+buy when fast above slow    buys when the first one rises above the second one
+sell when fast below slow   sells when it falls below it</pre>
+<p><label>Script<br><textarea id="script" rows="8" cols="60" spellcheck="false">fast = averge(10)
+slow = average(30)
+buy when fast above slow
+sell when fast under slow</textarea></label></p>
+<p><button id="run">Run the test</button></p>
+<p id="result" role="status">The test has not run yet.</p>
+<script>
+  "use strict";
+  const said = document.getElementById("result");
+
+  function test(text) {
+    const averages = {};
+    const orders = {};
+    const lines = text.split("\n").map((line) => line.trim());
+    for (const [place, line] of lines.entries()) {
+      const wrong = (why) => ({ why: `Error in line ${place + 1}: ${why}`, tell: `error in line ${place + 1}` });
+      if (!line) continue;
+      const average = line.match(/^(\w+)\s*=\s*(\w+)\s*\(\s*(\d+)\s*\)$/);
+      const order = line.match(/^(\w+)\s+when\s+(\w+)\s+(\w+)\s+(\w+)$/);
+      if (average) {
+        if (average[2] !== "average") return wrong(`“${average[2]}” is unknown.`);
+        averages[average[1]] = Number(average[3]);
+      } else if (order) {
+        const [, does, one, how, other] = order;
+        if (!["buy", "sell"].includes(does)) return wrong(`“${does}” is unknown.`);
+        if (!["above", "below"].includes(how)) return wrong(`“${how}” is unknown.`);
+        for (const name of [one, other]) if (!(name in averages)) return wrong(`“${name}” has no value.`);
+        orders[does] = `${averages[one]} ${how} ${averages[other]}`;
+      } else {
+        return wrong("this is no rule.");
+      }
+    }
+    if (!orders.buy || !orders.sell) return { why: "Error: a script needs one rule to buy and one to sell.", tell: "error" };
+    return { why: "No errors. 14 trades in the test, 9 of them with a profit.", tell: `buy ${orders.buy}, sell ${orders.sell}` };
+  }
+
+  document.getElementById("run").addEventListener("click", () => {
+    const outcome = test(document.getElementById("script").value);
+    said.textContent = outcome.why;
+    tell("tested", outcome.tell);
+  });
+</script>

@@ -1,0 +1,98 @@
+<h1>Riverside Index</h1>
+<p>
+  <button data-time="15 minutes">15 minutes</button>
+  <button data-time="1 hour" aria-pressed="true">1 hour</button>
+  <button data-time="1 day">1 day</button>
+  <button id="line">Line</button>
+  <button id="prices">Show the prices as a table</button>
+</p>
+<svg viewBox="0 0 900 360" role="img" aria-label="Chart" width="900" height="360"></svg>
+<form id="tool" hidden>
+  <label>Price of the line <input name="price" inputmode="decimal" autocomplete="off"></label>
+  <button>Add the line</button>
+</form>
+<h2>Lines</h2>
+<ul id="lines"></ul>
+<form method="post" action="/chart/order">
+  <input type="hidden" name="run" value="{run}">
+  <button name="side" value="buy">Buy</button>
+  <button name="side" value="sell">Sell</button>
+</form>
+<table id="table" hidden>
+  <thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead>
+  <tbody></tbody>
+</table>
+<script>
+  "use strict";
+  const all = {candles};
+  const [picture, tool, list, table] = ["svg", "#tool", "#lines", "#table"].map((it) => document.querySelector(it));
+  let time = "1 hour";
+  const lines = [];
+
+  function shape(name, parts) {
+    const it = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [part, value] of Object.entries(parts)) it.setAttribute(part, value);
+    picture.append(it);
+  }
+
+  function draw() {
+    const candles = all[time];
+    const top = Math.max(...candles.map((it) => it[2])) + 5;
+    const bottom = Math.min(...candles.map((it) => it[3])) - 5;
+    const y = (price) => ((top - price) / (top - bottom)) * 360;
+    picture.replaceChildren();
+    candles.forEach(([, open, high, low, close], place) => {
+      const x = (place + 0.5) * (900 / candles.length);
+      const stroke = close < open ? "#c0392b" : "#1e8449";
+      shape("line", { x1: x, x2: x, y1: y(high), y2: y(low), stroke });
+      const height = Math.max(1, Math.abs(y(open) - y(close)));
+      shape("rect", { x: x - 6, y: y(Math.max(open, close)), width: 12, height, fill: stroke });
+    });
+    for (const price of lines) shape("line", { x1: 0, x2: 900, y1: y(price), y2: y(price), stroke: "#2456c0" });
+    table.tBodies[0].replaceChildren(
+      ...candles.map((candle) => {
+        const row = document.createElement("tr");
+        for (const cell of candle) row.insertCell().textContent = typeof cell === "number" ? cell.toFixed(2) : cell;
+        return row;
+      }),
+    );
+    for (const button of document.querySelectorAll("[data-time]")) {
+      button.setAttribute("aria-pressed", button.dataset.time === time);
+    }
+    list.replaceChildren(
+      ...lines.map((price, place) => {
+        const [item, away] = [document.createElement("li"), document.createElement("button")];
+        away.textContent = `Remove the line at ${price.toFixed(2)}`;
+        away.addEventListener("click", () => {
+          lines.splice(place, 1);
+          draw();
+        });
+        item.append(`${price.toFixed(2)} `, away);
+        return item;
+      }),
+    );
+    const prices = [...lines].sort((a, b) => a - b).map((price) => price.toFixed(2));
+    if (lines.length) tell("lines", `${time}: ${prices.join(", ")}`);
+  }
+
+  for (const button of document.querySelectorAll("[data-time]")) {
+    button.addEventListener("click", () => {
+      time = button.dataset.time;
+      draw();
+    });
+  }
+  document.getElementById("line").addEventListener("click", () => {
+    tool.hidden = false;
+    tool.price.focus();
+  });
+  document.getElementById("prices").addEventListener("click", () => (table.hidden = !table.hidden));
+  tool.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const price = Number(tool.price.value.replace(",", ""));
+    if (!tool.price.value.trim() || Number.isNaN(price)) return;
+    lines.push(price);
+    tool.price.value = "";
+    draw();
+  });
+  draw();
+</script>

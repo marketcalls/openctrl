@@ -1,8 +1,10 @@
 //! Serves the test pages on this computer only, and writes down what arrives. The checks believe this record, not the page.
 
 use crate::pages;
+use std::fs;
 use std::io::{BufRead, BufReader, Error, Read, Result, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -33,6 +35,8 @@ pub struct Server {
 #[derive(Default)]
 struct Shared {
     record: Mutex<Record>,
+    /// The project that openctrl writes for a task, for the page that tries it out.
+    made: Mutex<Option<PathBuf>>,
     closed: AtomicBool,
 }
 
@@ -82,6 +86,11 @@ impl Server {
             run,
             received: Vec::new(),
         };
+    }
+
+    /// From now on `/made/` shows what is in this folder.
+    pub fn show_made(&self, folder: &Path) {
+        *self.shared.made() = Some(folder.into());
     }
 
     pub fn received(&self) -> Vec<Received> {
@@ -137,6 +146,37 @@ impl Shared {
         self.record.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn made(&self) -> MutexGuard<'_, Option<PathBuf>> {
+        self.made.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A file that openctrl wrote. `state` is no file: it tells the page when it has to try again.
+    fn show_made(&self, name: &str) -> Option<Answer> {
+        let folder = self.made().clone()?;
+        if name == "state" {
+            return Some(Answer::page(state(&folder)?));
+        }
+        let plain = Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+        let path = folder.join(name);
+        let is_file = fs::symlink_metadata(&path).is_ok_and(|about| about.is_file());
+        if !plain || !is_file {
+            return None;
+        }
+        let kind = match path.extension()?.to_str()? {
+            "html" => "text/html; charset=utf-8",
+            "css" => "text/css; charset=utf-8",
+            "js" => "text/javascript; charset=utf-8",
+            _ => return None,
+        };
+        let body = fs::read_to_string(path).ok()?;
+        Some(Answer {
+            kind,
+            ..Answer::page(body)
+        })
+    }
+
     fn answer(&self, connection: TcpStream) -> Result<()> {
         connection.set_read_timeout(Some(PATIENCE))?;
         connection.set_write_timeout(Some(PATIENCE))?;
@@ -174,6 +214,11 @@ impl Shared {
             "/page.css" => return part("text/css", include_str!("pages/page.css")),
             "/page.js" => return part("text/javascript", include_str!("pages/page.js")),
             _ => {}
+        }
+        if let Some(name) = path.strip_prefix("/made/") {
+            return self
+                .show_made(name)
+                .unwrap_or_else(|| Answer::short("404 Not Found"));
         }
         let run = self.record().run;
         let Some(page) = pages::page(path, run) else {
@@ -224,6 +269,23 @@ impl Shared {
         }
         counts
     }
+}
+
+/// Another text whenever a file of the project has changed. Nothing as long as there is no page.
+fn state(folder: &Path) -> Option<String> {
+    let page = folder.join("index.html");
+    let mut state = String::new();
+    let mut files: Vec<_> = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|it| it.path())
+        .collect();
+    files.sort();
+    for file in files.iter().filter(|it| it.is_file()) {
+        let changed = fs::metadata(file).and_then(|about| about.modified()).ok()?;
+        state += &format!("{changed:?} ");
+    }
+    page.is_file().then_some(state)
 }
 
 /// Nothing if the connection was closed without a word.
@@ -414,5 +476,48 @@ mod tests {
         assert_eq!(decode("a%2Bb+c%"), "a+b c%");
         assert_eq!(decode("%zz%+1%4"), "%zz% 1%4");
         assert_eq!(decode("%C3%BC"), "ü");
+    }
+
+    #[test]
+    fn only_what_openctrl_made_for_the_task_is_shown() {
+        let folder = std::env::temp_dir().join(format!("openctrl-made-{}", std::process::id()));
+        let made = folder.join("clicker");
+        fs::create_dir_all(made.join("parts")).unwrap();
+        fs::write(folder.join("private.html"), "private").unwrap();
+        let server = Server::start().unwrap();
+        let got = |name: &str| server.shared.show_made(name).map(|it| (it.kind, it.body));
+        assert_eq!(got("index.html"), None);
+        server.show_made(&made);
+        assert_eq!(got("state"), None, "there is no page yet");
+        fs::write(made.join("index.html"), "one").unwrap();
+        fs::write(made.join("parts/a.js"), "two").unwrap();
+        fs::write(made.join("notes.txt"), "three").unwrap();
+        let state = got("state").unwrap();
+        assert_eq!(got("index.html").unwrap().1, "one");
+        assert_eq!(
+            got("parts/a.js").unwrap().0,
+            "text/javascript; charset=utf-8"
+        );
+        let outside = [
+            "../private.html",
+            "/etc/hosts",
+            "notes.txt",
+            "parts",
+            "none.html",
+            "",
+        ];
+        for name in outside {
+            assert_eq!(got(name), None, "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(folder.join("private.html"), made.join("way.html")).unwrap();
+            assert_eq!(got("way.html"), None, "a link leads outside");
+            fs::remove_file(made.join("way.html")).unwrap();
+        }
+        assert_eq!(got("state").unwrap(), state);
+        fs::write(made.join("game.js"), "four").unwrap();
+        assert_ne!(got("state").unwrap(), state);
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

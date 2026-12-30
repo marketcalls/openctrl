@@ -1,22 +1,27 @@
 //! What the words after `openctrl-bench` mean, and whether the benchmark may run in this account.
 
-use crate::task::{App, Task};
-use crate::tasks::TASKS;
+use crate::jobs::JOBS;
+use crate::task::{App, Open, Task};
+use crate::tasks::{TASKS, named};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
-Use: openctrl-bench run OPENCTRL [--task NAME]... [--runs NUMBER] [--without-rest] [--use-my-own-account]
+Use: openctrl-bench run OPENCTRL [--task NAME]... [--whole-jobs] [--runs NUMBER] [--without-rest] [--use-my-own-account]
      openctrl-bench prove
+     openctrl-bench show NAME
      openctrl-bench step1 OPENCTRL TEST_APP SECONDS_TO_MEASURE
 
 run     Lets openctrl do the tasks, and writes raw results and a summary into bench-results/.
         OPENCTRL is the program of a benchmark build.
         --task NAME           only this task; can be given several times
+        --whole-jobs          the second list: jobs with many steps, up to 12 minutes each. Better with the questions of openctrl
+                              turned off
         --runs NUMBER         runs per task, 5 by default
         --without-rest        does not measure memory and processor at rest, which takes 5 minutes
         --use-my-own-account  runs in an account that was not made for it, but only the tasks that need no other app
                               than the file manager: name them with --task
-prove   Shows for every task that its check refuses wrong results. Needs no screen and no openctrl.";
+prove   Shows for every task that its check refuses wrong results. Needs no screen and no openctrl.
+show    Shows the test page of a task, and prints what the page tells the runner. It ends with Control + C.";
 
 /// The short name of an account that was made for the benchmark.
 pub const ACCOUNT: &str = "openctrl-bench";
@@ -25,6 +30,8 @@ pub const ACCOUNT: &str = "openctrl-bench";
 pub enum Command {
     Run(Options),
     Prove,
+    /// The address of a test page, to look at it without openctrl.
+    Show(&'static str),
     Step1 {
         openctrl: PathBuf,
         test_app: PathBuf,
@@ -48,6 +55,16 @@ impl Command {
             ("run", rest) => Options::read(rest).map(Command::Run),
             ("prove", []) => Ok(Command::Prove),
             ("prove", [word, ..]) => Err(format!("Unknown: {word}")),
+            ("show", [name]) => {
+                let task = named(name).ok_or_else(|| format!("There is no task {name}"))?;
+                let page = task.open.iter().find_map(|open| match open {
+                    Open::Page(path) => Some(*path),
+                    _ => None,
+                });
+                let page = page.ok_or_else(|| format!("The task {name} has no page"))?;
+                Ok(Command::Show(page))
+            }
+            ("show", _) => Err("show needs the name of one task".into()),
             ("step1", rest) => {
                 let needs = "step1 needs OPENCTRL TEST_APP SECONDS_TO_MEASURE";
                 let [openctrl, test_app, seconds] = rest else {
@@ -76,9 +93,9 @@ impl Options {
             match *word {
                 "--task" => {
                     let name = words.next().ok_or("--task needs a name")?;
-                    let task = TASKS.iter().find(|task| task.id == *name);
-                    tasks.push(task.ok_or_else(|| format!("There is no task {name}"))?);
+                    tasks.push(named(name).ok_or_else(|| format!("There is no task {name}"))?);
                 }
+                "--whole-jobs" => tasks.extend(&JOBS),
                 "--runs" => {
                     let number = words.next().and_then(|number| number.parse().ok());
                     let number = number.filter(|number| (1..=MOST_RUNS).contains(number));
@@ -163,12 +180,37 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_jobs_run_only_when_they_are_named() {
+        let names = |words| {
+            let options = run(words).unwrap();
+            options.tasks.iter().map(|it| it.id).collect::<Vec<_>>()
+        };
+        let jobs: Vec<_> = JOBS.iter().map(|job| job.id).collect();
+        assert_eq!(names("run ./openctrl --whole-jobs"), jobs);
+        assert!(
+            jobs.iter()
+                .all(|job| !names("run ./openctrl").contains(job))
+        );
+        assert_eq!(names("run ./openctrl --task make-page"), ["make-page"]);
+    }
+
+    #[test]
     fn a_run_can_be_made_smaller() {
         let options = run("run --runs 2 --task add-up ./openctrl --task open-app --without-rest");
         let options = options.unwrap();
         let tasks: Vec<_> = options.tasks.iter().map(|task| task.id).collect();
         assert_eq!(tasks, ["add-up", "open-app"]);
         assert_eq!((options.runs, options.rest), (2, false));
+    }
+
+    #[test]
+    fn the_page_of_a_task_can_be_shown_alone() {
+        for (name, page) in [("make-page", "/trial"), ("sort-list", "/offers")] {
+            match Command::read(&["show", name]) {
+                Ok(Command::Show(path)) => assert_eq!(path, page),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     /// A mistyped word must not start something that takes over the keyboard.
@@ -191,6 +233,10 @@ mod tests {
                 "--runs needs a number from 1 to 100",
             ),
             ("prove it", "Unknown: it"),
+            ("show", "show needs the name of one task"),
+            ("show add-up book-train", "show needs the name of one task"),
+            ("show tidy-up", "There is no task tidy-up"),
+            ("show rename-file", "The task rename-file has no page"),
             (
                 "step1 ./openctrl",
                 "step1 needs OPENCTRL TEST_APP SECONDS_TO_MEASURE",

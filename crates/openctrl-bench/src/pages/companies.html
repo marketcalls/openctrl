@@ -1,0 +1,20 @@
+<h1>Companies</h1>
+<p>Size in millions. Return and debts in percent.</p>
+<table>
+  <thead><tr><th></th><th>Company</th><th>Industry</th><th>Size</th><th>Return</th><th>Debts</th></tr></thead>
+  <tbody>
+{rows}
+  </tbody>
+</table>
+<form method="post" action="/companies/save">
+  <input type="hidden" name="run" value="{run}">
+  <input type="hidden" name="companies">
+  <button>Save the list</button>
+</form>
+<script>
+  "use strict";
+  document.querySelector("form").addEventListener("submit", (event) => {
+    const ticked = [...document.querySelectorAll("tbody input:checked")].map((it) => it.getAttribute("aria-label"));
+    event.target.companies.value = ticked.sort().join(", ");
+  });
+</script>

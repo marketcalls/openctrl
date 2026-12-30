@@ -58,7 +58,8 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 ## Done when
 
 - Each part has tests with a pretend computer, and planted faults do not survive.
-- The benchmark has a second list, "whole jobs", with one task for each row that can be checked by a program. It uses pages of its own, so
+- The benchmark has a second list, "whole jobs" (built: `--whole-jobs`, seven tasks, see
+  [the benchmark](../benchmarks/README.md)), with one task for each row that can be checked by a program. It uses pages of its own, so
   that every run is the same and nothing private is touched. The results are published like the others: how many were done right, how long
   they took, and what they cost.
 - A row counts as done only if a real AI has done it on a real screen.

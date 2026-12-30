@@ -7,6 +7,7 @@ pub mod check;
 #[cfg(test)]
 mod fake_app;
 pub mod folder;
+pub mod jobs;
 pub mod options;
 mod pages;
 pub mod pretend;
