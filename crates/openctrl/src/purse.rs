@@ -48,16 +48,47 @@ fn today() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Deref;
 
-    fn purse(name: &str) -> Purse {
-        let folder = format!("openctrl-test-{}-purse-{name}", std::process::id());
-        Purse::new(&std::env::temp_dir().join(folder).join("new"))
+    /// A purse in a folder of its own, which is gone at the end.
+    struct Own {
+        folder: PathBuf,
+        purse: Purse,
     }
 
-    impl Drop for Purse {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(self.file.ancestors().nth(2).unwrap());
+    fn purse(name: &str) -> Own {
+        let folder = format!("openctrl-test-{}-purse-{name}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        let purse = Purse::new(&folder.join("new"));
+        Own { folder, purse }
+    }
+
+    impl Deref for Own {
+        type Target = Purse;
+
+        fn deref(&self) -> &Purse {
+            &self.purse
         }
+    }
+
+    impl Drop for Own {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    /// Other tests make one in a folder that is not theirs, such as the one for everything temporary.
+    #[test]
+    fn a_purse_that_is_gone_has_deleted_nothing() {
+        let around =
+            std::env::temp_dir().join(format!("openctrl-test-{}-gone", std::process::id()));
+        fs::create_dir_all(&around).unwrap();
+        let of_somebody_else = around.join("theirs");
+        fs::write(&of_somebody_else, "").unwrap();
+        drop(Purse::new(&around.join("openctrl")));
+        let is_there = of_somebody_else.exists();
+        let _ = fs::remove_dir_all(&around);
+        assert!(is_there);
     }
 
     /// Both days are long gone, so neither can be today.
