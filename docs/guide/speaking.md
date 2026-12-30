@@ -87,11 +87,15 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 
 | | |
 |---|---|
-| In which language | The name is the same in all. What you say after it is understood in the language you chose |
+| In which language | The name is the same in all. What you say after it is understood in the language you chose. If that is written in other letters than English and most Indian languages, such as Russian, Greek or Japanese, say only the name, and go on once the bar is there |
+| Your keyboard | Stays where it is. If you type in another app, you go on typing there |
+| How long the bar then listens | Until nobody has said a word for 10 seconds. After about two minutes, the next pause ends it. While a task runs, it goes on |
+| To speak for longer | Say the name again, or open the bar with its keys. With the keys the usual times count, see [above](#hands-free) |
+| If the bar opens and does nothing | It heard the name, but could not tell where your command began, so it did nothing. Say the command again, without the name |
 | If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey openctrl, stop" is "stop" |
 | If "Listen while the bar is open" is off | The bar listens anyway when you called it by its name |
 | During a task | The bar listens, so that you can say "stop" |
-| What it does not take for its name | "Open control panel", "open control center" and the like |
+| What it does not take for its name | "Open control panel", "open control center", "open control sheet" and the like |
 
 **What this means for you**
 
@@ -99,7 +103,9 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 - **Only this computer looks for the name,** also if you chose Sarvam. What is said without the name is forgotten when the sentence
   is over, and nothing is written down. The sentence with the name goes the usual way: with Sarvam, it goes there.
 - **The microphone goes off** while the computer is locked, while the display is dark, and while another app records, such as in a
-  call.
+  call. A Mac tells openctrl about other apps only from macOS 14.2 on. Its own screen recorder and movie player do not count.
+- **Something that only sounds like the name can open the bar.** That is why it leaves so soon. Until then it takes what it hears
+  for commands, as always when it is open.
 - **A Bluetooth headset** plays worse as long as its microphone is on. If it is the only microphone, openctrl does not wait for its
   name. It does if you choose the headset under "Microphone".
 - **Everybody in the room can call it.** After that, the same rules hold as always.

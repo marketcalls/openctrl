@@ -9,7 +9,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   agents.
 - **"Hey openctrl"** opens the bar, and what you say in the same breath is the first command. Switch it on under Settings, Speech,
   "Listen for its name". It is off at first, because the microphone then stays on. Only your computer looks for the name, and what
-  is said without it is forgotten. See [Speaking](guide/speaking.md#its-name).
+  is said without it is forgotten. Your keyboard stays in the app in which you type, and the bar leaves again after 10 seconds
+  without a word. See [Speaking](guide/speaking.md#its-name).
 - Settings: going back to an AI takes the model that you used there, not its first one. If you change the AI or the effort by voice,
   the open window shows it at once.
 - Settings: a model on your own computer is no longer shown as one that gets pictures. The row about the limit says how it is with

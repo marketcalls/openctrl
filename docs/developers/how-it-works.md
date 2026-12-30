@@ -126,6 +126,13 @@ thread that listens. The small model looks for the name in the first 2.5 seconds
 decides, and `Moment::Called` opens the bar. The microphone and the sound of that sentence go along to step 3 as `Carried`, but not
 if the computer played sound meanwhile. Without the setting, the microphone is off here.
 
+- The model that understands commands hears that sentence again and may write the name in another way. So `name::after_name` looks
+  for it more loosely, and without a name nothing of the sentence counts.
+- `Overlay::is_called` shows the bar without taking the keyboard.
+- `Body::was_called` makes the listening short: `QUIET_AFTER_CALL` and `LONG_AFTER_CALL` in `voice/hands_free.rs`. Once the person
+  opens the bar with a hand, `Router` forgets that it was called.
+- `Overlay::lets_go` makes openctrl deaf to its name while another one starts in its place, such as after an update.
+
 ### What the words can turn into
 
 `command::meant(&Wish, &apps)` gives a `Meaning`. It only accepts complete matches, so a sentence with something more in it goes

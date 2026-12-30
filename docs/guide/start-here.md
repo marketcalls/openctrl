@@ -55,7 +55,7 @@ bar says "This needs an AI" and has the button "Choose an AI".
 Speech becomes text on your own computer. English, Spanish, Italian and Portuguese come with the app. Other languages need one
 download. A speech service on the internet, Sarvam, is a choice in the settings and never the first one.
 
-## What it cannot do in 0.1.0
+## What it cannot do yet
 
 - **It waits for its name only if you want that.** "Hey openctrl" opens the bar once you switch on "Listen for its name" under
   "Speech". Until then you open it with keys or with the icon. It has not been tried with many voices yet.

@@ -33,6 +33,8 @@ const READ_IN_A_SECOND: usize = 15;
 const LONGEST_STAY: Duration = Duration::from_secs(60);
 /// Nobody had to say anything before, so the time without a word begins here.
 const STILL_READS: Duration = Duration::from_secs(60);
+/// The same after somebody has said its name. They can say it again, and it may have been a television.
+const STILL_CALLED: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -97,6 +99,10 @@ pub struct Overlay {
     news: Option<News>,
     /// The microphone was on for the bar, and nobody has turned it off.
     listened: bool,
+    /// It listens only because of its name.
+    was_called: bool,
+    /// Another openctrl is about to run in place of this one.
+    has_let_go: bool,
     /// With whether it listens again.
     comes_back: Option<(Back, bool)>,
 }
@@ -160,6 +166,8 @@ pub enum Listens {
     WithTheBar,
     /// The person clicked on the microphone.
     Asked,
+    /// Somebody said its name. If nobody goes on, that was a mistake, so it ends soon.
+    Called,
     Not,
 }
 
@@ -202,11 +210,16 @@ impl Overlay {
             asked_for_settings: false,
             news: None,
             listened: false,
+            was_called: false,
+            has_let_go: false,
             comes_back: None,
         };
         overlay.follow(cx);
-        cx.subscribe_self(|this, wish: &Listens, _| this.listened &= *wish != Listens::Not)
-            .detach();
+        cx.subscribe_self(|this, wish: &Listens, _| {
+            this.listened &= *wish != Listens::Not;
+            this.was_called = *wish == Listens::Called;
+        })
+        .detach();
         cx.subscribe(&overlay.numbers, |this, _, _: &numbers::Left, cx| {
             this.numbers_left(cx);
         })
@@ -289,6 +302,14 @@ impl Overlay {
         self.listened
     }
 
+    /// Whether another openctrl is about to run in place of this one. Or both would hear the next command and carry it out.
+    pub fn lets_go(&mut self, lets_go: bool, cx: &mut Context<Self>) {
+        self.has_let_go = lets_go;
+        if lets_go {
+            cx.emit(Listens::Not);
+        }
+    }
+
     /// Call it before the window is there, after something that has ended the listening. The keyboard stays where it is: loading
     /// took a while, and the person may be writing somewhere else by now.
     pub fn come_back(&mut self, back: Back, listens: bool) {
@@ -298,9 +319,7 @@ impl Overlay {
     /// The person speaks to the bar. Returns whether they can see that.
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
         if matches!(moment, Moment::Called) {
-            self.come(cx);
-            cx.emit(Listens::Asked); // also for whoever does not want that each time
-            return true;
+            return self.is_called(cx);
         }
         if matches!(moment, Moment::Starting) {
             // The keys that they hold have closed the bar if it was open.
@@ -317,11 +336,15 @@ impl Overlay {
             }
             // During a long task the person may still want to say something, and after it they read first.
             Moment::Quiet => {
-                let is_new = |bar: &Bar| bar.shown_for(cx) < STILL_READS;
+                let still = match self.was_called {
+                    true => STILL_CALLED,
+                    false => STILL_READS,
+                };
+                let is_new = |bar: &Bar| bar.shown_for(cx) < still;
                 return self.is_working() || window.read(cx).is_ok_and(is_new);
             }
             Moment::Open(_) => {
-                self.listened |= self.wanted != State::Hidden;
+                self.listened |= self.wanted != State::Hidden && !self.was_called;
                 self.wanted != State::Hidden
             }
             _ => self.wanted != State::Hidden,
@@ -336,6 +359,21 @@ impl Overlay {
         };
         let is_seen = is_visible && window.update(cx, hears).is_ok();
         is_seen || is_over
+    }
+
+    /// Somebody said its name, or something that sounds like it. The person may be typing somewhere else right now, so the keyboard
+    /// stays where it is.
+    fn is_called(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.has_let_go {
+            return false;
+        }
+        if self.wanted == State::Hidden {
+            self.want(State::Watching, cx);
+            // It waits for as long as it listens.
+            self.leaving = Some(self.leave_after(DONE_STAYS, cx));
+        }
+        cx.emit(Listens::Called);
+        true
     }
 
     /// The person sees it when the bar opens the next time.
@@ -1930,10 +1968,82 @@ mod tests {
         let desk = Desk::with(by_click(), Ok(()), cx);
         let wanted = wishes(&desk, cx);
         assert!(hear(&desk, Moment::Called, cx), "it goes on");
-        assert_eq!(desk.state(cx), State::Typing);
-        assert_eq!(*wanted.borrow(), [Listens::Asked]);
+        assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));
         assert!(hear(&desk, says("open the browser"), cx));
+    }
+
+    /// It may be a mistake, and the person may be typing a password into another app right now.
+    #[gpui::test]
+    fn its_name_never_takes_the_keyboard(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        hear(&desk, Moment::Called, cx);
+        assert_eq!(desk.state(cx), State::Watching);
+    }
+
+    #[gpui::test]
+    fn its_name_leaves_the_keyboard_with_whoever_types_in_the_bar(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        desk.press(1, cx);
+        hear(&desk, Moment::Called, cx);
+        assert_eq!(desk.state(cx), State::Typing);
+    }
+
+    #[gpui::test]
+    fn a_bar_that_was_called_by_mistake_leaves_again(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        hear(&desk, Moment::Called, cx);
+        hear(&desk, open(), cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Watching, "it still listens");
+        assert!(!hear(&desk, Moment::Quiet, cx));
+        let why = String::new();
+        hear(&desk, Moment::Closed { why, pauses: false }, cx);
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+        assert_eq!(desk.state(cx), State::Hidden);
+    }
+
+    /// Or a television would always be listened to for a whole minute.
+    #[gpui::test]
+    fn after_a_call_it_only_goes_on_for_a_task(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        hear(&desk, Moment::Called, cx);
+        hear(&desk, open(), cx);
+        hear(&desk, says("open"), cx);
+        let words = "open the attic".to_string();
+        hear(&desk, Moment::Over(words.into()), cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        cx.executor().advance_clock(Duration::from_secs(300));
+        assert!(hear(&desk, Moment::Quiet, cx));
+        desk.engine.works.set(false);
+        desk.show(done(), cx);
+        assert!(hear(&desk, Moment::Quiet, cx), "they may go on after it");
+        cx.executor().advance_clock(Duration::from_secs(10));
+        assert!(!hear(&desk, Moment::Quiet, cx));
+        assert!(!desk.overlay.read_with(cx, |it, _| it.listened()));
+        // Whoever clicks on the microphone is there.
+        desk.overlay.update(cx, |_, cx| cx.emit(Listens::Asked));
+        hear(&desk, open(), cx);
+        assert!(hear(&desk, Moment::Quiet, cx));
+        assert!(desk.overlay.read_with(cx, |it, _| it.listened()));
+    }
+
+    #[gpui::test]
+    fn while_another_openctrl_starts_this_one_has_no_name(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        let lets_go = |lets_go, cx: &mut TestAppContext| {
+            desk.overlay
+                .update(cx, |overlay, cx| overlay.lets_go(lets_go, cx));
+        };
+        lets_go(true, cx);
+        assert!(!hear(&desk, Moment::Called, cx));
+        assert_eq!(*wanted.borrow(), [Listens::Not]);
+        lets_go(false, cx);
+        assert!(hear(&desk, Moment::Called, cx));
     }
 
     /// It stays where it is, with its Stop button, and hears "stop".
@@ -1948,7 +2058,7 @@ mod tests {
         wanted.borrow_mut().clear();
         assert!(hear(&desk, Moment::Called, cx));
         assert_eq!(desk.state(cx), before);
-        assert_eq!(*wanted.borrow(), [Listens::Asked]);
+        assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));
     }
 

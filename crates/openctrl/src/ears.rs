@@ -130,7 +130,7 @@ impl RealEars {
                 watch: None,
                 names: Names::new(apps::installed),
                 waits_with: None,
-                carried: RefCell::default(),
+                carried: None,
                 asked: false,
             };
             listener.run(&received);
@@ -155,6 +155,13 @@ impl Ears for RealEars {
         self.is_wanted.store(true, Ordering::Relaxed);
         if let Some(order) = self.router.hands_free(asked) {
             let _ = self.orders.send(order); // without the thread there is nobody to listen anyway
+        }
+    }
+
+    /// Whoever starts openctrl anew after a fault has not said its name.
+    fn answer(&self) {
+        if let Some(order) = self.router.called() {
+            let _ = self.orders.send(order);
         }
     }
 
@@ -193,7 +200,7 @@ struct Listener {
     /// Recognizes the name of openctrl, beside the one above, so that a larger model does not have to be loaded anew each time.
     waits_with: Option<Speech>,
     /// The microphone that heard the name, with all that was said since.
-    carried: RefCell<Option<Carried>>,
+    carried: Option<Carried>,
     /// Whether the system was told to ask for the microphone, because of the name.
     asked: bool,
 }
@@ -209,7 +216,8 @@ impl Listener {
             } else {
                 LOOK_AGAIN
             };
-            match self.next_order(orders, limit) {
+            let next = or_only_orders(orders, limit, || self.next_order(orders, limit));
+            match next {
                 Ok(Order::Begin {
                     key,
                     changes,
@@ -246,9 +254,10 @@ impl Listener {
         orders: &Receiver<Order>,
         limit: Duration,
     ) -> Result<Order, RecvTimeoutError> {
-        *self.carried.get_mut() = None;
+        self.carried = None;
         let set = home::look(&self.folder).map(|settings| settings.speech);
-        let set = set.filter(|set| set.wakes);
+        // The switch is only there for whoever can be understood, and nobody else could turn the microphone off.
+        let set = set.filter(|set| set.wakes && self.understands());
         let model = set.as_ref().and_then(|_| self.models.ready_for_the_name());
         let (Some(set), Some(model)) = (set, model) else {
             self.waits_with = None;
@@ -302,7 +311,7 @@ impl Listener {
         let next = next_or_name(&mut place, orders, &waits, &mut has_to_look, &mut called);
         let (order, carried) = next;
         if matches!(order, Ok(Order::HandsFree { .. })) {
-            *self.carried.get_mut() = carried;
+            self.carried = carried;
         }
         order
     }
@@ -377,19 +386,15 @@ impl Listener {
             router.pauses(number, true);
             ended
         };
+        // After a call nobody waits until the computer is open again.
+        let is_locked = || !router.was_called() && session::is_locked();
         let is_back = || {
             let settings = home::look(&folder);
             let wanted = settings.and_then(|settings| settings.speech.microphone);
             let used = lock(&used).clone();
             microphone::list().is_ok_and(|all| is_back(used.as_deref(), &all, wanted.as_deref()))
         };
-        listen_again_and_again(
-            changes,
-            &Waits::default(),
-            listen,
-            session::is_locked,
-            is_back,
-        );
+        listen_again_and_again(changes, &Waits::default(), listen, is_locked, is_back);
     }
 
     /// The same after a fault. Without this thread, nobody would be heard any more until openctrl starts anew.
@@ -427,10 +432,14 @@ impl Listener {
         };
         let before = self.before.clone();
         // In what is dictated, a word that sounds like an app is more likely just that word.
-        let names = match aim {
+        let mut names = match aim {
             Aim::Bar => self.names.now(set.map_or(&[], |set| &set.sites)),
             Aim::Field => Vec::new(),
         };
+        let carried = self.carried.take();
+        if carried.is_some() {
+            names.extend(name::EXPECTED.map(String::from));
+        }
         let mut body = ThisComputer {
             names,
             service: service.map(|service| Service {
@@ -446,9 +455,9 @@ impl Listener {
             speech: self.speech.as_ref(),
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
-            works: &self.router.works,
+            router: &self.router,
             microphone: &self.microphone,
-            carried: &self.carried,
+            carried,
             locked: (None, false),
         };
         let show = &self.show;
@@ -495,6 +504,15 @@ fn unless_it_breaks(
             Ended::ForGood
         }
     })
+}
+
+/// The same for waiting. What breaks once may do so each time, so for a while only orders count then.
+fn or_only_orders<T>(
+    orders: &Receiver<T>,
+    limit: Duration,
+    wait: impl FnOnce() -> Result<T, RecvTimeoutError>,
+) -> Result<T, RecvTimeoutError> {
+    catch_unwind(AssertUnwindSafe(wait)).unwrap_or_else(|_| orders.recv_timeout(limit))
 }
 
 /// Whether the microphone that it listened with is the one that it would take now.
@@ -587,11 +605,11 @@ struct ThisComputer<'a> {
     notes: PathBuf,
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
-    works: &'a AtomicBool,
+    router: &'a Router,
     /// The one that is on.
     microphone: &'a Mutex<Option<String>>,
-    /// One that is on already, because it heard the name.
-    carried: &'a RefCell<Option<Carried>>,
+    /// One that is on already, because it heard the name. It goes off with this, also if nobody ever took it.
+    carried: Option<Carried>,
     /// Whether it was, and when that was asked.
     locked: (Option<Instant>, bool),
 }
@@ -674,6 +692,10 @@ impl Body for ThisComputer<'_> {
         Ok(Box::new(recording))
     }
 
+    fn was_called(&self) -> bool {
+        self.router.was_called()
+    }
+
     fn had_microphone(&self) -> bool {
         lock(self.microphone).is_some()
     }
@@ -702,7 +724,7 @@ impl Body for ThisComputer<'_> {
     }
 
     fn works(&mut self) -> bool {
-        self.works.load(Ordering::Relaxed)
+        self.router.works.load(Ordering::Relaxed)
     }
 
     /// Asked for every bit of sound, and the system takes a moment for each answer.
@@ -826,6 +848,8 @@ struct Held {
     pauses: bool,
     /// The person wants it now, and it did not only begin because the bar opened.
     asked: bool,
+    /// Only because somebody said the name. Any hand makes it a usual one.
+    called: bool,
     changes: Sender<Change>,
 }
 
@@ -857,6 +881,7 @@ impl Router {
                 key: Some(key),
                 pauses: false,
                 asked: true,
+                called: false,
                 changes: send,
             }) {
                 let _ = before.changes.send(CLOSE);
@@ -873,6 +898,19 @@ impl Router {
 
     /// Nothing if someone holds a key right now, or it listens already.
     fn hands_free(&self, asked: bool) -> Option<Order> {
+        self.without_key(asked, false)
+    }
+
+    /// The same because of the name.
+    fn called(&self) -> Option<Order> {
+        self.without_key(true, true)
+    }
+
+    fn was_called(&self) -> bool {
+        self.current().as_ref().is_some_and(|held| held.called)
+    }
+
+    fn without_key(&self, asked: bool, called: bool) -> Option<Order> {
         let mut current = self.current();
         match current.take_if(|held| held.pauses) {
             Some(waits) => {
@@ -881,6 +919,7 @@ impl Router {
             None => {
                 if let Some(held) = &mut *current {
                     held.asked |= asked; // it may not have begun yet
+                    held.called &= called;
                     return None;
                 }
             }
@@ -892,6 +931,7 @@ impl Router {
             key: None,
             pauses: false,
             asked,
+            called,
             changes: send,
         });
         Some(Order::HandsFree {
@@ -1193,6 +1233,38 @@ mod tests {
         assert!(order(false).is_some());
         assert!(!router.is_asked(opened));
         assert_eq!(order(true), None, "the next one is still there");
+    }
+
+    /// Then the usual limits count again.
+    #[test]
+    fn a_hand_turns_a_call_into_listening_for_as_long_as_they_want() {
+        let router = Router::default();
+        assert!(!router.was_called());
+        assert!(router.called().is_some());
+        assert!(router.was_called());
+        assert!(router.called().is_none(), "it listens already");
+        assert!(router.was_called());
+        assert!(router.hands_free(false).is_none(), "the bar was opened");
+        assert!(!router.was_called());
+        assert!(router.called().is_none());
+        assert!(!router.was_called(), "the name takes nothing away");
+        let _ = begun(router.pass_on(BAR, Change::Begin));
+        assert!(!router.was_called());
+    }
+
+    /// Or nobody would be heard any more until openctrl starts anew.
+    #[test]
+    fn a_fault_while_waiting_for_the_name_does_not_end_the_listening() {
+        let (send, orders) = channel();
+        let limit = Duration::from_millis(50);
+        send.send(1).unwrap();
+        let next = or_only_orders(&orders, limit, || std::panic::resume_unwind(Box::new(())));
+        assert_eq!(next, Ok(1));
+        let since = Instant::now();
+        let next = or_only_orders(&orders, limit, || std::panic::resume_unwind(Box::new(())));
+        assert_eq!(next, Err(RecvTimeoutError::Timeout));
+        assert!(since.elapsed() >= limit, "not again and again");
+        assert_eq!(or_only_orders(&orders, limit, || Ok(2)), Ok(2));
     }
 
     fn why_it_closed(moments: &mut UnboundedReceiver<(Aim, Moment)>, end: Instant) -> String {

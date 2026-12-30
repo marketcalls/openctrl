@@ -331,7 +331,8 @@ never leaves this computer." The row appears once speech is ready and the Englis
 
 If openctrl was never allowed to use the microphone, the system asks you when you switch this on. While it is on, the sentence at
 the end of the page says that openctrl listens "for its name all the time". When the microphone goes off all the same, and what it
-means for a headset: [Speaking](speaking.md#its-name).
+means for a headset: [Speaking](speaking.md#its-name). While openctrl cannot understand commands, such as without a model for your
+language, it does not wait for its name either.
 
 ### Give a command
 

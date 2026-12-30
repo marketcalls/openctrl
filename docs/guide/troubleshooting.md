@@ -86,6 +86,8 @@ If nothing at all happens:
 3. **Is a Bluetooth headset your only microphone?** Then openctrl waits for its name only if you choose the headset under
    "Microphone", because music sounds worse meanwhile.
 4. **Say it as "open control",** close to the microphone. Noise behind your voice makes it harder.
+5. **The bar opens, but nothing happens?** Then openctrl could not tell where your command began. Say it again, without the name.
+6. **The bar leaves after a moment?** After its name it listens until 10 seconds pass without a word. Say the name again.
 
 These keys type what you say into a text field. Choose one in Settings, Speech, "Speak into any text field":
 

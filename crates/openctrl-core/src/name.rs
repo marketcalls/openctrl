@@ -78,15 +78,23 @@ const CONTROL: [&str; 20] = [
 ];
 const AT_ONCE: [&str; 3] = ["openctrl", "opencontrol", "opencontrols"];
 /// After these two words it is something of the computer, or a sentence about something else.
-const GOES_ON: [&str; 17] = [
+const GOES_ON: [&str; 29] = [
     "panel", "panels", "center", "centre", "room", "rooms", "setting", "settings", "tower", "key",
-    "keys", "group", "system", "of", "over", "for", "to",
+    "keys", "group", "system", "sheet", "sheets", "menu", "menus", "app", "apps", "window",
+    "windows", "file", "files", "document", "bar", "of", "over", "for", "to",
 ];
+
+/// What other models make of "control" now and then, after "open and".
+const ROLL: [&str; 7] = ["roll", "rolls", "role", "troll", "floor", "lock", "drol"];
+const JOINS: [&str; 4] = ["and", "in", "an", "on"];
+/// So many words may stand before the name where somebody has heard it: "of the open control".
+const BEFORE: usize = 3;
 
 /// Whether the words begin with the name. They may be only the first ones of a sentence.
 pub fn calls(words: &str) -> Option<Called> {
-    let name = find(words)?;
-    let is_sure = name.greeted || !rest(words, &name.place).is_empty();
+    let said = split(words);
+    let name = find(words, &said)?;
+    let is_sure = name.is_one_word || name.last + 1 < said.len();
     Some(if is_sure {
         Called::Surely
     } else {
@@ -94,27 +102,66 @@ pub fn calls(words: &str) -> Option<Called> {
     })
 }
 
-/// What is said to openctrl, without its name before it.
+/// What is said to openctrl, without its name before it. "Open control sheet" may mean a sheet, so it stays as it is.
 pub fn without_name(words: &str) -> &str {
-    find(words).map_or(words, |name| rest(words, &name.place))
+    let mut left = words;
+    loop {
+        let said = split(left);
+        let Some(name) = find(left, &said) else {
+            return left;
+        };
+        let end = said[name.last].1.end;
+        let next = said.get(name.last + 1);
+        let has_sign = next.is_some_and(|next| !left[end..next.1.start].trim().is_empty());
+        // Of a game, or on a page.
+        let is_many = said[name.last].0 == "controls";
+        if is_many && !(name.is_greeted || has_sign) {
+            return left;
+        }
+        left = rest(left, end);
+    }
+}
+
+/// The same for a sentence in which another model has heard the name already, so it is there, however it is written now. Nothing if
+/// it cannot be found: then nobody knows where the order begins.
+pub fn after_name(words: &str) -> Option<&str> {
+    let said = split(words);
+    let is = |at: usize, of: &[&str]| said.get(at).is_some_and(|it| of.contains(&it.0.as_str()));
+    let sounds_like_it =
+        |at: usize| (is(at, &OPEN) && is(at + 1, &JOINS) && is(at + 2, &ROLL)).then_some(at + 2);
+    let last = (0..=BEFORE).find_map(|at| ends(words, &said, at));
+    let last = last.or_else(|| (0..=BEFORE).find_map(sounds_like_it))?;
+    Some(without_name(rest(words, said[last].1.end)))
 }
 
 struct Name {
-    /// With the greeting.
-    place: Range<usize>,
-    greeted: bool,
+    /// The number of its last word.
+    last: usize,
+    is_greeted: bool,
+    /// No other words sound like that.
+    is_one_word: bool,
 }
 
-fn rest<'a>(words: &'a str, name: &Range<usize>) -> &'a str {
-    words[name.end..].trim_start_matches(is_between)
+fn rest(words: &str, end: usize) -> &str {
+    words[end..].trim_start_matches(is_between)
 }
 
-fn find(words: &str) -> Option<Name> {
-    let said = split(words);
+type Said = (String, Range<usize>);
+
+fn find(words: &str, said: &[Said]) -> Option<Name> {
     let is = |at: usize, of: &[&str]| said.get(at).is_some_and(|it| of.contains(&it.0.as_str()));
     let greetings = (0..).take_while(|at| is(*at, &GREETINGS)).count();
-    let greeted = greetings > 0;
-    let start = greetings + usize::from(!greeted && is(0, &MISHEARD));
+    let start = greetings + usize::from(greetings == 0 && is(0, &MISHEARD));
+    Some(Name {
+        last: ends(words, said, start)?,
+        is_greeted: start > 0,
+        is_one_word: is(start, &AT_ONCE),
+    })
+}
+
+/// The last word of the name, if it begins with the word `start`.
+fn ends(words: &str, said: &[Said], start: usize) -> Option<usize> {
+    let is = |at: usize, of: &[&str]| said.get(at).is_some_and(|it| of.contains(&it.0.as_str()));
     let last = if is(start, &AT_ONCE) {
         start
     } else if is(start, &OPEN) && is(start + 1, &CONTROL) {
@@ -122,18 +169,11 @@ fn find(words: &str) -> Option<Name> {
     } else {
         return None;
     };
-    let end = said[last].1.end;
     // A sign between them ends the name, so the next word belongs to something new.
-    let is_next = said
-        .get(last + 1)
-        .is_some_and(|next| words[end..next.1.start].trim().is_empty());
-    if is_next && is(last + 1, &GOES_ON) {
-        return None;
-    }
-    Some(Name {
-        place: 0..end,
-        greeted,
-    })
+    let goes_on = said.get(last + 1).is_some_and(|next| {
+        words[said[last].1.end..next.1.start].trim().is_empty() && is(last + 1, &GOES_ON)
+    });
+    (!goes_on).then_some(last)
 }
 
 /// Whether it stands between two words. A sign such as that of a currency belongs to what comes next.
@@ -142,7 +182,7 @@ fn is_between(letter: char) -> bool {
 }
 
 /// The words in small letters and where they are, without the signs around them.
-fn split(words: &str) -> Vec<(String, Range<usize>)> {
+fn split(words: &str) -> Vec<Said> {
     let parts = words.split(is_between);
     let parts = parts.filter(|part| !part.is_empty());
     let at = |part: &str| part.as_ptr() as usize - words.as_ptr() as usize;
@@ -227,19 +267,90 @@ mod tests {
         }
     }
 
+    /// Said to the open bar. Nobody needs the name there, so what may mean something else stays whole.
+    #[test]
+    fn a_command_that_only_begins_like_the_name_keeps_its_words() {
+        // Many models write no signs.
+        let said = "open control take a screenshot";
+        assert_eq!(without_name(said), "take a screenshot");
+        assert_eq!(without_name("Open controls, scroll down"), "scroll down");
+        for said in [
+            "open control window",
+            "open control file in the editor",
+            "Open control sheet",
+            "open control menu",
+            "Open Control app",
+            "Open controls",
+            "Open controls.",
+            "open controls in the browser",
+        ] {
+            assert_eq!(without_name(said), said);
+        }
+    }
+
+    #[test]
+    fn the_name_may_be_said_twice() {
+        let said = "Hey open control, hey openctrl, open the browser";
+        assert_eq!(without_name(said), "open the browser");
+        assert_eq!(after_name(said), Some("open the browser"));
+        assert_eq!(
+            without_name("Hey openctrl, open control panel"),
+            "open control panel"
+        );
+    }
+
+    /// The small model has heard the name, and now another one writes down the same sound. As they wrote it for computer voices.
+    #[test]
+    fn where_the_name_was_heard_it_is_found_however_it_is_written() {
+        for (said, meant) in [
+            ("K open control open the browser", "open the browser"),
+            ("K open control", ""),
+            ("Hit open control, open the browser", "open the browser"),
+            ("Of the open control slow down", "slow down"),
+            ("A open and lock stop", "stop"),
+            ("Hey, open and roll, stop!", "stop!"),
+            ("Open and roll what time visit.", "what time visit."),
+            ("Oakley open and floor sclaw down.", "sclaw down."),
+            ("They opened and floor, stop!", "stop!"),
+            ("Open control what time is it", "what time is it"),
+            ("Open controls scroll down", "scroll down"),
+            ("ஹே ஓபன் கண்ட்ரோல் பிரவுசர் திற", "பிரவுசர் திற"),
+        ] {
+            assert_eq!(after_name(said), Some(meant), "{said}");
+        }
+    }
+
+    /// Then nobody knows where the order begins, and a wrong one would run.
+    #[test]
+    fn without_the_name_nothing_of_the_sentence_counts() {
+        for said in [
+            "",
+            "Hey",
+            "Hey open",
+            "Hey open control panel",
+            "Hey open patrol delete it",
+            "open the browser",
+            "please go to the shop and open control",
+        ] {
+            assert_eq!(after_name(said), None, "{said}");
+        }
+    }
+
     #[test]
     fn a_model_is_told_to_expect_what_counts_as_the_name() {
         assert!(EXPECTED.iter().all(|it| calls(it).is_some()));
     }
 
-    /// The bar opens at the first of the two moments that is sure.
+    /// "Panel" may still come, also after a greeting.
     #[test]
-    fn a_greeting_makes_it_sure() {
+    fn the_next_word_makes_it_sure() {
         for (said, called) in [
-            ("Hey open control", Some(Called::Surely)),
-            ("Hi, open ctrl", Some(Called::Surely)),
+            ("Hey open control", Some(Called::Perhaps)),
+            ("Hi, open ctrl", Some(Called::Perhaps)),
+            ("Hey openctrl", Some(Called::Surely)),
+            ("Hey open control, open", Some(Called::Surely)),
             ("Okay openctrl, stop", Some(Called::Surely)),
-            ("ஹே ஓபன் கண்ட்ரோல்", Some(Called::Surely)),
+            ("ஹே ஓபன் கண்ட்ரோல்", Some(Called::Perhaps)),
             ("open control", Some(Called::Perhaps)),
             ("Pay open control", Some(Called::Perhaps)),
             ("Open control, stop", Some(Called::Surely)),

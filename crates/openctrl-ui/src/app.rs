@@ -110,6 +110,7 @@ fn listen(
     cx.subscribe(overlay, move |_, wish: &Listens, _| match wish {
         Listens::WithTheBar => wishes.listen(false),
         Listens::Asked => wishes.listen(true),
+        Listens::Called => wishes.answer(),
         Listens::Not => wishes.rest(),
     })
     .detach();
@@ -254,8 +255,8 @@ impl Windows {
     /// Another openctrl is about to run. Two icons, or keys that belong to one that is about to end, would only confuse.
     fn let_go(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
-        // Or both would hear the next command and carry it out.
-        self.overlay.update(cx, |_, cx| cx.emit(Listens::Not));
+        self.overlay
+            .update(cx, |overlay, cx| overlay.lets_go(true, cx));
         self.preferences
             .update(cx, |preferences, _| preferences.let_go_of_shortcut());
     }
@@ -308,10 +309,12 @@ impl Windows {
             let _ = preferences.use_shortcut(); // if they are gone by now, the menu still opens the bar
             preferences.set_not_again(Some(DID_NOT_START), cx);
         });
-        if listens {
-            self.overlay
-                .update(cx, |_, cx| cx.emit(Listens::WithTheBar));
-        }
+        self.overlay.update(cx, |overlay, cx| {
+            overlay.lets_go(false, cx);
+            if listens {
+                cx.emit(Listens::WithTheBar);
+            }
+        });
     }
 
     /// The first start.
@@ -534,6 +537,47 @@ mod tests {
         assert_eq!((desk.icons.get(), desk.why_not(cx)), (1, None));
     }
 
+    /// The listening that begins with the name ends sooner, so it has to be asked for in another way than by a click.
+    #[gpui::test]
+    fn each_way_to_ask_for_the_bar_reaches_the_ears(cx: &mut TestAppContext) {
+        #[derive(Default)]
+        struct Told(RefCell<Vec<&'static str>>);
+        impl Ears for Told {
+            fn moments(&self) -> Option<UnboundedReceiver<(Aim, Moment)>> {
+                Some(unbounded().1)
+            }
+            fn listen(&self, asked: bool) {
+                let how = if asked {
+                    "after a click"
+                } else {
+                    "with the bar"
+                };
+                self.0.borrow_mut().push(how);
+            }
+            fn answer(&self) {
+                self.0.borrow_mut().push("after its name");
+            }
+            fn rest(&self) {
+                self.0.borrow_mut().push("not");
+            }
+            fn stop(&self) {}
+            fn works(&self, _: bool) {}
+        }
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        let ears = Rc::<Told>::default();
+        cx.update(|cx| listen(ears.clone(), &desk.preferences, &desk.overlay, cx));
+        for wish in [
+            Listens::WithTheBar,
+            Listens::Asked,
+            Listens::Called,
+            Listens::Not,
+        ] {
+            desk.overlay.update(cx, |_, cx| cx.emit(wish));
+        }
+        let told = ["with the bar", "after a click", "after its name", "not"];
+        assert_eq!(*ears.0.borrow(), told);
+    }
+
     #[gpui::test]
     fn if_it_does_not_open_again_this_one_still_works(cx: &mut TestAppContext) {
         let updater = FakeUpdater {
@@ -560,6 +604,10 @@ mod tests {
             (desk.icons.get(), desk.why_not(cx)),
             (2, Some(DID_NOT_START))
         );
+        let called = desk
+            .overlay
+            .update(cx, |overlay, cx| overlay.hear(Moment::Called, cx));
+        assert!(called, "and it has its name again");
         desk.open_again(cx);
         cx.run_until_parked();
         assert_eq!(desk.did().len(), 1, "it can be tried again");

@@ -8,7 +8,7 @@ mod wake;
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
-use openctrl_core::name::without_name;
+use openctrl_core::name::{after_name, without_name};
 use openctrl_core::sentence::Sentences;
 use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
@@ -34,6 +34,8 @@ pub trait Body {
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble>;
     /// Whether one was on since the bar was opened. If it goes away, that very one is waited for.
     fn had_microphone(&self) -> bool;
+    /// Whether somebody called openctrl by its name, and not with a hand. That may have been a mistake.
+    fn was_called(&self) -> bool;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
     /// By host, as the person has set them.
@@ -54,6 +56,10 @@ pub trait Body {
 pub trait Microphone {
     fn next(&mut self, limit: Duration) -> Option<Event>;
     fn hears(&self) -> bool;
+    /// Whether the first sentence is one in which somebody has heard the name of openctrl.
+    fn begins_with_name(&self) -> bool {
+        false
+    }
     /// Turns it off and gives the rest.
     fn finish(self: Box<Self>) -> Vec<f32>;
 }
@@ -100,6 +106,28 @@ fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard
             other => other,
         };
         let _ = tell.send(heard); // nobody waits for them any more
+    })
+}
+
+/// The same for a sentence in which another model has heard the name, so that it was meant for openctrl only from there on. If the
+/// name is not found any more, nothing of it counts, or a piece of the name would become part of the order.
+fn tells_what_follows_the_name(
+    sites: Vec<String>,
+    tell: Sender<Heard>,
+) -> Box<dyn FnMut(Heard) + Send> {
+    let mut tell = tells_the_bar(sites, tell);
+    let known = |words: String| after_name(&words).unwrap_or_default().to_string();
+    Box::new(move |heard| {
+        tell(match heard {
+            Heard::SoFar(words) => Heard::SoFar(known(words)),
+            Heard::Final(words) => Heard::Final(known(words)),
+            // The words alone are understood as well.
+            Heard::English(words) => match after_name(&words) {
+                Some(words) => Heard::English(words.to_string()),
+                None => return,
+            },
+            other => other,
+        });
     })
 }
 
@@ -382,6 +410,8 @@ pub mod tests {
         pub no_microphone: Option<Trouble>,
         pub no_recognizer: bool,
         pub had_microphone: bool,
+        pub was_called: bool,
+        pub begins_with_name: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
@@ -411,6 +441,8 @@ pub mod tests {
                 no_microphone: None,
                 no_recognizer: false,
                 had_microphone: false,
+                was_called: false,
+                begins_with_name: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
                 call: Rc::default(),
@@ -469,6 +501,7 @@ pub mod tests {
     }
 
     struct Sound {
+        begins_with_name: bool,
         did: Did,
         next: Rc<RefCell<VecDeque<Next>>>,
         keys: Sender<Change>,
@@ -547,11 +580,16 @@ pub mod tests {
                 loses: self.loses.clone(),
                 piece: self.piece,
                 heard: false,
+                begins_with_name: self.begins_with_name,
             }))
         }
 
         fn had_microphone(&self) -> bool {
             self.had_microphone
+        }
+
+        fn was_called(&self) -> bool {
+            self.was_called
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
@@ -642,6 +680,10 @@ pub mod tests {
 
         fn hears(&self) -> bool {
             self.heard
+        }
+
+        fn begins_with_name(&self) -> bool {
+            self.begins_with_name
         }
 
         fn finish(self: Box<Self>) -> Vec<f32> {

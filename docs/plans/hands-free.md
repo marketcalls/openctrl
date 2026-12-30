@@ -179,7 +179,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 
 ## What keeps a person from relying on it
 
-- Its name opens the bar only for people who switched that on. For all others the first press of the shortcut needs a hand.
+- Its name opens the bar only for people who switched that on, and then it listens for a short time. For all others the first press
+  of the shortcut needs a hand.
 - An app that shows its controls to nobody has no names and no numbers. There the grid helps, and an AI that can see. On a Mac,
   both need the permission for Screen Recording.
 - Loud sound from the computer itself covers the words. Then "stop" and "pause" are heard best in a quiet moment, and the held keys

@@ -14,6 +14,9 @@ pub trait Ears {
     /// Hands-free from now on, for the bar. Only a person who asked for it hears why that is not possible yet.
     fn listen(&self, asked: bool);
 
+    /// The same because of its name. It ends soon if nobody goes on.
+    fn answer(&self);
+
     /// Not hands-free any more. A key that is held still counts.
     fn rest(&self);
 

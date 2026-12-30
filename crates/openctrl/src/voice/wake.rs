@@ -14,6 +14,8 @@ const PAUSE: Duration = Duration::from_millis(300);
 const LONGEST: usize = SAMPLES_A_SECOND * 5 / 2;
 /// Samples from one question whether anybody may be heard to the next. Each takes a few thousandths of a second.
 const LOOK_AGAIN: usize = 2 * SAMPLES_A_SECOND;
+/// The same while somebody speaks, to whether the computer plays. Between two words of a film it may just be quiet.
+const PLAYS_AGAIN: usize = SAMPLES_A_SECOND / 5;
 /// For the rest of the words. The recognizer has its own limits, but nobody should miss the next sentence for that long.
 const ANSWER: Duration = Duration::from_secs(2);
 /// So many in a row, and the next one would be lost as well.
@@ -101,6 +103,9 @@ pub fn next_or_name<T, P: Place>(
 
 /// Asks `is_over` all the time, because a key that is held needs the microphone at once.
 pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool) -> Waited {
+    if is_over() {
+        return Waited::Over;
+    }
     if place.is_private() {
         return Waited::Private;
     }
@@ -110,8 +115,8 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
     let mut sentences = Sentences::default();
     let mut now: Option<Sentence> = None;
     let (mut since_look, mut lost_in_a_row) = (0, 0);
-    // When this sentence began. It is too short for another look before its end.
-    let mut has_played = false;
+    // Since this sentence began.
+    let (mut has_played, mut since_played) = (false, 0);
     loop {
         if is_over() {
             return Waited::Over;
@@ -132,10 +137,10 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
         }
         // Once more after the last part, because the words come a little later than the sound.
         for part in parts.into_iter().map(Some).chain([None]) {
-            let is_over = matches!(part, Some(Part::Ends));
+            let ends = matches!(part, Some(Part::Ends));
             match part {
                 Some(Part::Begins(sound)) => {
-                    has_played = place.plays();
+                    (has_played, since_played) = (place.plays(), 0);
                     let Some(sentence) = Sentence::begin(place, sound) else {
                         return Waited::Broken;
                     };
@@ -143,6 +148,10 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
                 }
                 Some(Part::GoesOn(sound)) => {
                     if let Some(sentence) = &mut now {
+                        since_played += sound.len();
+                        if since_played >= PLAYS_AGAIN {
+                            (has_played, since_played) = (has_played || place.plays(), 0);
+                        }
                         sentence.hear(sound);
                     }
                 }
@@ -151,13 +160,14 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
             let Some(sentence) = &mut now else {
                 continue;
             };
-            let found = if is_over || sentence.sound.len() >= LONGEST {
-                sentence.end()
+            let found = if ends || sentence.sound.len() >= LONGEST {
+                sentence.end(is_over)
             } else {
                 sentence.catch_up()
             };
             match found {
                 Found::Nothing => continue,
+                Found::Interrupted => return Waited::Over,
                 Found::Name if has_played || place.plays() => return Waited::Called(None),
                 Found::Name => {
                     let sound = Some(std::mem::take(&mut sentence.sound));
@@ -181,6 +191,8 @@ enum Found {
     Nothing,
     Name,
     NoName,
+    /// Something else has to be done, and nobody waits for the words.
+    Interrupted,
     Lost(Lost),
 }
 
@@ -223,20 +235,19 @@ impl Sentence {
     }
 
     /// There is no more sound for it.
-    fn end(&mut self) -> Found {
+    fn end(&mut self, is_over: &mut dyn FnMut() -> bool) -> Found {
         self.recognizer.finish();
         let end = Instant::now() + ANSWER;
         loop {
-            match self
-                .heard
-                .recv_timeout(end.saturating_duration_since(Instant::now()))
-            {
+            match self.heard.recv_timeout(STEP) {
                 Ok(Heard::SoFar(words)) if calls(&words) == Some(Called::Surely) => {
                     return Found::Name;
                 }
                 Ok(Heard::Final(words)) => return decided(&words),
                 Ok(Heard::Lost(why)) => return Found::Lost(why),
                 Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) if is_over() => return Found::Interrupted,
+                Err(RecvTimeoutError::Timeout) if Instant::now() < end => {}
                 Err(RecvTimeoutError::Timeout) => return Found::Lost(Lost::NoAnswer),
                 Err(RecvTimeoutError::Disconnected) => return Found::Lost(Lost::Crashed),
             }
@@ -270,6 +281,10 @@ impl Microphone for Carried {
 
     fn hears(&self) -> bool {
         self.microphone.hears()
+    }
+
+    fn begins_with_name(&self) -> bool {
+        true
     }
 
     fn finish(self: Box<Self>) -> Vec<f32> {
@@ -344,11 +359,12 @@ mod tests {
 
     #[test]
     fn the_name_is_enough_and_the_whole_sentence_comes_along() {
-        let next = room(10).chain(voice(8)).chain([so_far("Hey open control")]);
+        let next = room(10).chain(voice(8)).chain([so_far("Hey openctrl")]);
         let (waited, world) = wait(next.chain(voice(3)), "");
         let Waited::Called(Some(mut microphone)) = waited else {
             panic!("nobody was called");
         };
+        assert!(microphone.begins_with_name());
         assert_eq!(count(&world, "microphone on"), 1);
         assert_eq!(count(&world, "microphone off"), 0);
         let Some(Event::Sound { samples, .. }) = microphone.next(STEP) else {
@@ -406,13 +422,13 @@ mod tests {
     fn a_short_pause_is_enough_before_the_name() {
         let talk = room(10).chain(voice(10)).chain([so_far("so that was it")]);
         let next = talk.chain(room(4)).chain(voice(5));
-        let (waited, _) = wait(next.chain([so_far("hey open control")]).chain(room(9)), "");
+        let (waited, _) = wait(next.chain([so_far("hey openctrl")]).chain(room(9)), "");
         assert!(matches!(waited, Waited::Called(_)));
     }
 
     #[test]
     fn only_the_beginning_of_a_sentence_is_recognized() {
-        let name = voice(5).chain([so_far("hey open control")]);
+        let name = voice(5).chain([so_far("hey openctrl")]);
         let long = room(10).chain(voice(100)).chain(room(5));
         let (waited, world) = wait(long.chain(name).chain(room(9)), "and so on and on");
         assert!(
@@ -432,7 +448,7 @@ mod tests {
 
     #[test]
     fn nobody_is_heard_in_private() {
-        let name = || voice(5).chain([so_far("hey open control")]).chain(room(9));
+        let name = || voice(5).chain([so_far("hey openctrl")]).chain(room(9));
         let mut world = World::new(name());
         *world.locked.borrow_mut() = true;
         world.piece = 1600;
@@ -468,7 +484,7 @@ mod tests {
     fn one_lost_sentence_does_not_end_it_but_three_do() {
         let sentence = || voice(5).chain(room(6));
         let crash = [Next::Loses(Some(Lost::Crashed))];
-        let name = voice(5).chain([so_far("hey open control")]);
+        let name = voice(5).chain([so_far("hey openctrl")]);
         let next = room(10).chain(crash).chain(sentence()).chain(sentence());
         let (waited, _) = wait(next.chain(name).chain(room(9)), "");
         assert!(matches!(waited, Waited::Called(_)));
@@ -481,6 +497,52 @@ mod tests {
         let (waited, world) = wait(room(10).chain(never).chain(sentence()).chain(room(50)), "");
         assert!(matches!(waited, Waited::Broken));
         assert!(!world.next.borrow().is_empty());
+    }
+
+    /// Whoever holds a key speaks at once.
+    #[test]
+    fn nobody_waits_for_the_last_words_when_there_is_something_else_to_do() {
+        struct Slow(World, std::rc::Rc<std::cell::Cell<bool>>);
+        struct NeverDone {
+            finishes: std::rc::Rc<std::cell::Cell<bool>>,
+            /// Without it nobody would be waited for.
+            _tell: Box<dyn FnMut(Heard) + Send>,
+        }
+        impl Recognizer for NeverDone {
+            fn hear(&self, _: &[f32]) {}
+            fn finish(&self) {
+                self.finishes.set(true);
+            }
+        }
+        impl Place for Slow {
+            fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
+                Place::microphone(&mut self.0)
+            }
+            fn recognize_name(
+                &mut self,
+                tell: Box<dyn FnMut(Heard) + Send>,
+            ) -> Option<Box<dyn Recognizer>> {
+                Some(Box::new(NeverDone {
+                    finishes: self.1.clone(),
+                    _tell: tell,
+                }))
+            }
+            fn is_private(&mut self) -> bool {
+                false
+            }
+            fn plays(&mut self) -> bool {
+                false
+            }
+        }
+        let mut world = World::new(room(5).chain(voice(5)).chain(room(9)));
+        world.piece = 1600;
+        world.has_keys();
+        let finishes = std::rc::Rc::<std::cell::Cell<bool>>::default();
+        let mut is_over = || finishes.get();
+        let began = Instant::now();
+        let waited = wait_for_name(&mut Slow(world, finishes.clone()), &mut is_over);
+        assert!(matches!(waited, Waited::Over));
+        assert!(began.elapsed() < ANSWER / 2, "{:?}", began.elapsed());
     }
 
     /// Three in a row, not three in a day.
@@ -497,7 +559,7 @@ mod tests {
             .chain(loses(Some(Lost::Crashed)))
             .chain(sentence())
             .chain(loses(None));
-        let name = voice(5).chain([so_far("hey open control")]);
+        let name = voice(5).chain([so_far("hey openctrl")]);
         let (waited, _) = wait(next.chain(name).chain(room(9)), "see you at five");
         assert!(matches!(waited, Waited::Called(_)));
     }
@@ -506,17 +568,24 @@ mod tests {
     #[test]
     fn what_the_computer_plays_may_open_the_bar_but_gives_it_no_order() {
         let plays = |on| [Next::Plays(on)].into_iter();
-        let name = || [so_far("hey open control")].into_iter();
+        let name = || [so_far("hey openctrl")].into_iter();
         let all_the_time = plays(true).chain(voice(8)).chain(name());
         let from_the_middle_on = voice(5).chain(plays(true)).chain(voice(3)).chain(name());
         let only_at_first = plays(true)
             .chain(voice(5))
             .chain(plays(false))
             .chain(voice(3));
-        let clips: [Vec<_>; 3] = [
+        // Between two words of a video, Windows may say that nothing plays.
+        let in_between = voice(3)
+            .chain(plays(true))
+            .chain(voice(3))
+            .chain(plays(false))
+            .chain(voice(3));
+        let clips: [Vec<_>; 4] = [
             all_the_time.collect(),
             from_the_middle_on.collect(),
             only_at_first.chain(name()).collect(),
+            in_between.chain(name()).collect(),
         ];
         for (which, clip) in clips.into_iter().enumerate() {
             let next = room(10).chain(clip).chain(plays(false));
@@ -566,7 +635,7 @@ mod tests {
         let mut world = World::new(room(500));
         let (order, heard, calls) = next_in(&mut world, &waits(), &orders);
         assert_eq!((order, heard, calls), (Ok("a key is held"), false, 0));
-        assert_eq!(world.did().last().unwrap(), "microphone off");
+        assert_eq!(world.did(), [""; 0], "it was not even turned on");
         drop(send);
         let (order, ..) = next_in(&mut world, &waits(), &orders);
         assert_eq!(order, Err(RecvTimeoutError::Disconnected));
@@ -574,7 +643,7 @@ mod tests {
 
     #[test]
     fn whoever_is_called_gets_what_was_heard() {
-        let name = || room(10).chain(voice(5)).chain([so_far("hey open control")]);
+        let name = || room(10).chain(voice(5)).chain([so_far("hey openctrl")]);
         let (send, orders) = channel();
         let world = || {
             let mut world = World::new(name().chain(room(9)));
@@ -595,7 +664,7 @@ mod tests {
 
     #[test]
     fn it_waits_until_the_computer_is_not_private_any_more() {
-        let name = voice(5).chain([so_far("hey open control")]).chain(room(9));
+        let name = voice(5).chain([so_far("hey openctrl")]).chain(room(9));
         let mut world = World::new(name);
         world.piece = 1600;
         *world.locked.borrow_mut() = true;
@@ -668,7 +737,8 @@ mod tests {
             let (next, _) = next_or_name(&mut world, &orders, &waits, &mut look, &mut || {});
             assert_eq!(next, Err(RecvTimeoutError::Timeout));
             assert_eq!(looks > 10, !has_to_look, "{looks}");
-            assert_eq!(count(&world, "microphone on"), 1);
+            // It asks before it turns anything on.
+            assert_eq!(count(&world, "microphone on"), usize::from(!has_to_look));
         }
     }
 
@@ -694,7 +764,7 @@ mod tests {
             .chain([Next::Silence])
             .chain(room(10))
             .chain(voice(5));
-        let (waited, _) = wait(next.chain([so_far("hey open control")]), "");
+        let (waited, _) = wait(next.chain([so_far("hey openctrl")]), "");
         assert!(matches!(waited, Waited::Called(_)));
     }
 
@@ -704,6 +774,8 @@ mod tests {
         at: usize,
         since: Option<Instant>,
         is_over: std::rc::Rc<std::cell::Cell<bool>>,
+        /// Hears at the end that nobody wants to be heard any more.
+        ends: Option<std::sync::mpsc::Sender<openctrl_core::hold::Change>>,
     }
 
     impl Microphone for Played {
@@ -715,6 +787,10 @@ mod tests {
             let samples = self.sound[self.at..end].to_vec();
             self.at = end;
             self.is_over.set(end == self.sound.len());
+            if let Some(ends) = self.ends.take_if(|_| end == self.sound.len()) {
+                let change = openctrl_core::hold::Change::End(openctrl_core::hold::End::Released);
+                let _ = ends.send(change); // it has ended by itself
+            }
             let level = 0.0;
             Some(Event::Sound { samples, level })
         }
@@ -758,8 +834,101 @@ mod tests {
         }
     }
 
-    /// Whether the name was heard in it, and how long after its end, or before.
-    fn heard_in(place: &mut Room, clip: &[f32]) -> Option<f64> {
+    /// The bar that was called.
+    struct Bar<'a> {
+        speech: &'a openctrl_speech::Speech,
+        model: &'a openctrl_speech::Installed,
+        carried: Option<Carried>,
+    }
+
+    impl super::super::Body for Bar<'_> {
+        type Field = ();
+
+        fn problem(&mut self) -> Option<openctrl_ui::Moment> {
+            None
+        }
+
+        fn field(&mut self) -> Result<(), openctrl_core::dictation::Refused> {
+            unreachable!("only for a key")
+        }
+
+        fn forbidden(&mut self) -> Option<String> {
+            None
+        }
+
+        fn write(&mut self, (): (), _: &str) -> openctrl_core::dictation::Ending {
+            unreachable!("only for a key")
+        }
+
+        fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
+            Ok(Box::new(self.carried.take().unwrap()))
+        }
+
+        fn had_microphone(&self) -> bool {
+            true
+        }
+
+        fn was_called(&self) -> bool {
+            true
+        }
+
+        fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
+            let english = openctrl_speech::Language::english();
+            let expected = openctrl_core::name::EXPECTED.map(String::from);
+            let recording = self.speech.listen(self.model, english, &expected, tell);
+            Some(Box::new(recording))
+        }
+
+        fn usual_sites(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn plays(&mut self) -> bool {
+            false
+        }
+
+        fn in_a_call(&mut self) -> bool {
+            false
+        }
+
+        fn works(&mut self) -> bool {
+            false
+        }
+
+        fn is_locked(&mut self) -> bool {
+            false
+        }
+
+        fn stay_awake(&mut self) -> Box<dyn std::any::Any> {
+            Box::new(())
+        }
+    }
+
+    /// What the bar would do.
+    fn commands(mut bar: Bar, changes: &Receiver<openctrl_core::hold::Change>) -> Vec<String> {
+        let mut commands = Vec::new();
+        let mut show = |moment| {
+            if let openctrl_ui::Moment::Over(wish) = moment
+                && !wish.words.trim().is_empty()
+            {
+                commands.push(wish.words);
+            }
+        };
+        super::super::listen_on(&mut bar, changes, Duration::ZERO, &mut show);
+        commands
+    }
+
+    fn letters(words: &str) -> String {
+        let letters = words.chars().filter(|it| it.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    }
+
+    /// Whether the name was heard in it, how long after its end, or before, and the rest of it for the bar.
+    fn heard_in(
+        place: &mut Room,
+        clip: &[f32],
+        ends: std::sync::mpsc::Sender<openctrl_core::hold::Change>,
+    ) -> Option<(f64, Option<Carried>)> {
         let quiet = |seconds| vec![0.0; seconds * SAMPLES_A_SECOND];
         let is_over = std::rc::Rc::<std::cell::Cell<bool>>::default();
         let spoken = SAMPLES_A_SECOND + clip.iter().rposition(|it| it.abs() > 0.01).unwrap_or(0);
@@ -768,12 +937,16 @@ mod tests {
             at: 0,
             since: None,
             is_over: is_over.clone(),
+            ends: Some(ends),
         });
         let began = Instant::now();
         let waited = wait_for_name(place, &mut || is_over.get());
         let end = spoken as f64 / SAMPLES_A_SECOND as f64;
         let took = began.elapsed().as_secs_f64() - end;
-        matches!(waited, Waited::Called(_)).then_some(took)
+        match waited {
+            Waited::Called(carried) => Some((took, carried)),
+            _ => None,
+        }
     }
 
     /// The numbers in docs/plans/wake-word.md. `OPENCTRL_NAME_CLIPS` is a folder with recordings of 16,000 samples a second, and a
@@ -787,10 +960,15 @@ mod tests {
         let packed = from("OPENCTRL_PACKED_SPEECH");
         let store = Store::new(folder.join("nothing")).with_packed(packed);
         let model = store.ready_for(Language::english()).expect("no model");
+        // Another one may understand the commands, if it was loaded.
+        let larger = std::env::var_os("OPENCTRL_SPEECH_MODELS").map(Store::new);
+        let larger = larger.and_then(|store| store.ready_for(Language::english()));
+        let for_commands = larger.as_ref().unwrap_or(&model);
         let list = std::fs::read_to_string(folder.join("list.tsv")).unwrap();
         let lines: Vec<_> = list.lines().collect();
         let listen = |lines: &[&str]| {
             let speech = Speech::with(&program, Limits::default());
+            let bar_speech = Speech::with(&program, Limits::default());
             let mut place = Room {
                 speech: &speech,
                 model: &model,
@@ -806,11 +984,26 @@ mod tests {
                 let clip: Vec<_> = samples
                     .map(|two| f32::from(i16::from_le_bytes(*two)) / 32768.0)
                     .collect();
-                let took = heard_in(&mut place, &clip);
-                if took.is_some() != (wanted == "yes") {
+                let (ends, changes) = channel();
+                let heard = heard_in(&mut place, &clip, ends);
+                if heard.is_some() != (wanted == "yes") {
                     println!("wrong: {file} {sentence}");
                 }
-                (wanted == "yes", took)
+                let did = heard.map(|(took, carried)| {
+                    let bar = Bar {
+                        speech: &bar_speech,
+                        model: for_commands,
+                        carried,
+                    };
+                    let did = commands(bar, &changes);
+                    let words = sentence.split_once("ontrol").map_or(sentence, |it| it.1);
+                    let is_right = letters(&did.concat()) == letters(words);
+                    if !is_right {
+                        println!("{file}\t{sentence}\t{did:?}");
+                    }
+                    (took, is_right, did.is_empty())
+                });
+                (wanted == "yes", did)
             });
             results.collect::<Vec<_>>()
         };
@@ -825,7 +1018,13 @@ mod tests {
         });
         for wanted in [true, false] {
             let of: Vec<_> = results.iter().filter(|it| it.0 == wanted).collect();
-            let mut took: Vec<f64> = of.iter().filter_map(|it| it.1).collect();
+            let did = || of.iter().filter_map(|it| it.1);
+            let (right, nothing) = (did().filter(|it| it.1).count(), did().filter(|it| it.2));
+            println!(
+                "exactly the command: {right}, nothing at all: {}",
+                nothing.count()
+            );
+            let mut took: Vec<f64> = did().map(|it| it.0).collect();
             took.sort_by(f64::total_cmp);
             println!("name {wanted}: woken {} of {}", took.len(), of.len());
             if let (Some(middle), Some(last)) = (took.get(took.len() / 2), took.last()) {

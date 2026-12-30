@@ -208,8 +208,9 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
   its name".
 - **If it waits for its name,** the microphone stays on while the bar is closed. Only your own computer looks for the name, also
   with Sarvam. What is said without the name is forgotten when the sentence is over, and no log says that somebody spoke. The
-  sentence with the name goes the usual way. The microphone goes off while the computer is locked, while the display is dark, and
-  while another app records.
+  sentence with the name goes the usual way, and so does what is said while the bar then listens. That ends after 10 seconds
+  without a word. The microphone goes off while the computer is locked, while the display is dark, and while another app records.
+  On a Mac that needs macOS 14.2 or later, and the Mac's own screen recorder and movie player do not count.
 - **The sound is never saved.** It is only in memory, and one recording is two minutes at most.
 - **It does not listen** while the computer is locked, and it does not type into password fields, terminals, password managers,
   banks or apps that you hid.

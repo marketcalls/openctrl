@@ -3,7 +3,7 @@
 use super::aside::{Around, Besides, LONGEST};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued, rests, tells_the_bar,
+    rescued, rests, tells_the_bar, tells_what_follows_the_name,
 };
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
@@ -12,7 +12,7 @@ use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::Open;
 use std::any::Any;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 /// As long as nobody has said a word that was understood.
@@ -23,6 +23,12 @@ const MOST_LOST: u32 = 3;
 const SHORT_SOUND: usize = 2 * SAMPLES_A_SECOND;
 /// Samples without a word, until it asks whether anybody is still there.
 const QUIET: usize = 60 * SAMPLES_A_SECOND;
+/// The same after somebody has said its name, or something that sounds like it. Whoever meant it goes on at once.
+const QUIET_AFTER_CALL: usize = 10 * SAMPLES_A_SECOND;
+/// Samples after a call in which nothing was at work. From then on each pause ends it, however much is said: that may be a
+/// television.
+const LONG_AFTER_CALL: usize = 120 * SAMPLES_A_SECOND;
+const PAUSE_AFTER_CALL: usize = SAMPLES_A_SECOND / 2;
 /// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
 /// to find it open, and music can play for hours.
 const LEFT: usize = 5 * QUIET;
@@ -59,7 +65,10 @@ pub fn listen_on<B: Body>(
         Err(RecvTimeoutError::Timeout) => attend(body, changes, show).unwrap_or_default(),
         _ => String::new(),
     };
-    let ended = if why == LOCKED {
+    let ended = if body.was_called() {
+        // The name begins it anew, and whoever comes back to the computer has not said it.
+        Ended::ForGood
+    } else if why == LOCKED {
         Ended::ForNow
     } else if body.had_microphone() && Some(&why) == reason(no_sound(&Trouble::Gone)).as_ref() {
         Ended::Unplugged
@@ -87,12 +96,13 @@ fn attend<B: Body>(
         Ok(microphone) => microphone,
         Err(trouble) => return reason(no_sound(&trouble)),
     };
+    let mut has_name = microphone.begins_with_name();
     let mut awake = Awake::new(body);
     let mut sentences = Sentences::default();
     let mut now = Now::Nothing;
     let mut open = Open::default();
     let mut shown = None;
-    let mut quiet = 0;
+    let (mut quiet, mut since_call) = (0, 0);
     let mut around = Around::default();
     let mut lost_in_a_row = 0;
     let mut lost_beside = 0;
@@ -132,11 +142,13 @@ fn attend<B: Body>(
             None => {
                 let passed = STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
                 quiet += passed;
+                since_call += passed;
                 awake.passes(passed);
                 Vec::new()
             }
         };
         quiet += samples.len();
+        since_call += samples.len();
         awake.passes(samples.len());
         around.hear(&samples);
         let parts = sentences.hear(&samples, now.pause());
@@ -151,16 +163,27 @@ fn attend<B: Body>(
                 shown = None;
             }
         }
+        let was_called = body.was_called();
         // Nobody can be heard, so nobody was silent.
-        if open.plays || open.taken {
+        if (open.plays || open.taken) && !was_called {
             quiet = 0;
+        }
+        if body.works() {
+            since_call = 0;
         }
         for part in parts {
             match (part, &mut now) {
                 (Part::Begins(sound), Now::Nothing) if let Some(besides) = around.besides => {
+                    has_name = false;
                     now = Now::Beside(sound, besides);
                 }
-                (Part::Begins(sound), Now::Nothing) => match Sentence::begin(body) {
+                (Part::Begins(sound), Now::Nothing) => match Sentence::begin(
+                    body,
+                    match std::mem::take(&mut has_name) {
+                        true => tells_what_follows_the_name,
+                        false => tells_the_bar,
+                    },
+                ) {
                     Ok(mut sentence) => {
                         sentence.recognizer.hear(&sound);
                         sentence.began_in_silence = around.was_silent();
@@ -272,7 +295,12 @@ fn attend<B: Body>(
             show(Moment::Open(open));
             shown = Some(open);
         }
-        if quiet >= QUIET && !matches!(now, Now::Sentence(_)) {
+        let most = match was_called {
+            true if since_call >= LONG_AFTER_CALL => PAUSE_AFTER_CALL,
+            true => QUIET_AFTER_CALL,
+            false => QUIET,
+        };
+        if quiet >= most && !matches!(now, Now::Sentence(_)) {
             quiet = 0;
             show(Moment::Quiet);
         }
@@ -443,10 +471,13 @@ enum Caught {
     Lost(Lost),
 }
 
+/// Where the words come from, to where they go.
+type Tells = fn(Vec<String>, Sender<Heard>) -> Box<dyn FnMut(Heard) + Send>;
+
 impl Sentence {
-    fn begin(body: &mut impl Body) -> Result<Sentence, Lost> {
+    fn begin(body: &mut impl Body, tells: Tells) -> Result<Sentence, Lost> {
         let (tell, heard) = channel();
-        let recognizer = body.recognize(tells_the_bar(body.usual_sites(), tell));
+        let recognizer = body.recognize(tells(body.usual_sites(), tell));
         Ok(Sentence {
             recognizer: recognizer.ok_or(Lost::CannotLoad)?,
             heard,
@@ -472,7 +503,7 @@ impl Sentence {
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
-        let mut sentence = match Sentence::begin(body) {
+        let mut sentence = match Sentence::begin(body, tells_the_bar) {
             Ok(sentence) => sentence,
             Err(why) => return Some(Caught::Lost(why)),
         };
@@ -966,6 +997,101 @@ mod tests {
             .chain([Next::Plays(false)]);
         let next = next.chain(room(5)).chain(sentence("see you")).chain([STOP]);
         assert_eq!(commands(&run(world(next)).0), ["see you at five"]);
+    }
+
+    /// Another model may write the name in another way, and "K open control" is no order.
+    #[test]
+    fn of_the_sentence_with_the_name_only_what_follows_it_counts() {
+        let called = |words: &'static str| {
+            let mut world = world(sentence(words).chain(sentence(words)).chain([STOP]));
+            (world.was_called, world.begins_with_name) = (true, true);
+            world.final_words = words;
+            run(world).0
+        };
+        let shown = called("K open control open the browser");
+        let whole = "K open control open the browser";
+        assert_eq!(commands(&shown), ["open the browser", whole], "only once");
+        // Without the name nobody knows where the order begins.
+        let shown = called("Hey open patrol delete it");
+        assert_eq!(commands(&shown), ["Hey open patrol delete it"]);
+        let shown = called("Hey open control");
+        assert_eq!(commands(&shown).len(), 0, "{shown:?}");
+    }
+
+    /// The AI gets both, and the English ones count more for some rules.
+    #[test]
+    fn the_translation_counts_only_without_the_name() {
+        let english = |english: &'static str| {
+            let mut world = world(sentence("ஹே ஓபன் கண்ட்ரோல் பிரவுசர் திற").chain([STOP]));
+            (world.was_called, world.begins_with_name) = (true, true);
+            world.final_words = "ஹே ஓபன் கண்ட்ரோல் பிரவுசர் திற";
+            world.final_english = Some(english);
+            let (shown, _) = run(world);
+            let wishes = shown.iter().filter_map(|moment| match moment {
+                Moment::Over(wish) => Some((wish.words.clone(), wish.english.clone())),
+                _ => None,
+            });
+            wishes.collect::<Vec<_>>()
+        };
+        let words = "பிரவுசர் திற".to_string();
+        let both = (words.clone(), Some("open the browser".into()));
+        assert_eq!(english("Hey open control, open the browser"), [both]);
+        assert_eq!(english("Hey open patrol, open it"), [(words, None)]);
+    }
+
+    /// Or the next command would be thrown away, because there is no name in it.
+    #[test]
+    fn if_sound_covers_the_sentence_with_the_name_the_next_one_counts() {
+        let covered = [Next::Plays(true)].into_iter().chain(sentence("a song"));
+        let quiet = [Next::Plays(false)].into_iter().chain(room(30));
+        let next = covered.chain(quiet).chain(sentence("open the attic"));
+        let mut world = world(next.chain([STOP]));
+        (world.was_called, world.begins_with_name) = (true, true);
+        world.final_words = "open the attic";
+        assert_eq!(commands(&run(world).0), ["open the attic"]);
+    }
+
+    /// The person who was meant goes on at once. Everybody else only talks nearby.
+    #[test]
+    fn after_a_call_it_asks_sooner_whether_anybody_is_there() {
+        let after = |was_called, begin: Option<Next>| {
+            let next = begin.into_iter().chain(room(650)).chain([STOP]);
+            let mut world = world(next);
+            world.was_called = was_called;
+            quiets(&run(world).0)
+        };
+        assert_eq!((after(false, None), after(true, None)), (1, 6));
+        let plays = || Some(Next::Plays(true));
+        assert_eq!((after(false, plays()), after(true, plays())), (0, 6));
+    }
+
+    /// A television in the room would keep it awake for ever, and each sentence would be an order.
+    #[test]
+    fn after_a_call_talk_does_not_keep_it_awake() {
+        let talk = |was_called, works, minutes: usize| {
+            let next = (0..minutes * 60 / 2).flat_map(|_| sentence("see you").chain(room(2)));
+            let mut world = world(next.chain([STOP]));
+            (world.was_called, world.works) = (was_called, works);
+            quiets(&run(world).0)
+        };
+        assert_eq!(talk(true, false, 1), 0);
+        assert!(talk(true, false, 3) > 10, "it asks after each sentence");
+        assert_eq!(talk(true, true, 3), 0, "the person may want to stop it");
+        assert_eq!(talk(false, false, 3), 0);
+    }
+
+    /// Whoever comes back to the computer has not called it.
+    #[test]
+    fn after_a_call_the_lock_ends_it_for_good() {
+        for was_called in [true, false] {
+            let mut world = world(room(5).chain([Next::Locked]).chain(room(5)));
+            world.was_called = was_called;
+            let expected = match was_called {
+                true => (Ended::ForGood, false),
+                false => (Ended::ForNow, true),
+            };
+            assert_eq!(world.ends_hands_free(), expected);
+        }
     }
 
     /// A message comes in while the person speaks. Without this, all of the sentence would be gone.
