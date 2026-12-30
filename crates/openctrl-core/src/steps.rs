@@ -143,8 +143,9 @@ static OFFERS: [Offer; 32] = [
         "Waits for something that takes long: a download, an export, a test run, or an AI that writes. Watches the window in \
          front, also while the person works in another one, and costs nothing. Put it last, and you are asked again when it is \
          over: when the words of appears are there, or when the words of gone are not there any more, such as Stop or \
-         minutes left. With neither, when nothing in the window changes any more.",
-        &["appears?", "gone?", "minutes"],
+         minutes left. With news, when something new is there, such as an answer in a chat. With none of them, when nothing in \
+         the window changes any more.",
+        &["appears?", "gone?", "news?", "minutes"],
     ),
     (
         "look",
@@ -241,7 +242,7 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
 fn kind(part: &str) -> Value {
     match part {
         "control" | "window" | "from" | "to" => json!({"type": "integer"}),
-        "also" => json!({"type": "boolean"}),
+        "also" | "news" => json!({"type": "boolean"}),
         "x" | "y" | "to_x" | "to_y" => json!({"type": "number"}),
         "how" => json!({"type": "string", "enum": CLICKS.map(|(word, _)| word)}),
         "pages" => {
@@ -425,6 +426,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             let until = Until {
                 appears: parts.words_if_any("appears")?,
                 gone: parts.words_if_any("gone")?,
+                news: parts.has("news") && parts.yes("news")?,
             };
             let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
             let time = Duration::from_secs_f64(minutes * 60.0);
@@ -1030,12 +1032,21 @@ mod tests {
         let until = Until {
             appears: words(appears),
             gone: words(gone),
+            news: false,
         };
         Step::Watch(until, Duration::from_secs(seconds))
     }
 
+    fn for_news() -> Step {
+        let until = Until {
+            news: true,
+            ..Until::default()
+        };
+        Step::Watch(until, Duration::from_secs(60))
+    }
+
     #[test]
-    fn a_long_wait_can_end_in_three_ways() {
+    fn a_long_wait_can_end_in_four_ways() {
         for (json, expected) in [
             (
                 r#"{"n":1,"do":"watch","minutes":0.5}"#,
@@ -1052,6 +1063,14 @@ mod tests {
             (
                 r#"{"n":1,"do":"watch","appears":null,"gone":"Stop","minutes":1}"#,
                 watch(None, Some("Stop"), 60),
+            ),
+            (
+                r#"{"n":1,"do":"watch","news":true,"minutes":1}"#,
+                for_news(),
+            ),
+            (
+                r#"{"n":1,"do":"watch","news":false,"appears":"Done","minutes":1}"#,
+                watch(Some("Done"), None, 60),
             ),
         ] {
             assert_eq!(read(1, json), Some(expected), "{json}");

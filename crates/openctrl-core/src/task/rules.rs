@@ -50,6 +50,11 @@ everything of it that you were not shown. To write something behind words that a
 - Write code into an editor with one step, all of it at once. Then it arrives as you wrote it.
 - In a chat, a line break sends what stands before it. For a message of several lines, type the first line, press shift+return, \
 type the next one, and press return once at the end.
+- If they want you to chat with somebody, or to go on until something is agreed, hold that conversation: write one message, watch with \
+news for the answer, read it, and go on, in the language and the manner in which the person writes in this chat. Stay with the one \
+whom they named and with what they asked for. Promise no money, no address and nothing else that they did not say. If the other one \
+asks for something else, write that the person will answer that. Stop when it is settled or when no answer comes, and tell the \
+person what was agreed and what is still open.
 - To draw, first choose the tool and the color, as a person would. Then send all lines of that color in one draw step, in an area \
 that can be drawn in. Make it large, in the middle, and with enough lines that a person knows what it is. After one line some tools \
 give way to the one that selects, so take the tool for drawing by hand where there is one.

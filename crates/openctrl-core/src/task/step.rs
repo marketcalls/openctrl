@@ -318,6 +318,11 @@ impl Run<'_, '_> {
             let look = &self.memory.newest.look;
             let has_sheets = |it: &Control| !page::sheets_in(it, look).is_empty();
             self.memory.told.around_a_sheet = target.control.as_ref().is_some_and(has_sheets);
+            let told = &mut self.memory.told;
+            let words = [&told.words, &told.english];
+            let words: Vec<&str> = words.into_iter().flatten().map(String::as_str).collect();
+            let partner = &self.memory.partner;
+            told.conversation.is_elsewhere = partner.is_elsewhere(&target, &words.join(" "));
             let (verdict, risky) = self.verdict(action, &target);
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
@@ -463,6 +468,7 @@ impl Run<'_, '_> {
             let selects = selects_much(action);
             let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
             let about = words::about(approved.target(), is_message);
+            let to = approved.target().clone();
             let result = self.worker.desktop.act(approved, self.worker.signal);
             if let (Some(painted), Ok(_)) = (painted, &result) {
                 let all = &mut self.memory.painted;
@@ -484,7 +490,14 @@ impl Run<'_, '_> {
             if risky.is_some() && may_have_run {
                 self.memory.ran.push(doing);
             }
-            self.memory.told.sent |= is_message && may_have_run;
+            if may_have_run {
+                self.memory.partner.has_done(action, &to);
+            }
+            if is_message && may_have_run {
+                self.memory.partner.has_sent(&to);
+                self.memory.told.sent = true;
+                self.memory.told.conversation.messages += 1;
+            }
             if let Action::Type(_, text)
             | Action::SetValue(_, text)
             | Action::Replace { new: text, .. } = action

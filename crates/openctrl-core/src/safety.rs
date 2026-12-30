@@ -155,8 +155,17 @@ pub struct Told {
     pub strangers: Vec<String>,
     /// A message went out during this task.
     pub sent: bool,
+    pub conversation: Conversation,
     /// What the sites know already, so that an address tells them nothing new.
     pub visited: Visited,
+}
+
+/// What went out so far, for whoever asked for a whole conversation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conversation {
+    pub messages: u32,
+    /// The next one would go to somebody else than the first, and the person did not speak of them.
+    pub is_elsewhere: bool,
 }
 
 /// A number with one box for each digit or for each four of them.

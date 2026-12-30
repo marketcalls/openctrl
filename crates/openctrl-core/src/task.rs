@@ -1,6 +1,7 @@
 //! Works on what the person asked for, until it is done.
 
 mod computer;
+mod conversation;
 mod earlier;
 mod memory;
 mod no_questions;

@@ -7,6 +7,7 @@ use super::run::Run;
 use crate::ai::Until;
 use crate::scene::State;
 use crate::screen::{Trouble, WindowId};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,8 @@ const RESTS: u32 = 8;
 const GONE: u32 = 2;
 /// So often in a row a window may say nothing. Then it will not say anything later either.
 const SILENT: u32 = 60;
+/// So often in a row an answer has to look the same. Many people send two messages, one after the other.
+const ANSWERED: u32 = 4;
 
 /// What the looks at the window say so far.
 struct Progress {
@@ -28,6 +31,8 @@ struct Progress {
     in_a_row: u32,
     last: Option<u64>,
     silent: u32,
+    /// What the window said at first, if something new is waited for.
+    known: Option<HashSet<String>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -44,6 +49,56 @@ fn plain(text: &str) -> String {
     words.join(" ").to_lowercase()
 }
 
+fn hash(texts: &[String]) -> u64 {
+    let mut hash = DefaultHasher::new();
+    texts.hash(&mut hash);
+    hash.finish()
+}
+
+/// Without what a chat shows by itself: who is there, who types, and how far a message has got. Nothing if nothing is left.
+fn without_signs(text: &str) -> Option<String> {
+    const ALONE: [&str; 8] = [
+        "online",
+        "offline",
+        "away",
+        "connecting",
+        "updating",
+        "sending",
+        "active now",
+        "last seen recently",
+    ];
+    const STATES: [&str; 4] = ["sent", "delivered", "read", "seen"];
+    const SHORT: usize = 5;
+    let is_word = |c: char| c.is_alphanumeric();
+    let mut words: Vec<_> = (text.split_whitespace())
+        .map(|word| word.trim_matches(|c| !is_word(c)))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let all = words.join(" ");
+    let types = |word: &&str| matches!(*word, "typing" | "recording");
+    let is_sign = ALONE.contains(&all.as_str())
+        || all.starts_with("last seen ")
+        || all.starts_with("active ") && all.ends_with(" ago")
+        || words.len() <= SHORT && words.iter().any(types);
+    if is_sign {
+        return None;
+    }
+    while words.last().is_some_and(|word| STATES.contains(word)) {
+        words.pop();
+    }
+    let says_something = words.iter().any(|word| word.contains(char::is_alphabetic));
+    // A smile is an answer as well.
+    let has_picture = || words.is_empty() && all.is_empty() && !text.is_ascii();
+    match says_something || has_picture() {
+        true => Some(if words.is_empty() {
+            text.to_owned()
+        } else {
+            words.join(" ")
+        }),
+        false => None,
+    }
+}
+
 impl Progress {
     fn new(until: &Until) -> Progress {
         let words = |it: &Option<String>| it.as_deref().map(plain);
@@ -51,11 +106,13 @@ impl Progress {
             until: Until {
                 appears: words(&until.appears),
                 gone: words(&until.gone),
+                news: until.news,
             },
             was_there: false,
             in_a_row: 0,
             last: None,
             silent: 0,
+            known: None,
         }
     }
 
@@ -65,9 +122,12 @@ impl Progress {
         }
         self.silent = 0;
         let has = |words: &str| texts.iter().any(|text| plain(text).contains(words));
-        let Until { appears, gone } = &self.until;
+        let Until { appears, gone, .. } = &self.until;
         if appears.as_deref().is_some_and(has) {
             return Now::Over;
+        }
+        if self.until.news {
+            return self.see_news(texts);
         }
         let (is_so, enough) = match gone {
             Some(words) => {
@@ -77,9 +137,7 @@ impl Progress {
             }
             None if appears.is_some() => return Now::NotYet,
             None => {
-                let mut hash = DefaultHasher::new();
-                texts.hash(&mut hash);
-                let now = Some(hash.finish());
+                let now = Some(hash(texts));
                 (std::mem::replace(&mut self.last, now) == now, RESTS)
             }
         };
@@ -91,6 +149,24 @@ impl Progress {
             Some(_) if !self.was_there && appears.is_some() => Now::NotYet,
             Some(_) if !self.was_there => Now::Never,
             _ => Now::Over,
+        }
+    }
+
+    /// Not as long as it still changes, because then somebody goes on writing.
+    fn see_news(&mut self, texts: &[String]) -> Now {
+        let texts = texts.iter().map(|text| plain(text));
+        let texts: Vec<String> = texts.filter_map(|text| without_signs(&text)).collect();
+        let now = Some(hash(&texts));
+        let is_the_same = std::mem::replace(&mut self.last, now) == now;
+        let known = (self.known).get_or_insert_with(|| texts.iter().cloned().collect());
+        let has_news = texts.iter().any(|text| !known.contains(text));
+        self.in_a_row = match has_news && is_the_same {
+            true => self.in_a_row + 1,
+            false => 0,
+        };
+        match self.in_a_row >= ANSWERED {
+            true => Now::Over,
+            false => Now::NotYet,
         }
     }
 
@@ -122,6 +198,7 @@ impl Run<'_, '_> {
         let doing = match (words(&until.appears), words(&until.gone)) {
             (Some(words), _) => format!("Waiting for \u{201c}{words}\u{201d}"),
             (None, Some(words)) => format!("Waiting until \u{201c}{words}\u{201d} is gone"),
+            (None, None) if until.news => "Waiting for an answer".into(),
             (None, None) => "Waiting until it is finished".into(),
         };
         self.begin(doing);
@@ -155,7 +232,11 @@ impl Run<'_, '_> {
         let (Some(appears), Some(gone)) = (fill(&until.appears), fill(&until.gone)) else {
             return Ok((false, UNKNOWN_WORDS));
         };
-        let mut progress = Progress::new(&Until { appears, gone });
+        let mut progress = Progress::new(&Until {
+            appears,
+            gone,
+            news: until.news,
+        });
         let mut left = time;
         loop {
             self.hold()?;
@@ -212,6 +293,7 @@ mod tests {
         let until = Until {
             appears: words(appears),
             gone: words(gone),
+            news: false,
         };
         step(Step::Watch(until, Duration::from_secs(1800)))
     }
@@ -387,6 +469,7 @@ mod tests {
         Progress::new(&Until {
             appears: words(appears),
             gone: words(gone),
+            news: false,
         })
     }
 
@@ -427,5 +510,68 @@ mod tests {
             assert_eq!(progress.see_nothing(), Now::NotYet);
         }
         assert_eq!(progress.see_nothing(), Now::Unreadable);
+    }
+
+    fn for_news() -> Progress {
+        Progress::new(&Until {
+            news: true,
+            ..Until::default()
+        })
+    }
+
+    /// Two messages in a row are read together.
+    #[test]
+    fn an_answer_is_waited_for_until_it_is_whole() {
+        let mut progress = for_news();
+        let before = ["Sam", "Sunday?", "10:31"];
+        assert_eq!(sees(&mut progress, &before), Now::NotYet);
+        for _ in 0..50 {
+            assert_eq!(sees(&mut progress, &before), Now::NotYet);
+        }
+        let one = ["Sam", "Sunday?", "10:31", "Fine"];
+        let two = ["Sam", "Sunday?", "10:31", "Fine", "At nine?"];
+        assert_eq!(sees(&mut progress, &one), Now::NotYet);
+        for _ in 0..ANSWERED {
+            assert_eq!(sees(&mut progress, &two), Now::NotYet);
+        }
+        assert_eq!(sees(&mut progress, &two), Now::Over);
+    }
+
+    /// Nobody has written anything by it.
+    #[test]
+    fn the_signs_of_a_chat_are_no_answer() {
+        let mut progress = for_news();
+        assert_eq!(sees(&mut progress, &["Sam", "Sunday? 10:31"]), Now::NotYet);
+        for sign in [
+            "online",
+            "typing\u{2026}",
+            "Sam is typing",
+            "last seen today at 10:32",
+        ] {
+            for _ in 0..20 {
+                let now = ["Sam", sign, "Sunday? 10:31, Delivered"];
+                assert_eq!(sees(&mut progress, &now), Now::NotYet, "{sign}");
+            }
+        }
+        for _ in 0..20 {
+            let gone = ["Sam", "Sunday? 10:31, Read"];
+            assert_eq!(sees(&mut progress, &gone), Now::NotYet);
+        }
+        let answered = ["Sam", "Sunday? 10:31, Read", "ok"];
+        let last = (0..20).map(|_| sees(&mut progress, &answered)).last();
+        assert_eq!(last, Some(Now::Over));
+    }
+
+    /// The page was still loading, or somebody scrolled.
+    #[test]
+    fn what_was_there_before_is_not_new() {
+        let mut progress = for_news();
+        assert_eq!(sees(&mut progress, &["Sam", "Hi", "Sunday?"]), Now::NotYet);
+        for _ in 0..20 {
+            assert_eq!(sees(&mut progress, &["Sunday?", "Sam"]), Now::NotYet);
+        }
+        for _ in 0..20 {
+            assert_eq!(sees(&mut progress, &["Hi", "Sunday?", "Sam"]), Now::NotYet);
+        }
     }
 }

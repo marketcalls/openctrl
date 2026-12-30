@@ -1,6 +1,7 @@
 //! What a task remembers from its first turn to its last one.
 
 use super::ForGood;
+use super::conversation::Partner;
 use super::earlier::{Earlier, remembered};
 use super::page::Seen;
 use super::read_on::LongText;
@@ -76,6 +77,8 @@ pub struct Rest {
     pub(super) useless: u32,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
+    /// Who gets the messages.
+    pub(super) partner: Partner,
     /// Waits that ran out since anything was done.
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
@@ -280,6 +283,7 @@ impl Rest {
             idle: 0,
             useless: 0,
             troubles: 0,
+            partner: Partner::default(),
             waited: 0,
             announced: false,
             wished: false,

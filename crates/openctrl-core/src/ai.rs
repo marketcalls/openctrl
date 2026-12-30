@@ -75,6 +75,8 @@ pub struct Until {
     pub appears: Option<String>,
     /// These words were there and are not any more.
     pub gone: Option<String>,
+    /// Something is there that was not there before, such as an answer in a chat.
+    pub news: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

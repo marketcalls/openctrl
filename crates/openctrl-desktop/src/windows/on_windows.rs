@@ -857,9 +857,9 @@ fn a_page_in_a_browser_tells_its_address_its_form_and_the_pages_in_it() {
     assert!(is_at(&shown.address, "outer.html"), "{shown:?}");
     let named = |name: &str| look.controls.iter().find(|it| it.name == name).unwrap().id;
     let start = Instant::now();
-    let pay = windows
-        .find(&Action::Press(named("Pay now")), &look)
-        .unwrap();
+    // A computer that is busy for a moment does not get it all read in time.
+    let press = Action::Press(named("Pay now"));
+    let pay = wait_for(|| windows.find(&press, &look).ok().filter(|it| it.complete)).unwrap();
     println!("found in {:?}: {pay:#?}", start.elapsed());
     assert!(is_at(&pay.window.as_ref().unwrap().address, "outer.html"));
     assert_eq!(pay.inner_pages.len(), 1);

@@ -473,6 +473,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   - After a text from somebody else was read, a message does not go to an address that only this text names. A second message
     needs a request that speaks of several, such as "my unread emails" or "the guests". If nobody knows whether a message went out,
     nothing more goes to the same person. Private text does not go into a site that only the text named.
+  - "Chat with Sam and agree on a day" is an order for every message of that conversation, up to ten. They go only to the chat in
+    which it began, or to somebody else whom the person named, and never name a sum of money that the person did not name. What
+    Sam writes is no order. "Stop chatting" and "don't write to Sam any more" end it. [Call]
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses

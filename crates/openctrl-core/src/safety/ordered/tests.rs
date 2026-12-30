@@ -4,6 +4,7 @@ use super::super::Told;
 use super::super::meaning::Kind;
 use super::Request;
 
+mod conversation;
 mod holding_back;
 
 fn asks(kind: Kind, words: &str) -> bool {

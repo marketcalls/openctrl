@@ -11,6 +11,7 @@ use super::{Gave, Question, Told};
 use crate::action::Action;
 use crate::indian::{self, orders};
 use crate::screen::{Field, Role, Target};
+use std::fmt;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,29 @@ pub(crate) enum Unasked {
     /// Why, for the person and for the AI.
     LeftOut(String),
 }
+
+/// So many answers without an agreement, and the person should hear how far it is.
+const MOST_MESSAGES: u32 = 10;
+
+/// Why a message is no part of the conversation that the person asked for.
+enum Leaves {
+    TooLong,
+    ToAnother,
+    Promises(Amount),
+}
+
+impl fmt::Display for Leaves {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Leaves::TooLong => write!(f, "{MOST_MESSAGES} messages went out already"),
+            Leaves::ToAnother => f.write_str("this is not the chat in which it began"),
+            Leaves::Promises(sum) => write!(f, "it says {sum} and you did not name that sum"),
+        }
+    }
+}
+
+const THE_FIRST_ONE: &str = "The conversation is only with the one whom the person named. Open the first one again if you are to go on.";
+const NO_SUM: &str = "Write it without the sum, and say that you have to ask first.";
 
 /// A step that was done without a question, with everything that stood around it. Boxes are no texts, so they stand for themselves.
 #[derive(Clone, Debug, PartialEq)]
@@ -987,9 +1011,47 @@ impl Question {
         if self.goes_to_somebody_left_out(&request) {
             return Some(NOT_TO_EVERYBODY.into());
         }
+        if self.needs.is_message && request.holds_a_conversation() {
+            return match self.leaves_the_conversation(told, &request)? {
+                Leaves::TooLong => None,
+                Leaves::ToAnother => Some(THE_FIRST_ONE.into()),
+                Leaves::Promises(_) => Some(NO_SUM.into()),
+            };
+        }
         let host = self.site()?;
         let is_theirs = told.names_site(host) || told.calls_site(host);
         is_theirs.then(|| format!("Open only https://{host}/ and look for it there."))
+    }
+
+    /// What a message must not do that nobody ordered by itself.
+    fn leaves_the_conversation(&self, told: &Told, request: &Request) -> Option<Leaves> {
+        if told.conversation.messages >= MOST_MESSAGES {
+            return Some(Leaves::TooLong);
+        }
+        if told.conversation.is_elsewhere {
+            return Some(Leaves::ToAnother);
+        }
+        // Without an answer, only the person can have named it.
+        if !told.read_foreign_text {
+            return None;
+        }
+        let target = &self.pending.target;
+        let written = target.fields.iter().map(|field| field.content.as_str());
+        let value = target.control.as_ref().and_then(|it| it.value.as_deref());
+        let sums = written.chain(value).flat_map(money::amounts);
+        let limit = request.price_limit();
+        let words = [&told.words, &told.english];
+        let said = words
+            .into_iter()
+            .flatten()
+            .flat_map(|it| money::amounts(it));
+        let said: Vec<_> = said.map(|it| it.hundredths).collect();
+        let is_theirs = |sum: &Amount| {
+            said.contains(&sum.hundredths)
+                || limit.is_some_and(|limit| limit.is_below(sum) == Some(false))
+        };
+        let mut sums = sums.filter(|it| it.currency.is_some());
+        sums.find(|it| !is_theirs(it)).map(Leaves::Promises)
     }
 
     /// "Offer.pdf already exists", in a window that saves or copies.
@@ -1096,6 +1158,21 @@ impl Question {
                 "Say \u{201c}send it to everybody\u{201d}, and openctrl does it.",
             ));
         }
+        let converses = needs.is_message && request.holds_a_conversation();
+        if converses && let Some(why) = self.leaves_the_conversation(told, &request) {
+            let advice = match &why {
+                Leaves::TooLong => {
+                    "Say \u{201c}go on with the conversation\u{201d}, and openctrl does it."
+                }
+                Leaves::ToAnother => {
+                    "Say \u{201c}send it to\u{201d} and the name, and openctrl does it."
+                }
+                Leaves::Promises(_) => {
+                    "Say \u{201c}offer\u{201d} and the sum, and openctrl does it."
+                }
+            };
+            return Some(left_out(&why.to_string(), advice));
+        }
         if let Some((price, limit)) = self.costs_too_much(told, &request) {
             let why = format!("it costs {price} and you said at most {limit}");
             return Some(left_out(
@@ -1132,10 +1209,12 @@ impl Question {
         }
         const LED: &str = "a text that openctrl read may have asked for it";
         Some(match () {
-            _ if needs.is_message && told.sent && !request.is_for_several() => left_out(
-                "one message went out already, and a text that openctrl read may have asked for another one",
-                "Say \u{201c}send it to\u{201d} and the name, and openctrl does it.",
-            ),
+            _ if needs.is_message && told.sent && !request.is_for_several() && !converses => {
+                left_out(
+                    "one message went out already, and a text that openctrl read may have asked for another one",
+                    "Say \u{201c}send it to\u{201d} and the name, and openctrl does it.",
+                )
+            }
             _ if needs.gives_away => {
                 let advice = match self.site() {
                     // With the name alone they would get the same words again.
@@ -1306,6 +1385,7 @@ impl Told {
         let orders = || request.orders(&kind.asked_with());
         match kind {
             Kind::Pay => orders() || request.sends_money(),
+            Kind::Send if request.holds_a_conversation() => true,
             Kind::Upload => {
                 let is_for_it = || request.orders(&MAKES) && request.has_any(PICTURES);
                 orders()

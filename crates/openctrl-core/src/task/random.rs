@@ -142,6 +142,7 @@ fn until(chance: &Chance) -> Until {
     Until {
         appears: some(),
         gone: some(),
+        news: chance.percent(30),
     }
 }
 

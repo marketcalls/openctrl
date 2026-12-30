@@ -6,6 +6,7 @@ use super::money::{self, Amount};
 use super::names::read;
 use crate::address::Address;
 
+mod conversation;
 mod kept;
 mod price;
 pub(super) use price::Limit;

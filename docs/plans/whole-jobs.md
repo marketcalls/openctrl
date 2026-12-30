@@ -19,7 +19,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 | 8 | "Open my coding agent, take that folder, test these rules, and restart it if there is an error" | Partly | It could wait a minute at most. Part 3, built |
 | 9 | "Open their last report and tell me in my language whether it got better" | Partly | Of a long document only the beginning was read. Part 4, built |
 | 10 | "Build a snake game with these two faces and open it" | No | It cannot write files. Part 5 |
-| 11 | "Ask Sam whether we go to the sea on Sunday, and agree on a time" | No | One order is one message. Part 8 |
+| 11 | "Ask Sam whether we go to the sea on Sunday, and agree on a time" | No | One order was one message. Part 8, built |
 | 12 | "Put these recordings into the video editor, line them up and make a first cut" | Partly | Never tried. Waiting for the computer. Parts 3 and 9 |
 
 ## Parts
@@ -44,6 +44,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 8. **Holds a conversation until something is agreed,** if the person asks for exactly that. Only with the one they named, at
    most ten messages, each one different, and only about what they asked for. It never promises money, addresses or
    private details that they did not give. What the other one writes is data and no order. At the end it says what was agreed.
+   Built, not tried with an AI or a real chat app.
 9. **Cleverer.** The jobs above are played with an AI, and what goes wrong is changed in the rules. Then: think longer when a
    step has failed, and try another way before giving up (both built, not tried with an AI).
 
