@@ -4,9 +4,6 @@
 
 [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads.json)](https://github.com/marketcalls/openctrl/tree/stats)
 [![Downloads in the last 30 days](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads-month.json)](https://github.com/marketcalls/openctrl/tree/stats)
-[![Follow on X](https://img.shields.io/twitter/follow/openalgoHQ)](https://x.com/openalgoHQ)
-[![YouTube: Subscribe](https://img.shields.io/badge/YouTube-Subscribe-FF0000)](https://www.youtube.com/@openalgo)
-[![Discord](https://img.shields.io/discord/1219847221055455263)](https://discord.com/invite/UPh7QPsNhP)
 
 Tell your computer what you want done, and openctrl does it in the apps you already use.
 
