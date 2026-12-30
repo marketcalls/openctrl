@@ -1,9 +1,11 @@
 //! What can happen while the person still speaks, and when they have finished.
 
-use crate::ai::{Request, Turn};
+use crate::action::{Action, Position};
+use crate::ai::{Request, Step, Turn};
 use crate::command::{App, Meaning, asks_for_the_browser, understand};
 use crate::local::Local;
 use crate::safety::names_something_for_good;
+use crate::screen::{ControlId, WindowId};
 use crate::spoken::{is_unfinished, plain_words};
 use crate::touch::Touch;
 use crate::wish::Wish;
@@ -163,33 +165,138 @@ pub fn are_the_same_words(one: &str, other: &str) -> bool {
     !one.is_empty() && one == other
 }
 
+/// What reads differently on the screen than in the request that the AI got early: a clock, a price, the time of a song.
+#[derive(Debug, Default)]
+pub struct Moved {
+    controls: Vec<String>,
+}
+
+impl Moved {
+    /// Whether the step names something of it. The AI had another control in mind then, or the same one in another state.
+    pub fn touches(&self, step: &Step) -> bool {
+        let has = |name: String| self.controls.contains(&name);
+        let control = |id: &ControlId| has(id.0.to_string());
+        let window = |id: &WindowId| has(format!("window {}", id.0));
+        let action = match step {
+            Step::Point(id, _) => return control(id),
+            Step::Do(action) => action,
+            Step::Look | Step::Keep | Step::Ask(..) | Step::Say(_) | Step::Done(_) => return false,
+        };
+        match action {
+            Action::Press(id)
+            | Action::Also(id)
+            | Action::DoubleClick(id)
+            | Action::RightClick(id)
+            | Action::Hover(id)
+            | Action::SetValue(id, _)
+            | Action::Replace { control: id, .. }
+            | Action::Select(id, _)
+            | Action::Draw(id, _)
+            | Action::Type(id, _)
+            | Action::Key(id, _)
+            | Action::ReadText(id) => control(id),
+            Action::Drag { from, to } => control(from) || control(to),
+            Action::Scroll { control: id, .. } => id.as_ref().is_some_and(control),
+            Action::Arrange(one, Position::RightOf(other)) => window(one) || window(other),
+            Action::FocusWindow(id) | Action::Arrange(id, _) => window(id),
+            Action::Photograph(_, id) => id.as_ref().is_some_and(window),
+            Action::OpenApp(_)
+            | Action::CloseApp(_)
+            | Action::EndApp(_)
+            | Action::OpenUrl(_)
+            | Action::Menu(_)
+            | Action::ShowMenu(_)
+            | Action::Adjust(_)
+            | Action::WaitFor(..) => false,
+            // Places in a picture, and an early request has none.
+            Action::ClickAt { .. } | Action::DragAt { .. } => true,
+        }
+    }
+
+    /// Nothing if the two texts show more than what moves by itself: another window, other controls, or too much that is new.
+    fn between(sent: &str, now: &str) -> Option<Moved> {
+        /// Of so many lines, one may be new.
+        const SHARE: usize = 8;
+        let is_behind = |line: &&str| line.starts_with("[window ");
+        let (behind, sent): (Vec<_>, Vec<_>) = sent.lines().partition(is_behind);
+        let (behind_now, now): (Vec<_>, Vec<_>) = now.lines().partition(is_behind);
+        if sent.len() != now.len() {
+            return None;
+        }
+        let mut moved = Moved::default();
+        for (one, other) in sent.iter().zip(&now).filter(|(one, other)| one != other) {
+            // What it is stands before its name.
+            let (what, name) = one.split_once('"')?;
+            let (is_now, now) = other.split_once('"')?;
+            if what != is_now {
+                return None;
+            }
+            match what.strip_prefix('[').and_then(|it| it.split_once(']')) {
+                Some((id, _)) => moved.controls.push(id.into()),
+                // Such as the number of new mails in the title.
+                None if what == "Window: " && only_letters(name) == only_letters(now) => {}
+                None => return None,
+            }
+        }
+        if moved.controls.len() > (sent.len() / SHARE).max(2) {
+            return None;
+        }
+        // The AI cannot name one that it did not see.
+        let others = behind.iter().filter(|line| !behind_now.contains(line));
+        let ids = others.filter_map(|line| line.strip_prefix('[')?.split_once(']'));
+        moved.controls.extend(ids.map(|(id, _)| id.into()));
+        Some(moved)
+    }
+}
+
+fn only_letters(text: &str) -> String {
+    text.chars().filter(|sign| sign.is_alphabetic()).collect()
+}
+
 /// Whether a request that was sent before the sentence was over is as good as this one. Then the AI knows the same words and the
-/// same screen, and its steps mean the same controls. With the words of both.
-pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) -> bool {
+/// same screen, and its steps mean the same controls, but for what moved. With the words of both.
+pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) -> Option<Moved> {
     // The words stand at the end of what the person said, after everything that they asked for before.
     let same_but_for_the_words = |sent: &str, now: &str| {
         let (sent, now) = (sent.rsplit_once(said), now.rsplit_once(words));
         sent.is_some() && sent == now
     };
-    let is_same = |turns: (&Turn, &Turn)| match turns {
-        (Turn::Person(sent), Turn::Person(now)) => {
-            same_but_for_the_words(sent.as_str(), now.as_str())
-        }
-        (Turn::Screen(sent), Turn::Screen(now)) | (Turn::Ai(sent), Turn::Ai(now)) => sent == now,
-        _ => false,
-    };
     let pictures = [&sent.picture, &sent.kept, &request.picture, &request.kept];
-    are_the_same_words(said, words)
+    let is_same = are_the_same_words(said, words)
         && pictures.iter().all(|picture| picture.is_none())
         && sent.rules == request.rules
-        && sent.turns.len() == request.turns.len()
-        && sent.turns.iter().zip(&request.turns).all(is_same)
+        && sent.turns.len() == request.turns.len();
+    if !is_same {
+        return None;
+    }
+    let mut moved = Moved::default();
+    for turns in sent.turns.iter().zip(&request.turns) {
+        let is_same = match turns {
+            (Turn::Person(sent), Turn::Person(now)) => {
+                same_but_for_the_words(sent.as_str(), now.as_str())
+            }
+            (Turn::Ai(sent), Turn::Ai(now)) => sent == now,
+            (Turn::Screen(sent), Turn::Screen(now)) => {
+                moved
+                    .controls
+                    .extend(Moved::between(sent.as_str(), now.as_str())?.controls);
+                true
+            }
+            _ => false,
+        };
+        if !is_same {
+            return None;
+        }
+    }
+    Some(moved)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::action::Position;
     use crate::privacy::Masked;
+    use crate::screen::{ControlId, WindowId};
 
     fn app(name: &str) -> App {
         App {
@@ -338,7 +445,7 @@ mod tests {
         let sent = request("Before: make a note\nmake a note\n(aloud)", "[1] New note");
         let same = "Before: make a note\nMake a note.\n(aloud)";
         let is_as_good =
-            |request: &Request, words| is_as_good(&sent, "make a note", request, words);
+            |request: &Request, words| is_as_good(&sent, "make a note", request, words).is_some();
         assert!(is_as_good(&request(same, "[1] New note"), "Make a note."));
         let more = Request {
             turns: [
@@ -380,7 +487,127 @@ mod tests {
         // In both, something is hidden, and it can be something else.
         let hidden = |words| request(words, "[1] New note");
         let (one, other) = (hidden("pay (a number)"), hidden("send (a number)"));
-        assert!(!super::is_as_good(&one, "pay 4821", &other, "pay 4821"));
+        assert!(super::is_as_good(&one, "pay 4821", &other, "pay 4821").is_none());
+    }
+
+    const SCREEN: &str = "\
+App in front: \"Mail\"
+Window: \"(3) Inbox\"
+Page: \"mail.example/inbox\"
+[0] text field \"Search\" = \"\"
+[1] button \"Write\"
+[2] text \"Now 9:41:07\"
+[3] button \"Delete\" in row \"Order 12\"
+[4] text \"Hello\"
+[window 2] \"Song 1:07\" of \"Player\"";
+
+    /// What a step may not touch any more after these changes. Nothing if the whole reply is of no use.
+    fn moved(changes: &[(&str, &str)]) -> Option<Moved> {
+        let request = |seen: String| Request {
+            turns: vec![
+                Turn::Person(Masked::fixed("write")),
+                Turn::Screen(Masked::fixed(seen.leak())),
+            ],
+            ..Request::default()
+        };
+        let mut now = SCREEN.to_string();
+        for (old, new) in changes {
+            assert!(now.contains(old), "{old}");
+            now = now.replace(old, new);
+        }
+        let (sent, now) = (request(SCREEN.into()), request(now));
+        is_as_good(&sent, "write", &now, "write")
+    }
+
+    /// A clock or a price would make every early thought useless.
+    #[test]
+    fn what_moves_by_itself_spoils_only_the_steps_that_touch_it() {
+        let press = |id| Step::Do(Action::Press(ControlId(id)));
+        let still = moved(&[]).unwrap();
+        assert!((0..5).all(|id| !still.touches(&press(id))));
+        let clock = moved(&[("9:41:07", "9:41:09"), ("(3) Inbox", "(4) Inbox")]).unwrap();
+        assert!(clock.touches(&press(2)));
+        assert!([0, 1, 3, 4].iter().all(|id| !clock.touches(&press(*id))));
+        // The row is another one, so the button deletes something else.
+        let row = moved(&[("Order 12", "Order 13")]).unwrap();
+        assert!(row.touches(&press(3)) && !row.touches(&press(1)));
+        let song = moved(&[("Song 1:07", "Song 1:08")]).unwrap();
+        assert!(song.touches(&Step::Do(Action::FocusWindow(WindowId(2)))));
+        assert!(!song.touches(&press(2)));
+    }
+
+    /// Which windows stand behind is not always known in time, and it says nothing about the one in front.
+    #[test]
+    fn a_window_behind_that_comes_or_goes_spoils_only_the_steps_that_name_it() {
+        let shows = |id| Step::Do(Action::FocusWindow(WindowId(id)));
+        let press = Step::Do(Action::Press(ControlId(1)));
+        let song = "[window 2] \"Song 1:07\" of \"Player\"";
+        let more = format!("{song}\n[window 5] \"Plan\" of \"Notes\"");
+        let came = moved(&[(song, &more)]).unwrap();
+        assert!(!came.touches(&shows(2)) && !came.touches(&press));
+        let went = moved(&[(&format!("\n{song}"), "")]).unwrap();
+        assert!(went.touches(&shows(2)) && !went.touches(&press));
+    }
+
+    #[test]
+    fn a_step_that_names_two_things_or_only_points_touches_them_too() {
+        let clock = moved(&[("9:41:07", "9:41:09")]).unwrap();
+        let (moves, rests) = (ControlId(2), ControlId(1));
+        let window = WindowId(2);
+        for step in [
+            Step::Point(moves, "There.".into()),
+            Step::Do(Action::Drag {
+                from: rests,
+                to: moves,
+            }),
+            Step::Do(Action::Drag {
+                from: moves,
+                to: rests,
+            }),
+            Step::Do(Action::Type(moves, "hello".into())),
+            Step::Do(Action::ReadText(moves)),
+        ] {
+            assert!(clock.touches(&step), "{step:?}");
+        }
+        for step in [
+            Step::Point(rests, "There.".into()),
+            Step::Do(Action::Drag {
+                from: rests,
+                to: rests,
+            }),
+            Step::Do(Action::OpenApp("Notes".into())),
+            Step::Do(Action::FocusWindow(window)),
+            Step::Done("Done.".into()),
+        ] {
+            assert!(!clock.touches(&step), "{step:?}");
+        }
+        let song = moved(&[("Song 1:07", "Song 1:08")]).unwrap();
+        let right_of = Action::Arrange(window, Position::Left);
+        assert!(song.touches(&Step::Do(right_of)));
+        let right_of = Action::Arrange(WindowId(1), Position::RightOf(window));
+        assert!(song.touches(&Step::Do(right_of)));
+    }
+
+    #[test]
+    fn another_screen_makes_the_early_thoughts_useless() {
+        for changes in [
+            &[("App in front: \"Mail\"", "App in front: \"Notes\"")][..],
+            &[("Window:", "Dialog:")],
+            &[("Inbox\"\n", "Sent\"\n")],
+            &[("mail.example/inbox", "mail.example/inbox2")],
+            // Something came or went, or is something else now.
+            &[("\n[4] text \"Hello\"", "")],
+            &[(
+                "[4] text \"Hello\"",
+                "[4] text \"Hello\"\n[5] button \"OK\"",
+            )],
+            &[("[1] button", "[1] link")],
+            &[("[1] button", "[7] button")],
+            // Too much of it is new.
+            &[("Search", "Find"), ("Write", "Reply"), ("Hello", "Bye")],
+        ] {
+            assert!(moved(changes).is_none(), "{changes:?}");
+        }
     }
 
     #[test]

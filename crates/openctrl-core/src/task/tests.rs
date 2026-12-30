@@ -338,6 +338,48 @@ fn private_values_of_earlier_words_are_masked_too() {
     contains_not(&stage.told_ai(0), "4111");
 }
 
+/// What the AI thinks before the sentence is over is of use only if its task hears the same.
+#[test]
+fn two_tasks_can_call_what_they_hide_the_same() {
+    let rest = || {
+        Rest::new(Told {
+            words: Some("tidy up".into()),
+            ..Told::default()
+        })
+    };
+    let asked = |rest: Rest| {
+        let secret = field("Name", "password: tulip77garden");
+        let panes = vec![pane(2, "Notes", "First", vec![secret])];
+        let mut stage = stage(panes, [says([done("Done.")])]);
+        stage.with(|worker| worker.go_on(rest));
+        stage.told_ai(0)
+    };
+    let (early, mut later) = (rest(), rest());
+    later.hides_like(early.mark());
+    let early = asked(early);
+    contains(&early, "HIDDEN_PASSWORD_1");
+    assert_eq!(early, asked(later));
+    assert_ne!(early, asked(rest()), "nobody else knows the mark");
+}
+
+/// Or the AI would name a value as it heard it, and nobody would know any more what it means.
+#[test]
+fn a_task_that_has_begun_goes_on_calling_things_the_same() {
+    let refused = Says {
+        end: Err(AiTrouble::KeyRefused),
+        ..says([])
+    };
+    let mut stage = stage(page(), [refused]);
+    let report = stage.play("my password is plum42tree, put it into Name");
+    let mut rest = report.rest.expect("something to go on with");
+    rest.hides_like(Rest::new(Told::default()).mark());
+    let reply = says([fill("Name", "HIDDEN_PASSWORD"), done("Typed.")]);
+    stage.ai.replies.borrow_mut().push_back(reply);
+    let report = stage.with(|worker| worker.go_on(rest));
+    assert_eq!(report.outcome, done_with("Typed."));
+    assert_eq!(stage.value("Name"), "plum42tree");
+}
+
 // Right place, right moment
 
 #[test]

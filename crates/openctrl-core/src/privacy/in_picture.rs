@@ -92,7 +92,7 @@ impl Masker {
                 text.push('\n');
             }
             let plain = Plain::new(&text);
-            let found = find::all(plain.text(), &self.known, &self.mark, Vec::new());
+            let found = find::all(plain.text(), &self.known, &self.mark.0, Vec::new());
             if found.is_empty() {
                 return Some(());
             }

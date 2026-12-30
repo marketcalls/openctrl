@@ -8,7 +8,7 @@ use super::words::{self, title};
 use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
-use crate::privacy::{Masked, MaskedPicture, Masker};
+use crate::privacy::{Mark, Masked, MaskedPicture, Masker};
 use crate::safety::typing::is_a_cell;
 use crate::safety::{Deed, Painted, Told, place_of};
 use crate::scene::{Progress, State};
@@ -213,6 +213,18 @@ impl Rest {
     /// Apps and addresses that openctrl opened for this while they were still speaking.
     pub fn has_opened(&mut self, opened: Vec<Action>) {
         self.opened = opened;
+    }
+
+    pub fn mark(&self) -> Mark {
+        self.masker.mark()
+    }
+
+    /// The AI thinks about the same words already, and there hidden things are called by this mark. What it has heard here stays
+    /// as it is.
+    pub fn hides_like(&mut self, mark: Mark) {
+        if self.talk.is_empty() {
+            self.masker.marks_with(mark);
+        }
     }
 
     pub fn new(told: Told) -> Rest {

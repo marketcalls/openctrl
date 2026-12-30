@@ -3,7 +3,8 @@
 
 use crate::job::{Job, Service, Tools, computer};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
-use openctrl_core::early::{are_the_same_words, is_as_good};
+use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
+use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Approved, Question};
 use openctrl_core::screen::{
     ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
@@ -33,6 +34,8 @@ pub struct Draft {
     /// What came of the newest step.
     goes_on: Sender<ControlFlow<()>>,
     signal: Signal,
+    /// What is hidden from the AI has to be called the same in the request of the task.
+    pub mark: Mark,
     /// Somebody pays for it: the task that goes on with it, or its own thread.
     is_paid: Arc<AtomicBool>,
     has_task: Cell<bool>,
@@ -55,6 +58,7 @@ impl Draft {
             news,
             goes_on,
             signal: Signal::default(),
+            mark: job.mark(),
             is_paid: Arc::default(),
             has_task: Cell::default(),
         };
@@ -94,37 +98,64 @@ impl Draft {
         self.computer.get().cloned()
     }
 
-    /// The one that thinks already, if it was asked the same.
-    fn fits(&self, request: &Request, words: &str) -> Option<Service> {
+    /// The one that thinks already, if it was asked the same, and what has moved since then.
+    fn fits(&self, request: &Request, words: &str) -> Option<(Service, Moved)> {
         match self.news.recv_timeout(MOST) {
-            Ok(News::Asked(sent, ai)) if is_as_good(&sent, &self.words, request, words) => {
-                let too_late = self.is_paid.swap(true, Ordering::SeqCst);
-                self.has_task.set(!too_late);
-                (!too_late).then_some(ai)
+            Ok(News::Asked(sent, ai)) => {
+                is_as_good(&sent, &self.words, request, words).map(|moved| (ai, moved))
             }
             _ => None,
         }
     }
 
-    /// As if the AI had only been asked now.
+    /// From now on, the task goes on with it and pays for it. Unless it is too late for that.
+    fn is_taken(&self) -> bool {
+        let too_late = self.is_paid.swap(true, Ordering::SeqCst);
+        self.has_task.set(!too_late);
+        !too_late
+    }
+
+    /// As if the AI had only been asked now. Nothing if it has to be, because the first step already is of no use. `takes` runs
+    /// before the first one goes on.
     fn follow(
         &self,
+        moved: &Moved,
         signal: &Signal,
+        takes: impl Fn(),
         each: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Reply, AiTrouble> {
+    ) -> Option<Result<Reply, AiTrouble>> {
+        // The rest of the reply is of no use.
+        let mut broke_off = false;
         loop {
             if signal.check() == Err(Trouble::Stopped) {
                 self.signal.stop();
-                return Err(AiTrouble::Stopped);
+                return Some(Err(AiTrouble::Stopped));
             }
-            match self.news.recv_timeout(LOOK) {
-                Ok(News::Step(step)) => {
-                    let next = each(step);
+            let news = match self.news.recv_timeout(LOOK) {
+                Ok(News::Asked(..)) | Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Some(Err(AiTrouble::BrokenReply)),
+                Ok(news) => news,
+            };
+            let is_of_use = !matches!(&news, News::Step(step) if moved.touches(step));
+            if !self.has_task.get() {
+                if !is_of_use || !self.is_taken() {
+                    return None;
+                }
+                takes();
+            }
+            match news {
+                News::Step(step) => {
+                    broke_off |= !is_of_use;
+                    let next = match broke_off {
+                        true => ControlFlow::Break(()),
+                        false => each(step),
+                    };
                     let _ = self.goes_on.send(next);
                 }
-                Ok(News::Over(end)) => return end,
-                Ok(News::Asked(..)) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(AiTrouble::BrokenReply),
+                // The task asks for the rest then.
+                News::Over(Ok(_)) if broke_off => return Some(Err(AiTrouble::BrokenReply)),
+                News::Over(end) => return Some(end),
+                News::Asked(..) => {}
             }
         }
     }
@@ -172,10 +203,12 @@ impl Ai for Ahead {
     ) -> Result<Reply, AiTrouble> {
         let draft = self.draft.take();
         if let Some(draft) = draft
-            && let Some(ai) = draft.fits(request, &self.words)
+            && let Some((ai, moved)) = draft.fits(request, &self.words)
         {
-            let _ = self.thinks.set(ai);
-            return draft.follow(signal, each);
+            let takes = || drop(self.thinks.set(ai.clone()));
+            if let Some(end) = draft.follow(&moved, signal, takes, each) {
+                return end;
+            }
         }
         self.now().ask(request, signal, each)
     }
@@ -313,6 +346,7 @@ impl Person for StillSpeaks {
 mod tests {
     use super::*;
     use crate::job::tests::{FakeTools, press};
+    use openctrl_core::action::Action;
     use std::time::Instant;
 
     fn ends(tools: &FakeTools) -> Vec<f64> {
@@ -370,6 +404,60 @@ mod tests {
         assert!(ends(&early).is_empty(), "the task counts it");
     }
 
+    /// The task says to the AI then that its reply broke off, and what has run.
+    #[test]
+    fn a_reply_ends_before_the_first_step_that_touches_what_has_moved() {
+        let shows = |text: &str, tools: &FakeTools| {
+            *tools.0.text.lock().unwrap() = Some(text.into());
+        };
+        let write = Step::Do(Action::Type(ControlId(5), "hello".into()));
+        let later = FakeTools::default();
+        shows("9:41:08", &later);
+        let request = thinks(&later);
+        let early = FakeTools::saying([
+            vec![press(), write.clone(), press()],
+            vec![Step::Done("Made it".into())],
+        ]);
+        shows("9:41:07", &early);
+        let other = FakeTools::default();
+        let ai = Ahead::new(
+            Arc::new(other.clone()),
+            Some(begin(&early)),
+            "make a new note",
+        );
+        let mut steps = Vec::new();
+        let mut ask = || {
+            ai.ask(&request, &Signal::default(), &mut |step| {
+                steps.push(step);
+                ControlFlow::Continue(())
+            })
+        };
+        assert!(matches!(ask(), Err(AiTrouble::BrokenReply)));
+        assert!(ask().is_ok(), "the same AI goes on");
+        assert_eq!(steps, [press(), Step::Done("Made it".into())]);
+        assert_eq!(*other.0.asked.lock().unwrap(), 0);
+
+        // If it is the first one, the early reply is no help at all, and its own thread pays for it.
+        let early = FakeTools::saying([vec![write]]);
+        *early.0.price.lock().unwrap() = 0.01;
+        shows("9:41:07", &early);
+        let other = FakeTools::saying([vec![press()]]);
+        let ai = Ahead::new(
+            Arc::new(other.clone()),
+            Some(begin(&early)),
+            "make a new note",
+        );
+        let mut steps = Vec::new();
+        let end = ai.ask(&request, &Signal::default(), &mut |step| {
+            steps.push(step);
+            ControlFlow::Continue(())
+        });
+        assert!(end.is_ok());
+        assert_eq!(steps, [press()]);
+        assert_eq!(*other.0.asked.lock().unwrap(), 1);
+        assert_eq!(ends(&early), [0.01]);
+    }
+
     /// Every word more would cost more.
     #[test]
     fn nobody_thinks_on_for_a_sentence_that_went_on() {
@@ -380,5 +468,130 @@ mod tests {
         drop(thinking);
         assert!(ends(&tools).is_empty(), "it was stopped before the reply");
         assert_eq!(tools.0.replies.lock().unwrap().len(), 1);
+    }
+
+    /// Keeps what it was asked.
+    #[derive(Default)]
+    struct Keeps(RefCell<Vec<Request>>);
+
+    impl Ai for Keeps {
+        fn ask(
+            &self,
+            request: &Request,
+            _: &Signal,
+            _: &mut dyn FnMut(Step) -> ControlFlow<()>,
+        ) -> Result<Reply, AiTrouble> {
+            self.0.borrow_mut().push(request.clone());
+            Err(AiTrouble::Stopped)
+        }
+
+        fn used(&self) -> Usage {
+            Usage::default()
+        }
+
+        fn sees(&self) -> bool {
+            false
+        }
+    }
+
+    /// Or all that the AI thinks early would be thrown away. Tells only the shape of what is different, because it is private.
+    #[test]
+    #[ignore = "reads what is on the screen of this computer"]
+    fn two_looks_at_a_real_screen_make_the_same_request() {
+        let words = "make a new note";
+        let folder = std::env::temp_dir().join(format!("openctrl-looks-{}", std::process::id()));
+        let rules = crate::tools::rules(Default::default());
+        let computer = computer(String::new());
+        let mark = Job::new(words).mark();
+        let ask = || {
+            let begin = Instant::now();
+            let ai = Keeps::default();
+            let mut worker = openctrl_core::task::Worker {
+                desktop: &mut OnlyLooks(crate::tools::desktop(&folder)),
+                ai: &ai,
+                person: &mut StillSpeaks { asks: false },
+                judge: &|action, target, told| rules.judge(action, target, told),
+                signal: &Signal::default(),
+                budget: Default::default(),
+                computer: computer.clone(),
+            };
+            let told = openctrl_core::safety::Told {
+                words: Some(words.into()),
+                ..Default::default()
+            };
+            let mut rest = openctrl_core::task::Rest::new(told);
+            rest.hides_like(mark.clone());
+            worker.go_on(rest);
+            let request = ai.0.borrow_mut().pop().expect("a request");
+            (request, begin.elapsed())
+        };
+        let mut as_good = 0;
+        for _ in 0..5 {
+            let (one, first) = ask();
+            std::thread::sleep(Duration::from_millis(600));
+            let (other, second) = ask();
+            let same = is_as_good(&one, words, &other, words).is_some();
+            as_good += usize::from(same);
+            println!(
+                "{same}, {} ms and {} ms",
+                first.as_millis(),
+                second.as_millis()
+            );
+            let lines = |request: &Request| -> Vec<String> {
+                let text = |turn: &openctrl_core::ai::Turn| match turn {
+                    openctrl_core::ai::Turn::Person(it)
+                    | openctrl_core::ai::Turn::Ai(it)
+                    | openctrl_core::ai::Turn::Screen(it) => it.as_str().to_string(),
+                };
+                let all: Vec<_> = request.turns.iter().map(text).collect();
+                all.join("\n").lines().map(String::from).collect()
+            };
+            // Only signs and the words that openctrl itself writes there. All else is private.
+            let own = [
+                "Button", "Row", "Text", "Link", "Field", "Window", "Tab", "Image", "Group",
+                "Menu", "focused", "selected", "on", "off", "front", "title", "app", "page",
+                "address", "more", "not", "shown", "controls", "in", "of", "with", "the",
+            ];
+            let shape = |line: &str| -> String {
+                let mut out = String::new();
+                let mut word = String::new();
+                for c in line.chars().take(400).chain([' ']) {
+                    if c.is_alphabetic() {
+                        word.push(c);
+                        continue;
+                    }
+                    let known = own.iter().any(|it| it.eq_ignore_ascii_case(&word));
+                    out += &if known {
+                        word.clone()
+                    } else {
+                        "x".repeat(word.chars().count().min(3))
+                    };
+                    word.clear();
+                    out.push(match c {
+                        _ if c.is_numeric() => '0',
+                        _ if c.is_ascii() => c,
+                        _ => '?',
+                    });
+                }
+                out.chars().take(150).collect()
+            };
+            let (one, other) = (lines(&one), lines(&other));
+            println!("  {} and {} lines", one.len(), other.len());
+            let shapes =
+                |lines: &[String]| -> Vec<String> { lines.iter().map(|it| shape(it)).collect() };
+            let (one, other) = (shapes(&one), shapes(&other));
+            if one.len() != other.len() {
+                let at = one
+                    .iter()
+                    .zip(&other)
+                    .take_while(|(one, other)| one == other)
+                    .count();
+                for at in at.saturating_sub(1)..at + 2 {
+                    println!("  - {at}: {:?}", one.get(at));
+                    println!("  + {at}: {:?}", other.get(at));
+                }
+            }
+        }
+        assert_eq!(as_good, 5);
     }
 }

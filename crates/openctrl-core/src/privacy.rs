@@ -49,12 +49,16 @@ impl fmt::Debug for Masked {
     }
 }
 
+/// What all placeholders of a task have in common, and nobody else knows.
+#[derive(Clone)]
+pub struct Mark(String);
+
 /// Hides what is private in one task, and remembers it for that task only.
 ///
 /// Give it whole lines with everything around a value: a number is a one-time code because the word next to it says so.
 pub struct Masker {
     /// Part of every placeholder of this task.
-    mark: String,
+    mark: Mark,
     /// Everything that the person wrote.
     words: Vec<String>,
     /// A placeholder names its place in here, counted from one.
@@ -79,7 +83,7 @@ impl Masker {
     /// With the person's own words. Only what stands in them is ever filled in again.
     pub fn new(words: Option<&str>) -> Masker {
         let mut masker = Masker {
-            mark: placeholder::new_mark(),
+            mark: Mark(placeholder::new_mark()),
             words: Vec::new(),
             hidden: Vec::new(),
             places: HashMap::new(),
@@ -89,6 +93,15 @@ impl Masker {
             masker.person_said(words);
         }
         masker
+    }
+
+    pub fn mark(&self) -> Mark {
+        self.mark.clone()
+    }
+
+    /// For the same words once more, so that what is hidden is called the same in both. Not after the first text was hidden.
+    pub fn marks_with(&mut self, mark: Mark) {
+        self.mark = mark;
     }
 
     /// The same value always gets the same placeholder, so that the AI can still tell two of them apart.
@@ -159,13 +172,13 @@ impl Masker {
         for _ in 0..ROUNDS {
             let plain = Plain::new(&text);
             let mut in_tables = tables::find(plain.text(), titles.unwrap_or_default());
-            in_tables.retain(|one| !plain.text()[one.place.clone()].contains(&self.mark));
+            in_tables.retain(|one| !plain.text()[one.place.clone()].contains(&self.mark.0));
             for one in &in_tables {
                 self.known
                     .learn_below(one.kind, &plain.text()[one.place.clone()]);
             }
             self.known.get_ready();
-            let found = find::all(plain.text(), &self.known, &self.mark, in_tables);
+            let found = find::all(plain.text(), &self.known, &self.mark.0, in_tables);
             if found.is_empty() {
                 return Masked(text.into_owned());
             }
@@ -207,7 +220,7 @@ impl Masker {
         if is_own && !hidden.is_own {
             (hidden.written, hidden.is_own) = (written, true);
         }
-        placeholder::write(hidden.kind, place, &self.mark)
+        placeholder::write(hidden.kind, place, &self.mark.0)
     }
 
     /// The real values instead of the placeholders, in a text that openctrl types on this computer. Nothing if there is a
@@ -239,7 +252,7 @@ impl Masker {
         let mut filled = String::with_capacity(text.len());
         let mut others = String::with_capacity(text.len());
         let mut end = 0;
-        for Lookalike { place, number } in placeholder::all(text, &self.mark) {
+        for Lookalike { place, number } in placeholder::all(text, &self.mark.0) {
             let (kind, number) = number?;
             let hidden = self.hidden.get(number.checked_sub(1)?)?;
             if hidden.kind != kind {
@@ -255,7 +268,7 @@ impl Masker {
         }
         filled.push_str(&text[end..]);
         others.push_str(&text[end..]);
-        (!placeholder::is_broken(Plain::new(&others).text(), &self.mark)).then_some(filled)
+        (!placeholder::is_broken(Plain::new(&others).text(), &self.mark.0)).then_some(filled)
     }
 
     /// What the person reads on their own screen: with every value as it stands there or as they wrote it. Never type or send it.
@@ -279,7 +292,7 @@ impl Masker {
     ) -> String {
         let mut replaced = String::with_capacity(text.len());
         let mut end = 0;
-        for Lookalike { place, number } in placeholder::all(text, &self.mark) {
+        for Lookalike { place, number } in placeholder::all(text, &self.mark.0) {
             let hidden = number.and_then(|(_, number)| self.hidden.get(number.checked_sub(1)?));
             if let Some(instead) = instead(number.map(|(kind, _)| kind), hidden) {
                 replaced.push_str(&text[end..place.start]);
@@ -292,7 +305,7 @@ impl Masker {
 
     /// `value` is what a field made of `text`, which holds a placeholder. Half a card number looks like none.
     pub fn came_out_as(&mut self, text: &str, value: &str) {
-        let found = placeholder::all(text, &self.mark).into_iter();
+        let found = placeholder::all(text, &self.mark.0).into_iter();
         let kind = found
             .filter_map(|it| it.number)
             .map(|(kind, _)| kind)
@@ -311,7 +324,7 @@ impl Masker {
         }
         self.words.iter().find_map(|words| {
             let plain = Plain::new(words);
-            let found = find::all(plain.text(), &self.known, &self.mark, Vec::new());
+            let found = find::all(plain.text(), &self.known, &self.mark.0, Vec::new());
             let same = found.into_iter().find(|one| {
                 find::value(one.kind, &plain.text()[one.place.clone()]) == hidden.value
             })?;

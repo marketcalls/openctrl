@@ -248,6 +248,68 @@ fn what_the_ai_thought_is_dropped_if_the_screen_has_changed() {
     assert!(told(&tools, 1).contains("Notes of today"));
 }
 
+/// Every task hides private things under words of its own. With others, no screen that shows one would ever be the same.
+#[test]
+fn something_private_on_the_screen_does_not_spoil_what_the_ai_thought() {
+    // It writes where that stands, so it has to be the same for the AI in both looks.
+    let write = AiStep::Do(Deed::Type(ControlId(5), " Bye.".into()));
+    let tools = FakeTools::saying([vec![write], vec![AiStep::Done("Wrote it".into())]]);
+    *tools.0.text.lock().unwrap() = Some("Your one-time code is 482193".into());
+    let mut desk = begins(tools.clone());
+    desk.engine.hears("add a goodbye to it", true);
+    eventually(|| asked(&tools) == 1);
+    desk.hears("add a goodbye to it");
+    assert_eq!(desk.answer(), "Wrote it");
+    assert_eq!(
+        asked(&tools),
+        2,
+        "once early, and once after the first step"
+    );
+    let heard = told(&tools, 0);
+    assert!(
+        heard.contains("HIDDEN_CODE_1") && !heard.contains("482193"),
+        "{heard}"
+    );
+}
+
+/// A clock on the page is no other page. But what moved may be something else by now, so no early step touches it.
+#[test]
+fn what_moves_on_the_screen_spoils_only_a_step_that_touches_it() {
+    let write = AiStep::Do(Deed::Type(ControlId(5), "hello".into()));
+    let done = || vec![AiStep::Done("Made it".into())];
+    for (early, times) in [
+        // Nothing of it moved: once early, and once after the first step.
+        (vec![press()], 2),
+        // The first one is thrown away.
+        (vec![write.clone()], 3),
+        // The rest is, and the AI is told how far it came.
+        (vec![press(), write], 2),
+    ] {
+        let tools = FakeTools::saying([early.clone()]);
+        let next = if times == 3 { vec![press()] } else { done() };
+        tools
+            .0
+            .replies
+            .lock()
+            .unwrap()
+            .extend([Ok(next), Ok(done())]);
+        *tools.0.text.lock().unwrap() = Some("9:41:07".into());
+        let mut desk = begins(tools.clone());
+        desk.engine.hears("make a new note", true);
+        eventually(|| asked(&tools) == 1);
+        *tools.0.text.lock().unwrap() = Some("9:41:08".into());
+        desk.hears("make a new note");
+        assert_eq!(desk.answer(), "Made it", "{early:?}");
+        assert_eq!((asked(&tools), pressed(&tools)), (times, 1), "{early:?}");
+        let text = tools.0.text.lock().unwrap().clone();
+        assert_eq!(
+            text.as_deref(),
+            Some("9:41:08"),
+            "nothing was written there"
+        );
+    }
+}
+
 #[test]
 fn nobody_pays_for_more_than_two_tries_in_a_sentence() {
     let tools = FakeTools::default();

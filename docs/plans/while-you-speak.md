@@ -1,8 +1,8 @@
 # Beginning while the person still speaks
 
-Date: 2026-12-30. Status: built and tested with a pretend computer. Not measured on a real one yet. The owner asked for this after
-seeing an assistant that opens the browser in the middle of the sentence: openctrl waited until everything was said, and only then
-began to look and to think.
+Date: 2026-12-30. Status: built and tested with a pretend computer. On a real Mac, only the comparison of two looks was tried. The
+owner asked for this after seeing an assistant that opens the browser in the middle of the sentence: openctrl waited until
+everything was said, and only then began to look and to think.
 
 **Goal:** the first thing happens while the person still speaks, and the rest right after the last word. Nothing that cannot be
 taken back happens before the sentence is over.
@@ -30,9 +30,13 @@ All of that comes one after the other. Most of it can happen at the same time.
    already on its way is used. Otherwise it is asked again.
    - Until the sentence is over, this work can only read. Its desktop refuses every click, key and text, and it cannot ask the
      person, learn, forget or change anything.
-   - It is used only if the whole request would be the same, letter by letter, except for a full stop, commas and capitals of what
-     was said. So the numbers of the controls fit, and nothing is decided on an old screen. With a "no", "not", "don't" or "stop"
-     in the words, commas count too.
+   - It is used only if the words are the same, except for a full stop, commas and capitals. With a "no", "not", "don't" or
+     "stop" in them, commas count too.
+   - The same window has to be in front, with the same page and the same controls in the same places. One line in eight may read
+     differently, because clocks, prices and the time of a song never rest. **A step that names such a line is not carried out:**
+     the AI is asked again, and it hears which steps have run.
+   - Private things have the same stand-ins in both requests. Before, they had others each time, so with a mail address or a code on
+     the screen the early answer was always thrown away.
    - Every step still goes through the safety rules and the real words of the person.
    - What is thrown away costs money too, and counts for the limit of the day. At most two for each sentence.
    - The words so far go to the AI at such a pause, with everything private masked as always. Whoever then says "never mind" has
@@ -56,3 +60,10 @@ All of that comes one after the other. Most of it can happen at the same time.
 With a pretend computer: what is opened when, that nothing is pressed before the end, that a changed word or a changed screen is
 asked anew, that every early request is paid for once, and the lengths of the pauses. Then on a real Mac with a real AI and computer
 voices: the time from the last word to the first step, before and after. Only those numbers are published.
+
+**Two looks at a real screen,** one after the other, in a window with a running clock and moving signs. When every letter had to be
+the same, 1 of 5 pairs was. With the rules above, 15 of 15. The test for that is `two_looks_at_a_real_screen_make_the_same_request`.
+It only reads, sends nothing, and shows letters and digits only as signs.
+
+- [ ] In one of about 25 runs, the first look took 51 seconds instead of 0.3. It did not happen again, also not with programs that
+      the system had never seen, and the cause is not known.

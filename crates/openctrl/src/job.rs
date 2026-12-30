@@ -7,6 +7,7 @@ use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
+use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal};
 use openctrl_core::task::{
@@ -231,6 +232,10 @@ impl Job {
         self.opened = opened;
     }
 
+    pub fn mark(&self) -> Mark {
+        self.rest.mark()
+    }
+
     pub fn was_thought_about(&mut self, draft: Option<Draft>) {
         self.draft = draft;
     }
@@ -411,6 +416,9 @@ impl Job {
         }
         let ai = ready.map_or_else(ai, Ok)?;
         let draft = self.draft.take();
+        if let Some(draft) = &draft {
+            self.rest.hides_like(draft.mark.clone());
+        }
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(tools.about_itself()));
         let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
