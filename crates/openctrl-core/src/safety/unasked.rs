@@ -3,6 +3,7 @@
 //! they are told how to order it.
 
 use super::made::what_was_made;
+use super::making::MAKES;
 use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
@@ -289,6 +290,30 @@ const MORE_THAN_ONE_THING: &[(&str, &str)] = &[
 
 const EVERYBODY: &str = "all everyone everybody";
 
+/// Whoever wants code repaired or tested wants to see it run. "Run workflow" can do more than show that.
+fn tries(button: &str, request: &Request) -> bool {
+    const TRIES: Verbs = Verbs {
+        all: "fix, repair, debug, solve, troubleshoot, test, backtest, try, make it work, make this work, get it working, \
+              get this working, get it to work, get this to work",
+        on_buttons: "",
+        weak: "",
+        about: About::Anything,
+        can_wait: false,
+    };
+    const CHECKS: Verbs = Verbs {
+        all: "check, verify, measure, evaluate, compare, simulate",
+        ..TRIES
+    };
+    const CODE: &str = "run debug the this all my script code program";
+    const TESTS: &str = "test tests backtest backtests simulation";
+    let words = names::read(button).words;
+    let is_code = words.iter().all(|word| is_in(CODE, word));
+    let is_test = words.iter().any(|word| is_in(TESTS, word))
+        && (words.iter()).all(|word| is_in(CODE, word) || is_in(TESTS, word));
+    (is_code || is_test) && request.orders(&TRIES)
+        || is_test && (request.orders(&CHECKS) || request.orders(&MAKES))
+}
+
 /// "Premium" and "Annual plan"
 pub(super) fn costs_again(words: &[String]) -> bool {
     let mut lists = OF_ITS_OWN.iter().map(|(on_button, _)| on_button);
@@ -440,6 +465,7 @@ impl Act {
             By::Itself if is_message && self.kind == Kind::Send => {
                 request.changes_what_was_sent() && !is_held()
             }
+            By::Button(ref name) if self.kind == Kind::Run => !is_held() && tries(name, request),
             _ => {
                 self.has_no_name
                     && request.keeps_only_a_part()

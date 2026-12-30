@@ -2,6 +2,7 @@ mod conversation;
 mod letters;
 mod prices;
 mod times;
+mod trying;
 
 use super::super::case::*;
 use super::super::meaning;

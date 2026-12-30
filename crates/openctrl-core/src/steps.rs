@@ -317,12 +317,16 @@ fn kind(part: &str) -> Value {
     }
 }
 
+/// The number shows a piece of the reply that arrives twice. These do no harm then, and the longest steps are among them.
+const FINE_TWICE: [&str; 4] = ["write_file", "read_file", "list_files", "open_project"];
+
 /// One step that has fully arrived. Nothing unless every part of it is understood and it is the one with this number.
 pub fn read(number: u64, json: &str) -> Option<Step> {
     let mut parts: Parts = serde_json::from_str(json).ok()?;
-    if parts.whole("n")? != number {
+    if !parts.is_number(number) {
         return None;
     }
+    parts.0.remove("n");
     meaning(parts)
 }
 
@@ -341,14 +345,16 @@ pub fn what_is_wrong(number: u64, json: &str) -> String {
 }
 
 fn why(number: u64, json: &str) -> String {
-    let Ok(Parts(parts)) = serde_json::from_str(json) else {
+    let Ok(parts) = serde_json::from_str::<Parts>(json) else {
         return "It is not valid JSON, or it names a part twice.".into();
     };
+    let has_its_number = parts.is_number(number);
+    let Parts(parts) = parts;
     let name = parts.get("do").and_then(Value::as_str).unwrap_or_default();
     let Some((_, _, known)) = OFFERS.iter().find(|(step, ..)| *step == name) else {
         return format!("There is no step \"{}\".", crate::screen::visible(name));
     };
-    if parts.get("n").and_then(Value::as_u64) != Some(number) {
+    if !has_its_number {
         return format!("Its \"n\" has to be {number}.");
     }
     let is_missing = |part: &&&str| !part.ends_with('?') && !parts.contains_key(**part);
@@ -615,6 +621,14 @@ struct Parts(Map<String, Value>);
 impl Parts {
     fn has(&self, name: &str) -> bool {
         self.0.contains_key(name)
+    }
+
+    fn is_number(&self, number: u64) -> bool {
+        let step = self.0.get("do").and_then(Value::as_str);
+        match self.0.get("n") {
+            Some(it) => it.as_u64() == Some(number),
+            None => step.is_some_and(|step| FINE_TWICE.contains(&step)),
+        }
     }
 
     fn text(&mut self, name: &str) -> Option<String> {
@@ -1323,7 +1337,11 @@ mod tests {
         let all = list["items"]["anyOf"].as_array().unwrap();
         for (offer, (json, _)) in all.iter().zip(offered(true)) {
             let step: Value = serde_json::from_str(json).unwrap();
+            let name = step["do"].as_str().unwrap();
             for part in step.as_object().unwrap().keys() {
+                if part == "n" && FINE_TWICE.contains(&name) {
+                    continue;
+                }
                 let mut less = step.clone();
                 less.as_object_mut().unwrap().remove(part);
                 let needed = offer["required"]
@@ -1461,6 +1479,37 @@ mod tests {
         ] {
             assert_eq!(read(1, wrong), None, "{wrong}");
         }
+    }
+
+    /// A whole program is lost with its step, and to write the same file twice does no harm.
+    #[test]
+    fn what_can_come_twice_needs_no_number() {
+        for fine in [
+            r#"{"do":"write_file","project":"a","file":"b.js","text":"c"}"#,
+            r#"{"do":"read_file","project":"a","file":"b.js"}"#,
+            r#"{"do":"list_files"}"#,
+            r#"{"do":"open_project","project":"a"}"#,
+        ] {
+            let numbered = fine.replacen('{', r#"{"n":2,"#, 1);
+            let step = read(2, &numbered);
+            assert!(step.is_some(), "{numbered}");
+            assert_eq!(read(2, fine), step, "{fine}");
+            let wrong = fine.replacen('{', r#"{"n":3,"#, 1);
+            assert_eq!(read(2, &wrong), None, "{wrong}");
+            assert!(what_is_wrong(2, &wrong).contains(r#""n" has to be 2"#));
+        }
+        for once in [
+            r#"{"do":"press","control":7}"#,
+            r#"{"do":"type","control":7,"text":"a"}"#,
+            r#"{"do":"change_file","project":"a","file":"b.js","old":"c","text":"cc"}"#,
+        ] {
+            let numbered = once.replacen('{', r#"{"n":2,"#, 1);
+            assert!(read(2, &numbered).is_some(), "{numbered}");
+            assert_eq!(read(2, once), None, "{once}");
+        }
+        // What is really wrong with it, and not the number that it does not need.
+        let told = what_is_wrong(2, r#"{"do":"write_file","project":"a","text":"c"}"#);
+        assert!(told.contains(r#""write_file" needs "file""#), "{told}");
     }
 
     #[test]

@@ -4,7 +4,7 @@ use super::Told;
 use super::ordered::{About, Verbs};
 
 /// What an order to make or change software can begin with.
-const MAKES: Verbs = Verbs {
+pub(super) const MAKES: Verbs = Verbs {
     all: "make, create, build, write, rewrite, code, program, develop, design, generate, fix, repair, debug, change, improve, add, \
           finish, complete, continue, convert",
     on_buttons: "",

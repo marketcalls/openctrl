@@ -65,6 +65,8 @@ impl Judge<'_> {
         let act = match kind {
             Kind::Share if self.is_way_out(name) => Act::way_out(name),
             Kind::Discard if self.loses_changes() => Act::in_dialog(kind, name),
+            // It may be about a program that came from somebody else.
+            Kind::Run if self.asks_something() => Act::in_dialog(kind, name),
             // A button of this name can delete all of it, and the one in a menu needs something that is selected.
             Kind::Delete if matches!(self.action, Action::Menu(_)) && is_delete() => {
                 Act::named(kind, name).without_a_name()
