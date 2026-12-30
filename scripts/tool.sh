@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints where a tool for the packages is, and loads it first if it is not here yet. It stays in target/tools/, nothing gets
 # installed. A file with another hash is never used. For a newer version, change the version and the hash together.
-# Usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech
+# Usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech | gh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 tools=$PWD/target/tools
@@ -66,6 +66,18 @@ engine_notices() {
   echo "$file"
 }
 
+# Puts a release on its page. The computers of CI do not have it.
+gh() {
+  local version=2.108.0 folder
+  folder=gh_${version}_linux_amd64
+  if [ ! -d "$tools/$folder" ]; then
+    load "https://github.com/cli/cli/releases/download/v$version/$folder.tar.gz" \
+      09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e "$tools/gh.tar.gz"
+    tar xzf "$tools/gh.tar.gz" -C "$tools"
+  fi
+  echo "$tools/$folder/bin/gh"
+}
+
 mkdir -p "$tools"
 case ${1:-} in
   cargo-about) cargo_about ;;
@@ -73,5 +85,6 @@ case ${1:-} in
   engine) engine ;;
   engine-notices) engine_notices ;;
   speech) speech ;;
-  *) echo "usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech" >&2; exit 1 ;;
+  gh) gh ;;
+  *) echo "usage: tool.sh cargo-about | inno-setup | engine | engine-notices | speech | gh" >&2; exit 1 ;;
 esac
