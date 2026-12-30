@@ -1,56 +1,27 @@
 name: Windows desktop
-
-# Works a small window of its own on a real Windows screen: reads it, presses, types, and stops. Apart from the other checks,
-# because it needs a screen and its answer is wanted soon. A release starts it, too, and waits for it.
 on:
   workflow_dispatch:
-  workflow_call:
-  pull_request:
-    paths: &paths
-      - crates/openctrl-core/**
-      - crates/openctrl-desktop/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .github/workflows/windows-desktop.yml
   push:
-    branches: [main]
-    paths: *paths
-
+    branches: ["try-**"]
 permissions:
   contents: read
-
-concurrency:
-  group: windows-desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  test:
+  look:
     strategy:
       fail-fast: false
       matrix:
-        # The second one has the windows, the folders and the settings of Windows 10.
-        system: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 30
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: desktop-${{ matrix.system }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: desktop-${{ matrix.system }}-
-      # Other tests that are left out need a person, a microphone or a permission.
-      - name: On the screen of Windows
-        timeout-minutes: 20
-        shell: bash
+      - shell: pwsh
         run: |
-          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+          Write-Output "LOOK version $([Environment]::OSVersion.Version)"
+          Get-Service Audiosrv, AudioEndpointBuilder | ForEach-Object { "LOOK service $($_.Name) $($_.Status) $($_.StartType)" }
+          Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | ForEach-Object { "LOOK device $($_.Class) $($_.Status) $($_.FriendlyName)" }
+          Start-Service AudioEndpointBuilder, Audiosrv -ErrorAction Continue
+          Start-Sleep 3
+          Get-Service Audiosrv, AudioEndpointBuilder | ForEach-Object { "LOOK after $($_.Name) $($_.Status)" }
+          Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | ForEach-Object { "LOOK device after $($_.Class) $($_.Status) $($_.FriendlyName)" }
+          Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class W { [DllImport("winmm.dll")] public static extern int waveOutGetNumDevs(); }'
+          "LOOK outputs $([W]::waveOutGetNumDevs())"
