@@ -75,7 +75,7 @@ impl Draft {
                 tell,
                 next,
             };
-            let computer = known.get_or_init(|| computer(tools.about_itself()));
+            let computer = known.get_or_init(|| computer(&*tools));
             job.think_ahead(&*tools, &aside, &signal, computer.clone());
             if aside.asked.get().is_none() {
                 return;
@@ -559,7 +559,7 @@ mod tests {
         let words = "make a new note";
         let folder = std::env::temp_dir().join(format!("openctrl-looks-{}", std::process::id()));
         let rules = crate::tools::rules(Default::default());
-        let computer = computer(String::new());
+        let computer = Computer::default();
         let mark = Job::new(words).mark();
         let ask = || {
             let begin = Instant::now();

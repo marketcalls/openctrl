@@ -48,6 +48,8 @@ pub trait Home {
     fn spent_today(&self) -> f64;
     /// What openctrl learns about the costs of this AI.
     fn costs(&self, ai: &AiChoice) -> Costs;
+    /// Whether it makes a difference how long the person wants this AI to think.
+    fn lets_choose_effort(&self, ai: &AiChoice) -> bool;
 
     /// What can be done again without the AI, last used first.
     fn saved_tasks(&self) -> Vec<SavedTask>;
@@ -319,6 +321,12 @@ impl Preferences {
         ai.map_or(Costs::Known, |ai| self.home.costs(ai))
     }
 
+    /// As long as there is no AI, nobody knows.
+    pub fn lets_choose_effort(&self) -> bool {
+        let ai = self.settings.ai.as_ref();
+        ai.is_none_or(|ai| self.home.lets_choose_effort(ai))
+    }
+
     /// What went wrong last with keeping or reading them.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
@@ -471,6 +479,7 @@ pub mod tests {
         pub refuses_speech_key: RefCell<Option<String>>,
         pub speech_keys: RefCell<Vec<String>>,
         pub costs: Cell<Costs>,
+        pub fixed_effort: Cell<bool>,
         /// Whose sign-in was started.
         pub signed_in: RefCell<Vec<String>>,
     }
@@ -647,6 +656,10 @@ pub mod tests {
 
         fn costs(&self, _: &AiChoice) -> Costs {
             self.costs.get()
+        }
+
+        fn lets_choose_effort(&self, _: &AiChoice) -> bool {
+            !self.fixed_effort.get()
         }
 
         fn saved_tasks(&self) -> Vec<SavedTask> {

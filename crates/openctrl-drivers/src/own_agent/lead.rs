@@ -4,7 +4,7 @@
 use super::pool::Running;
 use super::tool::Call;
 use super::words::{self, Part};
-use super::{ENDED, Heard, LOOK, OWN_TOOL, OwnAgent, go_on};
+use super::{ENDED, Heard, LOOK, OWN_TOOL, OwnAgent, go_on, silence};
 use crate::reading::holds_steps;
 use crate::trouble::Failure;
 use openctrl_core::ai::{Request, Step, Turn};
@@ -155,6 +155,7 @@ impl OwnAgent {
         let mut wrong = 0;
         let mut said = String::new();
         let mut heard = Instant::now();
+        let silence = silence(request.thought, self.silence);
         loop {
             go_on(signal)?;
             is_told = is_told || live.tell(parts, request);
@@ -172,7 +173,7 @@ impl OwnAgent {
             }
             let line = match live.next_line() {
                 Ok(line) => line,
-                Err(RecvTimeoutError::Timeout) if heard.elapsed() < self.silence => continue,
+                Err(RecvTimeoutError::Timeout) if heard.elapsed() < silence => continue,
                 Err(RecvTimeoutError::Timeout) => return Err(self.is_silent()),
                 Err(RecvTimeoutError::Disconnected) => return Err(self.gone(ENDED)),
             };

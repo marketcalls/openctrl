@@ -22,6 +22,7 @@ use event::{Tell, outcome};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
+use openctrl_core::ai::Thought;
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
 use openctrl_core::projects::Workshop;
@@ -462,6 +463,15 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn about_itself(&self) -> String {
         self.tools.about_itself()
+    }
+
+    /// Whoever compares two results wants them to have been made in the same way.
+    fn thinks(&self) -> Option<Thought> {
+        None
+    }
+
+    fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
+        Ok(String::new())
     }
 
     fn which_ai(&self) -> String {

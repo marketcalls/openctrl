@@ -154,6 +154,24 @@ mod tests {
     }
 
     #[test]
+    fn what_the_person_decided_counts_every_time() {
+        for wanted in [Little, Thought::Most] {
+            let window = pane(1, "Notes", "Notes", vec![button("Save", Effect::Close)]);
+            let replies = [
+                says([press("Keep")]),
+                says([press("Save")]),
+                says([done("Saved")]),
+            ];
+            let mut stage = stage(vec![window], replies);
+            stage.computer.thinks = Some(wanted);
+            stage.play("draw a heart");
+            let thoughts = stage.ai.thoughts.borrow();
+            assert!(thoughts.len() > 1);
+            assert!(thoughts.iter().all(|it| *it == wanted), "{thoughts:?}");
+        }
+    }
+
+    #[test]
     fn who_gets_nowhere_thinks_longer_with_every_request() {
         let window = pane(1, "Notes", "Notes", vec![button("Save", Effect::Close)]);
         let replies = [

@@ -1,6 +1,7 @@
 //! What a person says about openctrl itself, and what needs no AI: which one it thinks with. They would have to open the settings
 //! for that otherwise, and take the mouse.
 
+use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
 use crate::{Wish, indian};
 
@@ -9,6 +10,8 @@ pub enum Itself {
     /// With the AI at this place in the list.
     ThinkWith(usize),
     WhichAi,
+    /// It thinks so long from now on. Nothing means that openctrl decides.
+    Think(Option<Thought>),
 }
 
 /// Nothing if the words say more than that, because then they are a task. `ais` are names, each with its place in the list. One can
@@ -20,6 +23,9 @@ pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
         // "Codex use pannu".
         let verb_last = || {
             let text = indian::without_do(text)?;
+            if let Some(level) = effort(&text.split(' ').collect::<Vec<_>>()) {
+                return Some(Itself::Think(level));
+            }
             read(&format!("use {}", text.strip_suffix(" use")?), ais)
         };
         read(text, ais).or_else(verb_last)
@@ -38,8 +44,11 @@ fn read(text: &str, ais: &[(&str, usize)]) -> Option<Itself> {
     let words = plain_words(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let words = without(&words);
-    if asks_which(words) {
+    if asks_which(words) || asks_for_effort(words) {
         return Some(Itself::WhichAi);
+    }
+    if let Some(level) = effort(words) {
+        return Some(Itself::Think(level));
     }
     let name = match words {
         ["use", name @ ..] | ["think" | "work", "with", name @ ..] => name,
@@ -85,6 +94,53 @@ fn without_role<'a, 'b>(name: &'a [&'b str]) -> &'a [&'b str] {
         [name @ .., "as", whose, ai] if MY.contains(whose) && AN_AI.contains(ai) => name,
         _ => name,
     }
+}
+
+/// "Set the effort to high." Whoever makes these models calls it that.
+fn effort(words: &[&str]) -> Option<Option<Thought>> {
+    let words = match words {
+        [verb, rest @ ..] if SETS.contains(verb) => rest,
+        _ => words,
+    };
+    let words = after(&["thinking", "reasoning"], after(&AN_AI, after(&MY, words)));
+    let level = match words {
+        ["effort", rest @ ..] => {
+            let rest = rest.strip_prefix(&["level"]).unwrap_or(rest);
+            let rest = match rest {
+                ["of", whose @ ..] => after(&AN_AI, after(&MY, whose)),
+                _ => rest,
+            };
+            after(&["to", "ko", "the"], rest)
+        }
+        [level @ .., "effort"] => level,
+        _ => return None,
+    };
+    Some(match level {
+        ["automatic" | "auto" | "automatically"] => None,
+        ["low" | "lowest" | "minimum" | "minimal"] => Some(Thought::Little),
+        ["medium" | "normal"] => Some(Thought::More),
+        // Whatever listens writes this.
+        ["high" | "hi"] => Some(Thought::Much),
+        ["extra" | "very" | "x", "high"] | ["xhigh"] => Some(Thought::VeryMuch),
+        ["max" | "maximum" | "highest"] => Some(Thought::Most),
+        _ => return None,
+    })
+}
+
+const SETS: [&str; 10] = [
+    "set", "change", "switch", "make", "put", "use", "increase", "raise", "reduce", "lower",
+];
+
+/// The answer about the AI tells this as well.
+fn asks_for_effort(words: &[&str]) -> bool {
+    let words = words.strip_suffix(&["level"]).unwrap_or(words);
+    matches!(
+        words,
+        ["what" | "which" | "whats", "effort", "are", "you", "using"]
+            | ["what" | "which" | "whats", "effort", "do", "you", "use"]
+            | ["whats", "your", "effort"]
+            | ["what", "is" | "s", "your", "effort"]
+    )
 }
 
 fn asks_which(words: &[&str]) -> bool {
@@ -186,6 +242,61 @@ mod tests {
             .split('|')
         {
             assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");
+        }
+        for words in "what is your effort|What's your effort level?|which effort are you using|what effort do you use".split('|') {
+            assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");
+        }
+    }
+
+    #[test]
+    fn it_can_be_told_how_long_to_think() {
+        for (thought, all) in [
+            (
+                Some(Thought::Little),
+                "set the effort to low|low effort|use low effort please",
+            ),
+            (
+                Some(Thought::More),
+                "effort medium|set your effort to medium|change the effort to normal",
+            ),
+            (
+                Some(Thought::Much),
+                "set the effort to high|Set effort to high.|high effort|use high effort from now on|\
+                 can you set the effort to high|switch the effort to high|set the model effort to high|\
+                 set the effort of the model to high|set the effort level to high|change your thinking effort to high|\
+                 make the effort high|increase the effort to high",
+            ),
+            (
+                Some(Thought::VeryMuch),
+                "set the effort to extra high|very high effort|effort x high|set the effort to X-high",
+            ),
+            (
+                Some(Thought::Most),
+                "set the effort to max|maximum effort|use the maximum effort|set the effort to the highest",
+            ),
+            (
+                None,
+                "set the effort to automatic|automatic effort|set the effort to auto",
+            ),
+        ] {
+            for words in all.split('|') {
+                assert_eq!(meant(words), Some(Itself::Think(thought)), "{words}");
+            }
+        }
+        for words in [
+            "effort high pannu",
+            "effort ko high karo",
+            "effort high करो",
+        ] {
+            let high = Some(Itself::Think(Some(Thought::Much)));
+            assert_eq!(meant(words), high, "{words}");
+        }
+        for words in "effort|set the effort|lower effort|high|set the volume to high|make an effort|set the effort in the sheet to high|\
+                      type high effort|what is the effort|a high effort is needed|set the effort to 5|\
+                      set the effort to high and open the mail"
+            .split('|')
+        {
+            assert_eq!(meant(words), None, "{words}");
         }
     }
 

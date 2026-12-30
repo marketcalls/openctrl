@@ -125,7 +125,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Connect by pasting a key, checked at once, or by signing in where the company offers that to open-source apps | 1 |
 | Page of downloaded models: size on disk, download, delete | 4 |
 | The AI thinks longer for hard tasks and after a step that did not work (built, gain not measured) | 1 |
-| Stronger model for hard or stuck steps; effort levels to choose from; fast modes | 5 |
+| Five levels of effort to choose from, or automatic, in the settings and by voice (built, gain not measured) | 1 |
+| Stronger model for hard or stuck steps; fast modes | 5 |
 | Help for local models: finds running servers, lists their models, adjusts click positions, numbered marks | 6 |
 | Local click model | 6 |
 | Optional small helper model: filters side talk, finds buttons faster, spots hidden instructions | 6 |
@@ -178,7 +179,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | After a fault of its own, openctrl starts again and brings the bar back to whoever spoke to it (built) | 1 |
 | Checks for a new version, by hand or once a day, and updates with one click; signed, never while busy; a broken update goes back to the old version; the bar comes back and listens to whoever spoke to it before | 1 |
 | Open the app's own settings, close its windows and move the bar by voice (built) | 1 |
-| Change the app's own settings by command: spoken replies, effort, background mode | 5 |
+| Change the app's own settings by command: the AI and its effort (built), spoken replies, background mode | 5 |
 | Search inside settings | 5 |
 | Updates can also install by themselves, if the user turns that on | 7 |
 | Installers for all three systems, signed on macOS and Windows; ARM versions too | 7 |

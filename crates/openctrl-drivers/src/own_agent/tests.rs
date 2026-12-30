@@ -387,6 +387,30 @@ fn an_agent_that_says_nothing_is_given_up() {
     }
 }
 
+#[test]
+fn an_agent_that_thinks_for_long_is_waited_for() {
+    for kind in BOTH {
+        for (thought, comes) in [(Thought::Much, false), (Thought::Most, true)] {
+            let mut agent = playing(kind, move |_, hears, says| {
+                let Ok(_) = hears.recv() else { return };
+                thread::sleep(Duration::from_millis(240));
+                say(kind, &[LIST.into()], &says);
+                end(kind, &says);
+                let _ = hears.recv();
+            });
+            agent.silence = Duration::from_millis(80);
+            let request = Request {
+                thought,
+                ..request()
+            };
+            let end = agent.ask(&request, &Signal::default(), &mut |_| {
+                ControlFlow::Continue(())
+            });
+            assert_eq!(end.is_ok(), comes, "{kind:?} {thought:?}: {end:?}");
+        }
+    }
+}
+
 // How many run
 
 #[test]

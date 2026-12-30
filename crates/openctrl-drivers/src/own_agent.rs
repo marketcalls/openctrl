@@ -21,6 +21,7 @@ mod tool;
 mod words;
 
 use crate::Offer;
+use crate::level::LONG_SILENCE;
 use crate::trouble::Failure;
 use lead::Live;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
@@ -286,12 +287,13 @@ impl OwnAgent {
         let mut asked = false;
         let mut said = Said::after(crate::talk::last_number(request));
         let mut heard = Instant::now();
+        let silence = silence(request.thought, self.silence);
         loop {
             go_on(signal)?;
             asked = asked || running.ask(&parts, request.thought);
             let line = match running.lines.recv_timeout(LOOK) {
                 Ok(line) => line,
-                Err(RecvTimeoutError::Timeout) if heard.elapsed() < self.silence => continue,
+                Err(RecvTimeoutError::Timeout) if heard.elapsed() < silence => continue,
                 Err(RecvTimeoutError::Timeout) => return Err(self.is_silent()),
                 Err(RecvTimeoutError::Disconnected) => return Err(self.gone(ENDED)),
             };
@@ -451,11 +453,23 @@ fn in_its_words(kind: AgentKind, words: &str) -> AiTrouble {
     })
 }
 
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// How long the agent may say nothing at all while it thinks.
+fn silence(thought: Thought, usual: Duration) -> Duration {
+    match thought >= Thought::VeryMuch {
+        true => usual.max(LONG_SILENCE),
+        false => usual,
+    }
+}
+
 /// How long the agent may think, in the word that all of them use.
 fn effort(thought: Thought) -> &'static str {
     match thought {
         Thought::Little => "low",
         Thought::More => "medium",
         Thought::Much => "high",
+        Thought::VeryMuch => "xhigh",
+        Thought::Most => "max",
     }
 }

@@ -68,14 +68,14 @@ pub fn read(root: &Element, focus: Option<&Element>, limits: &Limits) -> Result<
     read_all(root, &[], focus, limits)
 }
 
-/// The first one has to answer. The others are menus that opened beside it and may be closed again by now.
+/// The first one has to answer. The others lie over it, such as an open menu, and may be gone again by now.
 pub fn read_all(
     root: &Element,
-    menus: &[Element],
+    over: &[Element],
     focus: Option<&Element>,
     limits: &Limits,
 ) -> Result<Reading, Failed> {
-    let roots = std::iter::once(root).chain(menus);
+    let roots = std::iter::once(root).chain(over);
     let roots = roots.map(|element| Next {
         element: element.clone(),
         parent: None,
@@ -145,7 +145,7 @@ impl<'a> Reader<'a> {
             let answers = match next.element.get_all(&self.names) {
                 Ok(answers) => answers,
                 Err(failed) if self.nodes.is_empty() => return Err(failed),
-                // A menu that was closed in the meantime.
+                // Such as a menu that was closed in the meantime.
                 Err(Failed::Gone) if next.parent.is_none() => continue,
                 Err(failed) => {
                     self.miss(failed);

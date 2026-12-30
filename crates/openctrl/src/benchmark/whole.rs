@@ -16,7 +16,7 @@ use openctrl_bench::task::Task;
 use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
 use openctrl_core::action::Action;
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task as Saved;
 use openctrl_core::projects::Workshop;
@@ -540,6 +540,14 @@ impl Tools for Stage {
 
     fn call(&self) -> Option<Vec<String>> {
         None
+    }
+
+    fn thinks(&self) -> Option<Thought> {
+        None
+    }
+
+    fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
+        Ok(String::new())
     }
 
     fn which_ai(&self) -> String {

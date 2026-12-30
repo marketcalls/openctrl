@@ -1,6 +1,7 @@
 //! What the AI is told about the computer: which system it is, how a person gets around in it, and what day it is.
 
 use super::rules::rules_for;
+use crate::ai::Thought;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct Computer {
     pub today: String,
     /// What is true about openctrl itself now, such as which AI was chosen and what it cost today, in whole sentences.
     pub itself: String,
+    /// How long the AI thinks, if the person wants to decide that.
+    pub thinks: Option<Thought>,
 }
 
 impl Computer {

@@ -1,7 +1,7 @@
 //! The AI services and the coding agents that a person can connect.
 
 use crate::engine::Then;
-use openctrl_core::ai::AiTrouble;
+use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::{Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
@@ -129,6 +129,8 @@ pub enum AboutAi {
     /// The name of a service or an agent.
     Use(String),
     Which,
+    /// So long from now on. Nothing means that openctrl decides.
+    Think(Option<Thought>),
 }
 
 /// What people call them besides.
@@ -156,6 +158,7 @@ pub fn about_ai(wish: &Wish, used: &[String]) -> Option<AboutAi> {
     Some(match about_itself(wish, &names)? {
         Itself::ThinkWith(place) => AboutAi::Use(all[place].into()),
         Itself::WhichAi => AboutAi::Which,
+        Itself::Think(effort) => AboutAi::Think(effort),
     })
 }
 
@@ -813,6 +816,8 @@ pub mod tests {
             assert_eq!(meant(words), Some(AboutAi::Use(name.into())), "{words}");
         }
         assert_eq!(meant("Which AI are you using?"), Some(AboutAi::Which));
+        let high = Some(AboutAi::Think(Some(Thought::Much)));
+        assert_eq!(meant("Set the effort to high."), high);
         assert_eq!(meant("Use the calculator."), None);
         // No name is so close to another one that nobody knows which one is meant.
         for name in known(|_| true) {

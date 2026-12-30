@@ -61,7 +61,7 @@ and the files in a finished app, with four helpers at the same time on a Mac tha
 ## Open
 
 - [ ] Real people, in a real room, in English and the Indian languages.
-- [ ] Windows: speed, memory, and the installed app. A try of the workflow "Release" lets the installed app hear one sentence. When
+- [ ] Windows: speed, memory, and the installed app. A try of the packages lets the installed app hear one sentence. When
       that has worked, CI can do it for every change, as on the Mac.
 - [ ] The owner looks at the new row "A larger model" in the settings.
 - [ ] Seven files have a hash that their makers published, but nobody here has loaded them yet: Dutch and the Nordic languages,

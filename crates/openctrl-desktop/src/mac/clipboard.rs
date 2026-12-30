@@ -150,6 +150,13 @@ impl Lent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// Two that are made in the same moment can be the same one.
+    fn alone() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// One of the system's own, but with another name, so that nobody's clipboard changes.
     fn copied(items: &[Item]) -> objc2::rc::Retained<NSPasteboard> {
@@ -177,6 +184,7 @@ mod tests {
 
     #[test]
     fn everything_that_was_copied_comes_back_in_all_its_forms() {
+        let _alone = alone();
         let words = form("public.utf8-plain-text", "Größe 👋".as_bytes());
         let both = vec![form("public.html", b"<b>Gr</b>"), words];
         let own = vec![
@@ -199,6 +207,7 @@ mod tests {
 
     #[test]
     fn a_password_and_what_is_too_large_or_not_there_yet_stay_where_they_are() {
+        let _alone = alone();
         let words = || form("public.utf8-plain-text", b"sesame");
         for other in [
             form(SECRET, b""),
@@ -217,6 +226,7 @@ mod tests {
 
     #[test]
     fn a_new_copy_is_not_replaced_by_an_old_one() {
+        let _alone = alone();
         let words = |text: &[u8]| vec![vec![form("public.utf8-plain-text", text)]];
         let board = copied(&words(b"old"));
         let lent = lend_on(&board, "f(a)\nb").unwrap();

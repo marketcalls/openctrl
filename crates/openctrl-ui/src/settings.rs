@@ -139,6 +139,7 @@ pub struct SettingsWindow {
     shortcut: Entity<Pick>,
     appearance: Entity<Pick>,
     ai: Entity<AiForm>,
+    effort: Entity<Pick>,
     limit: Entity<Pick>,
     speech: speech::SpeechPage,
     /// The agent whose line was copied last.
@@ -177,6 +178,7 @@ impl SettingsWindow {
             .position(|(appearance, _)| *appearance == settings.appearance);
         let appearance = Pick::new("Appearance", options.to_vec(), chosen, &theme, cx);
         let ai = cx.new(|cx| AiForm::new(preferences.clone(), &theme, window, cx));
+        let effort = Pick::new("Effort", vec![], None, &theme, cx);
         let limit = Pick::new("Daily limit", vec![], None, &theme, cx);
         let add = cx.new(|cx| TextInput::new("", &theme, cx).in_window());
         let focus = cx.focus_handle();
@@ -190,6 +192,11 @@ impl SettingsWindow {
             cx.subscribe(&appearance, |this, _, picked: &Picked, cx| {
                 let appearance = APPEARANCES[picked.0].0;
                 this.change(cx, |settings| settings.appearance = appearance);
+            }),
+            cx.subscribe(&effort, |this, _, picked: &Picked, cx| {
+                if let Some(effort) = ai::efforts().nth(picked.0) {
+                    this.change(cx, |settings| settings.thinks = effort);
+                }
             }),
             cx.subscribe(&limit, |this, _, picked: &Picked, cx| {
                 let now = this.preferences.read(cx).settings().daily_limit;
@@ -219,6 +226,7 @@ impl SettingsWindow {
             shortcut,
             appearance,
             ai,
+            effort,
             limit,
             speech: speech::SpeechPage::new(&theme, window, cx),
             copied: None,
@@ -231,6 +239,7 @@ impl SettingsWindow {
             _looking: Self::look(cx),
             _subscriptions: subscriptions,
         };
+        settings.show_effort(cx);
         settings.show_limit(cx);
         settings
     }
@@ -304,6 +313,7 @@ impl SettingsWindow {
         self.ai.update(cx, |ai, cx| ai.set_theme(&theme, cx));
         self.limit
             .update(cx, |limit, cx| limit.set_theme(&theme, cx));
+        self.show_effort(cx);
         self.show_limit(cx);
         self.speech.set_theme(&theme, cx);
         self.show_speech(cx);
@@ -905,6 +915,7 @@ pub mod tests {
     use crate::updates::NewVersion;
     use crate::updates::tests::{FakeUpdater, new_version, updates};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+    use openctrl_core::ai::Thought;
     use openctrl_core::hold::HoldKey;
     use openctrl_core::settings::{Keys, Settings, SpeechBy};
     use std::rc::Rc;
@@ -1316,6 +1327,61 @@ pub mod tests {
         desk.click("Daily limit", cx);
         desk.click("No limit", cx);
         assert_eq!(desk.settings(cx).daily_limit, None);
+    }
+
+    #[gpui::test]
+    fn the_person_can_choose_how_long_the_ai_thinks(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.click("Your AI", cx);
+        assert_eq!(desk.settings(cx).thinks, None);
+        desk.click("Effort", cx);
+        desk.click("Extra high", cx);
+        assert_eq!(desk.settings(cx).thinks, Some(Thought::VeryMuch));
+        desk.click("Effort", cx);
+        desk.click("Automatic", cx);
+        assert_eq!(desk.settings(cx).thinks, None);
+    }
+
+    #[gpui::test]
+    fn an_effort_that_was_chosen_by_voice_is_shown(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let shown = |cx: &TestAppContext| {
+            let shown = desk
+                .window
+                .read_with(cx, |window, cx| window.effort.read(cx).chosen_name());
+            shown.unwrap().unwrap()
+        };
+        assert_eq!(shown(cx), "Automatic");
+        desk.preferences.update(cx, |preferences, cx| {
+            preferences.change(|settings| settings.thinks = Some(Thought::Most), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown(cx), "Max");
+    }
+
+    /// Otherwise a person would wait for something that never comes.
+    #[gpui::test]
+    fn nobody_is_promised_an_effort_that_the_ai_does_not_know(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let about = |cx: &TestAppContext| {
+            let about = desk
+                .window
+                .read_with(cx, |window, cx| window.about_effort(cx));
+            about.unwrap()
+        };
+        let automatic = about(cx);
+        assert!(automatic.contains("openctrl decides"));
+        let change = |change: fn(&mut Settings), cx: &mut TestAppContext| {
+            desk.preferences
+                .update(cx, |preferences, cx| preferences.change(change, cx));
+        };
+        desk.home.fixed_effort.set(true);
+        assert_eq!(about(cx), automatic, "nobody chose a service yet");
+        change(|settings| settings.ai = Some(some_ai()), cx);
+        assert!(about(cx).contains("doesn’t let openctrl choose"));
+        desk.home.fixed_effort.set(false);
+        change(|settings| settings.thinks = Some(Thought::Most), cx);
+        assert!(about(cx).contains("slower"));
     }
 
     /// The bill would be a surprise.

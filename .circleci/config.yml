@@ -1,0 +1,375 @@
+version: 2.1
+
+# Three things can run. What a push starts is "checks". A tag such as v0.1.0 starts "release". "try" is started by hand and
+# builds the packages without any key, see docs/releasing.md.
+parameters:
+  run:
+    type: enum
+    enum: [checks, try]
+    default: checks
+
+executors:
+  linux:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+  mac:
+    macos:
+      xcode: 27.3.0
+    resource_class: m4pro.medium
+  # With a screen. It has the windows, the folders and the settings of Windows 10.
+  windows:
+    machine:
+      image: windows-server-2022-gui:current
+      shell: bash.exe --login -eo pipefail
+    resource_class: windows.medium
+
+commands:
+  # Nothing from an earlier run gets into a package, because every branch could have put something there.
+  rust:
+    steps:
+      - checkout
+      - run:
+          name: Install Rust
+          command: |
+            folder=$(bash scripts/ci-rust.sh)
+            echo "export PATH=\"$folder:\$PATH\" CARGO_TERM_COLOR=always CARGO_INCREMENTAL=0" >> "$BASH_ENV"
+  # What only looks for faults may take what an earlier run has loaded and built.
+  rust-and-earlier-work:
+    parameters:
+      of:
+        type: string
+    steps:
+      - rust
+      - restore_cache:
+          keys:
+            - << parameters.of >>-1-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+            - << parameters.of >>-1-
+  keep:
+    parameters:
+      of:
+        type: string
+    steps:
+      - save_cache:
+          key: << parameters.of >>-1-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry/index
+            - ~/.cargo/registry/cache
+            - target
+  # What the normal checks leave out, because they also run on the computers of people.
+  more-checks:
+    steps:
+      - run:
+          name: The key store of the system
+          command: |
+            cargo test --locked -p openctrl-desktop keys:: -- --ignored
+      - run:
+          name: The build that only the benchmark uses
+          command: |
+            cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+            cargo test --locked -p openctrl --features benchmark
+  version:
+    steps:
+      - run:
+          name: The version
+          command: |
+            version=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version *= *"([0-9.]+)".*/\1/p' Cargo.toml | head -1)
+            echo "export VERSION=$version" >> "$BASH_ENV"
+
+jobs:
+  check-linux:
+    executor: linux
+    steps:
+      - rust-and-earlier-work:
+          of: check-linux
+      - run:
+          name: All checks
+          command: bash scripts/check.sh
+      - keep:
+          of: check-linux
+
+  check-mac:
+    executor: mac
+    steps:
+      - rust-and-earlier-work:
+          of: check-mac
+      - run:
+          name: All checks
+          command: bash scripts/check.sh
+      - more-checks
+      - run:
+          name: What the app brings along understands speech
+          command: |
+            bash scripts/tool.sh speech
+            cargo test --locked -p openctrl-speech --test packed the_packed_model_understands_a_clip -- --ignored --nocapture
+      - keep:
+          of: check-mac
+
+  # Also works a small window of its own on the real screen: reads it, presses, types, and stops.
+  check-windows:
+    executor: windows
+    steps:
+      - rust-and-earlier-work:
+          of: check-windows
+      - run:
+          name: All checks
+          command: bash scripts/check.sh
+      - more-checks
+      - run:
+          name: What the app brings along for speech
+          command: bash scripts/tool.sh speech
+      # This system leaves it off, because it is made for servers. On the computer of a person it runs.
+      - run:
+          name: Turn on the sound service
+          shell: powershell.exe -ExecutionPolicy Bypass
+          command: Start-Service AudioEndpointBuilder, Audiosrv
+      # Other tests that are left out need a person, a microphone or a permission.
+      - run:
+          name: On the screen of Windows
+          command: |
+            cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+      - keep:
+          of: check-windows
+
+  # Before anything else: is everything there that a release needs? A try only shows what is still missing.
+  ready:
+    executor: linux
+    parameters:
+      release:
+        type: boolean
+    steps:
+      - rust
+      - version
+      - when:
+          condition: << parameters.release >>
+          steps:
+            - run:
+                name: The tag, the version and the code belong together
+                command: bash scripts/check-release.sh "$CIRCLE_TAG"
+            - run:
+                name: Everything is there that takes a person to get
+                command: bash scripts/release-ready.sh "$VERSION"
+      - unless:
+          condition: << parameters.release >>
+          steps:
+            - run:
+                name: What a release would still miss
+                command: bash scripts/release-ready.sh "$VERSION" || true
+      - run:
+          name: What has to stop a release stops it
+          command: bash scripts/test-release.sh
+
+  build-mac:
+    executor: mac
+    steps:
+      - rust
+      - version
+      - run:
+          name: Build and package into dist/
+          command: bash scripts/package-macos.sh "$VERSION"
+          no_output_timeout: 30m
+      - store_artifacts:
+          path: dist
+      # What the job "sign" packs again after it has signed it.
+      - run:
+          name: Hand the packages on
+          command: |
+            mkdir -p handed
+            cp -R dist handed/packages-mac
+            cp -R target/package/programs handed/programs
+      - persist_to_workspace:
+          root: handed
+          paths:
+            - packages-mac
+            - programs
+
+  build-windows:
+    executor: windows
+    steps:
+      - rust
+      - version
+      - run:
+          name: Build and package into dist/
+          command: bash scripts/package-windows.sh "$VERSION"
+          no_output_timeout: 30m
+      - run:
+          name: Install, update and remove it
+          command: |
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/try-setup.ps1 \
+              -Setup "dist/openctrl-$VERSION-windows-x64-setup.exe" -Version "$VERSION"
+      - store_artifacts:
+          path: dist
+      - run:
+          name: Hand the packages on
+          command: mkdir -p handed && cp -R dist handed/packages-windows
+      - persist_to_workspace:
+          root: handed
+          paths:
+            - packages-windows
+
+  # Shows that the finished packages recognize speech. It also loads a large model, so only a try does it, and no release waits
+  # for it.
+  speak:
+    parameters:
+      system:
+        type: executor
+      packages:
+        type: string
+    executor: << parameters.system >>
+    steps:
+      - checkout
+      - version
+      - attach_workspace:
+          at: handed
+      - run:
+          name: Speak to the installed app
+          command: |
+            cp -R "handed/<< parameters.packages >>" dist
+            bash scripts/try-speech.sh "$VERSION"
+
+  # Starts the app on a real Windows desktop, works it with keys, and keeps pictures and the program.
+  try-windows:
+    executor: windows
+    steps:
+      - rust-and-earlier-work:
+          of: try-windows
+      - run:
+          name: Build
+          command: |
+            # The engine for speech goes into another folder than the one that is kept, because it is large and quickly loaded.
+            engine=$(cargo run --locked --package openctrl-speech --example engine-files -- "$(mktemp -d)")
+            # Without crt-static it would not start without extra files from Microsoft.
+            RUSTFLAGS="-C target-feature=+crt-static" SHERPA_ONNX_LIB_DIR=$engine \
+              cargo build --release --locked --package openctrl --features engine
+            mkdir -p dist
+            cp target/release/openctrl.exe dist/
+            bash scripts/pack-speech.sh "$(bash scripts/tool.sh speech)" dist/speech
+      - run:
+          name: Try
+          command: |
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/try-windows.ps1 -Program dist/openctrl.exe -Pictures pictures
+      - store_artifacts:
+          path: pictures
+      - store_artifacts:
+          path: dist
+      - keep:
+          of: try-windows
+
+  # The only job that knows the keys. Nothing gets compiled here, because that would run code of others next to them.
+  sign:
+    executor: mac
+    steps:
+      - checkout
+      - version
+      - attach_workspace:
+          at: handed
+      - run:
+          name: Everything into one folder
+          command: |
+            mkdir -p dist
+            cp handed/packages-*/* dist/
+            mv handed/programs programs
+      - run:
+          name: Sign the app for the Mac
+          command: bash scripts/sign-macos.sh "$VERSION" programs
+          no_output_timeout: 60m
+      - run:
+          name: Sign the list for installed apps
+          command: bash scripts/sign-update.sh "$VERSION" dist
+      - run:
+          name: Hand the files on
+          command: mkdir -p signed && cp -R dist signed/files
+      - persist_to_workspace:
+          root: signed
+          paths:
+            - files
+
+  check-signed:
+    executor: linux
+    steps:
+      - rust
+      - version
+      - attach_workspace:
+          at: signed
+      - run:
+          name: Check like an installed app
+          command: bash scripts/check-signed.sh "$VERSION" signed/files
+
+  publish:
+    executor: linux
+    steps:
+      - checkout
+      - version
+      - attach_workspace:
+          at: signed
+      - run:
+          name: Checksums
+          command: |
+            cd signed/files
+            sha256sum -- * > ../SHA256SUMS.txt
+            mv ../SHA256SUMS.txt .
+      # It stays a draft that nobody sees until every file is there.
+      - run:
+          name: Create the release
+          command: |
+            gh=$(bash scripts/tool.sh gh)
+            "$gh" release create "$CIRCLE_TAG" signed/files/* --verify-tag --title "openctrl $VERSION" \
+              --notes-file "docs/releases/$VERSION.md" --repo "$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME"
+
+workflows:
+  checks:
+    when: pipeline.parameters.run == "checks" and not (pipeline.git.tag starts-with "v")
+    jobs:
+      - check-linux
+      - check-mac
+      - check-windows
+
+  try:
+    when: pipeline.parameters.run == "try" and not (pipeline.git.tag starts-with "v")
+    jobs:
+      - ready:
+          release: false
+      - build-mac:
+          requires: [ready]
+      - build-windows:
+          requires: [ready]
+      - speak:
+          name: speak-mac
+          system: mac
+          packages: packages-mac
+          requires: [build-mac]
+      - speak:
+          name: speak-windows
+          system: windows
+          packages: packages-windows
+          requires: [build-windows]
+      - try-windows:
+          requires: [ready]
+
+  # A job starts only when everything that it requires was successful. Not "did not fail": a job that never ran stops it, too.
+  release:
+    when: pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/
+    jobs:
+      - ready:
+          release: true
+      - check-linux:
+          requires: [ready]
+      - check-mac:
+          requires: [ready]
+      - check-windows:
+          requires: [ready]
+      - build-mac:
+          requires: [check-linux, check-mac, check-windows]
+      - build-windows:
+          requires: [check-linux, check-mac, check-windows]
+      - the-owner-says-yes:
+          type: approval
+          requires: [build-mac, build-windows]
+      - sign:
+          context: [release-keys]
+          requires: [the-owner-says-yes]
+      - check-signed:
+          requires: [sign]
+      - publish:
+          context: [release-page]
+          requires: [check-signed]
