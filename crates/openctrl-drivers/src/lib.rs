@@ -8,6 +8,7 @@ use tracing::level_filters::STATIC_MAX_LEVEL;
 mod bill;
 mod connection;
 mod list;
+mod listed;
 mod network;
 mod offers;
 mod own_agent;
@@ -23,6 +24,7 @@ mod trouble;
 const _: () = assert!(STATIC_MAX_LEVEL.into_level().is_none());
 
 pub use connection::Connection;
+pub use listed::{find_services, more_services};
 pub use offers::Offer;
 pub use own_agent::{AgentKind, NotReady, OwnAgent};
 pub use provider::{BadAddress, KNOWN, Known, Model, Prices, Provider};

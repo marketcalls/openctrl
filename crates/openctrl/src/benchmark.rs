@@ -373,6 +373,10 @@ impl<S: System> System for Opens<S> {
     fn plays(&self) -> bool {
         self.system.plays()
     }
+
+    fn used_ais(&self) -> Vec<String> {
+        self.system.used_ais()
+    }
 }
 
 /// What a task needs, as always, except that it is told what happens and that the saved tasks are others.

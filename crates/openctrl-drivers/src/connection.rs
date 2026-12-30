@@ -14,6 +14,7 @@ use openctrl_core::screen::{Signal, Trouble};
 use rig_core::completion::CompletionRequest;
 use rig_core::operation::Completion;
 use rig_core::providers::anthropic::AnthropicConfig;
+use rig_core::providers::gemini::GeminiConfig;
 use rig_core::providers::openai::OpenAIConfig;
 use rig_core::providers::openai::wire::{Auth, Dialect, OPENROUTER};
 use rig_core::streaming::Relayed;
@@ -139,6 +140,10 @@ impl Connection {
                 // The place that the service has for rules is paid in full every time. As a message, it knows them again.
                 model.wire = model.wire.with_system_instructions_as_messages();
                 model.erase()
+            }
+            Speaks::Gemini => {
+                let service = GeminiConfig::new(key).with_base_url(address).connect(line);
+                service.completion(model).with_idle_timeout(silence).erase()
             }
             Speaks::OpenRouter | Speaks::Common => {
                 let dialect = match provider.speaks {

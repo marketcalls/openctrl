@@ -89,11 +89,12 @@ impl AiForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AiForm {
-        let services = preferences.read(cx).home().services();
-        let mut names: Vec<SharedString> = Vec::new();
-        names.extend(services.iter().map(|service| service.name.clone().into()));
-        names.push(ANOTHER_SERVICE.into());
+        let mut services = preferences.read(cx).home().services();
         let at = preferences.read(cx).settings().ai.as_ref().map(place);
+        if let Some(at) = at.as_ref().filter(|at| at.address.is_none()) {
+            add(&at.name, &mut services);
+        }
+        let names = names(&services);
         let chosen = at.as_ref().map(|at| {
             let known = |service: &Service| service.name == at.name && at.address.is_none();
             services.iter().position(known).unwrap_or(services.len())
@@ -101,7 +102,7 @@ impl AiForm {
         let service = Pick::new("Service", names, chosen, theme, cx);
         let model = Pick::new("Model", vec![], None, theme, cx);
         let address = cx.new(|cx| {
-            let mut address = TextInput::new("https://ai.example/v1", theme, cx).in_window();
+            let mut address = TextInput::new("Name or address", theme, cx).in_window();
             if let Some(known) = at.as_ref().and_then(|at| at.address.as_deref()) {
                 address.set_text(known, cx);
             }
@@ -116,6 +117,11 @@ impl AiForm {
             cx.subscribe_in(&address, window, |this, address, event, window, cx| {
                 if let TextEvent::Submitted(text) = event {
                     let text = text.trim().to_string();
+                    let found = this.found_services(&text, cx);
+                    let exact = found.iter().find(|name| name.eq_ignore_ascii_case(&text));
+                    if let Some(name) = exact.or(found.first()) {
+                        return this.choose_found(&name.clone(), window, cx);
+                    }
                     address.update(cx, |address, cx| address.set_text(&text, cx));
                     this.at = Some(ServiceAt {
                         name: host(&text).into(),
@@ -123,6 +129,7 @@ impl AiForm {
                     });
                     this.connect(None, window, cx);
                 }
+                cx.notify();
             }),
             cx.subscribe_in(&key, window, |this, _, event, window, cx| {
                 if let TextEvent::Submitted(key) = event {
@@ -242,6 +249,21 @@ impl AiForm {
             }
         }
         cx.notify();
+    }
+
+    /// One from the long list. From now on it stands in the menu.
+    fn choose_found(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let place = add(name, &mut self.services);
+        let names = names(&self.services);
+        self.service
+            .update(cx, |pick, cx| pick.set_options(names, Some(place), cx));
+        self.address.update(cx, |address, cx| address.clear(cx));
+        self.choose_service(place, window, cx);
+    }
+
+    /// Nothing for an address, because no name has one in it.
+    fn found_services(&self, words: &str, cx: &App) -> Vec<String> {
+        self.preferences.read(cx).home().find_services(words)
     }
 
     /// With the key that was kept, if there is no new one.
@@ -514,25 +536,44 @@ impl AiForm {
             .in_window()
     }
 
-    fn service_row(&self, cx: &App) -> Div {
+    fn service_row(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let named = |name: &str| self.services.iter().find(|service| service.name == name);
-        let text = match &self.at {
-            None => "The company or the program whose AI you want to use.",
-            Some(at) if at.address.is_some() => {
-                "Any service that understands the common format of OpenAI."
-            }
+        let another = self.service.read(cx).chosen() == Some(self.services.len()); // the last one in the list
+        let text: SharedString = match &self.at {
+            _ if another => format!(
+                "openctrl knows {} more by name, so type a part of it. Any other works by its address, if it understands the \
+                 common format of OpenAI.",
+                self.preferences.read(cx).home().more_services()
+            )
+            .into(),
+            None => "The company or the program whose AI you want to use.".into(),
             Some(at) => match named(&at.name) {
                 Some(service) if service.agent => {
                     "openctrl thinks with it, on the plan that you have. No API key is needed."
                 }
                 Some(service) if service.tested => "Tested with this version of openctrl.",
                 _ => "It should work, but nobody tested it with this version yet.",
-            },
+            }
+            .into(),
         };
-        let another = self.service.read(cx).chosen() == Some(self.services.len()); // the last one in the list
-        let row = row("Service", text, theme, self.service.clone());
-        let address = || field(self.address.clone(), theme).debug_selector(|| "address".into());
+        let menu = row("Service", text, theme, self.service.clone());
+        let address = || {
+            let words = self.address.read(cx).text().trim().to_string();
+            let found = self.found_services(&words, cx).into_iter().take(MOST_FOUND);
+            let found = found.map(|name| {
+                let label = format!("Use {name}");
+                let choose = self.button("Use", label, cx, {
+                    let name = name.clone();
+                    move |this, window, cx| this.choose_found(&name, window, cx)
+                });
+                row(name, "", theme, choose)
+            });
+            let found: Vec<_> = found.collect();
+            let list = (!found.is_empty()).then(|| rows(found, theme));
+            let field = field(self.address.clone(), theme).debug_selector(|| "address".into());
+            div().flex().flex_col().child(field).children(list)
+        };
         let room = || small(ROOM, theme).debug_selector(|| "room".into());
         let below = (another || self.is_here()).then(|| {
             div()
@@ -542,7 +583,7 @@ impl AiForm {
                 .children(another.then(address))
                 .children(self.is_here().then(room))
         });
-        with(row, below)
+        with(menu, below)
     }
 
     fn sign_in_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
@@ -648,6 +689,24 @@ impl AiForm {
             .child(rows(found.collect(), theme));
         with(row("Model", self.about_models(), theme, div()), Some(below))
     }
+}
+
+fn names(services: &[Service]) -> Vec<SharedString> {
+    let names = services.iter().map(|service| service.name.clone().into());
+    names.chain([ANOTHER_SERVICE.into()]).collect()
+}
+
+/// Says where it stands. One from the long list was not there before.
+fn add(name: &str, services: &mut Vec<Service>) -> usize {
+    let place = services.iter().position(|service| service.name == name);
+    place.unwrap_or_else(|| {
+        services.push(Service {
+            name: name.into(),
+            tested: false,
+            agent: false,
+        });
+        services.len() - 1
+    })
 }
 
 fn place(ai: &AiChoice) -> ServiceAt {
@@ -997,6 +1056,65 @@ mod tests {
         desk.keys("enter", cx);
         let expected = choice("localhost:9000", Some(at), "my-model:4b");
         assert_eq!(desk.ai(cx), Some(expected));
+    }
+
+    #[gpui::test]
+    fn many_other_services_are_found_by_name(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Far AI", works(vec![model("newest", true)], true));
+        desk.choose("Service", ANOTHER_SERVICE, cx);
+        assert!(!desk.shows("Use Far AI", cx), "nothing was typed yet");
+        desk.write("far", cx);
+        assert!(desk.shows("Use Far AI", cx) && desk.shows("Use Farther AI", cx));
+        assert!(!desk.shows("Use Quick AI", cx));
+        desk.click("Use Far AI", cx);
+        assert_eq!(desk.tried(), [("Far AI".into(), None)]);
+        assert_eq!(desk.ai(cx), Some(choice("Far AI", None, "newest")));
+        // Its name stands in the menu now, and the field is gone.
+        assert!(!desk.shows("address", cx));
+        desk.choose("Service", "Big AI", cx);
+        desk.choose("Service", "Far AI", cx);
+        assert_eq!(desk.tried().last(), Some(&("Far AI".into(), None)));
+        desk.choose("Service", ANOTHER_SERVICE, cx);
+        assert!(!desk.shows("Use Far AI", cx), "the words from before");
+    }
+
+    #[gpui::test]
+    fn return_takes_the_service_with_this_name(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        // Of two, the one that is called exactly like that.
+        for (words, name) in [("quick ai", "Quick AI"), ("qui", "Quick AI Plus")] {
+            desk.choose("Service", ANOTHER_SERVICE, cx);
+            desk.write(words, cx);
+            desk.keys("enter", cx);
+            assert_eq!(desk.tried().last(), Some(&(name.into(), None)));
+        }
+        // What is no name can only be an address, and whoever is asked says what is wrong with it.
+        desk.choose("Service", ANOTHER_SERVICE, cx);
+        desk.write("nobody", cx);
+        desk.keys("enter", cx);
+        assert_eq!(desk.tried().last(), Some(&("nobody".into(), None)));
+    }
+
+    #[gpui::test]
+    fn a_service_from_the_long_list_is_shown_when_the_settings_open_again(cx: &mut TestAppContext) {
+        let before = choice("Quick AI", None, "large");
+        let desk = Desk::new(Some(before.clone()), cx);
+        assert_eq!(desk.tried(), [("Quick AI".into(), None)]);
+        assert!(!desk.shows("address", cx));
+        let chosen = |form: &AiForm, cx: &App| form.service.read(cx).chosen_name();
+        let chosen = desk.window.read_with(cx, chosen).unwrap();
+        assert_eq!(chosen.as_deref(), Some("Quick AI"));
+        assert_eq!(desk.ai(cx), Some(before));
+        // One with an address is no name for the menu.
+        let desk = Desk::new(
+            Some(choice("Mine", Some("https://ai.example/v1"), "large")),
+            cx,
+        );
+        assert!(desk.shows("address", cx));
+        let names =
+            |form: &AiForm, _: &App| form.services.iter().any(|service| service.name == "Mine");
+        assert!(!desk.window.read_with(cx, names).unwrap());
     }
 
     #[gpui::test]

@@ -1,6 +1,7 @@
 //! Everything against a small server on this computer. No test asks a real service.
 
 mod failures;
+mod gemini;
 mod logs;
 mod offers;
 mod replies;

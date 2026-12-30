@@ -1,7 +1,8 @@
 //! Connects the app with the real system.
 
 use crate::engine::{System, Then};
-use crate::home::Computer;
+use crate::home::{self, Computer};
+use crate::services;
 use openctrl_cloud_speech::Before;
 use openctrl_core::safety::is_messenger;
 use openctrl_core::{Address, App};
@@ -42,6 +43,10 @@ impl System for ThisComputer {
 
     fn plays(&self) -> bool {
         microphone::computer_plays()
+    }
+
+    fn used_ais(&self) -> Vec<String> {
+        home::look(&settings_folder()).map_or(vec![], |settings| services::used(&settings))
     }
 }
 

@@ -1,5 +1,6 @@
 //! The services that a person can choose, and their models. All of it is data, so that Settings can show it.
 
+use crate::listed::Listed;
 use crate::network::Network;
 use openctrl_core::ai::{AiTrouble, Usage};
 use rig_core::catalog::Catalog;
@@ -43,6 +44,7 @@ pub struct Prices {
 pub(crate) enum Speaks {
     Anthropic,
     OpenAi,
+    Gemini,
     OpenRouter,
     /// The format that most services and local model servers share.
     Common,
@@ -149,8 +151,10 @@ const fn prices(
     }
 }
 
+/// The ones that most people look for. `listed.rs` knows many more.
+///
 /// The addresses are from the documentation of the services and of the provider library. None was tried with a real key yet.
-pub const KNOWN: [Known; 9] = [
+pub const KNOWN: [Known; 12] = [
     Known {
         models: &[],
         ..service(
@@ -167,13 +171,23 @@ pub const KNOWN: [Known; 9] = [
         models: OPENAI,
         ..service("OpenAI", Speaks::OpenAi, "https://api.openai.com/v1")
     },
+    service(
+        "Google Gemini",
+        Speaks::Gemini,
+        "https://generativelanguage.googleapis.com",
+    ),
+    service("xAI", Speaks::Common, "https://api.x.ai/v1"),
     service("DeepSeek", Speaks::Common, "https://api.deepseek.com"),
-    service("Groq", Speaks::Common, "https://api.groq.com/openai/v1"),
     service("Mistral", Speaks::Common, "https://api.mistral.ai/v1"),
+    service("Groq", Speaks::Common, "https://api.groq.com/openai/v1"),
     service("Together", Speaks::Common, "https://api.together.ai/v1"),
     Known {
         needs_key: false,
         ..service("Ollama", Speaks::Common, "http://localhost:11434/v1")
+    },
+    Known {
+        needs_key: false,
+        ..service("LM Studio", Speaks::Common, "http://localhost:1234/v1")
     },
     Known {
         needs_key: false,
@@ -193,6 +207,10 @@ const fn service(name: &'static str, speaks: Speaks, address: &'static str) -> K
 }
 
 impl Known {
+    pub(crate) fn is_at(&self, address: &str) -> bool {
+        self.address == address
+    }
+
     pub fn provider(&self) -> Provider {
         Provider {
             name: self.name.into(),
@@ -204,8 +222,15 @@ impl Known {
 
 impl Provider {
     pub fn known(name: &str) -> Option<Provider> {
-        let known = KNOWN.iter().find(|known| known.name == name)?;
-        Some(known.provider())
+        if let Some(known) = KNOWN.iter().find(|known| known.name == name) {
+            return Some(known.provider());
+        }
+        let listed = Listed::named(name)?;
+        Some(Provider {
+            name: listed.name.into(),
+            speaks: Speaks::Common,
+            address: Url::parse(listed.address).ok()?,
+        })
     }
 
     /// Any other service, or a model server on this computer, by its address such as `http://localhost:8080/v1`.
@@ -236,9 +261,8 @@ impl Provider {
 
     /// Whether it certainly does nothing without one. Of an address that the person entered, nobody knows that.
     pub fn needs_key(&self) -> bool {
-        KNOWN
-            .iter()
-            .any(|known| known.needs_key && known.provider() == *self)
+        let known = KNOWN.iter().find(|known| known.provider() == *self);
+        known.map_or(self.listed().is_some(), |known| known.needs_key)
     }
 
     /// Opens the line to it, so that the first request does not have to wait for that. Returns at once.
@@ -276,9 +300,8 @@ impl Provider {
     pub(crate) fn prices(&self, model: &str) -> Option<Prices> {
         let services = KNOWN.iter().filter(|known| known.speaks == self.speaks);
         let mut models = services.flat_map(|known| known.models);
-        models
-            .find(|known| known.id == model)
-            .map(|known| known.prices)
+        let known = models.find(|known| known.id == model);
+        known.map_or_else(|| self.listed_prices(model), |known| Some(known.prices))
     }
 
     /// Whether openctrl learns what this model costs: from the service, from the price list, or because it runs here for nothing.
@@ -316,7 +339,9 @@ impl Provider {
 
     /// Whether the person entered the address, so that it can be wrong.
     pub(crate) fn is_own(&self) -> bool {
-        self.speaks == Speaks::Common && KNOWN.iter().all(|known| known.provider() != *self)
+        self.speaks == Speaks::Common
+            && KNOWN.iter().all(|known| known.provider() != *self)
+            && self.listed().is_none()
     }
 
     /// The same place with what most services of this kind have at the end of their address. Nothing if it is there already.
@@ -480,7 +505,8 @@ mod tests {
         for name in ["DeepSeek", "Groq", "Mistral", "Together"] {
             assert!(!tells(name, "small"), "{name}");
         }
-        for name in ["OpenRouter", "Ollama", "llama.cpp"] {
+        assert!(tells("xAI", "grok-4.7") && tells("Google Gemini", "gemini-4-neon"));
+        for name in ["OpenRouter", "Ollama", "LM Studio", "llama.cpp"] {
             assert!(tells(name, "small"), "{name}");
         }
         let at = |address| {

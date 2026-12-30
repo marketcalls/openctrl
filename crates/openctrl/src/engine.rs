@@ -47,6 +47,8 @@ pub trait System: Send + Sync + 'static {
     fn private(&self, app: &App) -> Option<String>;
     /// Whether the computer plays sound right now. Takes a moment.
     fn plays(&self) -> bool;
+    /// The names of the AIs that the person has used.
+    fn used_ais(&self) -> Vec<String>;
 }
 
 pub struct LocalEngine<S> {
@@ -1308,7 +1310,7 @@ fn start<S: System>(
         }
         Meaning::Unknown => {
             // What was wrong before is not about openctrl itself.
-            if let (None, Some(about)) = (&no, about_ai(wish)) {
+            if let (None, Some(about)) = (&no, about_ai(wish, &system.used_ais())) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }
             if wish.spoken {
@@ -1527,9 +1529,16 @@ pub mod tests {
         plays: Mutex<bool>,
     }
 
+    /// One from the long list of services.
+    const USED: &str = "Cerebras";
+
     impl System for FakeSystem {
         fn plays(&self) -> bool {
             *self.plays.lock().unwrap()
+        }
+
+        fn used_ais(&self) -> Vec<String> {
+            vec![USED.into()]
         }
 
         fn private(&self, _: &App) -> Option<String> {
@@ -3770,6 +3779,8 @@ pub mod tests {
             *tools.0.thinks_with.lock().unwrap(),
             ["Claude Code", "Codex"]
         );
+        desk.then("use Cerebras");
+        assert_eq!(desk.answer(), "I think with Cerebras now");
         desk.then("which AI are you using?");
         assert_eq!(desk.answer(), "I think with a fake");
         desk.then("use OpenAI");
@@ -3781,7 +3792,7 @@ pub mod tests {
         // This is work for the AI, and it needs one.
         desk.then("use Claude Code to write a letter");
         assert!(matches!(desk.next(), Scene::Problem { .. }));
-        assert_eq!(tools.0.thinks_with.lock().unwrap().len(), 2);
+        assert_eq!(tools.0.thinks_with.lock().unwrap().len(), 3);
     }
 
     #[test]

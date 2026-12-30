@@ -330,6 +330,12 @@ impl Said {
             && (self.says(&["support tool"]) || self.says(&tools) && self.says(&not))
     }
 
+    /// Google says so with the number for a wrong request.
+    fn is_about_the_key(&self) -> bool {
+        let wrong = ["not valid", "invalid", "incorrect", "expired"];
+        self.status == 400 && self.says(&["api key", "api_key"]) && self.says(&wrong)
+    }
+
     /// The service does not have it, does not have it any more, or not for this. Many say so with the number for a wrong
     /// request.
     fn is_about_the_model(&self) -> bool {
@@ -421,6 +427,9 @@ fn answer(said: &Said, provider: &Provider) -> Failure {
                 None => AiTrouble::Limit(limit()),
             })
         };
+    }
+    if provider.speaks == Speaks::Gemini && said.is_about_the_key() {
+        return Failure::last(AiTrouble::KeyRefused);
     }
     if said.is_about_the_call() {
         return Failure::unreadable_call();

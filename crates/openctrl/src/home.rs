@@ -250,6 +250,15 @@ impl<C: Computer> Home for FileHome<C> {
         services::known(|kind| found.contains(&kind))
     }
 
+    fn find_services(&self, words: &str) -> Vec<String> {
+        let found = openctrl_drivers::find_services(words).into_iter();
+        found.map(Into::into).collect()
+    }
+
+    fn more_services(&self) -> usize {
+        openctrl_drivers::more_services()
+    }
+
     fn connect(
         &self,
         to: ServiceAt,

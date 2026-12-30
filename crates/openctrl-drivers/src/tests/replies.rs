@@ -554,7 +554,7 @@ fn what_a_reply_cost_is_counted() {
                 Some(0.000_01 + 0.000_01 + 0.000_025 + 0.000_044_5)
             }
             Speaks::OpenRouter => Some(0.000_95),
-            Speaks::Common => None,
+            Speaks::Common | Speaks::Gemini => None,
         };
         match (usage.dollars, expected) {
             (Some(real), Some(expected)) => {

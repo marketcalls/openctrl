@@ -23,7 +23,7 @@ fn price(speaks: Speaks) -> Option<f64> {
         // 100 new, 1,000 known, 200 kept and 89 received tokens, from the price list.
         Speaks::Anthropic | Speaks::OpenAi => Some(0.000_01 + 0.000_01 + 0.000_025 + 0.000_044_5),
         Speaks::OpenRouter => Some(0.000_95),
-        Speaks::Common => None,
+        Speaks::Common | Speaks::Gemini => None,
     }
 }
 

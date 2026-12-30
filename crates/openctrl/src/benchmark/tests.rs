@@ -48,6 +48,10 @@ impl System for Quick {
     fn plays(&self) -> bool {
         false
     }
+
+    fn used_ais(&self) -> Vec<String> {
+        vec![]
+    }
 }
 
 /// A folder for settings and saved tasks, gone at the end.

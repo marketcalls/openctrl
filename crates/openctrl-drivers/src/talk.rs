@@ -121,7 +121,7 @@ fn settings(request: CompletionRequest, speaks: Speaks, thought: Thought) -> Com
     let request = request.on_unsupported(OnUnsupported::Ignore);
     match speaks {
         Speaks::Common => request,
-        Speaks::Anthropic | Speaks::OpenAi => request
+        Speaks::Anthropic | Speaks::OpenAi | Speaks::Gemini => request
             .max_tokens(match (speaks, thought) {
                 // The other one counts all of it against the limit for a minute, also what is not used.
                 (Speaks::OpenAi, _) | (_, Thought::Little) => MOST_WORDS,

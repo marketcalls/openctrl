@@ -157,8 +157,12 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
 - **Your own agent:** openctrl starts the Claude Code or Codex that is on the computer, in the background and under the sign-in
   that it has. It needs no key and no tool server. The agent only thinks: its own tools are off, openctrl checks that, and every
   step it wants goes through the safety rules. The details are in `docs/plans/own-agent.md`.
-- **An API key,** for any model at any provider: a list of known providers, plus an address field for any other service or local
-  model server that speaks the common OpenAI format. The model list is searchable, with prices where the provider publishes them.
+- **An API key,** for any model at any provider: a short menu, about 80 more services that are found by typing a part of the name,
+  and an address for any other service or local model server that speaks the common OpenAI format. The model list is searchable,
+  the newest first, with prices where they are published. The services and models come from a public list that each release takes
+  along, and `third-party/models.dev/README.md` says who decides what is in it. A person checks every address, because that is
+  where the key goes. The app loads nothing from that list by itself: it asks the chosen service for its models, so newer ones
+  are there too, without a price. Someone who used a service from the long list once can go back to it by saying its name.
   OpenRouter, Anthropic and OpenAI are tested before every release. For the rest, Settings says that they should work but were not
   tested, and a short check shows whether the chosen model can see pictures and use tools. An address outside this computer must
   use https. [Call, from the owner's question about any model and any provider]

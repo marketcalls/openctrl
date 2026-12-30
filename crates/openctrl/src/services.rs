@@ -132,10 +132,16 @@ const ALSO: [(&str, AgentKind); 2] = [
     ("ChatGPT", AgentKind::Codex),
 ];
 
-/// Nothing if the words are about something else.
-pub fn about_ai(wish: &Wish) -> Option<AboutAi> {
+/// Nothing if the words are about something else. Of the many services that openctrl knows by name, only those count that the
+/// person has used: some are called like a site or a word of every day.
+pub fn about_ai(wish: &Wish, used: &[String]) -> Option<AboutAi> {
     let all = AgentKind::ALL.into_iter().map(AgentKind::name);
-    let all: Vec<_> = all.chain(KNOWN.iter().map(|known| known.name)).collect();
+    let mut all: Vec<_> = all.chain(KNOWN.iter().map(|known| known.name)).collect();
+    for name in used {
+        if !all.contains(&&**name) {
+            all.push(name);
+        }
+    }
     let place = |name: &str| all.iter().position(|it| *it == name);
     let also = ALSO
         .iter()
@@ -146,6 +152,13 @@ pub fn about_ai(wish: &Wish) -> Option<AboutAi> {
         Itself::ThinkWith(place) => AboutAi::Use(all[place].into()),
         Itself::WhichAi => AboutAi::Which,
     })
+}
+
+/// Those that need no address, because openctrl knows where they are.
+pub fn used(settings: &Settings) -> Vec<String> {
+    let all = settings.ai.iter().chain(&settings.ais_before);
+    let named = all.filter(|ai| ai.address.is_none());
+    named.map(|ai| ai.provider.clone()).collect()
 }
 
 /// The model that the person used there before, if it is still offered. Otherwise the first one.
@@ -259,17 +272,17 @@ pub fn connect(to: &ServiceAt, new: Option<String>, keys: &dyn Keys, offers: Off
         .iter()
         .find(|known| known.name == to.name && to.address.is_none());
     Ok(Connected {
-        models: models(known, offers),
+        models: models(&provider, known, offers),
         has_key: key.is_some(),
     })
 }
 
 /// The ones that openctrl knows come first, so that nobody has to search a list of hundreds.
-fn models(known: Option<&Known>, offers: Vec<Offer>) -> Vec<Model> {
+fn models(provider: &Provider, known: Option<&Known>, offers: Vec<Offer>) -> Vec<Model> {
     let nothing_listed = offers.is_empty();
-    let mut rest: Vec<Model> = offers.into_iter().map(listed).collect();
-    let mut first = Vec::new();
     let own = known.map_or(&[][..], |known| known.models);
+    let mut rest = newest_first(provider.newest(), offers, own.is_empty());
+    let mut first = Vec::new();
     for model in own {
         let place = rest.iter().position(|listed| listed.id == model.id);
         if let Some(place) = place {
@@ -293,6 +306,47 @@ fn models(known: Option<&Known>, offers: Vec<Offer>) -> Vec<Model> {
     }
     first.extend(rest);
     first
+}
+
+/// What a service says about its models is often no more than their names, in any order. `newest` knows the rest. `alone` says
+/// that openctrl has no choice of its own for this service.
+fn newest_first(newest: Vec<Offer>, offers: Vec<Offer>, alone: bool) -> Vec<Model> {
+    let offers = match offers.is_empty() && alone {
+        true => newest.clone(),
+        false => offers,
+    };
+    let known = |offer: Offer| {
+        let place = newest.iter().position(|it| it.id == offer.id);
+        let model = match place.map(|place| &newest[place]) {
+            Some(known) => Model {
+                name: known.name.clone(),
+                sees: offer.sees.or(known.sees),
+                uses_tools: offer.uses_tools.or(known.uses_tools),
+                price: offer.price.or(known.price),
+                ..listed(offer)
+            },
+            None => listed(offer),
+        };
+        (place, model)
+    };
+    let mut models: Vec<_> = offers.into_iter().map(known).collect();
+    if newest.is_empty() {
+        return models.into_iter().map(|(_, model)| model).collect();
+    }
+    models.sort_by_key(|(place, model)| {
+        let blind = model.sees != Some(true);
+        (
+            model.uses_tools == Some(false),
+            place.is_none(),
+            blind,
+            *place,
+        )
+    });
+    let first = |(number, (place, model)): (usize, (Option<usize>, Model))| Model {
+        first: alone && place.is_some() && number < FIRST_MODELS,
+        ..model
+    };
+    models.into_iter().enumerate().map(first).collect()
 }
 
 const ROUTER: &str = "OpenRouter";
@@ -568,6 +622,73 @@ pub mod tests {
         assert_eq!(shown, expected);
     }
 
+    /// Of hundreds of services openctrl knows by name what their newest models can do and cost.
+    #[test]
+    fn the_newest_models_that_can_work_an_app_come_first() {
+        let service = at("Cerebras", None);
+        let newest = Provider::known("Cerebras").unwrap().newest();
+        assert!(newest.len() > 1);
+        let store = FakeStore::with("https://api.cerebras.ai", "right");
+        let connect = |offers: Vec<Offer>| {
+            let connected = connect(&service, None, &store, &|_, _| Ok(offers.clone()));
+            connected.unwrap().models
+        };
+        // As such a service lists them: in any order, only the name, and with some that nobody can talk to.
+        let bare = |id: &str| Offer {
+            sees: None,
+            ..offer(id)
+        };
+        let mut listed = vec![bare("only-for-sound")];
+        listed.extend(newest.iter().rev().map(|model| bare(&model.id)));
+        let models = connect(listed);
+        assert_eq!(models.len(), newest.len() + 1);
+        let last = models.last().unwrap();
+        assert_eq!((&*last.id, last.first), ("only-for-sound", false));
+        assert!(models[0].first && models[0].uses_tools == Some(true));
+        let sees = newest.iter().find(|model| model.sees == Some(true));
+        let best = sees.unwrap_or(&newest[0]);
+        assert_eq!((&models[0].id, models[0].price), (&best.id, best.price));
+        assert!(models.iter().filter(|model| model.first).count() <= FIRST_MODELS);
+        // What the service says itself is newer than the list.
+        let price = Some((90.0, 91.0));
+        let models = connect(vec![Offer {
+            price,
+            sees: Some(false),
+            ..offer(&newest[0].id)
+        }]);
+        assert_eq!((models[0].price, models[0].sees), (price, Some(false)));
+        // One that was taken away there is not offered.
+        let models = connect(vec![bare(&newest[1].id)]);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, newest[1].id);
+        // Some services have no list at all.
+        let models = connect(vec![]);
+        assert_eq!(models.len(), newest.len());
+        assert!(models[0].first);
+    }
+
+    #[test]
+    fn a_service_from_the_long_list_is_known_by_voice_once_it_was_used() {
+        let meant = |words: &str, before: &Settings| about_ai(&words.into(), &used(before));
+        let mut settings = Settings::default();
+        let words = "use cerebras";
+        // Otherwise the name of an app or a site could change the AI.
+        assert_eq!(meant(words, &settings), None);
+        let ai = |provider: &str, address: Option<&str>| AiChoice {
+            provider: provider.into(),
+            address: address.map(Into::into),
+            model: "any".into(),
+        };
+        settings.think_with(ai("Cerebras", None));
+        let expected = Some(AboutAi::Use("Cerebras".into()));
+        assert_eq!(meant(words, &settings), expected);
+        settings.think_with(ai("Codex", None));
+        settings.think_with(ai("somewhere", Some("https://ai.example/v1")));
+        assert_eq!(meant(words, &settings), expected);
+        // Only its address says where that is.
+        assert_eq!(meant("use somewhere", &settings), None);
+    }
+
     #[test]
     fn a_key_is_forgotten_where_it_was_kept() {
         let store = FakeStore::with(ANTHROPIC, "right");
@@ -668,7 +789,7 @@ pub mod tests {
 
     #[test]
     fn an_ai_is_chosen_by_voice() {
-        let meant = |words: &str| about_ai(&Wish::spoken(words, None));
+        let meant = |words: &str| about_ai(&Wish::spoken(words, None), &[]);
         for (words, name) in [
             ("Use Claude Code.", "Claude Code"),
             ("Use cloud code.", "Claude Code"),
@@ -683,7 +804,8 @@ pub mod tests {
         // No name is so close to another one that nobody knows which one is meant.
         for name in known(|_| true) {
             let words = format!("use {}", name.name);
-            assert_eq!(about_ai(&words.into()), Some(AboutAi::Use(name.name)));
+            let meant = about_ai(&words.into(), &[]);
+            assert_eq!(meant, Some(AboutAi::Use(name.name)));
         }
     }
 

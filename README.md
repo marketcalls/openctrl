@@ -33,7 +33,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
   Claude Code" or "use Codex".
 - **The other way round,** ask in your coding agent, and it works the apps on your screen through openctrl. Connect it once in the
   settings.
-- **Any model from any provider** with your own API key, or a model that runs on your own computer, and ask in openctrl itself.
+- **Any model from any provider** with your own API key, or a model that runs on your own computer. openctrl knows about 90
+  services by name, with their newest models and prices, and any other works by its address.
 
 openctrl costs nothing and reports nothing about you or how you use it. We only see how often each file was downloaded, because
 the download page counts that.

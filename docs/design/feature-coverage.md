@@ -116,7 +116,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Thinks with the user's own Claude Code or Codex, on the plan they have, without a key or a tool server: finds it by itself, says what is missing, and keeps its own tools off (built; simple requests were tried with both, a whole task on a real screen was not) | 1 |
 | The same with Antigravity | 1 |
 | Changes the AI by voice: "use Claude Code", "use Codex" or any other service in the list, and "which AI are you using?" gets an answer (built; not tried with a real voice) | 1 |
-| Any model at any provider with the user's own key: known providers from a list, any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
+| Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |
 | Daily spending limit and cost display; pauses and asks at the limit and when one command gets expensive; says so if a model's price is unknown | 1 |

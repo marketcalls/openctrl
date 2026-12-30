@@ -1,0 +1,94 @@
+# The services whose models openctrl knows: what the list calls it, its name, its address. Tabs between them.
+# A person adds a line, after looking at the documentation of the service: the key of whoever uses it goes to this address.
+abliteration-ai	abliteration.ai	https://api.abliteration.ai/v1
+aiand	ai&	https://api.aiand.com/v1
+aimlapi	AI/ML API	https://api.aimlapi.com/v1
+alibaba	Alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+alibaba-cn	Alibaba (China)	https://dashscope.aliyuncs.com/compatible-mode/v1
+ambient	Ambient	https://api.ambient.xyz/v1
+anthropic	Anthropic	https://api.anthropic.com
+arcee	Arcee	https://api.arcee.ai/api/v1
+baseten	Baseten	https://inference.baseten.co/v1
+cerebras	Cerebras	https://api.cerebras.ai/v1
+chutes	Chutes	https://llm.chutes.ai/v1
+cohere	Cohere	https://api.cohere.ai/compatibility/v1
+confidential-ai	Confidential AI	https://api.confidential.ai/v1
+coralbricks	CoralBricks	https://inference.coralbricks.ai/v1
+wandb	CoreWeave	https://api.inference.wandb.ai/v1
+cortecs	Cortecs	https://api.cortecs.ai/v1
+crusoe	Crusoe	https://api.inference.crusoecloud.com/v1
+deepinfra	Deep Infra	https://api.deepinfra.com/v1/openai
+deepseek	DeepSeek	https://api.deepseek.com
+digitalocean	DigitalOcean	https://inference.do-ai.run/v1
+doubleword	Doubleword	https://api.doubleword.ai/v1
+edenai	Eden AI	https://api.edenai.run/v3
+empiriolabs	EmpirioLabs AI	https://api.empiriolabs.ai/v1
+fireworks-ai	Fireworks AI	https://api.fireworks.ai/inference/v1
+friendli	Friendli	https://api.friendli.ai/serverless/v1
+gmicloud	GMI Cloud	https://api.gmi-serving.com/v1
+gnani	Gnani AI	https://api.vachana.ai/v1
+google	Google Gemini	https://generativelanguage.googleapis.com
+groq	Groq	https://api.groq.com/openai/v1
+helicone	Helicone	https://ai-gateway.helicone.ai/v1
+hostinger-router	Hostinger Router	https://router.hostinger.com/v1
+huawei-maas	Huawei Cloud MAAS	https://api.modelarts-maas.com/openai/v1
+huggingface	Hugging Face	https://router.huggingface.co/v1
+inception	Inception	https://api.inceptionlabs.ai/v1
+inceptron	Inceptron	https://api.inceptron.io/v1
+inference	Inference	https://api.inference.net/v1
+inferenceapis	Inference APIs	https://api.inferenceapis.com/v1
+io-net	IO.NET	https://api.intelligence.io.solutions/api/v1
+lyceum	Lyceum	https://api.lyceum.technology/openai/v1
+mistral	Mistral	https://api.mistral.ai/v1
+modal	Modal	https://inference.us-west.modal.direct/v1
+modelscope	ModelScope	https://api-inference.modelscope.cn/v1
+modular	Modular	https://api.modular.com/v1
+moonshotai	Moonshot AI	https://api.moonshot.ai/v1
+moonshotai-cn	Moonshot AI (China)	https://api.moonshot.cn/v1
+morph	Morph	https://api.morphllm.com/v1
+nano-gpt	NanoGPT	https://nano-gpt.com/api/v1
+nearai	NEAR AI Cloud	https://cloud-api.near.ai/v1
+nebius	Nebius Token Factory	https://api.tokenfactory.nebius.com/v1
+novita-ai	Novita AI	https://api.novita.ai/openai
+nvidia	Nvidia	https://integrate.api.nvidia.com/v1
+oathbreaker	Oathbreaker AI	https://oathbreaker.ai/v1
+oci	OCI Generative AI	https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1
+ollama-cloud	Ollama Cloud	https://ollama.com/v1
+openai	OpenAI	https://api.openai.com/v1
+opencode	OpenCode	https://opencode.ai/inference/openai/v1
+ovhcloud	OVHcloud AI Endpoints	https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
+unbiased	Pareto by Unbiased	https://api.unbiased.ai/v1
+pareto	Pareto Inference	https://api.paretoinference.com/v1
+phala	Phala	https://inference.phala.com/v1
+poe	Poe	https://api.poe.com/v1
+poolside	Poolside	https://inference.poolside.ai/v1
+primalabs	PrimaLabs	https://api.primalabs.ai/v1
+reflection	Reflection	https://api.reflection.ai/openai/v1
+refuseless	Refuseless	https://api.refuseless.com/v1
+respan	Respan	https://gateway.respan.ai/v1
+sakana	Sakana AI	https://api.sakana.ai/v1
+sambanova	SambaNova	https://api.sambanova.ai/v1
+sarvam	Sarvam AI	https://api.sarvam.ai/v2
+scaleway	Scaleway	https://api.scaleway.ai/v1
+scx-ai	SCX.ai	https://api.scx.ai/v1
+siliconflow	SiliconFlow	https://api.siliconflow.com/v1
+siliconflow-cn	SiliconFlow (China)	https://api.siliconflow.cn/v1
+stepfun	StepFun (China)	https://api.stepfun.com/v1
+stepfun-ai	StepFun (Global)	https://api.stepfun.ai/v1
+subq	SubQ	https://api.subq.ai/v1
+synthetic	Synthetic	https://api.synthetic.new/openai/v1
+tencent-tokenhub	Tencent TokenHub	https://tokenhub.tencentmaas.com/v1
+tenstorrent	Tenstorrent	https://console.tenstorrent.com/v1
+tinfoil	Tinfoil	https://inference.tinfoil.sh/v1
+togetherai	Together AI	https://api.together.ai/v1
+upstage	Upstage	https://api.upstage.ai/v1/solar
+venice	Venice AI	https://api.venice.ai/api/v1
+vercel	Vercel AI Gateway	https://ai-gateway.vercel.sh/v1
+vispark	Vispark	https://api.lab.vispark.in/v1
+volcengine	Volcengine Ark	https://ark.cn-beijing.volces.com/api/v3
+wafer.ai	Wafer	https://pass.wafer.ai/v1
+wally	Wally	https://inference.runanywhere.ai/v1
+xai	xAI	https://api.x.ai/v1
+xiaomi	Xiaomi	https://api.xiaomimimo.com/v1
+zai	Z.AI	https://api.z.ai/api/paas/v4
+zerogpu	ZeroGPU	https://api.zerogpu.ai/v1

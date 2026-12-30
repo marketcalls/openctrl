@@ -30,8 +30,12 @@ pub trait Home {
     /// All apps on this computer. Takes a moment, so it is not called on the main thread.
     fn apps(&self) -> Box<dyn FnOnce() -> Vec<KnownApp> + Send>;
 
-    /// The AI services that openctrl knows by name.
+    /// The AI services that most people look for.
     fn services(&self) -> Vec<Service>;
+    /// The names of others that these words can mean. Each can be connected like the ones above.
+    fn find_services(&self, words: &str) -> Vec<String>;
+    /// How many others there are.
+    fn more_services(&self) -> usize;
     /// Asks the service for its models, with this key or with the one that was kept. That costs nothing, and only a key that works
     /// is kept, in the key store of the system. Takes a moment, so it is not called on the main thread.
     fn connect(&self, to: ServiceAt, key: Option<String>)
@@ -580,6 +584,20 @@ pub mod tests {
                 ("Local", false),
             ];
             services.map(service).into()
+        }
+
+        fn find_services(&self, words: &str) -> Vec<String> {
+            let others = ["Far AI", "Farther AI", "Quick AI Plus", "Quick AI"];
+            let fits = |name: &&str| name.to_lowercase().contains(&words.to_lowercase());
+            let found = others.into_iter().filter(fits);
+            found
+                .filter(|_| !words.is_empty())
+                .map(Into::into)
+                .collect()
+        }
+
+        fn more_services(&self) -> usize {
+            3
         }
 
         fn connect(

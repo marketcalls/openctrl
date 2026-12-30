@@ -98,7 +98,8 @@ Say so in the notes and on the page where people download it.
 
 1. Look at what [core.md](design/core.md) asks for: the limit for correct tasks and every safety test. If one fails, there is
    no release.
-2. Read the rules of the AI companies again, as the design asks, and test the three providers.
+2. Run `scripts/new-models.sh`, so that the newest models and prices are in. Read the rules of the AI companies again, as the
+   design asks, and test the three providers.
 3. Publish the benchmark as `docs/benchmarks/0.1.0.md`.
 4. Set the version in `Cargo.toml`, under `[workspace.package]`, and run `cargo check` so that the lock file follows.
 5. Write the notes in `docs/releases/0.1.0.md`. People see them in the app before they update. Take out the line that says

@@ -68,13 +68,17 @@ impl Provider {
     fn list(&self, key: &str) -> Result<Option<Vec<Offer>>, Failure> {
         let path = match self.speaks {
             Speaks::Anthropic => "v1/models?limit=1000",
+            Speaks::Gemini => "v1beta/models?pageSize=1000",
             _ => "models",
         };
         let Some(list) = self.get(path, key)? else {
             return Ok(None);
         };
         // Some send the list without anything around it.
-        let list = list["data"].as_array().or(list.as_array());
+        let named = ["data", "models"]
+            .iter()
+            .find_map(|name| list[*name].as_array());
+        let list = named.or(list.as_array());
         let list = list.ok_or_else(|| trouble::no_service(self))?;
         let offers = list.iter().filter_map(|model| self.offer(model));
         Ok(Some(offers.collect()))
@@ -90,12 +94,20 @@ impl Provider {
         let kind = model["type"].as_str().unwrap_or_default();
         if lists("/architecture/output_modalities", "text") == Some(false)
             || can("completion_chat") == Some(false)
+            || lists("/supportedGenerationMethods", "generateContent") == Some(false)
             || OTHER_KINDS.contains(&kind)
         {
             return None;
         }
-        let id = text("/id")?;
-        let name = text("/display_name").or_else(|| text("/name"));
+        let name = match self.speaks {
+            // Its name is its place, such as "models/small", and the requests want only the end.
+            Speaks::Gemini => text("/displayName"),
+            _ => text("/display_name").or_else(|| text("/name")),
+        };
+        let id = match self.speaks {
+            Speaks::Gemini => text("/name")?.trim_start_matches("models/").to_owned(),
+            _ => text("/id")?,
+        };
         let sees = model.pointer("/capabilities/image_input/supported");
         let price = |place| {
             let price: f64 = text(place)?.parse().ok()?;
@@ -128,6 +140,8 @@ impl Provider {
             request = request
                 .header("x-api-key", key)
                 .header("anthropic-version", "2023-06-01");
+        } else if self.speaks == Speaks::Gemini {
+            request = request.header("x-goog-api-key", key);
         } else if !key.is_empty() {
             request = request.bearer_auth(key);
         }
