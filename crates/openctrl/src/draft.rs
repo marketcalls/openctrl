@@ -7,7 +7,7 @@ use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
 use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Approved, Question};
 use openctrl_core::screen::{
-    ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
+    ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId, Word,
 };
 use openctrl_core::task::{Computer, Consent, Person};
 use openctrl_core::{Scene, Wish};
@@ -294,6 +294,10 @@ impl Desktop for OnlyLooks {
 
     fn copies(&mut self) -> Option<u64> {
         self.0.copies()
+    }
+
+    fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+        self.0.texts_in(window)
     }
 
     fn in_front(&mut self) -> Option<InFront> {

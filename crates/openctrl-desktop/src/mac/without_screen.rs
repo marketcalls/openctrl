@@ -416,7 +416,7 @@ fn a_long_table_is_read_to_its_end() {
     assert_eq!(lines.len(), 320, "{text}");
     assert_eq!((lines[0], lines[319]), ("Row 0 | 12", "Row 319 | 12"));
     // If it does not fit, it begins where the person looks, and what comes next is below it.
-    let words = |at| format!("{at} {}", "very long words ".repeat(20));
+    let words = |at| format!("{at} {}", "very long words ".repeat(400));
     for at in 0..320 {
         fake::set(&all[3 + 5 * at], "AXValue", Value::Text(words(at)));
     }

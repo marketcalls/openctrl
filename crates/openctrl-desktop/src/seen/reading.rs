@@ -34,8 +34,10 @@ impl<E> Reading<E> {
 }
 
 /// For a text that somebody asked for, such as a table with all its rows.
-pub const READ: Duration = Duration::from_secs(3);
-pub const MOST_READ: usize = 10_000;
+pub const READ: Duration = Duration::from_secs(6);
+pub const MOST_READ: usize = 30_000;
+/// In letters. The AI gets it in parts, so that a report of 100 pages needs no scrolling.
+pub const LONGEST_READ: usize = 400_000;
 
 pub struct Limits {
     pub until: Instant,

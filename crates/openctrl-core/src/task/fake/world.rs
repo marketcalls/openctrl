@@ -946,6 +946,15 @@ impl Desktop for FakeDesktop {
         self.0.borrow_mut().act(&approved)
     }
 
+    fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+        let world = self.0.borrow();
+        world.is_open()?;
+        let pane = world.panes.iter().find(|it| it.window.id == window);
+        let things = pane.ok_or(Trouble::Gone)?.things.iter();
+        let texts = |it: &Thing| [Some(it.control.name.clone()), it.control.value.clone()];
+        Ok(things.flat_map(texts).flatten().collect())
+    }
+
     fn settle(&mut self, limit: Duration) -> Settled {
         let mut world = self.0.borrow_mut();
         world.now(Moment::Settle);

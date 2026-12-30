@@ -6,11 +6,11 @@ use crate::ending::Problem;
 use crate::face::{Face, face};
 use crate::services::LastAgent;
 use openctrl_core::Scene;
-use openctrl_core::action::Action as Step;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
+use openctrl_core::ai::Step;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal};
-use openctrl_core::steps::read_action;
+use openctrl_core::steps::read_step;
 use openctrl_core::task::{Hands, Heard, Limit, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
@@ -423,7 +423,7 @@ fn understand(wants: Wants) -> Result<Work, String> {
         )),
         Wants::DoSteps { steps } => {
             let read = |(place, step): (usize, &Value)| {
-                read_action(step).ok_or_else(|| {
+                read_step(step).ok_or_else(|| {
                     let place = place + 1;
                     format!(
                         "Nothing was done. Step {place} does not fit the description of this tool."

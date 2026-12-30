@@ -3,7 +3,7 @@
 use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
-pub use super::reading::{Limits, MOST_READ, READ, read_steadily};
+pub use super::reading::{LONGEST_READ, Limits, MOST_READ, READ, read_steadily};
 use super::tree::{Node, called, is_usable, takes_text};
 use super::uia::{Element, Failed, Uia, decimal, text};
 use super::{reading, system};

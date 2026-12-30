@@ -41,6 +41,10 @@ pub enum Step {
     Look,
     /// The newest picture comes along with every request from now on.
     Keep,
+    /// The next part of the long text that was read last, or only the places with these words.
+    ReadOn(Option<String>),
+    /// Something that takes long. The next turn comes when it is over, and never later than that.
+    Watch(Until, Duration),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.
@@ -49,6 +53,15 @@ pub enum Step {
     Point(ControlId, String),
     /// Everything is done, in a few words.
     Done(String),
+}
+
+/// What ends a long wait. With neither of the two, that nothing in the window changes any more.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Until {
+    /// These words are there.
+    pub appears: Option<String>,
+    /// These words were there and are not any more.
+    pub gone: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

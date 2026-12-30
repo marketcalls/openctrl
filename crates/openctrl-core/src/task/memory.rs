@@ -3,6 +3,7 @@
 use super::ForGood;
 use super::earlier::{Earlier, remembered};
 use super::page::Seen;
+use super::read_on::LongText;
 use super::same::is_same_title;
 use super::words::{self, title};
 use crate::action::Action;
@@ -97,6 +98,8 @@ pub struct Rest {
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
     pub(super) painted: Vec<Painted>,
+    /// The text that was read last, if it was too long for one reply.
+    pub(super) long_text: Option<LongText>,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -279,6 +282,7 @@ impl Rest {
             learned: false,
             look_closer: false,
             kept: None,
+            long_text: None,
             read: HashSet::new(),
             before: None,
             touched: Vec::new(),

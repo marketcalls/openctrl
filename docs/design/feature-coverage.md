@@ -100,6 +100,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Hover afterwards to see what was heard | 4 |
 | Begins before the sentence is over: opens the app or site that is named first, and the AI already thinks at a short pause; nothing is pressed, typed or sent before the end (built) | 1 |
 | New actions wait while the user speaks during a task | 4 |
+| Watches a window for up to 30 minutes, such as a download, an export or another AI, without AI cost and while the person works elsewhere (built, not tried on a real download) | 1 |
+| Reads a long text on the screen in parts, or only the places with certain words, without scrolling (built, not tried with a real AI) | 1 |
 
 ## AI models and cost
 

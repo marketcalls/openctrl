@@ -25,7 +25,8 @@ use futures::executor::block_on;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
-    ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble, Word,
+    ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
+    WindowId, Word,
 };
 use openctrl_core::settings::Settings;
 use openctrl_core::task::{Budget, Outcome, Report};
@@ -502,6 +503,10 @@ impl Desktop for Acting {
 
     fn copies(&mut self) -> Option<u64> {
         self.desktop.copies()
+    }
+
+    fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+        self.desktop.texts_in(window)
     }
 
     fn person_left(&mut self) {

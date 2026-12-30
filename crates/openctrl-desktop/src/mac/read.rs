@@ -4,7 +4,7 @@ use super::ax::{Answer, Element, Failed, Names, Value, sure};
 use super::kind::{self, Part, Words, kind};
 use super::page::{beyond, goes_on, overlap};
 use super::reading;
-pub use super::reading::{Limits, MOST_READ, READ, read_steadily};
+pub use super::reading::{LONGEST_READ, Limits, MOST_READ, READ, read_steadily};
 use super::tree::{Node, is_usable, place_in_sheet, takes_text};
 use openctrl_core::screen::{Beyond, Place, Role};
 use std::collections::VecDeque;

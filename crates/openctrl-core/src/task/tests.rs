@@ -2375,15 +2375,11 @@ fn a_text_that_was_not_read_to_its_end_says_so() {
     contains(&below, "Scroll");
     contains_not(&below, "| \u{2026}");
     // Of a text field, scrolling brings nothing new.
-    for text in [
-        "Mar | 10\nApr | 20\n\u{2026}\u{2026}",
-        &"12 34\n".repeat(4_000),
-    ] {
-        let start = told(text);
-        contains(&start, missing);
-        contains(&start, "Only the beginning");
-        contains_not(&start, "Scroll");
-    }
+    let start = told("Mar | 10\nApr | 20\n\u{2026}\u{2026}");
+    contains(&start, missing);
+    contains(&start, "Only the beginning");
+    contains_not(&start, "Scroll");
+    contains(&told(&"12 34\n".repeat(4_000)), "This is part 1 of 2.");
     contains_not(&told("Mar | 10\nLoading\u{2026}"), missing);
 }
 

@@ -12,7 +12,7 @@ use crate::safety::{Canvas, Painted, Rules, Told};
 use crate::screen::{Place, Role, Trouble, WindowId};
 use std::time::Duration;
 
-fn real<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
+pub fn real<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
     let stage = stage(panes, replies);
     stage.world.borrow_mut().rules = Some(Rules::default());
     stage

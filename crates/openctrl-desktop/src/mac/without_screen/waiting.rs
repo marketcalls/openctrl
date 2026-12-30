@@ -160,3 +160,65 @@ fn waiting_ends_when_the_computer_is_locked() {
     assert_eq!(waited, Err(Trouble::Locked));
     assert!(start.elapsed() < Duration::from_secs(1), "waited anyway");
 }
+
+/// Something that takes long goes on behind the window in which the person works.
+#[test]
+fn a_window_behind_another_app_can_still_be_read() {
+    let (mut desk, drawn) = Desk::new(
+        "AXStaticText =Exporting
+AXButton Cancel
+AXTextField Search=done
+AXTextField/AXSecureTextField Password=secret",
+    );
+    desk.mac.only = None;
+    let app = desk.app.app.clone();
+    let window = desk.look().window.unwrap().id;
+    fake::set(&app, "AXFocusedUIElement", Value::One(drawn[2].clone()));
+    fake::set(&app, "AXFrontmost", Value::Flag(false));
+    let reader = fake::other_app(fake::APP + 1_000_000, "Page Reader");
+    fake::set(&reader, "AXFrontmost", Value::Flag(true));
+    let whole = Element::whole_system();
+    fake::set(&whole, "AXFocusedApplication", Value::One(reader));
+
+    let texts = desk.mac.texts_in(window).unwrap();
+    assert!(texts.contains(&"Exporting".into()) && texts.contains(&"Cancel".into()));
+    // What somebody has just typed is nothing that the app says.
+    assert!(!texts.contains(&"done".into()), "{texts:?}");
+    assert!(!texts.contains(&"secret".into()), "{texts:?}");
+
+    fake::set(&drawn[0], "AXValue", fake::text("Finished"));
+    let texts = desk.mac.texts_in(window).unwrap();
+    assert!(texts.contains(&"Finished".into()) && !texts.contains(&"Exporting".into()));
+}
+
+#[test]
+fn what_the_same_app_says_in_a_new_window_counts_as_well() {
+    let (mut desk, _) = Desk::new("AXStaticText =Exporting");
+    let window = desk.look().window.unwrap().id;
+    fake::draw(
+        &fake::window("Question"),
+        "AXStaticText =Export is complete",
+    );
+    let texts = desk.mac.texts_in(window).unwrap();
+    let there = ["Exporting", "Export is complete"];
+    assert!(
+        there.iter().all(|it| texts.contains(&(*it).into())),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_closed_window_and_a_locked_computer_are_told_from_an_empty_one() {
+    let (mut desk, _) = Desk::new("AXStaticText =Exporting");
+    let window = desk.look().window.unwrap().id;
+    assert_eq!(
+        desk.mac.texts_in(openctrl_core::screen::WindowId(99)),
+        Err(Trouble::Gone)
+    );
+    fake::is_locked(true);
+    assert_eq!(desk.mac.texts_in(window), Err(Trouble::Locked));
+    fake::is_locked(false);
+    assert!(desk.mac.texts_in(window).is_ok());
+    fake::remove(&desk.app.window);
+    assert_eq!(desk.mac.texts_in(window), Err(Trouble::Gone));
+}

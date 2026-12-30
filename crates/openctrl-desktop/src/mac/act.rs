@@ -10,7 +10,7 @@ use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
 use super::pointer::{drag, drag_between, draw, hover, middle, send_mouse, spot_on};
-use super::read::{Limits, MOST_READ, READ, place, read};
+use super::read::{LONGEST_READ, Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::{self, takes_text};
@@ -45,7 +45,6 @@ const BUSY: Duration = Duration::from_secs(4);
 const CLOSES: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 15 });
 /// An app that starts for the first time is slow.
 const START: Duration = Duration::from_secs(20);
-const LONGEST_TEXT: usize = 20_000;
 /// So that content that loads while scrolling can follow.
 const WHEEL_STEP: f32 = 400.0;
 /// Around a point that is clicked, in points.
@@ -1230,14 +1229,14 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
     }
     let text = if takes_text(control.role) {
         let text = content(element)?.unwrap_or_default();
-        around::beginning(&text, LONGEST_TEXT)
+        around::beginning(&text, LONGEST_READ)
     } else {
         let limits = Limits {
             by_row: true,
             ..Limits::new(READ, MOST_READ, true)
         };
         let read = read(element, None, &limits)?;
-        around::passage(&read, LONGEST_TEXT)
+        around::passage(&read, LONGEST_READ)
     };
     Ok(text)
 }

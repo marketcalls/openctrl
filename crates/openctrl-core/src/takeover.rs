@@ -60,7 +60,7 @@ impl Takeover {
         }
         moved.last = now;
         moved.way += way;
-        if self.signal.check().is_err() {
+        if self.signal.check().is_err() || self.signal.is_only_watching() {
             moved.counts = false;
         } else if moved.counts && moved.way > NUDGE {
             self.signal.pause();
@@ -121,6 +121,29 @@ mod tests {
             takeover.mouse(10.0, ms(bump * 1000));
         }
         assert_eq!(signal.check(), Ok(()));
+    }
+
+    #[test]
+    fn whoever_uses_the_mouse_while_openctrl_only_watches_takes_it_from_nobody() {
+        let (mut takeover, signal) = takeover();
+        signal.only_watches(true);
+        for step in 0..50 {
+            takeover.mouse(20.0, ms(5000 + step * 10));
+        }
+        assert_eq!(signal.check(), Ok(()));
+        // The same movement goes on when openctrl does something again.
+        signal.only_watches(false);
+        takeover.mouse(20.0, ms(5510));
+        takeover.mouse(20.0, ms(5520));
+        assert_eq!(signal.check(), Ok(()));
+        takeover.mouse(20.0, ms(7000));
+        takeover.mouse(20.0, ms(7010));
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        signal.resume();
+        signal.only_watches(true);
+        takeover.key(true, ms(8000));
+        takeover.key(true, ms(8300));
+        assert_eq!(signal.check(), Err(Trouble::Stopped));
     }
 
     /// The hand is still on the way back from the button.

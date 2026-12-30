@@ -13,25 +13,36 @@ use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW};
 use windows::core::{BSTR, Result as Answer};
 
-/// No text is read further than this. Windows counts an emoji as two, and one more character shows that there is more.
-const MOST: usize = (LONGEST_TEXT + 1) * 2;
+/// Whoever writes reads no further than this.
+const MOST: usize = in_windows(LONGEST_TEXT);
 /// Windows tells no more than this as the value of a classic field, without saying that there is more. Measured.
 const CUT: usize = 4096;
 
 /// What is in a field. Nothing if it does not say, and an error if it was too busy to.
 pub fn content(field: &Element) -> Result<Option<String>, Failed> {
-    match field.content(MOST) {
+    content_up_to(field, LONGEST_TEXT)
+}
+
+/// So many letters, or a few more if there are more.
+pub fn content_up_to(field: &Element, letters: usize) -> Result<Option<String>, Failed> {
+    let most = in_windows(letters);
+    match field.content(most) {
         Ok(text) if text.encode_utf16().count() < CUT => Ok(Some(text)),
-        Ok(text) => Ok(Some(whole(field).unwrap_or(text))),
+        Ok(text) => Ok(Some(whole(field, most).unwrap_or(text))),
         Err(failed @ (Failed::NoAnswer | Failed::Gone)) => Err(failed),
         Err(_) => Ok(None),
     }
 }
 
-fn whole(field: &Element) -> Option<String> {
+/// Windows counts an emoji as two, and one more character shows that there is more.
+const fn in_windows(letters: usize) -> usize {
+    (letters + 1) * 2
+}
+
+fn whole(field: &Element, most: usize) -> Option<String> {
     let text: IUIAutomationTextPattern = field.pattern(UIA_TextPatternId).ok()?;
     // SAFETY: only asks.
-    let text = unsafe { text.DocumentRange().ok()?.GetText(MOST as i32) };
+    let text = unsafe { text.DocumentRange().ok()?.GetText(most as i32) };
     Some(text.ok()?.to_string())
 }
 

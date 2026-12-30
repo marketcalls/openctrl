@@ -24,7 +24,7 @@ use openctrl_core::App;
 use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
-    Control, ControlId, Look, Place, Running, Settled, Signal, Target, Trouble, Window,
+    Control, ControlId, Look, Place, Running, Settled, Signal, Target, Trouble, Window, WindowId,
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -232,6 +232,36 @@ impl Desk {
             browser: front.browser,
         };
         Ok(read_steadily(|| read(&self.uia, &roots, &limits()))?)
+    }
+
+    /// What a window of an earlier look says now, also if it is behind others.
+    pub fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+        let handle = self.windows.handle(window).ok_or(Trouble::Gone)?;
+        let pid = system::app_of(handle);
+        if system::is_above_us(pid) {
+            return Err(Trouble::OutOfReach(ABOVE_US.into()));
+        }
+        let focus = self.focus(pid)?;
+        // "Export is complete" often comes in a window of its own.
+        let front = system::front_window().filter(|it| system::app_of(*it) == pid);
+        let mut windows = vec![handle, system::asking(handle)];
+        windows.extend(front);
+        windows.dedup();
+        let mut texts = Vec::new();
+        for handle in windows {
+            let root = self.uia.window(handle)?;
+            let roots = Roots {
+                first: &root,
+                menus: &[],
+                focus: focus.as_ref(),
+                scale: system::scale(handle),
+                browser: self.windows.is_browser(pid),
+            };
+            let limits = || Limits::new(LOOK, MOST_NODES, false);
+            let read = read_steadily(|| read(&self.uia, &roots, &limits()))?;
+            texts.extend(tree::said_by(&read.nodes).map(str::to_owned));
+        }
+        Ok(texts)
     }
 
     /// Reads, and gives an app that was never asked before the time to get ready.

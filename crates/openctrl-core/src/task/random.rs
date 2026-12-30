@@ -5,11 +5,12 @@ use super::fake::*;
 use super::stage::{Stage, stage};
 use super::{Budget, Outcome};
 use crate::action::{Action, Keys};
-use crate::ai::{AiTrouble, Step};
+use crate::ai::{AiTrouble, Step, Until};
 use crate::screen::{Control, ControlId, Look, Role, Trouble, WindowId};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 const WORLDS: u64 = 2_000;
 
@@ -132,6 +133,18 @@ fn action(chance: &Chance, control: &Control) -> Action {
     }
 }
 
+fn until(chance: &Chance) -> Until {
+    let words = ["Sent", "Message", "On"];
+    let some = || {
+        let word = chance.one(&words).copied().unwrap_or_default();
+        chance.percent(50).then(|| word.to_owned())
+    };
+    Until {
+        appears: some(),
+        gone: some(),
+    }
+}
+
 fn any_step(chance: &Chance, look: &Look) -> Step {
     let apps = ["Notes", "Chat", "Bank", "Nothing"];
     match chance.below(20) {
@@ -140,6 +153,7 @@ fn any_step(chance: &Chance, look: &Look) -> Step {
         2 if chance.percent(50) => Step::Ask("Which one?".into(), Vec::new()),
         3 if chance.percent(50) => Step::Look,
         3 if chance.percent(50) => Step::Keep,
+        3 => Step::Watch(until(chance), Duration::from_secs(60)),
         4 | 5 => {
             let app = chance.one(&apps).copied().unwrap_or_default();
             Step::Do(Action::OpenApp(app.into()))

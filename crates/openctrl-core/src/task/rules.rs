@@ -31,8 +31,12 @@ are shorter.
 - Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
 - Of a page or a list that goes on, you see only what is in view. Before you sum it up, count or compare what is on it, say that \
 something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list. Before you copy a table, use read_text on it, which shows its columns.
+- A long text comes in parts, and read_on gives the next one. For a question about one thing in a long document, read_on with about is \
+quicker than all of it. For a summary or a total, read all parts.
 - Right after a search, the list can still show the old results or nothing. Wait for something that only the new results have, \
 and look once more before you say that something is not there.
+- What takes longer than a minute, such as a download, an export, a test run or an AI that writes: watch it, instead of looking \
+again and again. If they want to hear when it is over, watch it and then tell them.
 - What is marked as an advertisement is no result. Do not count it as one, and open it only if the person wants that one.
 - Write a date, a number or a name the way the hint of its field shows it, and a date with its year. If the person named no \
 year, take the one that fits: a leave is ahead, a receipt is behind.

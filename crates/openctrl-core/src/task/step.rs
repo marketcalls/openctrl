@@ -3,6 +3,7 @@
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::no_questions;
 use super::page::{self, Hidden};
+use super::read_on::LongText;
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
 use super::taken::{cell_took, took_all};
@@ -100,6 +101,10 @@ impl Run<'_, '_> {
         }
         self.memory.doubted = false;
         self.memory.announced = false;
+        if !only_looks(&action) {
+            // Whoever takes the mouse now takes it from openctrl.
+            self.worker.signal.only_watches(false);
+        }
         self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -725,15 +730,20 @@ impl Run<'_, '_> {
         if let Some(text) = text {
             let (text, sign) = without_sign(&text);
             self.remember_reading(text);
-            let is_long = || text.chars().count() > page::READ;
-            let rest = match sign {
-                Some(GOES_ON) => NOT_ALL,
-                Some(_) => ONLY_THE_START,
-                None if is_long() => ONLY_THE_START,
-                None => "",
-            };
-            let text = page::passage(text, page::READ, &mut self.memory.masker);
-            self.tell_step(known, &format!("done. This is the text:\n{text}{rest}"));
+            let masked = page::masked(text, &mut self.memory.masker);
+            self.memory.long_text = LongText::new(&masked, sign.is_none());
+            let first = self.memory.long_text.as_mut().and_then(LongText::next);
+            let (text, rest) = first.unwrap_or_else(|| {
+                let rest = match sign {
+                    Some(GOES_ON) => NOT_ALL,
+                    Some(_) => ONLY_THE_START,
+                    None => "",
+                };
+                (masked, rest.into())
+            });
+            let text = page::lines(&text, usize::MAX);
+            let told = format!("done. This is the text:\n{text}\n{rest}");
+            self.tell_step(known, told.trim_end_matches('\n'));
         }
         if matches!(action, Action::ReadText(_)) {
             self.end_step(State::Done(self.began.elapsed()));
@@ -1149,7 +1159,7 @@ impl Run<'_, '_> {
     }
 
     /// A step that failed makes room for the next one.
-    fn begin(&mut self, doing: String) {
+    pub(super) fn begin(&mut self, doing: String) {
         let steps = &mut self.memory.progress.steps;
         steps.retain(|step| matches!(step.state, State::Done(_)));
         steps.push(Step {
@@ -1160,7 +1170,7 @@ impl Run<'_, '_> {
         self.show();
     }
 
-    fn end_step(&mut self, state: State) {
+    pub(super) fn end_step(&mut self, state: State) {
         if let Some(step) = self.memory.progress.steps.last_mut() {
             step.state = state;
         }
@@ -1187,7 +1197,7 @@ const LATE: &str =
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
 const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
     so do not paste that. Select it first and copy again.";
-const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
+pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
@@ -1213,9 +1223,9 @@ const NO_QUESTION: &str =
 pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private value only if the person gave it, and only if its \
     word is written exactly as you got it. If only the screen showed it, do the rest first, and then ask the person for it.";
 
-const NOT_ALL: &str = "\nThis is not all of it. Something can be missing above and below. Scroll until the last line that you got \
+const NOT_ALL: &str = "This is not all of it. Something can be missing above and below. Scroll until the last line that you got \
     is at the top, read again, and give no total before you have all.";
-const ONLY_THE_START: &str = "\nThis is not all of it. Only the beginning can be read, wherever the view is. Say so, and give no \
+const ONLY_THE_START: &str = "This is not all of it. Only the beginning can be read, wherever the view is. Say so, and give no \
     total.";
 const CELL_DIFFERS: &str = "Go on if that means the same. If not, the sheet read it as something else, such as a date. Write it \
     the way this sheet wants it, or with ' in front if it has to stay as it is.";

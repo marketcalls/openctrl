@@ -22,7 +22,7 @@ use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
 use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
-use super::read::{Limits, MOST_READ, READ, Roots, read, what_it_is};
+use super::read::{LONGEST_READ, Limits, MOST_READ, READ, Roots, read, what_it_is};
 use super::system::{self, app_of, front_window};
 use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
@@ -623,8 +623,8 @@ impl Desk {
             return Err(Trouble::Failed("openctrl does not read passwords.".into()));
         }
         if takes_text(control.role) {
-            let text = field::content(element)?.ok_or(Failed::Unknown)?;
-            return Ok(around::beginning(&text, LONGEST_TEXT));
+            let text = field::content_up_to(element, LONGEST_READ)?.ok_or(Failed::Unknown)?;
+            return Ok(around::beginning(&text, LONGEST_READ));
         }
         let limits = Limits {
             by_row: true,
@@ -638,7 +638,7 @@ impl Desk {
             browser: false,
         };
         let read = read(&self.uia, &roots, &limits)?;
-        Ok(around::passage(&read, LONGEST_TEXT))
+        Ok(around::passage(&read, LONGEST_READ))
     }
 
     fn scroll(&self, found: &Found, direction: Direction, pages: f32, signal: &Signal) -> Done {

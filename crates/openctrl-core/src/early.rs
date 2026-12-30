@@ -180,7 +180,13 @@ impl Moved {
         let action = match step {
             Step::Point(id, _) => return control(id),
             Step::Do(action) => action,
-            Step::Look | Step::Keep | Step::Ask(..) | Step::Say(_) | Step::Done(_) => return false,
+            Step::Look
+            | Step::Keep
+            | Step::ReadOn(_)
+            | Step::Watch(..)
+            | Step::Ask(..)
+            | Step::Say(_)
+            | Step::Done(_) => return false,
         };
         match action {
             Action::Press(id)

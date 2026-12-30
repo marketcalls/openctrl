@@ -6,6 +6,7 @@ mod memory;
 mod no_questions;
 mod page;
 mod picture;
+mod read_on;
 mod replay;
 mod rules;
 mod run;
@@ -13,6 +14,7 @@ mod same;
 mod step;
 pub(crate) mod taken;
 mod visit;
+mod watch;
 mod words;
 
 #[cfg(test)]

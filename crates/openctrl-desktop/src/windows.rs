@@ -80,7 +80,8 @@ mod desktop {
     use openctrl_core::action::Action;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
-        ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, Word,
+        ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
+        Word,
     };
     use std::path::Path;
     use std::time::Duration;
@@ -163,6 +164,12 @@ mod desktop {
                 Err(Silence::Ended) => Err(Trouble::Unclear),
                 Err(silence) => Err(silence.into()),
             }
+        }
+
+        fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+            self.session.is_open()?;
+            self.worker
+                .ask(Some(LIMIT), None, move |desk| desk.texts_in(window))?
         }
 
         fn copies(&mut self) -> Option<u64> {

@@ -504,14 +504,18 @@ fn in_quotes(masked: &str, limit: usize) -> String {
 
 /// A longer text that was read, with a mark before every line. Masked before the marks come in between.
 pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
+    lines(&masked(text, masker), limit)
+}
+
+/// All of a longer text, line by line.
+pub(super) fn masked(text: &str, masker: &mut Masker) -> String {
     // Without its tabs nobody sees any more that it is a table.
     if text.contains('\t') {
         masker.mask(text);
     }
     let last = text.ends_with('\n').then(String::new);
     let all: Vec<_> = text.lines().map(visible).chain(last).collect();
-    let masked = masker.mask(&all.join("\n"));
-    lines(masked.as_str(), limit)
+    masker.mask(&all.join("\n")).as_str().to_owned()
 }
 
 /// The same for a text that is masked later, with everything around it.

@@ -517,13 +517,19 @@ fn alone_in(nodes: &[Node], index: usize) -> Option<usize> {
     above(nodes, index).take_while(alone).last()
 }
 
-/// Whether these words, tidy and in small letters, are somewhere in it. What was just typed into a search is no result.
+/// Whether these words, tidy and in small letters, are somewhere in it.
 pub fn shows(nodes: &[Node], words: &str) -> bool {
     let has_them = |text: &str| tidy(text, usize::MAX).to_lowercase().contains(words);
-    nodes.iter().any(|it| {
+    said_by(nodes).any(has_them)
+}
+
+/// All names and values. What was just typed into a search is no result, and a password is nobody's business.
+pub fn said_by(nodes: &[Node]) -> impl Iterator<Item = &str> {
+    nodes.iter().flat_map(|it| {
         let is_typed = it.focused && takes_text(it.role);
-        let value = it.value.as_deref().filter(|_| !is_typed);
-        has_them(&it.name) || value.is_some_and(has_them)
+        let is_theirs = is_typed || it.role == Role::PasswordField;
+        let value = it.value.as_deref().filter(|_| !is_theirs);
+        std::iter::once(&*it.name).chain(value)
     })
 }
 

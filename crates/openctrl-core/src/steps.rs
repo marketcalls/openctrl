@@ -4,7 +4,7 @@ mod keys;
 
 use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
-use crate::ai::Step;
+use crate::ai::{Step, Until};
 use crate::drawing::Drawing;
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
@@ -22,6 +22,8 @@ const MOST_PAGES: f64 = 100.0;
 /// Whoever wants more means the end. The page goes on in the next step.
 const IN_ONE_STEP: f64 = 50.0;
 const MOST_SECONDS: f64 = 60.0;
+/// For something that takes long. Then the AI looks for itself how far it is.
+const MOST_MINUTES: f64 = 30.0;
 const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
 const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and nothing else, such as M 10 10 H 90 V 60 Z, with at \
@@ -29,7 +31,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 29] = [
+static OFFERS: [Offer; 31] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -130,6 +132,20 @@ static OFFERS: [Offer; 29] = [
         &["text", "seconds"],
     ),
     (
+        "read_on",
+        "Goes on in the long text that read_text has begun: gives you its next part, or with about only the places with these \
+         words and the lines around them. Nothing on the screen moves.",
+        &["about?"],
+    ),
+    (
+        "watch",
+        "Waits for something that takes long: a download, an export, a test run, or an AI that writes. Watches the window in \
+         front, also while the person works in another one, and costs nothing. Put it last, and you are asked again when it is \
+         over: when the words of appears are there, or when the words of gone are not there any more, such as Stop or \
+         minutes left. With neither, when nothing in the window changes any more.",
+        &["appears?", "gone?", "minutes"],
+    ),
+    (
         "look",
         "Gives you a new picture of the window. For what no list can say: a photo, a drawing, a board, a chart, or whether \
          something looks right. Put it last.",
@@ -159,8 +175,8 @@ static OFFERS: [Offer; 29] = [
     ),
 ];
 
-/// Steps that work no app. A coding agent has its own ways to ask and to answer.
-const TALK: [&str; 3] = ["ask", "say", "done"];
+/// Steps that work no app. A coding agent has its own ways to ask and to answer, and it hears nothing as long as a call lasts.
+const TALK: [&str; 4] = ["watch", "ask", "say", "done"];
 
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
 const WITH_PICTURE: [&str; 4] = ["look", "keep", "click_at", "drag_at"];
@@ -224,6 +240,7 @@ fn kind(part: &str) -> Value {
             json!({"type": "number", "description": "In visible pages, such as 0.5. At most 50."})
         }
         "seconds" => json!({"type": "number", "description": "At most 60."}),
+        "minutes" => json!({"type": "number", "description": "At most 30."}),
         "direction" => json!({"type": "string", "enum": ["up", "down", "left", "right"]}),
         "position" => json!({"type": "string", "enum": POSITIONS.map(|(word, _)| word)}),
         "what" => {
@@ -290,13 +307,19 @@ fn why(number: u64, json: &str) -> String {
     hint.into()
 }
 
-/// One step from a list that arrived as a whole. Nothing unless it works an app and every part of it is understood.
-pub fn read_action(json: &Value) -> Option<Action> {
+/// One step from a list that arrived as a whole. Nothing unless it is one of `list_of_actions` and every part is understood.
+pub fn read_step(json: &Value) -> Option<Step> {
     let Value::Object(mut parts) = json.clone() else {
         return None;
     };
     parts.retain(|_, value| !value.is_null());
-    match meaning(Parts(parts))? {
+    let step = meaning(Parts(parts))?;
+    matches!(step, Step::Do(_) | Step::ReadOn(_)).then_some(step)
+}
+
+#[cfg(test)]
+pub fn read_action(json: &Value) -> Option<Action> {
+    match read_step(json)? {
         Step::Do(action) => Some(action),
         _ => None,
     }
@@ -383,6 +406,19 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
         ),
+        "read_on" => {
+            let about = parts.words_if_any("about")?;
+            return parts.nothing_else(Step::ReadOn(about));
+        }
+        "watch" => {
+            let until = Until {
+                appears: parts.words_if_any("appears")?,
+                gone: parts.words_if_any("gone")?,
+            };
+            let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            return parts.nothing_else(Step::Watch(until, time));
+        }
         "look" => return parts.nothing_else(Step::Look),
         "keep" => return parts.nothing_else(Step::Keep),
         "ask" => {
@@ -491,6 +527,20 @@ impl Parts {
 
     fn control(&mut self, name: &str) -> Option<ControlId> {
         Some(ControlId(self.whole(name)?.try_into().ok()?))
+    }
+
+    /// Some AIs give every part, and leave empty what they do not mean. Nothing if it is no text at all.
+    fn words_if_any(&mut self, name: &str) -> Option<Option<String>> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => {
+                self.0.remove(name);
+                Some(None)
+            }
+            Some(_) => {
+                let text = self.text(name)?;
+                Some(Some(text.trim().to_owned()).filter(|it| !it.is_empty()))
+            }
+        }
     }
 
     fn number_up_to(&mut self, name: &str, most: f64) -> Option<f64> {
@@ -695,6 +745,14 @@ mod tests {
                 r#"{"n":1,"do":"wait_for","text":"Sent","seconds":2.5}"#,
                 Step::Do(Action::WaitFor("Sent".into(), Duration::from_millis(2500))),
             ),
+            (
+                r#"{"n":1,"do":"read_on","about":"margin"}"#,
+                Step::ReadOn(Some("margin".into())),
+            ),
+            (
+                r#"{"n":1,"do":"watch","gone":"minutes left","minutes":30}"#,
+                watch(None, Some("minutes left"), 1800),
+            ),
             (r#"{"n":1,"do":"look"}"#, Step::Look),
             (r#"{"n":1,"do":"keep"}"#, Step::Keep),
             (
@@ -726,11 +784,11 @@ mod tests {
         for (json, step) in all() {
             let mut json: Value = serde_json::from_str(json).unwrap();
             json.as_object_mut().unwrap().shift_remove("n");
-            let Step::Do(action) = step else {
-                assert_eq!(read_action(&json), None, "{json}");
+            if !matches!(step, Step::Do(_) | Step::ReadOn(_)) {
+                assert_eq!(read_step(&json), None, "{json}");
                 continue;
-            };
-            assert_eq!(read_action(&json), Some(action));
+            }
+            assert_eq!(read_step(&json), Some(step));
             if json["do"] == "click_at" || json["do"] == "drag_at" {
                 continue;
             }
@@ -747,6 +805,39 @@ mod tests {
             json!("press"),
         ] {
             assert_eq!(read_action(&wrong), None, "{wrong}");
+        }
+    }
+
+    fn watch(appears: Option<&str>, gone: Option<&str>, seconds: u64) -> Step {
+        let words = |it: Option<&str>| it.map(str::to_owned);
+        let until = Until {
+            appears: words(appears),
+            gone: words(gone),
+        };
+        Step::Watch(until, Duration::from_secs(seconds))
+    }
+
+    #[test]
+    fn a_long_wait_can_end_in_three_ways() {
+        for (json, expected) in [
+            (
+                r#"{"n":1,"do":"watch","minutes":0.5}"#,
+                watch(None, None, 30),
+            ),
+            (
+                r#"{"n":1,"do":"watch","appears":" Done ","gone":"","minutes":2}"#,
+                watch(Some("Done"), None, 120),
+            ),
+            (
+                r#"{"n":1,"do":"watch","appears":"Failed","gone":"Exporting","minutes":2}"#,
+                watch(Some("Failed"), Some("Exporting"), 120),
+            ),
+            (
+                r#"{"n":1,"do":"watch","appears":null,"gone":"Stop","minutes":1}"#,
+                watch(None, Some("Stop"), 60),
+            ),
+        ] {
+            assert_eq!(read(1, json), Some(expected), "{json}");
         }
     }
 
@@ -939,6 +1030,13 @@ mod tests {
             r#"{"n":1,"do":"click_at","x":1e300,"y":1}"#,
             r#"{"n":1,"do":"wait_for","text":"Sent","seconds":0}"#,
             r#"{"n":1,"do":"wait_for","text":"Sent","seconds":3600}"#,
+            r#"{"n":1,"do":"read_on","about":7}"#,
+            r#"{"n":1,"do":"read_on","control":7}"#,
+            r#"{"n":1,"do":"watch","minutes":0}"#,
+            r#"{"n":1,"do":"watch","minutes":31}"#,
+            r#"{"n":1,"do":"watch"}"#,
+            r#"{"n":1,"do":"watch","gone":7,"minutes":1}"#,
+            r#"{"n":1,"do":"watch","control":7,"minutes":1}"#,
             r#"{"n":1,"do":"key","control":7,"keys":"command+q"}"#,
             r#"{"n":1,"do":"menu","path":["File",3]}"#,
             // Empty.

@@ -10,7 +10,7 @@ use super::words;
 use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::Action;
-use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
+use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
@@ -92,6 +92,10 @@ pub(super) struct Heard {
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,
+    /// It asked for more of a text, and whatever else it sends knows nothing of that.
+    reads_on: bool,
+    /// Only after the reply, because no connection stays open that long.
+    watches: Option<(Until, Duration)>,
     /// Whatever else arrives does not count.
     closed: bool,
     pub(super) end: Option<Outcome>,
@@ -644,6 +648,10 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn take(&mut self, step: Step) -> Result<ControlFlow<()>, Outcome> {
         self.hold()?;
+        if self.reply.reads_on && !matches!(step, Step::ReadOn(_)) {
+            self.note(super::step::NOTHING_AFTER.into());
+            return Ok(BREAK);
+        }
         let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
         if ended_with_answer
             && matches!(step, Step::Do(_) | Step::Ask(..) | Step::Done(_))
@@ -658,6 +666,12 @@ impl<'w, 'a> Run<'w, 'a> {
             },
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
+            Step::ReadOn(about) => {
+                self.reply.reads_on = true;
+                self.read_on(about.as_deref());
+                return Ok(CONTINUE);
+            }
+            Step::Watch(until, time) => self.reply.watches = Some((until, time)),
             Step::Ask(..) if self.is_corrected() => self.note(NOT_ASKED.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
@@ -759,6 +773,10 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         let had_answers = !heard.answers.is_empty();
         memory.talk.extend(heard.answers);
+        if let Some((until, time)) = heard.watches {
+            memory.remember(heard.said);
+            return self.watch(&until, time);
+        }
         // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
         let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();
         if is_comment {

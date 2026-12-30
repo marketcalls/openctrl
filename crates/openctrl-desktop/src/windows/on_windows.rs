@@ -670,6 +670,46 @@ fn tells_its_address_the_first_time(name: &str) -> bool {
     is_there
 }
 
+/// Something that takes long goes on behind the window in which the person works.
+#[test]
+#[ignore = "opens a browser"]
+fn a_page_behind_a_folder_tells_when_it_has_finished() {
+    let folder = Folder::new("export");
+    let page = folder.write(
+        "export.html",
+        "<!doctype html><html lang=en><title>Export</title><h1 id=now>Exporting</h1><button>Cancel</button>
+        <script>setTimeout(() => now.textContent = 'Finished', 20000)</script>",
+    );
+    let (opened, _browser) = browse(&folder, &page);
+    let mut windows = Windows::only(system::app_of(opened.0));
+    let look = look_at_rest(&mut windows, |it| {
+        it.controls.iter().any(|it| it.name == "Exporting")
+    });
+    let window = look.window.unwrap().id;
+    let _front = open("CabinetWClass", || {
+        explorer(&folder.0.display().to_string());
+    });
+    let has = |texts: &[String], words: &str| texts.iter().any(|it| it.contains(words));
+    let first = windows.texts_in(window).unwrap();
+    assert!(
+        has(&first, "Exporting") && !has(&first, "Finished"),
+        "{first:?}"
+    );
+    let start = Instant::now();
+    let last = wait_for(|| {
+        thread::sleep(Duration::from_millis(500));
+        windows
+            .texts_in(window)
+            .ok()
+            .filter(|it| has(it, "Finished"))
+    });
+    println!("finished after {:?}", start.elapsed());
+    assert!(!has(&last.expect("it never finished"), "Exporting"));
+    drop(opened);
+    let closed = wait_for(|| windows.texts_in(window).err());
+    assert_eq!(closed, Some(Trouble::Gone));
+}
+
 /// The heading shows what the page itself knows. Such a field is a part of the page that can be written in.
 const CHAT: &str = "<!doctype html><html lang=en><title>Chat</title><h1 id=heard>Nothing</h1>
 <div id=message contenteditable role=textbox aria-label=Message>I will come at five</div>

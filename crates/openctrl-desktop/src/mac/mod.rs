@@ -48,7 +48,7 @@ use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
-    Signal, Target, Trouble, Unreadable, Window, Word,
+    Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -323,6 +323,22 @@ impl Desktop for Mac {
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);
         done
+    }
+
+    fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {
+        self.session.is_open()?;
+        let window = self.windows.element(window).ok_or(Trouble::Gone)?;
+        let app = window.pid().map(Element::app);
+        // "Export is complete" often comes in a window of its own.
+        let front = app.as_ref().and_then(|it| front_window(it).ok().flatten());
+        let focus = app.as_ref().and_then(|it| focus(it).ok().flatten());
+        let mut texts = Vec::new();
+        for window in std::iter::once(window).chain(front.as_ref().filter(|it| *it != window)) {
+            let limits = || Limits::new(LOOK, MOST_NODES, false);
+            let read = read_steadily(|| read::read(window, focus.as_ref(), &limits()))?;
+            texts.extend(tree::said_by(&read.nodes).map(str::to_owned));
+        }
+        Ok(texts)
     }
 
     fn copies(&mut self) -> Option<u64> {

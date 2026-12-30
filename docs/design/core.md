@@ -277,9 +277,9 @@ After a fault in openctrl itself, the next request still says which steps were d
 - Apps and windows: `open_app`, `close_app`, `open_url`, `focus_window`, `arrange_window`, `switch_tab`, `close_tab`,
   `open_settings_page`, `system_control`
 - Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `draw`, `scroll`
-- Text: `type`, `key`, `replace_text`, `select_text`, `read_text`, `copy_text`, `clipboard`
+- Text: `type`, `key`, `replace_text`, `select_text`, `read_text`, `read_on`, `copy_text`, `clipboard`
 - Seeing: `look`, `zoom`, `press_text` (text found by OCR), `click_at`
-- Flow: `wait_for`, `ask`, `say`, `done`
+- Flow: `wait_for`, `watch`, `ask`, `say`, `done`
 
 **Right place, right moment.** These checks run directly before every action:
 
@@ -313,8 +313,13 @@ heading each of several equal buttons stands.
 
 **Copies and tables.** After a copy, openctrl looks whether anything new is on the clipboard. If not, the AI hears it, because it
 would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells. Rows out
-of view are read too, as many as there is time for, and the AI hears when some are missing, so it gives no total then. Of a long
-text it can read the first 20,000 letters. It also hears which cells are selected.
+of view are read too, as many as there is time for, and the AI hears when some are missing, so it gives no total then. It also
+hears which cells are selected.
+
+**Long texts and long waits.** Of a text on the screen openctrl reads up to 400,000 letters and gives the AI the first 20,000.
+`read_on` gives the next part, or only the places with certain words. The text is masked before it is kept, only for this task, and nothing
+on the screen is touched. What takes longer than a minute is watched with `watch`, for up to 30 minutes: until words appear, until words are
+gone, or until the window rests. Meanwhile no AI is asked, and the person can work in other windows.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
@@ -456,8 +461,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Always allow** can be chosen only for lookups that change nothing.
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. Esc twice counts only during a call.
-- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume. A Stop
-  button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
+- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
+  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input is marked, so that it never stops itself. While the system
   blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test
   event: if stop does not see it, no task starts. The newest macOS can leave stop without any events while every permission check
   still looks fine.

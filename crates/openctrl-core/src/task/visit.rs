@@ -97,7 +97,7 @@ pub struct Hands<'a> {
 impl Hands<'_> {
     /// Carries out the steps in order, up to the first one that fails, and tells what is on the screen then. Without steps it only
     /// looks. Blocks, so never on the UI thread.
-    pub fn work(&mut self, visit: &mut Visit, steps: Vec<Action>) -> Heard {
+    pub fn work(&mut self, visit: &mut Visit, steps: Vec<Step>) -> Heard {
         let is_cut_off = std::mem::take(&mut visit.is_cut_off);
         if is_cut_off && !steps.is_empty() {
             // Whoever does not know what ran often sends the same again.
@@ -155,11 +155,11 @@ const REFUSED: &str = "The person said no for the second time. openctrl does not
 
 impl Run<'_, '_> {
     /// Whether all of them worked. An error is the end of the visit, or something that no step can get around.
-    fn carry_out_all(&mut self, steps: Vec<Action>) -> Result<bool, Outcome> {
+    fn carry_out_all(&mut self, steps: Vec<Step>) -> Result<bool, Outcome> {
         self.show();
         let mut worked = true;
         for step in steps {
-            if self.hear(Step::Do(step)).is_break() {
+            if self.hear(step).is_break() {
                 worked = false;
                 break;
             }
@@ -292,6 +292,10 @@ mod tests {
         }
 
         fn asks(&mut self, steps: Vec<Action>) -> Heard {
+            self.gives(steps.into_iter().map(Step::Do).collect())
+        }
+
+        fn gives(&mut self, steps: Vec<Step>) -> Heard {
             let visit = &mut self.visit;
             let heard = self.stage.hands(|hands| hands.work(visit, steps));
             self.screen = heard.text.as_str().into();
