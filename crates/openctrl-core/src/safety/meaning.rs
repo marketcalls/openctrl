@@ -199,7 +199,7 @@ const HARMLESS_ANYWAY: &str = "\
      reset crop, reset picture, reset shape, remove background, reorder objects, reorder overlapping objects, \
      share of, book mark, post code, restore window, restore down, restore tab, restore pages, \
      order history, order details, order number, order status, order summary, order confirmation, order date, \
-     order id, order of, sort order, tab order, reading order, reverse order, default order, custom order, \
+     order id, order of, sort order, visual order, order size, tab order, reading order, reverse order, default order, custom order, \
      alphabetical order, in order, z order, reorder tabs, reorder list, reorder items, reorder rows, \
      reorder columns, reorder pages, purchase history, purchase details, purchase date, ways to pay, how to pay, \
      confirm payment method, call history, call log, call logs, call settings, call details, call quality, call duration, \

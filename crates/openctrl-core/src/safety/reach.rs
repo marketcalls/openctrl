@@ -326,7 +326,7 @@ impl Judge<'_> {
     }
 
     /// Changes nothing, not even by accident.
-    fn only_looks(&self) -> bool {
+    pub fn only_looks(&self) -> bool {
         matches!(
             self.action,
             Action::OpenApp(_)
@@ -414,7 +414,7 @@ impl Judge<'_> {
         }
     }
 
-    fn named_in_action(&self) -> Vec<&str> {
+    pub fn named_in_action(&self) -> Vec<&str> {
         let control = self
             .target
             .control
@@ -593,7 +593,7 @@ fn refused(place: Option<Place>) -> Decision {
             "openctrl does nothing on another computer, because from here it cannot see what it would press there."
         }
         Some(Place::Messengers) => "Private messages are off until you allow this app in Settings.",
-        Some(Place::Editors | Place::Launchers) | None => return Decision::Go,
+        Some(Place::Charts | Place::Editors | Place::Launchers) | None => return Decision::Go,
     };
     never(why)
 }

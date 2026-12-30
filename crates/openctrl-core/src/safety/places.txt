@@ -34,6 +34,10 @@ com.binance.binancedesktop com.webull.trade.mac.v1 com.itiger.tigertrade-mac cn.
 com.iggsoftware.banktivity com.infinitekind.moneydanceosx com.moneywiz.personalfinance
 cz.kb.app.mojebanka cz.moneta.smartbanka com.airstarbank.desktopbanking exchange.upstream.app
 
+# Charts, also those where somebody can trade. See charts.rs for what stays closed there.
+[apps: charts]
+com.tradingview.tradingviewapp.desktop
+
 [apps: security]
 com.apple.securityagent com.apple.securityagenthelper com.apple.usernotificationcenter com.apple.coreservices.uiagent
 com.apple.accessibility.universalaccessauthwarn com.apple.localauthentication com.apple.localauthenticationremoteservice
@@ -83,6 +87,9 @@ mail.proton.me app.tuta.com mail.tutanota.com messenger.com
 
 [sites: remote]
 remotedesktop.google.com windows.cloud.microsoft client.wvd.microsoft.com
+
+[sites: charts]
+tradingview.com stockcharts.com
 
 # Banks, brokers, payment and crypto. For the United States see banks-us.txt as well.
 [sites: money]
@@ -148,7 +155,7 @@ sparkasse.at sparkasse.de squareup.com ssfcu.org stake.com.au standardbank.co.za
 stgeorge.com.au stripe.com sumup.com suncoastcreditunion.com suntrust.com svb.com swedbank.com swedbank.se swish.nu
 swissquote.com synchrony.com tangerine.ca targobank.de tastytrade.com tatrabanka.sk td.com tdameritrade.com
 techcombank.com tiaa.org tigerbrokers.com.sg tossbank.com traderepublic.com tradestation.com trading212.com
-tradingview.com trezor.io triodos.nl troweprice.com trustwallet.com tsb.co.uk twint.ch ubagroup.com ubs.com
+trezor.io triodos.nl troweprice.com trustwallet.com tsb.co.uk twint.ch ubagroup.com ubs.com
 unicajabanco.es unicredit.it unionbank.com unionbankofindia.co.in uniswap.org uob.com.sg up.com.au upbit.com
 upstox.com vanguard.com vanguardinvestor.co.uk varomoney.com venmo.com vietcombank.com.vn vietinbank.vn vipps.no
 virginmoney.com visa.com vr.de vub.sk vystarcu.org wallet.google.com wazirx.com wealthfront.com wealthsimple.com

@@ -13,6 +13,8 @@ pub(super) enum Place {
     Wallets,
     /// Banks, brokers, payment and crypto
     Money,
+    /// Charts, with buttons to trade among them
+    Charts,
     /// The system's own questions about permissions and passwords
     Security,
     /// Terminals and script editors
@@ -81,6 +83,7 @@ fn named(section: &str) -> Place {
         "codes" => Place::Codes,
         "wallets" => Place::Wallets,
         "money" => Place::Money,
+        "charts" => Place::Charts,
         "commands" => Place::Commands,
         "remote" => Place::Remote,
         "editors" => Place::Editors,
@@ -612,6 +615,7 @@ mod tests {
             Place::Codes,
             Place::Wallets,
             Place::Money,
+            Place::Charts,
             Place::Security,
             Place::Commands,
             Place::Editors,

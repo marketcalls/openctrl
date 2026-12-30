@@ -51,6 +51,9 @@ impl Judge<'_> {
         if is_a_shape(control) && self.labels_a_box(&control.name) {
             return Decision::Go;
         }
+        if self.only_sets_up_a_script(control, &name) {
+            return Decision::Go;
+        }
         // To a network or a pair of headphones. Everywhere else it can be a person who hears of it.
         if self.in_settings() && control.role == Role::Button && name.words == ["connect"] {
             const CONNECTS: Verbs = Verbs {

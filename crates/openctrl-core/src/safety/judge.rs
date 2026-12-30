@@ -21,6 +21,7 @@ impl Judge<'_> {
     pub fn decide(&self) -> Decision {
         self.app()
             .and(|| self.page())
+            .and(|| self.charts())
             .and(|| self.commands())
             .and(|| self.aim())
             .and(|| self.effect())

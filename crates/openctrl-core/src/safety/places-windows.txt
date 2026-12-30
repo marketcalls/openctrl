@@ -68,17 +68,23 @@ cjsccomputingforces.webmoneyuwpbeta_fw8qfes92qt6m
 
 [apps: money]
 # packages
-binance.exe, tradingview.exe, tradingview.desktop_n534cwy3pjxzj
+binance.exe
 # maker
 terminal64.exe, terminal.exe, ninjatrader.exe, qw.exe, qbw.exe, qbw32.exe
 # store
-31178tradingviewinc.tradingview_q4jpyh43s5mv6, plus500.23104288bf318_pssm8hpqmkeyc, theinfinitekind.moneydance_fw8mzbpvhe89m
+plus500.23104288bf318_pssm8hpqmkeyc, theinfinitekind.moneydance_fw8mzbpvhe89m
 sterreichischevolksbanken.volksbankid_a2hsyrfskbvg6, firststatebanklynnville.fsbankiamobile_t1h5pcr6f2tq4
 tworivercommunitybank.tworivercommunitybank_c46n910j3731a, innerfence.creditcardterminal_0mbyxksw3w1fr
 18324cryptoenthusiast.cryptotradinghelper_rcqbah9qn68x8, rawtradingltd.55652e61dcbc1_ykntrxycmq6yw
 fortexinc.fortex7_scmqhz3zk9cba
 
 # The system's windows for permissions, sign-in, passwords and encryption, and the ones that let someone else in from afar.
+[apps: charts]
+# packages
+tradingview.exe, tradingview.desktop_n534cwy3pjxzj
+# store
+31178tradingviewinc.tradingview_q4jpyh43s5mv6
+
 [apps: security]
 # system
 consent.exe, credentialuibroker.exe, localservicecreduibroker.exe, credentialenrollmentmanager.exe, creddialoghost.exe

@@ -4,6 +4,7 @@ mod called;
 mod canvas;
 #[cfg(test)]
 mod case;
+mod charts;
 mod chosen;
 mod decision;
 mod draw;

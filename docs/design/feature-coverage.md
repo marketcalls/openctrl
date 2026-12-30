@@ -128,6 +128,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |
 | Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them, in Settings or when a command opens one | 1 |
 | Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
+| Works with charts: looks, draws lines, sets indicators, writes scripts there; never buys, sells or touches an order, also if asked (built, not tried on a real site) | 1 |
 | Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch (built) | 1 |
 | Keys only in the system's own key store | 1 |

@@ -819,6 +819,9 @@ impl Judge<'_> {
         let Some(control) = control else {
             return self.nameless(&format!("Press {}?", named(keys)));
         };
+        if self.takes_a_tool_for_charts(keys) {
+            return Decision::Go;
+        }
         let menu = &self.target.menu_item;
         let by_menu = if menu.is_empty() {
             Decision::Go

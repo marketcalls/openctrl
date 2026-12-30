@@ -363,6 +363,8 @@ Rules live in `core` and judge the real control found on screen, never the model
     built into openctrl
   - anything in bank, investment, payment and crypto apps or sites, and in apps and sites the user hides. If one is in front, the
     task pauses and says why
+  - trading on sites and in apps for charts: whatever buys, sells or changes an order, and whatever belongs to a broker, also if
+    the person asks for it. Looking, drawing, indicators and scripts work there
 - **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. If their own command opens one,
   openctrl asks, and a yes counts from then on. It does not ask if a text that was read brought it up, or for a coding agent. Then
   the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat" or "open
