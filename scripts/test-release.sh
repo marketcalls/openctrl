@@ -87,6 +87,33 @@ rm "$work/files/openctrl-update-$version-linux-x64.tar.gz"
 head -c 70000 /dev/zero >> "$work/files/openctrl-latest"
 stops "a list that is longer than the app reads" "longer than" check
 
+# Stands in for the program that talks to the release page, and writes down what it was asked to do.
+release "${both[@]}"
+sign
+mkdir "$work/page"
+printf '#!/bin/sh\necho "$@" > "%s/asked"\n' "$work" > "$work/page/gh"
+chmod +x "$work/page/gh"
+publish() { env -u CI -u GH_TOKEN PATH="$work/page:$PATH" "$@" bash scripts/publish.sh "$version" "$work/files"; }
+passes "a person who publishes the files" publish
+everything_is_there() {
+  local file
+  for file in "$work"/files/*; do grep -qF "/$(basename "$file")" "$work/asked" || { echo "without $file"; return 1; }; done
+  grep -q "^release create v$version .*--verify-tag .*--notes-file docs/releases/$version.md" "$work/asked" || { cat "$work/asked"; return 1; }
+  [ "$(wc -l < "$work/files/SHA256SUMS.txt")" -eq 4 ] || { echo "not 4 checksums"; return 1; }
+  (cd "$work/files" && shasum -a 256 -c SHA256SUMS.txt)
+}
+passes "with every file and its checksum" everything_is_there
+passes "publishing the same files once more" publish
+passes "also then without a checksum of the checksums" everything_is_there
+passes "a computer of CI that may publish" publish CI=true GH_TOKEN=x
+rm "$work/asked"
+stops "a computer of CI that may not" "GH_TOKEN is missing" publish CI=true
+touch "$work/files/notes.txt"
+stops "a file that does not belong there" "notes.txt" publish
+rm "$work/files/notes.txt" "$work/files/openctrl-latest"
+stops "files that nobody signed" "nobody has signed" publish
+[ ! -e "$work/asked" ] || { echo "WRONG  one of them went out"; wrong=1; }
+
 echo "# openctrl 0.1.0" > "$work/final.md"
 echo "Not final. # openctrl 0.1.0" > "$work/draft.md"
 ready() { env PUBLISH_UNSIGNED="$1" bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs"; }

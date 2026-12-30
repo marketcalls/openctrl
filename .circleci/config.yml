@@ -304,6 +304,10 @@ jobs:
       - run:
           name: Check like an installed app
           command: bash scripts/check-signed.sh "$VERSION" signed/files
+      # So that a person can publish them, too.
+      - store_artifacts:
+          path: signed/files
+          destination: signed
 
   publish:
     executor: linux
@@ -313,18 +317,8 @@ jobs:
       - attach_workspace:
           at: signed
       - run:
-          name: Checksums
-          command: |
-            cd signed/files
-            sha256sum -- * > ../SHA256SUMS.txt
-            mv ../SHA256SUMS.txt .
-      # It stays a draft that nobody sees until every file is there.
-      - run:
           name: Create the release
-          command: |
-            gh=$(bash scripts/tool.sh gh)
-            "$gh" release create "$CIRCLE_TAG" signed/files/* --verify-tag --title "openctrl $VERSION" \
-              --notes-file "docs/releases/$VERSION.md" --repo marketcalls/openctrl
+          command: bash scripts/publish.sh "$VERSION" signed/files
 
 workflows:
   checks:

@@ -63,7 +63,7 @@ running computer:
 Then on GitHub, under Settings, Rules, Rulesets: a rule for tags `v*`, so that only you can create, move or delete them.
 
 For the page of the release, make a fine-grained token on GitHub: only for this repository, only with the permission "Contents:
-Read and write". Put it into the context `release-page` as `GH_TOKEN`.
+Read and write". Put it into the context `release-page` as `GH_TOKEN`. It can wait: without it, you publish by hand.
 
 **2. The key for updates.** An installed app accepts an update only if this key signed it. In Terminal, in this folder:
 
@@ -142,8 +142,14 @@ Say so in the notes and on the page where people download it.
        git push origin v0.1.0
 
    If nothing starts on CircleCI within a minute: `circleci run trigger --tag v0.1.0`.
-9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release". When it is done, install openctrl from the release
-   page, and let an older version update itself.
+9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release".
+10. Without `GH_TOKEN`, the last job stops, and you publish from your own computer. The files are at the job `check-signed`:
+
+        circleci job artifact ID-OF-THAT-JOB --output loaded
+        bash scripts/check-signed.sh 0.1.0 loaded/signed
+        bash scripts/publish.sh 0.1.0 loaded/signed
+
+11. Install openctrl from the release page, and let an older version update itself.
 
 ## Taking a bad version back
 
