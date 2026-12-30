@@ -2,6 +2,7 @@
 
 use crate::answer::ByVoice;
 use crate::screen::Place;
+use crate::sketch::OnScreen;
 use std::time::Duration;
 
 /// One picture of a running or finished task. Before the first and after the last one, the person types.
@@ -30,6 +31,8 @@ pub enum Scene {
     },
     /// Each of these places has its number on the screen, from 1. The person says or types one of them.
     Numbers(Vec<Place>),
+    /// It stands on the screen besides everything else, and the bar goes on showing what it shows.
+    Sketch(OnScreen),
     Done {
         progress: Progress,
         text: String,

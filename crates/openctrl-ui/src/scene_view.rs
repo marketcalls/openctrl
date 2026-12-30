@@ -410,6 +410,8 @@ impl RenderOnce for SceneView {
                 self.question(title, about, choices, field),
             ),
             Scene::Answer { title, text, .. } => (0, self.answer(title, text, room)),
+            // The bar never keeps it. It stands on the screen.
+            Scene::Sketch(_) => (0, div()),
             Scene::Numbers(_) => {
                 let close = self.button("Hide", Kind::Quiet, Pressed::Close);
                 let bar = self.bar(Icon::Pointer, "Which number?").child(close);

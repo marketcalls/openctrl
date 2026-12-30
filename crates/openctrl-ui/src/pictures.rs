@@ -4,6 +4,8 @@
 //!
 //! They land in `target/pictures/`.
 
+mod sketches;
+
 use crate::bar::Bar;
 use crate::bar::tests::FakeEngine;
 use crate::bubble::Bubble;

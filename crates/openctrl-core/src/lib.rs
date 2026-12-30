@@ -25,6 +25,7 @@ pub mod screen;
 pub mod sentence;
 pub mod settings;
 pub mod short;
+pub mod sketch;
 pub mod spoken;
 pub mod steps;
 pub mod takeover;

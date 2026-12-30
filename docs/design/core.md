@@ -279,7 +279,7 @@ After a fault in openctrl itself, the next request still says which steps were d
 - Controls: `press`, `set_value`, `menu`, `hover`, `double_click`, `right_click`, `drag`, `draw`, `scroll`
 - Text: `type`, `key`, `replace_text`, `select_text`, `read_text`, `read_on`, `copy_text`, `clipboard`
 - Seeing: `look`, `zoom`, `press_text` (text found by OCR), `click_at`
-- Flow: `wait_for`, `watch`, `ask`, `say`, `done`
+- Flow: `wait_for`, `watch`, `ask`, `say`, `show`, `done`
 
 **Right place, right moment.** These checks run directly before every action:
 
@@ -293,6 +293,15 @@ After a fault in openctrl itself, the next request still says which steps were d
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new question
   came up since, openctrl does nothing and names it. A key that is pressed several times stops there, too.
 - After Resume, everything is checked again.
+
+**Drawing over the screen.** With `show`, the AI draws for the person: a box, a circle, an arrow, lines or words on what is there,
+and a board beside it for a chart, a diagram or a few lines of text. It presses nothing and sends nothing, so nobody is asked.
+
+- A mark is checked like a click: if the control is gone, or if the window looks different there, nothing is drawn.
+- Every click goes through it, it never takes the keyboard, and openctrl's own pictures of the screen leave it out.
+- Marks go away with the next step, click, key or scroll, and when the window under them moves or another one comes to the front.
+  A board stays.
+- "Clear that", "stop", Escape and the next command take all of it away, and so do five minutes.
 
 **Settling.** After an action, wait for accessibility notifications to go quiet, and for the control the next step needs.
 A blinking caret and anything that was already moving before do not count. Never a fixed pause. At most 4 seconds: a step whose

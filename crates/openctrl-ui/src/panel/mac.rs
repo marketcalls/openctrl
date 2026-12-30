@@ -1,3 +1,4 @@
+use super::Front;
 use crate::place::Display;
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, size};
 use objc2::MainThreadMarker;
@@ -5,6 +6,11 @@ use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplication, NSColor, NSColorSpace, NSEvent, NSNormalWindowLevel, NSPanel, NSScreen, NSView,
     NSWindow, NSWindowAnimationBehavior, NSWindowStyleMask,
+};
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
+use objc2_core_graphics::{
+    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSUserDefaults, ns_string};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -147,6 +153,45 @@ pub fn pointer() -> Point<Pixels> {
     let pointer = NSEvent::mouseLocation();
     let first = first_display_height().unwrap_or_default();
     point(px(pointer.x as f32), px((first - pointer.y) as f32))
+}
+
+/// Asks the system, which can take a moment, so not on the thread of the windows. Menus, panels and the bar do not count.
+pub fn front() -> Option<Front> {
+    let shown = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let list = CGWindowListCopyWindowInfo(shown, kCGNullWindowID)?;
+    // SAFETY: documented as a list of dictionaries with texts as keys, from the front to the back.
+    let list = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    list.iter().find_map(|window| in_front(&window))
+}
+
+/// Nothing if it is no window that a person works in.
+fn in_front(window: &CFDictionary<CFString, CFType>) -> Option<Front> {
+    /// Some apps keep a window of a few points that nobody sees.
+    const SMALLEST: f64 = 60.0;
+    let count = |key: &CFString| {
+        let value: CFRetained<CFType> = window.get(key)?;
+        value.downcast_ref::<CFNumber>()?.as_i64()
+    };
+    // SAFETY: constants of the system.
+    let (layer, number, bounds) = unsafe { (kCGWindowLayer, kCGWindowNumber, kCGWindowBounds) };
+    if count(layer)? != 0 {
+        return None;
+    }
+    let mut rect = CGRect::ZERO;
+    let bounds = window.get(bounds)?;
+    // SAFETY: the system describes the place of a window with such a dictionary, and `rect` is a valid place for the answer.
+    let known = unsafe {
+        CGRectMakeWithDictionaryRepresentation(bounds.downcast_ref::<CFDictionary>(), &mut rect)
+    };
+    let (corner, sides) = (rect.origin, rect.size);
+    let is_seen = known && sides.width >= SMALLEST && sides.height >= SMALLEST;
+    is_seen.then_some(Front {
+        window: u64::try_from(count(number)?).ok()?,
+        place: Bounds::new(
+            point(px(corner.x as f32), px(corner.y as f32)),
+            size(px(sides.width as f32), px(sides.height as f32)),
+        ),
+    })
 }
 
 /// Another number as soon as the person has clicked, scrolled or typed, in any app.

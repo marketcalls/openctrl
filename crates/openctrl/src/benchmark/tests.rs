@@ -4,6 +4,7 @@ use openctrl_bench::said::{Outcome as Heard, Said, answer as answer_line};
 use openctrl_bench::tasks::TASKS;
 use openctrl_core::ai::{AiTrouble, Step};
 use openctrl_core::screen::ControlId;
+use openctrl_core::sketch::{Board, Sketch};
 use std::env::temp_dir;
 use std::fs;
 use std::io::{BufReader, Write, pipe};
@@ -555,4 +556,23 @@ fn no_suggestion_makes_a_request_of_the_benchmark_shorter() {
             "{request}: {submitted}"
         );
     }
+}
+
+/// The program would take it for the end, and begin the next task too early.
+#[test]
+fn a_drawing_is_not_the_end_of_a_task() {
+    let folder = Folder::new();
+    let board = Board {
+        title: "How it works".into(),
+        ..Board::default()
+    };
+    let draws = Step::Show(Sketch {
+        marks: Vec::new(),
+        board: Some(board),
+    });
+    let tools = FakeTools::saying([vec![draws, press(), Step::Done("I drew it".into())]]);
+    let mut desk = Desk::new(&tools, &folder);
+    desk.submit("Explain the light with a drawing");
+    assert_eq!(desk.end(), (Heard::Done, false));
+    assert!(desk.lines.try_recv().is_err(), "one end");
 }

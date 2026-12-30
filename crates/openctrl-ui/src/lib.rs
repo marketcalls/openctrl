@@ -26,6 +26,7 @@ mod scene_view;
 mod settings;
 mod setup;
 mod shortcut;
+mod sketch;
 mod text_input;
 mod theme;
 mod updates;

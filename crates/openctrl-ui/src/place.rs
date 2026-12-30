@@ -362,7 +362,7 @@ pub fn marks(displays: &[Display], places: &[Place]) -> Vec<Marks> {
 }
 
 /// From points, as the core counts them, to units of the system.
-fn on(display: &Display, place: Place) -> Bounds<Pixels> {
+pub fn on(display: &Display, place: Place) -> Bounds<Pixels> {
     let first = display.all.origin;
     let corner = first + (point(px(place.x), px(place.y)) - first).map(|side| side * display.scale);
     Bounds::new(

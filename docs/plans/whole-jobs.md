@@ -15,7 +15,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 | 4 | "Find companies below this size with growing profit. Now the best ten. Not two from the same industry" | Yes, never tried | Nothing known. Part 9 |
 | 5 | "Close all tabs, open the video site, and find the one about gold with the most views this week" | Partly | Counting in a long list. Part 9 |
 | 6 | "Explain what they say in this clip" | No | openctrl cannot hear what plays. Part 7 |
-| 7 | "Draw me how that works" | No | It cannot draw on the screen itself. Part 6 |
+| 7 | "Draw me how that works" | No | It could not draw on the screen itself. Part 6, built |
 | 8 | "Open my coding agent, take that folder, test these rules, and restart it if there is an error" | Partly | It could wait a minute at most. Part 3, built |
 | 9 | "Open their last report and tell me in my language whether it got better" | Partly | Of a long document only the beginning was read. Part 4, built |
 | 10 | "Build a snake game with these two faces and open it" | No | It cannot write files. Part 5 |

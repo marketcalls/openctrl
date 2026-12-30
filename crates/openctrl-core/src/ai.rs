@@ -4,6 +4,7 @@ use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::screen::ControlId;
 use crate::screen::Signal;
+use crate::sketch::{Aim, Sketch};
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -45,6 +46,8 @@ pub enum Step {
     ReadOn(Option<String>),
     /// Something that takes long. The next turn comes when it is over, and never later than that.
     Watch(Until, Duration),
+    /// Something is drawn over the screen for the person.
+    Show(Sketch<Aim>),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.

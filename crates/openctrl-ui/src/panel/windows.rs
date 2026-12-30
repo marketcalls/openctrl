@@ -1,3 +1,4 @@
+use super::Front;
 use crate::place::{Display, put_right};
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -13,10 +14,11 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -214,6 +216,22 @@ pub fn pointer() -> Point<Pixels> {
     // SAFETY: writes into `pointer` only.
     let _ = unsafe { GetCursorPos(&mut pointer) };
     at(pointer.x, pointer.y)
+}
+
+/// Nothing while a window of openctrl has the keyboard, because nobody knows then which one they work in.
+pub fn front() -> Option<Front> {
+    let (mut process, mut place) = (0, RECT::default());
+    // SAFETY: both write only into the values above, and any number of a window is allowed.
+    let window = unsafe {
+        let window = GetForegroundWindow();
+        GetWindowThreadProcessId(window, Some(&mut process));
+        GetWindowRect(window, &mut place).ok()?;
+        window
+    };
+    (process != std::process::id()).then(|| Front {
+        window: window.0.addr() as u64,
+        place: bounds(place),
+    })
 }
 
 /// Another number as soon as the person has clicked, scrolled or typed, in any app. Ask several times a second: Windows only

@@ -29,6 +29,7 @@ use gpui::{
 };
 use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
+use openctrl_core::sketch::OnScreen;
 use openctrl_core::touch::{says_no_thanks, says_thanks, takes_back};
 use openctrl_core::{Action, Fix, It, Part, Progress, Scene, Way, Weight, Wish, bare};
 use std::rc::Rc;
@@ -70,6 +71,8 @@ pub enum BarEvent {
     KeyboardLost,
     /// The person has read the note, and goes on speaking.
     NoteRead,
+    /// What stands on the screen besides the bar from now on.
+    Draws(OnScreen),
     /// To these edges of the display, or back to where it was at first.
     Move(Vec<Edge>),
     /// To another display.
@@ -145,6 +148,8 @@ pub struct Bar {
     was_shown: Option<(Scene, Instant)>,
     /// The answer that stands beside what it is about, and not in the bar.
     noted: Option<Scene>,
+    /// Something is drawn on the screen.
+    has_drawn: bool,
     /// How far the person has read a long answer.
     read: ScrollHandle,
     /// Ends a moment after the bar got the keyboard.
@@ -328,6 +333,7 @@ impl Bar {
             repairs: false,
             leaves: false,
             was_shown: None,
+            has_drawn: false,
             noted: None,
             read: ScrollHandle::new(),
             begins_to_type: None,
@@ -886,6 +892,11 @@ impl Bar {
         if texts.clone().any(|text| takes_back(text)) {
             return self.takes_own_back(cx);
         }
+        let clears = |text: &String| ways(text).iter().any(|words| own::clears_the_sketch(words));
+        if self.has_drawn && texts.clone().any(clears) {
+            self.draws(OnScreen::Nothing, cx);
+            return true;
+        }
         let about = texts.find_map(|text| ways(text).iter().find_map(|words| own::read(words)));
         match about.clone() {
             Some(Own::Settings) => cx.emit(BarEvent::WantsSettings(None)),
@@ -944,6 +955,17 @@ impl Bar {
             it: It::Hint,
         };
         self.show(why, window, cx);
+    }
+
+    /// It stands on the screen, whatever the bar shows.
+    fn draws(&mut self, what: OnScreen, cx: &mut Context<Self>) {
+        self.has_drawn = what != OnScreen::Nothing;
+        cx.emit(BarEvent::Draws(what));
+    }
+
+    /// Call it when nothing is drawn on the screen any more.
+    pub fn sketch_left(&mut self) {
+        self.has_drawn = false;
     }
 
     /// Call it when the note is gone.
@@ -1174,6 +1196,9 @@ impl Bar {
     ) {
         self.submitted = submitted;
         self.steps_open = false;
+        if self.has_drawn {
+            self.draws(OnScreen::Nothing, cx); // it was about the last one
+        }
         // What is there already is shown at once, without a picture of the empty line in between.
         while let Ok(scene) = scenes.try_recv() {
             self.show(scene, window, cx);
@@ -1189,6 +1214,10 @@ impl Bar {
     }
 
     fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let scene = match scene {
+            Scene::Sketch(it) => return self.draws(it, cx),
+            scene => scene,
+        };
         let write = matches!(scene, Scene::Question { write: true, .. });
         if matches!(scene, Scene::Question { .. }) {
             // What they are saying was meant for something else.

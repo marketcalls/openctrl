@@ -6,11 +6,20 @@ mod mac;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, displays, pointer, scrolls, touches};
+pub use mac::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
 #[cfg(target_os = "windows")]
-pub use windows::{Panel, chosen_accent, displays, pointer, scrolls, touches};
+pub use windows::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
 
+use gpui::{Bounds, Pixels};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The window that the person works in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Front {
+    pub window: u64,
+    /// In units of the system.
+    pub place: Bounds<Pixels>,
+}
 
 /// Whether this system can keep a window out of the screen that a person shares. On a Mac, only some apps respect the wish.
 pub const CAN_HIDE_FROM_OTHERS: bool = cfg!(windows);

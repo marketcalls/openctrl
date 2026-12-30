@@ -10,6 +10,7 @@ use crate::own;
 use crate::panel::{self, Panel};
 use crate::place::{self, Display, Edge, Moved, Over, SMALLEST, SentOver};
 use crate::shortcut::ShortcutError;
+use crate::sketch::{self, Sketches};
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
 use futures::StreamExt;
@@ -18,6 +19,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
+use openctrl_core::sketch::OnScreen;
 use openctrl_core::{Part, Scene};
 use std::rc::Rc;
 use std::time::Duration;
@@ -85,6 +87,7 @@ pub struct Overlay {
     /// An answer about something on the screen stands next to that, and not in the bar.
     notes: Entity<Notes>,
     numbers: Entity<Numbers>,
+    sketches: Entity<Sketches>,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
@@ -182,7 +185,8 @@ impl Overlay {
         let for_notes = preferences.clone();
         let overlay = Overlay {
             notes: cx.new(|_| Notes::new(for_notes.clone())),
-            numbers: cx.new(|_| Numbers::new(for_notes)),
+            numbers: cx.new(|_| Numbers::new(for_notes.clone())),
+            sketches: cx.new(|_| Sketches::new(for_notes)),
             events: Events::new(options.events),
             engine,
             preferences,
@@ -205,6 +209,10 @@ impl Overlay {
             .detach();
         cx.subscribe(&overlay.numbers, |this, _, _: &numbers::Left, cx| {
             this.numbers_left(cx);
+        })
+        .detach();
+        cx.subscribe(&overlay.sketches, |this, _, _: &sketch::Left, cx| {
+            this.sketch_left(cx);
         })
         .detach();
         cx.subscribe(&overlay.notes, |this, _, _: &note::Left, cx| {
@@ -249,6 +257,7 @@ impl Overlay {
             self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
             self.numbers_left(cx);
         }
+        self.sketches.update(cx, |it, cx| it.marks_leave(cx)); // they would lie over the settings
         if !std::mem::take(&mut self.asked_for_settings) || self.is_busy(cx) || self.asks(cx) {
             return;
         }
@@ -406,6 +415,8 @@ impl Overlay {
             BarEvent::Dismissed => {
                 self.notes.update(cx, |notes, cx| notes.leave(cx));
                 self.note_left(cx);
+                self.sketches.update(cx, |sketches, cx| sketches.leave(cx));
+                self.sketch_left(cx);
                 if self.scene(cx, |scene| matches!(scene, Scene::Numbers(_))) {
                     self.numbers.update(cx, |numbers, cx| numbers.leave(cx));
                     self.engine.numbers_left();
@@ -472,6 +483,13 @@ impl Overlay {
                     cx,
                 );
             }
+            BarEvent::Draws(what) => {
+                self.sketches.update(cx, |sketches, cx| match what {
+                    OnScreen::Draw(drawn) => sketches.show((**drawn).clone(), cx),
+                    OnScreen::WithoutMarks => sketches.marks_leave(cx),
+                    OnScreen::Nothing => sketches.leave(cx),
+                });
+            }
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers
@@ -525,6 +543,12 @@ impl Overlay {
         });
         if self.wanted == State::Watching {
             self.leaving = Some(self.leave_after(DONE_STAYS, cx));
+        }
+    }
+
+    fn sketch_left(&mut self, cx: &mut Context<Self>) {
+        if let Slot::Open { window, .. } = self.slot {
+            let _ = window.update(cx, |bar, _, _| bar.sketch_left());
         }
     }
 
@@ -930,7 +954,7 @@ mod tests {
     use gpui::{TestAppContext, point, px, size};
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{
-        Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight,
+        Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight, Wish,
     };
 
     struct Desk {
@@ -1369,6 +1393,147 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(8));
         cx.run_until_parked();
         assert_eq!(note(&desk, cx), (false, false));
+    }
+
+    /// Marks and a board, whatever of them stands on the screen.
+    fn sketch(desk: &Desk, cx: &TestAppContext) -> (bool, bool) {
+        let sketches = desk
+            .overlay
+            .read_with(cx, |overlay, _| overlay.sketches.clone());
+        sketches.read_with(cx, |it, cx| it.shown(cx))
+    }
+
+    /// Both of them, in the task that was submitted last.
+    fn draws(desk: &Desk, cx: &mut TestAppContext) {
+        desk.overlay.update(cx, |overlay, cx| {
+            overlay.sketches.update(cx, |sketches, _| {
+                sketches.system = crate::note::tests::system();
+                sketches.front = crate::sketch::tests::front;
+            });
+        });
+        let drawn = crate::sketch::tests::drawn(true, true);
+        desk.show(Scene::Sketch(OnScreen::Draw(Box::new(drawn))), cx);
+    }
+
+    #[gpui::test]
+    fn a_sketch_stands_there_while_the_bar_goes_on(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        desk.show(working(), cx);
+        draws(&desk, cx);
+        assert_eq!(sketch(&desk, cx), (true, true));
+        let scene = desk.window(cx).read_with(cx, |bar, _| bar.scene().cloned());
+        assert_eq!(scene.unwrap(), Some(working()));
+        desk.show(done(), cx);
+        after(20_000, cx);
+        assert_eq!(desk.state(cx), State::Hidden);
+        assert_eq!(sketch(&desk, cx), (true, true), "they are still reading");
+        // The next task is about something else.
+        desk.press(1, cx);
+        assert_eq!(sketch(&desk, cx), (true, true));
+        desk.submit(cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+    }
+
+    #[gpui::test]
+    fn the_task_says_when_a_sketch_leaves(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.show(Scene::Sketch(OnScreen::WithoutMarks), cx);
+        assert_eq!(sketch(&desk, cx), (false, true));
+        desk.show(Scene::Sketch(OnScreen::Nothing), cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+    }
+
+    #[gpui::test]
+    fn escape_takes_a_sketch_away_and_the_settings_only_its_marks(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.overlay.update(cx, Overlay::settings_are_in_front);
+        cx.run_until_parked();
+        assert_eq!(sketch(&desk, cx), (false, true));
+        desk.show(done(), cx);
+        after(20_000, cx);
+        desk.press(1, cx);
+        desk.keys("escape", cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+    }
+
+    /// No AI has to hear that.
+    #[gpui::test]
+    fn whoever_wants_the_sketch_gone_only_has_to_say_so(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let submitted = || desk.engine.submitted.borrow().len();
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.show(done(), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        let say = |words: Wish, cx: &mut TestAppContext| {
+            hear(&desk, says(&words.words), cx);
+            hear(&desk, Moment::Over(words), cx);
+            hear(&desk, open(), cx);
+        };
+        let before = submitted();
+        say(Wish::spoken("Please clear that.", None), cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+        assert_eq!(submitted(), before);
+        // Now the words are for the app.
+        say(Wish::spoken("Clear that.", None), cx);
+        assert_eq!(submitted(), before + 1);
+        // In their own language, too, and while a task runs.
+        draws(&desk, cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        let own = Wish::spoken("அதை அழி", Some("Remove the drawing"));
+        say(own, cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+        assert_eq!(*desk.engine.added.borrow(), [""; 0]);
+        assert_eq!(submitted(), before + 1);
+    }
+
+    /// It means everything that openctrl does. The engine hears it as well, because a coding agent can be at work.
+    #[gpui::test]
+    fn stop_takes_away_what_is_left_of_a_task(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.show(done(), cx);
+        after(20_000, cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        let before = desk.engine.submitted.borrow().len();
+        hear(&desk, says("stop"), cx);
+        hear(&desk, Moment::Over(Wish::spoken("Stop.", None)), cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+        assert_eq!(desk.engine.submitted.borrow().len(), before + 1);
+        // The task that runs hears it as always.
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        hear(&desk, open(), cx);
+        hear(&desk, Moment::Over(Wish::spoken("Stop.", None)), cx);
+        let heard = [&desk.engine.answered, &desk.engine.added].map(|it| it.borrow().clone());
+        assert!(heard.concat().contains(&"Stop.".to_string()), "{heard:?}");
+    }
+
+    #[gpui::test]
+    fn after_a_sketch_has_left_by_itself_the_words_are_for_the_app(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.submit(cx);
+        draws(&desk, cx);
+        desk.show(done(), cx);
+        cx.executor().advance_clock(crate::sketch::STAY);
+        after(1000, cx);
+        assert_eq!(sketch(&desk, cx), (false, false));
+        desk.press(1, cx);
+        let before = desk.engine.submitted.borrow().len();
+        cx.simulate_input(desk.window(cx).into(), "clear that");
+        desk.keys("enter", cx);
+        assert_eq!(desk.engine.submitted.borrow().len(), before + 1);
     }
 
     #[gpui::test]

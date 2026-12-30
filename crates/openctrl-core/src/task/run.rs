@@ -5,6 +5,7 @@ use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
+use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
 use super::{Hands, Outcome, Report, SoFar, Worker};
@@ -65,6 +66,7 @@ pub(super) struct Run<'w, 'a> {
     gave_up_on: Option<WindowId>,
     /// Only a coding agent has one.
     pub(super) limit: Option<Limit>,
+    pub(super) stands: Stands,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -101,8 +103,8 @@ pub(super) struct Heard {
     pub(super) end: Option<Outcome>,
 }
 
-const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
-const BREAK: ControlFlow<()> = ControlFlow::Break(());
+pub(super) const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
+pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
 /// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -224,6 +226,7 @@ impl<'w, 'a> Run<'w, 'a> {
             waited: false,
             gave_up_on: None,
             limit: None,
+            stands: Stands::default(),
         }
     }
 
@@ -253,6 +256,7 @@ impl<'w, 'a> Run<'w, 'a> {
                     Ok(()) => {}
                     // Whatever else was the reason, the person hears that Stop worked.
                     Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => {
+                        self.sketch_leaves();
                         break Outcome::Stopped;
                     }
                     // They saw it going wrong and said what to do. It gets stuck only without them.
@@ -661,7 +665,10 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         match step {
             Step::Do(action) => match self.on_screen(action) {
-                Ok(action) => return self.carry_out(action),
+                Ok(action) => {
+                    self.marks_leave_before(&action);
+                    return self.carry_out(action);
+                }
                 Err(why) => self.note(why.into()),
             },
             Step::Look => self.look_closer(),
@@ -672,6 +679,10 @@ impl<'w, 'a> Run<'w, 'a> {
                 return Ok(CONTINUE);
             }
             Step::Watch(until, time) => self.reply.watches = Some((until, time)),
+            Step::Show(sketch) => {
+                self.reply.ends_with_answer = ended_with_answer;
+                return self.draw(sketch);
+            }
             Step::Ask(..) if self.is_corrected() => self.note(NOT_ASKED.into()),
             Step::Ask(question, choices) => self.ask_person(&question, &choices)?,
             Step::Say(text) => {
@@ -701,7 +712,7 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     /// The person may have scrolled while the AI was thinking. Nothing if it is gone: a note next to something else misleads.
-    fn place_now(&mut self, control: ControlId) -> Option<Place> {
+    pub(super) fn place_now(&mut self, control: ControlId) -> Option<Place> {
         let look = &self.shown.look;
         let found = self.worker.desktop.find(&Action::ReadText(control), look);
         found.ok()?.control.map(|control| control.place)
@@ -865,7 +876,10 @@ impl<'w, 'a> Run<'w, 'a> {
             return Ok(());
         }
         memory.remember(said);
-        let is_done = done.is_some() && matches!(memory.last, Last::Changed | Last::Repainted);
+        // Whoever wanted something drawn has it.
+        let is_drawn = memory.last == Last::Nothing && self.stands != Stands::Nothing;
+        let is_done = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
+        let is_done = is_done && done.is_some();
         // An AI that only insists does not count as sure.
         memory
             .record
@@ -895,6 +909,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 "After the last step the system asked something.",
                 "The system asks something that only you can answer.",
             ),
+            Last::Nothing if self.stands != Stands::Nothing => return None,
             Last::Nothing if only_done && self.memory.left_out.is_none() => (
                 "Nothing has been done in this task yet.",
                 "openctrl changed nothing.",

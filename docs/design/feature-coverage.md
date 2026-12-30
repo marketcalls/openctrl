@@ -63,7 +63,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Learned tasks, repeated without AI | 1 |
-| Drawing on screen: circle, box, arrow, line, highlight, underline, label, diagrams; add to, move, keep or clear them | 5 |
+| Drawing on screen: circle, box, arrow, line and words on what is there, and a board for a chart, a diagram or a few lines of text. "Clear that" takes it away. Built and tested with a fake desktop, not tried on a real screen or with a real AI | 5 |
+| Drawing on screen, more: highlight, underline; add to, move or keep a drawing | 5 |
 | Step-by-step help that points at each control in turn | 5 |
 | Tell me when something on screen finishes; then do a follow-up command | 5 |
 | Scheduled tasks and reminders | 5 |

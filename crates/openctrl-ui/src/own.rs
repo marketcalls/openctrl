@@ -43,6 +43,33 @@ pub fn read(words: &[String]) -> Option<Own> {
     }
 }
 
+/// Whether they want to be rid of what openctrl drew on the screen. The same words as for `read`, and only while there is something.
+pub fn clears_the_sketch(words: &[String]) -> bool {
+    const DRAWN: [&str; 14] = [
+        "drawing", "drawings", "sketch", "sketches", "board", "mark", "marks", "arrow", "arrows",
+        "box", "boxes", "circle", "circles", "frame",
+    ];
+    const IT: [&str; 6] = ["it", "that", "this", "everything", "all", "screen"];
+    const BETWEEN: [&str; 7] = ["your", "those", "these", "from", "off", "on", "up"];
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let (what, is_clear) = match words[..] {
+        ["clear" | "erase" | "wipe", ref what @ ..]
+        | ["take", "away", ref what @ ..]
+        | ["take", ref what @ .., "away"] => (what, true),
+        // "Delete that" can be meant for what is chosen in the app.
+        ["remove" | "delete" | "hide" | "close", ref what @ ..]
+        | ["get", "rid", "of", ref what @ ..] => (what, false),
+        _ => return false,
+    };
+    let is_drawn = |word: &&str| DRAWN.contains(word);
+    let is_it = |word: &&str| IT.contains(word);
+    let is_known = |word: &&str| is_drawn(word) || is_it(word) || BETWEEN.contains(word);
+    what.iter().all(is_known)
+        && what
+            .iter()
+            .any(|word| is_drawn(word) || is_clear && is_it(word))
+}
+
 /// Only of the window that is in front.
 fn is_window(what: &[&str]) -> bool {
     const IT: [&str; 7] = [
@@ -231,6 +258,64 @@ mod tests {
             "move bar to screen",
         ] {
             assert_eq!(own(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_was_drawn_goes_when_they_say_so() {
+        let clears = |text: &str| {
+            let words: Vec<_> = text.split(' ').map(String::from).collect();
+            clears_the_sketch(&words)
+        };
+        for text in [
+            "clear that",
+            "clear it",
+            "clear this",
+            "clear screen",
+            "clear drawing",
+            "remove drawing",
+            "remove drawing from screen",
+            "remove arrow",
+            "remove that arrow",
+            "take drawing away",
+            "take away drawing",
+            "take that away",
+            "erase that",
+            "erase everything",
+            "wipe board",
+            "delete drawing",
+            "hide drawing",
+            "hide your drawing",
+            "close board",
+            "close drawing",
+            "get rid of drawing",
+            "clear all marks",
+            "clear up drawing",
+        ] {
+            assert!(clears(text), "{text}");
+        }
+        // These are for the app, also while something is drawn.
+        for text in [
+            "clear",
+            "delete it",
+            "delete that",
+            "delete this",
+            "remove",
+            "close it",
+            "hide it",
+            "clear my calendar",
+            "clear search field",
+            "clear history",
+            "delete drawing in notes",
+            "remove first row",
+            "take that",
+            "take a screenshot",
+            "take me away",
+            "draw that",
+            "remove board meeting",
+            "delete",
+        ] {
+            assert!(!clears(text), "{text}");
         }
     }
 }

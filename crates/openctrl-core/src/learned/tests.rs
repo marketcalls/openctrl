@@ -3,6 +3,7 @@ use crate::action::{Action, Click, Dial, Position};
 use crate::ai::Step;
 use crate::safety::{Rules, Told};
 use crate::screen::{ControlId, Desktop, Look, Role, Target, Trouble, Window, WindowId};
+use crate::sketch::{Board, Sketch};
 use crate::task::fake::*;
 use crate::task::stage::{Stage, stage};
 use crate::task::{Outcome, Report, Rest};
@@ -102,6 +103,27 @@ fn a_task_with_fixed_content_is_saved_after_it_worked_twice() {
         (LIGHT, 2, at(1))
     );
     assert_eq!(requests(&twice), [LIGHT]);
+}
+
+/// Without an AI, nobody knows what to draw today, and they would miss it.
+#[test]
+fn a_task_with_a_drawing_is_not_saved() {
+    let draws = || {
+        let board = Board {
+            title: "The light".into(),
+            ..Board::default()
+        };
+        let board = Some(board);
+        let marks = vec![];
+        let draw = step(Step::Show(Sketch { marks, board }));
+        [says([
+            press("Light"),
+            fill("Name", "hall"),
+            draw,
+            done("It is on."),
+        ])]
+    };
+    assert!(after(2, LIGHT, page, draws).find(LIGHT).is_none());
 }
 
 /// It looks for the window that it goes to in the newest list, and no AI looks again.

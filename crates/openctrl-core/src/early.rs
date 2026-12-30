@@ -6,6 +6,7 @@ use crate::command::{App, Meaning, asks_for_the_browser, understand};
 use crate::local::Local;
 use crate::safety::names_something_for_good;
 use crate::screen::{ControlId, WindowId};
+use crate::sketch::Aim;
 use crate::spoken::{is_unfinished, plain_words};
 use crate::touch::Touch;
 use crate::wish::Wish;
@@ -180,6 +181,18 @@ impl Moved {
         let action = match step {
             Step::Point(id, _) => return control(id),
             Step::Do(action) => action,
+            Step::Show(sketch) => {
+                let mut aims = sketch.marks.iter().filter_map(|mark| mark.shape.at());
+                let has_spots = sketch
+                    .marks
+                    .iter()
+                    .any(|mark| !mark.shape.spots().is_empty());
+                return has_spots
+                    || aims.any(|aim| match aim {
+                        Aim::Control(id) => control(id),
+                        Aim::Picture(_) => true, // as below
+                    });
+            }
             Step::Look
             | Step::Keep
             | Step::ReadOn(_)
@@ -302,7 +315,8 @@ mod tests {
     use super::*;
     use crate::action::Position;
     use crate::privacy::Masked;
-    use crate::screen::{ControlId, WindowId};
+    use crate::screen::{ControlId, Place, WindowId};
+    use crate::sketch::{Aim, Board, Color, Mark, Shape, Sketch};
 
     fn app(name: &str) -> App {
         App {
@@ -560,8 +574,21 @@ Page: \"mail.example/inbox\"
         let clock = moved(&[("9:41:07", "9:41:09")]).unwrap();
         let (moves, rests) = (ControlId(2), ControlId(1));
         let window = WindowId(2);
+        let shows = |to, from| {
+            Step::Show(Sketch {
+                marks: vec![Mark {
+                    shape: Shape::Arrow { from, to },
+                    color: Color::Pink,
+                    words: String::new(),
+                }],
+                board: None,
+            })
+        };
         for step in [
             Step::Point(moves, "There.".into()),
+            shows(Aim::Control(moves), None),
+            shows(Aim::Control(rests), Some((1.0, 2.0))),
+            shows(Aim::Picture(Place::default()), None),
             Step::Do(Action::Drag {
                 from: rests,
                 to: moves,
@@ -577,6 +604,11 @@ Page: \"mail.example/inbox\"
         }
         for step in [
             Step::Point(rests, "There.".into()),
+            shows(Aim::Control(rests), None),
+            Step::Show(Sketch {
+                marks: vec![],
+                board: Some(Board::default()),
+            }),
             Step::Do(Action::Drag {
                 from: rests,
                 to: rests,

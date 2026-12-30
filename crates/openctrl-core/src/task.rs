@@ -11,6 +11,7 @@ mod replay;
 mod rules;
 mod run;
 mod same;
+mod sketching;
 mod step;
 pub(crate) mod taken;
 mod visit;

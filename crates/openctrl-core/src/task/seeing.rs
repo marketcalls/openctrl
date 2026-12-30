@@ -8,7 +8,8 @@ use crate::ai::{AiTrouble, Step};
 use crate::drawing::{Drawing, Spot};
 use crate::privacy::MaskedPicture;
 use crate::safety::Rules;
-use crate::screen::{ControlId, Picture, Place, Role, Word};
+use crate::screen::{ControlId, Look, Picture, Place, Role, Word};
+use crate::sketch::{Aim, Board, Color, Corner, Drawn, Mark, OnScreen, Shape, Sketch};
 use png::{BitDepth, ColorType, Decoder, Encoder};
 use std::cell::Cell;
 use std::io::Cursor;
@@ -1167,4 +1168,372 @@ fn a_click_that_did_not_work_is_no_beginning() {
     stage.world.borrow_mut().reports = vec![covered];
     stage.person.yes = [true].into();
     assert_eq!(stage.play("sort the cards").painted, []);
+}
+
+// What openctrl draws over the screen
+
+fn mark(shape: Shape<Aim>) -> Mark<Aim> {
+    Mark {
+        shape,
+        color: Color::Green,
+        words: String::new(),
+    }
+}
+
+fn marks(marks: Vec<Mark<Aim>>) -> Step {
+    Step::Show(Sketch { marks, board: None })
+}
+
+/// A frame around the first control with this name, or around one that is nowhere.
+fn frame(name: &'static str) -> Cue {
+    Box::new(move |look| {
+        let control = look.controls.iter().find(|c| c.name == name);
+        let id = control.map_or(ControlId(99), |c| c.id);
+        marks(vec![mark(Shape::Frame(Aim::Control(id)))])
+    })
+}
+
+fn frame_at(x: f32, y: f32, width: f32, height: f32) -> Cue {
+    let at = Aim::Picture(place(x, y, width, height));
+    step(marks(vec![mark(Shape::Frame(at))]))
+}
+
+/// It gives up.
+fn no() -> Cue {
+    step(Step::Say("No.".into()))
+}
+
+fn a_board() -> Board {
+    Board {
+        title: "How it works".into(),
+        text: "First press One.".into(),
+        ..Board::default()
+    }
+}
+
+fn board() -> Cue {
+    step(Step::Show(Sketch {
+        marks: vec![],
+        board: Some(a_board()),
+    }))
+}
+
+/// What stood on the screen, one after the other.
+fn on_screen(stage: &Stage) -> Vec<OnScreen> {
+    let scenes = stage.person.scenes.iter();
+    let sketches = scenes.filter_map(|scene| match scene {
+        Scene::Sketch(it) => Some(it.clone()),
+        _ => None,
+    });
+    sketches.collect()
+}
+
+/// The only thing that was drawn.
+fn drawn(stage: &Stage) -> Drawn {
+    match on_screen(stage).as_slice() {
+        [OnScreen::Draw(drawn)] => (**drawn).clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_mark_stands_where_the_control_is_now() {
+    let mut stage = seeing(sheet(), [says([frame("Two"), done("There.")])]);
+    stage.ai.sees.set(false);
+    // While the AI was thinking, something came in above it.
+    stage.at(Moment::Think, |world| {
+        let new = button("New", Effect::Nothing);
+        world.front_mut().things.insert(1, new);
+    });
+    let report = stage.play("where do I switch it on");
+    assert_eq!(report.outcome, Outcome::Done("There.".into()));
+    let drawn = drawn(&stage);
+    assert_eq!(
+        drawn.sketch.marks[0].shape,
+        Shape::Frame(stage.place("Two"))
+    );
+    assert_eq!(drawn.sketch.marks[0].color, Color::Green);
+    let window = stage.world.borrow().panes[0].window.place;
+    assert_eq!(drawn.window, Some(window));
+    assert_eq!(drawn.things.len(), 5, "a board keeps away from them");
+    assert_eq!(stage.inputs(), [""; 0], "it presses nothing");
+    assert_eq!(stage.person.questions, [""; 0]);
+}
+
+/// A mark on something else would send the person there.
+#[test]
+fn a_mark_on_what_is_gone_is_not_drawn() {
+    let nowhere = || {
+        let replies = [says([frame("Six"), done("There.")]), says([no()])];
+        seeing(sheet(), replies)
+    };
+    let went = || {
+        let replies = [says([frame("Two"), done("There.")]), says([no()])];
+        let stage = seeing(sheet(), replies);
+        stage.at(Moment::Think, |world| {
+            world
+                .front_mut()
+                .things
+                .retain(|it| it.control.name != "Two");
+        });
+        stage
+    };
+    let scrolled_away = || {
+        let replies = [says([frame("Two"), done("There.")]), says([no()])];
+        let stage = seeing(sheet(), replies);
+        stage.world.borrow_mut().panes[0].window.place = place(0.0, 0.0, 100.0, 120.0);
+        stage.at(Moment::Think, |world| {
+            world.front_mut().things[2].control.place = place(0.0, 500.0, 100.0, 20.0);
+        });
+        stage
+    };
+    for mut stage in [nowhere(), went(), scrolled_away()] {
+        let report = stage.play("where do I switch it on");
+        assert_eq!(report.outcome, Outcome::Said("No.".into()));
+        assert_eq!(on_screen(&stage), []);
+        let told = stage.told_ai(1);
+        assert!(told.contains("nothing was drawn"), "{told}");
+    }
+}
+
+/// An open menu can hang out of its window.
+#[test]
+fn a_mark_on_a_menu_can_stand_beside_the_window() {
+    for in_menu in [true, false] {
+        let steps = says([frame("Two"), done("There.")]);
+        let mut stage = seeing(sheet(), [steps, says([no()])]);
+        {
+            let mut world = stage.world.borrow_mut();
+            world.panes[0].window.place = place(0.0, 0.0, 100.0, 120.0);
+            let two = &mut world.front_mut().things[2].control;
+            assert_eq!(two.name, "Two");
+            (two.place, two.in_menu) = (place(0.0, 500.0, 100.0, 20.0), in_menu);
+        }
+        stage.play("where do I switch it on");
+        assert_eq!(on_screen(&stage).len(), usize::from(in_menu));
+    }
+}
+
+#[test]
+fn a_mark_in_the_picture_stands_at_the_same_place_on_the_screen() {
+    let all = vec![
+        mark(Shape::Circle(Aim::Picture(place(20.0, 40.0, 60.0, 80.0)))),
+        mark(Shape::Arrow {
+            from: Some((100.0, 100.0)),
+            to: Aim::Picture(place(160.0, 60.0, 0.0, 0.0)),
+        }),
+        mark(Shape::Lines(vec![vec![(0.0, 0.0), (10.0, 20.0)]])),
+        mark(Shape::Words((50.0, 30.0))),
+    ];
+    let mut stage = seeing(sheet(), [says([step(marks(all)), done("There.")])]);
+    stage.play("what is in this picture");
+    // Two pixels for each point.
+    let shapes: Vec<_> = drawn(&stage)
+        .sketch
+        .marks
+        .into_iter()
+        .map(|it| it.shape)
+        .collect();
+    let to = place(80.0, 30.0, 0.0, 0.0);
+    assert_eq!(
+        shapes,
+        [
+            Shape::Circle(place(10.0, 20.0, 30.0, 40.0)),
+            Shape::Arrow {
+                from: Some((50.0, 50.0)),
+                to
+            },
+            Shape::Lines(vec![vec![(0.0, 0.0), (5.0, 10.0)]]),
+            Shape::Words((25.0, 15.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_mark_without_a_picture_or_beside_it_is_not_drawn() {
+    let inside = || frame_at(20.0, 20.0, 40.0, 40.0);
+    let blind = "no picture for you";
+    for (words, sees, mark, why) in [
+        ("switch it on", true, inside(), "There was no picture"),
+        ("draw a cat", false, inside(), blind),
+        (
+            "draw a cat",
+            true,
+            frame_at(180.0, 20.0, 40.0, 40.0),
+            "outside the picture",
+        ),
+        (
+            "draw a cat",
+            true,
+            frame_at(20.0, -1.0, 40.0, 40.0),
+            "outside the picture",
+        ),
+    ] {
+        let mut stage = seeing(sheet(), [says([mark, press("One")]), says([no()])]);
+        stage.ai.sees.set(sees);
+        stage.play(words);
+        let told = stage.told_ai(1);
+        assert!(told.contains(why), "{told}");
+        assert_eq!(on_screen(&stage), []);
+        assert_eq!(stage.inputs(), [""; 0], "what comes after it counts on it");
+    }
+}
+
+/// The person scrolled while the AI was thinking, or a film goes on.
+#[test]
+fn a_mark_in_a_picture_that_is_old_is_not_drawn() {
+    let under = place(12.0, 12.0, 10.0, 10.0);
+    let beside = place(70.0, 90.0, 10.0, 10.0);
+    for (black, is_drawn) in [(under, false), (beside, true)] {
+        let replies = [
+            says([frame_at(20.0, 20.0, 40.0, 40.0), done("There.")]),
+            says([no()]),
+        ];
+        let mut stage = seeing(sheet(), replies);
+        stage.at(Moment::Think, move |world| {
+            world.picture = Some(with_black(black));
+        });
+        stage.play("what is in this picture");
+        assert_eq!(on_screen(&stage).len(), usize::from(is_drawn), "{black:?}");
+        if !is_drawn {
+            let told = stage.told_ai(1);
+            assert!(told.contains("looks different"), "{told}");
+            assert_eq!(pictures(&stage), [true, true], "with a new one");
+        }
+    }
+    let replies = [
+        says([frame_at(20.0, 20.0, 40.0, 40.0), done("There.")]),
+        says([no()]),
+    ];
+    let mut stage = seeing(sheet(), replies);
+    stage.at(Moment::Think, |world| {
+        world.front_mut().window.place.x += 30.0;
+    });
+    stage.play("what is in this picture");
+    assert_eq!(on_screen(&stage), []);
+    let told = stage.told_ai(1);
+    assert!(told.contains("The window has moved"), "{told}");
+}
+
+/// They read it on their own screen, as they read an answer in the bar.
+#[test]
+fn the_person_reads_in_a_sketch_what_was_hidden_from_the_ai() {
+    let mail = vec![text("Your code is 482 913"), button("Two", Effect::Nothing)];
+    let hidden = "It is HIDDEN_CODE";
+    let draws = Box::new(move |look: &Look| {
+        let two = look.controls.iter().find(|c| c.name == "Two").unwrap().id;
+        let words = |shape| Mark {
+            words: hidden.into(),
+            ..mark(shape)
+        };
+        Step::Show(Sketch {
+            marks: vec![words(Shape::Frame(Aim::Control(two)))],
+            board: Some(Board {
+                title: hidden.into(),
+                text: hidden.into(),
+                marks: vec![Mark {
+                    shape: Shape::Words((1.0, 1.0)),
+                    color: Color::Pink,
+                    words: hidden.into(),
+                }],
+                corner: Some(Corner::TopLeft),
+            }),
+        })
+    });
+    let panes = vec![pane(2, "Mail", "Codes", mail)];
+    let mut stage = stage(panes, [says([draws, done("There.")])]);
+    stage.play("show me the code");
+    let Sketch { marks, board } = drawn(&stage).sketch;
+    let board = board.unwrap();
+    let texts = [
+        &marks[0].words,
+        &board.title,
+        &board.text,
+        &board.marks[0].words,
+    ];
+    for shown in texts {
+        assert!(shown.contains("482 913"), "{shown}");
+    }
+    assert_eq!(board.corner, Some(Corner::TopLeft));
+}
+
+#[test]
+fn a_sketch_leaves_with_stop_and_its_marks_with_the_next_step() {
+    let both = |look: &Look| {
+        let one = look.controls.iter().find(|c| c.name == "One").unwrap().id;
+        Step::Show(Sketch {
+            marks: vec![mark(Shape::Frame(Aim::Control(one)))],
+            board: Some(a_board()),
+        })
+    };
+    let read = || on("One", Action::ReadText);
+    let wait = Action::WaitFor("Two".into(), Duration::from_secs(1));
+    let steps = says([
+        Box::new(both),
+        read(),
+        step(Step::Do(wait)),
+        press("One"),
+        press("Two"),
+        done("On."),
+    ]);
+    let mut stage = seeing(sheet(), [steps]);
+    stage.play("show me and switch it on");
+    let now = on_screen(&stage);
+    assert_eq!(now.len(), 2, "{now:?}");
+    assert_eq!(now[1], OnScreen::WithoutMarks);
+    // It was only told after the first press began, because reading and waiting change nothing.
+    assert_eq!(stage.inputs().len(), 2);
+    let scenes = &stage.person.scenes;
+    let left = Scene::Sketch(OnScreen::WithoutMarks);
+    let count = |scenes: &[Scene], word: &str| {
+        let now = |scene: &&Scene| matches!(scene, Scene::Working(it) if it.now().contains(word));
+        scenes.iter().filter(now).count()
+    };
+    let left = scenes.iter().position(|scene| *scene == left).unwrap();
+    let (before, after) = scenes.split_at(left);
+    assert!(count(before, "Wait") > 0, "{scenes:?}");
+    assert_eq!((count(before, "Press"), count(after, "Press")), (0, 2));
+
+    let steps = says([board(), press("One"), press("Two"), done("On.")]);
+    let mut stage = seeing(sheet(), [steps]);
+    stage.at(Moment::Settle, |world| world.signal.stop());
+    let report = stage.play("explain it and switch it on");
+    assert_eq!(report.outcome, Outcome::Stopped);
+    let now = on_screen(&stage);
+    assert_eq!(
+        now[1..],
+        [OnScreen::Nothing],
+        "a board has no marks to lose"
+    );
+
+    let mut stage = seeing(sheet(), [says([press("One"), press("Two")])]);
+    stage.at(Moment::Settle, |world| world.signal.stop());
+    stage.play("switch it on");
+    assert_eq!(on_screen(&stage), [], "nothing was there");
+}
+
+#[test]
+fn an_answer_with_a_sketch_ends_the_task_in_one_reply() {
+    let say = || step(Step::Say("Press the second one.".into()));
+    for steps in [says([frame("Two"), say()]), says([say(), frame("Two")])] {
+        let mut stage = seeing(sheet(), [steps]);
+        let report = stage.play("where do I switch it on");
+        let said = Outcome::Said("Press the second one.".into());
+        assert_eq!((report.outcome, report.turns), (said, 1));
+        assert_eq!(on_screen(&stage).len(), 1);
+    }
+}
+
+#[test]
+fn whoever_only_draws_hears_that_it_is_there_and_comes_to_an_end() {
+    let mut stage = seeing(sheet(), [says([board()]), says([done("There.")])]);
+    let report = stage.play("explain it");
+    assert_eq!(report.outcome, Outcome::Done("There.".into()));
+    let told = stage.told_ai(1);
+    assert!(told.contains("The person sees what you drew"), "{told}");
+    let mut stage = seeing(sheet(), []);
+    stage.ai.otherwise = Some(Box::new(|_| says([board()])));
+    let report = stage.play("explain it");
+    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    assert!(stage.requests() < 6, "{}", stage.requests());
 }

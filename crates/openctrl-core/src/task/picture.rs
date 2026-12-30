@@ -35,6 +35,23 @@ const CHANGED: &str = "The window looks different after the last step, and openc
 pub(super) const REFUSED: &str =
     "The picture could not be used. From now on there is none, so work with the list of controls.";
 
+/// The part of the screen that a picture shows, and the size of the picture in pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Part {
+    place: Place,
+    width: f32,
+    height: f32,
+}
+
+impl Part {
+    /// On the screen, from a point in the picture.
+    pub(super) fn there(&self, (x, y): Spot) -> Spot {
+        let part = self.place;
+        let x = part.x + x / self.width * part.width;
+        (x, part.y + y / self.height * part.height)
+    }
+}
+
 impl Run<'_, '_> {
     /// The front window, with a picture of it if the AI will need one.
     pub(super) fn look_for_ai(&mut self) -> Result<Seen, Outcome> {
@@ -139,25 +156,8 @@ impl Run<'_, '_> {
             return Ok(action);
         }
         self.memory.look_closer = true;
-        let (shown, now) = (&self.shown.look, &self.memory.newest.look);
-        let (Some(sent), Some(picture)) = (&self.picture, &shown.picture) else {
-            return Err(if self.worker.ai.sees() { WITHOUT } else { NONE });
-        };
-        let (width, height) = sent.size();
-        let (width, height) = (width as f32, height as f32);
-        let is_inside = |(x, y): &Spot| (0.0..width).contains(x) && (0.0..height).contains(y);
-        if !ends.iter().all(is_inside) {
-            return Err(OUTSIDE);
-        }
-        let place = |look: &Look| look.window.as_ref().map(|window| (window.id, window.place));
-        if place(shown) != place(now) {
-            return Err(MOVED);
-        }
-        let part = picture.place;
-        let there = |(x, y): Spot| {
-            let x = part.x + x / width * part.width;
-            (x, part.y + y / height * part.height)
-        };
+        let part = self.part_of_picture(&ends)?;
+        let there = |spot| part.there(spot);
         self.read_again().ok_or(CHANGED)?;
         let action = match action {
             Action::ClickAt { x, y, how } => {
@@ -173,6 +173,29 @@ impl Run<'_, '_> {
         let now = &self.memory.newest.look;
         self.memory.told.written_there = written_for(&action, &self.words, now);
         Ok(action)
+    }
+
+    /// What the picture shows that the AI has, if these points are in it and the window is still there.
+    pub(super) fn part_of_picture(&self, ends: &[Spot]) -> Result<Part, &'static str> {
+        let (shown, now) = (&self.shown.look, &self.memory.newest.look);
+        let (Some(sent), Some(picture)) = (&self.picture, &shown.picture) else {
+            return Err(if self.worker.ai.sees() { WITHOUT } else { NONE });
+        };
+        let (width, height) = sent.size();
+        let (width, height) = (width as f32, height as f32);
+        let is_inside = |(x, y): &Spot| (0.0..width).contains(x) && (0.0..height).contains(y);
+        if !ends.iter().all(is_inside) {
+            return Err(OUTSIDE);
+        }
+        let place = |look: &Look| look.window.as_ref().map(|window| (window.id, window.place));
+        if place(shown) != place(now) {
+            return Err(MOVED);
+        }
+        Ok(Part {
+            place: picture.place,
+            width,
+            height,
+        })
     }
 
     /// After a yes to a step in the picture. Gives back whether that yes can still count, and tells the rules what stands there

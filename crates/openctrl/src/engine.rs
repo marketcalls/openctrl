@@ -1503,6 +1503,7 @@ pub mod tests {
     use futures::executor::block_on;
     use openctrl_core::It;
     use openctrl_core::ai::Step as AiStep;
+    use openctrl_core::sketch::{Board, OnScreen, Sketch};
     use std::path::PathBuf;
 
     mod early;
@@ -2070,6 +2071,30 @@ pub mod tests {
         desk.engine.press(Action::Stop);
         desk.engine.press(Action::Fix);
         assert!(desk.shown().is_empty());
+    }
+
+    fn draws() -> AiStep {
+        AiStep::Show(Sketch {
+            marks: Vec::new(),
+            board: Some(Board {
+                title: "How it works".into(),
+                ..Board::default()
+            }),
+        })
+    }
+
+    /// They still read it when the task is long over, so its end says nothing about it.
+    #[test]
+    fn what_the_ai_draws_reaches_the_screen_and_stays_after_the_task() {
+        let tools = FakeTools::saying([vec![draws(), AiStep::Done("I drew it".into())]]);
+        let mut desk = Desk::with(tools.clone(), "explain it with a drawing");
+        let Scene::Sketch(OnScreen::Draw(drawn)) = desk.next() else {
+            panic!("no drawing")
+        };
+        assert_eq!(drawn.sketch.board.unwrap().title, "How it works");
+        assert_eq!(desk.answer(), "I drew it");
+        assert!(desk.shown().is_empty());
+        assert_eq!(pressed(&tools), 0);
     }
 
     #[test]

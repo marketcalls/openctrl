@@ -1,6 +1,7 @@
 //! The steps that an AI can write, and what each of them means. The same for every AI, however it reaches openctrl.
 
 mod keys;
+mod sketch;
 
 use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
@@ -31,7 +32,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 31] = [
+static OFFERS: [Offer; 32] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -158,6 +159,12 @@ static OFFERS: [Offer; 31] = [
         &[],
     ),
     (
+        "show",
+        "Draws over the screen for the person, to show where something is or to explain something. It presses nothing and changes \
+         no app. With marks on what is there, a board with a drawing or some lines of text, or both. The next show takes its place.",
+        &["marks?", "board?"],
+    ),
+    (
         "ask",
         "Asks what only the person knows. Put it last.",
         &["question", "choices?"],
@@ -175,8 +182,9 @@ static OFFERS: [Offer; 31] = [
     ),
 ];
 
-/// Steps that work no app. A coding agent has its own ways to ask and to answer, and it hears nothing as long as a call lasts.
-const TALK: [&str; 4] = ["watch", "ask", "say", "done"];
+/// Steps that work no app. A coding agent has its own ways to explain, to ask and to answer, and it hears nothing as long as a
+/// call lasts.
+const TALK: [&str; 5] = ["watch", "show", "ask", "say", "done"];
 
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
 const WITH_PICTURE: [&str; 4] = ["look", "keep", "click_at", "drag_at"];
@@ -249,6 +257,8 @@ fn kind(part: &str) -> Value {
             json!({"type": "string", "enum": words})
         }
         "percent" => json!({"type": "number"}),
+        "marks" => sketch::marks(),
+        "board" => sketch::board(),
         "lines" => json!({"type": "string", "description": LINES}),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
@@ -302,6 +312,7 @@ fn why(number: u64, json: &str) -> String {
         "open_url" => "\"address\" has to be a whole web address, such as https://example.com.",
         "key" => ABOUT_KEYS,
         "draw" => LINES_AGAIN,
+        "show" => sketch::AGAIN,
         _ => "One of its values is empty, not allowed, or not of the right kind.",
     };
     hint.into()
@@ -421,6 +432,10 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         }
         "look" => return parts.nothing_else(Step::Look),
         "keep" => return parts.nothing_else(Step::Keep),
+        "show" => {
+            let sketch = sketch::read(&mut parts)?;
+            return parts.nothing_else(Step::Show(sketch));
+        }
         "ask" => {
             let question = parts.words("question")?;
             let choices = match parts.0.get("choices") {
@@ -613,7 +628,8 @@ mod tests {
     use super::*;
     use crate::Address;
     use crate::action::{Action, Direction, Keys};
-    use crate::screen::{ControlId, WindowId};
+    use crate::screen::{ControlId, Place, WindowId};
+    use crate::sketch::{Aim, Board, Color, Corner, Mark, Shape, Sketch};
     use std::time::Duration;
 
     fn address(word: &str) -> Address {
@@ -756,6 +772,20 @@ mod tests {
             (r#"{"n":1,"do":"look"}"#, Step::Look),
             (r#"{"n":1,"do":"keep"}"#, Step::Keep),
             (
+                r#"{"n":1,"do":"show","marks":[{"kind":"box","control":7,"text":"Here"}],"board":{"text":"First press it."}}"#,
+                Step::Show(Sketch {
+                    marks: vec![Mark {
+                        shape: Shape::Frame(Aim::Control(seven)),
+                        color: Color::Pink,
+                        words: "Here".into(),
+                    }],
+                    board: Some(Board {
+                        text: "First press it.".into(),
+                        ..Board::default()
+                    }),
+                }),
+            ),
+            (
                 r#"{"n":1,"do":"ask","question":"Which Sam?","choices":["Sam A","Sam B"]}"#,
                 Step::Ask("Which Sam?".into(), vec!["Sam A".into(), "Sam B".into()]),
             ),
@@ -774,6 +804,193 @@ mod tests {
     fn every_step_means_exactly_one_thing() {
         for (json, step) in all() {
             assert_eq!(read(1, json), Some(step), "{json}");
+        }
+    }
+
+    fn shows(marks: Value, board: Value) -> Option<Sketch<Aim>> {
+        let step = json!({"do": "show", "marks": marks, "board": board, "n": 1});
+        match read(1, &step.to_string())? {
+            Step::Show(sketch) => Some(sketch),
+            step => panic!("{step:?}"),
+        }
+    }
+
+    fn at(x: f32, y: f32, width: f32, height: f32) -> Place {
+        Place {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn every_mark_that_is_offered_can_be_drawn() {
+        let shape = |mark: Value| {
+            let sketch = shows(json!([mark]), Value::Null)?;
+            Some(sketch.marks.into_iter().next()?.shape)
+        };
+        let seven = Aim::Control(ControlId(7));
+        let picture = |x, y, width, height| Aim::Picture(at(x, y, width, height));
+        // From any corner to the other one.
+        let area = json!({"kind": "box", "x": 50, "y": 60, "to_x": 10, "to_y": 20});
+        assert_eq!(
+            shape(area),
+            Some(Shape::Frame(picture(10.0, 20.0, 40.0, 40.0)))
+        );
+        let circle = json!({"kind": "circle", "control": 7});
+        assert_eq!(shape(circle), Some(Shape::Circle(seven)));
+        let arrow = json!({"kind": "arrow", "control": 7});
+        let from = None;
+        assert_eq!(shape(arrow), Some(Shape::Arrow { from, to: seven }));
+        let arrow = json!({"kind": "arrow", "x": 1, "y": 2, "to_x": 30, "to_y": 40});
+        let (from, to) = (Some((1.0, 2.0)), picture(30.0, 40.0, 0.0, 0.0));
+        assert_eq!(shape(arrow), Some(Shape::Arrow { from, to }));
+        let lines = json!({"kind": "lines", "lines": "M 1 2 L 3 4"});
+        let line = vec![vec![(1.0, 2.0), (3.0, 4.0)]];
+        assert_eq!(shape(lines), Some(Shape::Lines(line)));
+        let words = json!({"kind": "words", "x": 5, "y": 6, "text": "Here"});
+        assert_eq!(shape(words), Some(Shape::Words((5.0, 6.0))));
+        let offer = sketch::marks()["items"]["properties"].clone();
+        let kinds = ["box", "circle", "arrow", "lines", "words"];
+        assert_eq!(offer["kind"]["enum"], json!(kinds));
+        let colors = offer["color"]["enum"].as_array().unwrap();
+        assert_eq!(colors.len(), 5);
+        let drawn: Vec<_> = colors
+            .iter()
+            .map(|color| {
+                let mark = json!({"kind": "circle", "control": 7, "color": color});
+                shows(json!([mark]), Value::Null).unwrap().marks[0].color
+            })
+            .collect();
+        for (place, color) in drawn.iter().enumerate() {
+            assert!(!drawn[..place].contains(color), "{color:?} twice");
+        }
+    }
+
+    /// Half a mark would point to something else.
+    #[test]
+    fn a_mark_that_does_not_say_all_or_says_too_much_is_not_drawn() {
+        for mark in [
+            json!({"kind": "box"}),
+            json!({"kind": "box", "x": 1, "y": 2}),
+            json!({"kind": "box", "x": 1, "y": 2, "to_x": 1, "to_y": 9}),
+            json!({"kind": "box", "control": 7, "x": 1, "y": 2, "to_x": 3, "to_y": 4}),
+            json!({"kind": "circle", "control": "Save"}),
+            json!({"kind": "arrow", "x": 1, "y": 2}),
+            json!({"kind": "arrow", "control": 7, "x": 1}),
+            json!({"kind": "lines", "lines": "a house"}),
+            json!({"kind": "lines", "lines": "M 1 2 L 3 4", "control": 7}),
+            json!({"kind": "words", "x": 1, "y": 2}),
+            json!({"kind": "words", "text": "Here"}),
+            json!({"kind": "star", "control": 7}),
+            json!({"kind": "box", "control": 7, "color": "the bank's"}),
+            json!({"kind": "box", "control": 7, "size": 40}),
+            json!("box"),
+        ] {
+            assert_eq!(shows(json!([mark]), Value::Null), None, "{mark}");
+        }
+        // Nothing at all, or a board without anything on it.
+        for (marks, board) in [
+            (Value::Null, Value::Null),
+            (json!([]), Value::Null),
+            (json!([]), json!({})),
+            (Value::Null, json!({"text": "  "})),
+            (Value::Null, json!({"text": "Hello", "corner": "middle"})),
+            (Value::Null, json!({"text": "Hello", "size": 7})),
+        ] {
+            assert_eq!(shows(marks.clone(), board.clone()), None, "{marks} {board}");
+        }
+    }
+
+    #[test]
+    fn a_board_has_a_title_a_drawing_and_some_lines_of_text() {
+        let marks = json!([
+            {"kind": "box", "x": 0, "y": 0, "to_x": 440, "to_y": 280, "text": "All", "color": "green"},
+            {"kind": "arrow", "x": 10, "y": 10, "to_x": 90, "to_y": 10},
+        ]);
+        let text = "- Buy low\n- Sell high";
+        let board =
+            json!({"title": "Rules", "marks": marks, "text": text, "corner": "bottom left"});
+        let sketch = shows(Value::Null, board).unwrap();
+        assert!(sketch.marks.is_empty());
+        let board = sketch.board.unwrap();
+        assert_eq!((board.title.as_str(), board.text.as_str()), ("Rules", text));
+        assert_eq!(board.corner, Some(Corner::BottomLeft));
+        assert_eq!(
+            board.marks[0].shape,
+            Shape::Frame(at(0.0, 0.0, 440.0, 280.0))
+        );
+        assert_eq!(board.marks[0].color, Color::Green);
+        let (from, to) = (Some((10.0, 10.0)), at(90.0, 10.0, 0.0, 0.0));
+        assert_eq!(board.marks[1].shape, Shape::Arrow { from, to });
+        let corners = sketch::board()["properties"]["corner"]["enum"].clone();
+        for corner in corners.as_array().unwrap() {
+            let board = json!({"text": "Hello", "corner": corner});
+            assert!(
+                shows(Value::Null, board)
+                    .unwrap()
+                    .board
+                    .unwrap()
+                    .corner
+                    .is_some()
+            );
+        }
+        for mark in [
+            // What is on the screen is not on the board.
+            json!({"kind": "box", "control": 7}),
+            json!({"kind": "box", "x": 0, "y": 0, "to_x": 441, "to_y": 280}),
+            json!({"kind": "words", "x": 5, "y": 281, "text": "Below"}),
+            json!({"kind": "lines", "lines": "M 0 0 L -1 5"}),
+            // Nobody knows from where.
+            json!({"kind": "arrow", "to_x": 90, "to_y": 10}),
+        ] {
+            assert_eq!(shows(Value::Null, json!({"marks": [mark]})), None, "{mark}");
+        }
+    }
+
+    #[test]
+    fn a_sketch_has_its_limits_and_says_them() {
+        let box_of =
+            |text: &str| json!({"kind": "box", "x": 1, "y": 1, "to_x": 9, "to_y": 9, "text": text});
+        let marks = |count: usize| json!(vec![box_of(""); count]);
+        let is_drawn = |marks: Value, board: Value| shows(marks, board).is_some();
+        assert!(is_drawn(marks(20), Value::Null));
+        assert!(!is_drawn(marks(21), Value::Null));
+        assert!(is_drawn(Value::Null, json!({"marks": marks(60)})));
+        assert!(!is_drawn(Value::Null, json!({"marks": marks(61)})));
+        // In letters of any language, and not in bytes.
+        let long = |count: usize| "ம".repeat(count);
+        let rows = |count: usize| vec!["a"; count].join("\n");
+        assert!(is_drawn(json!([box_of(&long(120))]), Value::Null));
+        assert!(!is_drawn(json!([box_of(&long(121))]), Value::Null));
+        assert!(is_drawn(Value::Null, json!({"title": long(80)})));
+        assert!(!is_drawn(Value::Null, json!({"title": long(81)})));
+        assert!(is_drawn(Value::Null, json!({"text": long(600)})));
+        assert!(!is_drawn(Value::Null, json!({"text": long(601)})));
+        assert!(is_drawn(Value::Null, json!({"text": rows(12)})));
+        assert!(!is_drawn(Value::Null, json!({"text": rows(13)})));
+        // One path has room for 500 of them, and so has the whole sketch.
+        let path = |count: usize| "M 1 1 L 9 9 ".repeat(count);
+        let lines = |counts: &[usize]| {
+            let marks = counts
+                .iter()
+                .map(|count| json!({"kind": "lines", "lines": path(*count)}));
+            json!(marks.collect::<Vec<_>>())
+        };
+        assert!(is_drawn(lines(&[250, 250]), Value::Null));
+        assert!(!is_drawn(lines(&[250, 251]), Value::Null));
+        let wrong = json!({"do": "show", "marks": marks(21), "n": 1}).to_string();
+        let why = what_is_wrong(1, &wrong);
+        for limit in [
+            "20 marks",
+            "60 on a board",
+            "120 letters",
+            "600 letters",
+            "12 lines",
+            "440 by 280",
+        ] {
+            assert!(why.contains(limit), "{limit}: {why}");
         }
     }
 
