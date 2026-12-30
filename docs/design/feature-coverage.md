@@ -38,6 +38,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Read text on screen (OCR), click text found by OCR, zoom for detail. Built: the words in a picture for the AI, and a click on them | 1 |
 | Clipboard, never items marked secret by a password manager; copy a whole passage, off-screen parts too | 1 |
 | Safe line breaks in chat apps (Shift + Enter) | 1 |
+| Code of several lines arrives in an editor as it was written, over the clipboard, which gets back what was there (built, not tried in a real editor) | 1 |
 | Undo, several steps back | 1 |
 | Everyday commands run at once on the computer, with no AI, key or cost | 1 |
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |

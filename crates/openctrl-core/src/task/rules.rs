@@ -47,6 +47,7 @@ from what stands around it, or ask.
 each other one with also. Then do what they are selected for.
 - To change a longer text, replace only the words that have to change. Filling in the whole field again loses how it looks, and \
 everything of it that you were not shown. To write something behind words that are there, replace these words.
+- Write code into an editor with one step, all of it at once. Then it arrives as you wrote it.
 - In a chat, a line break sends what stands before it. For a message of several lines, type the first line, press shift+return, \
 type the next one, and press return once at the end.
 - To draw, first choose the tool and the color, as a person would. Then send all lines of that color in one draw step, in an area \

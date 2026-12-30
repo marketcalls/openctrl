@@ -26,6 +26,8 @@ pub mod apps;
 #[cfg(target_os = "windows")]
 mod aside;
 #[cfg(target_os = "windows")]
+mod clipboard;
+#[cfg(target_os = "windows")]
 mod desk;
 #[cfg(target_os = "windows")]
 mod dials;
@@ -75,6 +77,7 @@ pub use desktop::Windows;
 
 #[cfg(target_os = "windows")]
 mod desktop {
+    use super::clipboard;
     use super::worker::{Silence, Worker};
     use crate::session::Session;
     use openctrl_core::action::Action;
@@ -85,7 +88,6 @@ mod desktop {
     };
     use std::path::Path;
     use std::time::Duration;
-    use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
     /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
     const LIMIT: Duration = Duration::from_secs(12);
@@ -173,8 +175,8 @@ mod desktop {
         }
 
         fn copies(&mut self) -> Option<u64> {
-            // SAFETY: only asks for a number. It is zero if this program may not know it.
-            let copies = unsafe { GetClipboardSequenceNumber() };
+            // It is zero if this program may not know it.
+            let copies = clipboard::number();
             (copies != 0).then(|| copies.into())
         }
 

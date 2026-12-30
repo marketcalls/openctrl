@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 mod apps;
 mod browser;
+mod clipboard;
 mod drawing;
 mod focus;
 mod menus;

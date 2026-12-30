@@ -11,7 +11,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 |---|---|---|---|
 | 1 | "Open the chart of gold, draw the trend line, support in green and resistance in red, and tell me what to expect" | No | Charting sites are closed as places of money. Part 1 |
 | 2 | "The same for this one", "also weekly, monthly and 15 minutes" | No | As above |
-| 3 | "Clear the chart, write a script for this rule and test it since 2004" | No | Code that is typed gets spoiled by editors that add brackets and spaces. Part 2 |
+| 3 | "Clear the chart, write a script for this rule and test it since 2004" | No | Code that was typed got spoiled by editors that add brackets and spaces. Part 2, built |
 | 4 | "Find companies below this size with growing profit. Now the best ten. Not two from the same industry" | Yes, never tried | Nothing known. Part 9 |
 | 5 | "Close all tabs, open the video site, and find the one about gold with the most views this week" | Partly | Counting in a long list. Part 9 |
 | 6 | "Explain what they say in this clip" | No | openctrl cannot hear what plays. Part 7 |
@@ -28,7 +28,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
    person asks for it: buy, sell, orders, positions, the trading panel, connecting a broker, and the keys for them. Brokers and banks
    stay closed as a whole.
 2. **Code arrives as it was written.** A text of several lines goes into a field for code in one piece, over the clipboard. What the
-   person had there is put back, and it is never read into a log or sent to the AI.
+   person had there is put back, and it is never read into a log or sent to the AI. If it could not be put back, the code is typed.
 3. **Waits as long as it takes.** A step of its own, `watch`, up to 30 minutes, for words to come, for words to go, or for the
    window to rest. No AI call and no cost while it waits, and the person can use the mouse in other windows. "Stop" and new words
    end it at once.

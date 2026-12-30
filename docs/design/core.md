@@ -321,6 +321,12 @@ hears which cells are selected.
 on the screen is touched. What takes longer than a minute is watched with `watch`, for up to 30 minutes: until words appear, until words are
 gone, or until the window rests. Meanwhile no AI is asked, and the person can work in other windows.
 
+**Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in one
+piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
+memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off other
+devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over only later, or
+if the system would ask the person, openctrl types the code instead.
+
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
 out, so to take a change back the AI uses the undo of the sheet and does not write the old number over a formula.
@@ -488,7 +494,7 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **The person sees the real value** in what openctrl says and asks, because it is their own screen. The model never gets it, and
   the next command hears only "(a code)". On a Mac, others can see it too while the whole screen is shared.
 - The confirmation code of a flight or a stay is not masked if it has letters, because nobody can check in without it.
-- Clipboard items that their app marked as secret are never read. In way A, reading the clipboard asks, unless openctrl filled it.
+- Clipboard items that their app marked as secret are never read, also not to give them back after pasting code. In way A, reading the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
   they named, also of a private chat app, and no AI gets it. A coding agent

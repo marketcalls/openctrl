@@ -7,6 +7,7 @@
 mod act;
 mod arrange;
 mod ax;
+mod clipboard;
 mod dates;
 mod dials;
 #[cfg(test)]

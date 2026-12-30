@@ -171,6 +171,16 @@ pub fn may_be_a_shortcut(keys: &Keys, in_field: bool) -> bool {
 /// So long that a person who takes over at that moment loses no more than a few words.
 const MOST_UNITS: usize = 20;
 
+/// The same text in one piece.
+pub fn plain(text: &str) -> String {
+    let pieces = pieces(text).into_iter().map(|piece| match piece {
+        Piece::Text(text) => text,
+        Piece::Return => "\n".into(),
+        Piece::Tab => "\t".into(),
+    });
+    pieces.collect()
+}
+
 /// What goes out as one input each.
 pub fn pieces(text: &str) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();

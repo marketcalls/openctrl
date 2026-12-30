@@ -1,11 +1,12 @@
 //! Text and keys for the control that was judged, and the way of the focus to it.
 
+use super::super::clipboard;
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
 use super::super::input::letters::{Field, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, half_done, key};
-use super::super::keys::{OnlyByHand, Piece, code_of, only_by_hand, pieces};
+use super::super::keys::{OnlyByHand, Piece, code_of, only_by_hand, pieces, plain};
 use super::super::post::{
     NextKey, hand_over, has_kept_up, has_taken, on_keyboard, post, takes_letters,
 };
@@ -17,7 +18,7 @@ use super::super::watch::{Watch, listen};
 use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
 use crate::seen::focus::no_focus;
-use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
+use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
 use openctrl_core::action::Keys;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::cell::Cell;
@@ -28,6 +29,8 @@ use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
 const BACKSPACE: u16 = 0x08;
+/// An app that is slow, such as an editor on a page, pastes a long text in this time.
+const PASTES: Duration = Duration::from_secs(2);
 
 /// The control while keys go to it.
 struct Keyboard<'a> {
@@ -241,6 +244,61 @@ impl Desk {
     }
 
     /// `before` is what was in the field, if it says so, and `replaced` what is selected of it.
+    fn send(
+        &mut self,
+        found: &Found,
+        text: &str,
+        before: Option<&str>,
+        replaced: &str,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let has_lines = found.control()?.role == Role::TextArea;
+        if has_lines
+            && is_code(text)
+            && let Some(sent) = self.paste(found, text, before, signal)
+        {
+            return sent;
+        }
+        self.send_text(found, &pieces(text), before, replaced, signal)
+    }
+
+    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
+    /// all the same.
+    fn paste(
+        &self,
+        found: &Found,
+        text: &str,
+        before: Option<&str>,
+        signal: &Signal,
+    ) -> Option<Result<(), Trouble>> {
+        let keys = Keys {
+            key: "v".into(),
+            main: true,
+            ..Keys::default()
+        };
+        let (thread, _) = system::thread_and_process(found.window().ok()?);
+        let (code, needs_shift) = code_of(&keys, on_keyboard(thread))?;
+        let element = found.element().ok()?;
+        let keyboard = self.keyboard(found, false, signal).ok()?;
+        let lent = clipboard::lend(&plain(text))?;
+        if let Err(trouble) = keyboard.send_key(&chord(&keys, code, needs_shift), || Ok(())) {
+            // It may have gone out all the same.
+            match trouble {
+                Trouble::Unclear => lent.give_back_later(),
+                _ => lent.give_back(),
+            }
+            return Some(Err(trouble));
+        }
+        let is_there = || content(element).is_ok_and(|now| now.as_deref() != before);
+        if wait_until(PASTES, is_there) {
+            lent.give_back();
+            return Some(Ok(()));
+        }
+        lent.give_back_later();
+        // Some editors never say what is in them.
+        Some(before.map_or(Ok(()), |_| Err(Trouble::Unclear)))
+    }
+
     fn send_text(
         &mut self,
         found: &Found,
@@ -393,7 +451,7 @@ impl Desk {
                 let keyboard = self.keyboard(found, false, signal)?;
                 keyboard.send_key(&key(BACKSPACE), || Ok(()))?;
             }
-            _ => self.send_text(found, &pieces(wanted), Some(old), old, signal)?,
+            _ => self.send(found, wanted, Some(old), old, signal)?,
         }
         if wait_until(SIGN, || shows(element, wanted)) {
             Ok(None)
@@ -427,7 +485,7 @@ impl Desk {
             (None, before) => before.clone().unwrap_or_default(),
         };
         let replaced = selected.map_or(String::new(), |it| it.selected);
-        self.send_text(found, &pieces, before.as_deref(), &replaced, signal)?;
+        self.send(found, text, before.as_deref(), &replaced, signal)?;
         // After Return the field may be empty again, because the message has gone.
         let is_text = |it: &Piece| matches!(it, Piece::Text(_));
         let Some(before) = before.filter(|it| is_whole(it) && pieces.iter().all(is_text)) else {

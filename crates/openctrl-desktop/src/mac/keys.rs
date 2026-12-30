@@ -234,6 +234,16 @@ pub fn pieces(text: &str) -> Vec<Piece> {
     pieces
 }
 
+/// The same text in one piece.
+pub fn plain(text: &str) -> String {
+    let pieces = pieces(text).into_iter().map(|piece| match piece {
+        Piece::Text(text) => text,
+        Piece::Return => "\n".into(),
+        Piece::Tab => "\t".into(),
+    });
+    pieces.collect()
+}
+
 const MOST_UNITS: usize = 20;
 
 fn units(text: &str) -> usize {

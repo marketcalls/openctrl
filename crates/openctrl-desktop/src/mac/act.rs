@@ -1,11 +1,12 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
+use super::clipboard;
 use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
-use super::keys::{Piece, code, pieces};
+use super::keys::{Piece, code, pieces, plain};
 use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
@@ -14,7 +15,7 @@ use super::read::{LONGEST_READ, Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::{self, takes_text};
-use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
+use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
 use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
@@ -37,6 +38,8 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+/// An app that is slow, such as an editor on a page, pastes a long text in this time.
+const PASTES: Duration = Duration::from_secs(2);
 /// How long to wait for a sign that something has worked.
 pub(super) const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
@@ -436,6 +439,54 @@ impl Found {
         let pid = self.key_pid();
         let check = || self.has_keys(anywhere);
         input::send(input, signal, check, |event| input::post(event, pid, None))
+    }
+
+    /// `replaced` is how much of the old text is selected.
+    fn send(
+        &self,
+        text: &str,
+        replaced: usize,
+        watch: Option<&Watch>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let has_lines = self.control()?.role == Role::TextArea;
+        if has_lines
+            && is_code(text)
+            && let Some(sent) = self.paste(text, signal)
+        {
+            return sent;
+        }
+        self.send_text(&pieces(text), false, replaced, watch, signal)
+    }
+
+    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
+    /// all the same.
+    fn paste(&self, text: &str, signal: &Signal) -> Option<Result<(), Trouble>> {
+        let (code, needs_shift) = code("v", &layout::current()?)?;
+        let element = self.element().ok()?;
+        let before = content(element).ok()?;
+        let lent = clipboard::lend(&plain(text))?;
+        let keys = input::Held {
+            main: true,
+            shift: needs_shift,
+            ..input::Held::default()
+        };
+        if let Err(trouble) = self.post_key(&[key(code, keys, None)], false, signal) {
+            // It may have gone out all the same.
+            match trouble {
+                Trouble::Unclear => lent.give_back_later(),
+                _ => lent.give_back(),
+            }
+            return Some(Err(trouble));
+        }
+        let is_there = || content(element).is_ok_and(|now| now != before);
+        if wait_until(PASTES, is_there) {
+            lent.give_back();
+            return Some(Ok(()));
+        }
+        lent.give_back_later();
+        // Some editors never say what is in them.
+        Some(before.map_or(Ok(()), |_| Err(Trouble::Unclear)))
     }
 
     /// One key after the other. An app takes a key when it has time for it, and gives it to whatever has the focus by then.
@@ -989,7 +1040,7 @@ fn replace_text(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Sig
         found.send_key(delete, false, watch, signal)?;
     } else {
         let replaced = before.chars().count();
-        found.send_text(&pieces(wanted), false, replaced, watch, signal)?;
+        found.send(wanted, replaced, watch, signal)?;
     }
     if wait_until(SIGN, is_there) {
         Ok(None)
@@ -1188,7 +1239,10 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
     };
     let stays = without_selected(&own_text, selected);
     let replaced = own_text.chars().count() - stays.chars().count();
-    found.send_text(&pieces, is_secret, replaced, watch, signal)?;
+    match is_secret {
+        true => found.send_text(&pieces, true, replaced, watch, signal)?,
+        false => found.send(text, replaced, watch, signal)?,
+    }
     // After Return the field may be empty again, because the message has gone.
     let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
     let has_worked = || {

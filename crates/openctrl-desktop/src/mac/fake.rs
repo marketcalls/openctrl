@@ -2,6 +2,7 @@
 //! hang, lose the focus or change its list at exactly the wrong moment. Nothing here reaches the screen or another app.
 
 use super::ax::{Answer, Element, Failed, Value};
+use super::clipboard::{Item, Lent};
 use super::input::Event;
 use super::page::overlap;
 use super::read::place;
@@ -48,6 +49,18 @@ struct Screen {
     quits: Option<Spring>,
     /// What comes of it when the system ends the app.
     ends: Option<Spring>,
+    clipboard: Option<Clipboard>,
+}
+
+struct Clipboard {
+    /// Empty if nothing was copied.
+    text: String,
+    times: isize,
+    stays: bool,
+    lent: Option<Spring>,
+    pasted: Option<Spring>,
+    /// What is to be given back only after a while.
+    later: Option<Lent>,
 }
 
 #[derive(Clone, Default)]
@@ -411,6 +424,96 @@ pub fn when_sent(texts: usize, spring: impl FnOnce() + 'static) {
 /// Does this when the app has taken so many texts.
 pub fn when_taken(texts: usize, spring: impl FnOnce() + 'static) {
     screen(|it| it.keys.taken = Some((texts, Box::new(spring))));
+}
+
+/// Somebody has copied this. Without it, there is no clipboard.
+pub fn has_copied(words: &str) {
+    screen(|it| match &mut it.clipboard {
+        Some(there) => (there.text, there.times) = (words.into(), there.times + 1),
+        None => {
+            it.clipboard = Some(Clipboard {
+                text: words.into(),
+                times: 1,
+                stays: false,
+                lent: None,
+                pasted: None,
+                later: None,
+            });
+        }
+    });
+}
+
+fn clipboard<T>(look: impl FnOnce(&mut Clipboard) -> T) -> T {
+    let there = screen(|it| it.clipboard.as_mut().map(look)).flatten();
+    there.expect("nobody has copied anything")
+}
+
+pub fn copied() -> String {
+    clipboard(|it| it.text.clone())
+}
+
+pub fn times_copied() -> isize {
+    clipboard(|it| it.times)
+}
+
+/// What is on it cannot be kept and given back.
+pub fn keeps_its_clipboard() {
+    clipboard(|it| it.stays = true);
+}
+
+/// Does this as soon as the text of openctrl is on the clipboard.
+pub fn when_lent(spring: impl FnOnce() + 'static) {
+    clipboard(|it| it.lent = Some(Box::new(spring)));
+}
+
+pub fn when_pasted(spring: impl FnOnce() + 'static) {
+    clipboard(|it| it.pasted = Some(Box::new(spring)));
+}
+
+/// So long that whatever openctrl put off has happened.
+pub fn time_goes_by() {
+    if let Some(lent) = clipboard(|it| it.later.take()) {
+        lent.give_back();
+    }
+}
+
+/// The outer one is nothing outside of a test with a pretend app.
+pub fn lend(words: &str) -> Option<Option<Lent>> {
+    let lent = screen(|it| {
+        let there = it.clipboard.as_mut().filter(|it| !it.stays)?;
+        let old: Vec<Item> = match there.text.as_str() {
+            "" => Vec::new(),
+            text => vec![vec![("text".into(), text.into())]],
+        };
+        (there.text, there.times) = (words.into(), there.times + 1);
+        let number = there.times;
+        Some((Lent { old, number }, there.lent.take()))
+    })?;
+    Some(lent.map(|(lent, spring)| {
+        if let Some(spring) = spring {
+            spring();
+        }
+        lent
+    }))
+}
+
+pub fn give_back(lent: &Lent) -> Option<()> {
+    screen(|it| {
+        let there = it.clipboard.as_mut().filter(|it| it.times == lent.number);
+        if let Some(there) = there {
+            let old = lent.old.first().map(|it| it[0].1.clone());
+            there.text = String::from_utf8(old.unwrap_or_default()).unwrap();
+            there.times += 1;
+        }
+    })
+}
+
+pub fn give_back_later(lent: Lent) -> Result<(), Lent> {
+    if screen(|_| ()).is_none() {
+        return Err(lent);
+    }
+    clipboard(|it| it.later = Some(lent));
+    Ok(())
 }
 
 /// One text less until it happens.
@@ -811,6 +914,18 @@ fn take(event: &Event) -> Option<()> {
             down: true,
             ..
         } => "return".into(),
+        Event::Key {
+            held, down: true, ..
+        } if held.main && screen(|it| it.clipboard.is_some())? => {
+            // As it is, because an editor closes only brackets that somebody types.
+            if let Some(field) = &focus {
+                insert(field, &copied());
+            }
+            if let Some(spring) = clipboard(|it| it.pasted.take()) {
+                spring();
+            }
+            "pasted".into()
+        }
         Event::Key {
             code, down: true, ..
         } => {

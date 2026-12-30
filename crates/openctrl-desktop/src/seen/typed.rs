@@ -115,6 +115,14 @@ impl<E: Clone + PartialEq> History<E> {
     }
 }
 
+/// Whether an editor would add something to it if somebody typed it: a bracket that closes, or a space in front of the next line.
+pub fn is_code(text: &str) -> bool {
+    let lines = || text.lines().filter(|it| !it.trim().is_empty());
+    lines().count() > 1
+        && (text.contains(['(', '[', '{', '<', '`', '"'])
+            || lines().any(|it| it.starts_with([' ', '\t'])))
+}
+
 /// Whether all letters and digits of `part` are in this text in the same order. A field may add something or write it its own
 /// way.
 pub fn holds(text: &str, part: &str) -> bool {
@@ -139,6 +147,30 @@ mod tests {
         tree(&format!(
             "list\n  row\n    cell\n      field ={content}\n    button Remove"
         ))
+    }
+
+    #[test]
+    fn code_is_what_an_editor_adds_something_to() {
+        for code in [
+            "f(a)\nb",
+            "if a:\n  b",
+            "if a:\n\tb",
+            "<p>\nHi",
+            "a = \"b\"\nc",
+            "[1,\n2]",
+        ] {
+            assert!(is_code(code), "{code}");
+        }
+        for text in [
+            "",
+            "f(a)",
+            "f(a)\n",
+            "\n f(a)\n\n",
+            "Milk\nBread",
+            "Hi Kim,\n\nsee you.",
+        ] {
+            assert!(!is_code(text), "{text}");
+        }
     }
 
     #[test]

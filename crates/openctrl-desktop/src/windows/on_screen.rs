@@ -7,6 +7,7 @@
 //! They read and touch only the window that a test has started itself, see `test_window`.
 
 use super::act::bring;
+use super::clipboard::tests::{copied, copy, wide};
 use super::picture;
 use super::pixels::Pixels;
 use super::post::pointer;
@@ -514,7 +515,31 @@ fn a_text_arrives_as_it_is_whatever_the_keyboard() {
     assert_eq!(plain(there.value.as_deref()), text);
 }
 
-/// It was judged as a text for this field. The next one can be the one that sends or pays.
+/// An editor adds brackets and spaces to what comes letter by letter.
+#[test]
+#[ignore = "needs a screen"]
+fn code_is_pasted_and_the_clipboard_is_given_back() {
+    let code = "def total(rows):\n    if not rows:\n\t\treturn 0\n";
+    let own = wide("what the person had copied");
+    copy(&[("text", &own)]);
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let before = control(&look, Role::TextArea, "Message").value.clone();
+    assert_eq!(
+        bench.run(&look, Action::Type(message, code.into())),
+        Ok(None)
+    );
+    let look = bench.look();
+    let now = &control(&look, Role::TextArea, "Message").value;
+    let wanted = plain(before.as_deref()) + code;
+    assert_eq!(plain(now.as_deref()), wanted);
+    let typed = bench.rest();
+    let is_letter = |it: &&String| it.starts_with("letter ");
+    assert_eq!(typed.iter().find(is_letter), None);
+    assert_eq!(copied("text"), Some(own));
+}
+
 /// The rules compare a new text with the old one, and have to know that this is not all of it.
 #[test]
 #[ignore = "needs a screen"]
@@ -534,6 +559,7 @@ fn a_text_that_is_too_long_for_the_list_never_looks_complete() {
     }
 }
 
+/// It was judged as a text for this field. The next one can be the one that sends or pays.
 #[test]
 #[ignore = "needs a screen"]
 fn a_text_with_a_tab_does_not_go_on_in_the_next_field() {
