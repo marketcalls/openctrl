@@ -11,7 +11,7 @@ use openctrl_core::{Address, App};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// Why something did not open, in the words of the system.
@@ -198,17 +198,35 @@ fn about(path: &Path) -> Option<Running> {
 
 /// Hands a folder or a page to this app and brings it to the front.
 pub fn show_in(app: &Running, what: &Path, signal: &Signal) -> Result<(), Trouble> {
-    /// An editor that starts for the first time is slow.
-    const START: Duration = Duration::from_secs(20);
     let place = place(&app.id).ok_or(Trouble::Gone)?;
-    let url = |path: &Path| NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let (send, answer) = channel();
     NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_configuration_completionHandler(
-        &NSArray::from_retained_slice(&[url(what)]),
-        &url(&place),
+        &NSArray::from_retained_slice(&[file(what)]),
+        &file(&place),
         &NSWorkspaceOpenConfiguration::configuration(),
         Some(&once(move |outcome| drop(send.send(outcome)))),
     );
+    opened(&answer, signal)
+}
+
+/// Opens the file in the app that the person uses for such files, and brings that to the front.
+pub fn show(what: &Path, signal: &Signal) -> Result<(), Trouble> {
+    let (send, answer) = channel();
+    NSWorkspace::sharedWorkspace().openURL_configuration_completionHandler(
+        &file(what),
+        &NSWorkspaceOpenConfiguration::configuration(),
+        Some(&once(move |outcome| drop(send.send(outcome)))),
+    );
+    opened(&answer, signal)
+}
+
+fn file(path: &Path) -> Retained<NSURL> {
+    NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
+}
+
+fn opened(answer: &Receiver<Outcome>, signal: &Signal) -> Result<(), Trouble> {
+    /// An app that starts for the first time is slow.
+    const START: Duration = Duration::from_secs(20);
     let end = Instant::now() + START;
     loop {
         match answer.recv_timeout(Duration::from_millis(30)) {

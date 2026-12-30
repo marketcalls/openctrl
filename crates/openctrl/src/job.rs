@@ -12,7 +12,7 @@ use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal};
+use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Trouble};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
@@ -557,6 +557,14 @@ impl Job {
             }
         };
         let (in_part, entered) = (hands.did, hands.entered);
+        // The person has taken it themselves, or before openctrl was started. The AI can look for it.
+        let is_picture = matches!(local, AtOnce::Local(Local::Adjust(Dial::OpenScreenshot)));
+        if is_picture
+            && matches!(outcome, Outcome::Stuck(Trouble::Failed(_)))
+            && matches!(tools.ai(), Ok(Some(_)))
+        {
+            return Ok(None);
+        }
         forget_the_question(typed);
         Ok(Some(Ended {
             in_part,
@@ -1071,6 +1079,8 @@ pub mod tests {
         pub sees: Mutex<bool>,
         /// How often a picture was taken.
         pub pictures: Mutex<usize>,
+        /// Whether one was saved for the person.
+        pub has_a_screenshot: Mutex<bool>,
         /// The point of the last click where nothing has a name.
         pub clicked: Mutex<Option<(f32, f32)>>,
         pub spent: Mutex<Vec<f64>>,
@@ -1488,6 +1498,18 @@ pub mod tests {
                 let deletes = matches!(keys.key.as_str(), "backspace" | "delete");
                 *self.0.pressed.lock().unwrap() += usize::from(deletes);
                 return Ok(None);
+            }
+            match it.action() {
+                Action::Adjust(Dial::Screenshot) => {
+                    *self.0.has_a_screenshot.lock().unwrap() = true;
+                    return Ok(Some("Pictures".into()));
+                }
+                Action::Adjust(Dial::OpenScreenshot)
+                    if !*self.0.has_a_screenshot.lock().unwrap() =>
+                {
+                    return Err(Trouble::Failed("I have not taken one.".into()));
+                }
+                _ => {}
             }
             if let Action::ClickAt { x, y, .. } = it.action() {
                 *self.0.clicked.lock().unwrap() = Some((*x, *y));

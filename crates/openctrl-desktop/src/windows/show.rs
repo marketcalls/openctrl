@@ -32,6 +32,8 @@ struct Wanted<'a> {
     entry: Option<&'a str>,
     /// Every window of the program is the right one. Not so if the entry opens one folder or the program only runs others.
     any: bool,
+    /// Nobody knows which app it will be, so every window that was not there before is the right one.
+    anyone: bool,
 }
 
 impl Wanted<'_> {
@@ -66,6 +68,7 @@ pub fn app(programs: &mut Programs, path: &Path, id: &str, signal: &Signal) -> R
         id,
         entry: Some(&entry),
         any: !runs_others(id) && apps::is_whole(path),
+        anyone: false,
     };
     let mut open = before.windows.iter();
     let open = open.find(|it| {
@@ -99,6 +102,7 @@ pub fn page(
         id: browser,
         entry: None,
         any: true,
+        anyone: false,
     };
     before.comes_up(programs, &wanted, signal)
 }
@@ -121,8 +125,14 @@ pub fn in_app(
         id,
         entry: None,
         any: true,
+        anyone: id.is_empty(),
     };
     before.comes_up(programs, &wanted, signal)
+}
+
+/// Shows it in the app that the person uses for pictures.
+pub fn picture(programs: &mut Programs, file: &Path, signal: &Signal) -> Result<(), Trouble> {
+    in_app(programs, None, file, "", signal)
 }
 
 /// What was open before something else opens.
@@ -169,8 +179,9 @@ impl Before {
             }
             let mut windows = system::app_windows_anywhere().into_iter();
             let window = windows.find(|it| {
-                let may_be = wanted.any && is_late || !self.windows.contains(it);
-                may_be && wanted.is(programs, *it)
+                let is_new = !self.windows.contains(it);
+                let may_be = wanted.any && is_late || is_new;
+                may_be && wanted.is(programs, *it) || wanted.anyone && is_late && is_new
             });
             if let Some(window) = window {
                 return bring(window, signal);

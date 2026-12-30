@@ -480,6 +480,7 @@ fn plain(words: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::action::Dial;
 
     fn apps() -> Vec<App> {
         [
@@ -820,6 +821,38 @@ mod tests {
         ] {
             assert_eq!(understood(text), "unknown", "{text}");
         }
+    }
+
+    /// One system has an app with that name, but whoever has just had one taken wants to see it.
+    #[test]
+    fn opens_the_screenshot_that_it_took() {
+        let mut apps = apps();
+        apps.push(App {
+            name: "Screenshot".into(),
+            ..apps[0].clone()
+        });
+        for text in [
+            "open the screenshot",
+            "Open screenshot.",
+            "screenshot open pannu",
+            "Screenshot kholo",
+            "screenshot खोलो",
+            "स्क्रीनशॉट खोलो",
+            "ஸ்கிரீன்ஷாட்டை திற",
+            "ஸ்கிரீன்ஷாட் ஓபன் பண்ணு",
+            "screenshot தெற",
+        ] {
+            let meant = understand(text, &apps);
+            assert!(
+                matches!(meant, Meaning::Do(Local::Adjust(Dial::OpenScreenshot))),
+                "{text}: {meant:?}"
+            );
+        }
+        let app = understand("open the Screenshot app", &apps);
+        assert!(
+            matches!(&app, Meaning::Open(app) if app.name == "Screenshot"),
+            "{app:?}"
+        );
     }
 
     #[test]

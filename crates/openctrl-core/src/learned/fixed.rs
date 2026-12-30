@@ -398,20 +398,21 @@ mod tests {
 
     #[test]
     fn only_a_dial_that_says_how_it_shall_be_is_the_same_every_time() {
-        let dials = |dials: [Dial; 4]| dials.map(Deed::Adjust).into();
+        let dials = |dials: &[Dial]| dials.iter().copied().map(Deed::Adjust).collect();
         check(
             "Set the sound for work",
-            dials([
+            dials(&[
                 Dial::SoundOff,
                 Dial::SoundOn,
                 Dial::DarkMode,
                 Dial::LightMode,
             ]),
-            dials([
+            dials(&[
                 Dial::Louder,
                 Dial::Darker,
                 Dial::PlayOrPause,
                 Dial::Screenshot,
+                Dial::OpenScreenshot,
             ]),
         );
     }

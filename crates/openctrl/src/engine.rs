@@ -3774,6 +3774,31 @@ pub mod tests {
         assert_eq!(says("louder", call()), "Louder");
     }
 
+    /// To look for the file costs half a minute, and openctrl knows where it is.
+    #[test]
+    fn the_screenshot_that_it_took_opens_without_the_ai() {
+        let looks = || vec![AiStep::Say("I looked for it.".into())];
+        let tools = FakeTools::saying([looks()]);
+        let mut desk = Desk::with(tools.clone(), "take a screenshot");
+        desk.answer();
+        desk.hears("open the screenshot");
+        assert_eq!(desk.answer(), "The screenshot is open");
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+        // The person can have taken one, and that is for the AI to find.
+        let tools = FakeTools::saying([looks()]);
+        let mut desk = Desk::with(tools.clone(), "open the screenshot");
+        assert_eq!(desk.answer(), "I looked for it");
+        // Without an AI, openctrl says why.
+        let tools = FakeTools::saying([looks()]);
+        *tools.0.no_ai.lock().unwrap() = true;
+        let mut desk = Desk::with(tools, "open the screenshot");
+        let end = desk.next();
+        assert!(
+            matches!(&end, Scene::Problem { text, .. } if text == "I have not taken one."),
+            "{end:?}"
+        );
+    }
+
     /// A brighter display makes the photo look finished, and it is as dark as before.
     #[test]
     fn it_is_the_photo_that_was_spoken_of() {

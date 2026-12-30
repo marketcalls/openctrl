@@ -11,7 +11,7 @@ use super::visit::Limit;
 use super::words;
 use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
-use crate::action::Action;
+use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
 use crate::learned::Expected;
 use crate::local;
@@ -158,6 +158,7 @@ fn is_about_windows(action: &Action) -> bool {
             | Action::FocusWindow(_)
             | Action::Arrange(..)
             | Action::Menu(_)
+            | Action::Adjust(Dial::OpenScreenshot)
     )
 }
 

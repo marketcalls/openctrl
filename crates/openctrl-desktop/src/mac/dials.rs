@@ -3,6 +3,7 @@
 use super::input::marker;
 use super::picture;
 use super::system::{self, Listed, SMALLEST};
+use crate::apps;
 use crate::permissions::{Permission, granted};
 use crate::screenshot;
 use libc::{RTLD_LAZY, c_void, dlopen, dlsym};
@@ -37,6 +38,7 @@ enum How {
     Unknown,
     Dark(bool),
     Screenshot,
+    OpenScreenshot,
 }
 
 fn how(dial: Dial) -> How {
@@ -55,6 +57,7 @@ fn how(dial: Dial) -> How {
         Dial::DarkMode => How::Dark(true),
         Dial::LightMode => How::Dark(false),
         Dial::Screenshot => How::Screenshot,
+        Dial::OpenScreenshot => How::OpenScreenshot,
     }
 }
 
@@ -82,6 +85,7 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
         }
         How::Dark(dark) => switch_to(dark)?,
         How::Screenshot => return take_picture().map(Some),
+        How::OpenScreenshot => apps::show(&screenshot::last()?, signal)?,
     }
     Ok(None)
 }

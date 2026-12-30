@@ -118,13 +118,22 @@ impl Judge<'_> {
 
     /// The sound and the like can be heard and turned back at once. Dark mode is a setting, and a number can be loud right away.
     fn adjust(&self, dial: Dial) -> Decision {
-        if dial == Dial::Screenshot && self.told.words.is_none() {
-            return ask(
-                "Save a picture of your whole screen?".into(),
-                "The program that asks for it could look at the file.".into(),
+        let for_a_program = match dial {
+            _ if self.told.words.is_some() => None,
+            Dial::Screenshot => Some((
+                "Save a picture of your whole screen?",
+                "The program that asks for it could look at the file.",
                 "Save",
-                false,
-            );
+            )),
+            Dial::OpenScreenshot => Some((
+                "Open the last screenshot?",
+                "The program that asks for it could see everything in it.",
+                "Open",
+            )),
+            _ => None,
+        };
+        if let Some((title, why, yes)) = for_a_program {
+            return ask(title.into(), why.into(), yes, false);
         }
         if let Dial::Volume(percent) = dial {
             return self.volume(percent);

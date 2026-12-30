@@ -3,7 +3,8 @@
 use super::input::{self, Input, key};
 use super::picture;
 use super::post::post;
-use super::system::{self, display};
+use super::show;
+use super::system::{self, Programs, display};
 use super::uia::ABOVE_US;
 use crate::screenshot;
 use openctrl_core::action::Dial;
@@ -46,6 +47,10 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match dial {
         Dial::Screenshot => return take_picture().map(Some),
+        Dial::OpenScreenshot => {
+            let last = screenshot::last()?;
+            return show::picture(&mut Programs::default(), &last, signal).map(|()| None);
+        }
         Dial::Louder => sound(|now, sound| {
             // Whoever wants it louder wants to hear something.
             sound.mute(false)?;
@@ -303,8 +308,10 @@ fn colors(light: bool) -> Result<(), Trouble> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+    use std::time::Instant;
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
     #[test]
     #[ignore = "changes the colors of the computer for a moment"]
@@ -340,6 +347,28 @@ mod tests {
         std::fs::remove_file(file).unwrap();
         assert!(picture.starts_with(b"\x89PNG"));
         assert_eq!(name.as_deref(), folder.file_name().unwrap().to_str());
+    }
+
+    #[test]
+    #[ignore = "shows a picture of the screen for a moment"]
+    fn the_last_screenshot_opens_in_front() {
+        let before = system::app_windows_anywhere();
+        turn(Dial::Screenshot, &Signal::default()).unwrap();
+        let file = screenshot::last().unwrap();
+        let start = Instant::now();
+        let opened = turn(Dial::OpenScreenshot, &Signal::default());
+        println!("opened after {:?}", start.elapsed());
+        let front = system::front_window();
+        let mut new = system::app_windows_anywhere();
+        new.retain(|it| !before.contains(it));
+        for window in &new {
+            println!("{:?}: {}", window, system::title(*window));
+            // SAFETY: only asks this window to close.
+            let _ = unsafe { PostMessageW(Some(*window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(opened, Ok(None));
+        assert!(front.is_some_and(|it| new.contains(&it)), "{front:?}");
     }
 
     #[test]

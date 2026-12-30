@@ -516,6 +516,8 @@ pub const OPEN: &[&str] = &[
     "kholiye",
     "திற",
     "திறங்க",
+    "தெற",
+    "தெறங்க",
     "திறக்கவும்",
     "thira",
     "thiranga",
@@ -725,6 +727,8 @@ const SCREENSHOT: &[&str] = &[
     "स्क्रीनशॉट",
     "ஸ்கிரீன்ஷாட்",
     "ஸ்க்ரீன்ஷாட்",
+    "ஸ்கிரீன்ஷாட்டை",
+    "ஸ்க்ரீன்ஷாட்டை",
     "స్క్రీన్\u{200c}షాట్",
     "స్క్రీన్షాట్",
     "ಸ್ಕ್ರೀನ್\u{200c}ಶಾಟ್",
@@ -1111,5 +1115,8 @@ pub fn in_english(text: &str) -> Option<String> {
     }
     let name = name.join(" ");
     let name = name.trim_end_matches("-ஐ").trim_end_matches('ஐ');
+    if verb == "open" && is(SCREENSHOT, name) {
+        return Some("open the screenshot".into());
+    }
     Some(format!("{verb} {name}"))
 }

@@ -677,7 +677,7 @@ const CLICKS: [(&str, Click); 3] = [
 const LEVELS: [(&str, Level); 2] = [("volume", Dial::Volume), ("brightness", Dial::Brightness)];
 type Level = fn(u8) -> Dial;
 
-const DIALS: [(&str, Dial); 12] = [
+const DIALS: [(&str, Dial); 13] = [
     ("louder", Dial::Louder),
     ("quieter", Dial::Quieter),
     ("sound off", Dial::SoundOff),
@@ -690,6 +690,7 @@ const DIALS: [(&str, Dial); 12] = [
     ("dark mode", Dial::DarkMode),
     ("light mode", Dial::LightMode),
     ("save a screenshot of the whole screen", Dial::Screenshot),
+    ("open the last screenshot", Dial::OpenScreenshot),
 ];
 
 fn one_of<T: Copy>(all: &[(&str, T)], word: &str) -> Option<T> {

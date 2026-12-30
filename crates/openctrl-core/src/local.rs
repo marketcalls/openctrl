@@ -158,6 +158,7 @@ impl Local {
                 Dial::DarkMode => "Dark mode is on",
                 Dial::LightMode => "Light mode is on",
                 Dial::Screenshot => "The screenshot is saved",
+                Dial::OpenScreenshot => "The screenshot is open",
             },
             Local::Photograph(_) => "The screenshot is saved",
             Local::Arrange(Position::Left) => "The window is on the left",
@@ -459,6 +460,7 @@ fn adjust(words: &[&str]) -> Option<Dial> {
             Dial::PreviousTrack
         }
         _ if screenshot(words) => Dial::Screenshot,
+        _ if opens_screenshot(words) => Dial::OpenScreenshot,
         _ => return level(words).or_else(|| turn(words)),
     };
     Some(dial)
@@ -543,6 +545,29 @@ fn screenshot(words: &[&str]) -> bool {
         ["picture"] => takes && words.last() == Some(&"screen"),
         _ => false,
     }
+}
+
+/// The one that openctrl has just saved. With any other word, such as "folder", it is about something else.
+fn opens_screenshot(words: &[&str]) -> bool {
+    let words = words.strip_suffix(&["now"]).unwrap_or(words);
+    let thing = match words {
+        ["open" | "show", "me", thing @ ..] | ["open" | "show" | "display", thing @ ..] => thing,
+        _ => return false,
+    };
+    let thing = match thing {
+        ["this" | "that" | "last" | "latest" | "newest", thing @ ..] => thing,
+        thing => thing,
+    };
+    let more = match thing {
+        ["screenshot", more @ ..] | ["screen", "shot", more @ ..] => more,
+        _ => return false,
+    };
+    let more: Vec<_> = more
+        .iter()
+        .copied()
+        .filter(|word| !matches!(*word, "that" | "just" | "have"))
+        .collect();
+    matches!(&more[..], [] | ["you", "took" | "taken" | "made" | "saved"])
 }
 
 /// "Turn the volume up", "turn up the volume", "volume up" and "increase the volume" are the same.
@@ -1239,6 +1264,12 @@ mod tests {
                  could you take a screenshot now?, capture the screen, take a picture of the screen, \
                  take a screenshot of my screen, save a screenshot of this",
             ),
+            (
+                Local::Adjust(OpenScreenshot),
+                "open the screenshot, Open screenshot., open that screenshot, can you open the screenshot?, show me the screenshot, \
+                 show the last screenshot, open the latest screen shot, open the screenshot now, \
+                 open the screenshot you took, open the screenshot that you just took, open the screenshot that you just saved",
+            ),
             (Local::Scroll(Direction::Down), "scroll down, page down"),
             (Local::Scroll(Direction::Up), "scroll up"),
         ];
@@ -1252,6 +1283,16 @@ mod tests {
     #[test]
     fn anything_more_is_left_to_the_ai() {
         for text in [
+            "open the screenshot folder",
+            "open the screenshot app",
+            "open the screenshot in the mail",
+            "open the screenshot from yesterday",
+            "open the screenshot that Kim sent",
+            "open the screenshots",
+            "open both screenshots",
+            "open the first screenshot",
+            "do not open the screenshot",
+            "show me how to take a screenshot",
             "",
             "please",
             "the",
@@ -1276,7 +1317,6 @@ mod tests {
             "take a picture",
             "take the screen",
             "take a screenshot and send it to Sam",
-            "open the last screenshot",
             "do not take a screenshot",
             "make the video full screen",
             "show them side by side",

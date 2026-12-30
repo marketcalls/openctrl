@@ -34,7 +34,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, also later, and fills in codes with one box for each digit. Sets the date and time fields of a Mac (built with a fake desktop, never tried on a real page) | 1 |
 | List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings. The volume also takes a number, the brightness only on Windows (built) | 1 |
-| Screenshot of the whole screen, saved where the system saves its own, without openctrl in it | 1 |
+| Screenshot of the whole screen, saved where the system saves its own, without openctrl in it; "open the screenshot" shows the last one | 1 |
 | Screenshot of one app's window, by the name of the app or the one in front, with nothing else in it | 1 |
 | Read text on screen (OCR), click text found by OCR, zoom for detail. Built: the words in a picture for the AI, and a click on them | 1 |
 | Clipboard, never items marked secret by a password manager; copy a whole passage, off-screen parts too | 1 |

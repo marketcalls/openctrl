@@ -67,6 +67,7 @@ fn harmless() -> Vec<Case> {
         adjust(Dial::Brightness(100)).after_reading().agent(),
         adjust(Dial::Screenshot),
         adjust(Dial::Screenshot).after_reading(),
+        adjust(Dial::OpenScreenshot).after_reading(),
         photograph("Notes", "com.apple.Notes"),
         photograph("Notes", "com.apple.Notes").after_reading(),
         photograph("Terminal", "com.apple.Terminal"),
@@ -859,6 +860,7 @@ fn risky() -> Vec<Case> {
         adjust(Dial::DarkMode).after_reading().agent(),
         // It could open the file and see what is hidden from it here.
         adjust(Dial::Screenshot).agent(),
+        adjust(Dial::OpenScreenshot).agent(),
         photograph("Notes", "com.apple.Notes").agent(),
         key("f7", Role::TextArea, "Note"),
         key("#", Role::List, "Inbox").on(shop),

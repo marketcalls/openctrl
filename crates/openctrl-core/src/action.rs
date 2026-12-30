@@ -130,6 +130,8 @@ pub enum Dial {
     LightMode,
     /// Saves a picture of the whole screen as a file, for the person. No AI gets it.
     Screenshot,
+    /// Shows the last picture that openctrl saved for them, in the app that they use for pictures.
+    OpenScreenshot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

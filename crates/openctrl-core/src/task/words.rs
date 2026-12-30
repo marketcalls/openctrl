@@ -158,6 +158,7 @@ fn adjusting(dial: Dial) -> &'static str {
         Dial::DarkMode => "Turning on dark mode",
         Dial::LightMode => "Turning on light mode",
         Dial::Screenshot => "Taking a screenshot",
+        Dial::OpenScreenshot => "Opening the screenshot",
     }
 }
 
