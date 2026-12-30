@@ -123,8 +123,8 @@ impl SettingsWindow {
             .map(|(index, agent)| {
                 let text = how_to_connect(&agent.connects, self.copied == Some(index));
                 let (label, copies) = match agent.connects {
-                    Connects::Line(line) => ("Copy the line", line),
-                    Connects::Setup(setup) => ("Copy the setup", setup),
+                    Connects::Line(line) => ("Copy MCP command", line),
+                    Connects::Setup(setup) => ("Copy MCP setup", setup),
                 };
                 let name = format!("{label} for {}", agent.name);
                 let copy = self.button(label, name, cx, move |this, _, cx| {
@@ -146,10 +146,12 @@ impl SettingsWindow {
 pub(super) fn how_to_connect(connects: &Connects, copied: bool) -> &'static str {
     match (connects, copied) {
         (Connects::Line(_), false) => {
-            "One line for a terminal adds openctrl as an MCP server. Its sign-in stays with it."
+            "This command adds openctrl as an MCP server. Paste it into a terminal once."
         }
-        (Connects::Line(_), true) => "Copied. Paste it into a terminal once.",
-        (Connects::Setup(_), false) => "Most take this setup in their MCP settings.",
-        (Connects::Setup(_), true) => "Copied. Paste it into the MCP settings of the app.",
+        (Connects::Line(_), true) => "Copied. Now paste it into a terminal and press Return.",
+        (Connects::Setup(_), false) => {
+            "For apps that take MCP servers as JSON. Paste it into their MCP settings."
+        }
+        (Connects::Setup(_), true) => "Copied. Now paste it into the MCP settings of the app.",
     }
 }

@@ -1440,16 +1440,16 @@ pub mod tests {
         assert!(!desk.shows("MCP server for coding agents", cx));
         desk.click("MCP", cx);
         assert!(!desk.settings(cx).agents);
-        assert!(!desk.shows("Copy the line for Agent One", cx));
+        assert!(!desk.shows("Copy MCP command for Agent One", cx));
         desk.click("MCP server for coding agents", cx);
         assert!(desk.settings(cx).agents);
         let copied = |cx: &mut TestAppContext| {
             let item = cx.read_from_clipboard().and_then(|item| item.text());
             item.unwrap_or_default()
         };
-        desk.click("Copy the line for Agent Two", cx);
+        desk.click("Copy MCP command for Agent Two", cx);
         assert_eq!(copied(cx), "agent two add openctrl");
-        desk.click("Copy the setup for Any other app", cx);
+        desk.click("Copy MCP setup for Any other app", cx);
         assert_eq!(copied(cx), "a setup with openctrl");
     }
 
