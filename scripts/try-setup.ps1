@@ -1,5 +1,5 @@
 # Installs openctrl on a Windows computer that nobody uses, installs it again while it runs, and removes it.
-# For the workflow "Release". Do not run it on your own computer: it ends openctrl and deletes its settings.
+# For the job "build-windows" in CI. Do not run it on your own computer: it ends openctrl and deletes its settings.
 param([string]$Setup, [string]$Version)
 $ErrorActionPreference = 'Stop'
 if ($env:CI -ne 'true') { throw 'This deletes the settings of openctrl, so it only runs in CI.' }
