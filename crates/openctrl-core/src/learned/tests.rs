@@ -1,8 +1,8 @@
 use super::*;
-use crate::action::{Action, Click, Dial, Position};
+use crate::action::{Action, Click, Dial, Keys, Position};
 use crate::ai::Step;
 use crate::safety::{Rules, Told};
-use crate::screen::{ControlId, Desktop, Look, Role, Target, Trouble, Window, WindowId};
+use crate::screen::{Control, ControlId, Desktop, Look, Role, Target, Trouble, Window, WindowId};
 use crate::sketch::{Board, Sketch};
 use crate::task::fake::*;
 use crate::task::stage::{Stage, stage};
@@ -484,6 +484,44 @@ fn a_task_that_clicked_at_a_place_or_moved_a_window_is_never_saved() {
             record.see(Some(look));
         }));
     }
+}
+
+/// What the list is called does not matter, only what the key does something with. Tomorrow another file can be selected.
+#[test]
+fn a_key_in_a_list_is_saved_only_if_the_request_names_what_is_selected() {
+    let with = |role: Role, name: &str, selected: &[&str]| {
+        recorded(|record, look, target| {
+            let list = Control {
+                id: ControlId(90),
+                role,
+                name: name.into(),
+                enabled: true,
+                ..Control::default()
+            };
+            look.controls.push(list.clone());
+            let target = Target {
+                control: Some(list),
+                selected: selected.iter().map(|name| (*name).into()).collect(),
+                ..target.clone()
+            };
+            let keys = Keys {
+                key: "return".into(),
+                ..Keys::default()
+            };
+            let key = Action::Key(ControlId(90), keys);
+            record.begin(&key, &target, look, false, false);
+            record.see(Some(look));
+        })
+    };
+    for role in [Role::List, Role::Table] {
+        assert!(with(role, "icon view", &["hall"]));
+        // Many apps do not say what is selected in them.
+        assert!(!with(role, "icon view", &[]));
+        assert!(!with(role, "icon view", &["letter.txt"]));
+        assert!(!with(role, "icon view", &["hall", "letter.txt"]));
+        assert!(with(role, "Light", &[]), "the request names the list");
+    }
+    assert!(with(Role::TextField, "File name", &[]), "a field");
 }
 
 /// Without an AI nobody would notice that the number is another one.

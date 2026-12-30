@@ -52,6 +52,10 @@ impl Spot {
         fits.next().filter(|_| fits.next().is_none())
     }
 
+    pub fn is_list(&self) -> bool {
+        matches!(self.role, Role::List | Role::Table)
+    }
+
     pub fn mark(&self) -> u64 {
         let role = format!("{:?}", self.role);
         let row = self.row.as_deref().unwrap_or_default();

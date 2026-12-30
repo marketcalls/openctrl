@@ -4,6 +4,7 @@ use super::deed::{Deed, aim, applies_to};
 use super::fixed::is_from_before;
 use super::request::Request;
 use super::sight::{Sight, place};
+use super::spot::Spot;
 use super::step::{After, Before, Step, Way};
 use crate::action::Action;
 use crate::screen::{Look, Target};
@@ -112,7 +113,16 @@ impl Record {
         // Tomorrow another file can be selected.
         let request = &self.words.as_ref()?.request;
         let is_named = |name: &String| request.has_words(name, |_| false);
-        if !applies_to(action, target).is_none_or(|names| names.iter().all(is_named)) {
+        let selected = applies_to(action, target);
+        if !selected.is_none_or(|names| names.iter().all(is_named)) {
+            return None;
+        }
+        // Not every app says what is selected in its list.
+        let is_any_list = |spot: &Spot| spot.is_list() && !request.names(&spot.name);
+        if let Deed::Key(spot, _) = &deed
+            && is_any_list(spot)
+            && selected.is_none()
+        {
             return None;
         }
         let mut step = Step {

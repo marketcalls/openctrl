@@ -46,7 +46,9 @@ pub fn kind(role: &str, subrole: &str, inside: &str) -> (Role, Part) {
         _ => Role::Other,
     };
     let in_list = matches!(inside, "AXList" | "AXTable" | "AXOutline" | "AXGrid");
-    let part = if in_list || subrole == "AXDocumentArticle" {
+    // A folder shows its icons in a list inside of a list. The inner one is a part of the folder and no entry of it.
+    let is_part_of_list = role == Role::List && inside == "AXList";
+    let part = if (in_list && !is_part_of_list) || subrole == "AXDocumentArticle" {
         Part::Row
     } else {
         Part::Plain
@@ -151,6 +153,8 @@ mod tests {
         assert_eq!(kind("AXLink", "", "AXList"), (Role::Link, Part::Row));
         assert_eq!(kind("AXGroup", "AXDocumentArticle", "AXGroup").1, Part::Row);
         assert_eq!(kind("AXGroup", "", "AXGroup").1, Part::Plain);
+        assert_eq!(kind("AXList", "", "AXList"), (Role::List, Part::Plain));
+        assert_eq!(kind("AXList", "", "AXTable"), (Role::List, Part::Row));
         // The columns of a table repeat what is in its rows.
         assert!(is_empty_shell("AXColumn"));
     }

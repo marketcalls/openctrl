@@ -66,6 +66,16 @@ fn an_icon_is_known_as_an_entry_of_its_list() {
     assert_eq!(entries, icons.map(|it| (Role::Image, it)));
 }
 
+/// The list inside of the list is a part of the folder. What else is in it says nothing about this file.
+#[test]
+fn the_other_files_are_not_the_row_of_an_icon() {
+    let (mut desk, _) = Desk::new(ICONS);
+    let look = desk.look();
+    let icons = look.controls.iter().filter(|it| it.role == Role::Image);
+    let rows: Vec<_> = icons.map(|it| it.row.as_deref()).collect();
+    assert_eq!(rows, [None, None, None]);
+}
+
 /// Icons are in no rows. There it is a click with Command held.
 #[test]
 fn a_second_icon_is_added_with_a_click() {

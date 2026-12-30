@@ -97,7 +97,11 @@ impl Fixed<'_> {
             }
             Deed::Drag { from, to } => self.names(from) && self.names(to),
             Deed::Scroll { control, .. } => control.as_ref().is_none_or(|spot| !is_secret(spot)),
-            Deed::Key(spot, keys) => is_fixed_key(keys) && self.names_field(spot),
+            // For a list, the names of what is selected in it were looked at when the step was written down.
+            Deed::Key(spot, keys) => {
+                let is_any_list = spot.is_list() && spot.row.is_none() && !is_secret(spot);
+                is_fixed_key(keys) && (is_any_list || self.names_field(spot))
+            }
             // Of the others nobody can see whether they are still needed.
             Deed::Adjust(dial) => match dial {
                 Dial::SoundOff | Dial::SoundOn | Dial::DarkMode | Dial::LightMode => true,
@@ -307,6 +311,39 @@ mod tests {
                 in_row("Delete", "Delete"),
             ],
         );
+    }
+
+    /// The way in which a person renames a file, too: choose it, press return, write the name, press return.
+    #[test]
+    fn a_file_that_is_renamed_with_keys_can_be_saved() {
+        let press_return = |spot| {
+            let Deed::Key(_, keys) = key("return") else {
+                unreachable!()
+            };
+            Deed::Key(spot, keys)
+        };
+        let way = |file: &str, new: &str| {
+            vec![
+                Deed::Press(spot(Role::Image, file, None)),
+                press_return(spot(Role::List, "icon view", None)),
+                Deed::SetValue(spot(Role::TextField, "", None), new.into()),
+                press_return(spot(Role::TextField, "", None)),
+            ]
+        };
+        const WORDS: &str = "Rename plan.txt to notes.txt";
+        let list = |name, row| spot(Role::List, name, row);
+        check(
+            WORDS,
+            vec![press_return(list("icon view", None))],
+            vec![
+                press_return(list("PIN code", None)),
+                press_return(list("icon view", Some("letter.txt"))),
+                Deed::Press(list("icon view", None)),
+            ],
+        );
+        assert!(may_be_saved(WORDS, way("plan.txt", "notes.txt")));
+        assert!(!may_be_saved(WORDS, way("letter.txt", "notes.txt")));
+        assert!(!may_be_saved(WORDS, way("plan.txt", "letter.txt")));
     }
 
     #[test]

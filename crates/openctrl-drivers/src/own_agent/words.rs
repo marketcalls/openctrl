@@ -79,17 +79,16 @@ pub(super) enum Part {
 /// in its own loop.
 pub(super) fn rules(request: &Request, sees: bool, leads: bool) -> String {
     let rules = request.rules.as_ref().map_or("", |rules| rules.as_str());
-    if leads {
-        return format!("{rules}\n\n{HOW_TO_LEAD} {ABOUT_KEYS}")
-            .trim_start()
-            .into();
-    }
-    let steps = steps::list(sees, request.hears);
-    format!(
-        "{rules}\n\n{HOW_TO_REPLY} {ABOUT_KEYS}\n`steps` is a list that fits this schema:\n{steps}"
-    )
-    .trim_start()
-    .into()
+    let (how, steps) = if leads {
+        // The tool says it as well, but not every agent tells its model all of that.
+        let steps = steps::list_at_once(sees, request.hears);
+        (HOW_TO_LEAD, steps)
+    } else {
+        (HOW_TO_REPLY, steps::list(sees, request.hears))
+    };
+    format!("{rules}\n\n{how} {ABOUT_KEYS}\n`steps` is a list that fits this schema:\n{steps}")
+        .trim_start()
+        .into()
 }
 
 /// One for every turn. What was sent before stays the same, and then the service knows it again.
