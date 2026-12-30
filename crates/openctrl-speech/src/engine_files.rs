@@ -13,7 +13,7 @@ pub fn wrong(files: &EngineFiles, folder: &Path) -> Option<&'static str> {
     known.map(|(name, _)| *name)
 }
 
-fn is(file: &Path, sha256: &str) -> io::Result<bool> {
+pub fn is(file: &Path, sha256: &str) -> io::Result<bool> {
     let mut file = File::open(file)?;
     let (mut hash, mut some) = (Sha256::new(), vec![0; 1024 * 1024]);
     loop {

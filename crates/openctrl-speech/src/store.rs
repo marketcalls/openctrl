@@ -1,17 +1,20 @@
-//! The models on this computer: load, check, unpack, delete.
+//! The models on this computer: load, check, unpack, delete. What came with the app is only read.
 
 use crate::archive::unpack;
 use crate::cancel::Cancel;
-use crate::engine_files::{ENGINE_FILES, EngineFiles, wrong};
+use crate::engine_files::{ENGINE_FILES, EngineFiles, is, wrong};
 use crate::language::Language;
-use crate::model::{ALL, Model, Package};
+use crate::model::{Kind, Model, Package, Packed, all, wanted_first};
 use crate::part::Part;
+use crate::small::{DETECTOR, SMALL, UNPACKED_SHA256};
 use crate::{space, web};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 /// Says which archive the files are from, and how long each of them is. Written last, so with it everything is there.
 const RECORD: &str = "openctrl.txt";
+/// The folder of what every small model needs besides itself.
+const DETECTOR_NAME: &str = "detector";
 /// Where the libraries for a build are published.
 const ENGINE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4";
 /// So that the rest of the computer still works when the model is there.
@@ -64,6 +67,9 @@ pub enum Progress {
 pub struct Installed {
     model: &'static Model,
     folder: PathBuf,
+    /// The folder of the detector, for a small model.
+    detector: Option<PathBuf>,
+    came_with_the_app: bool,
 }
 
 impl Installed {
@@ -74,37 +80,88 @@ impl Installed {
     pub fn folder(&self) -> &Path {
         &self.folder
     }
+
+    /// It is part of the app, so it cannot be deleted and does not have to be loaded.
+    pub fn came_with_the_app(&self) -> bool {
+        self.came_with_the_app
+    }
+
+    /// What a small model is loaded from: the recognizer and the detector.
+    pub(crate) fn files(&self) -> Option<[PathBuf; 2]> {
+        let detector = self.detector.as_ref()?.join(DETECTOR.files[0]);
+        Some([self.folder.join(self.model.package.files[0]), detector])
+    }
 }
 
 pub struct Store {
     folder: PathBuf,
-    address: String,
+    /// What came with the app, in the same order as in the own folder.
+    packed: Option<PathBuf>,
+    /// Instead of the addresses of the packages.
+    address: Option<String>,
+    /// This build has an engine for the large models.
+    large: bool,
     free: fn(&Path) -> io::Result<u64>,
 }
 
 impl Store {
-    /// `folder` belongs to the store alone. `address` is [`crate::MODELS_ADDRESS`] in the app.
-    pub fn new(folder: impl Into<PathBuf>, address: impl Into<String>) -> Store {
+    /// `folder` belongs to the store alone.
+    pub fn new(folder: impl Into<PathBuf>) -> Store {
         Store {
             folder: folder.into(),
-            address: address.into(),
+            packed: None,
+            address: None,
+            large: cfg!(feature = "engine"),
             free: space::free,
         }
     }
 
-    /// The model, if it is here and complete.
-    pub fn installed(&self, model: &'static Model) -> Option<Installed> {
-        self.is_complete(model.id, &model.package)
-            .then(|| Installed {
-                model,
-                folder: self.folder.join(model.id),
-            })
+    /// With what came with the app. This folder is only read, and it may be missing.
+    pub fn with_packed(self, folder: impl Into<PathBuf>) -> Store {
+        let packed = Some(folder.into());
+        Store { packed, ..self }
     }
 
-    /// The best model for this language of those that are here.
+    /// Loads everything from another place, for tests.
+    pub fn with_address(self, address: impl Into<String>) -> Store {
+        let address = Some(address.into());
+        Store { address, ..self }
+    }
+
+    /// The model, if it is here and complete.
+    pub fn installed(&self, model: &'static Model) -> Option<Installed> {
+        let (folder, came_with_the_app) = self.place(model.id, &model.package)?;
+        let detector = match model.kind {
+            Kind::Small => Some(self.place(DETECTOR_NAME, &DETECTOR)?.0),
+            Kind::Large => None,
+        };
+        Some(Installed {
+            model,
+            folder,
+            detector,
+            came_with_the_app,
+        })
+    }
+
+    /// What listens in this language. Whoever loaded a large model wants that one.
     pub fn ready_for(&self, language: &Language) -> Option<Installed> {
-        let known = ALL.iter().filter(|model| model.knows(language));
+        let known = wanted_first().filter(|model| self.can_use(model) && model.knows(language));
         known.filter_map(|model| self.installed(model)).next()
+    }
+
+    /// This build can use the model, once it is here.
+    pub fn can_use(&self, model: &Model) -> bool {
+        model.kind == Kind::Small || self.large
+    }
+
+    /// The folder of a complete package, and whether it is part of the app.
+    fn place(&self, name: &str, package: &Package) -> Option<(PathBuf, bool)> {
+        let packed = self.packed.iter().map(|folder| (folder, true));
+        let mut folders = packed.chain([(&self.folder, false)]);
+        folders.find_map(|(folder, packed)| {
+            let place = folder.join(name);
+            is_complete(&place, package).then_some((place, packed))
+        })
     }
 
     /// How many bytes a download that ended early has left here.
@@ -119,15 +176,20 @@ impl Store {
         cancel: &Cancel,
         so_far: &mut dyn FnMut(Progress),
     ) -> Result<Installed, Trouble> {
-        if self.installed(model).is_none() {
+        // Only a build that nobody packed has to load it. It is small, so it is not counted.
+        if model.kind == Kind::Small && self.place(DETECTOR_NAME, &DETECTOR).is_none() {
+            self.fetch(DETECTOR_NAME, &DETECTOR, cancel, &mut |_| {})?;
+        }
+        if self.place(model.id, &model.package).is_none() {
             self.fetch(model.id, &model.package, cancel, so_far)?;
         }
         self.installed(model).ok_or(Trouble::CannotWrite)
     }
 
-    /// Also what a download that ended early has left.
-    pub fn delete(&self, model: &Model) -> Result<(), Trouble> {
-        self.remove(model.id)
+    /// Everything that was loaded, and what downloads that ended early have left. Not what came with the app.
+    pub fn delete(&self) -> Result<(), Trouble> {
+        let mut names = all().map(|model| model.id).chain([DETECTOR_NAME]);
+        names.try_for_each(|name| self.remove(name))
     }
 
     fn fetch(
@@ -165,7 +227,8 @@ impl Store {
         cancel: &Cancel,
         so_far: &mut dyn FnMut(Progress),
     ) -> Result<PathBuf, Trouble> {
-        let address = format!("{}/{}", self.address, package.archive);
+        let from = self.address.as_deref().unwrap_or(package.from);
+        let address = format!("{from}/{}", package.archive);
         let of = package.size;
         web::load(&address, of, part, cancel, &mut |done| {
             so_far(Progress::Loading { done, of });
@@ -222,17 +285,6 @@ impl Store {
         fs::write(folder.join(RECORD), record)
     }
 
-    fn is_complete(&self, name: &str, package: &Package) -> bool {
-        let folder = self.folder.join(name);
-        let record = fs::read_to_string(folder.join(RECORD)).unwrap_or_default();
-        let mut lines = record.lines();
-        if lines.next() != Some(package.sha256) {
-            return false;
-        }
-        let files: Option<Vec<&str>> = lines.map(|line| whole(&folder, line)).collect();
-        files.is_some_and(|files| files == package.files)
-    }
-
     fn part_of(&self, name: &str) -> u64 {
         fs::metadata(self.part(name)).map_or(0, |part| part.len())
     }
@@ -261,6 +313,16 @@ fn needed(package: &Package, have: u64) -> u64 {
     package.size.saturating_sub(have) + package.unpacked + LEFT_OVER
 }
 
+fn is_complete(folder: &Path, package: &Package) -> bool {
+    let record = fs::read_to_string(folder.join(RECORD)).unwrap_or_default();
+    let mut lines = record.lines();
+    if lines.next() != Some(package.sha256) {
+        return false;
+    }
+    let files: Option<Vec<&str>> = lines.map(|line| whole(folder, line)).collect();
+    files.is_some_and(|files| files == package.files)
+}
+
 /// The file of one line of the record, if it still has its length.
 fn whole<'a>(folder: &Path, line: &'a str) -> Option<&'a str> {
     let (size, file) = line.split_once(' ')?;
@@ -282,17 +344,18 @@ pub fn load_engine_files(folder: &Path, target: (&str, &str)) -> Result<PathBuf,
     let files: &EngineFiles = known.next().ok_or(Trouble::Offline)?;
     let names: Vec<&'static str> = files.files.iter().map(|(name, _)| *name).collect();
     let package = Package {
+        from: ENGINE,
         archive: files.archive,
         size: files.size,
         sha256: files.sha256,
-        inside: files.inside,
+        packed: Packed::Folder(files.inside),
         files: names.leak(),
         unpacked: files.unpacked,
         texts: &[],
     };
     let name = format!("{}-{}", files.target.0, files.target.1);
-    let store = Store::new(folder, ENGINE);
-    let place = match store.is_complete(&name, &package) {
+    let store = Store::new(folder);
+    let place = match is_complete(&folder.join(&name), &package) {
         true => folder.join(name),
         false => store.fetch(&name, &package, &Cancel::default(), &mut |_| {})?,
     };
@@ -302,10 +365,29 @@ pub fn load_engine_files(folder: &Path, target: (&str, &str)) -> Result<PathBuf,
     }
 }
 
+/// Loads and checks what the app brings along, for whoever packs it. The folder is for [`Store::with_packed`] then.
+pub fn load_packed_files(folder: &Path) -> Result<(), Trouble> {
+    let store = Store::new(folder);
+    let files = [(&SMALL[0].package, SMALL[0].id), (&DETECTOR, DETECTOR_NAME)];
+    // The hash of the archive was right when it was loaded. That may be long ago, and on another computer.
+    let right = |(package, name): (&Package, &str), sha256| {
+        is(&folder.join(name).join(package.files[0]), sha256).unwrap_or(false)
+    };
+    for _ in 0..2 {
+        store.load(&SMALL[0], &Cancel::default(), &mut |_| {})?;
+        let mut wrong = files.into_iter().zip(UNPACKED_SHA256);
+        match wrong.find(|(file, sha256)| !right(*file, sha256)) {
+            Some(((_, name), _)) => store.remove(name)?,
+            None => return Ok(()),
+        }
+    }
+    Err(Trouble::Damaged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::archive::tests::{PACKAGE, pack};
+    use crate::archive::tests::{PACKAGE, pack, zip};
     use crate::engine_files::hex;
     use crate::web::tests::{Reply, Service};
     use sha2::{Digest, Sha256};
@@ -352,7 +434,7 @@ mod tests {
             let folder = { folder }.prefix("Größe हिंदी ").tempdir().unwrap();
             let service = Service::new(sent, replies);
             Try {
-                store: Store::new(folder.path().join("speech"), &service.address),
+                store: Store::new(folder.path().join("speech")).with_address(&service.address),
                 folder,
                 package: package(expected),
                 service,
@@ -369,6 +451,10 @@ mod tests {
             so_far: &mut dyn FnMut(Progress),
         ) -> Result<PathBuf, Trouble> {
             self.store.fetch(NAME, &self.package, cancel, so_far)
+        }
+
+        fn is_complete(&self) -> bool {
+            is_complete(&self.store.folder.join(NAME), &self.package)
         }
 
         /// Everything that is on the disk now.
@@ -410,7 +496,7 @@ mod tests {
         assert_eq!(fs::read(folder.join("tokens.txt")).unwrap(), b"a b");
         let license = fs::read_to_string(folder.join("LICENSE")).unwrap();
         assert_eq!(license, "the license");
-        assert!(test.store.is_complete(NAME, &test.package));
+        assert!(test.is_complete());
         let size = archive.len() as u64;
         let loaded = Progress::Loading {
             done: size,
@@ -421,6 +507,29 @@ mod tests {
         assert!(matches!(seen.last(), Some(Progress::Unpacking { .. })));
     }
 
+    /// Like the small models: one file, and the name of the archive is not in it.
+    #[test]
+    fn a_single_file_is_loaded_checked_and_unpacked_as_well() {
+        let words = b"numbers".repeat(20_000);
+        let archive = zip(&words);
+        let single = |test: &mut Try| {
+            test.package.packed = Packed::Alone;
+            test.package.files = &["words.tzf"];
+        };
+        let mut test = Try::new(&archive, &archive, &[Reply::Good]);
+        single(&mut test);
+        let folder = test.load().unwrap();
+        assert!(fs::read(folder.join("words.tzf")).unwrap() == words);
+        let complete = ["LICENSE", "openctrl.txt", "words.tzf"].map(|it| format!("test-1/{it}"));
+        assert_eq!(test.names(), complete);
+        let mut wrong = archive.clone();
+        wrong[archive.len() / 2] ^= 1;
+        let mut test = Try::new(&archive, &wrong, &[Reply::Good]);
+        single(&mut test);
+        assert_eq!(test.load(), Err(Trouble::Damaged));
+        assert!(test.names().is_empty(), "{:?}", test.names());
+    }
+
     #[test]
     fn one_wrong_byte_is_deleted_and_never_unpacked() {
         let archive = archive();
@@ -429,7 +538,7 @@ mod tests {
         let test = Try::new(&archive, &wrong, &[Reply::Good]);
         assert_eq!(test.load(), Err(Trouble::Damaged));
         assert!(test.names().is_empty(), "{:?}", test.names());
-        assert!(!test.store.is_complete(NAME, &test.package));
+        assert!(!test.is_complete());
     }
 
     #[test]
@@ -452,7 +561,7 @@ mod tests {
         assert_eq!(test.load(), Err(Trouble::Offline));
         assert_eq!(test.names(), ["test-1.part"]);
         assert_eq!(test.store.part_of(NAME), 60_000);
-        assert!(!test.store.is_complete(NAME, &test.package));
+        assert!(!test.is_complete());
         assert!(test.load().is_ok());
         assert_eq!(
             test.service.starts(),
@@ -517,7 +626,7 @@ mod tests {
         let archive = archive();
         let test = Try::new(&archive, &archive, &[Reply::Good]);
         let folder = test.load().unwrap();
-        let complete = || test.store.is_complete(NAME, &test.package);
+        let complete = || test.is_complete();
         fs::write(folder.join("words.onnx"), b"short").unwrap();
         assert!(!complete());
         test.load().unwrap();
@@ -538,7 +647,7 @@ mod tests {
             sha256: "0123",
             ..package(&archive)
         };
-        assert!(!test.store.is_complete(NAME, &newer));
+        assert!(!is_complete(&test.store.folder.join(NAME), &newer));
     }
 
     #[test]
@@ -566,30 +675,136 @@ mod tests {
         assert_eq!(second, Some((Err(Trouble::Busy), Err(Trouble::Busy))));
     }
 
-    #[test]
-    fn a_language_uses_the_best_model_that_is_there() {
-        let folder = tempfile::tempdir().unwrap();
-        let store = Store::new(folder.path(), "");
-        let put = |id: &str| {
-            let model = Model::from_id(id).unwrap();
-            let place = folder.path().join(id);
-            fs::create_dir(&place).unwrap();
-            for file in model.package.files {
-                fs::write(place.join(file), b"12345").unwrap();
+    /// Files that look like something that was loaded.
+    fn put(store: &Store, folder: &Path, name: &str, package: &Package) {
+        let place = folder.join(name);
+        fs::create_dir_all(&place).unwrap();
+        for file in package.files {
+            fs::write(place.join(file), b"12345").unwrap();
+        }
+        store.note(&place, package).unwrap();
+    }
+
+    /// The app brought along `packed`, and `own` was loaded.
+    struct Shelf {
+        folder: tempfile::TempDir,
+        store: Store,
+    }
+
+    impl Shelf {
+        fn new(packed: &[&str], own: &[&str]) -> Shelf {
+            let folder = tempfile::tempdir().unwrap();
+            let place = |name| folder.path().join(name);
+            let mut store = Store::new(place("own")).with_packed(place("packed"));
+            store.large = true;
+            for (names, place) in [(packed, place("packed")), (own, place("own"))] {
+                for name in names {
+                    let package = match *name {
+                        DETECTOR_NAME => &DETECTOR,
+                        id => &Model::from_id(id).unwrap().package,
+                    };
+                    put(&store, &place, name, package);
+                }
             }
-            store.note(&place, &model.package).unwrap();
+            Shelf { folder, store }
+        }
+
+        fn ready(&self, code: &str) -> Option<(&'static str, bool)> {
+            let ready = self.store.ready_for(Language::read(code).unwrap())?;
+            Some((ready.model().id, ready.came_with_the_app()))
+        }
+    }
+
+    const ENGLISH: &str = "small-en-es-it-pt";
+    const PACKED: &[&str] = &[ENGLISH, DETECTOR_NAME];
+
+    #[test]
+    fn a_fresh_install_understands_english_at_once() {
+        let shelf = Shelf::new(PACKED, &[]);
+        for code in ["en-US", "en-IN", "en-GB", "es-ES"] {
+            assert_eq!(shelf.ready(code), Some((ENGLISH, true)), "{code}");
+        }
+        assert_eq!(shelf.ready("hi-IN"), None);
+        let ready = shelf.store.ready_for(Language::read("en-IN").unwrap());
+        let packed = shelf.folder.path().join("packed");
+        let recognizer = packed.join(ENGLISH).join("en-es-it-pt.tzf");
+        let detector = packed.join("detector").join("silero_vad.onnx");
+        assert_eq!(ready.unwrap().files(), Some([recognizer, detector]));
+    }
+
+    #[test]
+    fn whoever_loaded_a_large_model_keeps_it() {
+        let shelf = Shelf::new(PACKED, &["english-1"]);
+        assert_eq!(shelf.ready("en-IN"), Some(("english-1", false)));
+        assert_eq!(shelf.ready("es-ES"), Some((ENGLISH, true)));
+        let shelf = Shelf::new(PACKED, &["languages-1", "small-hi-mr-ur"]);
+        assert_eq!(shelf.ready("en-US"), Some(("languages-1", false)));
+        assert_eq!(shelf.ready("hi-IN"), Some(("languages-1", false)));
+        assert_eq!(shelf.ready("mr-IN"), Some(("small-hi-mr-ur", false)));
+        let both = Shelf::new(PACKED, &["languages-1", "english-1"]);
+        assert_eq!(both.ready("en-US"), Some(("english-1", false)));
+    }
+
+    /// Otherwise it would answer that it cannot load, although a small model is there.
+    #[test]
+    fn a_build_without_the_large_engine_does_not_choose_a_large_model() {
+        let mut shelf = Shelf::new(PACKED, &["english-1", "languages-1"]);
+        shelf.store.large = false;
+        assert_eq!(shelf.ready("en-US"), Some((ENGLISH, true)));
+        assert_eq!(shelf.ready("pl-PL"), None);
+    }
+
+    #[test]
+    fn a_small_model_is_ready_only_with_the_detector() {
+        let shelf = Shelf::new(&[], &["small-hi-mr-ur"]);
+        assert_eq!(shelf.ready("hi-IN"), None);
+        let shelf = Shelf::new(&[], &["small-hi-mr-ur", DETECTOR_NAME]);
+        assert_eq!(shelf.ready("ur-IN"), Some(("small-hi-mr-ur", false)));
+        let shelf = Shelf::new(&[DETECTOR_NAME], &["small-hi-mr-ur"]);
+        assert_eq!(shelf.ready("ur-IN"), Some(("small-hi-mr-ur", false)));
+    }
+
+    /// Only in a build that nobody packed. Without it, the model would be there and never ready.
+    #[test]
+    fn a_missing_detector_is_loaded_along_with_a_model() {
+        let load = |packed: &[&str]| {
+            let Shelf { folder, store } = Shelf::new(packed, &["small-hi-mr-ur"]);
+            let service = Service::new(b"not the detector", &[Reply::Good]);
+            let store = store.with_address(&service.address);
+            let hindi = Model::from_id("small-hi-mr-ur").unwrap();
+            let result = store.load(hindi, &Cancel::default(), &mut |_| {});
+            drop(folder);
+            (result.map(|_| ()), service.starts().len())
         };
-        let ready = |code| {
-            let ready = store.ready_for(Language::read(code).unwrap());
-            ready.map(|installed| installed.model().id)
-        };
-        assert_eq!(ready("en-US"), None);
-        put("languages-1");
-        assert_eq!(ready("en-US"), Some("languages-1"));
-        assert_eq!(ready("hi-IN"), Some("languages-1"));
-        put("english-1");
-        assert_eq!(ready("en-US"), Some("english-1"));
-        assert_eq!(ready("hi-IN"), Some("languages-1"));
+        // Not the file that was expected, so it is asked for and not taken.
+        assert_eq!(load(&[]), (Err(Trouble::Offline), 1));
+        assert_eq!(load(&[DETECTOR_NAME]), (Ok(()), 0));
+    }
+
+    #[test]
+    fn a_damaged_file_of_the_app_is_not_used() {
+        let shelf = Shelf::new(PACKED, &[]);
+        let place = shelf.folder.path().join("packed").join(ENGLISH);
+        fs::write(place.join("en-es-it-pt.tzf"), b"cut").unwrap();
+        assert_eq!(shelf.ready("en-US"), None);
+    }
+
+    #[test]
+    fn what_came_with_the_app_is_never_deleted() {
+        let shelf = Shelf::new(PACKED, &["small-hi-mr-ur"]);
+        shelf.store.delete().unwrap();
+        assert_eq!(shelf.ready("en-US"), Some((ENGLISH, true)));
+        assert_eq!(shelf.ready("hi-IN"), None);
+    }
+
+    /// The detector as well, or two megabytes would stay that nobody can get rid of.
+    #[test]
+    fn deleting_takes_everything_that_was_loaded() {
+        let shelf = Shelf::new(&[], &["small-hi-mr-ur", "english-1", DETECTOR_NAME]);
+        let own = shelf.folder.path().join("own");
+        fs::write(own.join("languages-1.part"), b"left over").unwrap();
+        shelf.store.delete().unwrap();
+        assert_eq!(fs::read_dir(&own).unwrap().count(), 0);
     }
 
     #[test]

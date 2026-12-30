@@ -263,8 +263,8 @@ pub fn problem(title: &str, text: &str, fix: Option<&str>) -> Moment {
 fn lost(why: Lost) -> Moment {
     let text = match why {
         Lost::CannotLoad => {
-            "There may be too little memory free. If it happens again, delete what openctrl loaded for speech in its settings \
-             and load it again."
+            "There may be too little memory free. If it happens again, delete what openctrl loaded for speech in its \
+             settings. If nothing was loaded, install openctrl again."
         }
         Lost::Crashed => "Recognizing your words stopped by itself. Please try again.",
         Lost::NoAnswer => "This computer is too busy at the moment. Please try again.",

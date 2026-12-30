@@ -4408,12 +4408,14 @@ name = "openctrl-speech"
 version = "0.1.0"
 dependencies = [
  "bzip2 0.6.1",
+ "flate2",
  "reqwest",
  "rustix",
  "sha2",
  "sherpa-onnx",
  "tar",
  "tempfile",
+ "tinyasr",
  "tokio",
  "windows 0.62.2",
 ]
@@ -6410,6 +6412,10 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

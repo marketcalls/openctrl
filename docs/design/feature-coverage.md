@@ -81,6 +81,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Stop, wait, go on and close the bar by voice, in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |
+| Understands English right after installing, without a download, a key or the internet; about 70 languages after loading one small file, with twelve Indian ones; a larger model as a choice (built, tried with computer voices only) | 1 |
 | Choice of microphone and language for it; Settings names the microphone that it uses instead of a headset (built) | 1 |
 | Voice scrolling, also steady until the user speaks | 4 |
 | Can be set to obey only one person's voice; add recordings, set up again, delete | 4 |

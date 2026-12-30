@@ -45,8 +45,13 @@ pub fn load(folder: &Path) -> Option<Box<dyn Engine>> {
 impl Engine for Sherpa {
     fn start(&self, language: &Language) -> Box<dyn Hearing + '_> {
         let stream = self.0.create_stream();
-        // The English model ignores it. The other one makes more mistakes when it has to guess.
-        stream.set_option("language", language.code);
+        // The English model ignores it. The other one makes more mistakes when it has to guess, and its makers name no English
+        // of India.
+        let code = match language.code {
+            "en-IN" => "en-US",
+            code => code,
+        };
+        stream.set_option("language", code);
         Box::new(Sound {
             recognizer: &self.0,
             stream,

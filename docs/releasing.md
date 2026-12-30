@@ -138,9 +138,19 @@ makes it from the lock file. The licenses that may be in the app are in [about.t
 one is added, a person reads it. Parts that are not written in Rust need their text in `packaging/licenses/more/`, as a `.txt`
 file.
 
-The engine that recognizes speech is such a part. It is inside the program and brings no files of its own. With a new version of
-it, look at what it contains, change the texts in that folder, and change the version of ONNX Runtime in `scripts/tool.sh`,
-which loads the long list of its makers. Until `sherpa-onnx.txt` names the new version, no package gets built.
+The engine for the large speech models is such a part. It is inside the program and brings no files of its own. With a new
+version of it, look at what it contains, change the texts in that folder, and change the version of ONNX Runtime in
+`scripts/tool.sh`, which loads the long list of its makers. Until `sherpa-onnx.txt` names the new version, no package gets built.
+
+What lies in `third-party/` needs such a file, too, with the name of its folder. Without it, no package gets built either.
+
+## What the app brings along for speech
+
+Two files, together about 40 MB: the small model for English and the one that tells speech from noise. They are not in the
+repository. `scripts/tool.sh speech` loads them, compares size and SHA-256 with those in `crates/openctrl-speech/src/small.rs`, and
+puts them into `target/tools/speech`. The build does that by itself, and stops if one is missing. In the package they are in
+`Contents/Resources/speech` on a Mac and in `speech` next to the program on Windows. `third-party/tinyasr/README.md` says how to
+move to a newer version.
 
 ## Trying the scripts
 

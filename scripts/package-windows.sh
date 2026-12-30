@@ -23,6 +23,7 @@ for program in openctrl.exe openctrl-agent.exe; do
 done
 cp LICENSE "$work/openctrl/LICENSE.txt"
 cp "$programs/THIRD-PARTY.txt" "$work/openctrl/"
+bash scripts/pack-speech.sh "$programs/speech" "$work/openctrl/speech"
 bash scripts/pack-update.sh "$work/openctrl" "$update"
 
 windows() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }

@@ -5,6 +5,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 app=${1:?where} identifier=${2:?identifier} name=${3:?name} version=${4:?version} certificate=${5:?certificate}
 programs=${6:-target/release}
+# A finished folder has it, because nothing gets compiled where a release is signed.
+speech=$programs/speech
+[ -n "${6:-}" ] || speech=$(bash scripts/tool.sh speech)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -12,9 +15,10 @@ cp "$programs/openctrl" "$programs/openctrl-agent" "$app/Contents/MacOS/"
 cp assets/logo/openctrl.icns LICENSE "$app/Contents/Resources/"
 # Only for a release. A build for trying something out does not leave this computer.
 [ ! -f "$programs/THIRD-PARTY.txt" ] || cp "$programs/THIRD-PARTY.txt" "$app/Contents/Resources/"
+bash scripts/pack-speech.sh "$speech" "$app/Contents/Resources/speech"
 chmod +x "$app/Contents/MacOS/"* # it gets lost on the way from one computer of CI to the next
-microphone="openctrl listens only while you hold the speech key. Your words are recognized on this computer, and the \
-recording is not kept."
+microphone="openctrl listens only while you hold the speech key or its bar shows that it listens. Your words are recognized on \
+this computer unless you choose a service for that, and the recording is not kept."
 cat > "$app/Contents/Info.plist" << TEXT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

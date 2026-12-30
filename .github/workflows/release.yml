@@ -88,6 +88,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Only what the app brings along for speech. The build compares its hashes every time, so nothing else can slip in here.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/tools/speech
+          key: speech-${{ hashFiles('crates/openctrl-speech/src/small.rs') }}
       - name: Build and package into dist/
         shell: bash
         run: bash "$PACKAGE" "$VERSION"
@@ -109,7 +114,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Shows that the finished packages recognize speech. It loads a large model, so only a try does it, and no release waits for it.
+  # Shows that the finished packages recognize speech. It also loads a large model, so only a try does it, and no release waits
+  # for it.
   speech:
     name: Speech (${{ matrix.name }})
     needs: [ready, build]

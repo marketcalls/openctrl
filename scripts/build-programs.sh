@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the programs of a release into a folder, together with the licenses of everything in them.
+# Builds the programs of a release into a folder, together with the licenses of everything in them and what they need to
+# understand speech.
 # Usage: build-programs.sh 0.1.0 folder
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -30,3 +31,4 @@ for program in openctrl openctrl-agent; do
   bash scripts/for-people.sh "target/release/$program$end"
   cp "target/release/$program$end" "$folder/"
 done
+bash scripts/pack-speech.sh "$(bash scripts/tool.sh speech)" "$folder/speech"

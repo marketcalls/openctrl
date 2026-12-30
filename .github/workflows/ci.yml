@@ -50,6 +50,14 @@ jobs:
         shell: bash
         run: |
           cargo test --locked -p openctrl-desktop keys:: -- --ignored
+      - name: What the app brings along to understand speech
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          bash scripts/tool.sh speech
+          # On Windows only a try listens, because nobody has seen yet how well the voice of that system is understood.
+          [ "$RUNNER_OS" = macOS ] || exit 0
+          cargo test --locked -p openctrl-speech --test packed the_packed_model_understands_a_clip -- --ignored --nocapture
       - name: The build that only the benchmark uses
         if: runner.os != 'Linux'
         shell: bash

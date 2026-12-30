@@ -15,6 +15,14 @@ if ! grep -qE "^sherpa-onnx ${engine//./\\.}"$'\r?$' "$more/sherpa-onnx.txt" 2> 
   echo "error: $more says nothing about sherpa-onnx $engine: look at everything that it brings along" >&2
   exit 1
 fi
+# What lies in this repository comes from no package store, and the list below only has what does.
+for folder in third-party/*/; do
+  name=$(basename "$folder")
+  if [ ! -s "$more/$name.txt" ]; then
+    echo "error: $more says nothing about $name, which is in $folder" >&2
+    exit 1
+  fi
+done
 notices=$(bash scripts/tool.sh engine-notices)
 about=$(bash scripts/tool.sh cargo-about)
 work=$(mktemp -d)

@@ -64,6 +64,8 @@ fn main() {
     // Locked as long as this process lives, however it ends.
     let alive = File::create(folder.join(format!("alive-{}", process::id()))).unwrap();
     alive.lock().unwrap();
+    let more = env::args().skip(3).map(|file| file + "\n");
+    std::fs::write(folder.join("arguments"), more.collect::<String>()).unwrap();
     serve(move || {
         if folder.join("never").exists() {
             thread::sleep(Duration::from_secs(600));

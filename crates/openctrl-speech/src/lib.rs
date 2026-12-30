@@ -11,6 +11,7 @@ mod helper;
 mod language;
 mod model;
 mod part;
+mod small;
 mod space;
 mod speech;
 mod store;
@@ -23,9 +24,9 @@ pub use engine::{Engine, Hearing};
 pub use helper::serve;
 pub use helper::{HELPER, helper_main};
 pub use language::{LANGUAGES, Language};
-pub use model::{ALL as MODELS, MODELS as MODELS_ADDRESS, Model};
+pub use model::{Kind, Model, all as models, wanted_first};
 pub use speech::{Heard, Limits, Lost, Recording, Speech};
-pub use store::{Installed, Progress, Store, Trouble, load_engine_files};
+pub use store::{Installed, Progress, Store, Trouble, load_engine_files, load_packed_files};
 
 /// How many samples a second of sound has here, in one channel.
 pub const SAMPLES_A_SECOND: usize = 16_000;

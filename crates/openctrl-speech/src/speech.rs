@@ -19,7 +19,7 @@ use std::{env, fmt, io, thread};
 pub enum Heard {
     /// The model is loaded. What was said before is not lost.
     Ready,
-    /// All words so far. A model here only adds more, and a service may also change them.
+    /// All words so far. The next time, the last ones may be others.
     SoFar(String),
     /// What the whole text means in English, directly before it. Only a service says this, and only of another language.
     English(String),
@@ -178,6 +178,7 @@ impl Speech {
     fn begin(&self, current: &mut Option<Current>, id: u32, model: &Installed) -> Sender<Event> {
         let (events, receiver) = channel();
         let folder = model.folder().to_path_buf();
+        let files = model.files();
         let next = Current {
             id,
             folder: folder.clone(),
@@ -202,7 +203,8 @@ impl Speech {
                 since: Instant::now(),
                 open: Vec::new(),
             };
-            match Process::start(&program, &folder, myself) {
+            let files = files.iter().flatten();
+            match Process::start(&program, &folder, files, myself) {
                 Ok(helper) => {
                     runner.helper = Some(helper);
                     runner.run();
@@ -474,9 +476,15 @@ struct Process {
 }
 
 impl Process {
-    fn start(program: &Path, folder: &Path, events: Sender<Event>) -> io::Result<Process> {
+    /// `files` are those of a small model, and none for a large one.
+    fn start<'a>(
+        program: &Path,
+        folder: &Path,
+        files: impl Iterator<Item = &'a PathBuf>,
+        events: Sender<Event>,
+    ) -> io::Result<Process> {
         let mut command = Command::new(program);
-        command.arg(HELPER).arg(folder);
+        command.arg(HELPER).arg(folder).args(files);
         // The engine writes there what it likes, so nobody gets to see it.
         command.stderr(Stdio::null());
         command.stdin(Stdio::piped()).stdout(Stdio::piped());

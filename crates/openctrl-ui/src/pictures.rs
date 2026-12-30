@@ -721,6 +721,7 @@ fn settings_pages() {
         ("ai-key", View::Page(Page::Ai)),
         ("ai-search", View::Page(Page::Ai)),
         ("speech", View::Page(Page::Speech)),
+        ("speech-built-in", View::Page(Page::Speech)),
         ("speech-hindi", View::Page(Page::Speech)),
         ("speech-ready", View::Page(Page::Speech)),
         ("speech-headset", View::Page(Page::Speech)),
@@ -796,13 +797,25 @@ fn settings_pages() {
                 home.first.speech.language = Some("hi-IN".into());
                 let mut speech = home.speech.borrow_mut();
                 speech.model = SpeechModel::Missing {
-                    size: 475_271_763,
+                    size: 31_845_599,
                     here: 0,
                 };
+                speech.larger = Some(SpeechModel::Missing {
+                    size: 475_271_763,
+                    here: 0,
+                });
                 speech.understands = Some(Understands {
                     language: "Hindi".into(),
-                    others: 27,
+                    others: vec!["Marathi".into(), "Urdu".into()],
                     commands: Commands::Few,
+                });
+            }
+            if name == "speech-built-in" {
+                let mut speech = home.speech.borrow_mut();
+                speech.model = SpeechModel::BuiltIn { more: false };
+                speech.larger = Some(SpeechModel::Missing {
+                    size: 463_945_051,
+                    here: 0,
                 });
             }
             if name == "speech-headset" {

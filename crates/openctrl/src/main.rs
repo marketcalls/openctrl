@@ -160,8 +160,8 @@ fn home_and_ears(
     last_agent: services::LastAgent,
     computer: system::ThisComputer,
 ) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
-    let store =
-        openctrl_speech::Store::new(system::speech_folder(), openctrl_speech::MODELS_ADDRESS);
+    let store = openctrl_speech::Store::new(system::speech_folder())
+        .with_packed(system::packed_speech_folder());
     let models = models::Models::new(store);
     let (ears, orders) =
         ears::RealEars::start(folder.clone(), models.clone(), computer.spoken.clone());

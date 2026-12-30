@@ -49,6 +49,7 @@ jobs:
           SHERPA_ONNX_LIB_DIR=$engine cargo build --release --locked --package openctrl --features engine
           mkdir -p dist
           cp target/release/openctrl.exe dist/
+          bash scripts/pack-speech.sh "$(bash scripts/tool.sh speech)" dist/speech
       - name: Try
         shell: pwsh
         run: scripts/try-windows.ps1 -Program dist/openctrl.exe -Pictures pictures
