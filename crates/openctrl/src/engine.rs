@@ -1,12 +1,14 @@
 //! Carries out what the person asks for: by itself if it can, otherwise as a task with the AI.
 
 mod agents;
+mod early;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::LastAgent;
 use agents::Agents;
+use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
@@ -110,6 +112,10 @@ struct Task {
     is_used: bool,
     /// Counts how often they began to.
     began: u64,
+    /// What the sentence that they are saying has begun already.
+    early: Early,
+    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
+    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
@@ -249,6 +255,8 @@ struct Opening {
     /// The app or the website, as the person knows it.
     name: String,
     since: Instant,
+    /// What the AI would do for it, if the person is still speaking.
+    early: Option<openctrl_core::action::Action>,
 }
 
 /// Then the app may be there and has only not said so.
@@ -376,6 +384,10 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
+            match wish.spoken {
+                true => now.brings_english = wish.english.is_some(),
+                false => now.early = Early::default(),
+            }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
             if let Some(words) = now.what_was_wrong(wish) {
@@ -660,6 +672,10 @@ impl<S: System> Engine for LocalEngine<S> {
             .is_some_and(Typed::is_recent)
     }
 
+    fn hears(&self, words: &str, rests: bool) {
+        self.hears_so_far(words, rests);
+    }
+
     fn is_unfinished(&self) -> bool {
         matches!(lock(&self.task).now, Now::Unfinished(_))
     }
@@ -775,6 +791,9 @@ impl Worker {
                 face.finishes();
             }
             job.was_said_to(task.said_to.take());
+            let early = std::mem::take(&mut task.early);
+            job.has_opened(early.opened);
+            job.was_thought_about(early.draft);
             let next = task.next.iter().map(|next| next.wish.words.clone());
             job.comes_before(next.collect());
             task.now = Now::Working(buttons);
@@ -1232,7 +1251,11 @@ fn start<S: System>(
     let browser = browser.clone().filter(|_| asks_for_the_browser(wish, apps));
     // A translation can name something that they never said.
     let is_named = wish.translated_from.is_none();
-    let scene = match browser.map_or_else(|| meant(wish, apps), Meaning::Open) {
+    let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
+    if lock(task).early.has_opened(&meaning) {
+        return is_there(task, number, &meaning);
+    }
+    let scene = match meaning {
         Meaning::Open(app) => {
             if is_named {
                 stays_allowed(system, worker, &app);
@@ -1391,6 +1414,7 @@ fn open(
         let opening = Opening {
             name: name.into(),
             since: Instant::now(),
+            early: None,
         };
         now.show(Scene::Working(opening.progress(State::Now)));
         now.now = Now::Opening(opening);
@@ -1404,6 +1428,21 @@ fn open(
     }));
 }
 
+/// It opened while they were still speaking, and they wanted nothing else.
+fn is_there(task: &Mutex<Task>, number: u64, meaning: &Meaning) {
+    let mut task = lock(task);
+    if task.number != number {
+        return;
+    }
+    let text = match meaning {
+        Meaning::Open(app) => format!("Opened {}", app.name),
+        Meaning::Visit(address) => format!("Opened {}", address.host()),
+        _ => return,
+    };
+    task.over(End::Done(text.clone().into()));
+    goes_on_or_shows(task, only_says(text));
+}
+
 /// Without an outcome, nobody waits for it any longer.
 fn opened(task: &Mutex<Task>, number: u64, outcome: Option<Outcome>) {
     let mut task = lock(task);
@@ -1413,6 +1452,17 @@ fn opened(task: &Mutex<Task>, number: u64, outcome: Option<Outcome>) {
     let Now::Opening(opening) = std::mem::take(&mut task.now) else {
         return; // the person pressed Stop
     };
+    if let Some(deed) = opening.early {
+        // If it did not open, the AI may find another way.
+        if outcome.is_none_or(|outcome| outcome.is_ok()) {
+            task.early.opened.push(deed);
+        }
+        if let Some(Next { wish, begins }) = task.next.pop_front() {
+            drop(task);
+            begins(&wish);
+        }
+        return;
+    }
     let name = &opening.name;
     let text = match outcome {
         Some(_) => format!("Opened {name}"),
@@ -1454,6 +1504,8 @@ pub mod tests {
     use openctrl_core::It;
     use openctrl_core::ai::Step as AiStep;
     use std::path::PathBuf;
+
+    mod early;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]

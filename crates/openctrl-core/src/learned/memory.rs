@@ -1,9 +1,11 @@
 //! The requests that worked once, and the tasks that worked twice.
 
+use super::deed::Deed;
 use super::fixed::qualifies;
 use super::record::Ending;
 use super::request::Request;
-use super::step::Way;
+use super::step::{Step, Way};
+use crate::action::Action;
 use crate::task::{Outcome, Report};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -47,6 +49,20 @@ impl Task {
 
     pub fn steps(&self) -> usize {
         self.way.steps.len()
+    }
+
+    /// Without what openctrl has opened for it a moment ago.
+    pub fn after_opening(&self, opened: &[Action]) -> Task {
+        let mut task = self.clone();
+        let is_open = |(step, action): &(&Step, &Action)| match (&step.deed, action) {
+            (Deed::OpenApp(name), Action::OpenApp(open)) => name == open,
+            (Deed::OpenUrl(address), Action::OpenUrl(open)) => address == open.as_str(),
+            _ => false,
+        };
+        let steps = self.way.steps.iter().zip(opened);
+        let done = steps.take_while(is_open).count();
+        task.way.steps.drain(..done);
+        task
     }
 
     /// Or saved, if it was not used since.

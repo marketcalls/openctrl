@@ -10,6 +10,7 @@ pub mod clock;
 mod command;
 pub mod dictation;
 pub mod drawing;
+pub mod early;
 pub mod hold;
 pub mod indian;
 pub mod learned;

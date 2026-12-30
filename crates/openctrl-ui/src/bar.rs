@@ -407,6 +407,9 @@ impl Bar {
             To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
         }
+        if to == To::Bar {
+            self.tells_so_far(is_first, &moment);
+        }
         let is_all = matches!(moment, Moment::Over(_));
         let (mut english, mut translated_from) = (None, None);
         let is_kept = matches!(moment, Moment::Kept { .. });
@@ -505,6 +508,22 @@ impl Bar {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// What does no harm begins before the sentence is over.
+    fn tells_so_far(&self, is_first: bool, moment: &Moment) {
+        if is_first {
+            self.engine.hears("", false);
+        }
+        let Moment::Listening(now) = moment else {
+            return;
+        };
+        let before = self.listening.as_ref().filter(|_| !is_first);
+        let is_new =
+            before.is_none_or(|before| (&before.words, before.rests) != (&now.words, now.rests));
+        if is_new && !now.words.is_empty() {
+            self.engine.hears(&now.words, now.rests);
+        }
     }
 
     fn who_listens(&self) -> To {
@@ -1802,6 +1821,8 @@ pub mod tests {
         pub forgotten: std::cell::Cell<u32>,
         /// The person types or speaks.
         pub used: std::cell::Cell<bool>,
+        /// What it heard before the end of a sentence, and whether they rested then.
+        pub so_far: RefCell<Vec<(String, bool)>>,
     }
 
     impl Engine for FakeEngine {
@@ -1846,6 +1867,10 @@ pub mod tests {
 
         fn is_used(&self, used: bool) {
             self.used.set(used);
+        }
+
+        fn hears(&self, words: &str, rests: bool) {
+            self.so_far.borrow_mut().push((words.into(), rests));
         }
 
         fn is_unfinished(&self) -> bool {
@@ -2191,6 +2216,62 @@ pub mod tests {
         assert_eq!(*desk.engine.submitted.borrow(), ["plan it"]);
         assert_eq!(desk.text(cx), "", "or it would stand in the next question");
         assert!(shows(&desk, "Stop", cx) && !shows(&desk, "Resume", cx));
+    }
+
+    /// So that it can begin before the sentence is over.
+    #[gpui::test]
+    fn each_new_word_for_the_bar_is_told_at_once(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let now = |words: &str, level, rests| {
+            Moment::Listening(Listening {
+                words: words.into(),
+                level,
+                rests,
+                ..Listening::default()
+            })
+        };
+        let sentence = || {
+            [
+                Moment::Starting,
+                now("open", 0.2, false),
+                now("open", 0.4, false),
+                now("open the", 0.4, false),
+                now("open the", 0.0, true),
+            ]
+        };
+        hear(&desk, sentence(), cx);
+        let told = desk.engine.so_far.borrow().clone();
+        let told: Vec<_> = told.iter().map(|it| (it.0.as_str(), it.1)).collect();
+        let all = [
+            ("", false),
+            ("open", false),
+            ("open the", false),
+            ("open the", true),
+        ];
+        assert_eq!(told, all);
+        // The next one begins with nothing again, also without a word about its start.
+        hear(&desk, [over("open the page")], cx);
+        desk.engine.so_far.borrow_mut().clear();
+        desk.show(
+            Scene::Answer {
+                title: "Yes".into(),
+                text: String::new(),
+                about: None,
+                it: It::Answer,
+            },
+            cx,
+        );
+        hear(&desk, [open(), now("close", 0.4, false)], cx);
+        let told = desk.engine.so_far.borrow().clone();
+        assert_eq!(told, [(String::new(), false), ("close".into(), false)]);
+    }
+
+    /// What they say to a task or to a question begins nothing new.
+    #[gpui::test]
+    fn words_for_a_task_or_a_question_are_not_told_early(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [Moment::Starting, says("open the")], cx);
+        assert!(desk.engine.so_far.borrow().is_empty());
     }
 
     #[gpui::test]

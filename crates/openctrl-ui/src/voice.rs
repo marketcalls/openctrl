@@ -107,6 +107,8 @@ pub struct Listening {
     pub soon_over: bool,
     /// Nothing but plain silence comes from the microphone.
     pub muted: bool,
+    /// They say nothing for a moment, and all of it is recognized. They may still go on.
+    pub rests: bool,
 }
 
 /// Without the number that was said, like the words of a [`Moment`].

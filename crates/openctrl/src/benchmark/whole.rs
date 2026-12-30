@@ -6,7 +6,7 @@
 use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};
 use crate::ending::Problem;
-use crate::job::Tools;
+use crate::job::{Service, Tools};
 use openctrl_bench::browse::Site;
 use openctrl_bench::openctrl::Openctrl;
 use openctrl_bench::pretend::Pretend;
@@ -501,7 +501,7 @@ impl Tools for Stage {
         Ok(Box::new(()))
     }
 
-    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+    fn ai(&self) -> Result<Option<Service>, Problem> {
         Ok(Some(Arc::new(self.clone())))
     }
 

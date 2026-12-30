@@ -2,11 +2,11 @@
 //! broke off, and those cost money too.
 
 use super::event::{Event, Tell};
+use crate::job::Service;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::screen::Signal;
-use std::cell::Cell;
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,20 +18,20 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Belongs to one task. When the task lets go of it, the last request is told.
 pub struct Counted {
-    ai: Arc<dyn Ai>,
+    ai: Service,
     model: String,
     tell: Tell,
     /// By all requests that were told.
-    told: Cell<Usage>,
+    told: Mutex<Usage>,
     /// When a request ended that was not told yet.
-    open: Cell<Option<Instant>>,
+    open: Mutex<Option<Instant>>,
 }
 
 impl Counted {
-    pub fn new(ai: Arc<dyn Ai>, model: String, tell: Tell) -> Counted {
+    pub fn new(ai: Service, model: String, tell: Tell) -> Counted {
         Counted {
-            told: Cell::new(ai.used()),
-            open: Cell::default(),
+            told: Mutex::new(ai.used()),
+            open: Mutex::default(),
             ai,
             model,
             tell,
@@ -39,10 +39,10 @@ impl Counted {
     }
 
     fn tell_open(&self) {
-        if self.open.take().is_none() {
+        if lock(&self.open).take().is_none() {
             return;
         }
-        let (before, now) = (self.told.get(), self.ai.used());
+        let (before, now) = (*lock(&self.told), self.ai.used());
         let paid = |all: f64| (all - before.dollars.unwrap_or_default()).max(0.0);
         let mut used = Usage {
             sent_tokens: now.sent_tokens.saturating_sub(before.sent_tokens),
@@ -55,7 +55,7 @@ impl Counted {
             used.dollars.get_or_insert_default();
         }
         // If an estimate was too high, the next request is told as a little less.
-        self.told.set(Usage {
+        *lock(&self.told) = Usage {
             sent_tokens: before.sent_tokens + used.sent_tokens,
             known_tokens: before.known_tokens + used.known_tokens,
             received_tokens: before.received_tokens + used.received_tokens,
@@ -63,13 +63,13 @@ impl Counted {
                 .dollars
                 .map(|new| before.dollars.unwrap_or_default() + new)
                 .or(before.dollars),
-        });
+        };
         let model = self.model.clone();
         (self.tell)(&Event::AiCall { model, used });
     }
 
     fn wait_for_the_bill(&self) {
-        let Some(ended) = self.open.get() else {
+        let Some(ended) = *lock(&self.open) else {
             return;
         };
         let (mut used, mut since) = (self.ai.used(), Instant::now());
@@ -97,7 +97,7 @@ impl Ai for Counted {
             early |= next.is_break();
             next
         });
-        self.open.set(Some(Instant::now()));
+        *lock(&self.open) = Some(Instant::now());
         if reply.is_ok() && !early {
             self.tell_open();
         }
@@ -120,15 +120,19 @@ impl Drop for Counted {
     }
 }
 
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::sync::Arc;
     use std::sync::mpsc::{TryRecvError, channel};
 
     /// One step in every reply, and a bill.
     #[derive(Clone, Default)]
-    struct Service {
+    struct Provider {
         bill: Arc<Mutex<Usage>>,
         next: Arc<Mutex<Next>>,
     }
@@ -161,7 +165,7 @@ mod tests {
         }
     }
 
-    impl Ai for Service {
+    impl Ai for Provider {
         fn ask(
             &self,
             _: &Request,
@@ -200,14 +204,14 @@ mod tests {
     }
 
     struct Desk {
-        service: Service,
+        service: Provider,
         told: Arc<Mutex<Vec<Usage>>>,
     }
 
     impl Desk {
         fn new() -> Desk {
             Desk {
-                service: Service::default(),
+                service: Provider::default(),
                 told: Arc::default(),
             }
         }

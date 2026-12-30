@@ -6,6 +6,7 @@ mod hands_free;
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
+use openctrl_core::sentence::Sentences;
 use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
@@ -63,6 +64,12 @@ const LOOK_AGAIN: usize = SAMPLES_A_SECOND / 2;
 /// The keys say themselves when it is too long. This is for the day when they do not, so that nobody is recorded for hours.
 const MOST: usize = (LONGEST.as_secs() as usize + 5) * SAMPLES_A_SECOND;
 
+/// Whether nobody says anything for a moment, and all of it is recognized. The recognition is a little behind the voice, so with
+/// `without_news` samples since the last new word.
+fn rests(quiet: Duration, without_news: usize) -> bool {
+    quiet >= Duration::from_millis(250) && without_news >= SAMPLES_A_SECOND * 15 / 100
+}
+
 /// One time of holding the key, from its `Change::Begin` to the end. `changes` are the ones of this key only.
 pub fn listen<B: Body>(
     body: &mut B,
@@ -109,6 +116,7 @@ fn attend<B: Body>(
     let mut shown = None;
     let mut since_look = 0;
     let mut heard_so_far = 0;
+    let (mut sentences, mut new_since) = (Sentences::default(), 0);
     let end = loop {
         match changes.try_recv() {
             Ok(Change::End(end)) => break Stop::Key(end),
@@ -123,7 +131,12 @@ fn attend<B: Body>(
         }
         match heard.try_recv() {
             Ok(Heard::Ready) => now.loading = false,
-            Ok(Heard::SoFar(words)) => now.words = words,
+            Ok(Heard::SoFar(words)) => {
+                if now.words != words {
+                    new_since = heard_so_far;
+                }
+                now.words = words;
+            }
             Ok(Heard::English(_) | Heard::Translated(_)) => {}
             Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
@@ -138,6 +151,9 @@ fn attend<B: Body>(
                     break Stop::Key(End::TooLong);
                 }
                 now.level = level;
+                // Only the key ends it.
+                sentences.hear(&samples, LONGEST * 2);
+                now.rests = rests(sentences.quiet_for(), heard_so_far - new_since);
                 now.muted &= !microphone.hears(); // plain silence arrives, too
             }
             Some(Event::OnlySilence) => now.muted = true,

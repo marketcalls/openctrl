@@ -301,7 +301,8 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut seen = self.look_for_ai()?;
         self.hear_added();
         self.check_progress(&seen)?;
-        self.look_who_came_up(&seen);
+        let opened = self.tell_what_is_open(&seen);
+        self.look_who_came_up(&seen, opened);
         self.tell(&seen);
         if self.picture.is_none() {
             seen.look.picture = None;
@@ -312,8 +313,36 @@ impl<'w, 'a> Run<'w, 'a> {
         self.ask()
     }
 
+    /// What openctrl opened while they were still speaking is the first step of the task, and nobody is to do it again. Whether
+    /// there is such a thing.
+    fn tell_what_is_open(&mut self, seen: &Seen) -> bool {
+        let opened = std::mem::take(&mut self.memory.opened);
+        let mut names = Vec::new();
+        for action in &opened {
+            names.push(match action {
+                Action::OpenApp(name) => format!("\"{}\"", name.replace('"', "")),
+                Action::OpenUrl(address) => address.as_str().to_owned(),
+                _ => continue,
+            });
+            let record = &mut self.memory.record;
+            match self.worker.desktop.find(action, &seen.look) {
+                Ok(target) => record.begin(action, &target, &seen.look, false, false),
+                Err(_) => record.spoil(),
+            }
+        }
+        if !names.is_empty() {
+            self.note(format!(
+                "openctrl has already opened {} while they were still speaking. If the request begins with that, do not open it \
+                 again and go on with what comes after it. If it is not in front yet, wait for it.",
+                names.join(" and ")
+            ));
+        }
+        !names.is_empty()
+    }
+
     /// Whoever says "answer this" means what was in front when they began to speak, and windows come to the front by themselves.
-    fn look_who_came_up(&mut self, seen: &Seen) {
+    /// If openctrl has `opened` something for them since, they can also mean that.
+    fn look_who_came_up(&mut self, seen: &Seen, opened: bool) {
         let told = &mut self.memory.told;
         let Some(before) = told.said_to.take() else {
             return;
@@ -332,6 +361,9 @@ impl<'w, 'a> Run<'w, 'a> {
         let only = window.filter(|_| theirs.next().is_none());
         let place = only.and_then(|window| place_of(&window.app, Some(window)));
         told.began_in = Some(place.unwrap_or_default());
+        if opened && window.is_none() {
+            return;
+        }
         let meant = match window {
             Some(window) => {
                 let app = window.app.name.replace('"', "");
@@ -343,8 +375,9 @@ impl<'w, 'a> Run<'w, 'a> {
                         format!(", most likely [window {}] {title}", window.id.0)
                     }
                 };
+                let means = if opened { "may mean" } else { "mean" };
                 format!(
-                    "With \u{201c}this\u{201d} and \u{201c}here\u{201d} they mean the window of \"{app}\" that was in front \
+                    "With \u{201c}this\u{201d} and \u{201c}here\u{201d} they {means} the window of \"{app}\" that was in front \
                      before{which}."
                 )
             }
@@ -352,9 +385,10 @@ impl<'w, 'a> Run<'w, 'a> {
                      \u{201c}here\u{201d}, end with done, tell them so, and do nothing in the window that came up."
                 .into(),
         };
-        self.note(format!(
-            "The window in front came up while they spoke. {meant}"
-        ));
+        self.note(match opened {
+            true => meant,
+            false => format!("The window in front came up while they spoke. {meant}"),
+        });
     }
 
     /// Stops the task when it stands still.

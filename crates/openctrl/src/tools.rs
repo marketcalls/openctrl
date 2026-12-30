@@ -2,10 +2,10 @@
 
 use crate::ending::{Problem, ai_failed, problem};
 use crate::home;
-use crate::job::Tools;
+use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::purse::Purse;
-use openctrl_core::ai::{Ai, AiTrouble};
+use openctrl_core::ai::AiTrouble;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Running, Signal};
@@ -61,12 +61,10 @@ impl Tools for RealTools {
         last_press()
     }
 
-    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+    fn ai(&self) -> Result<Option<Service>, Problem> {
         let settings = self.settings().ok_or_else(unreadable)?;
         let connection = settings.ai.map(|choice| connection(&choice, keys::read));
-        Ok(connection
-            .transpose()?
-            .map(|ai| Arc::new(ai) as Arc<dyn Ai>))
+        Ok(connection.transpose()?.map(|ai| Arc::new(ai) as Service))
     }
 
     fn warm_up(&self) {

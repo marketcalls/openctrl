@@ -1,8 +1,9 @@
 //! One task with the AI, from the person's words to the last scene.
 
+use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
 use crate::face::{Face, Meant};
-use openctrl_core::action::Dial;
+use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
@@ -31,7 +32,7 @@ fn system() -> Option<System> {
     }
 }
 
-fn computer(itself: String) -> Computer {
+pub fn computer(itself: String) -> Computer {
     // Without the name of the time zone, which would tell where the person lives.
     let now = jiff::Zoned::now().strftime("%A, %-d %B %Y, %H:%M (UTC%:z)");
     let today = now.to_string();
@@ -42,13 +43,16 @@ fn computer(itself: String) -> Computer {
     }
 }
 
+/// Two threads may hold it at once: one waits for the end of a sentence while the AI thinks already.
+pub type Service = Arc<dyn Ai + Send + Sync>;
+
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
     /// Stops the task on the stop keys and pauses it when the person takes the mouse, until it is dropped. Without this proof
     /// that Stop works, no task starts.
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
     /// Nothing if the person has not chosen one.
-    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem>;
+    fn ai(&self) -> Result<Option<Service>, Problem>;
     /// Opens the line to the AI without its key, and returns at once.
     fn warm_up(&self);
     /// Belongs to the thread that asks for it.
@@ -132,6 +136,10 @@ pub struct Job {
     local: Option<(AtOnce, Told)>,
     /// What was in front when they began to speak.
     said_to: Option<InFront>,
+    /// What openctrl opened for it while they were still speaking.
+    opened: Vec<Action>,
+    /// The AI has thought about it already, while they were still speaking.
+    draft: Option<Draft>,
     /// They say it to openctrl, so it is no part of the text before it.
     is_no_text: bool,
     /// Nothing fit, but there is more in the window than the list showed.
@@ -160,6 +168,8 @@ impl Job {
             earlier: Vec::new(),
             local: None,
             said_to: None,
+            opened: Vec::new(),
+            draft: None,
             is_no_text: false,
             in_part: false,
             counted: 0.0,
@@ -214,6 +224,43 @@ impl Job {
             self.said_to = front;
             self.rest.was_said_to(front);
         }
+    }
+
+    /// This is there already, because openctrl opened it while they were still speaking.
+    pub fn has_opened(&mut self, opened: Vec<Action>) {
+        self.opened = opened;
+    }
+
+    pub fn was_thought_about(&mut self, draft: Option<Draft>) {
+        self.draft = draft;
+    }
+
+    /// Asks the AI what it would ask it first, as long as nothing else could come before that. Changes nothing.
+    pub fn think_ahead(
+        mut self,
+        tools: &dyn Tools,
+        ai: &dyn Ai,
+        signal: &Signal,
+        computer: Computer,
+    ) {
+        let Some(wish) = &self.fresh else { return };
+        let needs_no_ai = self.local.is_some()
+            || self.own_microphone(tools).is_some()
+            || tools.learned(&wish.words).is_some();
+        let (false, Ok(desktop), Ok(rules)) = (needs_no_ai, tools.desktop(), tools.rules()) else {
+            return;
+        };
+        self.rest.has_opened(self.opened);
+        let mut worker = Worker {
+            desktop: &mut OnlyLooks(desktop),
+            ai,
+            person: &mut StillSpeaks { asks: tools.asks() },
+            judge: &|action, target, told| rules.judge(action, target, told),
+            signal,
+            budget: tools.budget(),
+            computer,
+        };
+        worker.go_on(self.rest);
     }
 
     /// These commands wait until it is done.
@@ -339,7 +386,7 @@ impl Job {
                 judge: &judge,
                 signal,
             };
-            match player.play(&task) {
+            match player.play(&task.after_opening(&self.opened)) {
                 Played::Ended(report) => {
                     tools.learn(&report);
                     tools.ended(&report.outcome, true);
@@ -363,7 +410,12 @@ impl Job {
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
-        let meter = Meter::new(&*ai, tools, self.counted);
+        let draft = self.draft.take();
+        let known = draft.as_ref().and_then(Draft::computer);
+        let computer = known.unwrap_or_else(|| computer(tools.about_itself()));
+        let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
+        let ai = Ahead::new(ai, draft, words.unwrap_or_default());
+        let meter = Meter::new(&ai, tools, self.counted);
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,
@@ -375,10 +427,11 @@ impl Job {
                 per_command: first.per_command + self.more,
                 spent_today: first.spent_today - self.counted,
             },
-            computer: computer(tools.about_itself()),
+            computer,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
+        rest.has_opened(std::mem::take(&mut self.opened));
         let report = worker.go_on(rest);
         // The day may be far over its limit, and then a little more than the limit would still be nothing.
         let over_the_limits = |command: f64| {
@@ -399,6 +452,8 @@ impl Job {
             earlier: Vec::new(),
             local: None,
             said_to: None,
+            opened: Vec::new(),
+            draft: None,
             is_no_text: false,
             in_part: false,
             counted: meter.counted.get(),
@@ -953,7 +1008,6 @@ fn no_ai() -> Problem {
 pub mod tests {
     use super::*;
     use crate::face::{PATIENCE, face};
-    use openctrl_core::action::Action;
     use openctrl_core::ai::Turn;
     use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
@@ -987,6 +1041,8 @@ pub mod tests {
         pub paid: Mutex<Option<f64>>,
         pub asked: Mutex<usize>,
         pub pressed: Mutex<usize>,
+        /// The apps that a task has opened.
+        pub opened: Mutex<Vec<String>>,
         pub sees: Mutex<bool>,
         /// How often a picture was taken.
         pub pictures: Mutex<usize>,
@@ -1071,10 +1127,10 @@ pub mod tests {
             Ok(Box::new(self.0.watching.clone()))
         }
 
-        fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+        fn ai(&self) -> Result<Option<Service>, Problem> {
             *self.0.connected.lock().unwrap() += 1;
             let there = !*self.0.no_ai.lock().unwrap();
-            Ok(there.then(|| Arc::new(self.clone()) as Arc<dyn Ai>))
+            Ok(there.then(|| Arc::new(self.clone()) as Service))
         }
 
         fn warm_up(&self) {
@@ -1297,6 +1353,17 @@ pub mod tests {
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) => return Ok(Target::default()),
+                Action::OpenApp(name) => {
+                    let id = format!("com.example.{}", name.to_lowercase());
+                    return Ok(Target {
+                        app: Running {
+                            name: name.clone(),
+                            id,
+                            pid: 2,
+                        },
+                        ..Target::default()
+                    });
+                }
                 Action::Arrange(..) => {
                     return Ok(Target {
                         app: app(),
@@ -1325,6 +1392,10 @@ pub mod tests {
                 return Ok(None);
             }
             if let Action::Select(..) = it.action() {
+                return Ok(None);
+            }
+            if let Action::OpenApp(name) = it.action() {
+                self.0.opened.lock().unwrap().push(name.clone());
                 return Ok(None);
             }
             if let Action::Key(_, keys) = it.action() {

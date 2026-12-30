@@ -3,11 +3,11 @@
 use super::aside::{Around, Besides, LONGEST};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued,
+    rescued, rests,
 };
 use openctrl_core::Wish;
+use openctrl_core::early::pause_after;
 use openctrl_core::sentence::{Part, Sentences};
-use openctrl_core::spoken::is_unfinished;
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::Open;
@@ -15,10 +15,8 @@ use std::any::Any;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::Duration;
 
-/// So long nobody speaks at the end of a sentence. Shorter cuts people off, and longer feels slow.
+/// As long as nobody has said a word that was understood.
 const PAUSE: Duration = Duration::from_millis(900);
-/// After "and" or "to".
-const BREATH: Duration = Duration::from_secs(2);
 /// So many in a row, and the next one would be lost as well.
 const MOST_LOST: u32 = 3;
 /// Samples. What still plays after that is a film, also if it was quiet in between.
@@ -225,6 +223,7 @@ fn attend<B: Body>(
         let is_too_long = matches!(&now, Now::Sentence(sentence) if sentence.length > MOST);
         if let Now::Sentence(sentence) = &mut now {
             sentence.now.level = open.level;
+            sentence.now.rests = rests(sentences.quiet_for(), sentence.length - sentence.new_since);
             match sentence.catch_up() {
                 Caught::Nothing => {}
                 Caught::Words => {
@@ -346,7 +345,7 @@ enum Now {
 impl Now {
     fn pause(&self) -> Duration {
         match self {
-            Now::Sentence(sentence) if is_unfinished(&sentence.now.words) => BREATH,
+            Now::Sentence(sentence) if sentence.has_words() => pause_after(&sentence.now.words),
             _ => PAUSE,
         }
     }
@@ -419,6 +418,8 @@ struct Sentence {
     /// Nothing before the first word. A running task stops for words, but not for a door.
     shown: Option<Listening>,
     length: usize,
+    /// The length it had when the last new word came.
+    new_since: usize,
     /// Nothing had played for a while, nor in the first moment.
     began_in_silence: bool,
     /// The length it had when something was first found to play.
@@ -447,6 +448,7 @@ impl Sentence {
             translated_from: None,
             shown: None,
             length: 0,
+            new_since: 0,
             began_in_silence: false,
             first_sound: None,
             besides: None,
@@ -497,6 +499,9 @@ impl Sentence {
                 Heard::English(text) => self.english = Some(text),
                 Heard::Translated(language) => self.translated_from = Some(language),
                 Heard::SoFar(words) | Heard::Final(words) => {
+                    if self.now.words != words {
+                        self.new_since = self.length;
+                    }
                     self.now.words = words;
                     caught = Caught::Words;
                 }
@@ -546,6 +551,7 @@ impl Sentence {
     fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
         let wish = self.wish();
         self.now.words.clone_from(&wish.words);
+        self.now.rests = false; // nothing is to begin early any more
         self.show(show);
         if self.shown.is_some() {
             show(Moment::Over(wish));
@@ -686,6 +692,59 @@ mod tests {
 
     fn count(did: &[String], what: &str) -> usize {
         did.iter().filter(|it| it.starts_with(what)).count()
+    }
+
+    /// How many tenths of a second it has to be quiet after these words.
+    fn ends_after(words: &str) -> usize {
+        let is_over = |quiet: usize| {
+            let next = room(5).chain(voice(5)).chain([so_far(words)]);
+            let next = next.chain(room(quiet)).chain(voice(1)).chain([STOP]);
+            let (shown, _) = run(world(next));
+            !commands(&shown).is_empty()
+        };
+        (1..30).find(|quiet| is_over(*quiet)).unwrap()
+    }
+
+    #[test]
+    fn what_can_do_no_harm_begins_sooner() {
+        let whole = ends_after("scroll down");
+        let long = ends_after("find a painting app in the browser");
+        let careful = ends_after("send the report to Kim");
+        let unfinished = ends_after("find a painting app and");
+        assert!(whole <= 6, "{whole}");
+        assert!((6..=8).contains(&long), "{long}");
+        assert!((9..=11).contains(&careful), "{careful}");
+        assert!(unfinished >= 20, "{unfinished}");
+    }
+
+    /// In such a moment the AI can begin to think.
+    #[test]
+    fn a_short_rest_is_told_until_the_person_goes_on() {
+        let next = room(5)
+            .chain(voice(5))
+            .chain([so_far("find a painting app")])
+            .chain(room(5))
+            .chain(voice(3))
+            .chain([so_far("find a painting app in the browser")])
+            .chain(voice(2))
+            .chain(room(13))
+            .chain([STOP]);
+        let (shown, _) = run(world(next));
+        let rests = shown.iter().filter_map(|moment| match moment {
+            Moment::Listening(now) => Some((now.words.as_str(), now.rests)),
+            _ => None,
+        });
+        assert_eq!(
+            rests.collect::<Vec<_>>(),
+            [
+                ("find a painting app", false),
+                ("find a painting app", true),
+                ("find a painting app", false),
+                ("find a painting app in the browser", false),
+                ("find a painting app in the browser", true),
+                ("see you at five", false),
+            ]
+        );
     }
 
     #[test]

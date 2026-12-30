@@ -102,6 +102,12 @@ impl Sentences {
         self.speaks
     }
 
+    /// How long nobody has said anything, in the middle of a sentence.
+    pub fn quiet_for(&self) -> Duration {
+        let frames = if self.speaks { self.quiet } else { 0 };
+        Duration::from_secs_f32(frames as f32 / FRAMES_A_SECOND as f32)
+    }
+
     /// The person let go of the key, or nobody wants to hear the rest.
     pub fn end(&mut self) {
         self.speaks = false;

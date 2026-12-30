@@ -11,8 +11,8 @@ The numbers are **preliminary**: one Mac, busy with other work, and small sets o
 - Hold a key and speak. The words appear while you speak, in the bar or in the field you are typing in. They are recognized on
   your own computer, on macOS and on Windows. [Decided]
 - Our code is all Rust, the app stays small, and 60 MB while idle stays the goal, so the model must leave the memory. [Decided]
-- Not in 0.1: wake word, commands while you still speak, removing fillers. [Decided] Listening without a key has moved forward,
-  see [live.md](../plans/live.md).
+- Not in 0.1: wake word, removing fillers. [Decided] Listening without a key has moved forward, see
+  [live.md](../plans/live.md). So has beginning while you still speak, see [while-you-speak.md](../plans/while-you-speak.md).
 
 ## Recommendation
 

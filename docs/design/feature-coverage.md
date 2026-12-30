@@ -97,6 +97,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | The same with the wake word for everything else, and with headphones as in silence | 4 |
 | Shortcuts to talk (twice to type), to turn listening fully on or off, and to mute only the microphone | 4 |
 | Hover afterwards to see what was heard | 4 |
+| Begins before the sentence is over: opens the app or site that is named first, and the AI already thinks at a short pause; nothing is pressed, typed or sent before the end (built) | 1 |
 | New actions wait while the user speaks during a task | 4 |
 
 ## AI models and cost

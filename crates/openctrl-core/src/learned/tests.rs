@@ -1,7 +1,7 @@
 use super::*;
 use crate::action::{Action, Click, Dial, Position};
 use crate::ai::Step;
-use crate::safety::Rules;
+use crate::safety::{Rules, Told};
 use crate::screen::{ControlId, Desktop, Look, Role, Target, Trouble, Window, WindowId};
 use crate::task::fake::*;
 use crate::task::stage::{Stage, stage};
@@ -818,6 +818,54 @@ fn a_task_through_several_windows_and_apps_runs_without_any_ai() {
     stage.world.borrow_mut().apps = page();
     ended(stage.again(&saved(&memory, words)));
     assert_eq!(stage.value("Title"), "plan");
+}
+
+/// While they are still speaking, openctrl can open what they named first.
+#[test]
+fn what_was_opened_early_belongs_to_the_task_and_is_not_opened_twice() {
+    let words = "Open Notes, go to Details and set the title to plan";
+    let open = || vec![Action::OpenApp("Notes".into())];
+    let papers = || pane(5, "Files", "Papers", vec![]);
+    let there = || [vec![papers()], page()].concat();
+    let mut memory = Memory::default();
+    for _ in 0..2 {
+        let replies = [
+            says([press("Details")]),
+            says([fill("Title", "plan"), done("Named.")]),
+        ];
+        let mut stage = stage(there(), replies);
+        stage.world.borrow_mut().apps = page();
+        let mut rest = Rest::new(Told {
+            words: Some(words.into()),
+            ..Told::default()
+        });
+        rest.has_opened(open());
+        memory.learn(&stage.with(|worker| worker.go_on(rest)), at(1));
+    }
+    let task = saved(&memory, words);
+    assert_eq!(task.after_opening(&open()).steps() + 1, task.steps());
+    let opened = |stage: &Stage| {
+        let inputs = stage.inputs();
+        inputs.iter().filter(|it| it.starts_with("Open ")).count()
+    };
+    for (task, panes, times) in [
+        (task.clone(), vec![papers()], 1),
+        (task.after_opening(&open()), there(), 0),
+        // Something else was opened, so that does not count.
+        (
+            task.after_opening(&[Action::OpenApp("Files".into())]),
+            vec![papers()],
+            1,
+        ),
+    ] {
+        let mut stage = stage(panes, []);
+        stage.world.borrow_mut().apps = page();
+        ended(stage.again(&task));
+        assert_eq!(
+            (stage.value("Title").as_str(), opened(&stage)),
+            ("plan", times)
+        );
+    }
 }
 
 /// A list of files with a date in every row, as file managers show it.

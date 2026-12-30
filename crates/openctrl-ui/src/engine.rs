@@ -27,6 +27,10 @@ pub trait Engine {
     /// Whether the person types or speaks into the bar right now. Then it belongs to them, and nobody else gets it.
     fn is_used(&self, _used: bool) {}
 
+    /// What they have said so far, whenever that changes. It begins with no words, and `submit` brings all of them. `rests` if they
+    /// say nothing for a moment. What does no harm can begin with that, so it has to be quick.
+    fn hears(&self, _words: &str, _rests: bool) {}
+
     /// Whether the last task ended early and could still go on.
     fn is_unfinished(&self) -> bool {
         false

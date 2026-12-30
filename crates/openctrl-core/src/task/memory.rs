@@ -87,6 +87,8 @@ pub struct Rest {
     pub(super) for_later: Option<String>,
     /// What the person has said already for the time after this.
     pub(super) next: Vec<String>,
+    /// What openctrl opened for this while they were still speaking.
+    pub(super) opened: Vec<Action>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
@@ -208,6 +210,11 @@ impl Rest {
         self.next = next;
     }
 
+    /// Apps and addresses that openctrl opened for this while they were still speaking.
+    pub fn has_opened(&mut self, opened: Vec<Action>) {
+        self.opened = opened;
+    }
+
     pub fn new(told: Told) -> Rest {
         // The same words from somebody who speaks English can be another request.
         let own = told.words.as_deref();
@@ -256,6 +263,7 @@ impl Rest {
             must_be_read: false,
             for_later: None,
             next: Vec::new(),
+            opened: Vec::new(),
             learned: false,
             look_closer: false,
             kept: None,

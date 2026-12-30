@@ -91,6 +91,49 @@ fn the_ai_hears_what_was_in_front_when_they_began_to_speak() {
     assert_eq!(began_in, "");
 }
 
+/// The first thing that a sentence asks for is there before its end.
+#[test]
+fn the_ai_hears_what_was_opened_while_they_spoke() {
+    let of = |pid: u32, mut pane: Pane| {
+        pane.window.app.pid = pid;
+        pane
+    };
+    let notes = || of(4, pane(3, "Notes", "Plan", vec![field("Body", "")]));
+    let mail = || of(3, pane(2, "Mail", "Kim", vec![]));
+    let play = |panes: Vec<Pane>, before: Option<InFront>| {
+        let refused = Says {
+            end: Err(AiTrouble::KeyRefused),
+            ..says([])
+        };
+        let mut stage = stage(panes, [refused]);
+        stage.world.borrow_mut().apps = vec![notes()];
+        stage.world.borrow_mut().in_front = Some(InFront { pid: 4, window: 1 });
+        let mut rest = Rest::new(Told {
+            words: Some("open notes and write plan".into()),
+            spoken: true,
+            ..Told::default()
+        });
+        rest.was_said_to(before);
+        rest.has_opened(vec![Action::OpenApp("Notes".into())]);
+        let report = stage.with(|worker| worker.go_on(rest));
+        let rest = report.rest.expect("it can go on");
+        (stage.told_ai(0), rest.told.began_in.unwrap_or_default())
+    };
+    let before = Some(InFront { pid: 3, window: 1 });
+    let (told, began_in) = play(vec![mail(), notes()], before);
+    contains(&told, "openctrl has already opened \"Notes\"");
+    contains(&told, "the window of \"Mail\"");
+    contains_not(&told, "came up while they spoke");
+    assert_eq!(began_in, "example.mail");
+    // Nobody could say what was there, or it is gone.
+    for (panes, before) in [(vec![mail(), notes()], None), (vec![notes()], before)] {
+        let (told, _) = play(panes, before);
+        contains(&told, "openctrl has already opened \"Notes\"");
+        contains_not(&told, "\"Mail\" that was");
+        contains_not(&told, "not open any more");
+    }
+}
+
 fn page() -> Vec<Pane> {
     let next = pane(3, "Notes", "Second", vec![field("Title", "")]);
     vec![pane(
@@ -132,6 +175,11 @@ fn answered(words: &str) -> Outcome {
 
 fn contains(text: &str, part: &str) {
     assert!(text.contains(part), "{part:?} is missing in:\n{text}");
+}
+
+#[track_caller]
+fn contains_not(text: &str, part: &str) {
+    assert!(!text.contains(part), "{part:?} is in:\n{text}");
 }
 
 // Waiting

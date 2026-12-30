@@ -14,7 +14,7 @@ mod whole;
 use crate::ending::Problem;
 use crate::engine::{LocalEngine, System, Then};
 use crate::home;
-use crate::job::Tools;
+use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use costs::Counted;
 pub use event::Event;
@@ -22,7 +22,6 @@ use event::{Tell, outcome};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
-use openctrl_core::ai::Ai;
 use openctrl_core::learned::Task;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
@@ -384,16 +383,12 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.watch(signal)
     }
 
-    #[expect(
-        clippy::arc_with_non_send_sync,
-        reason = "tasks want it in this form, and none gives it to another thread"
-    )]
-    fn ai(&self) -> Result<Option<Arc<dyn Ai>>, Problem> {
+    fn ai(&self) -> Result<Option<Service>, Problem> {
         let ai = self.tools.ai()?;
         let model = self.settings().and_then(|settings| settings.ai);
         let model = model.map(|choice| choice.model).unwrap_or_default();
         let counted = |ai| Arc::new(Counted::new(ai, model, self.observer.tell.clone()));
-        Ok(ai.map(|ai| counted(ai) as Arc<dyn Ai>))
+        Ok(ai.map(|ai| counted(ai) as Service))
     }
 
     fn warm_up(&self) {

@@ -37,6 +37,39 @@ pub(crate) fn orders_to_pay(words: &str) -> bool {
     Request::of(&orders::in_english(words)).pays_again()
 }
 
+/// Whether one of these words stands for something that nobody can take back, whatever is said about it. What starts a program is
+/// left out except for "run": "play" and "start" mostly mean something else.
+pub(crate) fn names_something_for_good(words: &str) -> bool {
+    const ALL: [Kind; 15] = [
+        Kind::Pay,
+        Kind::Buy,
+        Kind::Delete,
+        Kind::Uninstall,
+        Kind::Discard,
+        Kind::Replace,
+        Kind::Cancel,
+        Kind::Share,
+        Kind::Upload,
+        Kind::Allow,
+        Kind::Install,
+        Kind::Power,
+        Kind::SignOut,
+        Kind::Send,
+        Kind::Sign,
+    ];
+    let words = words_of(&orders::in_english(words));
+    // "Turn it off" has something between.
+    let says = |verb: &str| {
+        let mut rest = words.iter();
+        verb.split_whitespace()
+            .all(|part| rest.any(|word| word == part))
+    };
+    let mut verbs = ALL
+        .iter()
+        .flat_map(|kind| kind.asked_with().all.split(", "));
+    says("run") || says("execute") || verbs.any(says)
+}
+
 /// What a question needs from a person who is not asked.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Needs {
