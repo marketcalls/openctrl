@@ -34,8 +34,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 - **Your own Claude Code, Codex, Antigravity or OpenCode.** openctrl uses it with the sign-in that it has. You enter no key and
   set nothing up. Its own tools stay off, and every click and key goes through the safety rules of openctrl. To change it, say
   for example "use Claude Code". The settings say who pays, and who keeps what it is sent.
-- **The other way round,** ask in your coding agent, and it works the apps on your screen through openctrl. Connect it once in the
-  settings.
+- **The other way round, through MCP:** ask in your coding agent, and it works the apps on your screen through openctrl. Switch the
+  MCP server on in the settings, under MCP, and copy the line for Claude Code or Codex, or the setup for any other app with MCP.
 - **Any model from any provider** with your own API key, or a model that runs on your own computer. openctrl knows about 90
   services by name, with their newest models and prices, and any other works by its address.
 

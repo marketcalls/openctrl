@@ -56,7 +56,7 @@ pub trait Home {
     /// The one with these words, or all of them.
     fn forget_task(&self, words: Option<&str>) -> Result<(), String>;
 
-    /// The coding agents that openctrl knows, each with the line that connects it.
+    /// The coding agents that openctrl knows, each with what connects it.
     fn agents(&self) -> Vec<KnownAgent>;
     /// The one that used openctrl last since it started, by the name that it gives itself.
     fn last_agent(&self) -> Option<String>;
@@ -252,8 +252,16 @@ pub struct SavedTask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnownAgent {
     pub name: String,
+    pub connects: Connects,
+}
+
+/// What the person copies to add the MCP server of openctrl to an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Connects {
     /// To paste into a terminal once.
-    pub line: String,
+    Line(String),
+    /// To paste into the MCP settings of the app.
+    Setup(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -678,9 +686,13 @@ pub mod tests {
         fn agents(&self) -> Vec<KnownAgent> {
             let agent = |name: &str| KnownAgent {
                 name: name.into(),
-                line: format!("{} add openctrl", name.to_lowercase()),
+                connects: Connects::Line(format!("{} add openctrl", name.to_lowercase())),
             };
-            ["Agent One", "Agent Two"].map(agent).into()
+            let other = KnownAgent {
+                name: "Any other app".into(),
+                connects: Connects::Setup("a setup with openctrl".into()),
+            };
+            vec![agent("Agent One"), agent("Agent Two"), other]
         }
 
         fn last_agent(&self) -> Option<String> {

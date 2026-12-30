@@ -732,6 +732,7 @@ fn settings_pages() {
         ("general", View::Page(Page::General)),
         ("ai", View::Page(Page::Ai)),
         ("ai-key", View::Page(Page::Ai)),
+        ("mcp", View::Page(Page::Mcp)),
         ("ai-search", View::Page(Page::Ai)),
         ("speech", View::Page(Page::Speech)),
         ("speech-built-in", View::Page(Page::Speech)),
@@ -767,7 +768,7 @@ fn settings_pages() {
                         address: None,
                         model: "large".into(),
                     }),
-                    agents: name == "ai",
+                    agents: name == "mcp",
                     speech: openctrl_core::settings::Speech {
                         sites: vec!["example.com".into()],
                         ..Default::default()

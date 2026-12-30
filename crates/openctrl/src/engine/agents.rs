@@ -37,13 +37,13 @@ const MOST: usize = 50;
 
 const OLD: &str =
     "openctrl was updated and no longer understands this helper. Restart your coding agent.";
-const SWITCHED_OFF: &str = "The person has not allowed coding agents to use openctrl. They can switch it on in the settings of \
-                            openctrl.";
+const SWITCHED_OFF: &str = "The person has not allowed coding agents to use openctrl. They can switch on “MCP server for \
+                            coding agents” in the settings of openctrl, under “MCP”.";
 const NO_PROCESS: &str = "openctrl cannot tell which program is calling, so it does nothing.";
 const BUSY: &str =
     "openctrl is doing something else for the person right now. Try again a little later.";
 const NOT_WANTED: &str = "The person does not want you to use openctrl. Do not try again unless they ask you to. If they \
-                          changed their mind, they turn the switch for coding agents off and on in the settings of openctrl.";
+                          changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.";
 const NO_ANSWER: &str =
     "The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.";
 

@@ -9,7 +9,7 @@ use crate::ai_form::{AiForm, instead_of_a_limit};
 use crate::controls::{
     Pick, Picked, field, notice, permission_rows, row, rows, small, switch, with,
 };
-use crate::home::{Changed, KnownApp, Permission, Preferences, SavedTask};
+use crate::home::{Changed, Connects, KnownApp, Permission, Preferences, SavedTask};
 use crate::icon::{self, Icon};
 use crate::panel::CAN_HIDE_FROM_OTHERS;
 use crate::parts::{Button, Kind, SEMIBOLD, key_cap, pressable, reachable};
@@ -47,6 +47,7 @@ const APPEARANCES: [(Appearance, &str); 3] = [
 pub enum Page {
     General,
     Ai,
+    Mcp,
     Speech,
     Saved,
     Safety,
@@ -55,9 +56,10 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 7] = [
+    const ALL: [Page; 8] = [
         Page::General,
         Page::Ai,
+        Page::Mcp,
         Page::Speech,
         Page::Saved,
         Page::Safety,
@@ -69,6 +71,7 @@ impl Page {
         match self {
             Page::General => "General",
             Page::Ai => "Your AI",
+            Page::Mcp => "MCP",
             Page::Speech => "Speech",
             Page::Saved => "Saved tasks",
             Page::Safety => "Safety",
@@ -81,6 +84,7 @@ impl Page {
         match self {
             Page::General => Icon::Settings,
             Page::Ai => Icon::Key,
+            Page::Mcp => Icon::Terminal,
             Page::Speech => Icon::Microphone,
             Page::Saved => Icon::Again,
             Page::Safety => Icon::Shield,
@@ -837,6 +841,7 @@ impl Render for SettingsWindow {
         let content = match self.view {
             View::Page(Page::General) => self.general(cx),
             View::Page(Page::Ai) => self.your_ai(cx),
+            View::Page(Page::Mcp) => self.mcp(cx),
             View::Page(Page::Speech) => self.speech(cx),
             View::Page(Page::Saved) => self.saved(cx),
             View::Page(Page::Safety) => self.safety(cx),
@@ -907,7 +912,7 @@ pub fn window_options() -> WindowOptions {
 
 #[cfg(test)]
 pub mod tests {
-    use super::ai::limits;
+    use super::ai::{how_to_connect, limits};
     use super::*;
     use crate::home::Costs;
     use crate::home::tests::{FakeHome, FakeShortcuts};
@@ -1432,13 +1437,34 @@ pub mod tests {
     fn agents_come_in_only_after_they_were_switched_on(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
         desk.click("Your AI", cx);
+        assert!(!desk.shows("MCP server for coding agents", cx));
+        desk.click("MCP", cx);
         assert!(!desk.settings(cx).agents);
         assert!(!desk.shows("Copy the line for Agent One", cx));
-        desk.click("Let coding agents use openctrl", cx);
+        desk.click("MCP server for coding agents", cx);
         assert!(desk.settings(cx).agents);
+        let copied = |cx: &mut TestAppContext| {
+            let item = cx.read_from_clipboard().and_then(|item| item.text());
+            item.unwrap_or_default()
+        };
         desk.click("Copy the line for Agent Two", cx);
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some("agent two add openctrl"));
+        assert_eq!(copied(cx), "agent two add openctrl");
+        desk.click("Copy the setup for Any other app", cx);
+        assert_eq!(copied(cx), "a setup with openctrl");
+    }
+
+    /// One goes into a terminal, the other into the settings of an app.
+    #[test]
+    fn it_says_where_the_copied_text_belongs() {
+        let line = Connects::Line(String::new());
+        let setup = Connects::Setup(String::new());
+        for (how, place) in [(line, "terminal"), (setup, "MCP settings")] {
+            for copied in [false, true] {
+                let text = how_to_connect(&how, copied);
+                assert!(text.contains(place), "{text}");
+                assert_eq!(text.starts_with("Copied."), copied, "{text}");
+            }
+        }
     }
 
     #[gpui::test]

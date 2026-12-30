@@ -160,7 +160,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 | Feature | Stage |
 |---|---|
-| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, copy-ready setup, questions shown in openctrl | 1 |
+| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions shown in openctrl | 1 |
 | Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused | 1 |
 | Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
 | Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |

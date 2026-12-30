@@ -1,4 +1,4 @@
-//! The page about the AI: what the bar asks, what a day may cost, and coding agents.
+//! The pages about the AI that the bar asks and what a day may cost, and about MCP, through which coding agents use openctrl.
 
 use super::*;
 use gpui::{App, ClipboardItem};
@@ -75,24 +75,9 @@ impl SettingsWindow {
 
     pub(super) fn your_ai(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
-        let agents = self.preferences.read(cx).settings().agents;
-        let click = cx.listener(move |this, _, _, cx| {
-            this.change(cx, |settings| settings.agents = !agents);
-        });
-        const LET: &str = "Let coding agents use openctrl";
-        let mut list = vec![row(
-            LET,
-            "openctrl asks before anything is sent, paid or deleted. It can’t limit what an agent does with its own tools.",
-            theme,
-            switch(LET, agents, theme, click),
-        )];
-        if agents {
-            list.extend(self.agents(cx));
-        }
         div()
             .flex()
             .flex_col()
-            .child(heading("When you ask in openctrl", theme))
             .child(self.ai.clone())
             .child(div().border_t_1().border_color(theme.line).child(row(
                 "Effort",
@@ -106,8 +91,27 @@ impl SettingsWindow {
                 theme,
                 self.limit.clone(),
             )))
-            .child(heading("When you ask in your coding agent", theme).mt(px(18.0)))
-            .child(rows(list, theme))
+    }
+
+    /// The other way round: the person asks in their coding agent, and that one uses openctrl.
+    pub(super) fn mcp(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let agents = self.preferences.read(cx).settings().agents;
+        let click = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.agents = !agents);
+        });
+        const LET: &str = "MCP server for coding agents";
+        let mut list = vec![row(
+            LET,
+            "Your agent can then work the apps on this computer. openctrl asks before anything is sent, paid or deleted, but \
+             can’t limit what the agent does with its own tools. What you chose under “Your AI” works without it.",
+            theme,
+            switch(LET, agents, theme, click),
+        )];
+        if agents {
+            list.extend(self.agents(cx));
+        }
+        rows(list, theme)
     }
 
     fn agents(&self, cx: &mut Context<Self>) -> Vec<Div> {
@@ -117,13 +121,14 @@ impl SettingsWindow {
         let agents = home.agents().into_iter().enumerate();
         let mut list: Vec<Div> = agents
             .map(|(index, agent)| {
-                let text = match self.copied == Some(index) {
-                    true => "Copied. Paste it into a terminal once.",
-                    false => "One line for a terminal connects it. Its sign-in stays with it.",
+                let text = how_to_connect(&agent.connects, self.copied == Some(index));
+                let (label, copies) = match agent.connects {
+                    Connects::Line(line) => ("Copy the line", line),
+                    Connects::Setup(setup) => ("Copy the setup", setup),
                 };
-                let name = format!("Copy the line for {}", agent.name);
-                let copy = self.button("Copy the line", name, cx, move |this, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(agent.line.clone()));
+                let name = format!("{label} for {}", agent.name);
+                let copy = self.button(label, name, cx, move |this, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copies.clone()));
                     this.copied = Some(index);
                     cx.notify();
                 });
@@ -138,12 +143,13 @@ impl SettingsWindow {
     }
 }
 
-fn heading(text: &'static str, theme: &Theme) -> Div {
-    div()
-        .pt(px(4.0))
-        .text_size(px(13.0))
-        .line_height(px(18.0))
-        .font_weight(SEMIBOLD)
-        .text_color(theme.muted)
-        .child(text)
+pub(super) fn how_to_connect(connects: &Connects, copied: bool) -> &'static str {
+    match (connects, copied) {
+        (Connects::Line(_), false) => {
+            "One line for a terminal adds openctrl as an MCP server. Its sign-in stays with it."
+        }
+        (Connects::Line(_), true) => "Copied. Paste it into a terminal once.",
+        (Connects::Setup(_), false) => "Most take this setup in their MCP settings.",
+        (Connects::Setup(_), true) => "Copied. Paste it into the MCP settings of the app.",
+    }
 }

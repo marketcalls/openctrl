@@ -6,8 +6,9 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::{Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
 use openctrl_ui::{
-    Agent, Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt,
+    Agent, Connected, Connecting, Connects, KnownAgent, Model, NotConnected, Service, ServiceAt,
 };
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::channel;
@@ -391,16 +392,17 @@ pub fn forget_key(of: &ServiceAt, keys: &dyn Keys) -> Result<(), String> {
     keys.forget(&provider(of)?.whose_key())
 }
 
-/// The line that connects an agent with the helper next to this program.
+/// What connects an agent with the helper next to this program, which is an MCP server.
 pub fn agents(helper: &Path) -> Vec<KnownAgent> {
     let helper = helper.to_string_lossy();
+    let setup = json!({"mcpServers": {"openctrl": {"command": helper, "args": []}}});
     let helper = match cfg!(windows) {
         true => format!("\"{helper}\""),
         false => format!("'{}'", helper.replace('\'', r"'\''")),
     };
     let agent = |name: &str, line: String| KnownAgent {
         name: name.into(),
-        line,
+        connects: Connects::Line(line),
     };
     vec![
         agent(
@@ -408,6 +410,10 @@ pub fn agents(helper: &Path) -> Vec<KnownAgent> {
             format!("claude mcp add --scope user openctrl -- {helper}"),
         ),
         agent("Codex", format!("codex mcp add openctrl -- {helper}")),
+        KnownAgent {
+            name: "Any other app with MCP".into(),
+            connects: Connects::Setup(format!("{setup:#}")),
+        },
     ]
 }
 
@@ -708,10 +714,16 @@ pub mod tests {
 
     #[test]
     fn the_line_for_an_agent_survives_a_space_in_the_path() {
-        let lines = agents(Path::new(
+        let known = agents(Path::new(
             "/Applications/My Apps/openctrl.app/openctrl-agent",
         ));
-        let lines: Vec<_> = lines.iter().map(|agent| agent.line.as_str()).collect();
+        let lines: Vec<_> = known
+            .iter()
+            .filter_map(|agent| match &agent.connects {
+                Connects::Line(line) => Some(line.as_str()),
+                Connects::Setup(_) => None,
+            })
+            .collect();
         let quote = if cfg!(windows) { '"' } else { '\'' };
         let path = format!("{quote}/Applications/My Apps/openctrl.app/openctrl-agent{quote}");
         assert_eq!(
@@ -721,6 +733,27 @@ pub mod tests {
                 format!("codex mcp add openctrl -- {path}"),
             ]
         );
+    }
+
+    /// Most apps read it in this form. On Windows there are backslashes in the path.
+    #[test]
+    fn any_other_app_gets_a_setup_that_it_can_read() {
+        for path in [
+            "/Applications/My Apps/openctrl-agent",
+            r"C:\My Apps\\openctrl\openctrl-agent.exe",
+        ] {
+            let known = agents(Path::new(path));
+            let [.., last] = known.as_slice() else {
+                panic!("no agents")
+            };
+            let Connects::Setup(text) = &last.connects else {
+                panic!("{last:?}")
+            };
+            let setup: serde_json::Value = serde_json::from_str(text).unwrap();
+            let openctrl = serde_json::json!({"command": path, "args": []});
+            let whole = serde_json::json!({"mcpServers": {"openctrl": openctrl}});
+            assert_eq!(setup, whole);
+        }
     }
 
     #[test]
