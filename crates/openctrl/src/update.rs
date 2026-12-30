@@ -25,8 +25,8 @@ const DOWNLOADS: &str = "https://github.com/marketcalls/openctrl/releases";
 /// A little less than a day, or it would be a bit later every day.
 const DAY: Duration = Duration::from_secs(23 * 60 * 60);
 
-/// Belongs to the private key that signs releases. There is none yet, so nothing can be loaded so far.
-const KEY: Option<&str> = None;
+/// Belongs to the private key that signs releases. With another one, no installed app would accept an update.
+const KEY: Option<&str> = Some("d3c3a839821e0cad2298c832d1669ff9aafa5c353fedc5e7222fb3051082f14d");
 /// Only set while building, to try an update from one version to the next on one's own computer.
 const TRY_KEY: Option<&str> = option_env!("OPENCTRL_TRY_KEY");
 
@@ -229,6 +229,12 @@ fn note_look(file: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a wrong digit no app could ever update itself.
+    #[test]
+    fn the_app_brings_a_key_that_can_check_an_update() {
+        assert!(KEY.and_then(openctrl_update::key).is_some());
+    }
 
     #[test]
     fn looks_only_once_a_day_even_after_a_new_start() {
