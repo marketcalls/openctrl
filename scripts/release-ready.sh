@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Looks for everything a release needs that takes a person to get, before the long build starts, and names all that is missing.
-# Usage: release-ready.sh 0.1.0 [only for tests: the notes and the file with the public key]
+# Usage: release-ready.sh 0.1.0 [only for tests: the notes, the file with the public key, and the changelog]
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 version=${1:?usage: release-ready.sh 0.1.0}
 notes=${2:-docs/releases/$version.md}
+changes=${4:-docs/CHANGELOG.md}
 ready=yes
 
 bash scripts/public-key.sh ${3:+"$3"} > /dev/null || ready=no
@@ -13,6 +14,14 @@ if [ ! -s "$notes" ]; then
   ready=no
 elif grep -qi 'not final' "$notes"; then
   echo "error: $notes is marked as not final"
+  ready=no
+fi
+# What stands under the heading of this version, such as "## 0.1.0 (2026-12-31)", up to the next one.
+if ! awk -v version="$version" '
+  /^## / { here = ($2 == version); next }
+  here && /^- / { found = 1 }
+  END { exit !found }' "$changes" 2> /dev/null; then
+  echo "error: docs/CHANGELOG.md does not say what is new in $version"
   ready=no
 fi
 # There is no certificate for Windows yet. With one, this line goes, and package-windows.sh signs.

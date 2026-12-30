@@ -116,11 +116,20 @@ stops "files that nobody signed" "nobody has signed" publish
 
 echo "# openctrl 0.1.0" > "$work/final.md"
 echo "Not final. # openctrl 0.1.0" > "$work/draft.md"
-ready() { env PUBLISH_UNSIGNED="$1" bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs"; }
+printf '# Changelog\n\n## 0.1.0 (2026-12-31)\n\n- The first one.\n\n## 0.0.9\n' > "$work/changes.md"
+printf '# Changelog\n\n## 0.0.9 (2026-12-30)\n\n- Before 0.1.0.\n\n## 0.1.01\n' > "$work/old.md"
+printf '# Changelog\n\n## 0.1.0 (2026-12-31)\n\n## 0.0.9\n\n- Something.\n' > "$work/empty.md"
+ready() {
+  env PUBLISH_UNSIGNED="$1" \
+    bash scripts/release-ready.sh "$version" "$work/$2.md" "$work/$3.rs" "$work/${4:-changes}.md"
+}
 echo 'const KEY: Option<&str> = None;' > "$work/none.rs"
 passes "a release with everything in place" ready "0.1.0 windows" final ours
 stops "notes that are still a draft" "is marked as not final" ready "0.1.0 windows" draft ours
 stops "notes that are missing" "is missing" ready "0.1.0 windows" nothing ours
+stops "a version that the changelog does not know" "CHANGELOG" ready "0.1.0 windows" final ours old
+stops "a version of which the changelog says nothing" "CHANGELOG" ready "0.1.0 windows" final ours empty
+stops "a changelog that is missing" "CHANGELOG" ready "0.1.0 windows" final ours nothing
 stops "an app without a public key, before anything is built" "no public key" ready "0.1.0 windows" final none
 stops "a setup without a signature that nobody agreed to" "PUBLISH_UNSIGNED" ready "" final ours
 stops "a yes that was for another version" "PUBLISH_UNSIGNED" ready "0.0.9 windows" final ours

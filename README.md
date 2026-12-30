@@ -9,11 +9,24 @@ Tell your computer what you want done, and openctrl does it in the apps you alre
 
 An open-source desktop app for **macOS, Windows and Linux**, written entirely in Rust with a native interface.
 
-> **Status: early.** There is nothing to install yet. On a Mac, the development version opens with Option + Space, takes typed and
-> spoken commands, and works apps with the Claude Code, Codex, Antigravity or OpenCode you already have, or your own API key. You can
-> correct it by voice while it works. The first release, 0.1.0, comes for macOS and Windows.
+> **Status: early.** 0.1.0 is the first version. It works, but it came out before its full benchmark, so nobody knows yet how often
+> it does the right thing. Watch it at first, and start with things that you can undo.
 
-## What it is going to do
+## Install
+
+Load the file for your system from the [release page](https://github.com/marketcalls/openctrl/releases/latest):
+
+| System | File | Then |
+|---|---|---|
+| Mac with Apple Silicon, macOS 14 or later | `openctrl-…-macos-arm64.dmg` | Open it, and pull openctrl into Applications |
+| Windows 10 or 11, 64 bit | `openctrl-…-windows-x64-setup.exe` | Open it. If Windows says that it protected your PC, choose "More info", then "Run anyway": it does not know openctrl yet |
+
+The first start shows which permissions openctrl needs and why, and lets you choose the AI. After that, Option + Space opens it on
+a Mac, and Alt + Space on Windows. Linux comes later.
+
+What is new in each version: [changelog](docs/CHANGELOG.md).
+
+## What it does
 
 - **Work your apps for you:** open, click, type, fill in forms, move files, arrange windows
 - **Write small programs and games for you,** in a folder of their own, and open them in your code editor and your browser
@@ -23,7 +36,7 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 - **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace five
   with six"
 - **Remember tasks that worked,** so repeating them needs no AI either
-- **Listen and talk,** with speech recognized on your own computer unless you choose a cloud service. English is built in, so it
+- **Listen,** with speech recognized on your own computer unless you choose a cloud service. English is built in, so it
   needs no download. openctrl begins while you still speak: the app that you name first opens, and the AI already thinks. Nothing
   is pressed or sent before you have finished
 - **Ask first** before it pays, deletes, or sends something it wrote. You can switch the questions off, and then your words are the yes
@@ -44,7 +57,8 @@ the download page counts that.
 
 ## What we aim for
 
-These are goals, not results. Real numbers will be published here with a benchmark that anyone can run.
+These are goals, not results. Real numbers will be published with a [benchmark](docs/benchmarks/README.md) that anyone can run.
+[What was measured so far](docs/benchmarks/0.1.0.md) is little.
 
 | | Goal |
 |---|---|
@@ -57,15 +71,16 @@ A task done for the first time depends mostly on the speed of the AI model you c
 
 ## Plan
 
-1. Core on macOS, with typed commands, coding agents, API keys and speech to text
-2. The same on Windows, and with it release 0.1.0
+1. Core on macOS, with typed commands, coding agents, API keys and speech to text: done
+2. The same on Windows, and with it release 0.1.0: done. Next comes the full benchmark, and repairs of what it shows
 3. Core on Linux
 4. The rest of voice: wake word, spoken replies, editing by voice
 5. Full desktop features: drawing on screen, watching for changes, skills, files, calendar
 6. More connections: browser extension, local models
-7. Installers and automatic updates
+7. More ways to install and to update
 
-Details: [design of the first version](docs/design/core.md) · [all features and their stages](docs/design/feature-coverage.md)
+Details: [design of the first version](docs/design/core.md) · [all features and their stages](docs/design/feature-coverage.md) ·
+[changelog](docs/CHANGELOG.md)
 
 ## Openflare Technologies Ecosystem
 

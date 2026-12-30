@@ -2,8 +2,8 @@
 
 It measures whether openctrl does what it is asked, and how long that takes. Anyone can run it.
 
-**There are no results yet.** The benchmark is ready, but it has not run with a real AI on a real screen so far. Results will be
-added here, with all failures.
+**There is no full result yet.** 0.1.0 came out without it. [What was run so far](0.1.0.md) is 3 of the 20 tasks. The full results
+will be added here, with all failures.
 
 ## What happens
 

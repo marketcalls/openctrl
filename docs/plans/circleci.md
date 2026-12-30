@@ -29,9 +29,9 @@ A check sometimes waited half an hour for one.
 - [x] Two protected places for the keys. Only a version tag of this project opens them. They are still empty.
 - [x] Green on Linux and on the Mac.
 - [x] Green on Windows.
-- [ ] Both packages built, installed and spoken to.
-- [ ] The old files on GitHub removed, in the same commit that brings the new ones to `main`.
-- [ ] The keys put in by the owner, in one line each, because a service that keeps secrets may lose line breaks.
+- [x] Both packages built, installed and spoken to.
+- [x] The old files on GitHub removed, in the same commit that brings the new ones to `main`.
+- [x] The keys put in by the owner, in one line each, because a service that keeps secrets may lose line breaks.
 
 ## What this found
 

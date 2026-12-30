@@ -90,7 +90,7 @@ mouse are not counted.
 | Agent | Correct | First time, half within |
 |---|---|---|
 | Claude Code with Sonnet | 10 of 10 | 4.8 s |
-| Codex with GPT-6.3 Astra | 5 of 5 | 8 s |
+| Codex with GPT-6.3 Astra | 21 of 21 | 8 s |
 | Antigravity with Gemini Helium, before the repair | 0 of 6 | |
 | Antigravity with Gemini Helium, after it | 8 of 8 | 11.6 s |
 

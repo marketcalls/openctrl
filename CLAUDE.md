@@ -69,4 +69,4 @@ catch. Commit messages say what changed and why, without attribution lines. Afte
 
 A version tag such as `v0.1.0` tests, builds and publishes a release by itself, and people may install it within minutes. So:
 only when the correctness limit and every safety test in `docs/design/core.md` pass and the benchmark is published, and tell the
-owner first.
+owner first. Every release says in `docs/CHANGELOG.md` what is new in it.

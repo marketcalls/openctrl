@@ -6,7 +6,7 @@ anything is signed. People may install the result within minutes.
 
 | Step | What it does | Stops if |
 |---|---|---|
-| Ready | Looks for the right version, the benchmark, the notes and the key | One is missing, or the notes are not final |
+| Ready | Looks for the right version, the benchmark, the notes, the changelog and the key | One is missing, or the notes are not final |
 | Test | All checks on macOS, Windows and Linux. On Windows also in a real window | One fails |
 | Build | Makes the packages. On Windows it also tries the setup | A license is not allowed, or something is left |
 | Sign | Waits for the yes of the owner. Then signs the Mac app and the list that installed apps read | A certificate or key is missing |
@@ -125,7 +125,8 @@ Say so in the notes and on the page where people download it.
 3. Publish the benchmark as `docs/benchmarks/0.1.0.md`.
 4. Set the version in `Cargo.toml`, under `[workspace.package]`, and run `cargo check` so that the lock file follows.
 5. Write the notes in `docs/releases/0.1.0.md`. People see them in the app before they update. Take out the line that says
-   "Not final".
+   "Not final". Then write what is new into `docs/CHANGELOG.md`, under a heading such as `## 0.1.0 (2026-12-31)`. Without that,
+   the release stops.
 6. Push to `main`. When it is green, start a try, install both packages on real computers, and use them.
 7. On a Mac, run the tests that need its screen, because CI leaves them out. First open System Settings, Privacy & Security,
    and allow Terminal under Accessibility, Input Monitoring and Screen Recording. Then start one after the other, and do not
