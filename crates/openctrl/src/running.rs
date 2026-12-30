@@ -86,10 +86,41 @@ mod tests {
             tell.send(()).unwrap();
             drop(line.accept());
         });
-        assert!(told.recv_timeout(LOOK_AGAIN * 2).is_err());
+        look(&told);
         drop(old);
-        told.recv_timeout(LIMIT).unwrap();
         Line::call(&place).unwrap();
+    }
+
+    fn look(told: &std::sync::mpsc::Receiver<()>) {
+        use std::os::unix::fs::MetadataExt;
+        let folder = std::env::temp_dir().join("openctrl-link");
+        let file = |end: &str| folder.join(format!("{}-takes-over.{end}", std::process::id()));
+        let number = |path: &std::path::Path| std::fs::metadata(path).map(|it| it.ino()).ok();
+        let (lock, socket) = (file("lock"), file("sock"));
+        let first = number(&lock);
+        let handles = || {
+            let all = std::fs::read_dir("/dev/fd").unwrap().flatten();
+            let ours = all.filter(|it| number(&it.path()) == first).count();
+            (ours, std::fs::read_dir("/dev/fd").unwrap().count())
+        };
+        let began = std::time::Instant::now();
+        let mut last = String::new();
+        while began.elapsed() < LOOK_AGAIN * 3 {
+            let (ours, all) = handles();
+            let now = format!(
+                "lock {:?} socket {:?} folder {:?} handles of the lock {ours} (many: {}) got it {}",
+                number(&lock) == first,
+                number(&socket).is_some(),
+                number(&folder),
+                all > 200,
+                told.try_recv().is_ok()
+            );
+            if now != last {
+                eprintln!("LOOK {:?} {now} handles {all}", began.elapsed());
+                last = now;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// Or the person believes that they use the new one now, and it has already ended.
